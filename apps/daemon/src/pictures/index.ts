@@ -33,7 +33,7 @@ export { DeadlineError, withDeadline } from './deadline';
 export { launchChromium } from './playwright';
 export { createPlaywrightCamera } from './playwright-camera';
 export { copyOfTask, taskInLocalCopy, taskInPicturedCopy } from './copy-task';
-export { pageRouteLoads, takesPictures } from './picture-routes';
+export { afterMayFollowChange, pageRouteLoads, takesPictures } from './picture-routes';
 export { startPruning } from './prune';
 export { keepScreen, pngSize, removeUnnamed, writePicture } from './picture-files';
 export { keptRoute, pageAreaRoutes } from './kept-route';

@@ -180,11 +180,18 @@ changing`, or the three above); `shootNow`, the sign-in check and design checks 
   fixed date. An
   unsettled before or after is stored (`task_screens.settled` false) but left out of `listTaskScreens`, so no
   list, pair or post sees it; a turn picture is kept and shown whatever it was.
-- Follow the change (`picture-routes.ts` `pictureRoutes(…, changed)`): an After of a task outside a pass is taken of
-  a page area only when a file the task's run changed (`PicturesDeps.changedFiles`, `delivery/task-changed-files.ts`
-  over `run-commits.ts`, handed in because pictures imports nothing of delivery) matches the area's globs
-  (`areaMatches`), plus the routes its agent reported; with no list (git could not say) only the reported routes.
-  Befores, turn pictures and a pass page's after still take every page area the task names. A local copy's late
+- Follow the change (`picture-routes.ts` `pictureRoutes(…, changed)`,
+  `decisions/2026-12-07-an-after-follows-the-change-to-any-page-area-and-falls-back-to-the-named-ones.md`): an After
+  of a task outside a pass is taken of every page area of the project a file the task's run changed falls in
+  (`PicturesDeps.changedFiles`, `delivery/task-changed-files.ts` over `run-commits.ts`, handed in because pictures
+  imports nothing of delivery; `areaMatches` over the area's globs), whether the task names the area or not, plus
+  the routes its agent reported. A change that finds no page that way and reported none (shared code, a backend
+  that feeds the page) takes the page areas the task names, at most four; a task that changed nothing, or whose
+  files git could not list, takes only the reported routes. So `askAfter` asks every task outside a pass that
+  `afterMayFollowChange` (Your folder or a pictured copy, a project with a routed page area) and the capture
+  decides; `outlook` answers `wait` for a queued after only when the task names a page, so nothing waits on a
+  backend task's capture. Such a task's brief carries the pictures rule too. Befores, turn pictures and a pass
+  page's after still take every page area the task names. A local copy's late
   before (asked at Done, from the shared app that still runs the old code) also takes the run's reported routes,
   a QA step's flows included, and is asked while any of its routes has no settled before. `report_pages` is
   accepted for any task that takes pictures, a task in a local copy included.

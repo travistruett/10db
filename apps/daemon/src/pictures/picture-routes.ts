@@ -35,16 +35,24 @@ export const pageRouteLoads = (route: string): boolean =>
     .some((segment) => segment.includes('[') || segment.startsWith(':'));
 
 /**
- * The files a task changed: the paths it touched, or null when they could not be read. A picture of the
- * change is taken only of a page area a changed file falls in; with no list, only of the routes reported.
+ * The files a task changed: the paths it touched, or null when they could not be read. An after follows
+ * them to its pages (`pictureRoutes`).
  */
 export type ChangedFiles = readonly string[] | null;
 
+/** The most named page areas an after falls back to when the change itself points at no page. */
+const NAMED_FALLBACK_MAX = 4;
+
 /**
- * The routes of the page areas the task names that load, then the routes its agent reported for these
- * pictures (`report_pages`), each once, in every viewport and theme. With `changed` given, a page area
- * counts only when a changed file matches its globs; left out, every page area the task names counts, as
- * for a before, taken before anything changed.
+ * The routes to picture, each once, in every viewport and theme: page area routes that load, then the
+ * routes the task's agent reported (`report_pages`).
+ *
+ * With `changed` left out (a before, taken before anything changed), the page areas are the ones the
+ * task names. With `changed` given (an after), they follow the change: every page area of the project a
+ * changed file falls in, whether the task names it or not. A change that points at no page that way and
+ * reported none (shared code, or a backend that feeds the page) is pictured on the page areas the task
+ * names, at most `NAMED_FALLBACK_MAX`, so the pages its before showed get their after. A task that
+ * changed nothing, or whose files could not be read (`null`), takes only the reported routes.
  */
 export function pictureRoutes(
   project: RoutedProject,
@@ -53,18 +61,45 @@ export function pictureRoutes(
   changed?: ChangedFiles,
 ): PictureTarget[] {
   if (project.appUrl === null) return [];
-  const routes = project.areas
-    .filter((a) => a.role === AreaRole.Page && task.areas.includes(a.name))
-    .filter(
-      (a) =>
-        changed === undefined ||
-        changed?.some((file) => a.globs.some((glob) => areaMatches(file, glob))) === true,
-    )
-    .flatMap((a) => (a.route !== undefined && pageRouteLoads(a.route) ? [a.route] : []));
-  return [...new Set([...routes, ...reported.filter(pageRouteLoads)])].flatMap((route) =>
+  const pages = project.areas.filter((a) => a.role === AreaRole.Page);
+  const routesOf = (areas: typeof pages): string[] =>
+    areas.flatMap((a) => (a.route !== undefined && pageRouteLoads(a.route) ? [a.route] : []));
+  const named = routesOf(pages.filter((a) => task.areas.includes(a.name)));
+  const kept = reported.filter(pageRouteLoads);
+  let routes = named;
+  if (changed !== undefined) {
+    routes = routesOf(
+      pages.filter((a) =>
+        (changed ?? []).some((file) => a.globs.some((glob) => areaMatches(file, glob))),
+      ),
+    );
+    if (routes.length === 0 && kept.length === 0 && changed !== null && changed.length > 0)
+      routes = named.slice(0, NAMED_FALLBACK_MAX);
+  }
+  return [...new Set([...routes, ...kept])].flatMap((route) =>
     project.screens.viewports.flatMap((viewport) =>
       project.screens.themes.map((theme) => ({ route, viewport, theme })),
     ),
+  );
+}
+
+/**
+ * Whether an after of the task may follow its change to a page: a task outside a pass, in Your folder
+ * or a pictured copy, of a project with an app address and a page area whose route loads. Which pages,
+ * if any, is known only once its changed files are read (`pictureRoutes` with `changed`).
+ */
+export function afterMayFollowChange(
+  project: RoutedProject,
+  task: Pick<TaskDto, 'passId' | 'workspaceMode'>,
+  inPicturedCopy: boolean,
+): boolean {
+  return (
+    task.passId == null &&
+    project.appUrl !== null &&
+    (task.workspaceMode === WorkspaceMode.Shared || inPicturedCopy) &&
+    project.areas.some(
+      (a) => a.role === AreaRole.Page && a.route !== undefined && pageRouteLoads(a.route),
+    )
   );
 }
 
