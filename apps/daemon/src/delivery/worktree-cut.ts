@@ -26,7 +26,7 @@ import { existsAsEntry, WORKTREE_LOCK_PREFIX } from '../git';
 import { githubRepoOf } from '../github';
 import { batchBranchName } from './branch-name';
 import { forTasks, startCards, worktreeCards, type CardText } from './cards';
-import { carryCiLogs, stagedCiLogsDir } from './ci-fix-logs';
+import { carryCiLogs, removeStagedCiLogs, stagedCiLogsDir } from './ci-fix-logs';
 import { stopCiFixing } from './ci-stop';
 import { refuseResolve } from './conflict-resolve-state';
 import { ghCall, networkCall, raiseIn, showNotice, type DeliveryContext } from './context';
@@ -229,6 +229,7 @@ export async function cutWorktree(
       const request = batch.ciFixOf === null ? { title: batch.title } : null;
       raiseIn(w, project.id, forTasks(card, plans.keys(), request));
     });
+    removeStagedCiLogs(ctx.worktreeRoot, batchId, ctx.logger);
   };
   // A function, so the checks after an await are not narrowed away by the one before it.
   const stopped = (): boolean => signal.aborted;

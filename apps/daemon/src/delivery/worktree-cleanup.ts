@@ -15,6 +15,7 @@ import {
 } from '../git';
 import { settleBranch } from './branch-cleanup';
 import { looseWork } from './build-output';
+import { removeStagedCiLogs } from './ci-fix-logs';
 import { removeComposeStacks } from './compose-stack-removal';
 import { baseConflictKey, baseKeptKey, keptWorktreeKey, worktreeCards } from './cards';
 import { hideNotices, raise, showNotice, withdraw, type DeliveryContext } from './context';
@@ -84,8 +85,12 @@ async function retire(
   const batch = getBatch(ctx.state.db, batchId);
   const path = batch.worktreePath;
   // First, so a crash after the worktree is gone still finds the record; what the lanes' compose
-  // projects held is no one's once the batch is over, whether or not the worktree stays.
-  if (FINISHED.includes(batch.state)) await removeComposeStacks(ctx, batch);
+  // projects held, and a fix's staged CI logs, are no one's once the batch is over, whether or not
+  // the worktree stays.
+  if (FINISHED.includes(batch.state)) {
+    removeStagedCiLogs(ctx.worktreeRoot, batchId, ctx.logger);
+    await removeComposeStacks(ctx, batch);
+  }
   if (path === null || !FINISHED.includes(batch.state)) return { kind: 'nothing' };
   const project = getProject(ctx.state.db, batch.projectId);
   const main = project.repoPath;
