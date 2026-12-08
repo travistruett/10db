@@ -16,6 +16,7 @@ import {
   getWorkstreamRow,
   type DbReader,
 } from '@10db/db';
+import { noRouteReason } from '../folders';
 import type { Git } from '../git';
 import { mapAtMost } from './map-at-most';
 
@@ -77,8 +78,21 @@ function holderOf(db: DbReader, project: ProjectDto, area: string): PassStartPag
 }
 
 /**
- * The picker's page areas, each with its route, its last committed change and the task holding it;
- * what the project lacks; and the first reason a pass can't open now, or null. Reads only.
+ * The tracked files the reason a page has no route is read from: none when every page has one, or
+ * before the first commit.
+ */
+async function filesForReasons(
+  git: Git,
+  project: ProjectDto,
+  pages: ProjectDto['areas'],
+): Promise<string[]> {
+  if (pages.every((page) => page.route !== undefined)) return [];
+  return git.filesAt(project.repoPath, 'HEAD').catch(() => []);
+}
+
+/**
+ * The picker's page areas, each with its route (or why it has none), its last committed change and the
+ * task holding it; what the project lacks; and the first reason a pass can't open now, or null. Reads only.
  */
 export function passStartPreview(deps: PassStartDeps, projectId: ProjectId): Promise<PassStartDto> {
   // One operation shares the checkout's trust check between every git call below, instead of each
@@ -90,17 +104,19 @@ async function readPreview(deps: PassStartDeps, projectId: ProjectId): Promise<P
   const project = getProject(deps.db, projectId);
   const pages = project.areas.filter((a) => a.role === AreaRole.Page);
   const rowReason = rowRefusal(deps.db, project);
-  const [lastChanged, lacks] = await Promise.all([
+  const [lastChanged, lacks, files] = await Promise.all([
     mapAtMost(pages, HISTORY_READS_AT_ONCE, (page) =>
       deps.git.lastChangedAt(project.repoPath, page.globs),
     ),
     lacksOf(deps, project),
+    filesForReasons(deps.git, project, pages),
   ]);
   return {
     pages: pages.map((page, i) => ({
       area: page.name,
       label: pageLabel(page),
       route: page.route ?? null,
+      ...(page.route === undefined ? { noRouteReason: noRouteReason(page.globs, files) } : {}),
       lastChangedAt: lastChanged[i] ?? null,
       heldBy: holderOf(deps.db, project, page.name),
     })),

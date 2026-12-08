@@ -77,6 +77,8 @@ describe('the Start Pass preview', () => {
         area: 'billing',
         label: 'Billing',
         route: null,
+        noRouteReason:
+          '10db found no single address for it; set one in Settings › Areas and Hazards.',
         lastChangedAt: null,
         heldBy: null,
       },
