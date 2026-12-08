@@ -445,17 +445,17 @@ async function runTogether(steps) {
   return steps.filter((_, i) => results[i]?.ok === false);
 }
 
-/** @returns {Step} the gate's knip step: whole-repo, a few seconds */
+/** @returns {Step} the gate's knip step: whole-repo, a few seconds, a cache hit on an unchanged tree */
 function knipStep() {
-  return { name: 'knip', command: 'pnpm', args: ['exec', 'knip'] };
+  return { name: 'knip', command: 'pnpm', args: ['exec', 'vp', 'run', 'knip'] };
 }
 
-/** @returns {Step} the repo rule tests, all of tests/repo */
+/** @returns {Step} the repo rule tests, all of tests/repo, a cache hit on an unchanged tree */
 function repoTestsStep() {
   return {
     name: 'repo rules',
     command: 'pnpm',
-    args: ['exec', 'vitest', 'run', 'tests/repo/'],
+    args: ['exec', 'vp', 'run', 'repo-tests'],
   };
 }
 
@@ -591,7 +591,7 @@ async function main() {
         {
           name: 'lint',
           command: 'pnpm',
-          args: ['exec', 'vp', 'check', '--no-fmt', '--deny-warnings'],
+          args: ['exec', 'vp', 'run', 'check'],
         },
       ])),
     );

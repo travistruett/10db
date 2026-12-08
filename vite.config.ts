@@ -88,7 +88,50 @@ const JS_FILES_OFF = {
   'typescript/use-unknown-in-catch-callback-variable': 'off',
 } as const;
 
+/**
+ * What a cached check reads: every file in the repo that is committed or could be, and nothing a run
+ * writes or another checkout owns. The lockfile and every manifest, tsconfig, lint config and the rule
+ * plugin in tools/lint-plugin/ are inside it, so a change to any of them is a cache miss. The tools'
+ * own files under node_modules are covered by the lockfile.
+ */
+const CHECK_INPUTS = [
+  { auto: true },
+  { pattern: '**', base: 'workspace' },
+  '!**/node_modules/**',
+  '!.git/**',
+  '!.gate/**',
+  '!.dev/**',
+  '!.10db/**',
+  '!.claude/worktrees/**',
+  '!scratch/**',
+  '!**/dist/**',
+  '!apps/desktop/dist-app/**',
+  '!apps/desktop/src-tauri/target/**',
+  '!**/.wrangler/**',
+] as const;
+
 export default defineConfig({
+  run: {
+    // CI starts from a clean checkout, so a cache there could only hide a run; locally the cache is
+    // node_modules/.vite/task-cache of the checkout, so each worktree has its own.
+    cache: { tasks: !process.env['CI'], scripts: false },
+    tasks: {
+      // The whole-repo lint with types: `vp run check` replays it when nothing it reads changed.
+      check: {
+        command: 'vp check --no-fmt --deny-warnings',
+        cache: { input: [...CHECK_INPUTS] },
+      },
+      knip: {
+        command: 'knip',
+        cache: { input: [...CHECK_INPUTS] },
+      },
+      // tests/repo reads git state and docs across the repo, so its inputs are the whole tree.
+      'repo-tests': {
+        command: 'vitest run tests/repo/',
+        cache: { input: [...CHECK_INPUTS] },
+      },
+    },
+  },
   lint: {
     options: {
       typeAware: true,

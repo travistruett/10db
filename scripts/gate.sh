@@ -86,7 +86,7 @@ for step in "${steps[@]}"; do
       fi
       ;;
     drift) run_step drift pnpm -s drift ;;
-    knip) run_step knip pnpm -s knip ;;
+    knip) run_step knip pnpm -s exec vp run knip ;;
     rust)
       if [[ -z "${GATE_SKIP_RUST:-}" ]] && command -v cargo > /dev/null 2>&1; then
         run_step rust make -s rust-check
