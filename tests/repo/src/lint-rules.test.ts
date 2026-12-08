@@ -1,60 +1,84 @@
-import { resolve } from 'node:path';
-import { ESLint } from 'eslint';
-import { describe, expect, it } from 'vitest';
+import { execFile } from 'node:child_process';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { RuleTester } from 'vite-plus/lint/plugins-dev';
+import { afterAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import narrowDbReads from '../../../tools/lint-plugin/narrow-db-reads.ts';
 import { repoRoot } from './workspace';
 
-// The probes are excluded from the normal lint run; `ignore: false` lints them anyway.
-const eslint = new ESLint({ cwd: repoRoot, ignore: false });
+const run = promisify(execFile);
 
-async function ruleIdsFor(probe: string): Promise<string[]> {
-  const [result] = await eslint.lintFiles([
-    resolve(repoRoot, 'tests/repo/fixtures/lint-probes', probe),
-  ]);
-  return (result?.messages ?? []).map((m) => m.ruleId ?? 'fatal');
+// The probes are excluded from the normal lint run, so they are linted from a copy outside the
+// repository with the repository's own config.
+const probeDir = mkdtempSync(join(tmpdir(), '10db-lint-probes-'));
+cpSync(resolve(repoRoot, 'tests/repo/fixtures/lint-probes'), probeDir, { recursive: true });
+writeFileSync(
+  join(probeDir, 'tsconfig.json'),
+  JSON.stringify({
+    compilerOptions: { strict: true, module: 'preserve', noEmit: true, types: [] },
+  }),
+);
+afterAll(() => {
+  rmSync(probeDir, { recursive: true, force: true });
+});
+
+const LintReport = z.object({
+  diagnostics: z.array(z.object({ code: z.string(), filename: z.string() })),
+});
+
+const diagnosticsIn = (stdout: string): string[] =>
+  LintReport.parse(JSON.parse(stdout.slice(stdout.indexOf('{')))).diagnostics.map(
+    (d) => `${d.code} ${d.filename.split('/').pop() ?? ''}`,
+  );
+
+/** The linter's JSON report: it exits non-zero when it finds something, which is the point here. */
+async function lintProbes(): Promise<string> {
+  try {
+    const { stdout } = await run(
+      resolve(repoRoot, 'node_modules/.bin/vp'),
+      ['lint', '-c', 'vite.config.ts', '--type-aware', '--format', 'json', probeDir],
+      { cwd: repoRoot },
+    );
+    return stdout;
+  } catch (error) {
+    if (error instanceof Error && 'stdout' in error && typeof error.stdout === 'string')
+      return error.stdout;
+    throw error;
+  }
 }
 
 describe('lint rules fire', () => {
-  it('reports floating promises (type-aware rules are on)', async () => {
-    expect(await ruleIdsFor('floating-promise.ts')).toContain(
-      '@typescript-eslint/no-floating-promises',
-    );
+  it('reports what the probes break: a floating promise, git without an env, a deep import', async () => {
+    const found = diagnosticsIn(await lintProbes());
+    expect(found).toContain('typescript(no-floating-promises) floating-promise.ts');
+    expect(found).toContain('10db(git-env-in-tests) git-spawn.test.ts');
+    expect(found).toContain('eslint(no-restricted-imports) deep-import.ts');
   });
 
-  it('reports test code that runs git without naming its environment', async () => {
-    expect(await ruleIdsFor('git-spawn.test.ts')).toContain('no-restricted-syntax');
-  });
-
-  it('reports deep imports into a workspace package', async () => {
-    expect(await ruleIdsFor('deep-import.ts')).toContain('no-restricted-imports');
-  });
-
-  describe('full-list readers', () => {
-    const source =
+  describe('narrow-db-reads', () => {
+    RuleTester.describe = describe;
+    RuleTester.it = it;
+    const code =
       "import { listWorkstreams } from '@10db/db';\nexport const read = listWorkstreams;\n";
+    const at = (file: string) => ({ code, filename: resolve(repoRoot, file) });
 
-    // The text is linted as if it were the named file, which must exist for the type-aware parser.
-    async function messagesFor(file: string): Promise<string[]> {
-      const [result] = await eslint.lintText(source, { filePath: resolve(repoRoot, file) });
-      return (result?.messages ?? [])
-        .filter((m) => m.ruleId === 'no-restricted-imports')
-        .map((m) => m.message);
-    }
-
-    it('keeps engine code from importing one and names the narrow query', async () => {
-      for (const file of [
+    new RuleTester().run('narrow-db-reads', narrowDbReads, {
+      valid: [
+        at('apps/daemon/src/daemon/services.ts'),
+        at('apps/daemon/src/scheduler/scheduler.test.ts'),
+      ],
+      invalid: [
         'apps/daemon/src/scheduler/scheduler.ts',
         'apps/daemon/src/watcher/watcher.ts',
         'apps/daemon/src/inbox/service.ts',
         'apps/daemon/src/trust/index.ts',
-      ]) {
-        const [message] = await messagesFor(file);
-        expect(message, file).toContain('listWorkstreamPlaces');
-      }
-    });
-
-    it('lets the API list routes and tests import one', async () => {
-      expect(await messagesFor('apps/daemon/src/daemon/services.ts')).toEqual([]);
-      expect(await messagesFor('apps/daemon/src/scheduler/scheduler.test.ts')).toEqual([]);
+      ].map((file) => ({
+        ...at(file),
+        errors: [{ message: /listWorkstreamPlaces/ }],
+      })),
     });
   });
 });
