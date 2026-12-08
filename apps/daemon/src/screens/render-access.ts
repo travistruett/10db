@@ -177,6 +177,8 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "Start Pass's preview reads Your folder with git: its changed files, its branch and the base.",
   '/passes/:passId/tasks/:taskId/take-out':
     "A take-out's shared changes are read by running git in Your folder, and no screen draws them.",
+  '/passes/:passId/copy-log':
+    "A pass's copy log is a running command's output, and only the UI Workbench draws it.",
   '/passes/:passId/close':
     "A pass's close lists are read by running git in Your folder, and only the UI Workbench draws them.",
   '/passes/:passId/pull-request':

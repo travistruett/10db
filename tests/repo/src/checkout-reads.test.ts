@@ -108,6 +108,7 @@ const BY_PATH: Record<string, string> = {
   'pictures/sign-in.ts': DATA_DIR,
   'pictures/storage-state.ts': DATA_DIR,
   'plan-record/export.ts': BUILDER_PICKED,
+  'preview/log-tail.ts': DATA_DIR,
   'plan-record/read-bundle.ts': BUILDER_PICKED,
   'projects/project-icons.ts': DATA_DIR,
   'review-door/door-host.ts': DATA_DIR,

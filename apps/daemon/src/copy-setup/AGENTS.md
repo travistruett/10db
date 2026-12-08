@@ -5,7 +5,8 @@ for a stack project whose app can't start in a pass's copy from what 10db infers
 commands once and 10db saves them after checking them itself.
 
 - **The session is a lane of a task 10db makes** (`copySetupTask`, `brief.ts`: its description is the brief, one
-  area, `Light` rigor). The task's row carries `tasks.copy_setup_pass_id` (`insertCopySetupTask`, `packages/db`),
+  area plus the project-scoped hazards that list commands (so its run starts holding their claims and the guard lets
+  its start script run them), `Light` rigor). The task's row carries `tasks.copy_setup_pass_id` (`insertCopySetupTask`, `packages/db`),
   which keeps it off the Board (`listTasks`) and offers its lane the two tools; its workstream is planned in the
   pass's own batch, so it runs in the copy on the project's account, Claude Code or Codex, with that provider's
   judge on each Bash call. Its command env carries `PORT`, `TENDB_APP_URL` (the port 10db picked and wrote to
@@ -40,6 +41,16 @@ commands once and 10db saves them after checking them itself.
   unhealthy run runs the teardown again, restores and answers `cannot`; only Try Again re-enters. The last clean
   teardown (the handed one, else the last recorded one) is pinned as the pass's as soon as the session ends, a
   stop included, when none is pinned.
+- **The brief runs the saved command first** (`copySetupTask`): when the project's start command runs in copies (`copyStartCommand`), whatever the failure,
+  it says to run it as it is, give the call the longest tool timeout (a start may build a database and a tool call has
+  its own limit; fall back to a background run with a log under the copy's run folder), keep it and its teardown when it
+  brings the app up, and change it only for a failure it shows. A timed-out start never sends a session
+  (`pass-apps.ts`: `timedOut` fails the pass at App for Try Again).
+- **The setup task holds the project's claims for its run**: its areas are the setup area plus each project-scoped
+  hazard that lists commands, so the run starts holding them and the guard lets its start script run those commands. It
+  commits nothing, so the runner skips `migrationsBaseFirst` for it (a `held` result would drop the claim, a conflict
+  would turn the lane into a merge). Its own check of the handed commands records its log with `copyLog`, read through
+  `GET /passes/:passId/copy-log` like the pass app's.
 - `delivery/pass-copy.ts` runs the setup at `setting_up` and, once it answers `saved`, starts the pass's app with
   the saved command like any pass's.
 - `save_copy_setup` takes a dev login only for copies (`copyDevLoginCommand`): the brief hands the session the

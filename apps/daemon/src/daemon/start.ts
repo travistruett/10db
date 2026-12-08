@@ -3722,6 +3722,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onWorkQueued: () => {
       delivery.onWorkQueued();
     },
+    copyLog: (passId, log) => {
+      passApps.setupLog(passId, log);
+    },
     clock,
     logger: logger.child({ component: 'copy-setup' }),
     waitsAtHold: (id) => {

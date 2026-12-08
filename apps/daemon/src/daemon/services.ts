@@ -1114,6 +1114,11 @@ export function createServices(deps: {
     goalPassPages: (goalId) => goalPassPages({ db, git: deps.git }, goalId),
     taskTurns: (taskId) => taskTurns({ db, git: deps.git, files: turnFiles }, taskId),
     turnActivity: (turnId) => turnLog(db, turnId),
+    passCopyLog: async (passId) => {
+      const { state } = getPass(db, passId).copy;
+      const running = state === PassCopyState.Starting || state === PassCopyState.SettingUp;
+      return { tail: running ? await deps.passApps.copyLog(passId) : '' };
+    },
     openedTurn: (taskId, turnId) => {
       openTurn(deps.state, taskId, turnId);
     },

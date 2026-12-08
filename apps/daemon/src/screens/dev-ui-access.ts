@@ -154,6 +154,7 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/pass-start': "Start Pass's preview reads Your folder with git.",
   '/passes/:passId/tasks/:taskId/take-out': "A take-out's shared changes are read with git.",
   '/passes/:passId/close': "A pass's close lists are read with git.",
+  '/passes/:passId/copy-log': "A pass's copy log is a running command's output.",
   '/passes/:passId/pull-request': "Reading a pass's pull request runs gh.",
   '/dev-ui/connection': "The dev UI's own token is for the 10db app's Open Page.",
   '/slack/members': "The workspace's people are read from Slack, which the dev UI never reaches.",

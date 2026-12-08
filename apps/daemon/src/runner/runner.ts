@@ -8929,6 +8929,9 @@ export function createRunner(opts: RunnerOptions): Runner {
   async function migrationsBaseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     if (!opts.migrationsBase) return false;
     const row = getWorkstreamRow(db, id);
+    // A setup session commits nothing, so numbering its migrations after the base is moot; sending it to
+    // merge or dropping its claim would only put back the refusal the claim is there to prevent.
+    if (copySetupPassOf(db, row.taskId) !== null) return false;
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
     const claim = activeClaims(db, id).find(
       (c) => c.kind === ClaimKind.Hazard && c.name === MIGRATIONS_HAZARD,

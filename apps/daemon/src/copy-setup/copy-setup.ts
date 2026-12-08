@@ -42,7 +42,14 @@ import {
   type SignedInLoadAt,
   type SignInDeps,
 } from '../pictures';
-import { appStatusAt, freePort, openPreviewLedger, type PreviewLedgers } from '../preview';
+import {
+  appStatusAt,
+  freePort,
+  maskedTail,
+  openPreviewLedger,
+  type CopyLogSource,
+  type PreviewLedgers,
+} from '../preview';
 import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { copySetupTask, isSignInOnly, SETUP_BUDGET_MS } from './brief';
@@ -101,6 +108,11 @@ export interface CopySetupDeps {
   readonly freePort?: (preferred: number | null) => Promise<number>;
   /** Where the app a check starts is remembered, so it is ended and a dead daemon's is reaped; null keeps none. */
   readonly ledgers?: PreviewLedgers | null;
+  /**
+   * Where 10db's own run of the handed app command writes its output (null: none now), so the pass's copy log
+   * shows it during the check. A path is read as the command prints; a tail is what it printed once it returned.
+   */
+  readonly copyLog?: (passId: PassId, log: CopyLogSource | null) => void;
   /** Waits `ms` unless `signal` aborts first; a timer by default. */
   readonly pause?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly timing?: Partial<CopySetupTiming>;
@@ -500,6 +512,9 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         {
           port: facts.appPort,
           envFiles: await envFilesOf(project.repoPath, pass.startSha, folder),
+          onLog: (path: string) => {
+            deps.copyLog?.(passId, { path });
+          },
           // Kept only when a ledger can end it.
           ...(ledger === null
             ? {}
@@ -511,6 +526,8 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         },
       );
       release = ran.release;
+      // The run removed its log; what it printed stays readable until the check ends.
+      deps.copyLog?.(passId, ran.ok ? { tail: maskedTail(ran.printed) } : null);
       if (isStopped(signal)) return { kind: 'stopped' };
       if (!ran.ok) return await unhealthy(ran.problem, ran.output);
       const route = firstRoutedPage(project);
@@ -541,6 +558,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         }
       }
     } finally {
+      deps.copyLog?.(passId, null);
       await endApp();
     }
 

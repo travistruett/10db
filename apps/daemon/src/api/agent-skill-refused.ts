@@ -217,6 +217,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /passes',
   'GET /passes/:passId',
   'GET /passes/:passId/close',
+  'GET /passes/:passId/copy-log',
   'GET /passes/:passId/pull-request',
   'GET /passes/:passId/tasks/:taskId/take-out',
   'GET /people',

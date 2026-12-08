@@ -12,6 +12,7 @@ import {
   type TaskInput,
 } from '@10db/contracts';
 import { COPY_RUN_FOLDER_PREFIX } from '../git';
+import { projectScopedHazards } from './lane-hazards';
 
 // The setup session's task (spec §5.3): its description is the session's brief. The task is 10db's own
 // errand in one pass's copy and is never listed on the Board.
@@ -26,6 +27,13 @@ function setupArea(project: Pick<ProjectDto, 'areas'>): string | null {
     project.areas.find((a) => a.role !== AreaRole.Page) ??
     project.areas[0];
   return area?.name ?? null;
+}
+
+/** The names of the project-scoped hazards that list commands: the ones the guard asks about when unclaimed. */
+function setupHazardNames(project: Pick<ProjectDto, 'hazards'>): string[] {
+  return projectScopedHazards(project.hazards)
+    .filter((h) => h.commands.length > 0)
+    .map((h) => h.name);
 }
 
 /** Where the builder's own stack answers, as a sentence part that ends the clause it sits in. */
@@ -61,6 +69,7 @@ export interface CopySetupBrief {
     ProjectDto,
     | 'name'
     | 'areas'
+    | 'hazards'
     | 'copyTeardownCommand'
     | 'appUrl'
     | 'appStartCommand'
@@ -96,12 +105,19 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
   ];
   const signInOnly = brief.signInFailure === true && isSignInOnly(project);
   const saved = copyStartCommand(project);
-  if (saved !== null)
-    paragraphs.push(
-      signInOnly
-        ? `10db already saved an app command and a teardown for ${project.name}'s copies, and the only thing missing is a sign-in that works in a copy. Don't repeat the app, teardown, app sequence: start the saved app once if your login needs it, write and run the copy dev login below, then hand over the saved commands unchanged as appCommand and teardownCommand and your login as copyDevLoginCommand. 10db starts the app itself and checks the sign-in before it saves anything. The saved app command:\n${saved}\nThe saved teardown:\n${project.copyTeardownCommand ?? ''}`
-        : `10db already saved an app command for ${project.name}'s copies. When the failure below is only the sign-in, keep it: run it, its teardown and it again as above, and hand it over unchanged.\n${saved}`,
-    );
+  if (saved !== null) {
+    if (signInOnly)
+      paragraphs.push(
+        `10db already saved an app command and a teardown for ${project.name}'s copies, and the only thing missing is a sign-in that works in a copy. Don't repeat the app, teardown, app sequence: start the saved app once if your login needs it, write and run the copy dev login below, then hand over the saved commands unchanged as appCommand and teardownCommand and your login as copyDevLoginCommand. 10db starts the app itself and checks the sign-in before it saves anything. The saved app command:\n${saved}\nThe saved teardown:\n${project.copyTeardownCommand ?? ''}`,
+      );
+    // Read before anything else: the saved command is the first thing to try, whatever the failure was.
+    else
+      paragraphs.splice(
+        1,
+        0,
+        `10db already saved an app command for ${project.name}'s copies. Before anything below, run it exactly as it is and let it take the time it needs: it may build a database, which takes minutes. A tool call has its own time limit (a shell tool may stop a call after two minutes by default): give the call the longest timeout the tool allows, so the exact command is the call that exits 0, and if it still stops, run it in the background with its output going to a log file under ${COPY_RUN_FOLDER_PREFIX}$TENDB_COPY_ID and read that log until the app answers or the command exits. Never judge the command failed because your own tool call timed out. If it brings the app up, keep it and its teardown unchanged: run the teardown and it again as below, and hand them over as they are. Change it only for a failure it shows, and say what you changed and why in your last message.\n${saved}`,
+      );
+  }
   if (project.devLoginCommand !== null) {
     paragraphs.push(
       [
@@ -121,7 +137,9 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
     acceptanceCriteria: [
       `${SAVE_COPY_SETUP_TOOL} was called with commands that ran and exited 0, or ${CANNOT_SET_UP_COPY_TOOL} was called with plain words`,
     ],
-    areas: [area],
+    // The run starts holding the project-scoped hazards that name commands, so the guard lets its start
+    // script run those commands instead of refusing them as unread; a busy one shows as a wait.
+    areas: [area, ...setupHazardNames(project)],
     rigor: Rigor.Light,
   };
 }

@@ -20,8 +20,14 @@ import { browserDir } from './storage-state';
 // Pictures of the copy's work are then taken there, before it lands. Its output may name the copy's
 // databases, so its log is kept as a dev login's is: 0600 under the data directory, removed once read.
 
-/** The longest a copy's app may take to come up and print its address. */
-const COPY_APP_TIMEOUT_MS = 300_000;
+/**
+ * The longest a copy's app may take to come up and print its address. A command may rebuild a database
+ * template for the copy's migrations first, which takes minutes.
+ */
+const COPY_APP_TIMEOUT_MS = 20 * 60_000;
+
+/** The most of its last output line a timed-out command's problem quotes. */
+const LAST_LINE_CHARS = 200;
 
 /** How long a copy's app has to answer at the address it was told, when its command printed none. */
 const COPY_APP_ANSWER_MS = 180_000;
@@ -39,6 +45,8 @@ export type CopyAppResult =
       readonly appUrl: AppUrl;
       /** Milliseconds from running the command to reading the address it printed: the stack's start-to-ready time. */
       readonly readyMs: number;
+      /** Everything the command printed, unmasked: a reader shows only what it masks. */
+      readonly printed: string;
       /**
        * Only for a run given `app.onSpawn`: removes the run's sandbox temp dir, which the app it left
        * running still uses. Call it once those processes are ended.
@@ -47,8 +55,11 @@ export type CopyAppResult =
     }
   | {
       readonly ok: false;
+      /** A sentence saying what went wrong, by itself. */
       readonly problem: string;
       readonly output: string;
+      /** The command ran out of time; its output ends with the line it was on. */
+      readonly timedOut?: true;
       /** As on success: set when the run left processes up that the caller must end first. */
       readonly release?: () => Promise<void>;
     };
@@ -98,6 +109,11 @@ export interface CopyAppServing {
    * is told their process group's leader so the caller can end them; the caller then owns them.
    */
   readonly onSpawn?: (pid: number) => void;
+  /**
+   * Told the path of the run's output log once it exists, while the command runs; the log is removed when
+   * the run ends. Its content is unmasked: a reader shows only what it masks.
+   */
+  readonly onLog?: (path: string) => void;
 }
 
 /**
@@ -148,6 +164,7 @@ async function startCopyApp(
   const logPath = join(dir, `copy-app-${String(deps.now())}.log`);
   // Made before the command runs, so the runner's write keeps this mode.
   closeSync(openSync(logPath, 'wx', 0o600));
+  app?.onLog?.(logPath);
   const port = app?.port ?? copyAppPort(copy.copyId);
   let printed: string;
   let release: (() => Promise<void>) | undefined;
@@ -173,12 +190,21 @@ async function startCopyApp(
       signal,
     });
     release = result.release;
-    if (result.timedOut)
+    if (result.timedOut) {
+      const output = loginOutputTail(result.tail);
+      const last = output
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+        .at(-1);
       return {
         ok: false,
-        problem: `${IN_COPY} did not finish in ${String(COPY_APP_TIMEOUT_MS / 1000)} seconds`,
-        output: loginOutputTail(result.tail),
+        problem: `${IN_COPY} ran out of time after ${String(COPY_APP_TIMEOUT_MS / 60_000)} minutes${last === undefined ? '' : ` while: ${last.slice(0, LAST_LINE_CHARS)}`}`,
+        output,
+        timedOut: true,
+        ...(release === undefined ? {} : { release }),
       };
+    }
     if (result.aborted) return { ok: false, problem: `${IN_COPY} was stopped`, output: '' };
     if (result.exitCode !== 0)
       return {
@@ -220,5 +246,11 @@ async function startCopyApp(
         : `${IN_COPY} printed no address, and nothing answered at ${appUrl} within ${String(COPY_APP_ANSWER_MS / 1000)} seconds`,
       loginOutputTail(printed),
     );
-  return { ok: true, appUrl, readyMs: Math.max(0, deps.now() - startedAt), ...kept };
+  return {
+    ok: true,
+    appUrl,
+    readyMs: Math.max(0, deps.now() - startedAt),
+    printed,
+    ...kept,
+  };
 }

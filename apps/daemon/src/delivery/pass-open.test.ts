@@ -318,6 +318,7 @@ describe('a pass opens in its own copy', () => {
       restart: () => Promise.resolve(),
       stop: () => Promise.resolve(),
       address: () => null,
+      copyLog: () => Promise.resolve(''),
     },
     setup: {
       run: () => Promise.resolve({ kind: 'cannot', problem: 'no setup here', tried: [] }),

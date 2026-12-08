@@ -207,6 +207,7 @@ import type {
   PassCloseAnswerDto,
   PassCloseContinueDto,
   PassClosePreviewDto,
+  PassCopyLogDto,
   PassCloseRequest,
   PassJoinRequest,
   PassOpenRequest,
@@ -602,6 +603,11 @@ export interface ApiServices extends PlanRecordServices {
   taskTurns(taskId: TaskId): Promise<PassTurnWithFilesDto[]>;
   /** A turn's log, oldest first (Show Log). */
   turnActivity(turnId: PassTurnId): TurnActivityDto[];
+  /**
+   * The last lines its app command has printed, masked, while the pass's copy is starting or being set up;
+   * empty at any other time.
+   */
+  passCopyLog(passId: PassId): Promise<PassCopyLogDto>;
   /** Notes the builder opened the Ready page of this turn, the first time only; 409 for another task's turn. */
   openedTurn(taskId: TaskId, turnId: PassTurnId): void;
   /**
