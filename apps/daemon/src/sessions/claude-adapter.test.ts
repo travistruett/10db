@@ -9,7 +9,7 @@ import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { testPolicy } from '../../test/fixtures';
 import { silentLogger } from '../log';
-import type { LaneSandboxSpec } from '../sandbox';
+import { ENV_NAME_DENIES, OpenReadsScope, type LaneSandboxSpec } from '../sandbox';
 import { createClaudeAdapter } from './claude-adapter';
 import type { QueryFn } from './claude-session';
 import { initMessage, resultMessage } from './claude-test-support';
@@ -246,6 +246,63 @@ describe("a sandboxed lane with the builder's harness settings", () => {
       },
     });
     expect(loaded.prompts).toBe(1);
+  });
+
+  it('starts an open chat again on the closed profile when Claude Code does not report its globs', async () => {
+    const closedSettings = sandbox.settings;
+    const open: LaneSandboxSpec = {
+      ...sandbox,
+      settings: {
+        ...sandbox.settings,
+        filesystem: { ...sandbox.settings.filesystem, denyRead: [...ENV_NAME_DENIES] },
+      },
+      openReads: {
+        scope: OpenReadsScope.Machine,
+        projects: [],
+        secretFiles: [],
+        credentialStores: [],
+        closedRegions: [],
+        templates: [],
+      },
+      closedSettings,
+      askRules: [],
+    };
+    // Claude Code reports the sandbox on but only one of the two globs.
+    const loadedSettings = {
+      effective: {
+        sandbox: { enabled: true, filesystem: { denyRead: [ENV_NAME_DENIES[0]] } },
+        permissions: { ask: [] },
+      },
+    };
+    const fake = fakeQuery([initMessage()], plan, [], loadedSettings);
+    const started: unknown[] = [];
+    const query: QueryFn = (args) => {
+      started.push(args.options.sandbox);
+      return fake.query(args);
+    };
+    const session = createClaudeAdapter({
+      claudePath: '/usr/local/bin/claude',
+      pluginDir: '/harness',
+      logger: silentLogger,
+      query,
+      stopGraceMs: 1_000,
+      signInCheck: () => Promise.resolve('signed_in'),
+    }).open({ ...spec, sandbox: open });
+    const events: SessionEvent[] = [];
+    const drained = (async () => {
+      for await (const event of session.events) events.push(event);
+    })();
+    const deadline = Date.now() + 5_000;
+    while (fake.inputs.length === 0 && events.at(-1)?.type !== 'ended' && Date.now() < deadline)
+      await new Promise((resolve) => setImmediate(resolve));
+    await session.stop();
+    await drained;
+
+    // Two starts: the open profile, then the closed one; one prompt, which tells the chat.
+    expect(started).toEqual([open.settings, closedSettings]);
+    expect(fake.inputs).toHaveLength(1);
+    expect(JSON.stringify(fake.inputs[0]?.message)).toContain('read only the project');
+    expect(events.filter((event) => event.type === 'ended')).toHaveLength(1);
   });
 });
 
