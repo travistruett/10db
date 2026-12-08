@@ -1,4 +1,9 @@
-import { ConversationItemAuthor, ConversationItemKind, parseItemBody } from '@10db/contracts';
+import {
+  ConversationItemAuthor,
+  ConversationItemKind,
+  parseItemBody,
+  type ConversationFileId,
+} from '@10db/contracts';
 import type { ConversationItemRow } from '@10db/db';
 
 // Sessions spec §7.3 (Do it): the chat so far, read back for a fresh session; it never carries a request that
@@ -7,11 +12,17 @@ import type { ConversationItemRow } from '@10db/db';
 /** The most characters of the conversation a fresh session or a brief is given, newest kept. */
 export const DIGEST_MAX_CHARS = 12_000;
 
+/** The lines that name the files a message attached, each with its path. */
+export type AttachedFileLines = (ids: readonly ConversationFileId[]) => readonly string[];
+
 /**
  * The chat's lines, `Builder:` and `You:`, left out of every brief request and the agent's items of the turn
  * it began, so no earlier request (cancelled, expired or before a restart) leaks "Change nothing" anywhere.
  */
-export function chatLines(items: readonly ConversationItemRow[]): string[] {
+export function chatLines(
+  items: readonly ConversationItemRow[],
+  fileLines: AttachedFileLines,
+): string[] {
   const lines: string[] = [];
   let inBriefTurn = false;
   for (const item of items) {
@@ -20,7 +31,8 @@ export function chatLines(items: readonly ConversationItemRow[]): string[] {
       // A carry-on is 10db's line to the session, not something the builder said.
       if (body.purpose === 'carry_on') continue;
       inBriefTurn = body.purpose === 'brief';
-      if (!inBriefTurn) lines.push(`Builder: ${body.text}`);
+      if (!inBriefTurn)
+        lines.push([`Builder: ${body.text}`, ...fileLines(body.attached ?? [])].join('\n'));
     } else if (
       item.kind === ConversationItemKind.AgentMessage &&
       item.author === ConversationItemAuthor.Agent &&
@@ -33,8 +45,12 @@ export function chatLines(items: readonly ConversationItemRow[]): string[] {
 }
 
 /** The newest `max` characters of the chat's lines, cut at the front with an ellipsis. */
-export function digestText(items: readonly ConversationItemRow[], max = DIGEST_MAX_CHARS): string {
+export function digestText(
+  items: readonly ConversationItemRow[],
+  fileLines: AttachedFileLines,
+  max = DIGEST_MAX_CHARS,
+): string {
   if (max <= 1) return '';
-  const text = chatLines(items).join('\n\n');
+  const text = chatLines(items, fileLines).join('\n\n');
   return text.length > max ? `…${text.slice(text.length - max + 1)}` : text;
 }

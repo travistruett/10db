@@ -20,13 +20,14 @@ import {
 } from '@10db/db';
 import type { StateStore } from '../events';
 import { checkShotsOf, missingLines, type Pictures } from '../pictures';
+import { isMockupRow, pictureOf } from './mockup-rows';
 import { designReviewNote, type DesignReviewTask } from './policy';
 import { rehearsalTasks, type RehearsalTask } from './review';
 import type { ReviewerJob } from './reviewer-runs';
 
 // Plan-in-sessions spec §4, "Design review": for each pending task that has a mock-up and a page area,
-// the mock-up is drawn to a picture and the page is shot as it is now, and the review turn is told where
-// the pictures lie. The turn is queued only once the pictures are taken.
+// an HTML mock-up is drawn to a picture (a picture mock-up already is one) and the page is shot as it is
+// now, and the review turn is told where the pictures lie. The turn is queued only once they are taken.
 
 /** One task a Design review reads: its mock-up, and the routes of its page areas. */
 export interface DesignTarget {
@@ -52,8 +53,8 @@ function pageRoutesOf(
 }
 
 /**
- * The pending tasks a Design review reads: each with a mock-up (the approved one, else the newest) and at
- * least one page area with a route; narrowed to some proposals when the builder chose them.
+ * The pending tasks a Design review reads: each with a mock-up (the approved one, else the newest, HTML or
+ * picture) and at least one page area with a route; narrowed to some proposals when the builder chose them.
  */
 export function designTargets(
   db: DbReader,
@@ -61,21 +62,14 @@ export function designTargets(
   areas: readonly Pick<AreaDef, 'name' | 'role' | 'route'>[],
   proposalIds?: readonly ShapeProposalId[],
 ): DesignTarget[] {
-  const allMockups = listShapeAttachments(db, shapeId);
-  const mockups = allMockups.filter((a) => a.kind === 'mockup');
+  const mockups = listShapeAttachments(db, shapeId).filter(isMockupRow);
   return rehearsalTasks(db, shapeId)
     .filter((t) => proposalIds === undefined || proposalIds.includes(t.proposalId))
     .flatMap((task) => {
       const routes = pageRoutesOf(areas, task.areas);
       const mine = mockups.filter((a) => a.key === task.taskKey);
       const mockup = mine.findLast((a) => a.approvedAt !== null) ?? mine.at(-1);
-      // A key whose approved mock-up is a picture is not drawn here: the picture is the target.
-      const approvedPicture = allMockups.some(
-        (a) => a.key === task.taskKey && a.kind === 'image' && a.approvedAt !== null,
-      );
-      return routes.length === 0 || mockup === undefined || approvedPicture
-        ? []
-        : [{ task, mockup, routes }];
+      return routes.length === 0 || mockup === undefined ? [] : [{ task, mockup, routes }];
     });
 }
 
@@ -99,6 +93,35 @@ function intoPlanFolder(dir: string, sha256: string, from: string): string {
   const to = join(folder, `${sha256}.png`);
   if (!existsSync(to)) copyFileSync(from, to);
   return to;
+}
+
+/** The picture of one target's mock-up: where the session reads it, or why there is none. */
+async function mockupPictureOf(
+  deps: DesignReviewDeps,
+  shapeId: ShapeId,
+  project: ProjectDto,
+  mockup: ShapeAttachmentRow,
+): Promise<{
+  readonly path: string | null;
+  /** The drawn PNG's hash, which names it under `screens/`; a dropped picture has none there. */
+  readonly sha256: string | null;
+  readonly missing: readonly string[];
+}> {
+  if (mockup.kind === 'image') {
+    // A dropped picture already lies in the plan's folder, under the extension its bytes are.
+    const picture = pictureOf(deps.state.db, shapeId, mockup);
+    return picture === null
+      ? { path: null, sha256: null, missing: ['the mock-up’s picture is gone'] }
+      : { path: picture.file.storedPath, sha256: null, missing: [] };
+  }
+  const drawn = await deps.pictures.drawMockup(project.id, mockup.body);
+  return 'sha256' in drawn
+    ? {
+        path: intoPlanFolder(deps.planFilesDir(shapeId), drawn.sha256, drawn.path),
+        sha256: drawn.sha256,
+        missing: [],
+      }
+    : { path: null, sha256: null, missing: [`the mock-up could not be drawn: ${drawn.missing}`] };
 }
 
 /**
@@ -125,7 +148,7 @@ export async function runDesignReview(
   const designMd = designMdPath(project);
   const read: DesignReviewTask[] = [];
   for (const target of targets) {
-    const drawn = await deps.pictures.drawMockup(project.id, target.mockup.body);
+    const mockup = await mockupPictureOf(deps, shapeId, project, target.mockup);
     const shots = checkShotsOf(target.routes, taken);
     deps.state.write((ctx) =>
       insertDesignCheck(ctx, {
@@ -134,7 +157,7 @@ export async function runDesignReview(
         taskId: null,
         attachmentId: target.mockup.id,
         purpose: DesignCheckPurpose.PlanReview,
-        mockupSha256: 'sha256' in drawn ? drawn.sha256 : null,
+        mockupSha256: mockup.sha256,
         shots,
         designMdPath: designMd,
       }),
@@ -143,14 +166,11 @@ export async function runDesignReview(
       effortKey: target.task.effortKey,
       taskKey: target.task.taskKey,
       text: target.task.text,
-      mockup: 'sha256' in drawn ? intoPlanFolder(dir, drawn.sha256, drawn.path) : null,
+      mockup: mockup.path,
       shots: taken.shots
         .filter((s) => target.routes.includes(s.route))
         .map((s) => ({ route: s.route, path: intoPlanFolder(dir, s.sha256, s.path) })),
-      missing: [
-        ...('missing' in drawn ? [`the mock-up could not be drawn: ${drawn.missing}`] : []),
-        ...missingLines(target.routes, taken),
-      ],
+      missing: [...mockup.missing, ...missingLines(target.routes, taken)],
     });
   }
   const { note, instruction, brief } = designReviewNote(read, designMd);

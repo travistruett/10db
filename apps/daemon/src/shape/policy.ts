@@ -156,7 +156,7 @@ ${REPORTING} Use severity high only for something that would make the work fail 
   'tendb-design': {
     description:
       "Compares one task's mock-up with pictures of the app as it is now and the project's DESIGN.md, and reports where the design would not fit.",
-    prompt: `You review ONE task's design. The session gives you the effortKey, the taskKey, the task, and file paths: the mock-up drawn to a picture, pictures of the app's page or pages as they are now (or why there are none), and the project's DESIGN.md when it has one. Read each picture with Read, which shows it to you, and read DESIGN.md.
+    prompt: `You review ONE task's design. The session gives you the effortKey, the taskKey, the task, and file paths: the mock-up as a picture, pictures of the app's page or pages as they are now (or why there are none), and the project's DESIGN.md when it has one. Read each picture with Read, which shows it to you, and read DESIGN.md.
 
 Compare the mock-up with DESIGN.md, and with the app now: layout and hierarchy, the tokens (colors, spacing, type), and the components it uses against the ones the app already has, so the new page looks like it belongs. Then look for what a builder would hit that the mock-up does not show: an empty, loading or error state, long text, a narrow window, a control the app has that it leaves out. Say what is missing from the evidence (no picture of the app, no DESIGN.md) and judge on what you have.
 
@@ -392,7 +392,7 @@ export interface DesignReviewTask {
   readonly taskKey: string;
   /** The task in full, as the rehearsal reads it. */
   readonly text: string;
-  /** The drawn mock-up's PNG path, or null when it could not be drawn. */
+  /** The mock-up's picture (the drawn HTML, or the dropped picture), or null when there is none. */
   readonly mockup: string | null;
   readonly shots: readonly { readonly route: string; readonly path: string }[];
   /** What is missing from the evidence, each in a line. */
@@ -414,7 +414,8 @@ export function designReviewNote(
       [
         `- effortKey ${t.effortKey} · taskKey ${t.taskKey}`,
         indented(t.text),
-        `  Mock-up picture: ${t.mockup ?? 'none (it could not be drawn)'}`,
+        // A `Missing:` line below says why there is none.
+        `  Mock-up picture: ${t.mockup ?? 'none'}`,
         ...t.shots.map((s) => `  The page ${s.route} now: ${s.path}`),
         ...t.missing.map((m) => `  Missing: ${m}`),
       ].join('\n'),

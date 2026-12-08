@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { InvalidError } from './errors';
-import { InboxItemId, TaskId } from './ids';
+import { ConversationFileId, InboxItemId, TaskId } from './ids';
 import { SecondOpinionBody } from './second-opinion';
 import { ToolCallView } from './tool-call-view';
 
@@ -126,6 +126,11 @@ export const ConversationItemBody = {
   message: z.object({
     text: z.string(),
     mentions: z.array(z.string()).optional(),
+    /**
+     * The conversation's dropped files this message was sent with. The text names none of their paths: delivery
+     * adds each file's path to what the agent is sent.
+     */
+    attached: z.array(ConversationFileId).optional(),
     /** Set on the request that asks the agent for a task's brief, which no digest or brief repeats; `carry_on` marks the message that resumes a turn after the builder's choice. */
     purpose: z.enum(['brief', 'carry_on']).optional(),
     /** What the builder reads in the thread in place of `text`, for a line 10db wrote to the agent. */

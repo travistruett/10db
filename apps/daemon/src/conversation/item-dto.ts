@@ -11,9 +11,11 @@ import type { ConversationItemRow } from '@10db/db';
 // Sessions spec §10: a stored item as the UI reads it. The body is parsed as its kind's, the boundary
 // a row read from the database crosses.
 
-/** What the conversation's other rows add to an item: a message's pictures, a notice's offer. */
+/** What the conversation's other rows add to an item: a message's pictures and files, a notice's offer. */
 export interface ItemExtras {
   readonly files: readonly ConversationFileDto[];
+  /** The dropped files the message was sent with; absent for an owner whose messages carry none. */
+  readonly attached?: readonly ConversationFileDto[];
   readonly offer: NoticeOffer | null;
 }
 
@@ -45,6 +47,7 @@ export function itemDtoOf(
         ...(body.purpose === undefined ? {} : { purpose: body.purpose }),
         ...(body.shown === undefined ? {} : { shown: body.shown }),
         ...(extras.files.length === 0 ? {} : { files: extras.files }),
+        ...((extras.attached?.length ?? 0) === 0 ? {} : { attached: extras.attached }),
       });
     }
     case ConversationItemKind.AgentMessage:

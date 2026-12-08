@@ -17,6 +17,7 @@ import {
 } from './ids';
 import { FolderWhileHeldInput } from './folder-hold';
 import { SecondOpinionBody } from './second-opinion';
+import { SHAPE_FILES_MAX } from './shape-files';
 import { Effort } from './states';
 import { ToolCallView } from './tool-call-view';
 
@@ -119,6 +120,8 @@ export const ConversationItemDto = z.discriminatedUnion('kind', [
     shown: z.string().optional(),
     /** The pictures sent with it; absent for a message without. */
     files: z.array(ConversationFileDto).optional(),
+    /** The files dropped into the session that went with it; absent for a message without. */
+    attached: z.array(ConversationFileDto).optional(),
   }),
   TextKind('agent_message'),
   TextKind('reasoning'),
@@ -241,6 +244,8 @@ export const MentionPath = z
 export const PostConversationMessage = z.object({
   text: z.string(),
   mentions: z.array(MentionPath).default([]),
+  /** The chat's dropped files that go with the message, by the ids `POST /chats/:chatId/files` answered. */
+  fileIds: z.array(ConversationFileId).max(SHAPE_FILES_MAX).default([]),
   /** What a chat's send does when Your folder is held: absent takes it when free, and reads only otherwise. */
   folder: FolderWhileHeldInput.optional(),
 });

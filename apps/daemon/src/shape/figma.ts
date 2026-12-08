@@ -27,11 +27,12 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
+import { isMockupRow, pictureOf } from './mockup-rows';
 
 // The Figma round trip of a Plan mock-up. `html_to_figma` (the agent's Figma server) hands back a one-time
-// upload address; the agent gives it to `send_mockup_to_figma`, and the daemon posts the mock-up it stored.
-// What comes back from Figma is turned into plain HTML by the agent, and `file_figma_version` files it,
-// with Figma's short-lived asset links replaced by the images themselves.
+// upload address; the agent gives it to `send_mockup_to_figma`, and the daemon posts the mock-up it stored,
+// a picture as a document holding it. What comes back from Figma is turned into plain HTML by the agent, and
+// `file_figma_version` files it, with Figma's short-lived asset links replaced by the images themselves.
 
 const SEND_TIMEOUT_MS = 60_000;
 const ASSET_TIMEOUT_MS = 20_000;
@@ -43,8 +44,16 @@ export const FIGMA_PRESS_TTL_MS = 15 * 60_000;
 
 const SUBMIT_HOST = 'mcp.figma.com';
 const SUBMIT_PATH = /^\/mcp\/html_to_figma\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/submit$/i;
-const ASSET_URL = /https:\/\/www\.figma\.com\/api\/mcp\/asset\/[0-9a-f-]+\.(?:svg|png)/gi;
-const ASSET_TYPES: Readonly<Record<string, string>> = { svg: 'image/svg+xml', png: 'image/png' };
+const ASSET_URL =
+  /https:\/\/www\.figma\.com\/api\/mcp\/asset\/[0-9a-f-]+\.(?:svg|png|jpe?g|webp)/gi;
+const ASSET_TYPES: Readonly<Record<string, string>> = {
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  // A picture mock-up's frame holds the builder's own image, which may be either of these.
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+};
 
 const SubmitAnswer = z.looseObject({
   success: z.boolean(),
@@ -215,12 +224,25 @@ async function assetDataUri(
   return `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
 }
 
+/** The document `html_to_figma` takes for a mock-up; a picture is inlined, as Figma fetches nothing. */
+function documentOf(db: DbReader, shapeId: ShapeId, row: ShapeAttachmentRow): string {
+  if (row.kind === 'mockup') return mockupDocument(row.body);
+  const picture = pictureOf(db, shapeId, row);
+  if (picture === null)
+    throw new InvalidError('The picture of that mock-up is gone, so nothing was sent.');
+  const data = Buffer.from(picture.bytes).toString('base64');
+  return mockupDocument(
+    `<style>body{margin:0}img{display:block;max-width:100%}</style><img alt="Mock-up" src="data:${picture.file.mediaType};base64,${data}">`,
+  );
+}
+
 /** The two Figma tools of a Plan session in `projectId`. */
 export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
   const { state } = deps;
   const mockupOf = (shapeId: ShapeId, id: ShapeAttachmentId): ShapeAttachmentRow => {
     const row = listShapeAttachments(state.db, shapeId).find((a) => a.id === id);
-    if (row?.kind !== 'mockup') throw new InvalidError(`${id} is not a mock-up of this Plan`);
+    if (row === undefined || !isMockupRow(row))
+      throw new InvalidError(`${id} is not a mock-up of this Plan`);
     return row;
   };
   const line = (shapeId: ShapeId, body: string): void => {
@@ -233,13 +255,15 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
     });
   };
   return {
-    /** Posts a mock-up's stored HTML to the upload address, keeps the frame link it answers and opens it. */
+    /** Posts a stored mock-up to the upload address, keeps the frame link it answers and opens it. */
     async send(
       shapeId: ShapeId,
       input: { readonly attachmentId: ShapeAttachmentId; readonly submitUrl: string },
     ): Promise<{ readonly fileUrl: string; readonly nodeId: string }> {
       const row = mockupOf(shapeId, input.attachmentId);
       const url = checkedSubmitUrl(input.submitUrl);
+      // Made before the press is spent: a picture that is gone costs the builder no attempt.
+      const document = documentOf(state.db, shapeId, row);
       // One press is one attempt: it is spent here, before anything is posted.
       if (!deps.presses.take(shapeId, row.id, FigmaAction.Open)) throw new InvalidError(NO_PRESS);
       let answer: z.infer<typeof SubmitAnswer>;
@@ -247,7 +271,7 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
         const response = await deps.fetch(url, {
           method: 'POST',
           headers: { 'content-type': 'text/html' },
-          body: mockupDocument(row.body),
+          body: document,
           redirect: 'error',
           signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
         });
@@ -324,7 +348,7 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
         setAppSetting(ctx, figmaFrameKey(next.id), frame);
         // Read in this write, so an approval pressed while the assets were fetched still moves.
         const approved = listShapeAttachments(ctx.tx, shapeId).some(
-          (a) => a.kind === 'mockup' && a.key === row.key && a.approvedAt !== null,
+          (a) => isMockupRow(a) && a.key === row.key && a.approvedAt !== null,
         );
         if (approved) setShapeAttachmentApproved(ctx, shapeId, next.id, true);
         insertShapeMessage(ctx, shapeId, {

@@ -329,6 +329,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     dropShapeProposal: track('dropShapeProposal'),
     addShapeFile: track('addShapeFile'),
     addChatFile: track('addChatFile'),
+    removeChatFile: track('removeChatFile'),
     setPlanning: track('setPlanning'),
     postTaskMessage: track('postTaskMessage'),
     addTaskAttachment: track('addTaskAttachment'),
