@@ -151,16 +151,10 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
     if (on && !areasOn && setup.areas.pages.some((page) => page.name === name))
       setRebuildEdit(true);
   };
-<<<<<<< 582df1eb6e5aba58e9555e04c60374d2c32df2a3
-  if (!offered && suggestions.length === 0)
-||||||| ae8d12dc6
-  if (!offered && setup.settings.length === 0)
-=======
-  const nothing = !offered && setup.settings.length === 0;
+  const nothing = !offered && suggestions.length === 0;
   // An earlier read that found nothing says nothing about the one under way.
   if (nothing && reading) return readingScreen;
   if (nothing)
->>>>>>> c6cc541bc23b29645ba3cae23d97dedc8abe476d
     return (
       <Stack gap="md">
         {onCancel === undefined ? <TitleRow title="UI Workbench" /> : null}
