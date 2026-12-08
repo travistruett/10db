@@ -1,11 +1,9 @@
 import { AreaRole, type AreaDef } from '@10db/contracts';
 import { areaMatches } from '../guard';
+import { isUnshownFile } from '../pictures';
 
 /** What a file with these extensions is made of when the project has not marked its pages: the frontend. */
 const UI_EXTENSIONS = ['tsx', 'jsx', 'vue', 'svelte', 'astro', 'html', 'css', 'scss'] as const;
-
-/** A file that checks the frontend or explains it is not the frontend: tests, end-to-end specs, Markdown. */
-const NOT_FRONTEND = [/\.(test|spec)\.[^/]+$/, /(^|\/)e2e\//, /\.md$/];
 
 const isUiFile = (path: string): boolean =>
   UI_EXTENSIONS.some((extension) => path.endsWith(`.${extension}`));
@@ -32,5 +30,5 @@ export function qaForcedBy(
     marked.length > 0
       ? marked.some((a) => a.globs.some((glob) => areaMatches(path, glob)))
       : isUiFile(path);
-  return files.find((f) => !NOT_FRONTEND.some((p) => p.test(f)) && inFrontend(f)) ?? null;
+  return files.find((f) => !isUnshownFile(f) && inFrontend(f)) ?? null;
 }

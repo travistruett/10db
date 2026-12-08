@@ -679,7 +679,7 @@ import {
 } from './next-action';
 import { endedExit, neverStarted, START_WAITS_BEFORE_ASK, startWait } from './start-wait';
 import { readBackThread, type ReadBack } from './read-back';
-import { takesPictures, taskInPicturedCopy } from '../pictures';
+import { afterMayFollowChange, takesPictures, taskInPicturedCopy } from '../pictures';
 import { checkTaskAnchors } from '../plan-record';
 import {
   buildThreadDigest,
@@ -5109,9 +5109,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       brief: opts.laneBrief ?? LaneBrief.Full,
       inPass: pass !== null,
       attended: policy.attended,
+      // A task that names no page is told too: its after follows its change, and a change only in
+      // shared code reaches a page through report_pages alone.
       pictures:
         project.appUrl !== null &&
-        takesPictures(project, task, [], taskInPicturedCopy(db, task.id)),
+        (takesPictures(project, task, [], taskInPicturedCopy(db, task.id)) ||
+          afterMayFollowChange(project, task, taskInPicturedCopy(db, task.id))),
       browser: laneSession !== null && opts.endLaneBrowser !== undefined,
       ...(qaAppCommand === null ? {} : { qaAppCommand }),
       ...(qaBuilderApp === null

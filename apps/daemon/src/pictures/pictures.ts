@@ -138,6 +138,7 @@ import {
 } from './copy-task';
 import { keptRoute, pageAreaRoutes } from './kept-route';
 import {
+  afterMayFollowChange,
   pageRoute,
   pageRouteLoads,
   pictureRoutes,
@@ -1395,9 +1396,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
   function askAfter(task: TaskDto, passId: PassId | null): void {
     const project = getProject(db, task.projectId);
     const reported = reportedFor(ScreenKind.After, task, null, passId !== null);
-    if (project.appUrl === null || !takesPictures(project, task, reported, inPicturedCopy(task)))
-      return;
-    if (pictureRoutes(project, task, reported).length === 0) return;
+    // Outside a pass the after follows the change, and the capture reads the changed files: a task that
+    // names no page is asked too, since its change may fall in one.
+    const follows =
+      passId === null &&
+      deps.changedFiles !== undefined &&
+      afterMayFollowChange(project, task, inPicturedCopy(task));
+    if (!follows) {
+      if (project.appUrl === null || !takesPictures(project, task, reported, inPicturedCopy(task)))
+        return;
+      if (pictureRoutes(project, task, reported).length === 0) return;
+    }
     ask({ kind: ScreenKind.After, projectId: project.id, passId, taskId: task.id, turnId: null });
   }
 
@@ -1763,7 +1772,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const why =
         changed === undefined
           ? 'the task names no page route that loads'
-          : 'no file the task changed is in a page area, and it reported no page';
+          : 'the task changed no file, or none in a page area, it names no page and it reported none';
       if (request.kind === ScreenKind.After) noAfterWhy.set(task.id, why);
       return skip(why);
     }
@@ -3059,15 +3068,26 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (project.appUrl === null)
         return { kind: 'none', why: 'The project has no app address to take pictures of' };
       const reported = reportedFor(ScreenKind.After, task, null, task.passId != null);
-      if (pictureRoutes(project, task, reported).length === 0)
-        return { kind: 'none', why: 'The task names no page to take a picture of' };
+      // A task that names no page may still get an after, of a page area its change fell in: nothing
+      // waits on that capture, but its verdict and pictures are read like any other's.
+      const namesPage = pictureRoutes(project, task, reported).length > 0;
       const asked = (r: CaptureRequest | null): boolean =>
         r !== null && r.kind === ScreenKind.After && r.taskId === taskId;
       // Its verdict is made when the capture ends, so a task waits on its capture, not on its pictures.
-      if (queue.waiting.some(asked) || asked(queue.loading)) return { kind: 'wait' };
+      if (namesPage && (queue.waiting.some(asked) || asked(queue.loading))) return { kind: 'wait' };
       // An after whose verdict is not made yet is still owed to every destination.
       if (verdictPending(taskId)) return { kind: 'wait' };
       if (hasTaskScreen(db, taskId, ScreenKind.After)) return { kind: 'none' };
+      if (!namesPage) {
+        // An after that followed its change to a page and failed says why, as any other's does.
+        const failedWhy = afterFailedWhy.get(taskId);
+        return failedWhy === undefined
+          ? { kind: 'none', why: 'The task names no page to take a picture of' }
+          : {
+              kind: 'skipped',
+              reason: `${failedWhy.charAt(0).toUpperCase()}${failedWhy.slice(1)}`,
+            };
+      }
       if (!takesPictures(project, task, reported, inPicturedCopy(task)))
         return {
           kind: 'skipped',
