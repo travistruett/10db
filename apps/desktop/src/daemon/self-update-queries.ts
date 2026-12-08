@@ -11,25 +11,25 @@ const UPDATE_REFRESH_MS = 15_000;
 const NO_UPDATE_REFRESH_MS = 60_000;
 
 /**
- * Whether 10db installs main's build by itself, the commits involved, and whether an update waits or
- * the factory drains for it. One setting for the app.
+ * Whether 10db installs main's build by itself, the commits involved, whether a build waits to be
+ * asked for, waits or drains, and whether 10db just updated. One setting for the app.
  */
 export function useSelfUpdate() {
   const { client } = useDaemon();
   return useQuery({
     queryKey: selfUpdateKey,
     queryFn: async () => readJson(await client.settings['self-update'].$get(), SelfUpdateStatusDto),
-    // An update's wait and drain change with no event, so a view left open has to look. Nothing
-    // changes by itself with the switch off, or in a run from source, which never updates.
+    // A build is staged, waits and drains with no event, so a view left open has to look, whatever
+    // the switch says. Only a run from source never updates.
     refetchInterval: (query) => {
       const status = query.state.data;
-      if (status?.enabled === false || status?.runningCommit === null) return false;
+      if (status?.runningCommit === null) return false;
       return status?.availableCommit == null ? NO_UPDATE_REFRESH_MS : UPDATE_REFRESH_MS;
     },
   });
 }
 
-/** Turns it on or off; null goes back to the default, which is on. */
+/** Turns it on or off; null goes back to the default, which is off. */
 export function useSetSelfUpdate() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -61,9 +61,27 @@ export function useSetSelfUpdateWait() {
   });
 }
 
+/** The builder has read that 10db updated, so the app stops saying it. */
+export function useDismissUpdated() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async () =>
+      readJson(
+        await client.settings['self-update']['dismiss-updated'].$post(),
+        SelfUpdateStatusDto,
+      ),
+    onSuccess: (status) => {
+      queryClient.setQueryData(selfUpdateKey, status);
+    },
+  });
+}
+
 /**
- * Install Now: lanes pause at once, and the app installs when the running steps are done. While lanes
- * are already paused it installs over the running steps, once any running check finishes.
+ * Update and Install Now: lanes pause at once, and the app installs when the running steps are done.
+ * While lanes are already paused it installs over the running steps, once any running check finishes.
+ * A failed update is tried again.
  */
 export function useInstallNow() {
   const { client } = useDaemon();

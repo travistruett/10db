@@ -9,13 +9,8 @@ import { codexTakeoverCommand, codexTakeoverNotes } from './codex-takeover';
 import { codexMcpAuthStatus, startCodexMcpSignIn } from './codex-mcp-sign-in';
 import { codexHomes } from './codex-home';
 import { InitializeResponse } from './codex-protocol';
-import {
-  CodexRpcError,
-  createCodexRpc,
-  spawnAppServer,
-  type CodexRpc,
-  type CodexSpawn,
-} from './codex-rpc';
+import { StdioRpcError, type StdioRpc } from './stdio-rpc';
+import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
 import { startCodexSession } from './codex-session';
 import { readThreadClientUuids } from './codex-thread-read';
 import type { SignInCheck } from './sign-in-check';
@@ -38,7 +33,7 @@ export interface CodexAdapterOptions {
 /** How long a probe waits for the app-server to say who the account is. */
 const PROBE_MS = 30_000;
 
-async function readAccount(rpc: CodexRpc): Promise<SeenAccount> {
+async function readAccount(rpc: StdioRpc): Promise<SeenAccount> {
   await rpc.call('initialize', CODEX_INITIALIZE, InitializeResponse);
   rpc.notify('initialized');
   return readSeenAccount((method, params, schema) => rpc.call(method, params, schema), true);
@@ -70,7 +65,7 @@ async function probeAccount(
     return await Promise.race([read, deadline]);
   } catch (error) {
     if (error instanceof AccountProbeError) throw error;
-    if (error instanceof CodexRpcError)
+    if (error instanceof StdioRpcError)
       throw new AccountProbeError('Codex could not report the account');
     throw error;
   } finally {

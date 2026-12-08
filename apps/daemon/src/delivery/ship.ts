@@ -6,6 +6,7 @@ import {
   BatchState,
   ConflictError,
   endedOnBranch,
+  INSTALL_NOW_ENDS_WAIT,
   NotFoundError,
   COPY_NEEDS_REVIEW,
   EvidenceKind,
@@ -167,17 +168,11 @@ import { failedTestsOf, fileFlakyTests, rerunFlaky, type FlakyTest } from './fla
 import { passesUnderQuarantine, quarantinedFiles } from './quarantine';
 import { gateFailureAction, failureSignature } from './gate-failure-action';
 import { gateBlame, type GateBlame, type GateFacts, type GateFactsInput } from './gate-blame';
-import { gateTailLines } from './gate-failures';
 import { withLoggedCrash } from './gate-crash-logs';
 import { infraLineOf } from './gate-infra-lines';
 import { createShipGateReleases } from './ship-gate-release';
 import { filesOfRanges, runCommits } from './run-commits';
-import {
-  fileUnownedFix,
-  GATE_FILES_POLL_MS,
-  INFRA_RERUN_MS,
-  waitForUnownedFix,
-} from './unowned-fix';
+import { GATE_FILES_POLL_MS, INFRA_RERUN_MS } from './unowned-fix';
 import {
   failureReasons,
   readGateFailures,
@@ -355,8 +350,8 @@ export interface Shipper {
   resume(batchId: BatchId): void;
   /**
    * Run Gate Again on a project's gate-crash card: ends the wait of each ship gate of the project that is held on
-   * another task's files, an unowned fix or a crash's rerun, so the gate runs again now. A ship that was stopped or
-   * cancelled is left alone. Returns how many were released.
+   * another task's files or a crash's rerun, so the gate runs again now. A ship that was stopped or cancelled is
+   * left alone. Returns how many were released.
    */
   releaseHeldGates(projectId: ProjectId): number;
   /** Rechecks every separate copy whose landing waits; the daemon's minute timer calls it. */
@@ -872,7 +867,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
-   * The ship check failed in the batch's own change: in one write the batch goes SHIPPING → FAILED →
+   * The ship check failed and the batch is the one to fix it (its own change, or files nobody owns):
+   * in one write the batch goes SHIPPING → FAILED →
    * OPEN, one fix task joins it with a queued workstream, the fix is counted against the batch's
    * budget under `signature`, and the batch's ship card is withdrawn. The batch ships itself once the
    * fix task is done. When no task can be filed, the gate's card is raised as before.
@@ -898,7 +894,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         const tasks = members(w.tx, batch.id).map((m) => getTask(w.tx, m.taskId));
         const [first] = tasks;
         if (!first) return { why: 'this work has no task to work beside' };
-        const reason = `the ${check} failed in the batch's change; a fix task joins the batch`;
+        const reason = `the ${check} failed; a fix task joins the batch`;
         transitionBatch(w, batch.id, {
           to: BatchState.Failed,
           patch: { failure: BatchFailure.GateFailed },
@@ -947,7 +943,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
           taskId: outcome.sent,
           count: readGateFix(db, batch.id, deps.limits.maxFixAttempts).count,
         },
-        `ship ${check} failed in the batch's change; a fix task joins the batch`,
+        `ship ${check} failed; a fix task joins the batch`,
       );
       deps.onWorkQueued();
       return;
@@ -1111,7 +1107,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             ownShas: own.shas,
             baseChanged: [],
             rerunUsed: crashRerun,
-            heldAreas: [],
+            heldClaims: [],
           }),
         );
       } catch (error) {
@@ -2001,35 +1997,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
             });
             return settled ? runAgain(reran, crashRerun) : false;
           }
-          case 'unowned_fix': {
-            if (blame.kind !== 'unowned') return false;
-            const lines = gateTailLines(run.gate.tail);
-            const fix = deps.state.write((w) =>
-              fileUnownedFix(w, {
-                projectId: batch.projectId,
-                signature: blame.signature,
-                paths: blame.paths,
-                lines,
-                command: check.command,
-              }),
-            );
-            showNotice(
-              deps.state,
-              batchId,
-              gateNotices.heldOnFix(getTask(db, fix.taskId).title, blame.paths),
-            );
-            if (fix.filed) deps.onWorkQueued();
-            const settled = await releases.hold(
-              batch,
-              signal,
-              async (held) =>
-                (await waitForUnownedFix(
-                  { db, git: deps.git, clock: deps.clock },
-                  { taskId: fix.taskId, checkout, paths: blame.paths, signal: held },
-                )) === 'settled',
-            );
-            return settled ? runAgain(reran, crashRerun) : false;
-          }
           case 'infra_rerun': {
             if (blame.kind !== 'infra') return false;
             const timed = blame.rerun === 'timed';
@@ -2539,7 +2506,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
   function refuseWhileHeld(batch: BatchDto): void {
     if (deps.holdShips?.())
       throw new ConflictError(
-        `Batch "${batch.title}" can't ship yet: a waiting update has paused new ships until it installs. Ship it after the restart, or turn Update 10db by itself off in Settings.`,
+        `Batch "${batch.title}" can't ship yet: a waiting update has paused new ships until it installs. Ship it after the restart. ${INSTALL_NOW_ENDS_WAIT}.`,
       );
   }
 

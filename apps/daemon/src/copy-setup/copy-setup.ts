@@ -6,6 +6,7 @@ import {
   EventType,
   TaskStatus,
   StepRole,
+  withCopyBranch,
   WorkstreamState,
   type CannotSetUpCopyInput,
   type AppUrl,
@@ -17,6 +18,7 @@ import {
   getBatch,
   getPass,
   getProject,
+  getTask,
   insertCopySetupTask,
   latestWorkstreamOf,
   openCopySetupTasks,
@@ -40,7 +42,14 @@ import {
   type SignedInLoadAt,
   type SignInDeps,
 } from '../pictures';
-import { appStatusAt, freePort, openPreviewLedger, type PreviewLedgers } from '../preview';
+import {
+  appStatusAt,
+  freePort,
+  maskedTail,
+  openPreviewLedger,
+  type CopyLogSource,
+  type PreviewLedgers,
+} from '../preview';
 import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { copySetupTask, isSignInOnly, SETUP_BUDGET_MS } from './brief';
@@ -99,6 +108,11 @@ export interface CopySetupDeps {
   readonly freePort?: (preferred: number | null) => Promise<number>;
   /** Where the app a check starts is remembered, so it is ended and a dead daemon's is reaped; null keeps none. */
   readonly ledgers?: PreviewLedgers | null;
+  /**
+   * Where 10db's own run of the handed app command writes its output (null: none now), so the pass's copy log
+   * shows it during the check. A path is read as the command prints; a tail is what it printed once it returned.
+   */
+  readonly copyLog?: (passId: PassId, log: CopyLogSource | null) => void;
   /** Waits `ms` unless `signal` aborts first; a timer by default. */
   readonly pause?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly timing?: Partial<CopySetupTiming>;
@@ -176,6 +190,12 @@ const realPause = (ms: number, signal: AbortSignal): Promise<void> =>
       { once: true },
     );
   });
+
+/** Whether the session handed over another command than the one `10db.json` names for the same thing. */
+const differsFromFile = (
+  action: { readonly command: string } | undefined,
+  handed: string | null,
+): boolean => action !== undefined && handed !== null && handed.trim() !== action.command.trim();
 
 /** Read as a call: the awaits between two looks may have run past a stop. */
 const isStopped = (signal: AbortSignal): boolean => signal.aborted;
@@ -389,11 +409,11 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     if (
       start.signIn === true &&
       isSignInOnly(project) &&
-      project.copyAppCommand !== null &&
+      project.appStartCommand !== null &&
       project.copyTeardownCommand !== null
     )
       signInOnly.set(made, {
-        appCommand: project.copyAppCommand,
+        appCommand: project.appStartCommand,
         teardownCommand: project.copyTeardownCommand,
       });
     deps.onWorkQueued();
@@ -457,6 +477,18 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         problem: `${project.name}'s copy has no folder to check`,
         tried: [],
       };
+    // A command `10db.json` names would shadow whatever was saved beside it, so another one is changed there.
+    const file = project.repoFile?.actions;
+    const shadowed = [
+      ...(differsFromFile(file?.app, handed.appCommand) ? ['app'] : []),
+      ...(differsFromFile(file?.signIn, handed.copyDevLoginCommand) ? ['sign-in'] : []),
+    ];
+    if (shadowed.length > 0)
+      return {
+        kind: 'cannot',
+        problem: `${project.name}'s ${shadowed.join(' and ')} command comes from 10db.json, so 10db saved nothing: change it in 10db.json`,
+        tried: [],
+      };
     // The app the check starts is the check's: it is ended before the copy is taken down or the pass starts it.
     const ledger = deps.ledgers
       ? openPreviewLedger(deps.ledgers, (failure, error) => {
@@ -491,13 +523,16 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     try {
       const ran = await runCopyApp(
         deps.signIn,
-        { ...project, copyAppCommand: handed.appCommand },
+        { ...project, appStartCommand: handed.appCommand, copiesRunApp: true },
         { copyId: facts.copyId, folder, appUrl: null },
         deps.daemonPort(),
         signal,
         {
           port: facts.appPort,
           envFiles: await envFilesOf(project.repoPath, pass.startSha, folder),
+          onLog: (path: string) => {
+            deps.copyLog?.(passId, { path });
+          },
           // Kept only when a ledger can end it.
           ...(ledger === null
             ? {}
@@ -509,6 +544,8 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         },
       );
       release = ran.release;
+      // The run removed its log; what it printed stays readable until the check ends.
+      deps.copyLog?.(passId, ran.ok ? { tail: maskedTail(ran.printed) } : null);
       if (isStopped(signal)) return { kind: 'stopped' };
       if (!ran.ok) return await unhealthy(ran.problem, ran.output);
       const route = firstRoutedPage(project);
@@ -539,18 +576,33 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         }
       }
     } finally {
+      deps.copyLog?.(passId, null);
       await endApp();
     }
 
     const keepsTeardown = project.copyTeardownCommand !== null;
+    const savesApp = file?.app === undefined;
     // A copy dev login stands in for the project's only where the project signs in at all.
-    const copyDevLogin = project.devLoginCommand === null ? null : handed.copyDevLoginCommand;
+    const copyDevLogin =
+      project.devLoginCommand === null || file?.signIn !== undefined
+        ? null
+        : handed.copyDevLoginCommand;
+    const saved = [
+      ...(savesApp ? ['how to start the app in a copy'] : []),
+      ...(keepsTeardown ? [] : ['how to take it down']),
+    ];
     deps.state.write((w) => {
       patchProject(w, project.id, {
-        copyAppCommand: handed.appCommand,
+        ...(savesApp
+          ? { appStartCommand: withCopyBranch(project.appStartCommand, handed.appCommand) }
+          : {}),
+        copiesRunApp: true,
         ...(keepsTeardown ? {} : { copyTeardownCommand: handed.teardownCommand }),
-        ...(copyDevLogin === null ? {} : { copyDevLoginCommand: copyDevLogin }),
+        ...(copyDevLogin === null
+          ? {}
+          : { devLoginCommand: withCopyBranch(project.devLoginCommand, copyDevLogin) }),
       });
+      if (saved.length === 0 && copyDevLogin === null) return;
       postNotice(w, {
         tier: CardTier.Notice,
         projectId: project.id,
@@ -558,7 +610,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         key: `copy-setup-saved:${project.id}`,
         tone: 'info',
         line: `10db worked out how to start ${project.name}'s app in a copy and saved it`,
-        body: `Saved to ${project.name}'s settings: how to start the app in a copy${keepsTeardown ? '' : ', how to take it down'}.${copyDevLogin === null ? '' : ' 10db also keeps a dev login of its own for copies, until the dev login, the app address or the copy app command changes.'}`,
+        body: `${saved.length === 0 ? '' : `Saved to ${project.name}'s settings: ${saved.join(', ')}.`}${copyDevLogin === null ? '' : ' The dev login command now signs in to a copy’s own app when it runs in one, and as before in your folder.'}`,
       });
     });
     deps.logger.info({ passId }, 'copy setup saved');
@@ -569,6 +621,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     run,
     commands: (taskId) => ranCommands(db, taskId),
     signInOnly: (taskId) => signInOnly.get(taskId) ?? null,
+    current: (taskId) => getProject(db, getTask(db, taskId).projectId),
     save: (taskId, handed) => end(taskId, { kind: 'saved', input: handed }),
     cannot: (taskId, input) => end(taskId, { kind: 'cannot', input }),
   };

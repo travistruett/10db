@@ -137,6 +137,10 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "A picture of the builder's app is for the UI Workbench and the drawer, not for a screen.",
   '/projects/:projectId/pictures':
     "The browser for pictures and its sign-in are Settings' own line, and no screen Plan draws shows them.",
+  '/projects/:projectId/commands':
+    "The app commands' last runs are Settings' own, and no screen Plan draws shows them.",
+  '/projects/:projectId/commands/shot':
+    "The signed-in picture shows the builder's app to Settings, not to a screen.",
   '/conversations/:conversationId/files/:fileId':
     "A picture sent with a message is for that conversation's transcript, not for a screen.",
   '/events': 'The event log is not a screen; the window draws once and does not follow it.',
@@ -173,6 +177,8 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "Start Pass's preview reads Your folder with git: its changed files, its branch and the base.",
   '/passes/:passId/tasks/:taskId/take-out':
     "A take-out's shared changes are read by running git in Your folder, and no screen draws them.",
+  '/passes/:passId/copy-log':
+    "A pass's copy log is a running command's output, and only the UI Workbench draws it.",
   '/passes/:passId/close':
     "A pass's close lists are read by running git in Your folder, and only the UI Workbench draws them.",
   '/passes/:passId/pull-request':

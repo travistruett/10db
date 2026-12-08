@@ -24,6 +24,7 @@ export {
   type RequiredChecks,
   type WatchedPullRequest,
 } from './gh';
+export { BaseCheckState, type BaseChecks } from './base-checks';
 export type { RateReading } from './rate-backoff';
 export { createGithubBudget, type GithubBudget } from './rate-budget';
 export { createConditionalGet } from './conditional-get';

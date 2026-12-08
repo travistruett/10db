@@ -1,12 +1,15 @@
 import { WorkstreamState, type NextAction, type WorkstreamId } from '@10db/contracts';
 import {
   acquireClaims,
+  addPrerequisite,
   claimRequestsForTask,
   createTestStore,
   getProject,
   getWorkstreamRow,
+  insertSession,
   insertTask,
   insertWorkstream,
+  patchWorkstream,
   seedProject,
   transitionWorkstream,
   type WorkstreamRow,
@@ -19,6 +22,7 @@ import { createTempRepo, isolatedGitEnv, waitFor, type TempDir } from '../../tes
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
 import { createGit } from '../git';
+import { parkOnClaim } from '../mcp';
 import { GATE_FILES_POLL_MS, waitForForeignFiles } from './gate-foreign-hold';
 import { foreignOwner } from './gate-foreign-owner';
 
@@ -38,18 +42,21 @@ const verifying = [...running, WorkstreamState.Verifying];
 function seedRuns() {
   handle = createTestStore();
   const { store } = handle;
+  const names = ['api', 'ui', 'web', 'docs', 'ops', 'cli', 'jobs', 'e2e'];
+  const restarted = ['auth', 'mail', 'push', 'sync', 'feed', 'tags'];
   const projectId = seedProject(store, {
-    areas: ['api', 'ui', 'web', 'docs', 'ops', 'cli', 'jobs', 'e2e'].map((name) => ({
-      name,
-      globs: [`src/${name}/**`],
-    })),
+    areas: [...names, ...restarted].map((name) => ({ name, globs: [`src/${name}/**`] })),
   }).id;
   const state = createStateStore(store, createEventBus());
   const run = (
     title: string,
     areas: string[],
     path: readonly WorkstreamState[],
-    options: { readonly claimed?: string[]; readonly next?: NextAction } = {},
+    options: {
+      readonly claimed?: string[];
+      readonly next?: NextAction;
+      readonly ran?: boolean;
+    } = {},
   ) =>
     state.write((ctx) => {
       const task = insertTask(ctx, projectId, {
@@ -70,6 +77,15 @@ function seedRuns() {
         leaseExpiresAt: '2999-01-01T00:00:00.000Z',
       });
       if (!claims.ok) throw new Error(`claim conflict on ${claims.conflict.name}`);
+      if (options.ran)
+        insertSession(ctx, {
+          workstreamId: ws.id,
+          provider: 'claude',
+          model: 'sonnet',
+          effort: 'medium',
+          mode: 'managed',
+          mcpTokenHash: title,
+        });
       for (const to of path)
         transitionWorkstream(ctx, ws.id, {
           to,
@@ -98,6 +114,24 @@ describe('foreignOwner', () => {
     // Restarted while it verified, so it is queued to run its gate again.
     run('Again', ['jobs'], sentBack, { next: { kind: 'verify' } });
     run('Stuck', ['e2e', 'ui'], sentBack, { claimed: ['e2e'], next: { kind: 'verify' } });
+    // Restarted while they wrote, so each is queued to go on with its session.
+    const resume: NextAction = { kind: 'resume', providerSessionId: 'p', reason: 'recovery' };
+    const wrote = [...running, WorkstreamState.Queued];
+    const ran = { ran: true, next: resume };
+    run('Resumed', ['auth'], wrote, ran);
+    run('Restarted', ['mail'], wrote, { ran: true });
+    run('Wanting', ['push', 'ui'], wrote, { ...ran, claimed: ['push'] });
+    // Restarted before the run was parked on what it asked to wait for.
+    const waiting = run('Waiting', ['sync'], wrote, ran);
+    const parked = run('Parked', ['feed'], wrote, ran);
+    const laned = run('Laned', ['tags'], wrote, ran);
+    store.write((ctx) => {
+      addPrerequisite(ctx, waiting.taskId, alpha.taskId);
+      parkOnClaim(ctx, { workstreamId: parked.id, kind: 'area', name: 'ui' });
+      // A lane run's park takes its files out of the folder, so it is still waited on.
+      patchWorkstream(ctx, laned.id, null, { branch: 'main', laneBranch: '10db/lane/laned' });
+      addPrerequisite(ctx, laned.taskId, alpha.taskId);
+    });
 
     type Held = Readonly<Record<string, readonly string[]>>;
     const rows: [string, WorkstreamRow, string, Held, string | null][] = [
@@ -109,6 +143,12 @@ describe('foreignOwner', () => {
       ['the same run, held by another', gamma, 'src/cli/a.py', {}, 'Blocked'],
       ['dirt in the claim of a run queued to check again', alpha, 'src/jobs/a.py', {}, 'Again'],
       ['such a run that needs the held run’s claim', alpha, 'src/e2e/a.py', {}, null],
+      ['dirt in the claim of a run restarted to resume', alpha, 'src/auth/a.py', {}, 'Resumed'],
+      ['dirt in the claim of a run restarted to start', alpha, 'src/mail/a.py', {}, 'Restarted'],
+      ['a restarted run that needs the held run’s claim', alpha, 'src/push/a.py', {}, null],
+      ['a restarted run that waits for the held task', alpha, 'src/sync/a.py', {}, null],
+      ['a restarted run that asked for the held run’s claim', alpha, 'src/feed/a.py', {}, null],
+      ['a restarted lane run that waits for the held task', alpha, 'src/tags/a.py', {}, 'Laned'],
       ['dirt in a running run’s claim', alpha, 'src/web/y.py', {}, 'Beta'],
       ['the held run’s own claim', beta, 'src/web/y.py', {}, null],
       ['a held run that waits on a fix task', gamma, 'src/ui/x.py', { [alpha.id]: [] }, null],

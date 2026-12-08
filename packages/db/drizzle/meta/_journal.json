@@ -1205,6 +1205,48 @@
       "when": 1796683562873,
       "tag": "0171_strip_account_harness_setting",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "6",
+      "when": 1796699591855,
+      "tag": "0172_exotic_carnage",
+      "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "6",
+      "when": 1796707315342,
+      "tag": "0173_copies_run_app",
+      "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "6",
+      "when": 1796707317295,
+      "tag": "0174_fold_copy_commands",
+      "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "6",
+      "when": 1796707318637,
+      "tag": "0175_drop_copy_commands",
+      "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "6",
+      "when": 1796724558423,
+      "tag": "0176_keep_self_update_on",
+      "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "6",
+      "when": 1796726842247,
+      "tag": "0177_sturdy_beast",
+      "breakpoints": true
     }
   ]
 }

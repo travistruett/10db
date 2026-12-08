@@ -1,0 +1,147 @@
+import { z } from 'zod';
+import { COPY_ID_VARIABLE } from './local-copy';
+
+// A project has one command to start its app, one to sign in and one to tear a copy down. Each is told
+// which copy it runs for (`TENDB_COPY_ID`, empty in the builder's own folder), where the app answers
+// (`TENDB_APP_URL`) and the port (`PORT`), and adapts by itself.
+
+/** The longest command a project setting holds: a copy's app command may carry a proxy and a dev server. */
+export const PROJECT_COMMAND_MAX_CHARS = 6000;
+
+/**
+ * What each of a project's commands is for: its three app commands, and the setup action only the
+ * repository's 10db.json can name.
+ */
+export const AppCommandIntent = {
+  Setup: 'setup',
+  Start: 'start',
+  SignIn: 'signIn',
+  Teardown: 'teardown',
+} as const;
+export type AppCommandIntent = (typeof AppCommandIntent)[keyof typeof AppCommandIntent];
+
+/** Whether a command ran for a separate copy or in the builder's own folder. */
+export const CommandRunPlace = { Copy: 'copy', Folder: 'folder' } as const;
+export type CommandRunPlace = (typeof CommandRunPlace)[keyof typeof CommandRunPlace];
+
+/** A command's last real run. A sign-in passed only once the browser was signed in with what it printed. */
+export const CommandRunDto = z
+  .object({
+    ok: z.boolean(),
+    at: z.string(),
+    where: z.enum(CommandRunPlace),
+    /** What went wrong, in a plain sentence; null for a run that passed. */
+    problem: z.string().nullable(),
+    /** The last lines a failed run printed, masked; empty when it printed none. */
+    output: z.string(),
+  })
+  .strict();
+export type CommandRunDto = z.infer<typeof CommandRunDto>;
+
+/** What a test of the commands in a throwaway copy is doing, in the order it does it. */
+export const CommandTestStep = {
+  Copy: 'copy',
+  Start: 'start',
+  SignIn: 'signIn',
+  Teardown: 'teardown',
+} as const;
+export type CommandTestStep = (typeof CommandTestStep)[keyof typeof CommandTestStep];
+
+/** A project's app commands as Settings shows them (`GET /projects/:id/commands`). */
+export const ProjectCommandsDto = z
+  .object({
+    /** Each intent's last run of the command as it is saved now; null when it has not run. */
+    runs: z
+      .object({
+        /** The 10db.json setup action's; null too when the file names none. */
+        setup: CommandRunDto.nullable(),
+        start: CommandRunDto.nullable(),
+        signIn: CommandRunDto.nullable(),
+        teardown: CommandRunDto.nullable(),
+      })
+      .strict(),
+    /** The step the test under way is at; null when none runs. */
+    testing: z.enum(CommandTestStep).nullable(),
+    /** Why the last test could not run at all, such as no copy being cut; null otherwise. */
+    testProblem: z.string().nullable(),
+    /** When the picture of the signed-in page was taken (`GET …/commands/shot`); null when there is none. */
+    shotAt: z.string().nullable(),
+  })
+  .strict();
+export type ProjectCommandsDto = z.infer<typeof ProjectCommandsDto>;
+
+/**
+ * The start command a copy runs for its own app, or null when copies run none: their pictures are then
+ * taken at the project's app, once the work is there.
+ */
+export function copyStartCommand(project: {
+  readonly copiesRunApp: boolean;
+  readonly appStartCommand: string | null;
+}): string | null {
+  return project.copiesRunApp ? project.appStartCommand : null;
+}
+
+/** The first line of a command that does something only in a copy: nothing runs it in the folder. */
+export const COPY_ONLY_HEADER = '# 10db: only a copy runs this';
+
+/** Whether a command does nothing outside a copy, so the folder has no command of this kind. */
+export function isCopyOnlyCommand(command: string): boolean {
+  return command.startsWith(`${COPY_ONLY_HEADER}\n`);
+}
+
+/** `command` as the builder's own folder runs it: null when there is none, or it is only a copy's. */
+export function folderCommand(command: string | null): string | null {
+  return command === null || isCopyOnlyCommand(command) ? null : command;
+}
+
+const IN_COPY = `if [ -n "\${${COPY_ID_VARIABLE}:-}" ]; then`;
+
+/** `command` as one shell word run by its own shell, so nothing in it ends the branch around it. */
+const inOwnShell = (command: string): string => `  sh -c '${command.replaceAll("'", "'\\''")}'`;
+
+/**
+ * One command that runs `copy` in a copy and `folder` anywhere else. With no copy variant, or one that
+ * is the folder's own, the folder's command is returned as it is. The migration that folded the stored
+ * pairs writes the same text.
+ */
+export function foldCommands(folder: string | null, copy: string | null): string | null {
+  if (copy === null || copy === folder) return folder;
+  if (folder === null) return [COPY_ONLY_HEADER, IN_COPY, inOwnShell(copy), 'fi'].join('\n');
+  return [IN_COPY, inOwnShell(copy), 'else', inOwnShell(folder), 'fi'].join('\n');
+}
+
+/** One branch's line as `inOwnShell` writes it, and the newline after it. */
+const BRANCH = /^ {2}sh -c '((?:[^']|'\\'')*)'\n/;
+
+/** What a command `foldCommands` wrote runs in each place; null for a command it did not write. */
+export function unfoldCommand(
+  command: string,
+): { readonly folder: string | null; readonly copy: string } | null {
+  const header = `${COPY_ONLY_HEADER}\n`;
+  let rest = command.startsWith(header) ? command.slice(header.length) : command;
+  if (!rest.startsWith(`${IN_COPY}\n`)) return null;
+  rest = rest.slice(IN_COPY.length + 1);
+  const branch = (): string | null => {
+    const found = BRANCH.exec(rest);
+    if (found?.[1] === undefined) return null;
+    rest = rest.slice(found[0].length);
+    return found[1].replaceAll("'\\''", "'");
+  };
+  const copy = branch();
+  if (copy === null) return null;
+  if (rest === 'fi') return { folder: null, copy };
+  if (!rest.startsWith('else\n')) return null;
+  rest = rest.slice('else\n'.length);
+  const folder = branch();
+  return folder !== null && rest === 'fi' ? { folder, copy } : null;
+}
+
+/**
+ * `current` with `copy` as what a copy runs: the folder keeps its own text. A copy command that is the
+ * saved one as it stands is not wrapped again.
+ */
+export function withCopyBranch(current: string | null, copy: string): string {
+  if (current !== null && current.trim() === copy.trim()) return current;
+  const own = current === null ? null : (unfoldCommand(current)?.folder ?? folderCommand(current));
+  return foldCommands(own, copy) ?? copy;
+}

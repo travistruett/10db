@@ -17,6 +17,7 @@ import {
   REGENERATE_NEEDS_PATHS,
   ScreensMatrix,
   WorkspaceMode,
+  type AppCommandSettings,
   type ScreenTheme,
   type ProjectDto,
 } from '@10db/contracts';
@@ -86,6 +87,8 @@ export interface GeneralValues {
   readonly autoStart: boolean;
   /** Tasks a day Auto-start may start. */
   readonly autoStartPerDay: number | '';
+  /** Whether a run's repeat question gets the builder's earlier answer. */
+  readonly answerFromRecords: boolean;
   readonly handoffPct: number | '';
   readonly nudgePct: number | '';
   readonly humanWaitMinutes: number | '';
@@ -117,10 +120,10 @@ export interface GeneralValues {
   readonly isolate: readonly string[];
   /** Whether a task of a Commit Directly project may run in a separate copy. */
   readonly localCopies: boolean;
-  /** Run when a copy is retired; '' means none, which a project with copies on can't save. */
+  /** Run when a copy is retired; '' means none. */
   readonly copyTeardownCommand: string;
-  /** Prints a copy's own app address; '' means copies serve none, so their pictures wait for the landing. */
-  readonly copyAppCommand: string;
+  /** Whether a copy runs the app start command for its own app; off, its pictures wait for the landing. */
+  readonly copiesRunApp: boolean;
   /** Where the dev server answers; '' means none. */
   readonly appUrl: string;
   /** Prints the address that signs the browser for pictures in; '' means none. */
@@ -185,7 +188,15 @@ export type GeneralCheck =
 /** A share of a plan's limit from 0 to 1, as the percent the field shows, to one decimal. */
 const percentOf = (share: number): number => Math.round(share * 1000) / 10;
 
+/**
+ * The app commands Settings itself holds. The project's own fields are what runs, with `10db.json`'s
+ * over them, so a form drafted from those would save the file's commands into Settings.
+ */
+export const settingsCommands = (project: ProjectDto): AppCommandSettings =>
+  project.repoFile?.settings ?? project;
+
 export function generalValues(project: ProjectDto): GeneralValues {
+  const commands = settingsCommands(project);
   return {
     name: project.name,
     gateCommand: project.gateCommand ?? '',
@@ -196,6 +207,7 @@ export function generalValues(project: ProjectDto): GeneralValues {
     maxLanes: project.maxLanes,
     autoStart: project.autoStart,
     autoStartPerDay: project.autoStartPerDay,
+    answerFromRecords: project.answerFromRecords,
     handoffPct: project.handoffPct,
     nudgePct: project.nudgePct,
     humanWaitMinutes: project.humanWaitMinutes,
@@ -216,13 +228,13 @@ export function generalValues(project: ProjectDto): GeneralValues {
     worktreeSeed: project.worktreeSeed,
     isolate: project.isolate,
     localCopies: project.localCopies,
-    copyTeardownCommand: project.copyTeardownCommand ?? '',
-    copyAppCommand: project.copyAppCommand ?? '',
+    copyTeardownCommand: commands.copyTeardownCommand ?? '',
+    copiesRunApp: commands.copiesRunApp,
     appUrl: project.appUrl ?? '',
-    devLoginCommand: project.devLoginCommand ?? '',
+    devLoginCommand: commands.devLoginCommand ?? '',
     readySelector: project.readySelector ?? '',
     previewCommand: project.previewCommand ?? '',
-    appStartCommand: project.appStartCommand ?? '',
+    appStartCommand: commands.appStartCommand ?? '',
     migrateCommand: project.migrateCommand ?? '',
     guestBuildCommand: project.guestBuildCommand ?? '',
     guestStartCommand: project.guestStartCommand ?? '',
@@ -390,6 +402,8 @@ export function checkGeneral(
   if (values.maxLanes !== '' && values.maxLanes !== project.maxLanes)
     patch.maxLanes = values.maxLanes;
   if (values.autoStart !== project.autoStart) patch.autoStart = values.autoStart;
+  if (values.answerFromRecords !== project.answerFromRecords)
+    patch.answerFromRecords = values.answerFromRecords;
   if (values.autoStartPerDay !== '' && values.autoStartPerDay !== project.autoStartPerDay)
     patch.autoStartPerDay = values.autoStartPerDay;
   if (values.handoffPct !== '' && values.handoffPct !== project.handoffPct)
@@ -431,19 +445,18 @@ export function checkGeneral(
   if (!sameCommands(seed, project.worktreeSeed)) patch.worktreeSeed = seed;
   if (!sameCommands(checkedIsolate.names, project.isolate)) patch.isolate = checkedIsolate.names;
   if (values.localCopies !== project.localCopies) patch.localCopies = values.localCopies;
+  const commands = settingsCommands(project);
   const copyTeardownCommand = teardown === '' ? null : teardown;
-  if (copyTeardownCommand !== project.copyTeardownCommand)
+  if (copyTeardownCommand !== commands.copyTeardownCommand)
     patch.copyTeardownCommand = copyTeardownCommand;
-  const copyApp = values.copyAppCommand.trim();
-  const copyAppCommand = copyApp === '' ? null : copyApp;
-  if (copyAppCommand !== project.copyAppCommand) patch.copyAppCommand = copyAppCommand;
+  if (values.copiesRunApp !== commands.copiesRunApp) patch.copiesRunApp = values.copiesRunApp;
   const readySelectorText = values.readySelector.trim();
   if (readySelectorText.includes('>>')) errors.readySelector = 'Use plain CSS: no >> chains';
   const address = appUrl?.success ? appUrl.data : null;
   if (address !== project.appUrl) patch.appUrl = address;
   const devLogin = values.devLoginCommand.trim();
   const devLoginCommand = devLogin === '' ? null : devLogin;
-  if (devLoginCommand !== project.devLoginCommand) patch.devLoginCommand = devLoginCommand;
+  if (devLoginCommand !== commands.devLoginCommand) patch.devLoginCommand = devLoginCommand;
   const readySelector = readySelectorText === '' ? null : readySelectorText;
   if (readySelector !== project.readySelector) patch.readySelector = readySelector;
   const preview = values.previewCommand.trim();
@@ -451,7 +464,7 @@ export function checkGeneral(
   if (previewCommand !== project.previewCommand) patch.previewCommand = previewCommand;
   const appStart = values.appStartCommand.trim();
   const appStartCommand = appStart === '' ? null : appStart;
-  if (appStartCommand !== project.appStartCommand) patch.appStartCommand = appStartCommand;
+  if (appStartCommand !== commands.appStartCommand) patch.appStartCommand = appStartCommand;
   const migrate = values.migrateCommand.trim();
   const migrateCommand = migrate === '' ? null : migrate;
   if (migrateCommand !== project.migrateCommand) patch.migrateCommand = migrateCommand;

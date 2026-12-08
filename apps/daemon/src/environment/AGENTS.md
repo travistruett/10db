@@ -44,6 +44,15 @@
   prompt, is a crash; the rest is neutral), and the crash count and `proven` live on `adopted` in `adopted.json`,
   so a restart keeps them. Every write of that file goes through `save`'s one-at-a-time chain
   (`decisions/2026-12-04-10db-updates-its-agent-clis-within-a-major-by-registry-checksum.md`).
+- CI's verdicts: `agent-checks.ts` reads `verdicts.json`, which `.github/workflows/agent-cli-check.yml` publishes
+  on the `agent-checks` prerelease after the live tests run on npm's newest release of each tool. Each release
+  poll fetches it beside `latest` (`PinnedToolsOptions.fetchChecks`); a feed that can't be read or parsed keeps the
+  last one, and with none nothing is held (fail open). When CI failed npm's newest release, `decisionOf` passes it
+  to `decideUpdate` as `held`, which never adopts it, and `statuses()` shows it as `setAside` ("CI's live test of
+  <release> failed: <tests>") while nothing is set aside here. It is never written to `adopted.json`: a later
+  passing verdict lifts it at the next poll, and `fetchAgain` lifts it in memory until a restart. A test of
+  `startPinnedTools` passes a `fetchChecks`, or it reaches GitHub
+  (`decisions/2026-12-08-ci-tries-each-agent-cli-release-before-10db-adopts-it.md`).
 - `harness-traits.ts` is the one table of how a harness behaves (`HARNESS_TRAITS`, keyed by `Provider`): the CLI tool, the
   config-dir variable and folders, the login variables a terminal drops, and the capability flags the lane, chat and
   sign-in code read. Data that differs between harnesses is a trait; code that differs is an exhaustive `switch` over

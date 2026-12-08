@@ -5,6 +5,7 @@ import {
   CheckDesignInput,
   CHECK_DESIGN_DESCRIPTION,
   CHECK_DESIGN_TOOL,
+  copyStartCommand,
   DesignCheckPurpose,
   InvalidError,
   WorkspaceMode,
@@ -152,7 +153,7 @@ export function checkDesignTool(
         return reason;
       };
       // A separate copy whose project serves it an app of its own is shot there.
-      const copyServed = project.copyAppCommand !== null && copyOfTask(db, taskId) !== null;
+      const copyServed = copyStartCommand(project) !== null && copyOfTask(db, taskId) !== null;
       const inWorktree =
         task.workspaceMode !== WorkspaceMode.Shared &&
         passHoldingTask(db, task) === undefined &&

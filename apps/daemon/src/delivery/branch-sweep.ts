@@ -31,7 +31,7 @@ import type { EventBus } from '../events';
 import { PrState } from '../github';
 import { neverRetried } from '../team';
 import { removeBranch, settleBranch } from './branch-cleanup';
-import { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
+import { batchBranchName, LANE_BRANCH_PREFIX, TRY_PREFIX } from './branch-name';
 import { BranchChoice, branchCardKey, branchCards, detailOf, type CardCommit } from './cards';
 import { ghCall, networkCall, post, raise, withdraw, type DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
@@ -387,9 +387,13 @@ async function strayBranchesOf(ctx: DeliveryContext, project: ProjectDto): Promi
     ),
   );
   // A lane branch holds a Your-folder run's commits, which may be all that is left of its work.
+  // A command test removes its own branch, after the teardown that may need its copy.
   return (await ctx.git.localBranches(project.repoPath, BRANCH_PREFIX))
     .map((b) => b.name)
-    .filter((name) => !named.has(name) && !name.startsWith(LANE_BRANCH_PREFIX));
+    .filter(
+      (name) =>
+        !named.has(name) && !name.startsWith(LANE_BRANCH_PREFIX) && !name.startsWith(TRY_PREFIX),
+    );
 }
 
 /** A `10db/` branch no batch names, with the commits on it found on no other branch and not on origin. */

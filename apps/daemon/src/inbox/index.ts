@@ -4,6 +4,7 @@ export {
   raiseDockerMayBeNeededNote,
   raiseDockerOnNote,
 } from './docker-card';
+export { answerFromRecord } from './answered-from-record';
 export { createCreditsCard } from './credits-card';
 export { readDelegation, setDelegation } from './delegation';
 export { createJudgeOutageCard } from './judge-outage-card';
@@ -56,10 +57,15 @@ export {
   applySignInSetupChoice,
   cannotSignInCard,
   clearPictureSignInCard,
+  clearUnprovenSignInCard,
+  noteSignInSetupTry,
   pictureSignInCardOpen,
   raiseNoSignInOffer,
   raisePictureSignInCard,
+  settleEndedSignInSetup,
   signInSetupTaskOf,
+  type SignInSetupTry,
+  unprovenSignInCard,
 } from './sign-in-card';
 export { hazardCardFoldKey, hazardRemovalCard, pendingHazardRemovals } from './hazard-card';
 export { earlierMcpApproval, requestMcpApproval } from './mcp-approval';
@@ -153,6 +159,15 @@ export {
   openFailedCardTitle,
   withdrawFailedCard,
 } from './failed-card';
+export {
+  baseWords,
+  gateWords,
+  handoffWords,
+  isMechanicalGateFailure,
+  reviewWords,
+  whyTryAgain,
+  type FailureWords,
+} from './failure-words';
 export {
   createOutOfMovesAnswers,
   OUT_OF_MOVES_DETAIL,

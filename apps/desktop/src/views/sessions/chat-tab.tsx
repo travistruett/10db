@@ -617,7 +617,7 @@ export function ChatTab({
                   changes={changes}
                   pullRequest={work.data?.pullRequest?.url ?? null}
                   onQuote={(text) => {
-                    setDraft({ ...draft, text: withQuote(draft.text, text) });
+                    setDraft((now) => ({ ...now, text: withQuote(now.text, text) }));
                   }}
                 />
               ),
@@ -825,9 +825,7 @@ export function ChatTab({
                       ? {}
                       : {
                           uploads: {
-                            onFiles: (files: File[]) => {
-                              void dropIntoPlan(files);
-                            },
+                            onFiles: dropIntoPlan,
                             refused: refusedFiles,
                             onDismiss: () => {
                               setRefusedFiles([]);
@@ -870,7 +868,7 @@ export function ChatTab({
         changes={changes}
         pullRequest={work.data?.pullRequest?.url ?? null}
         onQuote={(text) => {
-          setDraft({ ...draft, text: withQuote(draft.text, text) });
+          setDraft((now) => ({ ...now, text: withQuote(now.text, text) }));
         }}
       />
     </Box>

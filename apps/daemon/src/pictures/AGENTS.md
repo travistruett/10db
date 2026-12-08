@@ -86,12 +86,29 @@
   Now holds), offer Set Up Sign-In. Its answer makes a Your-folder task naming one area (`signInSetupTask`) and a
   setting-up card naming it (`SIGN_IN_SETUP_TASK`), which the failed card leaves alone while the task is open. Only
   that task's lane is offered `save_dev_login`: a command naming an email off the reserved test domains
-  (`fictional-account.ts`) is refused unrun; any other is checked by `checkDevLogin` (the check, run from the
-  project's folder, never recorded or announced, keeping no state unless it signed in) and saved through
-  `patchProject` only when `signed_in`, whose change checks it again and closes the card. `cannot` rewords the card
+  (`fictional-account.ts`) is refused unrun. The task fixes the repository's `dev-login` target or script and
+  commits it. Where the start command runs in copies (`copyStartCommand`), any other command is proven in a
+  throwaway copy at the lane's committed HEAD (`delivery/try-copy.ts`: start, sign in, picture, teardown, removal)
+  and saved only on a signed-in picture; else it is checked by `checkDevLogin` (run from the project's folder,
+  never recorded or announced, keeping no state unless it signed in), saved when `signed_in`, and a status card
+  says it is not proven in a copy and why. A save goes through `patchProject`, whose change checks it again and
+  closes the card. Each failed try is kept on the setting-up card; a run of the task that ends with that card
+  still open rewrites it with the last try's step, problem and masked output and offers Set Up Sign-In again. `cannot` rewords the card
   with what was found and what the builder must decide, masked as prose (`maskedProse`: addresses, query strings and
   secrets, nothing cut), and keeps them in its detail (`SIGN_IN_CANNOT`, with the address and command they held
   for). A later failed sign-in that rewrites the card keeps those lines until the builder changes either.
+- One command per intent: start (`appStartCommand`), sign in (`devLoginCommand`) and tear down
+  (`copyTeardownCommand`). A committed `10db.json` that names one wins over Settings (`../project-file/AGENTS.md`);
+  its app `url` is where a copy's app is looked for when the command prints no address, and the command is still
+  told `TENDB_APP_URL` at `127.0.0.1:PORT`. Every run of one is told `PORT`, `TENDB_APP_URL` and `TENDB_COPY_ID`
+  (empty, but set, in the builder's folder), and the command adapts. The file's `setup` action runs before a
+  pass copy's app (`copy-setup-action.ts`, called by `preview/pass-apps.ts`), with the same variables. Each intent's last real run is an app setting per project
+  (`command-runs.ts`: the command's hash, ok, when, copy or folder, the problem and masked output); a record for
+  other text reads as none. App start, a copy's start, the file's setup action, a sign-in (ok only once the
+  browser signed in) and a teardown write it; a dev login not saved yet (sign-in setup's candidate) writes only its proof, so a failed
+  candidate never hides the saved login's result. Settings › App Preview reads it through
+  `GET /projects/:id/commands`. The signed-in picture
+  of a check or a Test in a Copy is `browser/<project id>/proof.png`, 0600, outside `screens/`, which prunes.
 - A failed dev login leaves a record for the task updates (`sign-in-record.ts`, `createSignInReporter`, wired in
   `daemon/start.ts`;
   `decisions/2026-11-25-the-daemon-uploads-a-tasks-pictures-to-linear-and-says-why-it-has-none.md`): the command,
@@ -133,10 +150,11 @@
   and may read it; the daemon's CORS check and `/health` read the same set at each request, and a closed pass's
   or another project's copy is never in it.
 - A separate copy's own app (`decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`): a project whose
-  copies serve an app sets `copyAppCommand`. `resolveSite` (`pictures.ts`) gives every picture but a before of a
+  copies serve an app turns on Copies Run Their Own App (`copiesRunApp`), and its `appStartCommand` then runs in
+  copies too (`copyStartCommand`, the one reader every copy path uses). `resolveSite` (`pictures.ts`) gives every picture but a before of a
   task whose copy stands (`copyOfTask`, `copy-task.ts`: local or pull-request, not landed or retired, with a
   worktree) the copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
-  the copy's id, for at most 300 s, its log `copy-app-<ms>.log` kept as the dev login's is, and `copyAppAddress`
+  the copy's id, for at most 20 minutes (a start may rebuild a database template; a run that runs out of time says so with the line it was on, `timedOut`), its log `copy-app-<ms>.log` kept as the dev login's is, and `copyAppAddress`
   takes its last line as a loopback origin off the daemon's port and not the shared address. The command is told
   `PORT` and `TENDB_APP_URL` in every copy (`decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`): a
   pass's is the free port 10db picked, a local or pull-request copy's is read from its id (`copyAppPort`,
@@ -144,7 +162,7 @@
   runs in the copy's folder with `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
   gets `TENDB_APP_URL`, which `sandbox/env-allowlist.ts` lets through), and its state is
   `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
-  since a localhost cookie is shared by every port, and a changed copy app command forgets them too. A pass's copy runs the same command with the port 10db picked (`runCopyApp`'s `app`: `PORT`, and its tracked env files open); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
+  since a localhost cookie is shared by every port, and a changed start command or copy switch forgets them too. A pass's copy runs the same command with the port 10db picked (`runCopyApp`'s `app`: `PORT`, and its tracked env files open); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
   a command that fails logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
   pull-request copy never does (`holdCopy`;

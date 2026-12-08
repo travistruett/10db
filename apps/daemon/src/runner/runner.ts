@@ -52,6 +52,8 @@ import {
   parseFindings,
   PermissionChoice,
   REVIEW_CARD_DETAIL,
+  RECOMMENDATION_REASON_DETAIL,
+  RETRY_NOTE_DETAIL,
   SKIPPED_CALLS_DETAIL,
   SkipKind,
   SkipSource,
@@ -78,6 +80,7 @@ import {
   type ProjectId,
   type ReviewCardDetail,
   type SessionId,
+  type BatchDto,
   type TaskMessageId,
   type WorkstreamId,
   type WorkstreamStep,
@@ -140,6 +143,8 @@ import {
 } from '../trust';
 import {
   activeClaims,
+  claimHolder,
+  FOLDER_CLAIM,
   insertJudgeCall,
   clearLease,
   dependencyWaits,
@@ -239,6 +244,7 @@ import {
   recordTaskStartDirt,
   taskHasRunASession,
   listToolOpResults,
+  listSessionToolOpResults,
   latestEventSeq,
   listWorkstreamCommitPaths,
   listPrecedents,
@@ -333,6 +339,7 @@ import {
   allCheckouts,
   baseVerdictOf,
   batchCardFields,
+  loneRunCardFields,
   checkoutOf,
   GateFailureClass,
   gatedBaseOf,
@@ -373,11 +380,14 @@ import {
   heldLandingOf,
   markResolveCarded,
   resolveAttempt,
+  BatchCardChoice,
   fileUnownedFix,
+  firstWorryingLine,
   gateBlame,
   gateTailLines,
   INFRA_RERUN_MS,
   readGateFailures,
+  readStepLog,
   waitForUnownedFix,
   withLoggedCrash,
   heldFiles,
@@ -445,6 +455,13 @@ import {
   failureCauseLine,
   flagFailedRun,
   flagMcpFailure,
+  baseWords,
+  gateWords,
+  handoffWords,
+  isMechanicalGateFailure,
+  reviewWords,
+  whyTryAgain,
+  type FailureWords,
   postNotice,
   OutOfMovesChoice,
   OutOfMovesKind,
@@ -541,6 +558,7 @@ import {
   builderNotesOf,
   countSendBack,
   failStep,
+  outstandingRetryContext,
   moveAfter,
   nextStepIndex,
   playbookInputs,
@@ -916,6 +934,11 @@ export interface Runner {
    * has run.
    */
   gateAwaited(): ReadonlySet<WorkstreamId>;
+  /**
+   * Whether this is one of `gateAwaited` while a gate-held run keeps Your Folder: waiting its turn there
+   * would hold both for ever, so it works beside the held run without the folder claim.
+   */
+  joinsHeldFolder(id: WorkstreamId): boolean;
   isRunning(id: WorkstreamId): boolean;
   /**
    * Stops a stalled run's session and gate and queues it again from its latest handoff, claims kept and
@@ -1332,7 +1355,13 @@ function laneBrowserSession(
 interface Failure {
   readonly kind: WorkstreamFailure;
   readonly reason: string;
+  /** What the failed card says in plain words, where the call knows more than the reason does. */
+  readonly words?: FailureWords;
 }
+
+/** Opens the record of a gate failure 10db sends back once more by itself, past the step's limit. */
+const OWN_TRY_NOTE =
+  '10db: this failure needs nobody’s judgement, so it gets one more try past the limit. Fix only what failed.';
 
 /** The steps once an implement step that passed has had its forced Review and QA decisions applied. */
 interface SafetyNet {
@@ -2020,7 +2049,20 @@ export function createRunner(opts: RunnerOptions): Runner {
     review?: ReviewCardDetail,
     kind?: WorkstreamFailure,
     outOfMoves = false,
+    told?: FailureWords,
   ): void {
+    // A step that looped on its hand-offs is explained by what the last one said stood in its way.
+    const handoff = kind === WorkstreamFailure.HandoffLoop ? latestHandoffForStep(db, row) : null;
+    const words =
+      handoff === null
+        ? told
+        : handoffWords({
+            role: currentStep(row).role,
+            blocker:
+              handoff.content.continuity.blockers[0] ??
+              handoff.content.validation.environmentProblems[0] ??
+              null,
+          });
     // Work a reviewer rejected is offered Ship anyway only once 10db's second review has rejected it too.
     const blocked = kind === WorkstreamFailure.Blocked ? blockedEvidence(row.id) : null;
     const batch = batchCardFields(
@@ -2047,7 +2089,24 @@ export function createRunner(opts: RunnerOptions): Runner {
         : null;
     const blocker =
       builtNothingKind && review?.findings[0] ? blockerLine(findingBody(review.findings[0])) : null;
-    const options = oom?.options ?? batch?.options;
+    // A run in no batch gets choices where there is a reason to try again.
+    const lone =
+      oom === null && batch === null && kind !== undefined && whyTryAgain(kind) !== null
+        ? loneRunCardFields(row.id)
+        : null;
+    const options = oom?.options ?? batch?.options ?? lone?.options;
+    const tryAgain = oom === null ? BatchCardChoice.Retry : OutOfMovesChoice.More;
+    const retries = options?.some((option) => option.label === tryAgain) === true;
+    const advice =
+      blocker !== null
+        ? {
+            choice: OutOfMovesChoice.Change,
+            why: 'The run says what blocked it, so your note can send the next one round it.',
+          }
+        : retries && kind !== undefined
+          ? { choice: tryAgain, why: whyTryAgain(kind) }
+          : null;
+    const advised = advice?.why == null ? null : { choice: advice.choice, why: advice.why };
     // Where a lane run's work went is added to the card by its take-out, once it has moved it: only
     // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
@@ -2064,15 +2123,21 @@ export function createRunner(opts: RunnerOptions): Runner {
       flagFailedRun(ctx, row, {
         body: attempt === null ? said : `${attempt}\n\n${said}`,
         ...(builtNothingKind ? { title: reason } : {}),
-        ...(blocker === null ? {} : { recommendation: OutOfMovesChoice.Change }),
+        ...(words === undefined ? {} : { happened: words.happened }),
+        ...(advised === null ? {} : { recommendation: advised.choice }),
         ...(options ? { options } : {}),
-        ...(batch || oom || review || blocked?.skipped.length
+        ...(batch || oom || lone || review || blocked?.skipped.length
           ? {
               detail: {
                 ...batch?.detail,
+                ...lone?.detail,
                 ...oom?.detail,
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
                 ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
+                ...(advised === null ? {} : { [RECOMMENDATION_REASON_DETAIL]: advised.why }),
+                ...(retries && words !== undefined
+                  ? { [RETRY_NOTE_DETAIL]: { choice: tryAgain, note: words.retryNote } }
+                  : {}),
               },
             }
           : {}),
@@ -2133,7 +2198,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     opts.state.write((ctx) => {
       failIn(ctx, id, fence, row, failure);
     });
-    flagFailed(row, failure.reason, review, failure.kind, outOfMoves);
+    flagFailed(row, failure.reason, review, failure.kind, outOfMoves, failure.words);
   }
 
   /** A step entered now; its floor is the sessions this workstream has run so far. */
@@ -3400,6 +3465,17 @@ export function createRunner(opts: RunnerOptions): Runner {
               : {
                   kind: WorkstreamFailure.RejectedAtLimit,
                   reason: `The ${step.role} step still has ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'} after ${String(rounds)} review round${rounds === 1 ? '' : 's'}`,
+                  ...(result
+                    ? {
+                        words: reviewWords({
+                          role: step.role,
+                          findings: blockingFindings(result).map((f) => ({
+                            location: f.location,
+                            text: findingBody({ severity: 'BLOCKING', ...f }),
+                          })),
+                        }),
+                      }
+                    : {}),
                 },
             result
               ? {
@@ -3618,18 +3694,40 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
   }
 
+  /** Whether the session's latest `wait_on_prerequisite` answer told it to wait. */
+  function toldToWait(sessionId: SessionId): boolean {
+    const latest = listSessionToolOpResults(db, sessionId, McpToolName.WaitOnPrerequisite).at(-1);
+    // The stored result is JSON read back from the database: a boundary, so parse it.
+    return McpToolOutputs.wait_on_prerequisite.safeParse(latest).data?.waiting === true;
+  }
+
+  /**
+   * Whether the run's last session left it waiting on a prerequisite: it was told to wait, or the run
+   * parked on one after it began. Read from what is recorded, so it still holds after a restart or a
+   * Retry that has started no session since.
+   */
+  function waitedOnPrerequisite(id: WorkstreamId): boolean {
+    const last = listSessions(db, id).at(-1);
+    return (
+      last !== undefined &&
+      (toldToWait(last.id) || parkedOnPrerequisiteSince(db, id, last.startedAt))
+    );
+  }
+
   /**
    * Whether the session that just ended left its task waiting on a prerequisite (`wait_on_prerequisite`
    * adds a dependency mid-run; every dependency a run launched with was done). The run goes back to the
    * queue, which the scheduler holds on a dependency wait until the prerequisite lands, and its next
-   * session continues from the last handoff. The step is not finished and nothing is verified or
-   * checked against the acceptance criteria, which the run never attempted.
+   * session continues from the last handoff. One told to wait parks even with nothing left to wait for:
+   * its work has landed, and only the next launch brings it into the checkout. The step is not finished
+   * and nothing is verified or checked against the acceptance criteria, which the run never attempted.
    */
   function parkedOnPrerequisite(id: WorkstreamId, ctl: Control): boolean {
     const row = getWorkstreamRow(db, id);
     const waits = dependencyWaits(db, row.taskId);
-    if (waits.length === 0) return false;
-    const on = waits.map((w) => w.title).join(', ');
+    const last = listSessions(db, id).at(-1);
+    if (waits.length === 0 && (last === undefined || !toldToWait(last.id))) return false;
+    const on = waits.length === 0 ? 'work that has landed' : waits.map((w) => w.title).join(', ');
     opts.state.write((ctx) => {
       transitionWorkstream(ctx, id, {
         to: S.PausedLimit,
@@ -3640,7 +3738,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       transitionWorkstream(ctx, id, {
         to: S.Queued,
         fence: ctl.fence,
-        reason: `waits for ${on}`,
+        reason: waits.length === 0 ? 'starts again on the base' : `waits for ${on}`,
       });
       // The prerequisite usually works in the same area, so a waiting run holds nothing or it could
       // never start; the launch takes the claims again. A lane run keeps them over its files until
@@ -5043,6 +5141,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             }),
       denials: denialsToTell(),
       answeredCards: answeredCardsForTask(db, row.taskId),
+      retryContext: outstandingRetryContext(db, row),
       renumbered: noticeBody(MIGRATIONS_RENUMBERED_NOTICE_KEY),
       uncarried: uncarried === undefined ? null : uncarriedSaid(uncarried),
       task,
@@ -7053,7 +7152,7 @@ export function createRunner(opts: RunnerOptions): Runner {
    * so no card is raised here. A session that leaves them again counts against the retry limit.
    * A step that has used all its fix attempts still gets one session for a new base merge, since
    * the merge is 10db's doing and not a failed attempt of the step's: the limit for these sends is
-   * one past the fix limit.
+   * one past the fix limit. Markers no session has seen yet get one send beyond that.
    */
   function sendToMerge(
     id: WorkstreamId,
@@ -7063,10 +7162,10 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): void {
     const attempt = row.attempt + 1;
     const batch = row.batchId === null ? null : getBatch(db, row.batchId);
-    if (attempt > opts.limits.maxFixAttempts + 1) {
+    if (attempt > opts.limits.maxFixAttempts + (update.fresh === true ? 2 : 1)) {
       const base = batch?.baseBranch ?? 'the base';
       const sessions = `${String(row.attempt)} fix and merge sessions of this step`;
-      const limit = `its retry limit (${String(opts.limits.maxFixAttempts)}, and one more session for a merge) is used up`;
+      const limit = `its retry limit (${String(opts.limits.maxFixAttempts)}, and the room past it for merges) is used up`;
       fail(
         id,
         ctl.fence,
@@ -7077,6 +7176,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             update.fresh === true
               ? `A new merge of ${base} left conflict markers in ${update.paths.join(', ')} that no session has seen yet, but the step has no session left to resolve them: it ran ${sessions}, and ${limit}`
               : `The conflict markers of the merge of ${base} are still in ${update.paths.join(', ')} after ${sessions}, and ${limit}`,
+          words: baseWords({ base, paths: update.paths, reason: 'markers' }),
         },
         undefined,
         true,
@@ -7171,6 +7271,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       ctl.fence,
       {
         kind: WorkstreamFailure.BaseNotMerged,
+        words: baseWords({ base, paths: held.paths, reason: 'conflict' }),
         reason: `${base} conflicts with this batch's branch in ${heldFiles(held, 10)}. Git can't lay that out as conflict markers for a session to resolve, and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
       },
       undefined,
@@ -8339,12 +8440,37 @@ export function createRunner(opts: RunnerOptions): Runner {
         syncBaseRedCards(ctx, project.id, gatedBase.branch);
     };
     const attempt = row.attempt + 1;
+    const spent = attempt > opts.limits.maxFixAttempts;
+    // Past the limit the failing checks are read: they word the card, and say whether one more session
+    // is certain enough to be worth giving without asking.
+    const checks = spent
+      ? await Promise.all(
+          (await readGateFailures(checkout, result.tail)).map(async (step) => ({
+            name: step.name,
+            command: step.command,
+            tests: step.tests,
+            log: await readStepLog(step),
+          })),
+        )
+      : [];
+    // Once a run: the record of the failure that got the try says so, so a restart gives no second one.
+    const ownTry =
+      spent &&
+      !result.timedOut &&
+      isMechanicalGateFailure(checks) &&
+      !listEvidence(db, id).some(
+        (e) => e.kind === EvidenceKind.Gate && e.summary.startsWith(OWN_TRY_NOTE),
+      );
     const evidenceId = opts.state.write((ctx) => {
-      const stored = insertEvidence(ctx, evidence).id;
+      const stored = insertEvidence(
+        ctx,
+        ownTry ? { ...evidence, summary: `${OWN_TRY_NOTE}\n\n${evidence.summary}` } : evidence,
+      ).id;
       recordBaseVerdict(ctx, red, stored);
       return stored;
     });
-    if (attempt > opts.limits.maxFixAttempts) {
+    if (spent && !ownTry) {
+      const printed = checks[0]?.log ?? result.tail;
       // A gate that reads git meets a lane run's work as uncommitted: its commits are not on HEAD. Said only
       // when the gate's output points at git's state, since most failures are the code's, and only of a run
       // that has commits: one that committed nothing has no lane branch to name.
@@ -8359,6 +8485,12 @@ export function createRunner(opts: RunnerOptions): Runner {
         {
           kind: WorkstreamFailure.GateFailed,
           reason: `The gate failed ${String(attempt)} times (last exit ${String(result.exitCode)})${unlanded}`,
+          words: gateWords({
+            exitCode: result.exitCode,
+            checks,
+            line: firstWorryingLine(printed),
+            quote: gateTailLines(printed),
+          }),
         },
         undefined,
         true,
@@ -8451,17 +8583,11 @@ export function createRunner(opts: RunnerOptions): Runner {
           ownShas: gate.ownShas,
           baseChanged: [],
           rerunUsed: gate.rerunUsed,
-          heldAreas: areasOf(row.id),
+          // The run keeps these while its gate is held.
+          heldClaims: activeClaims(db, row.id),
         },
       ),
     );
-  }
-
-  /** The areas a run claims, which it keeps while its gate is held. */
-  function areasOf(id: WorkstreamId): string[] {
-    return activeClaims(db, id)
-      .filter((c) => c.kind === ClaimKind.Area)
-      .map((c) => c.name);
   }
 
   /**
@@ -8503,7 +8629,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       unownedFixBlocked(
         db,
         runner.gateHoldOf,
-        { ...row, areas: areasOf(id) },
+        { ...row, claims: activeClaims(db, id) },
         { signature, paths },
       );
     // Read and recorded with no await between: of two runs whose gates blame each other, the second sees
@@ -8567,6 +8693,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           const fix = opts.state.write((ctx) =>
             fileUnownedFix(ctx, {
               projectId: row.projectId,
+              batchId: row.batchId,
               signature: blame.signature,
               paths: blame.paths,
               lines,
@@ -8590,7 +8717,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               checkout,
               paths: blame.paths,
               signal: abort.signal,
-              // A run that comes to be held while it keeps an area the task needs ends the wait.
+              // A claim the task comes to need that this run or a held run keeps ends the wait.
               blocked: () => fixBlocked(blame.paths, blame.signature),
             },
           );
@@ -8646,54 +8773,114 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * A run that waited on a prerequisite and whose base 10db couldn't bring in: starting it would have
+   * it work without what it waited for, so it fails once, saying why. A Retry starts no session before
+   * this, so it merges the base or fails the same way.
+   */
+  function failForBaseNotBroughtIn(
+    id: WorkstreamId,
+    ctl: Control,
+    batch: BatchDto,
+    out: { readonly note: string; readonly held?: BaseHeld },
+  ): void {
+    const base = batch.baseBranch;
+    const where = batch.worktreePath ?? `Your folder (${getProject(db, batch.projectId).repoPath})`;
+    const { held } = out;
+    let why: string;
+    let next: string;
+    if (held === undefined) {
+      why = out.note;
+      next = 'Once that is sorted out, Retry this run.';
+    } else {
+      const shown = held.paths.slice(0, 10).join(', ');
+      const more = held.paths.length > 10 ? ` and ${String(held.paths.length - 10)} more` : '';
+      const files = `${shown}${more}`;
+      switch (held.reason) {
+        case 'conflict':
+          why = `${base} conflicts with the branch in ${files}.`;
+          next = `Bring ${base} and the branch together in ${where}, then Retry this run.`;
+          break;
+        case 'uncommitted':
+          why = `Uncommitted changes in ${files} are in the way.`;
+          next = `Commit or move those changes in ${where}, then Retry this run.`;
+          break;
+        case 'untracked':
+          why = `Files git doesn't track are in the way: ${files}.`;
+          next = `Move those files out of ${where}, then Retry this run.`;
+          break;
+      }
+    }
+    fail(id, ctl.fence, {
+      kind: WorkstreamFailure.BaseNotMerged,
+      ...(held === undefined
+        ? {}
+        : { words: baseWords({ base, paths: held.paths, reason: held.reason }) }),
+      reason: `This run waited on a prerequisite, and 10db couldn't bring ${base} into ${batch.branch ?? 'its branch'}, so no session started without that work. ${why} Your changes are as they were. ${next}`,
+    });
+  }
+
+  /**
    * A lane's first launch brings its batch's copy up to the base as it is now, so the lane sees what
    * merged while its task waited in the queue (a copy cut at an older base would send it to redo
    * work that is already there). A copy with no work of its own is fast-forwarded and one with
    * commits takes the base by 10db's base merge. A lane that already ran a session keeps its copy:
-   * its changes are in it. The exception is a run that parked on a prerequisite after its last session
-   * (`parkedOnPrerequisite`): it waited for that work to land on the base, which its copy predates, so it
-   * takes the base again before its next session. What kept the base out is a notice on the
-   * batch, never a stop to the lane. Stopped like a gate is.
+   * its changes are in it. What kept the base out is a notice on the batch, never a stop to the lane.
    *
-   * True when the run was failed instead: a session made to resolve a conflict git can't lay out as
-   * markers has nothing it can resolve.
+   * The exception is a run whose last session left it waiting on a prerequisite
+   * (`waitedOnPrerequisite`): its checkout predates that work, so it takes the base again before its
+   * next session, in Your folder too, and starts none without it. Stopped like a gate is.
+   *
+   * True when no session is to start now: the run was failed, or sent to resolve the base's conflicts.
    */
-  function parkedOnPrerequisiteSinceLastSession(id: WorkstreamId): boolean {
-    const last = listSessions(db, id).at(-1);
-    return last !== undefined && parkedOnPrerequisiteSince(db, id, last.startedAt);
-  }
-
   async function baseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     const row = getWorkstreamRow(db, id);
     if (row.batchId === null) return false;
-    if (row.baseHead !== null && !parkedOnPrerequisiteSinceLastSession(id)) return false;
+    const waited = waitedOnPrerequisite(id);
+    if (row.baseHead !== null && !waited) return false;
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
+    const batch = getBatch(db, row.batchId);
     const abort = new AbortController();
     ctl.gateAbort = abort;
     if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
-    let update: BaseUpdate | null = null;
+    let update: BaseUpdate;
     try {
-      update = await opts.baseUpdates.atLaunch(row.batchId, abort.signal);
+      update = await opts.baseUpdates.atLaunch(row.batchId, abort.signal, {
+        afterPrerequisite: waited,
+        // Only an implement step can resolve markers, and none are ever left in Your folder.
+        inSession:
+          waited && batch.worktreePath !== null && currentStep(row).role === StepRole.Implement,
+      });
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       opts.logger.warn(
-        { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+        { workstreamId: id, err: message },
         'base not brought into the copy at launch',
       );
+      update = { kind: 'not_merged', note: `${message}.` };
     } finally {
       ctl.gateAbort = null;
     }
-    const held =
-      update?.kind === 'not_merged' && update.held?.reason === 'conflict' ? update.held : null;
-    if (held === null || stopRequested(ctl) !== null) return false;
-    if (resolveAttempt(db, row.batchId) === null) return false;
-    opts.state.write((ctx) => {
-      transitionWorkstream(ctx, id, {
-        to: S.Verifying,
-        fence: ctl.fence,
-        reason: 'the conflict with the base cannot be laid out for a session',
+    if (stopRequested(ctl) !== null) return false;
+    const toVerifying = (reason: string): void => {
+      opts.state.write((ctx) => {
+        transitionWorkstream(ctx, id, { to: S.Verifying, fence: ctl.fence, reason });
       });
-    });
-    failForUnmergedBase(id, ctl, held);
+    };
+    if (update.kind === 'conflicted') {
+      if (!waited || row.nextAction.kind === 'merge') return false;
+      toVerifying('the base conflicts with the branch');
+      sendToMerge(id, ctl, getWorkstreamRow(db, id), update);
+      return true;
+    }
+    if (update.kind !== 'not_merged') return false;
+    if (update.held?.reason === 'conflict' && resolveAttempt(db, row.batchId) !== null) {
+      toVerifying('the conflict with the base cannot be laid out for a session');
+      failForUnmergedBase(id, ctl, update.held);
+      return true;
+    }
+    if (!waited) return false;
+    toVerifying("the base this run waited for couldn't be brought in");
+    failForBaseNotBroughtIn(id, ctl, batch, update);
     return true;
   }
 
@@ -8754,6 +8941,9 @@ export function createRunner(opts: RunnerOptions): Runner {
   async function migrationsBaseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     if (!opts.migrationsBase) return false;
     const row = getWorkstreamRow(db, id);
+    // A setup session commits nothing, so numbering its migrations after the base is moot; sending it to
+    // merge or dropping its claim would only put back the refusal the claim is there to prevent.
+    if (copySetupPassOf(db, row.taskId) !== null) return false;
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
     const claim = activeClaims(db, id).find(
       (c) => c.kind === ClaimKind.Hazard && c.name === MIGRATIONS_HAZARD,
@@ -9227,6 +9417,11 @@ export function createRunner(opts: RunnerOptions): Runner {
         if (owner !== null) awaited.add(owner.workstreamId);
       }
       return awaited;
+    },
+    joinsHeldFolder(id) {
+      const { projectId } = getWorkstreamRow(db, id);
+      const holder = claimHolder(db, { projectId, request: FOLDER_CLAIM });
+      return holder !== null && runner.gateHoldOf(holder) !== null && runner.gateAwaited().has(id);
     },
     isRunning: (id) => active.has(id),
     restartStalled(id, restartOpts = {}) {

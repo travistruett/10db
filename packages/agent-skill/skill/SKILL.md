@@ -238,15 +238,18 @@ When the builder asks you to check a project, or after one is added or changed, 
   user the project's tests or e2e cleanup delete, and never touches a database that is not the dev one. When you
   write or review such a command in the repo, hold it to that. The builder's Check Sign-In button runs it and shows
   the page it signed in to or its error, and 10db checks it again when it changes, at start and once a day, with
-  one Inbox card while it fails. It runs with `TENDB_APP_URL` set to the address being photographed; for a
+  one Inbox card while it fails. It runs with `TENDB_APP_URL` set to the address being photographed and `TENDB_COPY_ID` set (empty in the builder's folder); for a
   separate copy's own app it runs in the copy's folder with `TENDB_COPY_ID` and `TENDB_COPY_NAME` set too, and
   must then sign in to that copy's database.
-- **copy app command** (Settings › General, under Teardown Command): for a project whose separate copies serve an
-  app of their own. Run in the copy's folder under the gate's sandbox, it starts the copy's
-  app if it is not running and prints its address last (an http origin on this Mac, never the shared App
-  Address), safe to repeat. It is told a port for the copy's app, `PORT`, and that address, `TENDB_APP_URL`,
-  the same on every run for one copy; it may serve there or pick its own port. With it, pictures of a copy's work are taken in the copy's app before it lands; blank,
-  they are taken in the shared app after the landing. The Teardown Command stops that app.
+- **app start command** (Settings › App Preview, with Copies Run Their Own App): one command, for the builder's
+  folder and for copies alike. Every run is told `PORT`, `TENDB_APP_URL` and `TENDB_COPY_ID` (empty in the
+  builder's folder), and the command adapts: in a copy it starts the copy's app if it is not running, safe to
+  repeat, and serves at `TENDB_APP_URL` or prints its own address last (an http origin on this Mac, never the
+  shared App Address). With the switch on, pictures of a copy's work are taken in the copy's app before it lands;
+  off, they are taken in the shared app after the landing. The Copy Teardown Command stops that app. A repo with
+  make targets `up`, `dev-login` and `copy-teardown` (or package.json scripts of those names) gets the three
+  filled in when it is added. Each command shows its last result, and Test in a Copy runs all three in a
+  throwaway copy of the committed HEAD.
 - **what a copy's commands are told**: `TENDB_COPY_NAME`, the copy's readable name (such as
   `amps-10db-e2e-repair-3f2a`: lowercase, digits and `-`, at most 40, the same for the copy's life), and
   `TENDB_COPY_ID`, 12 hex digits. A recipe names what a person sees (compose project names, databases, volumes)

@@ -2,9 +2,11 @@ import {
   CANNOT_SET_UP_COPY_DESCRIPTION,
   CANNOT_SET_UP_COPY_TOOL,
   CannotSetUpCopyInput,
+  PROJECT_COMMAND_MAX_CHARS,
   SAVE_COPY_SETUP_DESCRIPTION,
   SAVE_COPY_SETUP_TOOL,
   SaveCopySetupInput,
+  withCopyBranch,
   type TaskId,
 } from '@10db/contracts';
 import { maskedProse, realAccountProblem } from '../pictures';
@@ -56,6 +58,30 @@ function handsSavedPair(
   );
 }
 
+/** The project's commands as they stand, which a copy's are folded into. */
+export interface CurrentCommands {
+  readonly appStartCommand: string | null;
+  readonly devLoginCommand: string | null;
+}
+
+/** The handed commands that would not fit a settings field once folded into the project's own. */
+function tooLongOnceSaved(
+  current: CurrentCommands,
+  appCommand: string,
+  copyDevLoginCommand: string | null,
+): string[] {
+  const folds = [
+    ['appCommand', current.appStartCommand, appCommand],
+    ['copyDevLoginCommand', current.devLoginCommand, copyDevLoginCommand],
+  ] as const;
+  return folds
+    .filter(
+      ([, own, copy]) =>
+        copy !== null && withCopyBranch(own, copy).length > PROJECT_COMMAND_MAX_CHARS,
+    )
+    .map(([name]) => name);
+}
+
 /**
  * Takes the handed commands, or says why not: each must be a Bash command of the session that ran and
  * exited 0, the app command's latest run after the teardown's latest run of any outcome. A handed copy dev
@@ -64,6 +90,7 @@ function handsSavedPair(
 export function takeHandOver(
   ran: readonly RanCommand[],
   input: SaveCopySetupInput,
+  current: CurrentCommands,
   saved: SavedCommands | null = null,
 ):
   | { readonly ok: true; readonly handed: HandedSetup }
@@ -103,6 +130,12 @@ export function takeHandOver(
     return {
       ok: false,
       refusal: `Not saved. The teardown ran after the app command's latest clean run. Run the app command again after the teardown, then call ${SAVE_COPY_SETUP_TOOL} again.`,
+    };
+  const long = tooLongOnceSaved(current, appCommand, copyDevLoginCommand);
+  if (long.length > 0)
+    return {
+      ok: false,
+      refusal: `Not saved. Saved beside the project's own command, ${long.join(' and ')} would be longer than ${String(PROJECT_COMMAND_MAX_CHARS)} characters. Hand over a shorter command, such as one that calls a script or target already in the repository, or call ${CANNOT_SET_UP_COPY_TOOL} and say the project needs a script in its repository for this.`,
     };
   return { ok: true, handed: { appCommand, teardownCommand, copyDevLoginCommand } };
 }
@@ -147,6 +180,8 @@ export interface SetupHandOver {
   commands(taskId: TaskId): readonly RanCommand[];
   /** The project's saved app and teardown, when this setup is only for the copy's sign-in; else null. */
   signInOnly(taskId: TaskId): SavedCommands | null;
+  /** The commands of the setup task's project. */
+  current(taskId: TaskId): CurrentCommands;
   /** Ends the session with commands to check; false when no session of that task is running. */
   save(taskId: TaskId, handed: HandedSetup): boolean;
   /** Ends the session with its words. */
@@ -171,7 +206,12 @@ export function saveCopySetupTool(
     description: SAVE_COPY_SETUP_DESCRIPTION,
     schema: SaveCopySetupInput,
     run(input) {
-      const taken = takeHandOver(handOver.commands(taskId), input, handOver.signInOnly(taskId));
+      const taken = takeHandOver(
+        handOver.commands(taskId),
+        input,
+        handOver.current(taskId),
+        handOver.signInOnly(taskId),
+      );
       if (!taken.ok) return taken.refusal;
       if (!handOver.save(taskId, taken.handed))
         return 'The setup this session was part of has ended, so nothing was taken.';

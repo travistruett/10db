@@ -40,7 +40,7 @@ export const SaveDevLoginInput = z
 export type SaveDevLoginInput = z.infer<typeof SaveDevLoginInput>;
 
 export const SAVE_DEV_LOGIN_DESCRIPTION =
-  "Saves the project's dev login command for pictures. 10db runs it from the project's own folder with TENDB_APP_URL set, opens the address it printed in the picture browser and loads the app's first page; it saves the command only when that signs in, and otherwise answers what went wrong and saves nothing. A command naming an email outside the reserved test domains (example.com, .test and the like) is refused unrun. When no command can work, call it with `cannot` instead: the builder's card says what you found and what they must decide.";
+  "Saves the project's dev login command for pictures. Where the project's app runs in copies, 10db proves it in a throwaway copy cut at this task's last commit (commit first): it starts the app there, runs the command with TENDB_APP_URL, PORT and TENDB_COPY_ID set, and tears the copy down. Otherwise it runs it from the project's own folder, at the app there, with TENDB_COPY_ID empty. It opens the address the command printed in the picture browser and loads the app's first page; it saves the command only when that signs in, and otherwise answers what went wrong and saves nothing. A command naming an email outside the reserved test domains (example.com, .test and the like) is refused unrun. When no command can work, call it with `cannot` instead: the builder's card says what you found and what they must decide.";
 
 /** The answers the project's sign-in card offers; the card shows them as written. */
 export const SignInSetupChoice = { SetUp: 'Set Up Sign-In', NotNow: 'Not Now' } as const;

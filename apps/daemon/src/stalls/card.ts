@@ -3,14 +3,14 @@ import {
   BuilderOwns,
   InboxKind,
   isTerminal,
+  TaskId,
   Urgency,
   WorkstreamId,
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
-  type TaskId,
 } from '@10db/contracts';
-import { getWorkstreamRow, setAppSetting, waitingChain } from '@10db/db';
+import { getWorkstreamRow, setAppSetting, waitingChain, type WaitCycle } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import {
@@ -42,6 +42,17 @@ export const StallCardDetail = z.object({
   batchId: BatchId.nullable(),
   dependencyRunId: WorkstreamId.nullable(),
   waitingRunIds: z.array(WorkstreamId),
+  // Defaulted, so a card whose detail has no cycle still parses.
+  cycle: z
+    .object({
+      taskId: TaskId,
+      taskTitle: z.string(),
+      dependsOnId: TaskId,
+      dependsOnTitle: z.string(),
+      runId: WorkstreamId,
+    })
+    .nullable()
+    .default(null),
 });
 export type StallCardDetail = z.infer<typeof StallCardDetail>;
 
@@ -52,10 +63,21 @@ const ACTION_WORDS: Readonly<Record<StallAction, string>> = {
   [StallAction.RetryDependency]: 'Runs the failed task it waits for again.',
   [StallAction.CancelWaiting]:
     "Cancels the tasks that can't start, so the rest can ship without them.",
+  [StallAction.DropDependency]: 'Takes out the dependency that closes the circle of waits.',
+  [StallAction.CancelBlocker]: 'Cancels the run that closes the circle of waits.',
   [StallAction.AbandonBatch]: "Gives up the work: it doesn't land.",
   [StallAction.KeepWaiting]:
     'Changes nothing and loses no work; 10db looks again when it has been quiet as long again.',
 };
+
+/** What an answer does. The two that break a cycle name its tasks, which are not the card's own. */
+function actionWords(action: StallAction, cycle: WaitCycle | null): string {
+  if (cycle !== null && action === StallAction.DropDependency)
+    return `"${cycle.taskTitle}" stops waiting for "${cycle.dependsOnTitle}". Both tasks stay.`;
+  if (cycle !== null && action === StallAction.CancelBlocker)
+    return `Cancels the run of "${cycle.taskTitle}", which waits for "${cycle.dependsOnTitle}".`;
+  return ACTION_WORDS[action];
+}
 
 /** The card's detail, read back from the database: a boundary, so it is parsed. */
 export function stallCardOf(item: InboxItemDto): StallCardDetail | null {
@@ -77,10 +99,11 @@ export function stallCard(stall: Stall, asked: boolean): FlagInput {
     batchId: stall.batchId,
     dependencyRunId: stall.dependencyRunId,
     waitingRunIds: [...stall.waitingRunIds],
+    cycle: stall.cycle ?? null,
   };
   const options: InboxOption[] = stall.actions.map((label) => ({
     label,
-    description: ACTION_WORDS[label],
+    description: actionWords(label, detail.cycle),
   }));
   const shared = {
     projectId: stall.projectId,
@@ -182,6 +205,8 @@ export function stallOutOfMovesCard(stall: Stall, parts: StallOutOfMovesParts): 
     batchId: stall.batchId,
     dependencyRunId: stall.dependencyRunId,
     waitingRunIds: [...stall.waitingRunIds],
+    // Only a queued run can be in a cycle, and this card is of an active one.
+    cycle: null,
   };
   const words = OUT_OF_MOVES_WORDS[parts.reason];
   const fields = outOfMovesFields({
@@ -245,9 +270,10 @@ export function stallOutOfMovesCard(stall: Stall, parts: StallOutOfMovesParts): 
 }
 
 /**
- * Acts on the builder's answer to a Stuck card. Cancel Run and Cancel Waiting Tasks cancel as the
- * Board does (a failure is logged); Retry Dependency retries the failed run the card names; Abandon
- * Batch abandons its batch, and a refusal throws so the card stays open. Any other card is left alone.
+ * Acts on the builder's answer to a Stuck card. Cancel Run, Cancel Waiting Tasks and Cancel Blocking
+ * Run cancel as the Board does (a failure is logged); Retry Dependency retries the failed run the card
+ * names; Drop Dependency deletes the one edge of the card's cycle; Abandon Batch abandons its batch,
+ * and a refusal throws so the card stays open. Any other card is left alone.
  */
 export function createStallCardAnswers(deps: {
   readonly state: StateStore;
@@ -255,6 +281,8 @@ export function createStallCardAnswers(deps: {
   retry(id: WorkstreamId): void;
   /** Deletes the edges that make the prerequisite's open dependents wait on it. */
   dropPrerequisite(prerequisiteId: TaskId): void;
+  /** Deletes the one edge that makes the task wait on the other. */
+  dropDependency(taskId: TaskId, dependsOnId: TaskId): void;
   /** Starts the prerequisite as the Board does, for one whose run was cancelled. */
   startPrerequisite(prerequisiteId: TaskId): void;
   abandon(id: BatchId): void;
@@ -305,6 +333,12 @@ export function createStallCardAnswers(deps: {
         return;
       case StallAction.RetryDependency:
         if (card.dependencyRunId !== null) deps.retry(card.dependencyRunId);
+        return;
+      case StallAction.DropDependency:
+        if (card.cycle !== null) deps.dropDependency(card.cycle.taskId, card.cycle.dependsOnId);
+        return;
+      case StallAction.CancelBlocker:
+        if (card.cycle !== null) cancel(card.cycle.runId);
         return;
       case StallAction.AbandonBatch:
         if (card.batchId !== null) deps.abandon(card.batchId);

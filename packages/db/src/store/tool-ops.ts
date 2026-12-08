@@ -63,6 +63,17 @@ export function listToolOpResults(
     .map((row) => row.result);
 }
 
+/** What each call of the tool by one session returned, oldest first. */
+export function listSessionToolOpResults(db: DbReader, sessionId: SessionId, tool: string): Json[] {
+  return db
+    .select({ result: schema.toolOps.result })
+    .from(schema.toolOps)
+    .where(and(eq(schema.toolOps.sessionId, sessionId), eq(schema.toolOps.tool, tool)))
+    .orderBy(asc(schema.toolOps.createdAt), asc(schema.toolOps.id))
+    .all()
+    .map((row) => row.result);
+}
+
 /**
  * Every recorded call of the tool by any session of the workstream with its id, oldest first. The id
  * sorts against other records' ids (they are time-ordered), so a call can be placed among the

@@ -6,9 +6,10 @@
 
 ## Decision
 
-A QA step of a task in a pull-request copy may run the project's Copy App Command, exactly, as one in a local
+A QA step of a task in a pull-request copy may run the command that starts the project's app in a copy (its app start command, where copies run their own
+app), exactly, as one in a local
 copy or a pass's copy may: its brief names the command and the guard lets that one writing command through. A
-project with no Copy App Command is unchanged, and QA there checks by reading.
+project whose copies run no app is unchanged, and QA there checks by reading.
 
 A QA step that may run the command, in a local or a pull-request copy, has `PORT` and `TENDB_APP_URL` set in its
 shell to the copy's own port (`copyAppPort`), the port the copy's pictures and its teardown are told. A QA step

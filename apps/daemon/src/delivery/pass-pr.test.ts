@@ -924,6 +924,7 @@ describe('a task whose page looks the same', () => {
         sessionEnv: () => ({}),
         rules: () => [],
         checkouts: () => [],
+        answers: () => Promise.resolve(true),
       },
       signInReporter: createSignInReporter({ state: h.ctx.state }),
       dataDir: h.dataDir,

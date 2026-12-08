@@ -217,7 +217,7 @@ describe('shipping a worktree batch', () => {
     expect(getCopyName(h.store.db, copyId)).toMatch(/-10db-alpha-/);
     // QA may start the copy's app in a local copy and in a pull-request one.
     h.state.write((c) => {
-      patchProject(c, h.project.id, { copyAppCommand: 'serve' });
+      patchProject(c, h.project.id, { appStartCommand: 'serve', copiesRunApp: true });
       insertLocalCopy(c, { batchId: plain.batch.id, teardownCommand: '' });
     });
     const qaCommand = (batchId: BatchDto['id']) =>
@@ -252,7 +252,8 @@ describe('shipping a worktree batch', () => {
         appUrl: AppUrl.parse('http://127.0.0.1:8801'),
         areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
         // As a command copy setup saves is written: it serves on the port 10db names and stops unset.
-        copyAppCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
+        appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
+        copiesRunApp: true,
         copyTeardownCommand: `echo down >> '${ran}'`,
       }),
     );
@@ -271,6 +272,7 @@ describe('shipping a worktree batch', () => {
         sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
         rules: () => [],
         checkouts: () => [],
+        answers: () => Promise.resolve(true),
       },
       signInReporter: createSignInReporter({ state: h.state }),
       dataDir: h.dataDir,

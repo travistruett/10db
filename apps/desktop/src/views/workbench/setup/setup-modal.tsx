@@ -10,10 +10,13 @@ export function WorkbenchSetupModal({
   project,
   opened,
   onClose,
+  returnFocus = false,
 }: {
   readonly project: ProjectDto;
   readonly opened: boolean;
   readonly onClose: () => void;
+  /** Set where what opened it stays on screen; an opener that may be gone (a menu item) moves focus itself. */
+  readonly returnFocus?: boolean;
 }) {
   return (
     <Modal
@@ -21,8 +24,7 @@ export function WorkbenchSetupModal({
       onClose={onClose}
       title={`Suggestions for ${project.name}`}
       size="xl"
-      // What opened it (a menu item) may be gone; the opener puts focus back itself.
-      returnFocus={false}
+      returnFocus={returnFocus}
       scrollAreaComponent={ScrollArea.Autosize}
     >
       {opened ? <WorkbenchSetup project={project} onCancel={onClose} onApplied={onClose} /> : null}

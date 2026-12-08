@@ -365,10 +365,14 @@ export async function proposeSetupAreas(
                 skipped.push({ name: index.file, reason: 'redirects to another page' });
                 return [];
               }
-              const last = index.route.split('/').at(-1) ?? '';
+              // Named for its last static folder, so a `[x]` folder's page reads as its parent.
+              const last = parentOf(index.file)
+                .slice(app.routes.length + 1)
+                .split('/')
+                .findLast((part) => /^[^([@]/u.test(part));
               return [
                 {
-                  name: last === '' ? 'home' : areaNameOf(last),
+                  name: last === undefined ? 'home' : areaNameOf(last),
                   files: [index.file],
                   route: index.route,
                   routeGlobs: [literalGlob(index.file)],

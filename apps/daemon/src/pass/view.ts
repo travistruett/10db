@@ -44,6 +44,9 @@ import {
 import { copyWaitOf, type RunWaitOf } from './copy-wait';
 import { signingOff } from './sign-off';
 
+/** The name of the 10db.json setup action a pass's copy is running now; null while none runs. */
+export type SetupActionOf = (passId: PassId) => string | null;
+
 // Workbench spec §4.3, §4.5, §6.1: what the Workbench reads of a pass, built from its rows alone.
 
 /** The page area a task works on: its first page, else the first area the pass holds for it. */
@@ -160,9 +163,15 @@ function previewOf(db: DbReader, pass: PassDto, task: TaskDto): PassPageDto['pre
 /**
  * The pass, a page for each task in it now with its latest turn in this pass, the timing of every turn
  * of the pass, a task taken out of it included, what its close reads, and what holds its copy back in the
- * queue (`waitOf`, the scheduler's waits). Reads only.
+ * queue (`waitOf`, the scheduler's waits). `setupActionOf` names the 10db.json setup action its copy is
+ * running now, which only the daemon that runs it knows. Reads only.
  */
-export function passView(db: DbReader, passId: PassId, waitOf: RunWaitOf): PassViewDto {
+export function passView(
+  db: DbReader,
+  passId: PassId,
+  waitOf: RunWaitOf,
+  setupActionOf: SetupActionOf = () => null,
+): PassViewDto {
   const pass = getPass(db, passId);
   const areas = passAreasOf(db, passId);
   const turns = listPassTurns(db, passId);
@@ -173,6 +182,7 @@ export function passView(db: DbReader, passId: PassId, waitOf: RunWaitOf): PassV
     pages: listPassTasks(db, passId).map((task) => pageView(db, pass, areas, turns, waits, task)),
     preview: getPassPreview(db, passId),
     copyWait: copyWaitOf(db, pass, waitOf),
+    copySetupAction: setupActionOf(passId),
     turns: turns.map((t) => ({
       taskId: t.taskId,
       seq: t.seq,

@@ -572,6 +572,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         world: worldOfShape,
         figmaPresses,
         ...(deps.figmaFetch === undefined ? {} : { figmaFetch: deps.figmaFetch }),
+        ...(deps.openUrl === undefined ? {} : { openUrl: deps.openUrl }),
         ...(deps.owedRules === undefined ? {} : { owedRules: deps.owedRules }),
         ...(deps.noSubagents === undefined ? {} : { noSubagents: deps.noSubagents }),
       },

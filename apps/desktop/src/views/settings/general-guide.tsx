@@ -94,7 +94,7 @@ function rowsFor(delivery: Delivery): readonly Row[] {
         : 'Run two tasks together. With a gate command, a waiting task is moved aside when another needs the folder, and comes back at its next start. Without one, a waiting task with uncommitted changes keeps the folder until it finishes.',
       pullRequests
         ? 'Run more tasks than memory allows.'
-        : 'Take a task with no review step or one that changes dependencies: those run in Your Folder and say why. Show pictures before landing, unless the project has a Copy App Command.',
+        : 'Take a task with no review step or one that changes dependencies: those run in Your Folder and say why. Show pictures before landing, unless copies run their own app.',
     ],
     ['Disk and memory', 'None extra.', COPY_DISK],
   ];

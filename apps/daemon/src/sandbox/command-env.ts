@@ -45,13 +45,12 @@ export function withCopyId(
 const PORT_VARIABLE = 'PORT';
 
 /**
- * `env` without any inherited `PORT` or app address, then with both set for the pass's copy app when
- * `app` is given: the port 10db picked and `http://127.0.0.1:<port>`. Apply it last, beside `withCopyId`,
- * so neither the project's env nor the daemon's own can name another app's port.
+ * `env` without any inherited `PORT` or app address, then with both set for the app when `app` is given:
+ * its port and address, `http://127.0.0.1:<port>` when only the port is known.
  */
 export function withAppEnv(
   env: Readonly<Record<string, string>>,
-  app: { readonly port: number } | null,
+  app: { readonly port: number; readonly url?: string } | null,
 ): Record<string, string> {
   const rest = Object.fromEntries(
     Object.entries(env).filter(([name]) => name !== PORT_VARIABLE && name !== APP_URL_VARIABLE),
@@ -60,8 +59,48 @@ export function withAppEnv(
   return {
     ...rest,
     [PORT_VARIABLE]: String(app.port),
-    [APP_URL_VARIABLE]: `http://127.0.0.1:${String(app.port)}`,
+    [APP_URL_VARIABLE]: app.url ?? `http://127.0.0.1:${String(app.port)}`,
   };
+}
+
+/** What a run says about the app and copy it is for. */
+export interface RunTarget {
+  /** The copy the run is for; absent or null for any other. */
+  readonly copyId?: CopyId | null;
+  /** The port of a copy's app, whose address is then `http://127.0.0.1:<port>`. */
+  readonly appPort?: number;
+  /**
+   * The address a start, sign-in or teardown command is told, with its port as `PORT`. Such a command is
+   * always told a copy id too, empty outside a copy, so one command serves a copy and the folder.
+   */
+  readonly appUrl?: string;
+}
+
+const portOf = (url: string): number => {
+  const parsed = new URL(url);
+  if (parsed.port !== '') return Number(parsed.port);
+  return parsed.protocol === 'https:' ? 443 : 80;
+};
+
+/**
+ * `env` with the variables that name a run's app and copy. Apply it last, so neither the project's env nor
+ * the daemon's own can name another app's port or another copy.
+ */
+export function withRunTarget(
+  env: Readonly<Record<string, string>>,
+  target: RunTarget,
+  nameOf: CopyNameOf,
+): Record<string, string> {
+  const { appUrl, appPort } = target;
+  const app =
+    appUrl !== undefined
+      ? { port: portOf(appUrl), url: appUrl }
+      : appPort === undefined
+        ? null
+        : { port: appPort };
+  const copyId = target.copyId ?? null;
+  const named = withCopyId(app === null ? env : withAppEnv(env, app), copyId, nameOf);
+  return appUrl !== undefined && copyId === null ? { ...named, [COPY_ID_VARIABLE]: '' } : named;
 }
 
 /** The ports a lane's copy is given, below the range the system hands out, where a pass's port comes from. */

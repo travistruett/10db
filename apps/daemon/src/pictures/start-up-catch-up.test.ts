@@ -66,6 +66,7 @@ it('keeps the pending verdict of a done task with a changed page when the servic
       sessionEnv: () => ({}),
       rules: () => [],
       checkouts: () => [],
+      answers: () => Promise.resolve(true),
     },
     signInReporter: createSignInReporter({ state: h.ctx.state }),
     dataDir: h.dataDir,

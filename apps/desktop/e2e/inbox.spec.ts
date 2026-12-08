@@ -8,7 +8,7 @@ import {
   type Browser,
   type Page,
 } from '@playwright/test';
-import { ANSWERER_HEADER, Answerer } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, ToolName } from '@10db/contracts';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
@@ -76,13 +76,19 @@ const SystemAnswer = z.looseObject({
 
 /**
  * The rail's badge counts 10db's own cards, one for each tool the system check does not find, and the check's
- * answer changes as it settles. With every tool found, the badge is the daemon's count.
+ * answer changes as it settles. With every tool found, the badge is the daemon's count. `missing` is reported
+ * not found, which is one card of 10db's own.
  */
-async function toolsAreInstalled(page: Page): Promise<void> {
+async function toolsAreInstalled(page: Page, missing?: ToolName): Promise<void> {
   await page.route(`${daemonUrl}/system*`, async (route) => {
     const response = await route.fetch({ maxRetries: 2 });
     const body = SystemAnswer.parse(await response.json());
     for (const tool of body.tools) {
+      if (tool.name === missing) {
+        tool.path = null;
+        tool.version = null;
+        continue;
+      }
       tool.path ??= `/usr/local/bin/${tool.name}`;
       tool.version ??= '1.0.0';
     }
@@ -121,8 +127,9 @@ test.afterAll(async ({ request }) => {
   }
 });
 
-test('answering a question with a digit and Enter selects the next row and lowers the badge', async ({
+test('answering a question with a digit and Enter selects the next row and lowers the badge, which counts a row once', async ({
   page,
+  request,
 }) => {
   for (const title of ['Keep the cache?', 'Retry the sync?', 'Show the banner?']) {
     execFileSync(
@@ -177,6 +184,32 @@ test('answering a question with a digit and Enter selects the next row and lower
   await expect(rowsOf(page).first()).toHaveAttribute('aria-selected', 'true');
   await expect(rowsOf(page).first()).toContainText('Retry the sync?');
   await expect.poll(count).toBe(before - 1);
+
+  // Three identical flags are one row, and one in the daemon's total and the badge.
+  const totalBefore = await openTotal(request);
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-inbox-cards.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, count: 3, state: 'open', grouped: 1 }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  expect(await openTotal(request)).toBe(totalBefore + 1);
+  await page.goto(inboxUrl('&kind=flag'));
+  const grouped = rowsOf(page).filter({ hasText: 'repeated' });
+  await expect(grouped).toHaveCount(1);
+  await expect(grouped).toContainText('×3');
+  await expect.poll(count).toBe(before);
+  // 10db's own card is a row above the daemon's and one more in the badge.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await toolsAreInstalled(page, ToolName.Git);
+  await page.goto(inboxUrl(''));
+  await expect(rowsOf(page).first()).toContainText(`${ToolName.Git} was not found`);
+  await expect.poll(count).toBe(before + 1);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
@@ -677,8 +710,14 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   await expect(
     page.getByText('This looks like a 10db defect; the report could not be filed here.'),
   ).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Keep Trying/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Change the Task/ })).toBeVisible();
+  // Each choice says what it does on itself, with no second list of them above.
+  await expect(page.getByRole('radio', { name: /Keep Trying/ })).toContainText(
+    'starts it once more from its handoff',
+  );
+  await expect(page.getByRole('radio', { name: /Change the Task/ })).toContainText(
+    'Needs your note.',
+  );
+  await expect(page.getByTestId('brief-buttons')).toHaveCount(0);
   await page.getByRole('radio', { name: /Give Up/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   await expect(row).toHaveCount(0);
@@ -1034,6 +1073,91 @@ test('a stop skipping card says what each command does and what to press, and Sa
   await expect(answerFor('docker cp').getByRole('radio', { name: 'Keep Skipping' })).toBeChecked();
   await page.getByRole('button', { name: 'Save Answers' }).click();
   await expect(row).toHaveCount(0);
+});
+
+test('with Answer From Records on, a repeat question lands in Resolved naming the decision, and the builder withdraws it', async ({
+  page,
+  request,
+}) => {
+  const question = {
+    projectId,
+    title: 'Greet formally?',
+    body: 'Seeded for the repeat check.',
+    options: [
+      { label: 'Yes', description: '' },
+      { label: 'No', description: '' },
+    ],
+  };
+  const ask = (repeated: boolean): void => {
+    execFileSync(
+      'pnpm',
+      [
+        'exec',
+        'tsx',
+        'scripts/seed-question-card.ts',
+        resolve(E2E_DATA, '10db.sqlite'),
+        JSON.stringify({ ...question, repeated }),
+      ],
+      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    );
+  };
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await selectProject(page, projectId);
+  try {
+    // Off by default, and turned on where the project's other settings are.
+    await page.goto('/settings/general');
+    const setting = page.getByRole('switch', { name: 'Answer From Records' });
+    await expect(setting).not.toBeChecked();
+    // Toggled from the keyboard: the sticky Unsaved bar can sit over the switch.
+    await setting.focus();
+    await setting.press('Space');
+    await expect(setting).toBeChecked();
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+
+    ask(false);
+    const open = OpenCards.parse(
+      await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
+    );
+    const first = open.find(
+      (card) => card.projectId === projectId && card.title === question.title,
+    );
+    const answered = await request.post(`${daemonUrl}/inbox/${first?.id ?? ''}/answer`, {
+      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+      data: { choice: 'Yes' },
+    });
+    expect(answered.ok()).toBe(true);
+    ask(true);
+
+    await page.goto(inboxUrl('&state=resolved'));
+    const rows = rowsOf(page).filter({ hasText: question.title });
+    await expect(rows).toHaveCount(2);
+    // Newest first: the repeat is above the card the builder answered.
+    await rows.first().click();
+    await expect(
+      page.getByText(/^Resolved by 10db: answered "Yes" from your decision of /),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Withdraw This Answer' }).click();
+    await expect(page.getByText('Withdrawn. 10db will ask next time.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Withdraw This Answer' })).toHaveCount(0);
+
+    await page.goto(`/factory?project=${projectId}&view=metrics`);
+    // Today's row leads the table, and its From records cell counts the repeat.
+    const touch = page.getByRole('table', { name: 'How often a person was needed' });
+    // Reading the headers does not wait, so wait for the table to load before finding the column.
+    await expect(touch.getByRole('columnheader', { name: 'From records' })).toBeVisible();
+    const column = (await touch.getByRole('columnheader').allInnerTexts()).findIndex(
+      (name) => name.trim().toLowerCase() === 'from records',
+    );
+    await expect(touch.locator('tbody tr').first().locator('td').nth(column)).toHaveText('1');
+  } finally {
+    // Later tests expect every question to be asked.
+    const off = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+      headers: auth,
+      data: { answerFromRecords: false },
+    });
+    expect(off.ok()).toBe(true);
+  }
 });
 
 const Shared = z.looseObject({ state: z.string() });

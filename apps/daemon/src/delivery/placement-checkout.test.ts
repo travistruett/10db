@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -277,22 +278,45 @@ describe('seeding a new copy', () => {
     expect(installsIn(batch)).toHaveLength(1);
   });
 
-  it('clones the main checkout node_modules of a project that is not pnpm’s when no shared batch is unfinished', async () => {
+  it('clones the main checkout node_modules and .worktreeinclude files of a project that is not pnpm’s when no shared batch is unfinished', async () => {
     withUnlockedProject();
+    h.commit('.gitignore', 'node_modules/\n.env\n');
+    h.commit('.worktreeinclude', '.env\n');
+    h.git$('push', '-q', 'origin', 'main');
+    mkdirSync(join(h.repo, 'apps', 'web'), { recursive: true });
+    writeFileSync(join(h.repo, 'apps', 'web', '.env'), 'KEY=1\n');
     const batch = await startedOne(copy('Copied'));
     expect(batch.state).toBe('OPEN');
     expect(readFileSync(join(batch.worktreePath ?? '', 'node_modules/pkg/index.js'), 'utf8')).toBe(
       'module.exports = 1;\n',
     );
+    expect(readFileSync(join(batch.worktreePath ?? '', 'apps/web/.env'), 'utf8')).toBe('KEY=1\n');
     expect(installsIn(batch)).toHaveLength(0);
   });
 
-  it('skips the clone and installs when a shared batch is OPEN', async () => {
+  it('skips the clone and installs when a shared batch is OPEN, and still copies the .worktreeinclude files that are the checkout’s own', async () => {
     withInstalledProject();
+    h.commit('.gitignore', 'node_modules/\n.env\n');
+    h.commit('.worktreeinclude', '.env\n');
+    h.git$('push', '-q', 'origin', 'main');
     await startedOne(shared('Alpha'));
+    mkdirSync(join(h.repo, 'apps', 'web'), { recursive: true });
+    writeFileSync(join(h.repo, 'apps', 'web', '.env'), 'KEY=1\n');
+    // A lane names more in the folder's own files, which origin's base does not have: nothing more is copied.
+    writeFileSync(join(h.repo, '.worktreeinclude'), '.env\n*.pem\n');
+    writeFileSync(join(h.repo, '.gitignore'), 'node_modules/\n.env\n*.pem\n');
+    writeFileSync(join(h.repo, 'apps', 'web', 'dev.pem'), 'PEM\n');
+    // A second name for a file outside the checkout, as a lane could make.
+    mkdirSync(h.dataDir, { recursive: true });
+    writeFileSync(join(h.dataDir, 'outside-secret'), 'SECRET=1\n');
+    mkdirSync(join(h.repo, 'apps', 'api'), { recursive: true });
+    linkSync(join(h.dataDir, 'outside-secret'), join(h.repo, 'apps', 'api', '.env'));
     const batch = await startedOne(copy('Copied'));
     expect(batch.state).toBe('OPEN');
     expect(cloned(batch)).toBe(false);
+    expect(readFileSync(join(batch.worktreePath ?? '', 'apps/web/.env'), 'utf8')).toBe('KEY=1\n');
+    expect(existsSync(join(batch.worktreePath ?? '', 'apps/api/.env'))).toBe(false);
+    expect(existsSync(join(batch.worktreePath ?? '', 'apps/web/dev.pem'))).toBe(false);
     expect(installsIn(batch)).toHaveLength(1);
     // The install made what the clone would have, so there is nothing to tell.
     expect(batch.notices).toEqual([]);

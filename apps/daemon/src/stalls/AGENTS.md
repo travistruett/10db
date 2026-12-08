@@ -33,7 +33,10 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   Stuck card if it still waits. On the failure card, `createStallCardAnswers` handles Retry Dependency (retries
   its run), Drop Dependency (`dropPrerequisite`, wired in `start.ts` with the `waits-on` cards withdrawn in the
   same write) and Cancel Waiting Tasks (`waitingChain`, deepest first).
-- A prerequisite with no open failure card (cancelled, or its card closed) gets its own card:
+- A wait cycle through a batch is one card (`dependencyWaits` `cycle`, set on one run of the knot). Its Drop
+  Dependency and Cancel Blocking Run act on that step alone; a batch stall that folds the run keeps both
+  (`decisions/2026-12-07-a-wait-cycle-through-any-batch-is-one-stuck-card.md`).
+- A prerequisite with no open failure card (cancelled, unmerged, or its card closed) gets its own card:
   `settlePrerequisiteCards` (`prerequisite-cards.ts`) rewrites the lines from the store and closes the card when
   nothing waits, in each sweep and, for a cancelled run, at once (`start.ts`). It returns the runs it lists, which
   the sweep keeps out of `findStalls`; the sweep never closes those `prerequisite-ended:` cards itself. Retry

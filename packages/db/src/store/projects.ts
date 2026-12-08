@@ -15,7 +15,9 @@ import {
   LOCAL_COPY_DEFAULT_NEEDS,
   NAME_LANDING_BRANCH,
   NotFoundError,
+  overlayProjectFile,
   PRECHECK_NEEDS_GATE,
+  ProjectFileSnapshot,
   ProjectIcon,
   ProjectHarnesses,
   ProjectInput,
@@ -33,6 +35,7 @@ import {
   type ProjectId,
   type ProjectViewDto,
 } from '@10db/contracts';
+import { isDeepStrictEqual } from 'node:util';
 import { and, asc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { z } from 'zod';
@@ -154,11 +157,8 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     codexHarnessSettings: null,
     moveBackAutomatic: false,
     appUrl: null,
-    devLoginCommand: null,
-    copyDevLoginCommand: null,
     readySelector: null,
     previewCommand: null,
-    appStartCommand: null,
     migrateCommand: null,
     screens: SCREENS_MATRIX_DEFAULT,
     leftOutPages: [],
@@ -205,15 +205,60 @@ const StoredHarnesses = z
 /** The stored map's entries as they are, readable or not. */
 const StoredHarnessEntries = z.record(z.string(), z.unknown()).catch({});
 
+/**
+ * The project with what its `10db.json` names applied over its Settings commands. One this release
+ * can't read leaves Settings in charge until the file is read again.
+ */
+function withProjectFile(stored: ProjectDto, raw: unknown): ProjectDto {
+  const file = ProjectFileSnapshot.safeParse(raw);
+  if (!file.success) return stored;
+  const settings = {
+    appStartCommand: stored.appStartCommand,
+    devLoginCommand: stored.devLoginCommand,
+    copyTeardownCommand: stored.copyTeardownCommand,
+    copiesRunApp: stored.copiesRunApp,
+  };
+  return {
+    ...stored,
+    ...overlayProjectFile(settings, file.data),
+    repoFile: { ...file.data, settings },
+  };
+}
+
 /** A project that declared no guest adapter reads with the defaults. */
 export function toProjectDto(row: typeof schema.projects.$inferSelect): ProjectDto {
-  return {
-    ...row,
-    icon: StoredIcon.parse(row.icon),
-    guestAdapter: StoredGuestAdapter.parse(row.guestAdapter ?? {}),
-    harnesses: StoredHarnesses.parse(row.harnesses),
-    authoringPrompts: [],
-  };
+  const { projectFile, ...columns } = row;
+  return withProjectFile(
+    {
+      ...columns,
+      icon: StoredIcon.parse(row.icon),
+      guestAdapter: StoredGuestAdapter.parse(row.guestAdapter ?? {}),
+      harnesses: StoredHarnesses.parse(row.harnesses),
+      authoringPrompts: [],
+    },
+    projectFile,
+  );
+}
+
+/** Records what the repository's `10db.json` says; null when it has none. Writes only a change. */
+export function setProjectFile(
+  ctx: WriteContext,
+  id: ProjectId,
+  snapshot: ProjectFileSnapshot | null,
+): void {
+  const row = ctx.tx
+    .select({ projectFile: schema.projects.projectFile })
+    .from(schema.projects)
+    .where(eq(schema.projects.id, id))
+    .get();
+  if (!row) throw new NotFoundError('project', id);
+  if (isDeepStrictEqual(row.projectFile, snapshot)) return;
+  ctx.tx
+    .update(schema.projects)
+    .set({ projectFile: snapshot, updatedAt: ctx.now })
+    .where(eq(schema.projects.id, id))
+    .run();
+  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
 }
 
 /** Sets or clears the project's icon; the caller has already kept its bytes under the sha. */
@@ -497,15 +542,6 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
     changes.fallbackAccountId !== current.fallbackAccountId
   )
     checkFallback(ctx, changes.accountId ?? current.accountId, changes.fallbackAccountId);
-  // A copy's dev login was written from the dev login, the app address and the copy app command it signed in
-  // with: a change of any forgets it, unless the same patch sets it.
-  const changed = (key: 'devLoginCommand' | 'appUrl' | 'copyAppCommand'): boolean =>
-    changes[key] !== undefined && changes[key] !== current[key];
-  if (
-    changes.copyDevLoginCommand === undefined &&
-    (changed('devLoginCommand') || changed('appUrl') || changed('copyAppCommand'))
-  )
-    changes.copyDevLoginCommand = null;
   const landing = changes.landing ?? current.landing;
   const landingBranch =
     landing === ProjectLanding.Branch ? (changes.landingBranch ?? current.landingBranch) : null;

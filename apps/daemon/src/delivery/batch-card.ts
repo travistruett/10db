@@ -46,21 +46,21 @@ const OPTIONS: readonly InboxOption[] = [
     // The card is not rewritten when the task's placement changes, and `BatchStarter.retry` refuses
     // a task that moved, so the offer says so itself.
     description:
-      "Run this task again with the rest of the work. Refused if the task has since been set to work somewhere else: set it back, or start it over from the task's drawer",
+      'Runs this task again with the rest of the work; refused if it has since been moved elsewhere',
   },
   {
     label: BatchCardChoice.ShipAnyway,
     description:
-      'Ship the work once the rest is done or cancelled. This task failed, but its commits will be in the pull request',
+      "Puts this task's commits in the pull request anyway, once the rest is done or cancelled",
   },
   {
     label: BatchCardChoice.ShipWithout,
     description:
-      "Reverts its commits on the work's branch in one revert commit, then ships the finished tasks. Every other task that failed in this work is left out too, so no rejected commits ship. If the revert conflicts, nothing ships and a card names the files. Needs another finished task",
+      "Reverts every failed task's commits, then ships the finished tasks; needs one finished",
   },
   {
     label: BatchCardChoice.Later,
-    description: "Leave the work open; decide later in the task's drawer",
+    description: "Leaves the work open; decide in the task's drawer",
   },
 ];
 
@@ -73,17 +73,16 @@ const REVERTED_OPTIONS: readonly InboxOption[] = [
   {
     label: BatchCardChoice.ShipAnyway,
     description:
-      "Ship the branch as it stands once the rest is done or cancelled. The revert is in it, so this task's commits stay out of the pull request, but neither that nor the task's drawer says why",
+      "Ships the branch as it stands: this task's work stays reverted, and nothing says why",
   },
   {
     label: BatchCardChoice.ShipWithout,
     description:
-      'Keeps the revert on the branch, reverts only commits it does not cover, says in the drawer and the pull request that the work was left out, then ships the finished tasks',
+      'Keeps the revert, says in the pull request the work was left out, then ships the rest',
   },
   {
     label: BatchCardChoice.Later,
-    description:
-      "Close this card and leave the work open, with the revert on the branch. The task's drawer offers Ship anyway, not Ship without it",
+    description: 'Closes this card and leaves the work open, with the revert on the branch',
   },
 ];
 
@@ -122,8 +121,29 @@ export function batchCardFields(
   };
 }
 
+/** The `detail` key of a failed card for a run in no batch: the run its Retry queues again. */
+const LONE_RUN_CARD_DETAIL = 'loneRunCard';
+const LoneRunCardDetail = z.object({ workstreamId: WorkstreamId });
+
+/** The options and detail of a failed run in no batch: it has no work to ship or leave out. */
+export function loneRunCardFields(id: WorkstreamId): {
+  options: InboxOption[];
+  detail: Record<string, Json>;
+} {
+  return {
+    options: [
+      { label: BatchCardChoice.Retry, description: 'Runs this task again' },
+      {
+        label: BatchCardChoice.Later,
+        description: "Closes this card; retry the task from its drawer when you're ready",
+      },
+    ],
+    detail: { [LONE_RUN_CARD_DETAIL]: { workstreamId: id } },
+  };
+}
+
 /**
- * Acts on a batch card's answer before the inbox records it. A refusal (Ship anyway while work is
+ * Acts on a batch card's answer, or a lone run's Retry, before the inbox records it. A refusal (Ship anyway while work is
  * unfinished, in an open or a failed batch, or Retry in a batch that shipped) throws, so the card
  * stays open and the builder sees why. Ship anyway never reopens a failed batch: the option
  * promises a ship, and reopening is the strip's Retry. Ship anyway puts the failed task's commits
@@ -132,19 +152,26 @@ export function batchCardFields(
  * (`leftOutCards`) carries this card's detail and choices, so the builder answers it the same way.
  */
 export function createBatchCardAnswers(deps: {
-  /** Retries the workstream; `note` is the builder's, for the session the retry sends the work to. */
-  readonly retry: (id: WorkstreamId, note?: string) => void;
+  /**
+   * Retries the workstream, for the session the retry sends the work to: `note` is the builder's own words,
+   * `context` what the card's try-again note held that they did not write.
+   */
+  readonly retry: (id: WorkstreamId, note?: string, context?: string) => void;
   readonly shipper: Pick<Shipper, 'shipAnyway' | 'shipWithout'>;
-}): (item: InboxItemDto, answer: InboxAnswer) => void {
-  return (item, answer) => {
+}): (item: InboxItemDto, answer: InboxAnswer, context?: string) => void {
+  const retry = (id: WorkstreamId, answer: InboxAnswer, context?: string): void => {
+    const note = answer.note?.trim();
+    deps.retry(id, note === '' ? undefined : note, context);
+  };
+  return (item, answer, context) => {
     // The detail is JSON read back from the database: a boundary, so parse it.
+    const lone = LoneRunCardDetail.safeParse(item.detail?.[LONE_RUN_CARD_DETAIL]);
+    if (lone.success && answer.choice === BatchCardChoice.Retry)
+      retry(lone.data.workstreamId, answer, context);
     const card = BatchCardDetail.safeParse(item.detail?.[BATCH_CARD_DETAIL]);
     if (!card.success) return;
-    if (answer.choice === BatchCardChoice.Retry) {
-      const note = answer.note?.trim();
-      if (note) deps.retry(card.data.workstreamId, note);
-      else deps.retry(card.data.workstreamId);
-    } else if (answer.choice === BatchCardChoice.ShipAnyway)
+    if (answer.choice === BatchCardChoice.Retry) retry(card.data.workstreamId, answer, context);
+    else if (answer.choice === BatchCardChoice.ShipAnyway)
       deps.shipper.shipAnyway(card.data.batchId);
     else if (answer.choice === BatchCardChoice.ShipWithout)
       deps.shipper.shipWithout(

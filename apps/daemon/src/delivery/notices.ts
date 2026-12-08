@@ -632,13 +632,6 @@ export const gateNotices = {
     line: `The ship waits for "${owner}" to settle files its gate read`,
     body: `The shipping gate failed only on files another task is still working on: ${paths.join(', ')}. They are "${owner}"'s, not this batch's, so nothing is sent back for them. The gate runs again once "${owner}" commits to them again or no task is left that can.`,
   }),
-  /** The shipping gate failed on files no run owns: the project's one fix task works on them. */
-  heldOnFix: (fix: string, paths: readonly string[]): Notice => ({
-    key: NOTICE_KEY.gateHeld,
-    tone: 'info',
-    line: `The ship waits for the fix task "${fix}"`,
-    body: `The shipping gate failed on files no running task owns and this batch did not change: ${paths.join(', ')}. One fix task for the project, "${fix}", works on them. The gate runs again once it lands.`,
-  }),
   /** The shipping gate's machinery crashed: it runs again, and keeps doing so while others hit it too. */
   crashed: (label: string, everyMinutes: number | null): Notice => ({
     key: NOTICE_KEY.gateHeld,
@@ -899,7 +892,7 @@ export function waitingOnBaseHead(key: string): string | null {
   return key.startsWith(prefix) ? key.slice(prefix.length) : null;
 }
 
-/** What is stored of a pull request head that waits on a red base. */
+/** What is stored of a pull request head that waits on a base that is not green. */
 export interface WaitingOnBaseRecord {
   /** Epoch milliseconds when the watch first saw the head failing like the base. */
   readonly since: number;
@@ -932,8 +925,8 @@ export const waitingOnBaseNotice = (
 ): Notice => ({
   key: waitingOnBaseKey(head),
   tone: 'info',
-  line: `Failing checks also fail on ${base}; 10db started no fix and waits for ${base}`,
-  body: `${record.checks.map((c) => `"${c}"`).join(', ')} fail on ${base} too, so the failure is not in this pull request and 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still failing after an hour, 10db starts one fix task for ${base} that every waiting pull request shares.`,
+  line: `Failing checks are not green on ${base} either; 10db started no fix and waits for ${base}`,
+  body: `${record.checks.map((c) => `"${c}"`).join(', ')} failed here and ${record.checks.length === 1 ? 'is' : 'are'} not green on ${base} (failing, cancelled or still running there), so 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still failing after an hour, 10db starts one fix task for ${base} that every waiting pull request shares; a check only cancelled or still running there by then counts as this pull request's own.`,
   record: JSON.stringify(record),
 });
 

@@ -1,3 +1,8 @@
+/** `ignoreRestingPointer` as a wrapper's ref: one function for every render, so the guard keeps what it has seen. */
+export function restingPointerRef(element: HTMLElement | null): (() => void) | undefined {
+  return element === null ? undefined : ignoreRestingPointer(element);
+}
+
 /**
  * Keeps hover from starting inside `element` under a pointer that has not moved.
  *

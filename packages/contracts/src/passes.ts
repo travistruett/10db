@@ -90,8 +90,17 @@ export const PassCopyState = {
 } as const;
 export type PassCopyState = (typeof PassCopyState)[keyof typeof PassCopyState];
 
-/** The step of making a copy ready that failed. */
-export const PassCopyStep = { Cut: 'cut', Install: 'install', Setup: 'setup', App: 'app' } as const;
+/**
+ * The step of making a copy ready that failed. `setup` is the setup session that works out how to start a
+ * stack; `setup_action` is the setup action the repository's 10db.json names, run before the app.
+ */
+export const PassCopyStep = {
+  Cut: 'cut',
+  Install: 'install',
+  Setup: 'setup',
+  SetupAction: 'setup_action',
+  App: 'app',
+} as const;
 export type PassCopyStep = (typeof PassCopyStep)[keyof typeof PassCopyStep];
 
 /**
@@ -100,6 +109,13 @@ export type PassCopyStep = (typeof PassCopyStep)[keyof typeof PassCopyStep];
  */
 export const PassCopyDependencies = { Copying: 'copying', Installing: 'installing' } as const;
 export type PassCopyDependencies = (typeof PassCopyDependencies)[keyof typeof PassCopyDependencies];
+
+/** `GET /passes/:passId/copy-log`: the last lines of what the pass's app command prints while it starts, masked. */
+export const PassCopyLogDto = z.object({
+  /** Newline-separated; empty when the pass's copy is not starting an app or nothing was printed yet. */
+  tail: z.string(),
+});
+export type PassCopyLogDto = z.infer<typeof PassCopyLogDto>;
 
 export const PassCopyDto = z.object({
   state: z.enum(PassCopyState),
@@ -483,6 +499,11 @@ export const PassViewDto = z.object({
    * it, while the copy is on its way to ready; null while nothing holds it there.
    */
   copyWait: QueueWait.nullable(),
+  /**
+   * The name of the 10db.json setup action the copy is running now, before its app starts; null while
+   * none runs.
+   */
+  copySetupAction: z.string().nullable(),
   turns: z.array(PassTurnTimingDto),
   holds: z.array(PassHoldDto),
   sharedChanges: z.array(PassSharedChangeDto),

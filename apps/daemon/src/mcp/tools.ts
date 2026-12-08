@@ -5,6 +5,7 @@ import {
   CardDecider,
   CheckpointKind,
   ClaimKind,
+  copyStartCommand,
   currentStep,
   DecisionRule,
   decisionDetail,
@@ -129,10 +130,12 @@ import { buildContextPack, quoteSlackAnswer } from '../briefing';
 import {
   baseConflictFilingRefusal,
   checkoutOf,
+  keepsItsHead,
   laneBranchOf,
   MIGRATIONS_HAZARD,
   ownChangedPaths,
   runCommits,
+  type BaseUpdates,
   type DependencyChanges,
   type LaneBaseMerges,
   type MigrationsBase,
@@ -168,6 +171,7 @@ import {
   proposalOwns,
   raisedAsCardLine,
   raisePrerequisiteCard,
+  answerFromRecord,
 } from '../inbox';
 import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
@@ -222,6 +226,31 @@ const CREATES_PREREQUISITE = /^(create|file|add)\b.*\bprerequisite\b/i;
 /** What a lane is told once its prerequisite is a task: it waits on it, rather than asking anyone. */
 function waitOnNote(task: Pick<TaskDto, 'id' | 'title'>): string {
   return `It is the task "${task.title}" (${task.id}). Call wait_on_prerequisite with taskId ${task.id}, commit what you have, write the handoff naming what is left, and end your turn; don't ask the builder about it.`;
+}
+
+/** Whether a lane's checkout has a finished prerequisite's work, and if not, whether it can get it. */
+const PrerequisiteWork = { Held: 'held', Missing: 'missing', OutOfReach: 'out_of_reach' } as const;
+type PrerequisiteWork = (typeof PrerequisiteWork)[keyof typeof PrerequisiteWork];
+
+/** What a wait on a prerequisite that has finished answers. */
+function landedAnswer(title: string, work: PrerequisiteWork) {
+  switch (work) {
+    case PrerequisiteWork.Held:
+      return {
+        waiting: false,
+        message: `${title} has already landed, so nothing is left to wait for. Carry on.`,
+      };
+    case PrerequisiteWork.Missing:
+      return {
+        waiting: true,
+        message: `This checkout lacks ${title}'s work. Commit what you have, write the handoff naming what is left, and end your turn: 10db brings the base in and starts this task again from your handoff. Don't redo that work.`,
+      };
+    case PrerequisiteWork.OutOfReach:
+      return {
+        waiting: false,
+        message: `This checkout lacks ${title}'s work and can't take the base: its branch stays where its pull request's checks failed. Don't redo that work. If your fix needs it, call report_blocked and say so.`,
+      };
+  }
 }
 
 function ownScope(task: TaskDto): TaskScope {
@@ -303,6 +332,11 @@ export interface McpDeps {
   readonly deliverMessage?: (taskId: TaskId, messageId: TaskMessageId) => Promise<void>;
   /** Brings a task's base into its branch before it gets the migrations hazard; absent, it isn't. */
   readonly migrationsBase?: MigrationsBase;
+  /**
+   * Says whether a lane's checkout holds the base, so a landed prerequisite's work; absent, it is
+   * taken to.
+   */
+  readonly baseUpdates?: Pick<BaseUpdates, 'holdsBase'>;
   /** Installs a lane's dependency change in its copy; absent, `install_dependencies` is refused. */
   readonly dependencyChanges?: DependencyChanges;
   /** Brings a lane's base into its copy for `merge_base`; absent, it answers not_merged. */
@@ -450,7 +484,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     'Your context pack: the task, acceptance criteria, your claims, the latest handoff, any answer waiting for you, and relevant decisions.',
   find_knowledge:
     'Search the current decisions and confirmed principles that apply to this project, each labelled with its scope and area. Set kind to decision or principle to search one shelf; limit applies to each shelf. Returns an explicit empty result when nothing matches.',
-  ask_human: `Ask the builder a structured question. Use for decisions outside routine engineering. Set category to the one that fits: ${CATEGORY_LIST}. In a task nobody is watching (a lane), the call never waits: give assume (the option label you will go ahead with) and undo (how to undo the work if the answer is another option), and the call returns that option at once; 10db files a change if the answer differs. Never ask a question to get a prerequisite your task needs either way: call propose with prerequisite: true. When one of your choices would create a prerequisite, name that task in the prerequisite field: choosing it files the task and yours waits on it. A choice that can't be undone, or that needs access you lack, is a one-way door: set oneWayDoor, and the call tells you to finish what doesn't depend on it, commit, and call report_blocked naming the question. Otherwise 10db adds a "Park the task" choice to your card, except when your task is a page of a Workbench pass; if the builder picks it, your run stops (you get no answer) and the task is parked, so never ask the same question again to get around it.`,
+  ask_human: `Ask the builder a structured question. Use for decisions outside routine engineering. Set category to the one that fits: ${CATEGORY_LIST}. In a task nobody is watching (a lane), the call never waits: give assume (the option label you will go ahead with) and undo (how to undo the work if the answer is another option), and the call returns that option at once; 10db files a change if the answer differs. When the builder already answered this very question, the call can return their answer instead, with assumed false: follow it over your assume. Never ask a question to get a prerequisite your task needs either way: call propose with prerequisite: true. When one of your choices would create a prerequisite, name that task in the prerequisite field: choosing it files the task and yours waits on it. A choice that can't be undone, or that needs access you lack, is a one-way door: set oneWayDoor, and the call tells you to finish what doesn't depend on it, commit, and call report_blocked naming the question. Otherwise 10db adds a "Park the task" choice to your card, except when your task is a page of a Workbench pass; if the builder picks it, your run stops (you get no answer) and the task is parked, so never ask the same question again to get around it.`,
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale.',
   propose:
@@ -784,6 +818,25 @@ export function createToolHandlers(
     };
   }
 
+  /**
+   * A run with no batch works in the project's folder as it is, and a prerequisite done in the run's
+   * own batch is on its branch. Otherwise the checkout has the work only if it holds the base now.
+   */
+  async function checkoutFor(prerequisiteId: TaskId): Promise<PrerequisiteWork> {
+    const { batchId } = getWorkstreamRow(db, workstreamId);
+    if (batchId === null) return PrerequisiteWork.Held;
+    const { status, workstreamId: run } = getTask(db, prerequisiteId);
+    if (run !== null && getWorkstreamRow(db, run).batchId === batchId) return PrerequisiteWork.Held;
+    const signal = deps.sessionSignal(sessionId) ?? new AbortController().signal;
+    // An unfinished one is waited for anyway: should it finish before that is written, nothing yet
+    // says the checkout has it.
+    const held =
+      status === TaskStatus.Done &&
+      (deps.baseUpdates === undefined || (await deps.baseUpdates.holdsBase(batchId, signal)));
+    if (held) return PrerequisiteWork.Held;
+    return keepsItsHead(db, batchId) ? PrerequisiteWork.OutOfReach : PrerequisiteWork.Missing;
+  }
+
   return {
     ...createPlanToolHandlers(db, workstreamId),
     get_context: () => {
@@ -858,6 +911,25 @@ export function createToolHandlers(
           inboxId,
         });
         const { afterCommit, result } = deps.state.write((ctx) => {
+          const recorded = answerFromRecord(ctx, {
+            projectId: project.id,
+            taskId: away.taskId,
+            workstreamId,
+            sessionId,
+            category: input.category,
+            title: input.question,
+            topic: input.topic ?? null,
+            options,
+            urgency: input.urgency,
+            context: consequences.filter((line) => line !== undefined),
+            oneWayDoor: input.oneWayDoor,
+            prerequisite: input.prerequisite !== undefined,
+          });
+          if (recorded !== null)
+            return {
+              afterCommit: () => undefined,
+              result: record('ask_human', input.opId, recorded, ctx),
+            };
           const named = input.prerequisite;
           let spec = named === undefined ? null : prerequisiteSpec(ctx.tx, named, owner);
           // Assumed, the lane needs the task now, to wait on it.
@@ -1889,7 +1961,7 @@ export function createToolHandlers(
               : inPass ||
                   task.workspaceMode === WorkspaceMode.Shared ||
                   taskInLocalCopy(db, task.id) ||
-                  project.copyAppCommand !== null
+                  copyStartCommand(project) !== null
                 ? null
                 : 'Pictures are taken only of tasks in Your folder; this task runs in a separate copy.',
           per: inPass ? 'turn' : 'run',
@@ -2012,12 +2084,10 @@ export function createToolHandlers(
 
     wait_on_prerequisite: async (input) => {
       const { task } = context();
-      // A wait asks for the handoff its answer names. That handoff is asked for only while the task still
-      // waits, which is when the run parks on it: one after the prerequisite landed starts a fresh session,
-      // and must count toward a run of handoffs that changed nothing.
+      // A wait asks for the handoff its answer names: the run parks on every answer that says to wait,
+      // and starts again from that handoff.
       const answered = (reply: { readonly waiting: boolean; readonly message: string }) => {
-        if (reply.waiting && dependencyWaits(db, task.id).length > 0)
-          deps.askedToHandOff(sessionId);
+        if (reply.waiting) deps.askedToHandOff(sessionId);
         return reply;
       };
       // A reply is replayed only to the session it was given to: that is a retry of a lost answer. An opId
@@ -2049,6 +2119,8 @@ export function createToolHandlers(
       const waitsOn = prerequisiteId;
       let written: { reply: { waiting: boolean; message: string }; start: TaskId | null };
       try {
+        // Read before the write, since git answers asynchronously.
+        const checkout = await checkoutFor(waitsOn);
         written = deps.state.write((ctx) => {
           const added = addPrerequisite(ctx, task.id, waitsOn);
           const { prerequisite } = added;
@@ -2061,10 +2133,7 @@ export function createToolHandlers(
             : null;
           const lands = `Commit what you have, write the handoff naming what is left, and end your turn: no new session starts until it lands, then this task starts again from your handoff.`;
           const result = !added.waits
-            ? {
-                waiting: false,
-                message: `${prerequisite.title} has already landed, so nothing is left to wait for. Carry on.`,
-              }
+            ? landedAnswer(prerequisite.title, checkout)
             : ended === null
               ? {
                   waiting: true,

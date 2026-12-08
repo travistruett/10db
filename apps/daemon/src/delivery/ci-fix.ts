@@ -24,7 +24,7 @@ import {
 import { GhError, GhFailure, type CiJob, type GhCall } from '../github';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { ciFailureAction } from './ci-failure-action';
-import { CI_LOGS_IN_COPY, stageCiLogs, stagedCiLogsDir } from './ci-fix-logs';
+import { CI_LOGS_IN_COPY, removeStagedCiLogs, stageCiLogs, stagedCiLogsDir } from './ci-fix-logs';
 import {
   ciFixCriterion,
   ciFixDescription,
@@ -316,7 +316,10 @@ export async function startCiFix(input: {
       insertPlannedWorkstream(w, taskId, plan, id, { selfStarted: true });
     return { batch, plans, project };
   });
-  if (made === null) return false;
+  if (made === null) {
+    removeStagedCiLogs(worktrees, id, ctx.logger);
+    return false;
+  }
 
   ctx.jobs.run(jobKey(made.batch, JobQueue.Cut), (jobSignal) =>
     cutWorktree(ctx, made.batch.id, made.plans, jobSignal),

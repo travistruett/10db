@@ -1,10 +1,15 @@
 import { RESEARCH_INPUT_MAX, type ProjectViewDto, type ResearchRunDto } from '@10db/contracts';
 import { Anchor, Box, Button, Group, Text, Tooltip } from '@mantine/core';
-import { useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useStartResearchRun } from '../../daemon/radar-queries';
 import { useStartWatch } from '../../daemon/radar-topic-queries';
 import { Composer } from '../../conversation/composer';
-import { applyDraftChange, type Draft, type DraftChange } from '../../conversation/drafts';
+import {
+  afterFailedSend,
+  applyDraftChange,
+  type Draft,
+  type DraftChange,
+} from '../../conversation/drafts';
 import { ProjectsField } from '../../shell/project-picker';
 import { projectsOf, type CheckedAgainst } from './check-against';
 import { dropIdeaBox, keepIdeaBox } from './idea-box';
@@ -71,6 +76,11 @@ export function ResearchBox({
   const otherAccount = picked !== null && picked.accountId !== accountId ? picked.accountId : null;
   const [failure, setFailure] = useState<string | null>(null);
   const draft: Draft = { text, mentions: [], pictures: [] };
+  // The draft as it stands now, for a send that fails after more was typed.
+  const latest = useRef(draft);
+  useEffect(() => {
+    latest.current = draft;
+  });
   /** The question the idea wrote into the box, so an edit to it can be told from the idea's own words. */
   const asked = (picked: TopicIdea): string => {
     const only = picked.project ?? (checked.length === 1 ? checked[0] : undefined);
@@ -128,7 +138,7 @@ export function ResearchBox({
           draft={draft}
           onDraft={(change: DraftChange) => {
             setFailure(null);
-            onText(applyDraftChange(draft, change).text);
+            onText(applyDraftChange(latest.current, change).text);
           }}
           error={failure}
           capabilities={{ images: [] }}
@@ -198,7 +208,7 @@ export function ResearchBox({
                     // As the composer sends: the words leave the input and come back if the run is refused.
                     onText('');
                     submit(draft).catch(() => {
-                      onText(draft.text);
+                      onText(afterFailedSend(latest.current, draft).text);
                     });
                   }}
                 >

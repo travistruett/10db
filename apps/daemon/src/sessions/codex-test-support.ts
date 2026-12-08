@@ -1,7 +1,8 @@
 import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
-import type { CodexChild, CodexSpawn } from './codex-rpc';
+import type { StdioChild } from './stdio-rpc';
+import type { CodexSpawn } from './codex-app-server';
 
 /** The error form of a script entry or of what a function entry returns; anything else is the result itself. */
 const ErrorEntry = z.object({ error: z.object({ code: z.number(), message: z.string() }) });
@@ -83,7 +84,7 @@ export function fakeAppServer(script: Readonly<Record<string, unknown>>): FakeAp
     });
   });
 
-  const child: CodexChild = {
+  const child: StdioChild = {
     pid: 4242,
     stdin,
     stdout,

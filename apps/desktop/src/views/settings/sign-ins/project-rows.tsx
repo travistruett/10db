@@ -12,6 +12,7 @@ import { ConnectServiceButton } from './connect-service-button';
 import { useSlackStatus } from '../../../daemon/people';
 import { ConfirmModal } from '../../../shell/confirm-modal';
 import {
+  figmaNeedsConnect,
   useProjectIntegrations,
   useSetLinearReporter,
   useSetProjectIntegrations,
@@ -205,10 +206,7 @@ export function LinearProjectRow({
   );
 }
 
-/**
- * A project's Figma: Connect Figma when its account definitely has none, or its server isn't signed in; otherwise
- * a quiet connected state. An account whose connectors were not read may have Figma, so it is not asked to connect.
- */
+/** A project's Figma: Connect Figma when its account has to connect, otherwise a quiet connected state. */
 export function FigmaProjectRow({
   project,
   row,
@@ -219,10 +217,7 @@ export function FigmaProjectRow({
 }) {
   const [connecting, setConnecting] = useState(false);
   if (row === undefined) return <ProjectRow name={project.name} />;
-  const needsConnect =
-    (row.via === FigmaVia.None && !row.unchecked) ||
-    (row.via === FigmaVia.Server && row.signedIn === false);
-  if (needsConnect || connecting)
+  if (figmaNeedsConnect(row) || connecting)
     return (
       <ProjectRow
         name={project.name}

@@ -219,6 +219,20 @@ export function dropPrerequisite(
 }
 
 /**
+ * Deletes the one edge that makes `taskId` wait on `dependsOnId`, and emits `TaskChanged` for the task.
+ * False when there was no such edge. Every other edge, the dependency's other dependents included, stays.
+ */
+export function dropDependency(ctx: WriteContext, taskId: TaskId, dependsOnId: TaskId): boolean {
+  const result = ctx.tx
+    .delete(schema.taskDeps)
+    .where(and(eq(schema.taskDeps.taskId, taskId), eq(schema.taskDeps.dependsOnId, dependsOnId)))
+    .run();
+  if (result.changes === 0) return false;
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: taskId });
+  return true;
+}
+
+/**
  * The queued or paused runs of the open tasks that depend on the prerequisite, directly or through other
  * open tasks, breadth first. A dependent whose run is done and waits to land ends its branch: the tasks
  * behind it wait on that landing, not on the prerequisite.

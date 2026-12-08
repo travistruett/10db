@@ -3,6 +3,8 @@ export * from './harnesses';
 export * from './acceptance';
 export * from './activity';
 export * from './allowed-commands';
+export * from './app-commands';
+export * from './project-file';
 export * from './batch-workflow';
 export * from './deferred-proof';
 export * from './measured-proof';

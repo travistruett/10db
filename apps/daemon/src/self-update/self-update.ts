@@ -3,7 +3,6 @@ import {
   type InboxAnswer,
   type InboxItemDto,
   INSTALL_NOW_ENDS_WAIT,
-  SELF_UPDATE_SWITCH,
   SHAPE_HOLD_WAY_OUT,
   type ProjectId,
   type SelfUpdateBlockerDto,
@@ -81,6 +80,8 @@ export const SELF_UPDATE_FAILED_KEY = 'self_update.failed_commit';
  * update while main's head is still that commit, until the builder touches the switch.
  */
 export const SELF_UPDATE_ROLLED_BACK_KEY = 'self_update.rolled_back_from';
+/** The commit an install took the app to, which the app says until the builder dismisses it. */
+const SELF_UPDATE_UPDATED_TO_KEY = 'self_update.updated_to';
 
 /** The GitHub repository (`owner/name`) the builds come from: the one the app was built for. */
 export interface UpdateTarget {
@@ -144,8 +145,11 @@ export interface SelfUpdateDeps {
    * a checkout or a setting says changes it.
    */
   readonly repository: string;
-  /** Whether the builder's switch is on. */
-  enabled(): boolean;
+  /**
+   * Whether the builder's switch is on: a staged build installs by itself. Off, it waits until the
+   * builder asks.
+   */
+  automatic(): boolean;
   /** The project a card is raised under, which only places it in the Inbox; null when there is none. */
   cardProject(): ProjectId | null;
   /** The commit at the head of main on GitHub. Rejects when GitHub can't be reached. */
@@ -181,11 +185,6 @@ export interface SelfUpdateDeps {
    * gone. Leaves an install under way alone.
    */
   stopStage(): Promise<void>;
-  /**
-   * Kills a stage under way because the builder turned the switch off, and removes its files;
-   * settles once it is gone. Unlike `stopStage`, later stages still run.
-   */
-  cancelStage(): Promise<void>;
   /**
    * The marker `make rollback-app` leaves in the data directory: the commit of the app it
    * replaced. Read and cleared at startup.
@@ -238,7 +237,8 @@ export interface SelfUpdateDeps {
 
 export const TickResult = {
   Disabled: 'disabled',
-  Off: 'off',
+  /** A build is staged and waits for the builder to ask for it. */
+  Ready: 'ready',
   Unreachable: 'unreachable',
   Current: 'current',
   NotAhead: 'not-ahead',
@@ -257,7 +257,10 @@ export const TickResult = {
 export type TickResult = (typeof TickResult)[keyof typeof TickResult];
 
 export interface SelfUpdate {
-  /** One look at main: stage a newer build, and install it when no task is mid-session. */
+  /**
+   * One look at main: stage a newer build, and, with the switch on or when the builder asked, install
+   * it when no task is mid-session.
+   */
   tick(): Promise<TickResult>;
   /** At startup: closes the card an earlier run left, and reports how an install under way ended. */
   settle(): void;
@@ -280,31 +283,40 @@ export interface SelfUpdate {
    */
   retry(): void;
   /**
-   * The builder turned the switch off: kills a stage under way and forgets a staged build. A check
-   * under way looks at the switch again before it installs, so nothing installs from here on.
+   * The builder turned the switch off: a drain ends, an earlier ask is forgotten, and the staged
+   * build waits to be asked for. A check under way looks again before it installs. An install that
+   * has started goes on.
    */
-  turnOff(): Promise<void>;
+  stopAutomatic(): void;
   /**
    * The builder wants the update now: starts the drain at once when a build is staged and work is
    * running, and otherwise the moment one is staged. While a drain already holds new work, ends its
-   * wait: the install goes over the steps still running, though not over a running gate. Does nothing
-   * when no update is available.
+   * wait: the install goes over the steps still running, though not over a running gate. Tries an
+   * update that failed again. Does nothing when no update is available.
    */
   installNow(): void;
+  /** The builder has read that 10db updated. */
+  dismissUpdated(): void;
   status(): SelfUpdateProgress;
 }
 
 /** What the builder sees of an update: that it is waiting, and whether the factory drains for it. */
 export interface SelfUpdateProgress {
   readonly availableCommit: string | null;
+  /** The build staged for the available update; null while none is. */
+  readonly readyCommit: string | null;
+  /** The builder asked for the update, and it has neither installed nor failed. */
+  readonly installRequested: boolean;
+  /** The running build, when an install put it there and the builder has not dismissed that. */
+  readonly updatedTo: string | null;
   /** When the build was staged and began to wait for an idle moment; null with no staged build. */
   readonly waitingSince: Date | null;
   readonly draining: boolean;
   /** When new work stopped starting; null while it is not held. */
   readonly drainingSince: Date | null;
   /**
-   * Why a switched-on app is not updating right now: GitHub can't be asked, or the update to main's
-   * head failed. Null while the switch is off and while nothing is wrong.
+   * Why the app is not updating right now: GitHub can't be asked, or the update to main's head
+   * failed. Null while nothing is wrong.
    */
   readonly problem: SelfUpdateBlockerDto | null;
   /**
@@ -417,7 +429,7 @@ function failureCard(input: {
     body: [
       `10db tried to install the newest finished build of main (${short(input.commit)}) and failed while ${label}. The app is still running ${short(input.running)}; if it was replaced, make rollback-app puts the previous one back.`,
       input.message,
-      `It will not try again by itself until main has a newer commit. If this is still here in half an hour it offers Try Again. To try now, turn ${SELF_UPDATE_SWITCH} off and on in Settings, or run make install-app.`,
+      `It will not try again by itself until main has a newer commit. If this is still here in half an hour it offers Try Again. To try now, press Update at the top right of 10db, or run make install-app.`,
     ].join('\n\n'),
     foldKey: `self-update:${input.commit}`,
     refresh: true,
@@ -479,6 +491,9 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   let waitingSince: Date | null = null;
   /** When the factory began to drain for it: new work starts nothing from then on. */
   let drainingSince: Date | null = null;
+  /** The builder asked for the update (Update or Install Now): it may install with the switch off. */
+  let requested = false;
+  const allowed = (): boolean => requested || deps.automatic();
   /** The builder chose Install Now: the wait limit has run out, whatever the clock says. */
   let forced = false;
   /** The builder chose it while new work was already held: the drain limit has run out too. */
@@ -740,8 +755,9 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     endDrain();
   }
 
-  /** The update is not going to install: work starts again, and the wait is forgotten. */
+  /** The update is not going to install: work starts again, and the wait and the ask are forgotten. */
   function clearWaiting(): void {
+    requested = false;
     forced = false;
     noBuildYet();
   }
@@ -780,7 +796,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     // Whatever the Inbox does, Settings says it: with no project there is no card to carry it.
     failure = {
       head: attempt.head,
-      message: `The update to ${short(attempt.commit)} failed while ${STEP_LABELS[step] ?? step}: ${message.trim().replace(/\.$/, '')}. It will not try again by itself until main has a newer commit; turn ${SELF_UPDATE_SWITCH} off and on to try now.`,
+      message: `The update to ${short(attempt.commit)} failed while ${STEP_LABELS[step] ?? step}: ${message.trim().replace(/\.$/, '')}. It will not try again by itself until main has a newer commit; press Update to try now.`,
     };
     clearWaiting();
     const projectId = deps.cardProject();
@@ -808,10 +824,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   }
 
   async function check(runningCommit: string): Promise<TickResult> {
-    if (!deps.enabled()) {
-      clearWaiting();
-      return TickResult.Off;
-    }
     const target: UpdateTarget = { repo: deps.repository };
     let head: string;
     try {
@@ -864,7 +876,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       // After a restart the reason is gone with the process; the failed head is not.
       failure ??= {
         head,
-        message: `An earlier update to ${short(head)} failed. It will not try again by itself until main has a newer commit; turn ${SELF_UPDATE_SWITCH} off and on to try now.`,
+        message: `An earlier update to ${short(head)} failed. It will not try again by itself until main has a newer commit; press Update to try now.`,
       };
       clearWaiting();
       return TickResult.FailedBefore;
@@ -879,9 +891,15 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     // it was found for. Main's head moving asks again which build is newest, and the stage fetches
     // nothing when it is the staged one. A staged build that is not the head's own may also have a
     // newer one since: once nothing is mid-session it is about to install, so it is asked again
-    // first: never an older build than main's newest, and one quit instead of two.
+    // first: never an older build than main's newest, and one quit instead of two. While it only
+    // waits to be asked for, it is asked about no more often than a head with no build.
     const olderThanHead = staged !== null && staged.commit !== head;
-    if (staged?.head !== head || (olderThanHead && deps.midSession() === 0)) {
+    const askAgain =
+      olderThanHead &&
+      (allowed()
+        ? deps.midSession() === 0
+        : deps.clock.now().getTime() - (stagedAt ?? 0) >= UNBUILT_RECHECK_MS);
+    if (staged?.head !== head || askAgain) {
       const lookedAt = deps.clock.now().getTime();
       // Whatever the head is now: one just pushed has no finished build yet. Nothing is staged here,
       // since the stage that found no build left none.
@@ -905,12 +923,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       const result = await deps.stage(target, runningCommit, skip, keep);
       // The daemon stopped while the build was fetched: its database and log are closed.
       if (isStopped()) return TickResult.Working;
-      // Turned off while the build was fetched: a stage it killed is no failure, and nothing installs.
-      if (!deps.enabled()) {
-        staged = null;
-        clearWaiting();
-        return TickResult.Off;
-      }
       if (!result.ok) {
         if (result.kept === true && staged !== null) {
           // The look itself failed, so this is GitHub being away, however far the check got.
@@ -922,14 +934,14 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
             askFailure = new Error(`${STEP_LABELS[result.step] ?? result.step}: ${result.message}`);
             return withoutGitHub(runningCommit);
           }
-          // Main's head is the one this build was staged for: the stage only ran again because
-          // nothing is mid-session, to see whether a newer build had finished. The staged build was
-          // checked when it was fetched and installs with no network, as with GitHub away, so a
-          // failed second look is no failed update: nothing is recorded, and it installs.
+          // Main's head is the one this build was staged for: the stage only ran again to see
+          // whether a newer build had finished. The staged build was checked when it was fetched
+          // and installs with no network, as with GitHub away, so a failed second look is no
+          // failed update: nothing is recorded, and it stays the one to install.
           if (staged.head === head && staged.newerFailed !== true) {
             logger.warn(
               { step: result.step, message: result.message, staged: staged.commit },
-              'could not fetch a newer build than the staged one again: installing the staged one',
+              'could not fetch a newer build than the staged one again: keeping the staged one',
             );
             return installWhenIdle(runningCommit, staged);
           }
@@ -980,11 +992,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       }
       const urgent = await isUrgent(runningCommit, result.commit);
       if (isStopped()) return TickResult.Working;
-      // The switch may have gone off while GitHub answered, which forgets the staged build.
-      if (!deps.enabled()) {
-        clearWaiting();
-        return TickResult.Off;
-      }
       staged = { dir: result.dir, commit: result.commit, head, urgent };
       fetching = false;
       // A newer head restages while the update waits: the wait goes on from the first staging.
@@ -1032,7 +1039,10 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     return deps.clock.now().getTime() - copyWaitSince.getTime() < COPY_WAIT_MAX_MS;
   }
 
-  /** The staged build installs when nothing is mid-session; until then it waits or drains. */
+  /**
+   * A staged build that may install does so when nothing is mid-session; until then it waits or
+   * drains. One that may not yet waits for the builder, and holds nothing.
+   */
   async function installWhenIdle(
     runningCommit: string,
     build: StagedBuild & { readonly head: string },
@@ -1044,12 +1054,13 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       noBuildYet();
       return TickResult.NoNewerBuild;
     }
-    if (!deps.enabled()) {
-      clearWaiting();
-      return TickResult.Off;
-    }
     // A build kept after its install failed, and now tried again, waits from here.
     waitingSince ??= deps.clock.now();
+    if (!allowed()) {
+      endDrain();
+      copyWaitSince = null;
+      return TickResult.Ready;
+    }
     if (copiesHold()) return TickResult.Busy;
     if (deps.midSession() > 0 && !drainedPastLimit()) return waitOrDrain();
     if (deps.midSession() > 0 && gateHoldCapped()) return releaseCappedDrain();
@@ -1105,10 +1116,10 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       // Shutting down: the scheduler is stopped for good and the database is about to close.
       if (isStopped()) return TickResult.Working;
       // The builder turned the switch off while new work was held back.
-      if (!deps.enabled()) {
+      if (!allowed()) {
         deps.resume();
-        clearWaiting();
-        return TickResult.Off;
+        endDrain();
+        return TickResult.Ready;
       }
       if (copiesHold()) {
         deps.resume();
@@ -1233,6 +1244,19 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     deps.rollback.clear();
   }
 
+  /** Lets a head of main whose update failed be tried again. */
+  function retryFailed(): void {
+    failure = null;
+    notInstalling = null;
+    unbuiltAt = null;
+    // A build kept after its install failed waits again at once: the check reads GitHub before it
+    // gets to it. Not one older than a newer build that failed to fetch.
+    if (staged !== null && staged.newerFailed !== true) waitingSince ??= deps.clock.now();
+    state.write((ctx) => {
+      deleteAppSetting(ctx, SELF_UPDATE_FAILED_KEY);
+    });
+  }
+
   /** Commits whose failed-update cards the running build is known not to be ahead of. */
   const notBehindRunning = new Set<string>();
 
@@ -1329,6 +1353,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         // The merges of the next window come in one install, counted from this one.
         state.write((ctx) => {
           setAppSetting(ctx, SELF_UPDATE_INSTALLED_AT_KEY, deps.clock.now().getTime());
+          setAppSetting(ctx, SELF_UPDATE_UPDATED_TO_KEY, marker.commit);
         });
         // An install that took leaves every earlier failure behind, whichever build it was for.
         resolveStaleCards(state.db, inbox, null, (when) =>
@@ -1363,27 +1388,23 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     },
     closeInstalled,
     retry() {
-      failure = null;
-      notInstalling = null;
-      unbuiltAt = null;
-      // A build kept after its install failed waits again at once: the check reads GitHub before it
-      // gets to it. Not one older than a newer build that failed to fetch.
-      if (staged !== null && staged.newerFailed !== true) waitingSince ??= deps.clock.now();
+      retryFailed();
       state.write((ctx) => {
-        deleteAppSetting(ctx, SELF_UPDATE_FAILED_KEY);
         deleteAppSetting(ctx, SELF_UPDATE_ROLLED_BACK_KEY);
       });
     },
-    async turnOff() {
-      staged = null;
-      // Before the stage is killed: lanes start again at once, not once gh has gone. Not once the
-      // install has started, which the switch can't stop: the quit would cut them off. If the
-      // install fails with this daemon still running, that ends the drain.
-      if (!applying) clearWaiting();
-      await deps.cancelStage();
+    stopAutomatic() {
+      // The switch can't stop an install that has started, and the quit would cut off lanes let
+      // loose now. If the install fails with this daemon still running, that ends the drain.
+      if (applying) return;
+      requested = false;
+      forced = false;
+      endDrain();
     },
     installNow() {
-      if (available === null || !deps.enabled() || deps.runningCommit === null) return;
+      if (available === null || deps.runningCommit === null) return;
+      if (failure !== null || failedHead() === available) retryFailed();
+      requested = true;
       if (drainingSince !== null) cutRequested = true;
       forced = true;
       // The builder's ask looks for a build at once, however recently one was not there.
@@ -1394,14 +1415,26 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         if (!stopped) logger.error({ err: error }, 'the self-update check failed');
       });
     },
+    dismissUpdated() {
+      state.write((ctx) => {
+        deleteAppSetting(ctx, SELF_UPDATE_UPDATED_TO_KEY);
+      });
+    },
     status: () => ({
       availableCommit: available,
+      readyCommit: available === null ? null : (staged?.commit ?? null),
+      installRequested: requested,
+      updatedTo:
+        deps.runningCommit !== null &&
+        getAppSetting(state.db, SELF_UPDATE_UPDATED_TO_KEY) === deps.runningCommit
+          ? deps.runningCommit
+          : null,
       waitingSince,
       draining: drainingSince !== null,
       drainingSince,
-      problem: !deps.enabled() ? null : problem(),
+      problem: problem(),
       notInstalling:
-        available === null || !deps.enabled()
+        available === null
           ? null
           : // A failure outside a check (an install that ended, a start that settled it) counts too.
             failure !== null
@@ -1420,16 +1453,22 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
 
 /**
  * Acts on Try Again on a failed update's card before the inbox records it: the same retry the Settings
- * switch makes, then a check at once. An install already running decides the card by how it ends, a
- * shaping hold keeps the install waiting as for an automatic one, and a failure words the card again.
+ * switch makes, then a check at once; with the switch off the answer also asks for the install, or
+ * nothing would run. An install already running decides the card by how it ends, a shaping hold keeps
+ * the install waiting as for an automatic one, and a failure words the card again.
  */
 export function createSelfUpdateCardAnswers(
-  update: Pick<SelfUpdate, 'retry' | 'tick'>,
+  update: Pick<SelfUpdate, 'retry' | 'tick' | 'installNow'>,
+  automatic: () => boolean,
   logger: Logger,
 ): (item: InboxItemDto, answer: InboxAnswer) => void {
   return (item, answer) => {
     if (item.detail?.[SELF_UPDATE_CARD_DETAIL] !== true || answer.choice !== TRY_AGAIN) return;
     update.retry();
+    if (!automatic()) {
+      update.installNow();
+      return;
+    }
     update.tick().catch((error: unknown) => {
       logger.error({ err: error }, 'the self-update check after Try Again failed');
     });

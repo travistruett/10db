@@ -476,9 +476,10 @@ export const WorkstreamFailure = {
    */
   LandingRefused: 'landing_refused',
   /**
-   * The batch's base conflicts with its branch in a way git can't lay out as markers for a session
-   * (a file one side deleted, a binary, a lockfile), and a claim the run needs waits on it: no step
-   * could settle it, so the run stops once with the files named instead of repeating its rounds.
+   * 10db couldn't bring the batch's base into its branch, and the run can't go on without it: a claim
+   * it needs waits on a conflict git can't lay out as markers for a session (a file one side deleted,
+   * a binary, a lockfile), or the run waited on a prerequisite whose work only the base holds. The run
+   * stops once, saying what is in the way, instead of repeating its rounds or starting without it.
    */
   BaseNotMerged: 'base_not_merged',
 } as const;

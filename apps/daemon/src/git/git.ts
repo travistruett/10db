@@ -352,6 +352,12 @@ type CommitsReverted =
 /** Where `mergedCommit` keeps the commits it makes reachable. */
 const KEPT_REF_PREFIX = 'refs/10db/';
 
+/** The committed file naming the git-ignored files each copy brings in, in gitignore syntax. */
+const WORKTREE_INCLUDE = '.worktreeinclude';
+
+/** The most of a committed `.worktreeinclude` or `.gitignore` read for a copy's include files. */
+const IGNORE_FILE_MAX_BYTES = 1024 * 1024;
+
 /** A commit id, whole or abbreviated. */
 const COMMIT_ID_PREFIX = /^[0-9a-f]{7,64}$/i;
 
@@ -1087,6 +1093,21 @@ export interface Git extends ChatGit {
       readonly message: string;
     },
   ): Promise<string>;
+  /**
+   * A commit on `parent` that adds or replaces one regular file at `path` with `text`, never signed, by
+   * `author`. Built in a private index from the object store: the checkout, its index and its refs are
+   * untouched, and no ref names the commit.
+   */
+  fileCommit(
+    repo: string,
+    input: {
+      readonly parent: string;
+      readonly path: string;
+      readonly text: string;
+      readonly author: { readonly name: string; readonly email: string };
+      readonly message: string;
+    },
+  ): Promise<string>;
   /** Pushes commit `sha` to `refs/heads/<branch>` of origin, replacing whatever that branch held. */
   pushCommitTo(repo: string, sha: string, branch: string, net: NetworkCall): Promise<NetworkRun>;
   /** The blob and mode each of `paths` holds in commit `rev`, sorted by path; null for one it lacks there. */
@@ -1317,6 +1338,13 @@ export interface Git extends ChatGit {
   branchTip(repo: string, branch: string): Promise<string | null>;
   /** Ignored directories of the checkout, top-level and nested, without the trailing `/`. */
   ignoredDirectories(repo: string): Promise<string[]>;
+  /**
+   * The files a copy brings in from the checkout because `commit`'s `.worktreeinclude` names them:
+   * untracked files in the checkout that its gitignore-syntax patterns match and that the `.gitignore`
+   * files of `commit` ignore, sorted. Both are read from the commit, never the checkout, where a lane
+   * could name more. Empty when the commit has no `.worktreeinclude` or it is not a regular file.
+   */
+  worktreeIncludeFiles(repo: string, commit: string): Promise<string[]>;
   /**
    * The unified diff from `base` to `head`, read with no external diff program and no textconv
    * filter, cut to at most `maxBytes` of UTF-8 on a character boundary, plus the per-file counts
@@ -5880,6 +5908,28 @@ export function createGit(opts: GitOptions = {}): Git {
         await git(c, ['commit-tree', '--no-gpg-sign', tree], { input: `${message}\n`, env })
       ).trim();
     },
+    async fileCommit(repo, { parent, path, text, author, message }) {
+      const c = await pinned(repo);
+      const base = await revParse(c, `${parent}^{commit}`);
+      if (base === null) throw new InvalidError(`${parent} names no commit`);
+      const tree = await withPrivateIndex(c, base, async (env) => {
+        const oid = (await git(c, ['hash-object', '-w', '--stdin'], { input: text })).trim();
+        await git(c, ['update-index', '--add', '--cacheinfo', `100644,${oid},${path}`], { env });
+        return (await git(c, ['write-tree'], { env })).trim();
+      });
+      const env = {
+        GIT_AUTHOR_NAME: author.name,
+        GIT_AUTHOR_EMAIL: author.email,
+        GIT_COMMITTER_NAME: author.name,
+        GIT_COMMITTER_EMAIL: author.email,
+      };
+      return (
+        await git(c, ['commit-tree', '--no-gpg-sign', '-p', base, tree], {
+          input: `${message}\n`,
+          env,
+        })
+      ).trim();
+    },
     async pushCommitTo(repo, sha, branch, net) {
       const c = await pinned(repo);
       const commit = await revParse(c, `${sha}^{commit}`);
@@ -6491,6 +6541,66 @@ export function createGit(opts: GitOptions = {}): Git {
         .split('\0')
         .filter((entry) => entry.endsWith('/'))
         .map((entry) => entry.slice(0, -1));
+    },
+    async worktreeIncludeFiles(repo, commit) {
+      // A commit that starts with a dash would be read as an option by ls-tree.
+      if (commit.startsWith('-'))
+        throw new GitError(['ls-tree', commit], `${commit} names no commit`, null);
+      const c = await pinned(repo);
+      const tree = await git(c, ['ls-tree', '-r', '-z', '--long', '--full-tree', commit, '--']);
+      // The commit's `.worktreeinclude` and every ignore file in it, as regular files of a sane size.
+      const committed = tree
+        .split('\0')
+        .map((record) => LS_TREE_ENTRY.exec(record))
+        .flatMap((entry) => {
+          if (!entry) return [];
+          const [, mode = '', type, oid = '', size = '', path = ''] = entry;
+          const wanted = path === WORKTREE_INCLUDE || basename(path) === '.gitignore';
+          const regular = type === 'blob' && REGULAR_FILE_MODES.includes(mode);
+          const parts = path.split('/');
+          const plain = parts.every((part) => part !== '' && part !== '.' && part !== '..');
+          return wanted && regular && plain && Number(size) <= IGNORE_FILE_MAX_BYTES
+            ? [{ path, oid }]
+            : [];
+        });
+      const include = committed.find((file) => file.path === WORKTREE_INCLUDE);
+      if (include === undefined) return [];
+      const dir = mkdtempSync(join(tmpdir(), '10db-include-'));
+      try {
+        const patterns = join(dir, 'include');
+        writeFileSync(patterns, await git(c, ['cat-file', 'blob', include.oid]));
+        // No `--directory`: it names a wholly matched folder (`secrets/`) in place of its files, and
+        // every untracked folder above a match, and only files are copied.
+        const named = (
+          await git(c, ['ls-files', '-z', '--others', '--ignored', `--exclude-from=${patterns}`])
+        )
+          .split('\0')
+          .filter((entry) => entry !== '');
+        if (named.length === 0) return [];
+        // The checkout's own ignore files are a lane's to edit, so the commit's are laid out alone in a
+        // folder that stands in for the work tree, and git answers from them without looking for the paths.
+        const rules = join(dir, 'rules');
+        mkdirSync(rules);
+        for (const file of committed) {
+          if (file.path === WORKTREE_INCLUDE) continue;
+          mkdirSync(join(rules, dirname(file.path)), { recursive: true });
+          writeFileSync(join(rules, file.path), await git(c, ['cat-file', 'blob', file.oid]));
+        }
+        // Exit 1 is check-ignore's answer that none of them is ignored.
+        const ignored = await runGit(rules, ['check-ignore', '--no-index', '-z', '--stdin'], {
+          bin,
+          env: { ...c.env, GIT_WORK_TREE: rules, GIT_ATTR_SOURCE: await emptyTree(c) },
+          config: NO_ATTRIBUTES,
+          input: `${named.join('\0')}\0`,
+          answerExitCodes: [1],
+        });
+        return ignored
+          .split('\0')
+          .filter((entry) => entry !== '')
+          .sort();
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     },
     async retrust(repo, candidate) {
       const real = realpathSync(repo);

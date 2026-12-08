@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildClaudeTarball, pinForTarball, servingTarball } from '../../test/pinned-tarball';
 import { tempDir } from '../../test/fixtures';
+import type { AgentChecks } from './agent-checks';
 import { AGENT_PINS } from './agent-pins';
 import { readUpdates } from './agent-updates';
 import { extractWithTar, pinnedToolsRoot, removePinned, tarballIntegrity } from './pinned-install';
@@ -44,6 +45,7 @@ async function start(probe: PinnedProbe): Promise<RunningAgentTools> {
         ? Promise.resolve({ ok: true, version: AGENT_PINS.codex.version })
         : probe(path, env, timeoutMs),
     fetchLatest: () => Promise.resolve('1.2.3'),
+    fetchChecks: () => Promise.resolve(null),
     probeTimeoutsMs: [10, 20],
     probeRecheckMs: 20,
   });
@@ -121,6 +123,8 @@ interface AdoptingOptions {
   readonly probe?: PinnedProbe;
   /** Whether the download of `url` fails as a dropped connection does. */
   readonly downloadFails?: (url: string) => boolean;
+  /** CI's verdicts as the feed reads now. */
+  readonly checks?: () => AgentChecks | null;
 }
 
 async function startAdopting(npm: Registry, opts: AdoptingOptions = {}) {
@@ -153,6 +157,7 @@ async function startAdopting(npm: Registry, opts: AdoptingOptions = {}) {
       return Promise.resolve({ ok: true, version: `${versionInPath(path)} (Claude Code)` });
     },
     fetchLatest: () => Promise.resolve(npm.latest),
+    fetchChecks: () => Promise.resolve(opts.checks?.() ?? null),
     fetchIntegrity: (_tool, version) => {
       if (opts.integrity) return opts.integrity(version);
       const tarball = npm.tarballs.get(version);
@@ -299,6 +304,40 @@ describe('a newer Claude Code release of the same major', () => {
       expect(claude(tools)?.setAside).toBeNull();
     },
   );
+
+  it('is held while CI failed it, and adopted once a later run passes it', async () => {
+    const npm = registry();
+    await npm.release('1.2.3');
+    await npm.release('1.2.4');
+    npm.latest = '1.2.4';
+    const verdict = (ok: boolean): AgentChecks => ({
+      version: 1,
+      tools: {
+        claude: {
+          '1.2.4': {
+            ok,
+            failed: ok ? [] : ['claude adapter > runs a turn'],
+            run: 'https://github.com/travistruett/10db/actions/runs/1',
+            at: '2026-12-08T00:00:00Z',
+          },
+        },
+      },
+    });
+    let checks = verdict(false);
+    const { tools, downloads } = await startAdopting(npm, { checks: () => checks });
+    await tools.connect({ autoUpdate: always, trial: passes });
+    await tools.settled();
+    expect(claude(tools)?.running).toBe('1.2.3');
+    expect(claude(tools)?.setAside?.version).toBe('1.2.4');
+    expect(claude(tools)?.setAside?.reason).toContain('claude adapter > runs a turn');
+    expect(downloads).toHaveLength(1);
+    expect(readUpdates(dataDir).claude?.setAside ?? null).toBeNull();
+    checks = verdict(true);
+    await tools.retry();
+    await tools.settled();
+    expect(claude(tools)?.running).toBe('1.2.4');
+    expect(claude(tools)?.setAside).toBeNull();
+  });
 
   it('is left alone while the switch is off', async () => {
     const npm = registry();
