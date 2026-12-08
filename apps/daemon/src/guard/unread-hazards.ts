@@ -36,6 +36,8 @@ interface Known {
 const LITERAL = /^[A-Za-z0-9_@+%,:./=-]+$/;
 /** Programs `pnpm exec` runs that take their arguments as data and run no other program. */
 const FIXED_PROGRAMS: ReadonlySet<string> = new Set(['prettier', 'eslint', 'vitest', 'tsc']);
+/** The `vp` subcommands that format, lint and check, and run no other program. */
+const VP_CHECKS: ReadonlySet<string> = new Set(['fmt', 'lint', 'check']);
 /** Programs that run the script named by their first argument. */
 const SCRIPT_RUNNERS: ReadonlySet<string> = new Set(['node', 'tsx']);
 /** Scripts every package names the same: pnpm runs the script, and an argument goes to it. */
@@ -77,6 +79,9 @@ export function fixedPnpmCommand(line: readonly string[]): string[] | null {
   if (!LITERAL.test(sub)) return null;
   if (sub === 'exec') {
     if (FIXED_PROGRAMS.has(first)) return ['pnpm', 'exec', first];
+    // Vite+'s `vp` runs other programs through `exec`, `run` and `dlx`; only these three take their
+    // arguments as data.
+    if (first === 'vp' && VP_CHECKS.has(second)) return ['pnpm', 'exec', first, second];
     // A script runner's own flags (`-e`, `--import`) could run any text, so its script comes first.
     if (SCRIPT_RUNNERS.has(first) && LITERAL.test(second) && !second.startsWith('-')) {
       return ['pnpm', 'exec', first, second];

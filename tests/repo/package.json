@@ -3,10 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json"
   },
   "devDependencies": {
-    "eslint": "10.12.0",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   }

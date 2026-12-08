@@ -1378,7 +1378,9 @@ interface SafetyNet {
 
 /** The causes 10db itself asks a session to hand off for. */
 type AskCause =
-  typeof HandoffCause.Context | typeof HandoffCause.Band | typeof HandoffCause.Account;
+  | typeof HandoffCause.Context
+  | typeof HandoffCause.Band
+  | typeof HandoffCause.Account;
 
 /** What a session is told when asked to hand off, by why it is asked. */
 const NUDGES: Readonly<

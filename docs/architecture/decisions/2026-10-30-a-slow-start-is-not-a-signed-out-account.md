@@ -15,8 +15,8 @@
   start's silence is refused: a subscription account reads as signed out and is paused, any other kind
   fails the step as before. A truly signed-out account is therefore noticed after about a minute (2 x 30 s).
 - **The card.** The refusal says how many starts got no account and what they printed on stderr: `Claude Code
-reported no account within 30 s on each of 2 starts for account "Claude plan", which looks signed out.
-Claude Code printed nothing` (or `printed: "…"`, one line, the last 300 characters of each distinct print,
+  reported no account within 30 s on each of 2 starts for account "Claude plan", which looks signed out.
+  Claude Code printed nothing` (or `printed: "…"`, one line, the last 300 characters of each distinct print,
   without colour codes). Nothing it printed reaches the log beyond its length.
 
 ## Why

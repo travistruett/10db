@@ -47,7 +47,7 @@ export async function readStepLog(step: GateStepFailure): Promise<string | null>
   return read?.bytes.toString('utf8') ?? null;
 }
 
-// eslint-disable-next-line no-control-regex -- terminal colour codes are what this strips.
+// oxlint-disable-next-line no-control-regex -- terminal colour codes are what this strips.
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
 
 export function withoutColour(text: string): string {

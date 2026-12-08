@@ -8,7 +8,7 @@ export class TunnelProfileError extends Error {
 
 /** A path as a Seatbelt string, refused when it is not absolute or holds what would end or escape it. */
 function quoted(field: string, path: string): string {
-  // eslint-disable-next-line no-control-regex -- control characters are what is refused
+  // oxlint-disable-next-line no-control-regex -- control characters are what is refused
   if (!path.startsWith('/') || /["\\\u0000-\u001f\u007f]/.test(path))
     throw new TunnelProfileError(
       `cloudflared's ${field} path can't go in its sandbox profile: ${JSON.stringify(path)}`,

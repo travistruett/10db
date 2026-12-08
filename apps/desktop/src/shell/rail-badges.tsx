@@ -57,7 +57,7 @@ export function SessionsBadge() {
   return (
     // Keyboard users have ⌘J for the same move, so the badge is a pointer shortcut only. The wrapper is
     // flex, so it has no line box to push the badge below the row's centre.
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <span
       style={{ display: 'inline-flex' }}
       onClick={(event) => {

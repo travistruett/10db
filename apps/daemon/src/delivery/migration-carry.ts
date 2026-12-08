@@ -37,7 +37,7 @@ export type OwnMigrations = {
       readonly migrations: readonly CarriedMigration[];
       readonly baseTags: readonly string[];
     }
-    /** The branch's migration `tag` can't be told apart, so it can't be re-created. */
+  /** The branch's migration `tag` can't be told apart, so it can't be re-created. */
   | { readonly kind: 'unreadable'; readonly tag: string; readonly why: string }
 );
 

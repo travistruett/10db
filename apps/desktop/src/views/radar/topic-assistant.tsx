@@ -29,7 +29,7 @@ export function TopicAssistant({
     tried.add(attempt);
     start.mutate();
     // Starting is once per attempt, whatever else the topic's refetches change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [needsStart, attempt]);
   const chat = chats.data?.find((c) => c.id === topic.chatId) ?? null;
   // Once the conversation exists its own project names its agent, whatever the topic's projects become since.

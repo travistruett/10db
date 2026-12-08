@@ -37,7 +37,7 @@ export const ListReachQuery = z.strictObject({
   taskIds: z
     .string()
     .refine((value) => TaskIdList.safeParse(splitIds(value)).success, {
-      message: `Name at most ${String(LIST_REACH_MAX_TASKS)} task IDs, separated by commas`,
+      error: `Name at most ${String(LIST_REACH_MAX_TASKS)} task IDs, separated by commas`,
     })
     .optional(),
   history: z.literal('all').optional(),

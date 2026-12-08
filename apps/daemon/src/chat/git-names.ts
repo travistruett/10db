@@ -39,7 +39,7 @@ export function chatBranchName(name: string): string {
     throw new InvalidError(`A branch name is 1 to ${String(MAX_NAME)} characters`);
   if (name.startsWith('-') || name.startsWith('+'))
     throw new InvalidError('A branch name never starts with - or +');
-  // eslint-disable-next-line no-control-regex
+  // oxlint-disable-next-line no-control-regex
   if (/[\s\u0000-\u001f\u007f]/u.test(name))
     throw new InvalidError('A branch name holds no space or control character');
   // `@{-1}` and `@{upstream}` are read by git as other refs, so the 10db check would be on the wrong text.

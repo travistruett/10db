@@ -6,7 +6,7 @@ import { OPENROUTER_KEY_VAR } from './launch-vars';
  * How a harness behaves, where the difference is data. Code that differs is an exhaustive switch over
  * `Provider`, or a method on the adapter. Every field has a value for each harness. The rule: outside the
  * single-harness adapter files, a harness is never compared with `Provider.Claude` or `Provider.Codex`; code
- * reads a trait or switches exhaustively; `eslint.config.js` rejects the comparison.
+ * reads a trait or switches exhaustively; `10db/no-harness-branch` rejects the comparison.
  */
 export interface HarnessTraits {
   /** The CLI 10db pins and runs (environment/agent-pins.ts). */

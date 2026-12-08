@@ -15,7 +15,7 @@
 - The rerun's next action is the step's latest handoff when it wrote one, a fresh start otherwise.
 - Other read-only steps (plan) are not rerun: they still fail at the first such ending.
 - The failure says how the last session ended, in one line: `The review step ended without calling
-complete_step: its last turn stopped at the turn limit, with 63% of its context used.` The turn is one of
+  complete_step: its last turn stopped at the turn limit, with 63% of its context used.` The turn is one of
   _ended normally_, _stopped at the turn limit_, _ended with an error_, or the session closed before any turn
   finished. The context share is the last one the session reported, left out when it reported none.
 - A `turn_complete` session event carries `result` (`max_turns` or `error`; absent means it ended normally), mapped

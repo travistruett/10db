@@ -33,7 +33,7 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   `daemonOptionsFromEnv`; every decision then keeps today's rule), and keeps the OpenRouter sync (`benchmarks/openrouter-sync.ts`) from running. Only the installed app's daemon asks models;
   the e2e web server, the live acceptance daemon and `scripts/dev.sh` set it, and
   `tests/repo/src/benchmarks-off.test.ts` checks they do. A new launcher of a throwaway daemon sets it too.
-- Every outbound `fetch` is `outboundFetch` (`src/outbound/`, HTTP/1.1 only; ESLint refuses the global `fetch`
+- Every outbound `fetch` is `outboundFetch` (`src/outbound/`, HTTP/1.1 only; `10db/no-global-fetch` refuses the global `fetch`
   elsewhere in `src`). Its `AGENTS.md` has the rest.
 - `TENDB_SLACK=off` keeps a daemon from reading the Slack bot tokens (the daemon's Keychain service, one
   account per workspace, `slack-bot:<teamId>`, `slackBotAccount`) and from calling Slack (`slackOnFromEnv`; `DaemonOptions.slack` is off unless
@@ -41,10 +41,10 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   web server, the live acceptance daemon, `scripts/dev.sh` and every daemon test that spawns the entry set it, and
   `tests/repo/src/benchmarks-off.test.ts` checks they do. A new launcher of a throwaway daemon sets it too. With
   Slack off, the start's Keychain tidy pass leaves every `slack-bot:*` item alone: no workspace was read to judge it.
-- Every outbound `fetch` is `outboundFetch` (`src/outbound/`, HTTP/1.1 only; ESLint refuses the global `fetch`
+- Every outbound `fetch` is `outboundFetch` (`src/outbound/`, HTTP/1.1 only; `10db/no-global-fetch` refuses the global `fetch`
   elsewhere in `src`), and a worker thread kills a daemon whose main thread stalls for 15 s (`src/watchdog/`;
   `TENDB_WATCHDOG=off` for a debugger). So a tree a lane, a build or the builder's project can fill is removed
-  off the main thread (`rm` from `node:fs/promises`, `removeLaneTempDirAsync`); ESLint refuses a recursive
+  off the main thread (`rm` from `node:fs/promises`, `removeLaneTempDirAsync`); `10db/no-sync-tree-removal` refuses a recursive
   `rmSync` in `src`. Each module's `AGENTS.md` has the rest.
 - Only a bundled daemon runs the monitors that read the whole Mac (the load guard, the disk and memory holds, the
   file-event probe, the hand-made worktree look; `DaemonOptions.monitors`, off unless given): several lanes and
@@ -108,7 +108,7 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 - A bearer secret is never compared with `===`: the UI, dev-UI and render tokens go through `same-token/`
   (SHA-256 digests and `timingSafeEqual`), and device tokens through `devices/tokens.ts`.
 - `api/app-static.ts` serves the phone's app (`apps/desktop/dist-app/`, built by `pnpm --filter @10db/desktop
-build:app`) for `GET /app/*` on the share listener: a file the build made, else `app.html` for an address with no
+  build:app`) for `GET /app/*` on the share listener: a file the build made, else `app.html` for an address with no
   extension, with the CSP (no inline script, `connect-src` the request's own Host over `wss`). The bundle carries it
   as `app/` beside `daemon.mjs` (`scripts/build.ts`); a run from source reads the desktop's `dist-app/`
   (`resolveServedAppDir`). With no build the route answers 404.
@@ -132,7 +132,7 @@ build:app`) for `GET /app/*` on the share listener: a file the build made, else 
 ## Modules
 
 `src/<module>/` directories are flat; each exports its public surface from `index.ts`, and other
-modules import only that (ESLint enforces it). Dependencies point one way:
+modules import only that (the lint config enforces it). Dependencies point one way:
 
 `slow-work`, `clock`, `log`, `events`, `agent-skill`, `judge`, `slack`, `guard`, `permissions`, `trust`, `sandbox`, `git`, `watchpoints`, `github`, `verify`, `routing`, `picker`, `folders`, `placement`, `knowledge`, `sizing`, `test-value` → `plan-record` → `sessions`, `inbox`, `briefing`, `team` → `session-setup` →
 `delivery`, `stakeholders`, `accounts` → `conversation` → `attachments` → `pass` → `pictures` → `mcp` → `screens` → `thread`, `shape` → `chat` → `runner` → `watcher`, `scheduler`, `recovery`, `backups`, `benchmarks`, `self-update` → `daemon` (composition root) → `main.ts`.
@@ -269,4 +269,4 @@ write a module's notes there, not here. This file keeps what crosses modules.
   got there. The module also holds the helpers those tests share (`commitIn`, `pathOf`, `branchOf`, `checkoutOf`,
   `onOrigin`). A test that needs a state none of them gives adds a world there, not a builder in its own file;
   setup only one file needs, such as a file planted before the ship, starts from a world and passes it on as `from`.
-- No code outside a single-harness adapter file (`sessions/claude-*.ts`, `sessions/codex-*.ts`, `sessions/full-access.ts`) compares a harness: `eslint.config.js` rejects `=== Provider.X` and a comparison with `'claude'` or `'codex'`. Read `HARNESS_TRAITS` or switch exhaustively (`docs/architecture/decisions/2026-12-07-a-project-chooses-the-harness-for-each-account-it-runs-on.md`); a tool or binary name that is not a harness disables the line and says why. `includes` over a harness list and a harness compared with an `AgentTool` are not caught: review checks them.
+- No code outside a single-harness adapter file (`sessions/claude-*.ts`, `sessions/codex-*.ts`, `sessions/full-access.ts`) compares a harness: `10db/no-harness-branch` rejects `=== Provider.X` and a comparison with `'claude'` or `'codex'`. Read `HARNESS_TRAITS` or switch exhaustively (`docs/architecture/decisions/2026-12-07-a-project-chooses-the-harness-for-each-account-it-runs-on.md`); a tool or binary name that is not a harness disables the line and says why. `includes` over a harness list and a harness compared with an `AgentTool` are not caught: review checks them.

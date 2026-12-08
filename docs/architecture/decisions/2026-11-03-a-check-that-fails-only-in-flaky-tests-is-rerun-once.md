@@ -16,7 +16,7 @@
   itself timed out, or was stopped, is not rerun.
 - **What it reads.** `make check-changed` and `make precheck` (`scripts/check-changed.mjs`) leave what `make gate`
   leaves: each step's output in `.gate/<step>.log`, cleared at the start of a run, and a `FAILED <step>: <command>
-(log <path>)` line per failing step just before the summary line. A step name with a space takes a `-` in both
+  (log <path>)` line per failing step just before the summary line. A step name with a space takes a `-` in both
   (`drift-10db-x`), and a command past 200 characters (format and lint list every changed file) is replaced by the
   check's own command, since 10db keeps only the end of the output and a dropped line would hide a failing step.
 - **Timeouts.** A failure whose first line says `Test timed out in N ms` is recorded as a timeout, but it is

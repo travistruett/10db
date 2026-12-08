@@ -268,7 +268,7 @@ has none, and the earlier words stay on the record replaced (reach it through `s
 
 - `:id` is not current: `Principle pri_a is superseded; only a current principle can be superseded (the current one is pri_b)`.
 - The successor's key already has a current principle at the new scope: `Principle pri_c already holds the key
-testing.no-sleeps at that scope; supersede or retire it first`. Edit or retire `pri_c` first.
+  testing.no-sleeps at that scope; supersede or retire it first`. Edit or retire `pri_c` first.
 
 ### Retire a principle
 
@@ -315,7 +315,7 @@ A managed session or 10db's answer detector can **propose** a principle. It wait
 
 - `GET /projects/:projectId/proposals?status=pending` (`pending` default, `accepted`, `rejected`) → an array of
   proposals: `{ id, projectId, kind: "principle", title, body, status, rationale, principle, sourceId, createdAt,
-updatedAt }`, where `principle` is the proposed principle (a `PrincipleDto`: `kind` there is `policy`,
+  updatedAt }`, where `principle` is the proposed principle (a `PrincipleDto`: `kind` there is `policy`,
   `heuristic` or `belief`). Other proposal kinds are answered in the Inbox and are left out.
 - `POST /proposals/:id/accept` → **200** with the proposal, now `accepted`, and its principle `confirmed`. Every
   field is optional, so send `{}` to accept as proposed. A field given replaces the proposal's before it is

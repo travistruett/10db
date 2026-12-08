@@ -54,7 +54,15 @@ interface ShapeRow {
   readonly shapeId: IdOf<'Shape'>;
   readonly author: 'builder' | 'claude' | 'note';
   readonly kind:
-    'text' | 'tool' | 'notice' | 'digest' | 'propose' | 'rehearse' | 'edit' | 'event' | 'screen';
+    | 'text'
+    | 'tool'
+    | 'notice'
+    | 'digest'
+    | 'propose'
+    | 'rehearse'
+    | 'edit'
+    | 'event'
+    | 'screen';
   readonly body: string;
   readonly createdAt: string;
 }

@@ -6,7 +6,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json",
     "generate": "drizzle-kit generate",
     "drift": "drizzle-kit generate && bash ../../scripts/check-clean.sh packages/db/drizzle"
   },

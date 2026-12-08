@@ -86,7 +86,7 @@ export type BoardColumnInput = z.infer<typeof BoardColumnInput>;
 export const BoardColumnPatch = z
   .object({ name: BoardColumnName, position: z.int().min(0) })
   .partial()
-  .refine((p) => Object.keys(p).length > 0, { message: 'Change at least one field' });
+  .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' });
 export type BoardColumnPatch = z.infer<typeof BoardColumnPatch>;
 
 /** Where a deleted column's tasks go: another human column, or the literal 'planned'. A caller must say which; there is no default. */
@@ -102,7 +102,7 @@ export type BoardColumnDelete = z.infer<typeof BoardColumnDelete>;
 export const TaskMove = z
   .object({ to: BoardColumnId.nullable(), after: TaskId.nullable(), before: TaskId.nullable() })
   .refine((m) => m.after === null || m.after !== m.before, {
-    message: 'after and before must be different tasks',
+    error: 'after and before must be different tasks',
     path: ['before'],
   });
 export type TaskMove = z.infer<typeof TaskMove>;

@@ -324,12 +324,12 @@ describe('scripts/check.sh', () => {
   beforeEach(() => {
     repo = createThrowawayRepo('10db-check');
     symlinkSync(resolve(repoRoot, 'node_modules'), join(repo.dir, 'node_modules'));
-    repo.stage(
-      'package.json',
-      '{"name":"probe","private":true,"type":"module","scripts":{"typecheck":"true"}}\n',
-    );
+    repo.stage('package.json', '{"name":"probe","private":true,"type":"module"}\n');
     repo.stage('vitest.config.js', 'export default { test: { globals: true } };\n');
-    repo.stage('eslint.config.js', "export default [{ rules: { 'no-debugger': 'error' } }];\n");
+    repo.stage(
+      'vite.config.ts',
+      "export default { lint: { ignorePatterns: ['node_modules/**'], rules: { 'no-debugger': 'error' } } };\n",
+    );
     repo.stage('probe.test.js', "it('passes', () => {});\n");
     repo.commit('chore(repo): add probe');
     repo.git('branch', 'main');

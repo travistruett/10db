@@ -72,7 +72,7 @@ export function InboxRowList<T extends ListedRow>({
   const viewport = useRef<HTMLDivElement>(null);
   const footer = loadingMore || moreError !== null;
   const count = rows.length + (footer ? 1 : 0);
-  // eslint-disable-next-line react-hooks/incompatible-library -- the skip is why this is its own component.
+  // oxlint-disable-next-line react/incompatible-library -- the skip is why this is its own component.
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => viewport.current,
@@ -91,7 +91,7 @@ export function InboxRowList<T extends ListedRow>({
     restored.current = true;
     viewport.current.scrollTop = initialScroll;
     // Only the first rows restore the scroll.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [hasRows]);
 
   // A row chosen with the keys stays in view, and keeps focus when the list had it.
@@ -110,7 +110,7 @@ export function InboxRowList<T extends ListedRow>({
     seen.current = selected;
     virtualizer.scrollToIndex(selectedIndex);
     // The virtualizer is stable; only the selection moving scrolls.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [selectedIndex]);
 
   // Focus moves with the selection only while it is on a row or not yet anywhere in the page's content: a
@@ -144,7 +144,7 @@ export function InboxRowList<T extends ListedRow>({
   useEffect(() => {
     if (moreError === null && nearEnd(lastVisible)) onNearEnd();
     // The callback and the predicate follow the props listed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [lastVisible, rows.length, hasMore, loadingMore, moreError]);
 
   const onScroll = (): void => {

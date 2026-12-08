@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json",
+    "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json && tsc --noEmit --checkers 2 -p scripts/tsconfig.json && tsc --noEmit --checkers 2 -p e2e/tsconfig.json",
     "e2e": "tsx e2e/prepare.ts && tsx e2e/run-playwright.ts",
     "dev": "vite",
     "build": "vite build",

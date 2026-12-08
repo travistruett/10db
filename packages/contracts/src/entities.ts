@@ -508,7 +508,7 @@ export const WorktreeSeedName = z
   .min(1)
   .max(255)
   .refine((n) => !n.includes('/') && !n.includes('\0') && !['.', '..', '.git'].includes(n), {
-    message: 'Name one directory: no slash, ".", ".." or ".git"',
+    error: 'Name one directory: no slash, ".", ".." or ".git"',
   });
 export type WorktreeSeedName = z.infer<typeof WorktreeSeedName>;
 
@@ -541,7 +541,7 @@ export const GeneratedPath = z
         );
       }),
     {
-      message:
+      error:
         'Name a file or a folder ending in /, relative to the repository: no leading /, "..", ".git", empty parts or pattern characters',
     },
   );
@@ -740,34 +740,34 @@ export const ProjectInput = z
     copiesRunApp: z.boolean().default(false),
   })
   .refine((p) => p.nudgePct > p.handoffPct, {
-    message: 'nudgePct must be above handoffPct',
+    error: 'nudgePct must be above handoffPct',
     path: ['nudgePct'],
   })
   .refine((p) => p.landing !== ProjectLanding.Branch || p.landingBranch !== null, {
-    message: NAME_LANDING_BRANCH,
+    error: NAME_LANDING_BRANCH,
     path: ['landingBranch'],
   })
   .refine((p) => p.harness === undefined || p.accountId !== undefined, {
-    message: HARNESS_NEEDS_ACCOUNT,
+    error: HARNESS_NEEDS_ACCOUNT,
     path: ['harness'],
   })
   .refine((p) => p.fallbackHarness === undefined || p.fallbackAccountId !== null, {
-    message: FALLBACK_HARNESS_NEEDS_ACCOUNT,
+    error: FALLBACK_HARNESS_NEEDS_ACCOUNT,
     path: ['fallbackHarness'],
   })
   .refine((p) => p.precheckCommand === null || p.gateCommand !== null, {
-    message: PRECHECK_NEEDS_GATE,
+    error: PRECHECK_NEEDS_GATE,
     path: ['precheckCommand'],
   })
   .refine((p) => p.generatedPaths.length === 0 || p.regenerateCommand !== null, {
-    message: GENERATED_PATHS_NEED_COMMAND,
+    error: GENERATED_PATHS_NEED_COMMAND,
     path: ['regenerateCommand'],
   })
   .refine((p) => p.regenerateCommand === null || p.generatedPaths.length > 0, {
-    message: REGENERATE_NEEDS_PATHS,
+    error: REGENERATE_NEEDS_PATHS,
     path: ['generatedPaths'],
   })
-  .refine((p) => atMostOneCatchAll(p.areas), { message: ONE_CATCH_ALL, path: ['areas'] })
+  .refine((p) => atMostOneCatchAll(p.areas), { error: ONE_CATCH_ALL, path: ['areas'] })
   .superRefine((p, ctx) => {
     checkAreaRoles(p.areas, ctx);
   })
@@ -781,7 +781,7 @@ export const ProjectInput = z
       );
     },
     {
-      message: LOCAL_COPY_DEFAULT_NEEDS,
+      error: LOCAL_COPY_DEFAULT_NEEDS,
       path: ['workspaceMode'],
     },
   )
@@ -1103,14 +1103,14 @@ export const ProjectPatch = z
     areaSplits: z.array(AreaSplit).min(1),
   })
   .partial()
-  .refine((p) => Object.keys(p).length > 0, { message: 'Change at least one field' })
+  .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' })
   .refine(
     (p) =>
       p.generatedPaths === undefined ||
       p.regenerateCommand === undefined ||
       p.generatedPaths.length === 0 ||
       p.regenerateCommand !== null,
-    { message: GENERATED_PATHS_NEED_COMMAND, path: ['regenerateCommand'] },
+    { error: GENERATED_PATHS_NEED_COMMAND, path: ['regenerateCommand'] },
   )
   .refine(
     (p) =>
@@ -1118,17 +1118,17 @@ export const ProjectPatch = z
       p.regenerateCommand === undefined ||
       p.regenerateCommand === null ||
       p.generatedPaths.length > 0,
-    { message: REGENERATE_NEEDS_PATHS, path: ['generatedPaths'] },
+    { error: REGENERATE_NEEDS_PATHS, path: ['generatedPaths'] },
   )
   .refine((p) => p.harness === undefined || p.accountId !== undefined, {
-    message: HARNESS_NEEDS_ACCOUNT,
+    error: HARNESS_NEEDS_ACCOUNT,
     path: ['harness'],
   })
   .refine((p) => p.fallbackHarness === undefined || (p.fallbackAccountId ?? null) !== null, {
-    message: FALLBACK_HARNESS_NEEDS_ACCOUNT,
+    error: FALLBACK_HARNESS_NEEDS_ACCOUNT,
     path: ['fallbackHarness'],
   })
-  .refine((p) => atMostOneCatchAll(p.areas), { message: ONE_CATCH_ALL, path: ['areas'] })
+  .refine((p) => atMostOneCatchAll(p.areas), { error: ONE_CATCH_ALL, path: ['areas'] })
   .superRefine((p, ctx) => {
     checkAreaRoles(p.areas, ctx);
   })
@@ -1137,7 +1137,7 @@ export const ProjectPatch = z
       const names = [...(p.areas ?? []), ...(p.hazards ?? [])].map((d) => d.name);
       return new Set(names).size === names.length;
     },
-    { message: 'An area or hazard name is used twice', path: ['areas'] },
+    { error: 'An area or hazard name is used twice', path: ['areas'] },
   )
   .refine(
     (p) =>
@@ -1146,7 +1146,7 @@ export const ProjectPatch = z
         p.areaSplits.every((split) =>
           split.into.every((name) => p.areas?.some((a) => a.name === name) === true),
         )),
-    { message: 'A split names an area the new list lacks', path: ['areaSplits'] },
+    { error: 'A split names an area the new list lacks', path: ['areaSplits'] },
   );
 export type ProjectPatch = z.infer<typeof ProjectPatch>;
 
@@ -1335,7 +1335,7 @@ export const TaskPatch = TaskPatchFields.extend({
 })
   .partial()
   .refine((p) => Object.keys(p).length > 0, {
-    message: 'Change at least one field',
+    error: 'Change at least one field',
   });
 export type TaskPatch = z.infer<typeof TaskPatch>;
 
@@ -1577,7 +1577,7 @@ export function clipText(text: string, room: number): string {
 export const DecisionRecording = z
   .object({ scope: z.enum(KnowledgeScope), area: AreaName.nullable() })
   .refine((r) => (r.scope === KnowledgeScope.Area) === (r.area !== null), {
-    message: 'area is required for scope "area" and only allowed there',
+    error: 'area is required for scope "area" and only allowed there',
     path: ['area'],
   });
 export type DecisionRecording = z.infer<typeof DecisionRecording>;

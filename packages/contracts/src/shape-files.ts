@@ -41,7 +41,9 @@ export function shapeFileKind(name: string): ShapeFileKind | null {
 }
 
 export type ShapeImageKind =
-  typeof ShapeFileKind.Png | typeof ShapeFileKind.Jpeg | typeof ShapeFileKind.Webp;
+  | typeof ShapeFileKind.Png
+  | typeof ShapeFileKind.Jpeg
+  | typeof ShapeFileKind.Webp;
 
 /** Whether Claude sees the file as an image content block rather than a path to read. */
 export const isShapeImage = (kind: ShapeFileKind): kind is ShapeImageKind =>
@@ -88,14 +90,14 @@ const InlineFileName = z
   .min(1)
   .max(100)
   .refine((name) => !/[/\\\0]/.test(name) && !name.startsWith('.') && !name.startsWith('~'), {
-    message: 'A file is a name, never a path',
+    error: 'A file is a name, never a path',
   })
   .refine(
     (name) => {
       const kind = shapeFileKind(name);
       return kind === null || kind === ShapeFileKind.Markdown || kind === ShapeFileKind.Text;
     },
-    { message: 'start_shape takes text files only; images and PDFs are dropped into the app' },
+    { error: 'start_shape takes text files only; images and PDFs are dropped into the app' },
   );
 
 export const StartShapeFile = z.object({ name: InlineFileName, content: z.string().min(1) });
@@ -112,12 +114,12 @@ export const StartShapeInput = z
     files: z.array(StartShapeFile).max(SHAPE_FILES_MAX).default([]),
   })
   .refine((input) => new Set(input.files.map((f) => f.name)).size === input.files.length, {
-    message: 'Two files have the same name',
+    error: 'Two files have the same name',
     path: ['files'],
   })
   .refine(
     (input) =>
       input.files.reduce((sum, f) => sum + byteLength(f.content), 0) <= SHAPE_TEXT_FILES_MAX_BYTES,
-    { message: 'Files are 256 KB in all', path: ['files'] },
+    { error: 'Files are 256 KB in all', path: ['files'] },
   );
 export type StartShapeInput = z.infer<typeof StartShapeInput>;

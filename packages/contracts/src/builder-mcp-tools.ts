@@ -99,7 +99,7 @@ const changesSomething = (edit: object): boolean =>
 const KnowledgeRecordId = z
   .string()
   .refine((id) => DecisionId.safeParse(id).success || PrincipleId.safeParse(id).success, {
-    message: KNOWLEDGE_ID_REFUSAL,
+    error: KNOWLEDGE_ID_REFUSAL,
   });
 
 /** The builder's own words for a write, stored with `via: builder_mcp` as a builder source. */
@@ -156,7 +156,7 @@ export const BuilderToolInputs = {
       /** Where the task works, while it could be started; the builder's choice, so the placement rule leaves it. */
       workspaceMode: z.enum(WorkspaceMode).optional(),
     })
-    .refine(changesSomething, { message: CHANGE_NOTHING }),
+    .refine(changesSomething, { error: CHANGE_NOTHING }),
   [BuilderToolName.RemoveTask]: z.object({ taskId: TaskId }),
   // `fresh` is StartTaskInput's: start a task whose latest run failed over from the base branch.
   [BuilderToolName.StartTask]: z.object({ taskId: TaskId, fresh: z.boolean().optional() }),
@@ -168,7 +168,7 @@ export const BuilderToolInputs = {
       before: TaskId.nullable().default(null),
     })
     .refine((m) => m.after === null || m.after !== m.before, {
-      message: 'after and before must be different tasks',
+      error: 'after and before must be different tasks',
       path: ['before'],
     }),
   [BuilderToolName.RunNext]: z.object({ taskId: TaskId }),
@@ -242,7 +242,7 @@ export const AdvertisedBuilderToolInputs: Record<BuilderToolName, z.ZodType> = {
       landing: TaskLanding.optional(),
       workspaceMode: z.enum(WorkspaceMode).optional(),
     })
-    .refine(changesSomething, { message: CHANGE_NOTHING }),
+    .refine(changesSomething, { error: CHANGE_NOTHING }),
 };
 
 export const BUILDER_INSTRUCTIONS = [

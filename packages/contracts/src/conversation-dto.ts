@@ -234,7 +234,7 @@ export const MentionPath = z
   .min(1)
   .max(MENTION_PATH_MAX)
   .refine((p) => !p.startsWith('/') && !p.includes('\0') && !p.split('/').includes('..'), {
-    message: 'A mention names a path inside the checkout',
+    error: 'A mention names a path inside the checkout',
   });
 
 /**

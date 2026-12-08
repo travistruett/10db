@@ -6,7 +6,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json",
     "generate": "tsx scripts/generate.ts",
     "drift": "tsx scripts/generate.ts && bash ../../scripts/check-clean.sh packages/contracts/generated"
   },

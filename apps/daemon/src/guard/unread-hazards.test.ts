@@ -41,6 +41,13 @@ describe('fixedPnpmCommand', () => {
     ]);
     expect(fixedPnpmCommand(['pnpm', '-r', '--silent', 'lint'])).toEqual(['pnpm', 'lint']);
     expect(fixedPnpmCommand(['pnpm', '--filter=@x/y', 'test'])).toEqual(['pnpm', 'test']);
+    expect(fixedPnpmCommand(['pnpm', 'exec', 'vp', 'check', '$F'])).toEqual([
+      'pnpm',
+      'exec',
+      'vp',
+      'check',
+    ]);
+    expect(fixedPnpmCommand(['pnpm', 'exec', 'vp', 'exec', '$F'])).toBeNull();
   });
 
   it('returns null when a value flag meets a dash word or a flag is in neither list', () => {

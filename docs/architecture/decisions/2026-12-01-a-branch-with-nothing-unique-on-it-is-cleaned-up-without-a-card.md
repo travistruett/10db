@@ -34,7 +34,7 @@ stale. What the branch holds that nothing else does is `Git.commitsOnlyOn`.
 - Branches whose tips are equal are deleted one at a time, so the last one standing holds the commits and is
   listed, never lost.
 - `10db/dry-run-<id>` branches are ordinary batch branches: `batchBranchName` is `10db/<slug of the batch
-title>-<last 8 hex of the batch id>`, and `startTask` titles a batch with its task's title. Nothing in 10db's
+  title>-<last 8 hex of the batch id>`, and `startTask` titles a batch with its task's title. Nothing in 10db's
   code names a branch `dry-run`, so each is a batch (or its task) whose title slugs to `dry-run...`, started in
   that repository. Once its batch row is gone it is a stray, and the sweep above removes the ones with nothing
   unique.

@@ -10,7 +10,7 @@ branch in `projects.landing_branch` (`ProjectDto.landingBranch`), such as an int
 other two and the daemon clears it when the default changes away from `branch`.
 
 - **A task made without a landing** takes the default: `taskLandingFor(project)` gives `base`, `{ kind: 'branch',
-branch }` or `hold`. It is applied in the one place tasks are written (`insertTask`, and the task a proposal
+  branch }` or `hold`. It is applied in the one place tasks are written (`insertTask`, and the task a proposal
   becomes), so the desktop form, the builder MCP's `create_task` and `POST /projects/:id/tasks` all get it. A task
   made with a landing keeps it. As before, the default is read once, when the task is made.
 - **The builder MCP's `create_task`** takes `landing` (it was dropped before the daemon saw it); omitting it means the

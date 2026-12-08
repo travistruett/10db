@@ -228,9 +228,9 @@ const PRINTED_CHARS = 300;
 /** One line of what a start printed on stderr: no colour codes or control characters, the end of it. */
 function oneLine(raw: string): string {
   const text = raw
-    // eslint-disable-next-line no-control-regex -- the point is to remove the escape character
+    // oxlint-disable-next-line no-control-regex -- the point is to remove the escape character
     .replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')
-    // eslint-disable-next-line no-control-regex
+    // oxlint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f\s]+/g, ' ')
     .trim()
     .replace(/\.+$/, '');

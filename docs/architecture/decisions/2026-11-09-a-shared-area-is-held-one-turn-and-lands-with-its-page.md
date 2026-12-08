@@ -12,7 +12,7 @@ the pass's opening never claim it; a lane asks with `request_claim`.
   dropped, or holds it now, the daemon asks the builder before the claim: a `question` on the task, folded by
   task and area (`shared-ask:<workstream>:<area>`), answered Allow, Keep It to This Page, or a reply. The
   agent's `request_claim` waits for it; a call whose four-minute slice ends answers `granted: false,
-waiting: true` and the agent calls again with the same opId, which gets an answer that came between
+  waiting: true` and the agent calls again with the same opId, which gets an answer that came between
   calls. Allow goes on to the built wait for a holder, then the grant. Keep refuses with the instruction to
   keep the change inside the page. A reply refuses with the builder's words, which are written to the thread
   as a builder message already delivered, since the tool's answer delivers them. Park the task answers as

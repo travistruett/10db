@@ -38,7 +38,7 @@ auto mode those commands went to Claude Code's classifier instead of a card.
   its `-c` script and here-strings judged, scanned and matched like a shell heading the line.
 - A preview flag needs no hazard claim only on the command whose program reads it as one, after that
   command's words (`PREVIEWS` in `guard/command-forms.ts`: `makemigrations --dry-run`, `migrate
---check|--plan`, `uv lock|sync --check`, `npm install --dry-run`, `cargo add|update --dry-run`,
+  --check|--plan`, `uv lock|sync --check`, `npm install --dry-run`, `cargo add|update --dry-run`,
   `pip install --dry-run`, `poetry … --dry-run`, `rake --dry-run`). A package manager script gets the
   flag as an argument (`pnpm db:migrate --check` still needs the claim), npm reads an unknown flag as
   a setting, and Django before 4.2 writes the migrations on `makemigrations --check`. Read-only
@@ -48,7 +48,7 @@ auto mode those commands went to Claude Code's classifier instead of a card.
   before it re-reads its arguments as shell (`watch`, `sh`, `xargs`), and the command after a runner
   chain is no wrapper or interpreter without its script (`uv run env $x`, `uv run node $F` still ask).
   So `python -m pytest tests/*.py` and `go test ./... -run $T` run with no card, while `python
-manage.py $x`, `uv run $x` and `go mod $x` ask. JS package managers keep the narrower pnpm reading
+  manage.py $x`, `uv run $x` and `go mod $x` ask. JS package managers keep the narrower pnpm reading
   of dec_01a1999a, since their subcommand words are rewritten (`pnpm run x` is `pnpm x`).
 
 ## Why

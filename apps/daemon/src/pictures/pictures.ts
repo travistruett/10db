@@ -264,7 +264,8 @@ export interface ShootNowInput {
 
 /** A mock-up drawn: its PNG's hash and where it lies, or why it could not be. */
 export type MockupDrawn =
-  { readonly sha256: string; readonly path: string } | { readonly missing: string };
+  | { readonly sha256: string; readonly path: string }
+  | { readonly missing: string };
 
 /** What a project's dev login came to, for its one Inbox card. */
 export interface SignInReport {

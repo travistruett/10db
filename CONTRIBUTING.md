@@ -145,8 +145,8 @@ pull requests it opens; a repo test keeps the two in step.
 Trailers such as `Co-Authored-By:` are welcome.
 
 Name every path you stage: `git add path/a path/b`, never `git add -A` or `git add .`. The
-pre-commit hook runs gitleaks, Prettier, ESLint, `cargo fmt` and a hygiene check on the staged
-files. Fix what it reports rather than skipping it; CI runs the same checks and blocks the merge.
+pre-commit hook runs gitleaks, Oxfmt (`vp fmt --check`), Oxlint (`vp lint`), `cargo fmt` and a hygiene
+check on the staged files; `pnpm exec vp check` runs format, lint and type check over the whole repo. Fix what it reports rather than skipping it; CI runs the same checks and blocks the merge.
 
 ## Pull requests
 

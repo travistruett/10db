@@ -294,7 +294,7 @@ export function sandboxMcpServers(input: McpSandboxInput): McpSandboxes {
   /** For temp dirs no server has run in, so each holds only what this call wrote. */
   const removeUnused = (dirs: readonly string[]): (() => void)[] =>
     dirs.map((dir) => () => {
-      // eslint-disable-next-line no-restricted-syntax -- no server has run in it
+      // oxlint-disable-next-line 10db/no-sync-tree-removal -- no server has run in it
       removeLaneTempDir(dir, input.tmpRoot);
     });
   try {

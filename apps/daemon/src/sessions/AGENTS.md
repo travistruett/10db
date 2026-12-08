@@ -88,5 +88,5 @@
   `error` end before `promptSent` (its last start with no account too), and Codex's unanswered reads, client-error reads, start calls and RPC errors before `firstTurnSent` (set
   before `startTurn`). Never a refusal. The fake session's `start_fails` step ends this way.
 - How a harness behaves as data is `HARNESS_TRAITS` in `environment/harness-traits.ts` (see `environment/AGENTS.md`); adapters read it, and
-  nothing outside the single-harness adapter files compares a harness with `Provider.Claude` or `Provider.Codex` (`eslint.config.js` rejects it).
+  nothing outside the single-harness adapter files compares a harness with `Provider.Claude` or `Provider.Codex` (`10db/no-harness-branch` rejects it).
 - A Plan or chat session with no lane sandbox (and not Full access) is judged by the harness's `planWithoutLaneSandbox` trait where the routed adapter opens it: 'deny_all_tools' and 'own_read_only' go on to the adapter, 'refuse' ends the session at once. The Linear reporter, an explore session too, meets this check and `toollessRunsUnsandboxed` (in its preparer), so a harness that answers 'refuse' refuses its reporter too. Full access is the builder's own choice and is not governed by it.

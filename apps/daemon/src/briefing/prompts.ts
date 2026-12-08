@@ -1238,7 +1238,7 @@ function reviewFactsSection(role: StepRole, facts: ReviewFacts | undefined): str
   if (facts === undefined) return lines;
   // The command text is the agent's own: shown as a quoted string, one line, never as an instruction.
   const oneLine = (text: string): string =>
-    // eslint-disable-next-line no-control-regex
+    // oxlint-disable-next-line no-control-regex
     JSON.stringify(text.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 300));
   const quoted = (c: SkippedCall): string =>
     `tool ${oneLine(c.tool)}, ${c.what}; reason: ${oneLine(c.reason)}; agent-supplied command: ${oneLine(c.command)}`;

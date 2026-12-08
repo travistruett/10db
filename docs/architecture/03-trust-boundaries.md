@@ -540,7 +540,7 @@ Under the lane sandbox (**built**), the design column holds for a lane's Bash:
   after the session ends. The host arrives bare, with no port and no trailing dot (measured live). Loopback is off unless the project turns on "Let lane
   commands use localhost" (Settings › General, D15), read when each session starts.
   The builder can also allow a host ahead of a card (Settings › Network hosts, `GET/POST/DELETE
-/projects/:id/network-hosts`). It stores the same project-wide `SandboxNetworkAccess` rule an Allow for the project
+  /projects/:id/network-hosts`). It stores the same project-wide `SandboxNetworkAccess` rule an Allow for the project
   card stores, so it has the same trust, and a gate's profile lists it too, which is how a gate that reaches a host
   (cargo: `index.crates.io`, `static.crates.io`) can pass. It refuses what the
   profile can't list, loopback, `*` and a whole top-level domain
@@ -611,7 +611,7 @@ Under the lane sandbox (**built**), the design column holds for a lane's Bash:
   (§4.7), one sandbox per server and session, made with the lane's own (`LaneSession.mcpServers`) and removed
   with it. An http or sse server is a connection Claude Code makes, not a process, so it needs none.
   - **Launch.** Claude Code runs `/usr/bin/env -i PATH=<system> HOME=… CLAUDE_CODE_TMPDIR=<its temp dir>
-SRT_DEBUG=1 <node> -r ~/.10db/run/10db-mcp-<hex>.cjs <srt.mjs> --settings <sealed file> -c <inner>`, so the
+    SRT_DEBUG=1 <node> -r ~/.10db/run/10db-mcp-<hex>.cjs <srt.mjs> --settings <sealed file> -c <inner>`, so the
     session env Claude Code merges into a server's never reaches srt's host. srt and node are the daemon's own
     (`sandboxRuntimeFor`), refused when they lie where a project writes. `SRT_DEBUG` changes only srt's
     logging. The `-r` file is a refusal preload (`sandbox/mcp-refusals.ts`) that node runs in srt's host,

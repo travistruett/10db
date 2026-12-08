@@ -148,7 +148,7 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
   const searching = query.trim() !== '';
 
   // The compiler skips this component, as it does the conversation list: the virtualizer's functions cannot be memoized.
-  // eslint-disable-next-line react-hooks/incompatible-library -- the skip is intended.
+  // oxlint-disable-next-line react/incompatible-library -- the skip is intended.
   const virtualizer = useVirtualizer({
     count: virtual ? items.length : 0,
     getScrollElement: () => scroller.current,
@@ -179,7 +179,7 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
         row.scrollIntoView({ block: 'nearest' });
     }
     // Only a change of the selected row scrolls; the virtualizer is a new object every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [selectedKey, virtual]);
 
   const renderRow = (row: PanelRow): ReactNode => {

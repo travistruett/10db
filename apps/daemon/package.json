@@ -6,7 +6,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json",
     "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
     "build": "tsx scripts/build.ts",
     "generate:codex": "tsx scripts/codex-generate.ts",
