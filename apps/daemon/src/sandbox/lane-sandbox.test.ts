@@ -633,6 +633,36 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     }
   });
 
+  it('roots a read-only session at a folder of its own that is not a repository, and refuses one that writes', async () => {
+    // A second opinion's context folder, under the data dir as the daemon keeps it.
+    const folder = join(dataDir, 'second-opinions', 'opinion');
+    mkdirSync(folder, { recursive: true });
+    writeIn(folder, 'brief.md');
+    const own = (extra: Partial<LaneSessionInput>): LaneSessionInput =>
+      input({
+        project: {
+          id: projectId,
+          repoPath: folder,
+          sandboxLoopback: false,
+          gateCommand: 'make gate',
+        },
+        repository: false,
+        planFiles: folder,
+        ...extra,
+      });
+    const session = await sandbox().forSession(own({ readOnly: true }));
+    try {
+      const { allowRead, allowWrite, denyWrite } = session.spec.settings.filesystem;
+      expect(denyWrite).toContain(realpathSync(folder));
+      expect(allowRead).toContain(folder);
+      expect(allowWrite).toEqual([session.tmpDir]);
+    } finally {
+      await session.dispose();
+    }
+    await expect(sandbox().forSession(own({}))).rejects.toThrow(SandboxProfileError);
+    expect(left()).toEqual([]);
+  });
+
   it("makes every registered checkout's git state read-only, a project nested in this one included", async () => {
     // Project B sits inside this checkout, so this lane could otherwise write B's .git; project C is
     // elsewhere, with its git dir apart from its checkout.

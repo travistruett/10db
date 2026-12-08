@@ -91,6 +91,8 @@ export interface ProjectAccessInput {
    * them is dropped before the toolchain is read: no project can change another's profile.
    */
   readonly checkouts: readonly string[];
+  /** The project's folder is one of 10db's own, not a repository: no git dirs are read for it. */
+  readonly repository?: false;
 }
 
 const NETWORK_TOOL = 'SandboxNetworkAccess';
@@ -253,7 +255,11 @@ export async function projectAccess(
 ): Promise<ProjectAccess> {
   const checkout = realCheckoutOf(input.project.repoPath);
   const checkoutSecrets = await secretFilesIn(checkout);
-  const { gitDir, commonDir } = await deps.gitDirs(checkout);
+  // A folder that is not a repository has no git dirs of its own; `<checkout>/.git` is still denied.
+  const { gitDir, commonDir } =
+    input.repository === false
+      ? { gitDir: join(checkout, '.git'), commonDir: join(checkout, '.git') }
+      : await deps.gitDirs(checkout);
   const linkedWorktree = !isEqualOrUnder(commonDir, checkout);
   const others = otherCheckoutsOf(checkout, input.checkouts);
   const otherGitState = await otherCheckoutsGitState(others, deps.gitDirs);

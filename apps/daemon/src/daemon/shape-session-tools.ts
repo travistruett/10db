@@ -373,7 +373,8 @@ export function createShapePreparer(
     let session: LaneSession;
     try {
       session = await deps.laneSandbox.forSession({
-        setup: setupPlan.input,
+        // A session sent no repository gets none of the builder's skill folders either.
+        ...(input.repository === false ? { repository: false } : { setup: setupPlan.input }),
         project:
           input.checkout === undefined ? project : projectAtCheckout(project, input.checkout),
         env: input.env,
