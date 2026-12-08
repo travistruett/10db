@@ -1264,6 +1264,24 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(page.getByText('A second opinion came back').first()).toBeVisible({
     timeout: 60_000,
   });
+  // The card reads in time order: under the reply that drafted its brief and over what came after, the same
+  // after a reload.
+  const cardFollowsItsDraft = async (): Promise<void> => {
+    await expect(async () => {
+      const [draft, card, next] = await Promise.all(
+        [
+          page.getByText('The brief is ready.', { exact: true }),
+          opinionCard,
+          page.getByText('A second opinion came back', { exact: true }),
+        ].map(async (part) => (await part.boundingBox())?.y ?? Number.NaN),
+      );
+      expect(card).toBeGreaterThan(draft ?? Number.NaN);
+      expect(next).toBeGreaterThan(card ?? Number.NaN);
+    }).toPass();
+  };
+  await cardFollowsItsDraft();
+  await page.reload();
+  await cardFollowsItsDraft();
   // The reviewer ran two sentences together; the full reply draws each as its own paragraph.
   await opinionCard.getByRole('button', { name: 'Read Full Reply' }).click();
   await expect(opinion.getByText('The order holds.', { exact: true })).toBeVisible();

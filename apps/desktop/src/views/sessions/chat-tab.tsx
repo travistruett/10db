@@ -62,6 +62,7 @@ import { useHandBack, useTakeover, useTakeoverCommand } from '../../daemon/takeo
 import dayjs from 'dayjs';
 import { chatEntries } from './chat-entries';
 import { proposalTitle } from './plan/proposal-text';
+import { cardsAfterTheirTurns } from './second-opinion/card-place';
 import { SecondOpinionDialog } from './second-opinion/second-opinion-dialog';
 import { secondOpinionEntry } from './second-opinion/second-opinion-entry';
 import { useOpenSecondOpinion } from '../../daemon/second-opinion-queries';
@@ -528,7 +529,7 @@ export function ChatTab({
     });
   };
 
-  const entries = chatEntries(
+  const drawn = chatEntries(
     itemEntries(items, live, {
       own: (item: ConversationItemDto) =>
         secondOpinionEntry(item, {
@@ -558,6 +559,7 @@ export function ChatTab({
     }),
     { chatId: chat.id, projectId: chat.projectId },
   );
+  const entries = cardsAfterTheirTurns(drawn, items);
   const ended = conversation.state === 'ended_error';
   // A start that fails or a session that ends in error leaves the daemon's own notice as the last item; it
   // says why and is the warning. The "stopped" line after it is only the state, so it stays dim.
