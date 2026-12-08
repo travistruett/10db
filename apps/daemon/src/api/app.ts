@@ -540,13 +540,20 @@ const TaskMessageForm = z.object({
 });
 type TaskMessageForm = z.infer<typeof TaskMessageForm>;
 
-/** A conversation message as a multipart form: its text, a `mention` part per path, and its pictures. */
+/** A multipart field that may be sent once, many times or not at all. */
+const RepeatedField = z
+  .union([z.string(), z.array(z.string())])
+  .optional()
+  .transform((parts) => (parts === undefined ? [] : [parts].flat()));
+
+/**
+ * A conversation message as a multipart form: its text, a `mention` part per path, a `fileId` part per
+ * dropped file, and its pictures.
+ */
 const ConversationMessageForm = TaskMessageForm.extend({
   folder: FolderWhileHeldInput.optional(),
-  mention: z
-    .union([z.string(), z.array(z.string())])
-    .optional()
-    .transform((parts) => (parts === undefined ? [] : [parts].flat())),
+  mention: RepeatedField,
+  fileId: RepeatedField,
 });
 
 /** A close or remove's body: empty text is a plain call; a body that is not JSON is a 400. */
@@ -574,15 +581,21 @@ function pastedPictures(
 async function builderMessage(c: Context): Promise<{
   readonly text: string;
   readonly mentions: readonly string[];
+  readonly fileIds: readonly ConversationFileId[];
   readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
   readonly folder?: FolderWhileHeld;
 }> {
   if ((c.req.header('content-type') ?? '').startsWith('multipart/form-data')) {
     const form = ConversationMessageForm.parse(await c.req.parseBody({ all: true }));
-    const { mentions } = PostConversationMessage.parse({ text: form.text, mentions: form.mention });
+    const { mentions, fileIds } = PostConversationMessage.parse({
+      text: form.text,
+      mentions: form.mention,
+      fileIds: form.fileId,
+    });
     return {
       text: form.text,
       mentions,
+      fileIds,
       pictures: await pastedPictures(form.picture),
       ...(form.folder === undefined ? {} : { folder: form.folder }),
     };
@@ -591,6 +604,7 @@ async function builderMessage(c: Context): Promise<{
   return {
     text: body.text,
     mentions: body.mentions,
+    fileIds: body.fileIds,
     pictures: [],
     ...(body.folder === undefined ? {} : { folder: body.folder }),
   };

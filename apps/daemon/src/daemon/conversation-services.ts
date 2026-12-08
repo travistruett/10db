@@ -3,9 +3,12 @@ import {
   ConflictError,
   ConversationItemKind,
   ConversationOwnerKind,
+  InvalidError,
   NotFoundError,
+  parseItemBody,
   TaskId,
   type ConversationFileDto,
+  type ConversationFileId,
   type ConversationId,
   type ConversationItemDto,
   type ConversationItemId,
@@ -16,10 +19,12 @@ import {
   getConversation,
   getItem,
   isAllowThisOffer,
+  listFiles,
   listItemFiles,
   listItems,
   offeredText,
   planOfConversation,
+  type ConversationFileRow,
   type ConversationItemRow,
   type DbReader,
 } from '@10db/db';
@@ -66,6 +71,13 @@ const SECOND_OPINION_STATE =
   'A second opinion runs on its own; its conversation takes no messages.';
 const REVIEWER_STATE = "A Plan's reviewer runs on its own; its conversation takes no messages.";
 
+const fileDtoOf = (file: ConversationFileRow): ConversationFileDto => ({
+  id: file.id,
+  name: file.name,
+  mediaType: file.mediaType,
+  size: file.size,
+});
+
 /** The pictures each message of a page of items carries. */
 function filesOf(
   db: DbReader,
@@ -76,10 +88,40 @@ function filesOf(
   for (const file of listItemFiles(db, messages)) {
     if (file.itemId === null) continue;
     const held = files.get(file.itemId) ?? [];
-    held.push({ id: file.id, name: file.name, mediaType: file.mediaType, size: file.size });
+    held.push(fileDtoOf(file));
     files.set(file.itemId, held);
   }
   return files;
+}
+
+/** The dropped files each message of a page of items was sent with, in the order the message names them. */
+function attachedOf(
+  db: DbReader,
+  conversationId: ConversationId,
+  rows: readonly ConversationItemRow[],
+): ReadonlyMap<ConversationItemId, ConversationFileDto[]> {
+  const named = rows.flatMap((row) => {
+    if (row.kind !== ConversationItemKind.Message) return [];
+    const ids = parseItemBody(row.kind, row.body).attached ?? [];
+    return ids.length === 0 ? [] : [{ itemId: row.id, ids }];
+  });
+  if (named.length === 0) return new Map();
+  const files = new Map(listFiles(db, conversationId).map((file) => [file.id, file]));
+  return new Map(
+    named.map(({ itemId, ids }) => [
+      itemId,
+      ids.flatMap((id) => {
+        const file = files.get(id);
+        return file === undefined ? [] : [fileDtoOf(file)];
+      }),
+    ]),
+  );
+}
+
+/** A task's files are attached to the task (`POST /tasks/:taskId/attachments`), never to one message. */
+function refuseTaskFiles(fileIds: readonly ConversationFileId[]): void {
+  if (fileIds.length > 0)
+    throw new InvalidError('A task takes files as attachments, not with a message');
 }
 
 /** What a task's notice offers the builder to send. */
@@ -103,13 +145,15 @@ export function createConversationServices(deps: {
   const { state, engine } = deps;
   /** The conversation, or NotFoundError; read first by every route. */
   const known = (id: ConversationId) => getConversation(state.db, id);
-  /** The items as the UI reads them, each message with its pictures and each notice its offer. */
+  /** The items as the UI reads them, each message with its pictures and files and each notice its offer. */
   const dtosOf = (id: ConversationId, rows: readonly ConversationItemRow[]) => {
     const full = itemsWithFull(deps.dataDir, id);
     const files = filesOf(state.db, rows);
+    const attached = attachedOf(state.db, id, rows);
     return rows.map((row) =>
       itemDtoOf(row, full.has(row.id), {
         files: files.get(row.id) ?? [],
+        attached: attached.get(row.id) ?? [],
         offer: offerOf(state.db, row),
       }),
     );
@@ -182,6 +226,7 @@ export function createConversationServices(deps: {
         case 'chat':
           return dtoOf(id, deps.chat.send(id, message, message.folder).id);
         case 'task': {
+          refuseTaskFiles(message.fileIds);
           const posted = await deps.task.post(owner.taskId, {
             text: message.text,
             pictures: message.pictures,
@@ -205,13 +250,19 @@ export function createConversationServices(deps: {
         case 'chat': {
           const edit = await deps.chat.redo(
             id,
-            { text: message.text, mentions: [], pictures: message.pictures },
+            {
+              text: message.text,
+              mentions: [],
+              pictures: message.pictures,
+              fileIds: message.fileIds,
+            },
             message.folder,
           );
           return dtoOf(id, edit.id);
         }
         // A page's Stop and Redo stops its running turn, then the message goes in (Workbench §6.3).
         case 'task': {
+          refuseTaskFiles(message.fileIds);
           const posted = await deps.task.post(
             owner.taskId,
             { text: message.text, pictures: message.pictures },
