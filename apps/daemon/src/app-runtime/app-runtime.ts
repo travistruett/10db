@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs';
 import { totalmem } from 'node:os';
+import { join } from 'node:path';
 import {
   AppPhase,
   AppTargetKind,
@@ -17,10 +19,15 @@ import {
   type ProjectId,
   StopRefusal,
   type WorkstreamId,
+  type AppAnswer,
   type AppBudgetAsk,
-  type AppStartChoice,
+  AppStartChoice,
+  type RunningApp,
 } from '@10db/contracts';
-import { copyAppPort } from '../sandbox';
+import { copyAppPort, copyContainers, realOrSelf } from '../sandbox';
+import type { Timer } from '../clock';
+import { systemProcessSnapshot, type MemoryReading, type ProcessSnapshot } from '../load';
+import { postNotice } from '../inbox';
 import { getBatch, getLocalCopy, getProject, getTask, latestWorkstreamOf } from '@10db/db';
 import {
   AppStartWhy,
@@ -51,7 +58,19 @@ import {
   type SignInDeps,
   type TaskCopy,
 } from '../pictures';
-import { batchBusy } from './batch-busy';
+import { idleDue, idleStopNotice, BEAT_GRACE_MS } from './app-idle';
+import {
+  measureApps,
+  observePeak,
+  openWindow,
+  readAppCost,
+  SAMPLE_EVERY_MS,
+  withPeak,
+  writeAppCost,
+  type PeakWindow,
+} from './app-meter';
+import { AdmissionKind, admitStart, copyBudgetBytes, expectedBytes } from './budget-rule';
+import { batchBusy, busyLaneCount } from './batch-busy';
 import { cutCopy, retireCut, type CutDeps } from './copy-cut';
 import { sweepJournals } from './sweep';
 
@@ -96,8 +115,16 @@ export type AppHeld =
 
 export interface AppRuntime {
   hold(target: AppTarget, options: HoldOptions, signal: AbortSignal): Promise<AppHeld>;
-  open(target: AppTarget, how: AppOpenHow, signal: AbortSignal): Promise<AppOpenDto>;
+  open(
+    target: AppTarget,
+    how: AppOpenHow,
+    signal: AbortSignal,
+    answer?: AppAnswer,
+  ): Promise<AppOpenDto>;
+  /** A Preview window or the builder shows the copy's app now. */
   seen(copyId: CopyId): void;
+  /** Whether a hold for the target waits for memory to start. */
+  waiting(target: AppTarget): boolean;
   resources(): AppResourcesDto;
   /** Where the copy's app answers while it runs; null otherwise. */
   appUrlOf(copyId: CopyId): AppUrl | null;
@@ -119,6 +146,14 @@ export interface AppRuntimeDeps {
   readonly daemonPort: () => number;
   /** Remembers what a start leaves running; null where processes can't be watched. */
   readonly openLedger: () => PreviewLedger | null;
+  /** The Mac's and the container engine's memory as last read; absent, nothing is known and starts are admitted. */
+  readonly memory?: () => MemoryReading | null;
+  /** The machine's processes, for measuring what each app uses. */
+  readonly processes?: ProcessSnapshot;
+  /** What the given containers use together; absent, containers are not measured. */
+  readonly containerMemory?: (
+    containers: readonly { readonly socket: string; readonly id: string }[],
+  ) => Promise<number>;
 }
 
 const EntryState = {
@@ -167,6 +202,18 @@ interface Entry {
   lastSeen: number;
   openedIn: AppOpenHow | null;
   onPhase: ((phase: AppPhase) => void) | undefined;
+  /** The leaders of the process groups its start left. */
+  groups: number[];
+  /** What it uses, as last measured; null before the first sample. */
+  bytes: number | null;
+  /** What its start is expected to use, counted until it is measured. */
+  reserved: number;
+  /** The peak since its start, while the start's window is open. */
+  peak: PeakWindow | null;
+  /** When a Preview window last showed it; null if none did. */
+  shownAt: number | null;
+  /** Holds waiting for memory to start it. */
+  admitWaits: number;
 }
 
 interface Placed {
@@ -225,6 +272,23 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   // The verifier records a sign-in's run itself, once, with the step it failed at.
   const unrecorded: SignInDeps = { ...deps.signIn, ran: () => undefined };
   const now = (): number => delivery.clock.now().getTime();
+  const sources = {
+    processes: deps.processes ?? systemProcessSnapshot(),
+    containerBytes: async (folder: string): Promise<number> => {
+      const engine = delivery.copyContainers;
+      if (engine === undefined || deps.containerMemory === undefined) return 0;
+      const listing = await engine.list();
+      return deps.containerMemory(
+        copyContainers(listing.containers, [folder, realOrSelf(folder)], []),
+      );
+    },
+  };
+  /** Holds waiting for memory, woken whenever an app stops, a lease ends or the meter has sampled. */
+  const changes = new Set<() => void>();
+  const poke = (): void => {
+    for (const wake of [...changes]) wake();
+  };
+  let meterTimer: Timer | null = null;
 
   const keyOf = (target: AppTarget): string => {
     switch (target.kind) {
@@ -292,6 +356,12 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       lastSeen: now(),
       openedIn: null,
       onPhase: undefined,
+      groups: [],
+      bytes: null,
+      reserved: 0,
+      peak: null,
+      shownAt: null,
+      admitWaits: 0,
     };
     entries.set(entry.copyId, entry);
     byKey.set(key, entry);
@@ -323,6 +393,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     entry.release = undefined;
     entry.appUrl = entry.external;
     entry.verified = null;
+    entry.groups = [];
+    entry.bytes = null;
+    entry.reserved = 0;
+    keepPeak(entry);
     if (entry.external !== null) return;
     try {
       await ledger?.end();
@@ -345,6 +419,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     entry.state = EntryState.Stopped;
     entry.starting = null;
     entry.abort = new AbortController();
+    poke();
   }
 
   const drain = (entry: Entry): Promise<void> =>
@@ -394,6 +469,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   async function begin(entry: Entry, project: ProjectDto): Promise<AppStart> {
     const { signal } = entry.abort;
     entry.state = EntryState.Starting;
+    const warm = entry.parked;
+    const began = now();
     try {
       if (entry.parked) {
         await wakeCopyStack(delivery, entry.owner, signal);
@@ -415,6 +492,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           ? {}
           : {
               onSpawn: (pid: number) => {
+                entry.groups.push(pid);
                 void ledger.track(pid);
               },
             }),
@@ -423,6 +501,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (result.ok) {
         entry.state = EntryState.Running;
         entry.appUrl = result.appUrl;
+        entry.peak = openWindow(now(), warm, now() - began);
+        ensureMeter();
         return { up: true, appUrl: result.appUrl };
       }
       await endApp(entry);
@@ -621,6 +701,235 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return run;
   }
 
+  // ---- memory: what the apps use, the budget, and stopping the idle ----
+
+  const failed = (
+    problem: string,
+    ask: AppBudgetAsk | null = null,
+  ): Extract<Acquired, { ok: false }> => ({
+    ok: false,
+    verdict: null,
+    problem,
+    output: '',
+    copyProblem: false,
+    ask,
+  });
+
+  const runsApp = (entry: Entry): boolean => entry.external === null;
+
+  /** Writes the start's peak into the project's cost once its window has run out, or its app has stopped. */
+  function keepPeak(entry: Entry): void {
+    const { peak } = entry;
+    entry.peak = null;
+    if (peak === null || (peak.processBytes === 0 && peak.containerBytes === 0)) return;
+    try {
+      const cost = withPeak(readAppCost(db, entry.projectId), peak);
+      delivery.state.write((w) => {
+        writeAppCost(w, entry.projectId, cost);
+      });
+    } catch (error) {
+      delivery.logger.warn({ copyId: entry.copyId, err: words(error) }, 'an app cost was not kept');
+    }
+  }
+
+  const composed = (entry: Entry): boolean =>
+    ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'].some((name) =>
+      existsSync(join(entry.copy.folder, name)),
+    );
+
+  /** What the entry counts for against the budget: its measured use, else what its start was expected to take. */
+  const usedBy = (entry: Entry): number => entry.bytes ?? entry.reserved;
+
+  function refusalOf(entry: Entry): StopRefusal | null {
+    if (entry.leases > 0) return StopRefusal.Leased;
+    if (entry.shownAt !== null && now() - entry.shownAt < BEAT_GRACE_MS) return StopRefusal.Preview;
+    if (entry.owner.kind === 'batch' && batchBusy(db, entry.owner.batchId))
+      return StopRefusal.LiveRun;
+    return null;
+  }
+
+  const runningApp = (entry: Entry): RunningApp => ({
+    target: entry.target,
+    copyId: entry.copyId,
+    label: entry.journal?.copyName ?? entry.copyId,
+    bytes: entry.bytes,
+    idleMs: Math.max(0, now() - entry.lastSeen),
+    openedIn: entry.openedIn,
+    refusesStop: refusalOf(entry),
+  });
+
+  const runningApps = (): RunningApp[] =>
+    [...entries.values()]
+      .filter((entry) => runsApp(entry) && entry.state === EntryState.Running)
+      .map(runningApp);
+
+  const inUseBytes = (): number =>
+    [...entries.values()].filter(runsApp).reduce((sum, entry) => sum + usedBy(entry), 0);
+
+  /** Measures every running app, keeps the peaks, stops what no one looked at, and wakes the holds that wait. */
+  async function sample(): Promise<void> {
+    const live = [...entries.values()].filter(
+      (entry) => runsApp(entry) && entry.state === EntryState.Running,
+    );
+    if (live.length > 0) {
+      const found = await measureApps(
+        sources,
+        new Map(live.map((entry) => [entry, { groups: entry.groups, folder: entry.copy.folder }])),
+      );
+      for (const [entry, taken] of found) {
+        if (entry.state !== EntryState.Running) continue;
+        entry.bytes = taken.processBytes + taken.containerBytes;
+        entry.reserved = 0;
+        if (entry.peak === null) continue;
+        const seen = observePeak(entry.peak, taken, now());
+        entry.peak = seen.window;
+        if (seen.over) keepPeak(entry);
+      }
+      for (const entry of live) {
+        if (entry.state !== EntryState.Running || !idleDue(runningApp(entry))) continue;
+        await stopIdle(entry);
+      }
+    }
+    poke();
+  }
+
+  /** Stops an app no one looked at, parking its containers, and leaves one notice. */
+  async function stopIdle(entry: Entry): Promise<void> {
+    const label = entry.journal?.copyName ?? entry.copyId;
+    await stopApp(entry, true);
+    delivery.logger.info({ copyId: entry.copyId }, 'a copy app no one looked at was stopped');
+    try {
+      delivery.state.write((w) => {
+        postNotice(
+          w,
+          idleStopNotice({
+            projectId: entry.projectId,
+            taskId: entry.target.kind === AppTargetKind.Task ? entry.target.taskId : null,
+            copyId: entry.copyId,
+            label,
+          }),
+        );
+      });
+    } catch (error) {
+      delivery.logger.warn({ copyId: entry.copyId, err: words(error) }, 'a stop was not noted');
+    }
+  }
+
+  /** Samples now and then for as long as an app runs. */
+  function ensureMeter(): void {
+    if (meterTimer !== null || stopping.signal.aborted) return;
+    meterTimer = delivery.clock.setTimeout(() => {
+      meterTimer = null;
+      sample()
+        .catch((error: unknown) => {
+          delivery.logger.warn({ err: words(error) }, 'the copy apps were not measured');
+        })
+        .finally(() => {
+          if (
+            [...entries.values()].some(
+              (entry) => runsApp(entry) && entry.state !== EntryState.Stopped,
+            )
+          )
+            ensureMeter();
+        });
+    }, SAMPLE_EVERY_MS);
+  }
+
+  /** Whether the entry's app has to be started, which is what takes memory. */
+  const needsStart = (entry: Entry): boolean =>
+    runsApp(entry) &&
+    entry.starting === null &&
+    !(entry.state === EntryState.Running && entry.appUrl !== null);
+
+  /**
+   * Lets a start in, or says why not. A start that fits reserves what it is expected to use at once, so two
+   * holds cannot both take the same room. A builder who does not fit is asked, and the answer comes back with
+   * the next hold; a wait re-checks whenever an app stops, a lease ends or the meter has sampled.
+   */
+  async function admit(
+    entry: Entry,
+    options: HoldOptions,
+    signal: AbortSignal,
+  ): Promise<Extract<Acquired, { ok: false }> | null> {
+    const need = expectedBytes(readAppCost(db, entry.projectId), entry.parked, composed(entry));
+    const total = totalmem();
+    const lifetime = entry.abort.signal;
+    let choice = options.answer?.choice;
+    let stops = options.answer?.stops ?? null;
+    let waited = false;
+    try {
+      for (;;) {
+        const memory = deps.memory?.() ?? null;
+        const mine = runningApps().filter((app) => app.copyId !== entry.copyId);
+        const decision = admitStart({
+          needBytes: need.bytes,
+          needContainerBytes: need.containerBytes,
+          inUseBytes: inUseBytes() - usedBy(entry),
+          budgetBytes: copyBudgetBytes({
+            totalBytes: total,
+            otherBusyLanes: busyLaneCount(db, options.forRun),
+          }),
+          pressure: memory?.pressure ?? null,
+          engineFreeBytes: memory?.engineFreeBytes ?? null,
+          engineTotalBytes: memory?.engineTotalBytes ?? null,
+          floorBytes: memory?.floorBytes ?? 0,
+          running: mine,
+          holdFor: options.holdFor,
+        });
+        if (decision.kind === AdmissionKind.Start || choice === AppStartChoice.StartAnyway) {
+          entry.reserved = need.bytes;
+          return null;
+        }
+        if (choice === AppStartChoice.Cancel)
+          return failed(`Not started: ${decision.sentence ?? 'it does not fit in memory'}`);
+        if (decision.kind === AdmissionKind.Skip) return failed(decision.sentence ?? 'No room');
+        if (decision.kind === AdmissionKind.StopThenStart) {
+          const before = inUseBytes();
+          for (const target of decision.stops) await stopForRoom(target);
+          // What was stopped is not what it was thought to be: the start does not fit after all.
+          if (inUseBytes() >= before) return failed(decision.sentence ?? 'No room');
+          continue;
+        }
+        if (choice === AppStartChoice.StopIdlest || choice === AppStartChoice.StopApp) {
+          if (stops !== null) await stopForRoom(stops);
+          choice = undefined;
+          stops = null;
+          continue;
+        }
+        if (choice !== AppStartChoice.Wait) return failed(decision.sentence ?? '', decision.ask);
+        if (!waited) {
+          waited = true;
+          entry.admitWaits += 1;
+        }
+        options.onPhase?.(AppPhase.Wait);
+        await new Promise<void>((resolve) => {
+          const wake = (): void => {
+            changes.delete(wake);
+            for (const one of [signal, lifetime, stopping.signal])
+              one.removeEventListener('abort', wake);
+            resolve();
+          };
+          changes.add(wake);
+          for (const one of [signal, lifetime, stopping.signal])
+            one.addEventListener('abort', wake, { once: true });
+        });
+        if (stopping.signal.aborted) return failed(STOPPED_RUNTIME);
+        if (lifetime.aborted || quiet.has(entry.copyId)) return failed(REMOVING);
+        if (signal.aborted) return failed(STOPPED_RUNTIME);
+      }
+    } finally {
+      if (waited) entry.admitWaits -= 1;
+    }
+  }
+
+  /** Stops another copy's app to make room, unless something has since claimed it. */
+  async function stopForRoom(target: AppTarget): Promise<void> {
+    const other = entryOf(target);
+    if (other === undefined || other.state !== EntryState.Running || refusalOf(other) !== null)
+      return;
+    await stopApp(other, true);
+  }
+
   // ---- holds ----
 
   type Acquired =
@@ -636,6 +945,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         readonly problem: string;
         readonly output: string;
         readonly copyProblem: boolean;
+        readonly ask: AppBudgetAsk | null;
       };
 
   const fail = (
@@ -643,7 +953,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     verdict: AppVerdict | null = null,
     output = '',
     copyProblem = false,
-  ): Acquired => ({ ok: false, verdict, problem, output, copyProblem });
+  ): Acquired => ({ ok: false, verdict, problem, output, copyProblem, ask: null });
 
   async function acquire(
     target: AppTarget,
@@ -666,6 +976,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     let kept = false;
     try {
       const project = runProject(entry);
+      if (needsStart(entry)) {
+        const refused = await admit(entry, options, signal);
+        if (refused !== null) return refused;
+      }
       if (!verify) {
         const start = await ensureStarted(entry, project, signal);
         if (!start.up) return fail(maskedProse(start.problem), null, loginOutputTail(start.tail));
@@ -770,6 +1084,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   function releaseLease(entry: Entry): void {
     entry.leases = Math.max(0, entry.leases - 1);
     entry.lastSeen = now();
+    poke();
     if (entry.leases === 0) {
       const waiting = entry.drained;
       entry.drained = [];
@@ -806,7 +1121,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         ok: false,
         verdict: acquired.verdict,
         problem: acquired.problem,
-        ask: null,
+        ask: acquired.ask,
         copyProblem: acquired.copyProblem,
         output: acquired.output,
       };
@@ -829,14 +1144,20 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     target: AppTarget,
     how: AppOpenHow,
     signal: AbortSignal,
+    answer?: AppAnswer,
   ): Promise<AppOpenDto> {
     const acquired = await acquire(
       target,
-      { through: VerifyThrough.App, holdFor: HoldFor.Builder, forRun: null },
+      {
+        through: VerifyThrough.App,
+        holdFor: HoldFor.Builder,
+        forRun: null,
+        ...(answer === undefined ? {} : { answer }),
+      },
       signal,
       false,
     );
-    if (!acquired.ok) return { ok: false, problem: acquired.problem, ask: null };
+    if (!acquired.ok) return { ok: false, problem: acquired.problem, ask: acquired.ask };
     const { entry, appUrl } = acquired;
     try {
       entry.openedIn = how;
@@ -892,13 +1213,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     }
   }
 
-  function refusalOf(entry: Entry): StopRefusal | null {
-    if (entry.leases > 0) return StopRefusal.Leased;
-    if (entry.owner.kind === 'batch' && batchBusy(db, entry.owner.batchId))
-      return StopRefusal.LiveRun;
-    return null;
-  }
-
   function copyPort(copyId: CopyId): number {
     return copyAppPort(copyId);
   }
@@ -908,24 +1222,22 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     open,
     seen(copyId) {
       const entry = entries.get(copyId);
-      if (entry !== undefined) entry.lastSeen = now();
+      if (entry === undefined) return;
+      entry.lastSeen = now();
+      entry.shownAt = entry.lastSeen;
+    },
+    waiting(target) {
+      return (entryOf(target)?.admitWaits ?? 0) > 0;
     },
     resources() {
       const total = totalmem();
       return {
-        apps: [...entries.values()]
-          .filter((entry) => entry.state === EntryState.Running && entry.external === null)
-          .map((entry) => ({
-            target: entry.target,
-            copyId: entry.copyId,
-            label: entry.journal?.copyName ?? entry.copyId,
-            bytes: null,
-            idleMs: Math.max(0, now() - entry.lastSeen),
-            openedIn: entry.openedIn,
-            refusesStop: refusalOf(entry),
-          })),
-        inUseBytes: 0,
-        budgetBytes: Math.floor(total / 2),
+        apps: runningApps(),
+        inUseBytes: inUseBytes(),
+        budgetBytes: copyBudgetBytes({
+          totalBytes: total,
+          otherBusyLanes: busyLaneCount(db, null),
+        }),
         totalBytes: total,
       };
     },
@@ -964,6 +1276,9 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       }),
     stopAll() {
       stopping.abort();
+      meterTimer?.cancel();
+      meterTimer = null;
+      poke();
       for (const entry of entries.values()) {
         entry.abort.abort();
         if (entry.external === null) void endApp(entry);

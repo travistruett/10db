@@ -116,6 +116,9 @@ import {
   PersonInput,
   PickSize,
   PreviewSignInDto,
+  AppAnswerBody,
+  AppResourcesDto,
+  AppSeenBody,
   ProjectCommandsDto,
   TaskPreviewDto,
   TaskPreviewOpenDto,
@@ -3313,8 +3316,9 @@ export function createApp(deps: ApiDeps) {
         { ...PICTURE_HEADERS, 'cache-control': 'private, no-store' },
       ),
     )
-    .post('/projects/:projectId/commands/test', (c) => {
-      deps.services.testProjectCommands(ProjectId.parse(c.req.param('projectId')));
+    .post('/projects/:projectId/commands/test', async (c) => {
+      const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));
+      deps.services.testProjectCommands(ProjectId.parse(c.req.param('projectId')), body.answer);
       return c.body(null, 202);
     })
     .post('/projects/:projectId/preview/sign-in', async (c) =>
@@ -3329,13 +3333,19 @@ export function createApp(deps: ApiDeps) {
         TaskPreviewDto.parse(await deps.services.taskPreview(TaskId.parse(c.req.param('taskId')))),
       ),
     )
-    .post('/tasks/:taskId/preview', async (c) =>
-      c.json(
+    .post('/tasks/:taskId/preview', async (c) => {
+      const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));
+      return c.json(
         TaskPreviewOpenDto.parse(
-          await deps.services.openTaskPreview(TaskId.parse(c.req.param('taskId'))),
+          await deps.services.openTaskPreview(TaskId.parse(c.req.param('taskId')), body.answer),
         ),
-      ),
-    )
+      );
+    })
+    .get('/app-runtime', (c) => c.json(AppResourcesDto.parse(deps.services.appRuntimeResources())))
+    .post('/app-runtime/seen', async (c) => {
+      deps.services.appRuntimeSeen(AppSeenBody.parse(await c.req.json()).copyIds);
+      return c.body(null, 204);
+    })
     .post('/projects/:projectId/preview/restart', async (c) => {
       await deps.services.restartPreview(ProjectId.parse(c.req.param('projectId')));
       return c.body(null, 204);

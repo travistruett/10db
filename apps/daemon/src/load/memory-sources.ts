@@ -54,20 +54,21 @@ async function getJson(socket: string, path: string): Promise<unknown> {
   return JSON.parse(bytes.toString('utf8'));
 }
 
+/** What a running container uses, its page cache left out. */
+async function workingSet(socket: string, id: string): Promise<number> {
+  const { memory_stats: memory } = ContainerStats.parse(
+    await getJson(socket, `/containers/${id}/stats?stream=false&one-shot=true`),
+  );
+  const cache = memory.stats?.inactive_file ?? memory.stats?.total_inactive_file ?? 0;
+  return Math.max(0, (memory.usage ?? 0) - cache);
+}
+
 /** The engine's memory limit and that less what its running containers use (page cache left out); null with no engine. */
 async function memoryOnSocket(socket: string): Promise<EngineMemory | null> {
   try {
     const { MemTotal } = EngineInfo.parse(await getJson(socket, '/info'));
     const containers = ContainerList.parse(await getJson(socket, '/containers/json'));
-    const used = await Promise.all(
-      containers.map(async ({ Id }) => {
-        const { memory_stats: memory } = ContainerStats.parse(
-          await getJson(socket, `/containers/${Id}/stats?stream=false&one-shot=true`),
-        );
-        const cache = memory.stats?.inactive_file ?? memory.stats?.total_inactive_file ?? 0;
-        return Math.max(0, (memory.usage ?? 0) - cache);
-      }),
-    );
+    const used = await Promise.all(containers.map(({ Id }) => workingSet(socket, Id)));
     return {
       freeBytes: Math.max(0, MemTotal - used.reduce((sum, bytes) => sum + bytes, 0)),
       totalBytes: MemTotal,
@@ -95,5 +96,19 @@ export function engineMemory(opts: {
       if (memory !== null && (lowest === null || memory.freeBytes < lowest.freeBytes))
         lowest = memory;
     return lowest;
+  };
+}
+
+/**
+ * What the given containers use together; one the engine cannot read, such as a stopped one, counts as nothing.
+ */
+export function containerMemory(): (
+  containers: readonly { readonly socket: string; readonly id: string }[],
+) => Promise<number> {
+  return async (containers) => {
+    const used = await Promise.all(
+      containers.map((one) => workingSet(one.socket, one.id).catch(() => 0)),
+    );
+    return used.reduce((sum, bytes) => sum + bytes, 0);
   };
 }

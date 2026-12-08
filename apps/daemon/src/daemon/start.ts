@@ -473,6 +473,7 @@ import {
   createDiskHold,
   createLaneTempDirs,
   createLoadMonitor,
+  containerMemory,
   createMemoryHold,
   type EngineMemory,
   engineMemory,
@@ -3739,6 +3740,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     signIn: passAppSignIn,
     camera: passAppCamera,
     daemonPort: () => listenPort ?? opts.port,
+    memory: () => memoryHold.reading(),
+    containerMemory: containerMemory(),
     openLedger: () =>
       ledgerSweep && sandboxRoots
         ? openPreviewLedger(
@@ -4737,6 +4740,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
     pictures,
     commandTests,
+    appRuntime: copyAppRuntime,
     appPreviewHealth: (projectId) => appPreviewHealth.read(projectId),
     dataDir: opts.dataDir,
     preview: previewNow,

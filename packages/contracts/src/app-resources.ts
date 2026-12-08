@@ -62,6 +62,18 @@ export const AppBudgetAsk = z.object({
 });
 export type AppBudgetAsk = z.infer<typeof AppBudgetAsk>;
 
+/** What the builder answers an ask with: the choice, and the app to stop when it names one. */
+export const AppAnswer = z.object({ choice: z.enum(AppStartChoice), stops: AppTarget.nullable() });
+export type AppAnswer = z.infer<typeof AppAnswer>;
+
+/** What a request that may start an app carries when it answers an ask. */
+export const AppAnswerBody = z.strictObject({ answer: AppAnswer.optional() });
+export type AppAnswerBody = z.infer<typeof AppAnswerBody>;
+
+/** The copies whose apps a Preview window shows now (`POST /app-runtime/seen`). */
+export const AppSeenBody = z.object({ copyIds: z.array(CopyId).max(100) });
+export type AppSeenBody = z.infer<typeof AppSeenBody>;
+
 export const AppResourcesDto = z.object({
   apps: z.array(RunningApp),
   inUseBytes: z.int(),

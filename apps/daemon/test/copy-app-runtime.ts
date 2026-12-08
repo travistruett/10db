@@ -1,4 +1,5 @@
-import { createAppRuntime, type AppRuntime } from '../src/app-runtime';
+import { createAppRuntime, type AppRuntime, type AppRuntimeDeps } from '../src/app-runtime';
+import type { Clock } from '../src/clock';
 import { createCopyTeardown } from '../src/delivery';
 import { silentLogger } from '../src/log';
 import { createCommandRecorder, type SignInDeps } from '../src/pictures';
@@ -12,6 +13,7 @@ import type { DeliveryHarness } from './delivery-harness';
 export function copyAppRuntime(
   h: DeliveryHarness,
   signIn: () => Promise<{ cookies: []; origins: [] }> | Promise<never>,
+  extra: { readonly clock?: Clock } & Pick<AppRuntimeDeps, 'memory' | 'processes'> = {},
 ): AppRuntime & { readonly signInDeps: SignInDeps } {
   const gate = createGateRunner({ sandbox: null, logger: silentLogger });
   const sessionEnv = () => ({ PATH: '/usr/bin:/bin' });
@@ -31,6 +33,7 @@ export function copyAppRuntime(
   const runtime = createAppRuntime({
     delivery: {
       ...h.ctx,
+      ...(extra.clock === undefined ? {} : { clock: extra.clock }),
       copyTeardown: createCopyTeardown({
         gate,
         clock: h.ctx.clock,
@@ -48,6 +51,8 @@ export function copyAppRuntime(
     camera: { shoot: unused },
     daemonPort: () => 4000,
     openLedger: () => null,
+    ...(extra.memory === undefined ? {} : { memory: extra.memory }),
+    ...(extra.processes === undefined ? {} : { processes: extra.processes }),
   });
   return Object.assign(runtime, { signInDeps });
 }
