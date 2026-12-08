@@ -21,6 +21,9 @@ import { shotStep, signInFailStep, appStartStep, type AppStart } from './verdict
 // step that fails. It retries nothing: a picture run's one new sign-in when a page lands elsewhere is that
 // run's own.
 
+/** How much of an error overlay's text a verdict keeps. */
+const OVERLAY_SHOWN = 300;
+
 export interface VerifyRequest {
   readonly projectId: ProjectId;
   /** The copy the app runs in; null for the project's own folder. */
@@ -176,7 +179,11 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
     const shot = await deps.shoot({ appUrl, route: request.route, storageState, signal });
     if (gone()) return stopped();
     const step = shotStep(shot);
-    const problem = shot.reason === null ? null : deps.prose(shot.reason);
+    const said =
+      step === VerifyStep.PageOverlay && shot.overlayText != null
+        ? shot.overlayText.slice(0, OVERLAY_SHOWN)
+        : shot.reason;
+    const problem = said === null ? null : deps.prose(said);
     // A page that landed elsewhere is a sign-in that did not hold; any other page trouble leaves the
     // sign-in itself as it was.
     if (command !== null && storageState !== null)
