@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "lens": {
+      "type": "string",
+      "enum": [
+        "review",
+        "poke_holes",
+        "question"
+      ]
+    },
+    "question": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "brief": {
+      "type": "string",
+      "maxLength": 8000
+    },
+    "include": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "plan",
+          "mockups",
+          "files",
+          "repository",
+          "diff",
+          "conversation"
+        ]
+      }
+    }
+  },
+  "required": [
+    "lens",
+    "question",
+    "brief",
+    "include"
+  ]
+}

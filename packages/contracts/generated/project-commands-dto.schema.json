@@ -209,13 +209,65 @@
         "string",
         "null"
       ]
+    },
+    "health": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "working",
+            "failing",
+            "unchecked",
+            "off"
+          ]
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "projectFile",
+                "setup",
+                "start",
+                "signIn",
+                "teardown"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "tail": {
+          "type": "string"
+        },
+        "at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "step",
+        "sentence",
+        "tail",
+        "at"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
     "runs",
     "testing",
     "testProblem",
-    "shotAt"
+    "shotAt",
+    "health"
   ],
   "additionalProperties": false
 }

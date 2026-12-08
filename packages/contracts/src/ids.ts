@@ -51,6 +51,7 @@ const ID_SCHEMAS = {
   ShapeAccept: idSchema(['sac'], 'ShapeAcceptId'),
   ShapeLink: idSchema(['slk'], 'ShapeLinkId'),
   ShapeFinding: idSchema(['shf'], 'ShapeFindingId'),
+  SecondOpinion: idSchema(['sop'], 'SecondOpinionId'),
   ShapeQuestion: idSchema(['sqn'], 'ShapeQuestionId'),
   ShapeAttachment: idSchema(['sat'], 'ShapeAttachmentId'),
   ShapeAttachmentRevision: idSchema(['sar'], 'ShapeAttachmentRevisionId'),
@@ -67,7 +68,7 @@ const ID_SCHEMAS = {
   PassPreviewMark: idSchema(['ppm'], 'PassPreviewMarkId'),
   TaskPageReport: idSchema(['tpr'], 'TaskPageReportId'),
   Conversation: idSchema(['cnv'], 'ConversationId'),
-  ConversationItem: idSchema(['cvi', 'shm', 'tmg'], 'ConversationItemId'),
+  ConversationItem: idSchema(['cvi', 'shm', 'tmg', 'sop'], 'ConversationItemId'),
   ConversationFile: idSchema(['cvf', 'sfl', 'tfl'], 'ConversationFileId'),
   Chat: idSchema(['cht'], 'ChatId'),
   SkippedAction: idSchema(['skp'], 'SkippedActionId'),
@@ -124,6 +125,7 @@ const ID_PREFIX = {
   ShapeAccept: 'sac',
   ShapeLink: 'slk',
   ShapeFinding: 'shf',
+  SecondOpinion: 'sop',
   ShapeQuestion: 'sqn',
   ShapeAttachment: 'sat',
   ShapeAttachmentRevision: 'sar',
@@ -251,6 +253,8 @@ export const ShapeLinkId = ID_SCHEMAS.ShapeLink;
 export type ShapeLinkId = IdOf<'ShapeLink'>;
 export const ShapeFindingId = ID_SCHEMAS.ShapeFinding;
 export type ShapeFindingId = IdOf<'ShapeFinding'>;
+export const SecondOpinionId = ID_SCHEMAS.SecondOpinion;
+export type SecondOpinionId = IdOf<'SecondOpinion'>;
 export const ShapeQuestionId = ID_SCHEMAS.ShapeQuestion;
 export type ShapeQuestionId = IdOf<'ShapeQuestion'>;
 export const ShapeAttachmentId = ID_SCHEMAS.ShapeAttachment;

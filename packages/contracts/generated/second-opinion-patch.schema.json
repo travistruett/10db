@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "lens": {
+      "type": "string",
+      "enum": [
+        "review",
+        "poke_holes",
+        "question"
+      ]
+    },
+    "question": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "brief": {
+      "type": "string",
+      "maxLength": 8000
+    },
+    "include": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "plan",
+          "mockups",
+          "files",
+          "repository",
+          "diff",
+          "conversation"
+        ]
+      }
+    },
+    "accountId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^acc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "effort": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "weigh": {
+      "type": "boolean"
+    }
+  }
+}

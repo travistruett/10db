@@ -480,8 +480,12 @@ const IMAGE_TOOL = 'view_image';
  * nothing else of 10db's; no agent, no skill, no web and no project server. Nothing waits on the builder: what
  * would ask is refused.
  */
-export function judgeReviewerCall(call: ShapeCall, access: ShapeAccess): ShapeVerdict {
-  if (call.toolName === REVIEWER_SESSION_TOOL) return ALLOW;
+export function judgeReviewerCall(
+  call: ShapeCall,
+  access: ShapeAccess,
+  finishTool: string = REVIEWER_SESSION_TOOL,
+): ShapeVerdict {
+  if (call.toolName === finishTool) return ALLOW;
   if (call.toolName === IMAGE_TOOL) return ALLOW;
   if (READ_TOOLS.has(call.toolName) || COMMAND_TOOLS.has(call.toolName)) {
     const verdict = judgeShapeCall(call, access);
@@ -492,7 +496,7 @@ export function judgeReviewerCall(call: ShapeCall, access: ShapeAccess): ShapeVe
       : verdict;
   }
   return deny(
-    `${call.toolName} is not available to a reviewer: it reads the project and reports with report_finding, nothing else.`,
+    `${call.toolName} is not available to a reviewer: it reads the project and reports, nothing else.`,
   );
 }
 

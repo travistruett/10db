@@ -71,6 +71,28 @@ export function useShapeScreen(shapeId: ShapeId, name: string) {
   });
 }
 
+/**
+ * A mock-up picture the builder dropped, as a data URL (the window's policy lets an image load from `data:`).
+ * A kept file never changes, so it is read once.
+ */
+export function useMockupImage(shapeId: ShapeId, attachmentId: ShapeAttachmentId) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: ['shape-mockup-images', attachmentId] as const,
+    queryFn: async (): Promise<string> => {
+      const res: Response = await client.shapes[':shapeId'].attachments[':attachmentId'].image.$get(
+        {
+          param: { shapeId, attachmentId },
+        },
+      );
+      if (!res.ok) throw new Error(`The daemon answered HTTP ${String(res.status)}`);
+      return dataUrlOf(await res.blob());
+    },
+    staleTime: Infinity,
+    gcTime: 5 * 60_000,
+  });
+}
+
 /** What a goal's or task's drawer asks: the conversation that made it, if one did (§12). */
 export type ShapeOfTarget = { readonly goalId: GoalId } | { readonly taskId: TaskId };
 

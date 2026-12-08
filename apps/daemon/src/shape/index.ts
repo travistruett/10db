@@ -24,7 +24,8 @@ export {
   shapeSystemPrompt,
   shapeToolset,
 } from './policy';
-export { PIN_IMPORTED } from './rounds';
+export { recordOpinionFinding } from './review';
+export { PIN_IMPORTED, reconcileDraft } from './rounds';
 export { reviewerHooks } from './reviewer-owner';
 export type { ReviewerRuns } from './reviewer-runs';
 export type { PlanParts } from './plan-parts';

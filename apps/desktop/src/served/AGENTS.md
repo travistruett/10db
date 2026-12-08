@@ -6,8 +6,8 @@ share listener. It reaches only what a paired device may (`api/auth-matrix.ts`).
 - Build: `pnpm --filter @10db/desktop build:app` (`vite.app.config.ts`, page `app.html`, base `/app/`, public files
   in `served-public/`: the manifest, `sw.js` and PNG icons copied from `src-tauri/icons/icon.png`) writes `dist-app/`.
   `prepare-sidecar.ts` runs it first, so the bundle carries it; the daemon finds it through `resolveServedAppDir`.
-- See it in a browser with no TLS or pairing: `pnpm dev` (Vite on 1420 answers `/app/...` with `app.html`), then open
-  `http://localhost:1420/app/inbox` at about 412 x 915. With no stored device a dev page uses `resolveConnection`'s
+- See it in a browser with no TLS or pairing: `pnpm dev` (Vite answers `/app/...` with `app.html`), then open
+  `/app/inbox` under the UI URL it prints, at about 412 x 915. With no stored device a dev page uses `resolveConnection`'s
   dev token, as the window's browser mode does; a built page with none shows `UnpairedPage`.
 - `served-connection.ts`: same-origin connection, token from `device-session.ts` (`localStorage` `tendb.device`:
   device id, token, the Mac's name). Every call goes through `watchedFetch` (`DaemonConnection.fetch`): a 401 on a

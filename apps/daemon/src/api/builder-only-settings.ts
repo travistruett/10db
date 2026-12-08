@@ -27,6 +27,11 @@ export const BUILDER_ONLY_SETTINGS = {
   'POST /projects/:projectId/network-hosts': 'a network host sessions may reach',
   'PATCH /projects/:projectId/precedents/:precedentId': 'a standing approval for a kind of call',
   'PATCH /chats/:chatId': "a chat's full access",
+  'POST /chats/:chatId/second-opinions/draft': 'what a chat sends to another model',
+  'PATCH /second-opinions/:id': 'what a chat sends to another model, and where',
+  'POST /second-opinions/:id/ask': 'sending a chat to another model on another account',
+  'POST /second-opinions/:id/cancel': 'a second opinion under way',
+  'POST /second-opinions/:id/again': 'sending a chat to another model on another account',
   'POST /workstreams/:id/skips/run': 'calls an unattended run skipped because they crossed a limit',
 } as const satisfies Record<string, string>;
 

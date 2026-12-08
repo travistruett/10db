@@ -1,24 +1,26 @@
 import {
+  AppPreviewStep,
   CommandRunPlace,
   CommandTestStep,
   PROJECT_FILE_NAME,
   type CommandRunDto,
   type ProjectDto,
 } from '@10db/contracts';
-import { Button, Code, Group, Image, Stack, Switch, Text, Textarea } from '@mantine/core';
+import { Box, Button, Code, Group, Image, Stack, Switch, Text, Textarea } from '@mantine/core';
 import {
   useCommandsShot,
   useProjectCommands,
   useTestProjectCommands,
 } from '../../daemon/screen-queries';
 import { fromNow, useNow } from '../../shell/relative';
+import { AppPreviewHealthLine } from './app-preview-health-line';
 import { settingsCommands } from './general-values';
 import { MONO_INPUT, type useProjectFields } from './project-fields-state';
 import { SettingRow, SettingsCard } from './setting-row';
 import { SignInCheck } from './sign-in-check';
 
 // The project's three app commands, one per intent: start the app, sign in, tear a copy down. Each is
-// told TENDB_COPY_ID (empty in your folder), TENDB_APP_URL and PORT and adapts by itself, so there is no
+// told TENDB_PLACE (folder or copy), TENDB_APP_URL and PORT and adapts by itself, so there is no
 // copy variant to fill in. A command the repository's 10db.json names is shown read-only; the others are
 // edited here. Each shows its last real run, as the file's setup action does, and Test in a Copy runs all
 // three in a throwaway copy of the committed HEAD. The file is read from origin's base branch.
@@ -26,7 +28,7 @@ import { SignInCheck } from './sign-in-check';
 type Fields = ReturnType<typeof useProjectFields>;
 
 const ENV_HELP =
-  "It is told TENDB_COPY_ID (a copy's 12-character id, or empty in your own folder), TENDB_APP_URL (where the app should answer) and PORT, and must adapt to them: in a copy, start, sign in to and remove only that copy's own app and data. It runs under the gate's sandbox and must be safe to repeat. 10db fills it in when a new project's repository has a make target or package.json script named for it.";
+  "It is told TENDB_PLACE (folder or copy: branch on it), TENDB_APP_URL (where the app should answer) and PORT, and in a copy TENDB_COPY_ID (the copy's 12-character id, for names; unset outside a copy), and must adapt to them: in a copy, start, sign in to and remove only that copy's own app and data. It runs under the gate's sandbox and must be safe to repeat. 10db fills it in when a new project's repository has a make target or package.json script named for it.";
 
 const START_HELP = `Brings your app up, such as make up. In your folder it runs when a picture or the dev login finds nothing answering at the app address. With Copies Run Their Own App on, each copy runs it too, so pictures of its work are taken before it lands; it may print the copy's address last, or serve at TENDB_APP_URL. ${ENV_HELP}`;
 
@@ -150,7 +152,7 @@ function TestInCopy({
       </Group>
       <Text size="xs" c="dimmed">
         Tests the committed HEAD in a throwaway copy: start, sign in, picture the first page, tear
-        down. With Copies Run Their Own App off, a start command that ignores TENDB_COPY_ID and PORT
+        down. With Copies Run Their Own App off, a start command that ignores TENDB_PLACE and PORT
         can restart your own stack.
       </Text>
       {commands.data?.testProblem == null ? null : (
@@ -259,7 +261,12 @@ export function AppCommandsCard({
       title="App Commands"
       description="One command each to start your app, sign in and tear a copy down."
     >
-      {file === undefined || file.problem === null ? null : (
+      <Box px="md" py="sm">
+        <AppPreviewHealthLine projectId={project.id} />
+      </Box>
+      {file === undefined ||
+      file.problem === null ||
+      commands.data?.health.step === AppPreviewStep.ProjectFile ? null : (
         <Text size="sm" c="red" px="md" py="sm">
           {`${PROJECT_FILE_NAME} isn't used, so these commands come from Settings. ${file.problem}`}
         </Text>

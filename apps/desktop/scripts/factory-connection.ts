@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
-/** The origin the Vite dev server serves the UI from (`vite.config.ts` pins port 1420). */
+/** The origin `pnpm dev:factory` serves the UI from (`vite.config.ts` pins it to port 1420). */
 export const VITE_ORIGIN = 'http://localhost:1420';
 
 /** The fields of the daemon's `daemon.json` this script uses; the daemon writes more. */

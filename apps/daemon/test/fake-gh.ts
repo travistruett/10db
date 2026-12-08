@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { LandingProtection } from '@10db/contracts';
 import {
   GhError,
   lastCheckFinishedAt,
@@ -16,6 +17,7 @@ import {
   type PullRequestStatus,
   type RateReading,
   type RequiredChecks,
+  type UpdateBranchResult,
   type WatchedPullRequest,
 } from '../src/github';
 
@@ -39,6 +41,8 @@ export type GhMethod =
   | 'jobHadNoRunner'
   | 'baseChecks'
   | 'baseRequiredContexts'
+  | 'baseLandingRules'
+  | 'prUpdateBranch'
   | 'prCreate'
   | 'prAutoMerge'
   | 'prDisableAutoMerge'
@@ -97,6 +101,18 @@ export class FakeGh implements Gh {
   readonly baseNotGreen = new Map<string, BaseCheckState>();
   /** The status check contexts the base requires, as `baseRequiredContexts` reads them. */
   readonly baseRequired = new Set<string>();
+  /** How the base lands pull requests, as `baseLandingRules` reads it. */
+  landingProtection: LandingProtection = 'none';
+  /** The commits each pull request's base has that its head lacks, by URL, as the shared query reads them. */
+  readonly behindBy = new Map<string, number>();
+  /** What `prUpdateBranch` answers; its default takes the update. */
+  updateAnswer: UpdateBranchResult = { kind: 'accepted' };
+  /** The update-branch requests made, in order. */
+  readonly updates: {
+    readonly repo: string;
+    readonly number: number;
+    readonly expectedHeadSha: string;
+  }[] = [];
   /** The failed jobs of each Actions run, by run id, as `runFailedJobs` reads them; a run not set has none. */
   readonly runJobs = new Map<string, readonly CiJob[]>();
   private readonly required = new Map<string, RequiredChecks>();
@@ -111,6 +127,7 @@ export class FakeGh implements Gh {
       headSha: string | null;
       mergeBlocked: MergeBlocked | null;
       blockedOnChecks: boolean;
+      reviewPending: boolean;
       mergeClean: boolean;
       autoMergeOn: boolean | null;
       inMergeQueue: boolean;
@@ -197,6 +214,7 @@ export class FakeGh implements Gh {
               headSha: found.headSha,
               mergeBlocked: found.mergeBlocked,
               blockedOnChecks: found.blockedOnChecks,
+              reviewPending: found.reviewPending,
               mergeClean: found.mergeClean,
               autoMergeOn: found.autoMergeOn,
               checksFinishedAt: lastCheckFinishedAt(found.rollup),
@@ -212,6 +230,24 @@ export class FakeGh implements Gh {
       },
       this.failRead.get(input.ref),
     );
+  }
+
+  baseLandingRules(input: {
+    readonly repo: string;
+    readonly branch: string;
+  }): Promise<LandingProtection> {
+    return this.call('baseLandingRules', input, () => this.landingProtection);
+  }
+
+  prUpdateBranch(input: {
+    readonly repo: string;
+    readonly number: number;
+    readonly expectedHeadSha: string;
+  }): Promise<UpdateBranchResult> {
+    return this.call('prUpdateBranch', input, () => {
+      this.updates.push(input);
+      return this.updateAnswer;
+    });
   }
 
   prRequiredChecks(input: {
@@ -234,6 +270,7 @@ export class FakeGh implements Gh {
   async watchPullRequests(input: {
     readonly repo: string;
     readonly urls: readonly string[];
+    readonly compares?: ReadonlyMap<string, unknown>;
   }): Promise<ReadonlyMap<string, WatchedPullRequest>> {
     const unread = <T>(read: Promise<T>): Promise<T | null> =>
       read.catch((error: unknown) => {
@@ -253,6 +290,7 @@ export class FakeGh implements Gh {
               ? await unread(this.prRequiredChecks(one))
               : null,
           queued: open ? await unread(this.prInMergeQueue(one)) : null,
+          behindBy: open ? (this.behindBy.get(url) ?? null) : null,
         });
       } catch (error) {
         if (!(error instanceof GhError) || error.kind !== 'failed') throw error;
@@ -510,6 +548,7 @@ export class FakeGh implements Gh {
       headSha: null,
       mergeBlocked: null,
       blockedOnChecks: false,
+      reviewPending: false,
       mergeClean: false,
       autoMergeOn: false,
       inMergeQueue: false,

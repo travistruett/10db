@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-08
 - **Amends:** `decisions/2026-12-07-one-app-command-per-intent-proven-in-a-copy.md`
+- **Amended by:** `decisions/2026-12-08-an-app-command-is-told-its-place.md`, for how a command tells a copy from the folder
 
 ## Decision
 

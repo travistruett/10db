@@ -1,0 +1,15 @@
+# apps/daemon/src/second-opinion
+
+- A second opinion (spec `~/Agents/notes/10db/specs/2026-12-08-sessions-doc-to-work-and-second-opinion.md`, "M3: Second
+  Opinion") asks another model, on an account the builder picks, to review a chat's work. Nothing leaves the Mac
+  before the builder presses Ask: the agent's `draft_second_opinion` tool only fills a Draft.
+- It is one `second_opinion` item in the asking chat's conversation (`store.ts`), body `SecondOpinionBody`, saved in
+  place as it moves. `SecondOpinionId` (`sop_…`) is the item's own id (`ConversationItemId` reads `sop`), and the
+  reviewer conversation's `ownerId` is the same value. No migration: both columns are free text.
+- `service.ts` is the state machine: one Draft per chat; `fillDraft` fills only while `briefEdited` is false and
+  never refills a Draft the builder cancelled unless they have typed since; `ask` and `again` refuse a missing or
+  archived account, an account that runs no agent, a model it doesn't offer, an empty brief, and a chat that is
+  archived or sealed. `runs.ts` is the port to the reviewer run.
+- Every route is builder-only (`api/builder-only-settings.ts`) and refused to the skill's token. The default account
+  of a new Draft is the first one whose harness differs from the chat's, else the chat's own; the effort is high and
+  the launch snaps it to what the model offers.

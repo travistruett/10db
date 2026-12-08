@@ -375,3 +375,4 @@ Built (migration 0176, custom; `decisions/2026-12-08-an-update-waits-behind-a-bu
 - The migration stores `true` for a database already in use (it has a project or an event) that has no row,
   so an install that updated by itself keeps doing so. A fresh database gets no row, and a stored choice is
   left as it is.
+- Second opinions (no migration; decision `decisions/2026-12-08-a-second-opinion-runs-read-only-on-the-account-the-builder-picks.md`): a `second_opinion` conversation item (`ConversationItemKind.SecondOpinion`) in the asking chat's conversation holds the opinion's `SecondOpinionBody` as JSON and is updated in place as it moves; its id is the `SecondOpinionId`. The reviewer's conversation has owner kind `second_opinion` (`ConversationOwnerKind.SecondOpinion`) and the same id as `ownerId`, is accounted to the account the builder picked, and is retired when the run settles. Both columns are free text with no CHECK.

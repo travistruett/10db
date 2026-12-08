@@ -51,7 +51,9 @@ commands once and 10db saves them after checking them itself.
   hazard that lists commands, so the run starts holding them and the guard lets its start script run those commands. It
   commits nothing, so the runner skips `migrationsBaseFirst` for it (a `held` result would drop the claim, a conflict
   would turn the lane into a merge). Its own check of the handed commands records its log with `copyLog`, read through
-  `GET /passes/:passId/copy-log` like the pass app's.
+  `GET /passes/:passId/copy-log` like the pass app's. While no command prints, that route serves the setup agent's own
+  last 20 steps (`setupSessionSteps`: one line per tool call, its tool and subject, or per message, masked; never a
+  call's output), read from the pass's open setup task's transcript only.
 - `delivery/pass-copy.ts` runs the setup at `setting_up` and, once it answers `saved`, starts the pass's app with
   the saved command like any pass's.
 - `save_copy_setup` takes a dev login only for copies (`copyDevLoginCommand`): the brief hands the session the
@@ -89,3 +91,4 @@ commands once and 10db saves them after checking them itself.
   handed app and teardown both equal the saved pair, else each needs a clean run of the session's own; the copy dev
   login always does, and 10db's own check starts the app and verifies the sign-in before saving anything.
 - `session-calls.ts` reads a command by both harnesses' names: Claude Code records `Bash`, Codex records `command` (`CODEX_COMMAND`, whose script `unwrapShell` unwraps). A new harness adds its own command tool's name.
+- A setup lane's launch brings no base into the copy (`baseFirst` skips it): the copy stays at the pass's start commit, which its teardown is pinned to, and Discard's teardown fails once the copy has moved off it.

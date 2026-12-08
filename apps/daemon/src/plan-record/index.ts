@@ -1,9 +1,11 @@
 export { checkTaskAnchors } from './anchor-check';
 export { backfillAttachmentRevisions } from './backfill';
 export { exportPlan } from './export';
+export { exportLayout } from './export-layout';
+export { readRecordForExport } from './lookup';
 export { importBundle, planImportChanges } from './import';
 export { loadStoredRecord } from './lookup';
-export { approvedMockupsOf } from './approved-mockups';
+export { approvedMockupsOf, pinApprovedMockupImages, withPlacedPaths } from './approved-mockups';
 export { buildPlanContext } from './plan-context';
 export { planItemLine } from './plan-lines';
 export { inlineBundle, readBundleFile } from './read-bundle';

@@ -170,6 +170,7 @@ function shapeMessage(
     case ConversationItemKind.Card:
     case ConversationItemKind.Plan:
     case ConversationItemKind.TurnMarker:
+    case ConversationItemKind.SecondOpinion:
       return null;
   }
 }
@@ -220,6 +221,7 @@ function taskMessage(
     case ConversationItemKind.Plan:
     case ConversationItemKind.ShapeEvent:
     case ConversationItemKind.TurnMarker:
+    case ConversationItemKind.SecondOpinion:
       return null;
   }
 }

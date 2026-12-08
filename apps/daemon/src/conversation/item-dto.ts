@@ -106,5 +106,11 @@ export function itemDtoOf(
         resolvedAt: body.resolvedAt,
       });
     }
+    case ConversationItemKind.SecondOpinion:
+      return ConversationItemDto.parse({
+        ...common,
+        kind: row.kind,
+        opinion: parseItemBody(row.kind, row.body),
+      });
   }
 }

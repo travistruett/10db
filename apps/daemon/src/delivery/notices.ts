@@ -47,6 +47,10 @@ export const NOTICE_KEY = {
   gateHeld: 'gate-held',
   /** 10db merged the base into the open pull request's branch. */
   update: 'pull-request-update',
+  /** The landing line could not move the pull request onto its base. Its record is the head it stopped at. */
+  landingLine: 'landing-line',
+  /** The line left the pull request out because its local branch holds commits GitHub lacks; it stays until a check passes. */
+  landingLineBranch: 'landing-line-branch',
   /** The branch the batch lands in lacks commits the project's base branch has. */
   landingBehind: 'landing-behind',
   /** The branch the batch lands in is used by no other task under way or unfinished batch, and isn't the project's base. */
@@ -1248,6 +1252,34 @@ export const stalledAutoMergeNotices = {
     tone: 'warning',
     line: 'Pull request waits for you to merge it: auto-merge had not, and GitHub refused 10db’s merge',
     body: `Auto-merge was on and every required check had passed, but the pull request stayed open, so 10db tried to merge it and GitHub refused:\n\n${ghWords(error)}\n\nThe pull request is open and waits for you to merge it: ${prUrl}`,
+    record: head,
+  }),
+};
+
+/** What delivery shows on a shipped batch's tasks when the landing line gives up on its pull request. */
+export const landingLineNotices = {
+  /** GitHub refused to update the branch; the line moves on to the next pull request. */
+  refused: (base: string, head: string, reason: string): Notice => ({
+    key: NOTICE_KEY.landingLine,
+    tone: 'warning',
+    line: `GitHub would not update this pull request onto ${base}`,
+    body: `${base} requires branches to be up to date, so 10db asked GitHub to merge ${base} into this pull request's branch. GitHub refused:\n\n${reason.slice(0, 1000)}\n\n10db left it and went on to the next pull request. Use Update branch on the pull request, or push a commit, to move it.`,
+    record: head,
+  }),
+  /** The local branch holds commits GitHub's head lacks (or couldn't be checked), so the line left it. */
+  branchNotFree: (base: string, head: string, why: string): Notice => ({
+    key: NOTICE_KEY.landingLineBranch,
+    tone: 'warning',
+    line: `10db left this pull request out of the line onto ${base}`,
+    body: `${base} requires branches to be up to date, but 10db did not ask GitHub to update this pull request: ${why}. Updating it would put a merge on top of work GitHub hasn't seen. 10db went on to the next pull request. Push or drop the local commits and it takes its turn again.`,
+    record: head,
+  }),
+  /** The update was accepted twice and the head never moved. */
+  didNotTake: (base: string, head: string): Notice => ({
+    key: NOTICE_KEY.landingLine,
+    tone: 'warning',
+    line: `This pull request did not update onto ${base}`,
+    body: `${base} requires branches to be up to date. 10db asked GitHub twice to merge ${base} into this pull request's branch and its head did not change, so it went on to the next pull request. Use Update branch on the pull request, or push a commit, to move it.`,
     record: head,
   }),
 };

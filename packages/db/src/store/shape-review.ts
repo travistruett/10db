@@ -301,15 +301,18 @@ export function upsertShapeAttachment(
   return id;
 }
 
+/** The attachment kinds that are mock-ups: HTML the agent drew, and a picture the builder dropped. */
+export const MOCKUP_KINDS = ['mockup', 'image'] as const;
+
 /**
- * Keeps a diagram, chart or mockup (§10.3); each call adds one. A goal or task the conversation
- * converted is named by its id, which is also the row's key.
+ * Keeps a diagram, chart, mockup or mock-up picture (§10.3); each call adds one. A goal or task the
+ * conversation converted is named by its id, which is also the row's key.
  */
 export function insertShapeAttachment(
   ctx: WriteContext,
   input: {
     readonly shapeId: ShapeId;
-    readonly kind: 'mermaid' | 'chart' | 'mockup';
+    readonly kind: 'mermaid' | 'chart' | 'mockup' | 'image';
     readonly key: string;
     readonly body: string;
     readonly goalId: GoalId | null;
@@ -356,7 +359,7 @@ export function setShapeAttachmentApproved(
     .get();
   if (row?.shapeId !== shapeId) throw new NotFoundError('shape attachment', id);
   if (row.goalId !== null) throw new InvalidError('Only a task’s mock-up reaches a lane.');
-  if (row.kind !== 'mockup')
+  if (row.kind !== 'mockup' && row.kind !== 'image')
     throw new InvalidError('Only a mock-up is approved as a design target.');
   if (approved)
     ctx.tx
@@ -365,7 +368,7 @@ export function setShapeAttachmentApproved(
       .where(
         and(
           eq(schema.shapeAttachments.shapeId, shapeId),
-          eq(schema.shapeAttachments.kind, 'mockup'),
+          inArray(schema.shapeAttachments.kind, MOCKUP_KINDS),
           eq(schema.shapeAttachments.key, row.key),
           ne(schema.shapeAttachments.id, id),
           isNotNull(schema.shapeAttachments.approvedAt),
@@ -391,7 +394,7 @@ export function listApprovedMockupsOfTask(db: DbReader, taskId: TaskId): ShapeAt
     .where(
       and(
         eq(schema.shapeAttachments.taskId, taskId),
-        eq(schema.shapeAttachments.kind, 'mockup'),
+        inArray(schema.shapeAttachments.kind, MOCKUP_KINDS),
         isNotNull(schema.shapeAttachments.approvedAt),
       ),
     )

@@ -95,7 +95,8 @@ export interface ExploreEngine {
       | typeof ConversationOwnerKind.Chat
       | typeof ConversationOwnerKind.Reporter
       | typeof ConversationOwnerKind.Reviewer
-      | typeof ConversationOwnerKind.Radar,
+      | typeof ConversationOwnerKind.Radar
+      | typeof ConversationOwnerKind.SecondOpinion,
     hooks: ExploreOwnerHooks,
   ): void;
   /** A turn starter was stored; reduces `builder_message`, or parks it behind a hold. */
@@ -191,7 +192,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     return (
       kind === ConversationOwnerKind.Reporter ||
       kind === ConversationOwnerKind.Reviewer ||
-      kind === ConversationOwnerKind.Radar
+      kind === ConversationOwnerKind.Radar ||
+      kind === ConversationOwnerKind.SecondOpinion
     );
   };
 

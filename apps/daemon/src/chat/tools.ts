@@ -33,6 +33,7 @@ import {
   recordChatTask,
   setChatTitle,
 } from '@10db/db';
+import type { SecondOpinions } from '../second-opinion';
 import { createTopicDraftTools, untrustedFindingBlock, untrustedReportBlock } from '../radar';
 import type { Clock } from '../clock';
 import type { EventBus, StateStore } from '../events';
@@ -58,6 +59,8 @@ export interface ChatToolsDeps {
   readonly live: ChatLiveSessions;
   readonly builder: BuilderTools;
   readonly getTask: (id: TaskId) => TaskDto;
+  /** The second opinion's Draft the agent fills; it sends nothing. */
+  readonly secondOpinions: Pick<SecondOpinions, 'fillDraft'>;
   /** What the tools that change git in Your folder act through. */
   readonly gitTools: ChatGitToolsDeps;
 }
@@ -229,6 +232,19 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
     };
 
     const handlers: Record<ChatToolName, (input: unknown) => Promise<unknown>> = {
+      [ChatToolName.DraftSecondOpinion]: (args) => {
+        const opinion = deps.secondOpinions.fillDraft(
+          chatId,
+          ChatToolInputs.draft_second_opinion.parse(args),
+        );
+        return Promise.resolve({
+          done: true,
+          note:
+            opinion.state === 'draft'
+              ? 'The brief is on the builder’s screen. Nothing is sent until they press Ask.'
+              : `The builder already moved this second opinion on (${opinion.state}); nothing changed.`,
+        });
+      },
       [ChatToolName.ListProjects]: (args) => run(BuilderToolName.ListProjects, args),
       [ChatToolName.ListKinds]: (args) => run(BuilderToolName.ListKinds, args),
       [ChatToolName.ListTasks]: () => run(BuilderToolName.ListTasks, { projectId }),

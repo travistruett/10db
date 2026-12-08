@@ -1,5 +1,5 @@
 import { Group, Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconLayoutSidebarRight } from '@tabler/icons-react';
+import { IconLayoutSidebarRight, IconMessages } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { PLAN_PANEL_NAME } from './plan/plan-words';
 import classes from './session-strip.module.css';
@@ -45,6 +45,11 @@ export function PlanChip({ open, onToggle, pending }: StripPlan) {
   );
 }
 
+export interface StripSecondOpinion {
+  readonly onOpen: () => void;
+  readonly pending: boolean;
+}
+
 const plural = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
@@ -58,6 +63,7 @@ export function SessionStrip({
   context,
   changes,
   plan,
+  secondOpinion,
 }: {
   /** The project and its git state, in git's words (`sessionMeta`). */
   readonly place: string;
@@ -68,6 +74,8 @@ export function SessionStrip({
   readonly changes: StripChanges | null;
   /** The Plan panel's toggle; absent where the session can't have a plan. */
   readonly plan?: StripPlan;
+  /** Asks another model; absent where the session can't (sealed, project removed). */
+  readonly secondOpinion?: StripSecondOpinion;
 }) {
   const { totals } = changes ?? { totals: null };
   return (
@@ -82,6 +90,18 @@ export function SessionStrip({
       </Tooltip>
       {context}
       {plan === undefined ? null : <PlanChip {...plan} />}
+      {secondOpinion === undefined ? null : (
+        <Tooltip label="Ask another model to review this session">
+          <UnstyledButton
+            className={classes['toggle']}
+            disabled={secondOpinion.pending}
+            onClick={secondOpinion.onOpen}
+          >
+            {secondOpinion.pending ? <Loader size={10} /> : <IconMessages size={12} stroke={1.5} />}
+            Second Opinion
+          </UnstyledButton>
+        </Tooltip>
+      )}
       {changes === null ? null : (
         <Tooltip label={`${changes.open ? 'Hide' : 'Show'} the changes · ⌘⇧D`}>
           <UnstyledButton

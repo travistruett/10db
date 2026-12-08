@@ -68,7 +68,8 @@
             "plan-review-step",
             "proposal-filed",
             "plan-goes-ahead",
-            "migrate-after-landing"
+            "migrate-after-landing",
+            "sign-in-repair"
           ]
         },
         "confidence": {
@@ -137,6 +138,29 @@
                         "kind",
                         "a",
                         "b"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "cancel_sign_in_repair"
+                        },
+                        "projectId": {
+                          "type": "string",
+                          "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                        },
+                        "taskId": {
+                          "type": "string",
+                          "pattern": "^tsk_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "projectId",
+                        "taskId"
                       ],
                       "additionalProperties": false
                     },

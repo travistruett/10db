@@ -62,6 +62,8 @@ const TASK_STATE =
 const REPORTER_STATE =
   "A task's Linear reporter runs on its own; its conversation takes no messages.";
 const RADAR_STATE = 'A Radar run is 10db’s own errand: it takes no messages.';
+const SECOND_OPINION_STATE =
+  'A second opinion runs on its own; its conversation takes no messages.';
 const REVIEWER_STATE = "A Plan's reviewer runs on its own; its conversation takes no messages.";
 
 /** The pictures each message of a page of items carries. */
@@ -132,6 +134,8 @@ export function createConversationServices(deps: {
         throw new ConflictError(REVIEWER_STATE);
       case ConversationOwnerKind.Radar:
         throw new ConflictError(RADAR_STATE);
+      case ConversationOwnerKind.SecondOpinion:
+        throw new ConflictError(SECOND_OPINION_STATE);
     }
   };
   /** The explore engine's conversation; ConflictError for a task's, whose state is the runner's. */

@@ -32,6 +32,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/tasks/:taskId/shape' },
   { route: '/tasks/:taskId/step-plan' },
   { route: '/shapes/:shapeId' },
+  // A mock-up the builder dropped into Plan: one file read from the data directory, drawn as an <img>.
+  { route: '/shapes/:shapeId/attachments/:attachmentId/image' },
   // Plan's transcript and what it streams: database and memory reads.
   { route: '/conversations/:conversationId' },
   { route: '/conversations/:conversationId/items' },
@@ -273,6 +275,8 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
   '/chats/:chatId':
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
+  '/second-opinions/:id':
+    "A second opinion is the builder's own brief to another model, and no screen Plan draws shows it.",
   '/chats/:chatId/work':
     "A session's git state reads its checkout, and no screen Plan draws shows it.",
   '/chats/:chatId/changes':

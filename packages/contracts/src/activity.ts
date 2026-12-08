@@ -33,6 +33,7 @@ export const DecisionRule = {
   ProposalFiled: 'proposal-filed',
   PlanGoesAhead: 'plan-goes-ahead',
   MigrateAfterLanding: 'migrate-after-landing',
+  SignInRepair: 'sign-in-repair',
 } as const;
 export type DecisionRule = (typeof DecisionRule)[keyof typeof DecisionRule];
 
@@ -48,6 +49,7 @@ export const DECISION_RULE_NAMES: Record<DecisionRule, string> = {
   [DecisionRule.ProposalFiled]: 'A lane’s proposal, filed as a task without a card',
   [DecisionRule.PlanGoesAhead]: 'A plan that needs nothing from you, built after its review',
   [DecisionRule.MigrateAfterLanding]: 'A landing’s migrations, applied to your dev database',
+  [DecisionRule.SignInRepair]: 'A sign-in that failed the same way twice, repaired by a task',
 };
 
 /** A move 10db can take back, with what the daemon needs to do it. */
@@ -63,6 +65,12 @@ export const UndoAction = z.discriminatedUnion('kind', [
     kind: z.literal('forget_claim_deadlock'),
     a: WorkstreamId,
     b: WorkstreamId,
+  }),
+  /** Cancels the task 10db started to repair a project's picture sign-in. */
+  z.strictObject({
+    kind: z.literal('cancel_sign_in_repair'),
+    projectId: ProjectId,
+    taskId: TaskId,
   }),
   /** Makes a removed hand-made worktree again at its path on its kept branch, with its saved files. */
   z.strictObject({

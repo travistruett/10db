@@ -10,6 +10,7 @@ import {
   Group,
   Menu,
   ScrollArea,
+  SegmentedControl,
   Skeleton,
   Stack,
   Text,
@@ -28,6 +29,8 @@ import {
 import { shortAgo } from '../../factory/short-ago';
 import { useNow } from '../../../shell/relative';
 import { ConvertModal, convertibleRows } from './convert-modal';
+import { MockupGrid } from './attachments/mockup-grid';
+import { mockupCards } from './attachments/mockup-cards';
 import { AttachmentsContext } from './attachments/row-attachments';
 import { HeardSoFar } from './heard-so-far';
 import { MenuHint } from './menu-hint';
@@ -110,6 +113,10 @@ export function ProposedPane({
   const [menuOpen, setMenuOpen] = useState(false);
   // The panel's one open row; Accept's Read Them opens the first row with notes.
   const [openRow, setOpenRow] = useState<OpenRow | null>(null);
+  // The list, or every mock-up as a grid; the switch shows once the plan has a mock-up.
+  const [shown, setShown] = useState<'list' | 'mockups'>('list');
+  const mockupCount = view === undefined ? 0 : mockupCards(view).length;
+  const showMockups = shown === 'mockups' && mockupCount > 0;
   const [goalToRemove, setGoalToRemove] = useState<RemoveDraftGoalTarget | null>(null);
   const [decisionToWithdraw, setDecisionToWithdraw] = useState<WithdrawTarget | null>(null);
   const [principleToWithdraw, setPrincipleToWithdraw] = useState<PrincipleWithdrawTarget | null>(
@@ -343,6 +350,21 @@ export function ProposedPane({
             )}
           </Group>
         </Group>
+        {mockupCount === 0 ? null : (
+          <SegmentedControl
+            size="xs"
+            aria-label="Show plan tasks or mock-ups"
+            value={showMockups ? 'mockups' : 'list'}
+            onChange={(next) => {
+              setShown(next === 'mockups' ? 'mockups' : 'list');
+            }}
+            data={[
+              { value: 'list', label: 'List' },
+              { value: 'mockups', label: `Mock-ups · ${String(mockupCount)}` },
+            ]}
+            style={{ alignSelf: 'flex-start' }}
+          />
+        )}
         {reviewLine === '' ? null : (
           <Text size="xs" c="dimmed" role="status" aria-label="Review">
             {reviewLine}
@@ -381,12 +403,15 @@ export function ProposedPane({
               <Skeleton height={14} />
               <Skeleton height={14} width="80%" />
             </Stack>
+          ) : view !== undefined && showMockups ? (
+            <MockupGrid view={view} />
           ) : view !== undefined && hasProposals ? (
             <AttachmentsContext
               value={{
                 shapeId: view.shape.id,
                 projectId: view.shape.projectId,
                 attachments: view.attachments,
+                files: view.files,
                 onAskForChanges,
               }}
             >

@@ -4,13 +4,13 @@ import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
 import {
   SIGN_IN_CHECK_EVERY_MS,
-  SIGN_IN_RECHECK_EVERY_MS,
+  SIGN_IN_FAILING_RECHECK_MS,
   startSignInSchedule,
 } from './sign-in-schedule';
 
-// Value: protects=a project's sign-in is checked at start, on a change and every day, and every 15
-// minutes while its card is open, only while it has an app address and a dev login; fails_when=a trigger
-// is dropped, the card's recheck runs with no card open or never runs, or a project with nothing to sign
+// Value: protects=a project's sign-in is checked at start, on a change and every day, and every hour
+// while it is failing with no setup task open, only while it has an app address and a dev login; fails_when=a trigger
+// is dropped, the hourly recheck runs with nothing failing or a setup task open, or never runs, or a project with nothing to sign
 // in to is checked; why_new=the card a failed sign-in raises closes itself through these triggers;
 // no_claim=the check itself or the card, which the daemon's HTTP test covers.
 
@@ -45,7 +45,8 @@ describe('the sign-in schedule', () => {
       nothingToCheck: (id) => {
         stood.push(id.slice(-1));
       },
-      cardOpen: () => false,
+      failing: () => false,
+      setupOpen: () => false,
     });
     await vi.waitFor(
       () => {
@@ -79,22 +80,24 @@ describe('the sign-in schedule', () => {
     expect(checked).toHaveLength(3);
   });
 
-  it('checks again every 15 minutes only while the project has a sign-in card open', async () => {
+  it('checks again every hour only while the sign-in is failing and no setup task is open', async () => {
     const clock = new ManualClock();
     const checked: string[] = [];
-    let cardOpen = false;
+    let failing = false;
+    let setupOpen = false;
     const schedule = startSignInSchedule({
       clock,
       logger: silentLogger,
       ready: Promise.resolve(),
       projects: () => [WITH_LOGIN, WITHOUT_LOGIN],
       project: () => WITH_LOGIN,
-      check: (id) => {
-        checked.push(id.slice(-1));
+      check: (id, fresh) => {
+        checked.push(`${id.slice(-1)}${fresh ? ' fresh' : ''}`);
         return Promise.resolve();
       },
       nothingToCheck: () => undefined,
-      cardOpen: () => cardOpen,
+      failing: () => failing,
+      setupOpen: () => setupOpen,
     });
     await vi.waitFor(
       () => {
@@ -102,44 +105,41 @@ describe('the sign-in schedule', () => {
       },
       { timeout: 20_000 },
     );
+    // The next tick is set once each pass ends; the daily timer is the other.
+    const hour = async (): Promise<void> => {
+      await vi.waitFor(
+        () => {
+          expect(clock.pendingTimers()).toBe(2);
+        },
+        { timeout: 20_000 },
+      );
+      clock.advance(SIGN_IN_FAILING_RECHECK_MS);
+      await Promise.resolve();
+    };
 
-    clock.advance(SIGN_IN_RECHECK_EVERY_MS);
-    await Promise.resolve();
+    // Nothing failing: only the daily check runs.
+    await hour();
     expect(checked).toEqual(['d']);
 
-    cardOpen = true;
-    clock.advance(SIGN_IN_RECHECK_EVERY_MS);
+    failing = true;
+    await hour();
     await vi.waitFor(
       () => {
         expect(checked).toEqual(['d', 'd']);
       },
       { timeout: 20_000 },
     );
-    // The next tick is set once the recheck ends.
-    await vi.waitFor(
-      () => {
-        expect(clock.pendingTimers()).toBe(2);
-      },
-      { timeout: 20_000 },
-    );
-    clock.advance(SIGN_IN_RECHECK_EVERY_MS);
-    await vi.waitFor(
-      () => {
-        expect(checked).toEqual(['d', 'd', 'd']);
-      },
-      { timeout: 20_000 },
-    );
 
-    cardOpen = false;
-    await vi.waitFor(
-      () => {
-        expect(clock.pendingTimers()).toBe(2);
-      },
-      { timeout: 20_000 },
-    );
-    clock.advance(SIGN_IN_RECHECK_EVERY_MS);
-    await Promise.resolve();
-    expect(checked).toHaveLength(3);
+    // A setup task open: the task's own check saves the login, so none runs by the hour or by recheck().
+    setupOpen = true;
+    await hour();
+    schedule.recheck(WITH_LOGIN.id);
+    expect(checked).toEqual(['d', 'd']);
+
+    // A change in the code rechecks a failing sign-in at once, and never as a fresh check.
+    setupOpen = false;
+    schedule.recheck(WITH_LOGIN.id);
+    expect(checked).toEqual(['d', 'd', 'd']);
     schedule.stop();
   });
 });

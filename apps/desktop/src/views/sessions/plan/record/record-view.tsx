@@ -21,6 +21,7 @@ import { useOpenSessionNotice } from '../../open-session';
 import { TitleRow } from '../../../../shell/title-row';
 import { DecisionsTab } from './decisions-tab';
 import { DocumentsTab } from './documents-tab';
+import { MockupsTab } from './mockups-tab';
 import { EvidenceTab } from './evidence-tab';
 import { ExportButton } from './export-button';
 import { PlanPanel } from '../plan-panel';
@@ -78,6 +79,8 @@ function panelOf(
   switch (tab) {
     case RecordTab.Plan:
       return props.plan;
+    case RecordTab.Mockups:
+      return <MockupsTab shapeId={props.shapeId} />;
     case RecordTab.Documents:
       return <DocumentsTab {...props} />;
     case RecordTab.Decisions:

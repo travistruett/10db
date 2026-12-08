@@ -63,7 +63,9 @@ function worktreeOf(db: DbReader, workstreamId: WorkstreamId): string | null {
 
 /** Whether the lane's task has an approved mock-up, so `check_design` is offered to it. */
 export function offersDesignCheck(db: DbReader, workstreamId: WorkstreamId): boolean {
-  return approvedMockupsOf(db, getWorkstream(db, workstreamId).taskId).length > 0;
+  return approvedMockupsOf(db, getWorkstream(db, workstreamId).taskId).some(
+    (m) => m.image === null,
+  );
 }
 
 /** What the tool says to a task that runs in a separate copy, where 10db serves no app. */
@@ -104,8 +106,9 @@ export function checkDesignTool(
       }
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);
-      const mockups = approvedMockupsOf(db, taskId);
-      if (mockups.length === 0) throw new InvalidError('This task has no approved mock-up.');
+      // A picture the builder dropped is read from the task's files; only drawn HTML is compared here.
+      const mockups = approvedMockupsOf(db, taskId).filter((m) => m.image === null);
+      if (mockups.length === 0) throw new InvalidError('This task has no approved HTML mock-up.');
       const routes = [
         ...new Set(
           project.areas.flatMap((a) =>

@@ -10,6 +10,7 @@ import {
   type ShapeFileDto,
   type Effort,
   type ProjectViewDto,
+  type SecondOpinionId,
   type ToolCallView,
 } from '@10db/contracts';
 import { Alert, Box, Button, Group, Text } from '@mantine/core';
@@ -60,6 +61,10 @@ import { useInboxPage } from '../../daemon/queries';
 import { useHandBack, useTakeover, useTakeoverCommand } from '../../daemon/takeover-queries';
 import dayjs from 'dayjs';
 import { chatEntries } from './chat-entries';
+import { proposalTitle } from './plan/proposal-text';
+import { SecondOpinionDialog } from './second-opinion/second-opinion-dialog';
+import { secondOpinionEntry } from './second-opinion/second-opinion-entry';
+import { useOpenSecondOpinion } from '../../daemon/second-opinion-queries';
 import { FolderWait } from './folder-wait';
 import { keepingHolders } from './folder-holders';
 import { useOpenTask } from './open-session';
@@ -114,7 +119,7 @@ export interface ChatTabProps {
   /** What the title row's ⋯ menu does besides renaming, Show Plan Tasks and Open in Terminal. */
   readonly actions: Omit<
     SessionActions,
-    'onRename' | 'onOpenInTerminal' | 'onTogglePlan' | 'planOpen'
+    'onRename' | 'onOpenInTerminal' | 'onTogglePlan' | 'planOpen' | 'onSecondOpinion'
   >;
   readonly renaming?: boolean;
   readonly onRenamed?: () => void;
@@ -279,6 +284,27 @@ export function ChatTab({
     readonly ids: readonly string[];
     readonly nonce: number;
   } | null>(null);
+  // The Second Opinion dialog is open on this opinion; the conversation's item is its live copy.
+  const [opinionId, setOpinionId] = useState<SecondOpinionId | null>(null);
+  const openOpinion = useOpenSecondOpinion();
+  const shownOpinion = (() => {
+    const item = items.find((i) => i.kind === 'second_opinion' && i.opinion.id === opinionId);
+    if (opinionId === null) return null;
+    if (item?.kind === 'second_opinion') return item.opinion;
+    // The item arrives with the conversation's next read; the draft's own answer stands in until then.
+    return openOpinion.data?.id === opinionId ? openOpinion.data : null;
+  })();
+  const canAskOpinion = project !== undefined && conversation.state !== 'sealed';
+  const askSecondOpinion = (): void => {
+    openOpinion.mutate(chat.id, {
+      onSuccess: (body) => {
+        setOpinionId(body.id);
+      },
+      onError: (error) => {
+        setSendError(error.message);
+      },
+    });
+  };
   // Reasons files were refused, including those a New Plan tab left for this session.
   const [refusedFiles, setRefusedFiles] = useState<readonly string[]>(() =>
     dropNotes.take(chat.id),
@@ -504,9 +530,20 @@ export function ChatTab({
 
   const entries = chatEntries(
     itemEntries(items, live, {
-      ...(planId === null
-        ? {}
-        : { own: (item: ConversationItemDto) => planEventEntry(item, planId) }),
+      own: (item: ConversationItemDto) =>
+        secondOpinionEntry(item, {
+          rowTitle: (key) => {
+            const rows = planView.data?.proposals ?? [];
+            const row = rows.find((p) => p.key === key);
+            if (row !== undefined) return proposalTitle(row);
+            // A finding may name one task of a goal row.
+            for (const goal of rows)
+              if (goal.kind === 'goal')
+                for (const task of goal.body.tasks) if (task.key === key) return task.title;
+            return null;
+          },
+          onOpen: setOpinionId,
+        }) ?? (planId === null ? undefined : planEventEntry(item, planId)),
       sendNow: () => {
         sendNow.mutate(chat.conversationId);
       },
@@ -621,6 +658,9 @@ export function ChatTab({
       {...(offersPlan
         ? { plan: { open: planOpen, onToggle: togglePlan, pending: showPlan.isPending } }
         : {})}
+      {...(canAskOpinion
+        ? { secondOpinion: { onOpen: askSecondOpinion, pending: openOpinion.isPending } }
+        : {})}
     />
   );
 
@@ -702,6 +742,7 @@ export function ChatTab({
             actions={{
               ...actions,
               ...(offersPlan ? { onTogglePlan: togglePlan, planOpen } : {}),
+              ...(canAskOpinion ? { onSecondOpinion: askSecondOpinion } : {}),
             }}
             {...(renaming === undefined ? {} : { renaming })}
             {...(onRenamed === undefined ? {} : { onRenamed })}
@@ -920,6 +961,18 @@ export function ChatTab({
           </ConversationLayout>
         </Box>
       </PlanSide>
+      {shownOpinion === null || project === undefined ? null : (
+        <SecondOpinionDialog
+          key={shownOpinion.id}
+          opinion={shownOpinion}
+          projectId={chat.projectId}
+          agent={caps.label}
+          has={{ plan: planId !== null, diff: hasChanges }}
+          onClose={() => {
+            setOpinionId(null);
+          }}
+        />
+      )}
       <ChangesDrawer
         opened={changesOpen && !planOpen}
         onClose={() => {

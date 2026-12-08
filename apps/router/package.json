@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/shell/tsconfig.json && tsc --noEmit -p test/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json",
     "build:shell": "node scripts/build-shell.ts",
-    "dev": "node scripts/build-shell.ts && wrangler dev",
+    "dev": "node scripts/build-shell.ts && wrangler dev ${TENDB_ROUTER_PORT:+--port $TENDB_ROUTER_PORT} ${TENDB_ROUTER_INSPECTOR_PORT:+--inspector-port $TENDB_ROUTER_INSPECTOR_PORT}",
     "standin": "node scripts/standin.ts"
   },
   "dependencies": {

@@ -3,6 +3,7 @@ import { BuilderToolInputs, BuilderToolName } from './builder-mcp-tools';
 import { TaskPatchFields } from './entities';
 import { ResearchFindingId, ResearchRunId, TaskId } from './ids';
 import { TaskLanding } from './landing';
+import { DraftSecondOpinionInput } from './second-opinion';
 import { TopicDraftToolInputs, TopicDraftToolName } from './research-topics';
 import { StartShapeInput } from './shape-files';
 
@@ -30,6 +31,8 @@ export const ChatToolName = {
   /** New Topic's draft tools: served only to the chat linked to the draft. */
   ...TopicDraftToolName,
   ...ChatGitToolName,
+  /** Drafts the brief of a second opinion for the builder to edit and ask; it sends nothing. */
+  DraftSecondOpinion: 'draft_second_opinion',
 } as const;
 export type ChatToolName = (typeof ChatToolName)[keyof typeof ChatToolName];
 
@@ -79,6 +82,7 @@ export const ChatToolInputs = {
     base: z.string().min(1).max(200).optional(),
   }),
   [ChatToolName.MergePullRequest]: z.object({ number: z.number().int().positive() }),
+  [ChatToolName.DraftSecondOpinion]: DraftSecondOpinionInput,
 } as const satisfies Record<ChatToolName, z.ZodType>;
 
 /** The old value of each field an `edit_task` changed, which its Undo patches back. */

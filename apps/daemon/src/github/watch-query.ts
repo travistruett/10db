@@ -27,10 +27,32 @@ function pullRequestFields(number: number): string {
     } } } } }`;
 }
 
-/** The query for these pull requests of `$owner/$name`, one alias each. */
-export function watchQuery(numbers: readonly number[]): string {
+const compareAliasOf = (number: number): string => `c${String(number)}`;
+
+/** Which branches a pull request's head is compared with: its base's tip and its own branch. */
+export interface WatchedCompare {
+  readonly base: string;
+  readonly head: string;
+}
+
+/**
+ * The query for these pull requests of `$owner/$name`, one alias each. A pull request with a
+ * `compares` entry also asks how far its branch is behind its base, in the same query.
+ */
+export function watchQuery(
+  numbers: readonly number[],
+  compares: ReadonlyMap<number, WatchedCompare> = new Map(),
+): string {
   const pulls = numbers
-    .map((n) => `${aliasOf(n)}: pullRequest(number: ${String(n)}) { ${pullRequestFields(n)} }`)
+    .map((n) => {
+      const pull = `${aliasOf(n)}: pullRequest(number: ${String(n)}) { ${pullRequestFields(n)} }`;
+      const compare = compares.get(n);
+      if (compare === undefined) return pull;
+      // A JSON string is a GraphQL string.
+      const base = JSON.stringify(`refs/heads/${compare.base}`);
+      const head = JSON.stringify(compare.head);
+      return `${pull} ${compareAliasOf(n)}: ref(qualifiedName: ${base}) { compare(headRef: ${head}) { behindBy headTarget { oid } } }`;
+    })
     .join(' ');
   return `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${pulls} } }`;
 }
@@ -52,7 +74,7 @@ const Answer = z.object({
 const NOT_FOUND = 'NOT_FOUND';
 
 export type WatchedNode =
-  | { readonly kind: 'found'; readonly node: unknown }
+  | { readonly kind: 'found'; readonly node: unknown; readonly compare: unknown }
   /** GitHub has no such pull request for this account. */
   | { readonly kind: 'gone' }
   | { readonly kind: 'failed'; readonly message: string };
@@ -98,7 +120,8 @@ export function watchAnswer(stdout: string, numbers: readonly number[]): WatchAn
         kind: 'failed',
         message: error?.message ?? 'GitHub left the pull request out of its answer',
       });
-    else pulls.set(number, { kind: 'found', node });
+    else
+      pulls.set(number, { kind: 'found', node, compare: data.repository[compareAliasOf(number)] });
   }
   return { kind: 'answered', pulls };
 }
@@ -109,6 +132,8 @@ const Contexts = z.object({
 });
 const Node = z.looseObject({
   isInMergeQueue: z.boolean(),
+  headRefOid: z.string().nullish(),
+  baseRefName: z.string().nullish(),
   commits: z.object({
     nodes: z.array(
       z.object({
@@ -222,21 +247,47 @@ function requiredOfContexts(
   return [...newest.values()].filter((entry) => entry.required).map((entry) => entry.check);
 }
 
+/** The compare alias's answer: how far behind its base the branch is, and the commit that was compared. */
+const CompareView = z
+  .object({
+    compare: z
+      .object({ behindBy: z.int(), headTarget: z.object({ oid: z.string() }).nullish() })
+      .nullable(),
+  })
+  .nullable();
+
 export interface WatchedFields {
   /** The pull request as `gh pr view --json` prints it, for the same reader. */
   readonly view: unknown;
   readonly required: RequiredCheck[] | null;
   readonly inMergeQueue: boolean;
+  /**
+   * How many commits the base has that the head lacks; null when it can't be said: no compare was
+   * asked, the branch is gone, or the branch compared isn't the pull request's head or isn't against its base.
+   */
+  readonly behindBy: number | null;
 }
 
 /**
  * A found node's fields, or `too_many` when its head has more checks than one query reads. Null for
  * a node 10db can't read.
  */
-export function watchedFields(node: unknown): WatchedFields | 'too_many' | null {
+export function watchedFields(
+  node: unknown,
+  compared: { readonly base: string; readonly answer: unknown } | null = null,
+): WatchedFields | 'too_many' | null {
   const parsed = Node.safeParse(node);
   if (!parsed.success) return null;
   const { commits, isInMergeQueue, ...view } = parsed.data;
+  const compare = compared === null ? null : CompareView.safeParse(compared.answer);
+  const behindBy =
+    compared !== null &&
+    compare?.success === true &&
+    compare.data?.compare != null &&
+    compare.data.compare.headTarget?.oid === parsed.data.headRefOid &&
+    parsed.data.baseRefName === compared.base
+      ? compare.data.compare.behindBy
+      : null;
   const contexts = commits.nodes[0]?.commit.statusCheckRollup?.contexts;
   if (contexts?.pageInfo.hasNextPage === true) return 'too_many';
   const nodes = contexts?.nodes ?? [];
@@ -250,5 +301,6 @@ export function watchedFields(node: unknown): WatchedFields | 'too_many' | null 
     },
     required: requiredOfContexts(nodes),
     inMergeQueue: isInMergeQueue,
+    behindBy,
   };
 }

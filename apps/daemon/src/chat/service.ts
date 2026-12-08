@@ -254,6 +254,8 @@ export interface ChatServiceDeps {
   ): { default: string | null; offered: readonly ShapeModelOption[] };
   /** Whether the agent of the project's account searches the web (`capabilities.webSearch`). */
   webSearchOf(projectId: ProjectId): boolean;
+  /** Removes what the chat's second opinions read from; run when the chat is archived. */
+  readonly dropContexts?: (chat: ChatRow) => Promise<void>;
   /** The takeover service, read when a chat is archived (it is made after this service). */
   readonly takeover?: () => ArchiveTakeover | null;
   /** The worktrees of sessions on their own branch; absent where nothing makes one. */
@@ -528,6 +530,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
         // A chat in the builder's terminal gives the folder back and its files go.
         await takeover?.ended(id);
         await rm(chatFolder(deps.dataDir, chat.conversationId), { recursive: true, force: true });
+        await deps.dropContexts?.(chat);
         // A chat with no plan has nothing in its derived plan folder (uploads and screens need a plan), so it is
         // empty; the next session of a reopened chat makes it again.
         if (planOfChat(state.db, id) === null)

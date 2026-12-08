@@ -124,6 +124,12 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /workstreams/:id/skips/run',
   // A chat's settings, among them Full access outside the sandbox.
   'PATCH /chats/:chatId',
+  'POST /chats/:chatId/second-opinions/draft',
+  'PATCH /second-opinions/:id',
+  'POST /second-opinions/:id/ask',
+  'POST /second-opinions/:id/cancel',
+  'POST /second-opinions/:id/again',
+  'GET /second-opinions/:id',
   'GET /chats/:chatId/full-access/preview',
   // An account's settings, which decide how its sessions run and bill.
   'POST /accounts',
@@ -291,6 +297,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /shapes/:shapeId/documents/:documentId/revisions/:number',
   'GET /shapes/:shapeId/record',
   'GET /shapes/:shapeId/record/:list',
+  'GET /shapes/:shapeId/attachments/:attachmentId/image',
   'GET /shapes/:shapeId/screens/:name',
   'GET /shapes/:shapeId/start-counts',
   'GET /slack',

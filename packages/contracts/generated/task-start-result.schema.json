@@ -169,7 +169,7 @@
                 },
                 "messageId": {
                   "type": "string",
-                  "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 },
                 "providerSessionId": {
                   "anyOf": [
@@ -1677,6 +1677,27 @@
               "type": "null"
             }
           ]
+        },
+        "landingProtection": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "merge_queue",
+                "up_to_date",
+                "none",
+                "unknown"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "landingInLine": {
+          "default": false,
+          "type": "boolean"
         },
         "ciFixOf": {
           "default": null,

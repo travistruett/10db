@@ -694,6 +694,11 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   }, projectId);
   await page.setViewportSize({ width: 1440, height: 900 });
 
+  // Sessions opened with no session in the address writes the one it shows there, so turning that session's Plan
+  // on keeps it on screen instead of moving to the next session without a Plan.
+  await page.goto('/sessions');
+  await expect(page).toHaveURL(/\/sessions\?(chat|fresh)=/);
+
   // ⌘⇧N from the Board opens a new session with its Plan open in the rail's project, its empty panel a drop zone;
   // then the title's switcher's New Session opens that same fresh tab as a plain one, with no Plan Tasks toggle on
   // screen and three starters under the composer.
@@ -867,6 +872,38 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(panel.getByRole('button', { name: /^Approve version 1 of mock-up/ })).toBeVisible();
   await expect(panel.getByRole('button', { name: /^Figma actions for mock-up/ })).toHaveCount(1);
   await panel.getByRole('button', { name: 'Hide Earlier Versions' }).click();
+
+  // A mock-up the builder drops is pinned to the task it shows: it draws as a picture with its file's name, and
+  // the Mock-ups switch lists every mock-up of the plan as cards, newest version of each, which open full size.
+  await expect(panel.getByRole('radio', { name: /^Mock-ups/ })).toHaveCount(1);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'density.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  });
+  await sendLine(page, 'pin the picture');
+  await expect(page.getByText('Pinned the picture.', { exact: true })).toBeVisible();
+  await expect(panel.getByText('from density.png')).toBeVisible();
+  await expect(panel.locator('img[alt^="Mockup"]')).toHaveCount(1);
+  // Approving the picture moves the design target to it (one approved per key), and the grid shows it.
+  await panel.getByRole('button', { name: /^Approve mock-up/ }).click();
+  await expect(panel.getByRole('button', { name: /^Remove approval of mock-up/ })).toBeVisible();
+  await panel.getByText(/^Mock-ups · \d/).click();
+  const cards = panel.getByRole('button', { name: /^Open mock-up full size/ });
+  await expect(cards).toHaveCount(1);
+  await expect(panel.getByText('from density.png')).toBeVisible();
+  await expect(panel.getByText('Approved', { exact: true })).toBeVisible();
+  await cards.first().click();
+  await expect(page.getByRole('dialog').locator('img[alt^="Mockup"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await panel.getByText('List', { exact: true }).click();
+  // Approving the drawn mock-up again moves the design target back to it (Design Review and the task's lane
+  // read the drawn one), and the picture keeps only its Approve.
+  await panel.getByRole('button', { name: /^Approve mock-up/ }).click();
+  await expect(panel.getByRole('button', { name: /^Remove approval of mock-up/ })).toBeVisible();
 
   // Design Review reads each task that has a mock-up and a page area; with no browser in this daemon the
   // pictures are missing, the review still runs, and its finding lands on the row.
@@ -1205,6 +1242,28 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await sendLine(page, 'propose it');
   await expect(plain.getByText('Board polish')).toBeVisible();
   await expect(plain.locator('[data-mark="new"]')).toHaveCount(0);
+
+  // Second Opinion: the button opens a dialog on a Draft at once, the session writes the brief into it, Ask runs a
+  // read-only reviewer on the picked account, and its card says what it found and which plan row got the finding;
+  // the session is then asked to weigh it.
+  await page.getByRole('button', { name: 'Second Opinion', exact: true }).click();
+  const opinion = page.getByRole('dialog', { name: 'Second Opinion' });
+  await expect(opinion.getByRole('textbox', { name: 'Brief' })).toHaveValue(/board polish plan/, {
+    timeout: 60_000,
+  });
+  await opinion.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(opinion).toHaveCount(0);
+  const opinionCard = page.getByTestId('second-opinion-card');
+  await expect(opinionCard.getByText('The order holds, with one gap.')).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(
+    opinionCard.getByText('Density has no check that cards stay readable.'),
+  ).toBeVisible();
+  await expect(opinionCard.getByText('added to Compact card density')).toBeVisible();
+  await expect(page.getByText('A second opinion came back').first()).toBeVisible({
+    timeout: 60_000,
+  });
 
   // The builder switched Planning off: the panel hides and the menu offers Show Plan Tasks.
   await page.getByRole('button', { name: 'More session actions' }).click();

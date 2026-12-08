@@ -147,7 +147,7 @@ Read the ones for what you touch, and write a view's notes there, not here. This
   `src/shell/count-badge.tsx` is every count: muted, or `tone` attention, in the theme's primary colour, when it
   needs the builder.
 - Factory and preview: the installed release app is the factory; it manages the 10db repo and runs its tasks.
-  `pnpm dev` (its own `.dev/data`) with `dev:shell` or http://localhost:1420 is the preview: it renders the
+  `pnpm dev` (its own `.dev/data`) with `dev:shell` or the UI URL it prints is the preview: it renders the
   checkout with live reload and never runs tasks. While a task holds the checkout (Your folder / shared mode),
   don't hand-edit it; work in a worktree under `../10db-worktrees.noindex/`.
 - `pnpm dev:factory` (`scripts/factory-ui.ts`) runs Vite over the installed app's daemon instead: it reads that
@@ -170,7 +170,9 @@ Read the ones for what you touch, and write a view's notes there, not here. This
   servers bind them, so another process can take one in between; the run then fails at startup
   (`reuseExistingServer: false`, Vite's `--strictPort`) rather than reaching another server. Set
   `E2E_DAEMON_PORT` and `E2E_UI_PORT` to fix them while debugging.
-  `pnpm dev` and the Tauri shell keep Vite on 1420.
+  `pnpm dev` and `pnpm dev:window` keep Vite on 1420 and the daemon on 4317 when they are free, else pick others
+  (`scripts/dev-ports.mjs` at the root), so read the URLs they print rather than assuming a port. `dev:factory`
+  stays on 1420.
 - Tests that need the native panel answer Tauri's IPC (`mockIPC` for `plugin:dialog|open`) rather than mocking `choose-folder`: the test setup imports the app, so a module mock registers after the real module loaded.
 - The e2e specs are a small set of core flows, listed with what each proves in `e2e/AGENTS.md`. Read it before adding or changing a spec: a page, a layout or a scheme is not a flow.
 - `e2e/workbench.spec.ts` (runs after `window-csp.spec.ts`) adds a project with one area and no page, on a repository holding an app that names three routes in code (`createProject` in `e2e/shape-project.ts` takes areas and files to commit), runs the setup (axe at 480 and 1280, dark), unticks Billing and applies, then drives one pass on Settings and People against the real daemon: the fake adapter's "Settings: UI work" and "People: UI work" scripts in `e2e/script-book.json` ask a question, end turns Ready and wait for the builder's messages. It answers the question in place, sends a message with a picture, adds to the working turn, commits Settings, reloads, discards People (its row leaves the queue and its task the Board), and ends by discarding the pass, because later specs read Factory across projects; a `MutationObserver` added before the page loads records the announcer's messages and every queue row's lines, so a state shown for a moment ("Committing…") is still seen. axe scans the setup at 480 and 1280 dark, the picker at 480 dark and the open pass with a Ready page at 480 and 1280, dark and light. Its second test opens a pass on one Settings page in the desktop app's mode (`e2e/tauri-window.ts`), checks the Mark Up Page face and its menu, hands the page a pick as the shell would, and sends it: one message with the page-data block and the crop, and the pick dropped from the Preview.

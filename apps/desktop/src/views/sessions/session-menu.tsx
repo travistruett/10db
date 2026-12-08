@@ -8,6 +8,8 @@ export interface SessionActions {
   /** Opens or closes the planning panel; the item says to close it while `planOpen`, else to show it. */
   readonly onTogglePlan?: () => void;
   readonly planOpen?: boolean;
+  /** Opens the Second Opinion dialog on a fresh Draft. */
+  readonly onSecondOpinion?: () => void;
   /** The agent offers Open in Terminal and the session can go there now. */
   readonly onOpenInTerminal?: () => void;
   readonly onMakeTask?: () => void;
@@ -33,6 +35,9 @@ export function SessionMenuItems({ actions }: { readonly actions: SessionActions
         <Menu.Item onClick={actions.onTogglePlan}>
           {planToggleLabel(actions.planOpen === true)}
         </Menu.Item>
+      )}
+      {actions.onSecondOpinion === undefined ? null : (
+        <Menu.Item onClick={actions.onSecondOpinion}>Second Opinion</Menu.Item>
       )}
       {actions.onOpenInTerminal === undefined ? null : (
         <Menu.Item onClick={actions.onOpenInTerminal}>

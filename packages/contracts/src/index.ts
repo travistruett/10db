@@ -119,6 +119,7 @@ export * from './inbox-report';
 export * from './placement-move';
 export * from './run-next';
 export * from './send-back';
+export * from './second-opinion';
 export * from './shape';
 export * from './shape-files';
 export * from './shape-measures';

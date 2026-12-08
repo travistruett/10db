@@ -9,6 +9,9 @@ const OWED_RULES = '[planning rules]';
 const BUILDER_MESSAGE_ID = /^\[m:([^\]]+)\]/m;
 /** An intake line naming a file the builder dropped: `[file] <path> (<name>)`, with an optional reason after. */
 const DROPPED_FILE = /^\[file\] (.*) \((.+?)\)(?: — .*)?$/gm;
+/** "pin the picture" pins the dropped PNG to the scripted task: its `[file]` line ends with the file's id. */
+const PIN_THE_PICTURE = /\bpin the picture\b/i;
+const DROPPED_PNG_ID = /^\[file\] .* \(.+?\.png\) — file id (\S+)$/m;
 /** A message that asks for the plan: the scripted agent proposes it as things are decided. */
 const ASKS_TO_PROPOSE = /\bpropose\b/i;
 const MAX_HEARD_ITEMS = 5;
@@ -184,6 +187,16 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
       // bypass the session's hook, which stamps the reviewer from the subagent's type.
       // The plan's `[note]` and `[file]` lines (an approval, an edit, a drop) go ahead of the ask.
       const trimmed = text.replace(/^(?:\[(?:note|file)\] .*\n)+/, '').trim();
+      // The turn the Second Opinion button queues: the session drafts the brief, as a real agent would.
+      if (trimmed.startsWith('The builder wants a second opinion.')) {
+        const answer = await call('draft_second_opinion', {
+          lens: 'review',
+          question: null,
+          brief: 'Check the board polish plan: is the order of its tasks right?',
+          include: ['plan'],
+        });
+        return { text: answer.isError ? 'I could not draft it.' : 'The brief is ready.' };
+      }
       if (trimmed.startsWith('Plan review:')) {
         const efforts = [...trimmed.matchAll(REVIEW_EFFORT)].map((m) => m[1] ?? '');
         for (const effortKey of efforts)
@@ -235,6 +248,14 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
           : await call('file_figma_version', { attachmentId, html: FIGMA_HTML });
         if (answer.isError) return { text: `Figma refused: ${answer.text}` };
         return { text: opening ? 'Sent to Figma.' : 'Brought back from Figma.' };
+      }
+      if (PIN_THE_PICTURE.test(text)) {
+        const fileId = DROPPED_PNG_ID.exec(turn.message)?.[1];
+        const answer = await call('attach', {
+          target: { key: 'density' },
+          attachment: { kind: 'image', fileId },
+        });
+        return { text: answer.isError ? 'I could not pin it.' : 'Pinned the picture.' };
       }
       if (MOCK_IT_UP.test(text)) {
         const answer = await call('attach', {

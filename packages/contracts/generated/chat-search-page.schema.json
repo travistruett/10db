@@ -36,7 +36,8 @@
                       "task",
                       "reporter",
                       "reviewer",
-                      "radar"
+                      "radar",
+                      "second_opinion"
                     ]
                   },
                   "id": {

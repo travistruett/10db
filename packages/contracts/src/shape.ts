@@ -9,6 +9,7 @@ import {
   ShapeAttachmentId,
   ShapeFindingId,
   ShapeId,
+  ConversationFileId,
   ConversationItemId,
   TaskId,
 } from './ids';
@@ -411,6 +412,8 @@ export const ShapeAttachment = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mermaid'), source: z.string().min(1) }),
   z.object({ kind: z.literal('chart'), spec: ChartSpec }),
   z.object({ kind: z.literal('mockup'), html: z.string().min(1) }),
+  /** A mock-up the builder dropped into Plan (PNG, JPEG or WebP): a file of this plan's conversation. */
+  z.object({ kind: z.literal('image'), fileId: ConversationFileId }),
 ]);
 export type ShapeAttachment = z.infer<typeof ShapeAttachment>;
 
@@ -439,7 +442,12 @@ export type ShapeReviewer = ValueOf<typeof ShapeReviewer>;
  * Who a stored finding came from: a session's reviewer, or an imported review (its reviewer's name is
  * kept beside it). No session reports as `imported`: `report_finding` takes `ShapeReviewer` only.
  */
-export const ShapeFindingReviewer = { ...ShapeReviewer, Imported: 'imported' } as const;
+export const ShapeFindingReviewer = {
+  ...ShapeReviewer,
+  Imported: 'imported',
+  /** A second opinion's finding about a plan row. */
+  SecondOpinion: 'second_opinion',
+} as const;
 export type ShapeFindingReviewer = ValueOf<typeof ShapeFindingReviewer>;
 
 /** A finding is open until the session resolves it or the builder dismisses it (§7). */

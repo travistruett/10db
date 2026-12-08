@@ -1,7 +1,15 @@
-import type { ProjectId } from '@10db/contracts';
-import { deleteAppSetting, getAppSetting, setAppSetting, type DbReader } from '@10db/db';
+import type { ProjectDto, ProjectId } from '@10db/contracts';
+import {
+  deleteAppSetting,
+  getAppSetting,
+  getProject,
+  setAppSetting,
+  type DbReader,
+  type WriteContext,
+} from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
+import { signInFingerprint } from './sign-in-repair-rule';
 
 // A picture sign-in that fails leaves a record the Linear and Slack updates read to say the pictures were
 // skipped and why; a sign-in that next succeeds clears it. The builder's card is `inbox/sign-in-card.ts`.
@@ -12,10 +20,25 @@ const SignInRecord = z.object({
   exitCode: z.number().nullable(),
   tail: z.string(),
   at: z.string(),
+  /** Which failure this is: equal for the same fault, whatever its timestamps and ids. */
+  fingerprint: z.string().default(''),
+  /** Checks in a row that failed with this fingerprint; only a check's end counts one. */
+  repeats: z.number().int().default(1),
+  /** When this fingerprint's run of failures began. */
+  firstAt: z.string().nullable().default(null),
+  /** What the failure was about: `signInBasis` at the time. Absent in a record kept before it was. */
+  basis: z.string().optional(),
 });
 
 /** The latest failed picture sign-in of a project. */
 export type SignInRecord = z.infer<typeof SignInRecord>;
+
+/** The address and commands a failed sign-in speaks for: once any changes, the failure no longer does. */
+export function signInBasis(
+  project: Pick<ProjectDto, 'appUrl' | 'devLoginCommand' | 'appStartCommand'>,
+): string {
+  return JSON.stringify([project.appUrl, project.devLoginCommand, project.appStartCommand]);
+}
 
 const recordKey = (projectId: ProjectId): string => `pictures-sign-in.${projectId}`;
 
@@ -26,7 +49,10 @@ export function signInRecordOf(db: DbReader, projectId: ProjectId): SignInRecord
 }
 
 export interface SignInReporter {
-  /** A sign-in failed: keeps the record. `command` is null when the command never ran. */
+  /**
+   * A sign-in failed: keeps the record's words and never counts, so one check that fails in its sign-in and
+   * again at its end is one failure. `command` is null when the command never ran.
+   */
   failed(
     projectId: ProjectId,
     command: string | null,
@@ -37,30 +63,84 @@ export interface SignInReporter {
     },
     at: string,
   ): void;
+  /**
+   * A check ended failed: counts it once and answers the record as it now stands. The same fingerprint
+   * as the last check's adds one; any other starts again at one.
+   */
+  checkFailed(
+    ctx: WriteContext,
+    projectId: ProjectId,
+    command: string | null,
+    failure: {
+      readonly problem: string;
+      readonly exitCode: number | null;
+      readonly output: string;
+    },
+  ): SignInRecord;
   /** A sign-in succeeded: clears the record. */
   succeeded(projectId: ProjectId): void;
 }
 
-export function createSignInReporter(deps: { readonly state: StateStore }): SignInReporter {
+export function createSignInReporter(deps: {
+  readonly state: StateStore;
+  readonly now?: () => Date;
+  /** Called after a record is kept or cleared, once its write has committed. */
+  readonly changed?: (projectId: ProjectId) => void;
+}): SignInReporter {
+  const now = deps.now ?? ((): Date => new Date());
   return {
     failed(projectId, command, failure, at) {
-      const record: SignInRecord = {
+      deps.state.write((ctx) => {
+        const kept = signInRecordOf(ctx.tx, projectId);
+        const record: SignInRecord & { readonly basis: string } = {
+          problem: failure.problem,
+          command,
+          exitCode: failure.exitCode,
+          tail: failure.output,
+          at,
+          fingerprint: kept?.fingerprint ?? '',
+          repeats: kept?.repeats ?? 1,
+          firstAt: kept?.firstAt ?? null,
+          basis: signInBasis(getProject(ctx.tx, projectId)),
+        };
+        setAppSetting(ctx, recordKey(projectId), record);
+      });
+      deps.changed?.(projectId);
+    },
+
+    checkFailed(ctx, projectId, command, failure) {
+      const at = now().toISOString();
+      const fingerprint = signInFingerprint({
+        problem: failure.problem,
+        exitCode: failure.exitCode,
+        tail: failure.output,
+      });
+      const kept = signInRecordOf(ctx.tx, projectId);
+      // A project's command changing clears the record, so equal fingerprints are the same run.
+      const again = kept !== null && kept.fingerprint === fingerprint;
+      const record: SignInRecord & { readonly basis: string } = {
         problem: failure.problem,
         command,
         exitCode: failure.exitCode,
         tail: failure.output,
         at,
+        fingerprint,
+        repeats: again ? kept.repeats + 1 : 1,
+        firstAt: again ? (kept.firstAt ?? kept.at) : at,
+        basis: signInBasis(getProject(ctx.tx, projectId)),
       };
-      deps.state.write((ctx) => {
-        setAppSetting(ctx, recordKey(projectId), record);
-      });
+      setAppSetting(ctx, recordKey(projectId), record);
+      // The caller's write is synchronous, so this runs once it has committed, outside its transaction.
+      queueMicrotask(() => deps.changed?.(projectId));
+      return record;
     },
 
     succeeded(projectId) {
-      if (signInRecordOf(deps.state.db, projectId) !== null)
-        deps.state.write((ctx) => {
-          deleteAppSetting(ctx, recordKey(projectId));
-        });
+      if (signInRecordOf(deps.state.db, projectId) === null) return;
+      deps.state.write((ctx) => {
+        deleteAppSetting(ctx, recordKey(projectId));
+      });
+      deps.changed?.(projectId);
     },
   };
 }
