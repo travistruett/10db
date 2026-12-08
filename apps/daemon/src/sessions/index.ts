@@ -32,6 +32,7 @@ export { FakeAdapter } from './fake-adapter';
 export { FakeScriptBook, loadFakeScriptBook } from './fake-script';
 export { scriptedReviewerAnswer, scriptedShapeBehaviour } from './fake-plan-script';
 export { fakeFigmaFetch } from './fake-figma-fetch';
+export { recordingUrlOpener } from './recording-url-opener';
 export { codexFeaturesDto, createCodexFeaturesReader } from './codex-features';
 export { FAKE_CODEX_FEATURES } from './fake-codex-features';
 export { checkAccount, loginIdentity, type SeenAccount, type SeenModel } from './account-check';

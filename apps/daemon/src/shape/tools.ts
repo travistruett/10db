@@ -23,7 +23,7 @@ import type { ShapeToolHandlers } from '../mcp';
 import { outboundFetch } from '../outbound';
 import type { ScreenService } from '../screens';
 import { attach } from './attach';
-import { createFigmaTools, type FigmaPresses } from './figma';
+import { createFigmaTools, openWithSystem, type FigmaPresses } from './figma';
 import { reconcileDraft } from './rounds';
 import { reportFinding, resolveFinding, writeSpec } from './review';
 import { buildSizes } from './sizing';
@@ -44,6 +44,8 @@ export interface ShapeToolDeps {
   };
   /** The `fetch` that posts a mock-up to Figma and reads its assets; the real one by default. */
   readonly figmaFetch?: typeof fetch;
+  /** Opens a sent mock-up's frame in the builder's browser; `/usr/bin/open` by default. */
+  readonly openUrl?: (url: string) => Promise<void>;
   /** The builder's Figma presses not yet carried out: the two Figma tools run only against one. */
   readonly figmaPresses: FigmaPresses;
   /** Takes the planning rules the calling session is owed, once (`ChatLive.planRules`). */
@@ -112,7 +114,12 @@ export function createShapeToolHandlers(
 ): ShapeToolHandlers {
   const { screens } = deps;
   const figma = createFigmaTools(
-    { state: deps.state, fetch: deps.figmaFetch ?? outboundFetch, presses: deps.figmaPresses },
+    {
+      state: deps.state,
+      fetch: deps.figmaFetch ?? outboundFetch,
+      presses: deps.figmaPresses,
+      openUrl: deps.openUrl ?? openWithSystem,
+    },
     chat.projectId,
   );
   const planNow = (): ShapeId | null => planOfChat(deps.state.db, chat.chatId);

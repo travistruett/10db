@@ -902,6 +902,8 @@ export interface DaemonOptions {
   readonly fetch?: typeof fetch;
   /** The `fetch` a Plan session's Figma tools post a mock-up with and read assets with; the real one by default. */
   readonly figmaFetch?: typeof fetch;
+  /** Opens a Plan mock-up's Figma frame in the builder's browser; `/usr/bin/open` by default. */
+  readonly openUrl?: (url: string) => Promise<void>;
   /** Opens a pass's copy in the builder's editor; `open -a` by default. */
   readonly folderOpener?: FolderOpener;
   /**
@@ -2805,6 +2807,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     screens,
     pictures: picturesNow,
     figmaFetch: opts.figmaFetch ?? outbound,
+    ...(opts.openUrl === undefined ? {} : { openUrl: opts.openUrl }),
     jev: createShapeJev({
       state,
       judge,
