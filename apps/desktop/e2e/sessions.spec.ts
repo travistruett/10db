@@ -1261,6 +1261,8 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
     opinionCard.getByText('Density has no check that cards stay readable.'),
   ).toBeVisible();
   await expect(opinionCard.getByText('added to Compact card density')).toBeVisible();
+  // The reviewer's turn ends after its answer, and the card then says what it used.
+  await expect(opinionCard.getByText('1.2K tokens · the provider reports no cost')).toBeVisible();
   await expect(page.getByText('A second opinion came back').first()).toBeVisible({
     timeout: 60_000,
   });
