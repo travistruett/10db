@@ -1,11 +1,18 @@
 import { join } from 'node:path';
-import type { PermissionRuleDto, ProjectDto, ProjectId } from '@10db/contracts';
+import {
+  AppCommandIntent,
+  CommandRunPlace,
+  folderCommand,
+  type PermissionRuleDto,
+  type ProjectDto,
+  type ProjectId,
+} from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { clearAppStartCard, raiseAppStartCard, type InboxService } from '../inbox';
 import type { Logger } from '../log';
-import { loginOutputTail } from '../pictures';
+import { loginOutputTail, type CommandRecorder } from '../pictures';
 import { appAnswers } from '../preview';
 import type { GateResult, GateRunner } from '../verify';
 import { dockerAnswers, openDockerDesktop } from './docker-desktop';
@@ -66,6 +73,8 @@ export interface AppStartDeps {
   /** Opens Docker Desktop; `open -a Docker` by default. */
   readonly openDocker?: () => Promise<void>;
   readonly timing?: Partial<AppStartTiming>;
+  /** Keeps how a command went, for Settings. */
+  readonly ran?: CommandRecorder;
 }
 
 export interface AppStart {
@@ -149,7 +158,20 @@ export function createAppStart(deps: AppStartDeps): AppStart {
       } catch (error) {
         log.warn({ projectId: project.id, err: errorText(error) }, 'the app start card not raised');
       }
+      // A start Docker never let begin says nothing of the command.
+      if (ran !== null) {
+        const [problem = saw, ...output] = saw.split('\n');
+        note({ ok: false, problem, output: output.join('\n') });
+      }
       return { up: false, why: saw };
+    };
+    // Kept by the project's saved text, which is what Settings shows.
+    const note = (run: { ok: boolean; problem: string | null; output: string }): void => {
+      if (project.appStartCommand !== null)
+        deps.ran?.(project.id, AppCommandIntent.Start, project.appStartCommand, {
+          ...run,
+          where: CommandRunPlace.Folder,
+        });
     };
 
     if (await wantsDocker(project)) {
@@ -180,17 +202,20 @@ export function createAppStart(deps: AppStartDeps): AppStart {
     let result: GateResult;
     try {
       result = await deps.gate.run({
-        // No project id: the run never turns the project's Docker switch on or leaves its note; the
-        // command is the builder's own, and a stack that runs in Docker is its whole purpose.
+        // No project id: the run never turns the project's Docker switch on or leaves its note. A
+        // command typed into Settings is the builder's own, and a stack that runs in Docker is its
+        // whole purpose. One `10db.json` names is the repository's, which agents write: it gets
+        // Docker only where the builder turned the project's switch on.
         project: {
           repoPath: project.repoPath,
           sandboxLoopback: project.sandboxLoopback,
-          sandboxDocker: true,
+          sandboxDocker: project.repoFile?.actions.app === undefined || project.sandboxDocker,
         },
         command,
         logPath: join(deps.dataDir, 'app-start', `${project.id}.log`),
         timeoutMs: timing.commandWithinMs,
         env: deps.sessionEnv(),
+        appUrl,
         rules: deps.rules(project),
         checkouts: deps.checkouts(),
         signal: abort.signal,
@@ -219,6 +244,7 @@ export function createAppStart(deps: AppStartDeps): AppStart {
     }
     failures.delete(project.id);
     clearAppStartCard(deps, project.id);
+    note({ ok: true, problem: null, output: '' });
     log.info({ projectId: project.id }, 'the app was started and answers');
     return { up: true };
   }
@@ -252,7 +278,8 @@ export function createAppStart(deps: AppStartDeps): AppStart {
       } catch {
         return { up: false, why: 'the project is gone' };
       }
-      const { appUrl, appStartCommand } = project;
+      const { appUrl } = project;
+      const appStartCommand = folderCommand(project.appStartCommand);
       if (appUrl === null || appStartCommand === null) return { up: true };
       if (await answers(appUrl)) {
         failures.delete(projectId);

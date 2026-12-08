@@ -55,10 +55,8 @@ interface World {
   stage: () => Promise<StageResult>;
   /** Stops a stage under way, as the installer kills the script's process group. */
   stopStage: () => Promise<void>;
-  /** Kills a stage under way because the switch was turned off; later stages still run. */
-  cancelStage: () => Promise<void>;
-  /** Whether the builder's switch is on; a test turns it off part way. */
-  enabled: boolean;
+  /** Whether the builder's switch installs by itself; a test turns it off part way. */
+  automatic: boolean;
   /** The commit make rollback-app recorded it replaced, until the daemon takes it in. */
   rolledBackFrom: string | null;
   /** Called as the installer's apply is: a throw here is a synchronous throw from apply. */
@@ -92,7 +90,6 @@ let world: World;
 function make(
   overrides: {
     runningCommit?: string | null;
-    enabled?: boolean;
     cardProject?: ProjectId | null;
     headOf?: () => Promise<string>;
     /** Whether `head` is ahead of `base`; the default answers from `world`. */
@@ -110,7 +107,7 @@ function make(
     runningCommit: overrides.runningCommit === undefined ? RUNNING : overrides.runningCommit,
     intervalMs: 120_000,
     repository: 'o/10db',
-    enabled: () => overrides.enabled !== false && world.enabled,
+    automatic: () => world.automatic,
     cardProject: () => (overrides.cardProject === undefined ? projectId : overrides.cardProject),
     headOf:
       overrides.headOf ??
@@ -143,10 +140,6 @@ function make(
     stopStage: () => {
       world.calls.push('stop-stage');
       return world.stopStage();
-    },
-    cancelStage: () => {
-      world.calls.push('cancel-stage');
-      return world.cancelStage();
     },
     rollback: {
       read: () => world.rolledBackFrom,
@@ -220,8 +213,7 @@ beforeEach(() => {
     pause: () => Promise.resolve(),
     stage: () => Promise.resolve(STAGED_OK),
     stopStage: () => Promise.resolve(),
-    cancelStage: () => Promise.resolve(),
-    enabled: true,
+    automatic: true,
     rolledBackFrom: null,
     apply: () => ({ ok: true }),
     applyAnswers: Promise.resolve(),
@@ -266,6 +258,78 @@ describe('tick', () => {
     expect(await update.tick()).toBe('no-newer-build');
     expect(world.calls).toEqual(['stage']);
     expect(getAppSetting(state.db, SELF_UPDATE_APPLYING_KEY)).toBeUndefined();
+  });
+});
+
+describe('with automatic install off', () => {
+  beforeEach(() => {
+    world.automatic = false;
+  });
+
+  it('stages a newer build and neither holds work nor installs until the builder asks', async () => {
+    const update = make();
+    expect(await update.tick()).toBe('ready');
+    clock.advance(UPDATE_WINDOW_MS + WAIT_LIMIT_MS);
+    expect(await update.tick()).toBe('ready');
+    expect(world.calls).toEqual(['stage']);
+    expect(update.status().waitingSince).not.toBeNull();
+
+    // Asked with work running: the same drain, which installs once that work ends.
+    world.busy = 1;
+    update.installNow();
+    await waitForAsync(async () => (await update.tick()) === 'draining');
+    expect(world.calls).not.toContain('apply');
+    world.busy = 0;
+    expect(await update.tick()).toBe('applying');
+  });
+
+  it('keeps the staged build and lets work go on when automatic install is turned off during a drain', async () => {
+    world.automatic = true;
+    world.busy = 1;
+    const update = make();
+    await update.tick();
+    clock.advance(WAIT_LIMIT_MS);
+    expect(await update.tick()).toBe('draining');
+
+    world.automatic = false;
+    update.stopAutomatic();
+    expect(world.drainedSince).toBeNull();
+    world.busy = 0;
+    expect(await update.tick()).toBe('ready');
+    expect(world.calls).not.toContain('apply');
+    expect(world.calls.filter((call) => call === 'stage')).toHaveLength(1);
+  });
+
+  it('says why an install the builder asked for failed, and installs only when asked again', async () => {
+    world.apply = () => ({ ok: false, step: 'start-install', message: 'spawn failed' });
+    const update = make();
+    await update.tick();
+    update.installNow();
+    await waitForAsync(async () => (await update.tick()) === 'failed-before');
+    expect(update.status().notInstalling).toBe('failed');
+    expect(update.status().problem?.message).toContain('spawn failed');
+
+    // The ask is spent: a retry with no new ask only brings the build back to wait.
+    update.retry();
+    expect(await update.tick()).toBe('ready');
+    world.apply = () => ({ ok: true });
+    update.installNow();
+    await waitForAsync(() =>
+      Promise.resolve(world.calls.filter((c) => c === 'apply').length === 2),
+    );
+  });
+
+  it('records the build an install took to, until the builder dismisses it', () => {
+    state.write((ctx) => {
+      setAppSetting(ctx, SELF_UPDATE_APPLYING_KEY, { head: RUNNING, commit: RUNNING });
+    });
+    const update = make();
+    update.settle();
+    expect(update.status().updatedTo).toBe(RUNNING);
+    // A later start still says it, until dismissed.
+    expect(make().status().updatedTo).toBe(RUNNING);
+    update.dismissUpdated();
+    expect(update.status().updatedTo).toBeNull();
   });
 });
 

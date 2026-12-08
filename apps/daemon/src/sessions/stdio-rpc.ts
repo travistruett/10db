@@ -1,11 +1,10 @@
-import { spawn } from 'node:child_process';
-import { PassThrough, type Readable, type Writable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { z } from 'zod';
 import type { Logger } from '../log';
 
-/** The part of a child process the client uses, so a test can stand in for `codex`. */
-export interface CodexChild {
+/** The part of a child process the client uses, so a test can stand in for the agent. */
+export interface StdioChild {
   readonly pid: number | undefined;
   readonly stdin: Writable;
   readonly stdout: Readable;
@@ -14,25 +13,23 @@ export interface CodexChild {
   once(event: 'exit', listener: (code: number | null) => void): unknown;
 }
 
-export type CodexSpawn = (codexPath: string, env: Readonly<Record<string, string>>) => CodexChild;
-
 const STDERR_TAIL_CHARS = 4096;
 const METHOD_NOT_FOUND = -32601;
 
-/** An error answer from the app-server, or a call that could not be answered. */
-export class CodexRpcError extends Error {
+/** An error answer from the child, or a call that could not be answered. */
+export class StdioRpcError extends Error {
   readonly code: number;
   constructor(message: string, code: number) {
     super(message);
-    this.name = 'CodexRpcError';
+    this.name = 'StdioRpcError';
     this.code = code;
   }
 }
 
-/** The code of a `CodexRpcError` that did not come from the server. */
+/** The code of a `StdioRpcError` that did not come from the server. */
 export const CLIENT_ERROR_CODE = 0;
 
-export interface CodexRpc {
+export interface StdioRpc {
   call<T>(method: string, params: unknown, schema: z.ZodType<T>): Promise<T>;
   notify(method: string, params?: unknown): void;
   onNotification(handler: (n: { method: string; params: unknown }) => void): void;
@@ -69,7 +66,15 @@ interface Pending {
   readonly reject: (error: Error) => void;
 }
 
-export function createCodexRpc(child: CodexChild, log: Pick<Logger, 'warn'>): CodexRpc {
+/**
+ * A JSON-RPC client over a child's stdin and stdout, one message per line. `peer` names the child in logs and
+ * errors.
+ */
+export function createStdioRpc(
+  child: StdioChild,
+  log: Pick<Logger, 'warn'>,
+  peer: string,
+): StdioRpc {
   const pending = new Map<number, Pending>();
   const handlers: ((n: { method: string; params: unknown }) => void)[] = [];
   const requestHandlers = new Map<string, (request: ServerRequest) => Promise<unknown>>();
@@ -85,7 +90,7 @@ export function createCodexRpc(child: CodexChild, log: Pick<Logger, 'warn'>): Co
   // A write to a child that has gone is an error event on stdin; unhandled it would end the daemon.
   // Killing the child brings its exit, which settles every open call.
   child.stdin.on('error', (error: NodeJS.ErrnoException) => {
-    log.warn({ code: error.code }, 'writing to codex app-server failed');
+    log.warn({ code: error.code }, `writing to ${peer} failed`);
     child.kill();
   });
 
@@ -98,12 +103,12 @@ export function createCodexRpc(child: CodexChild, log: Pick<Logger, 'warn'>): Co
     try {
       json = JSON.parse(line);
     } catch {
-      log.warn({ length: line.length }, 'codex app-server wrote a line that is not JSON');
+      log.warn({ length: line.length }, `${peer} wrote a line that is not JSON`);
       return;
     }
     const parsed = Message.safeParse(json);
     if (!parsed.success) {
-      log.warn({ length: line.length }, 'codex app-server wrote a message of an unknown shape');
+      log.warn({ length: line.length }, `${peer} wrote a message of an unknown shape`);
       return;
     }
     const message = parsed.data;
@@ -125,7 +130,7 @@ export function createCodexRpc(child: CodexChild, log: Pick<Logger, 'warn'>): Co
         (error: unknown) => {
           log.warn(
             { method, errName: error instanceof Error ? error.name : 'unknown' },
-            'a codex app-server request could not be answered',
+            `a ${peer} request could not be answered`,
           );
           send({ id, error: { code: HANDLER_FAILED, message: `10db could not answer ${method}` } });
         },
@@ -141,7 +146,7 @@ export function createCodexRpc(child: CodexChild, log: Pick<Logger, 'warn'>): Co
     if (call === undefined) return;
     pending.delete(message.id);
     if (message.error !== undefined) {
-      call.reject(new CodexRpcError(message.error.message, message.error.code));
+      call.reject(new StdioRpcError(message.error.message, message.error.code));
       return;
     }
     call.accept(message.result);
@@ -166,10 +171,7 @@ export function createCodexRpc(child: CodexChild, log: Pick<Logger, 'warn'>): Co
         const tail = stderr;
         for (const call of pending.values()) {
           call.reject(
-            new CodexRpcError(
-              `codex app-server exited (${String(code)}): ${tail}`,
-              CLIENT_ERROR_CODE,
-            ),
+            new StdioRpcError(`${peer} exited (${String(code)}): ${tail}`, CLIENT_ERROR_CODE),
           );
         }
         pending.clear();
@@ -181,9 +183,7 @@ export function createCodexRpc(child: CodexChild, log: Pick<Logger, 'warn'>): Co
   return {
     call<T>(method: string, params: unknown, schema: z.ZodType<T>): Promise<T> {
       if (closed) {
-        return Promise.reject(
-          new CodexRpcError('codex app-server is not running', CLIENT_ERROR_CODE),
-        );
+        return Promise.reject(new StdioRpcError(`${peer} is not running`, CLIENT_ERROR_CODE));
       }
       const id = nextId++;
       return new Promise<T>((resolve, reject) => {
@@ -193,7 +193,7 @@ export function createCodexRpc(child: CodexChild, log: Pick<Logger, 'warn'>): Co
             if (result.success) resolve(result.data);
             else {
               reject(
-                new CodexRpcError(
+                new StdioRpcError(
                   `the answer did not match its schema: ${result.error.message}`,
                   CLIENT_ERROR_CODE,
                 ),
@@ -220,40 +220,3 @@ export function createCodexRpc(child: CodexChild, log: Pick<Logger, 'warn'>): Co
     },
   };
 }
-
-/**
- * Runs the real `codex app-server`; its environment is exactly `env`. A program that cannot start
- * is reported as an exit with a null code and the reason on stderr, like any other end.
- */
-export const spawnAppServer: CodexSpawn = (codexPath, env) => {
-  const child = spawn(codexPath, ['app-server', '--stdio', '--strict-config'], {
-    env: { ...env },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  const stderr = new PassThrough();
-  child.stderr.pipe(stderr, { end: false });
-  const listeners: ((code: number | null) => void)[] = [];
-  let ended = false;
-  const end = (code: number | null): void => {
-    if (ended) return;
-    ended = true;
-    for (const listener of listeners) listener(code);
-  };
-  child.on('exit', end);
-  child.on('error', (error: NodeJS.ErrnoException) => {
-    stderr.write(`${error.code ?? 'error'}: ${error.message}\n`, () => {
-      end(null);
-    });
-  });
-  return {
-    pid: child.pid,
-    stdin: child.stdin,
-    stdout: child.stdout,
-    stderr,
-    kill: (signal) => child.kill(signal),
-    once: (_event, listener) => {
-      listeners.push(listener);
-      return child;
-    },
-  };
-};

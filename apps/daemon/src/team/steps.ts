@@ -57,6 +57,7 @@ import {
 } from '@10db/db';
 import type { StateStore } from '../events';
 import { planSteps, type PlanInput } from '../routing';
+import { keepRetryContext } from './retry-context';
 import { playbookInputs, routingInputs } from './routing-inputs';
 import {
   commitCoveredByRevert,
@@ -325,7 +326,8 @@ export function neverRetried(
  * left out of the batch's pull request (Ship without it) stops being left out in the same write.
  * When a reviewer's rejection failed it, the retry runs the step the rejection goes back to instead,
  * with the review's notes. The builder's `note`, when they give one, reaches the step that runs next
- * whatever failed it, and the retry starts the send-back count over
+ * whatever failed it. `context` is 10db's note on why the run stopped (`keepRetryContext`): it is briefed
+ * beside whatever the retry would carry without a note. The retry starts the send-back count over
  * (decisions/2026-10-29-review-findings-on-the-builders-screens.md). `keptRevert` is the revert the
  * batch's open left-out card holds when it covers this run (see `revertStillOn`); the caller reads it.
  * `reviewOnly` is 10db's second review of work a reviewer rejected: only the rejecting step runs again, on the
@@ -336,7 +338,7 @@ export function retryWorkstream(
   id: WorkstreamId,
   note?: string,
   keptRevert: string | null = null,
-  options: { readonly reviewOnly?: boolean } = {},
+  options: { readonly reviewOnly?: boolean; readonly context?: string | undefined } = {},
 ): WorkstreamDto {
   const row = getWorkstreamRow(state.db, id);
   const task = getTask(state.db, row.taskId);
@@ -422,6 +424,7 @@ export function retryWorkstream(
       .filter((part) => part !== '')
       .join('\n\n');
     const evidence = text === '' ? null : insertBuilderNote(ctx, id, text);
+    keepRetryContext(ctx, id, options.context);
     // The fix a restarted step keeps, fresh as a retried revise is, unless it is the note of a revert that is gone.
     const keptFix =
       row.nextAction.kind === 'fix' &&

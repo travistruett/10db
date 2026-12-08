@@ -1,5 +1,6 @@
 import type { ClosedTaskDto, ReleaseDependentsInput, TaskId } from '@10db/contracts';
 import {
+  dropDependency,
   dropPrerequisite,
   getTask,
   type ClosedTask,
@@ -51,4 +52,11 @@ export function droppingWrite(ctx: WriteContext, prerequisiteId: TaskId): void {
       taskId: dependent.id,
       prerequisiteIds: [prerequisiteId],
     });
+}
+
+/** `droppingWrite` for one edge: the task stops waiting on `dependsOnId`, and no other task changes. */
+export function droppingEdgeWrite(ctx: WriteContext, taskId: TaskId, dependsOnId: TaskId): void {
+  if (!dropDependency(ctx, taskId, dependsOnId)) return;
+  const { projectId } = getTask(ctx.tx, taskId);
+  withdrawPrerequisiteCards(ctx, { projectId, taskId, prerequisiteIds: [dependsOnId] });
 }

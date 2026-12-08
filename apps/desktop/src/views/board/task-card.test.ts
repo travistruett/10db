@@ -11,6 +11,6 @@ const AREAS: AreaDef[] = [
 describe('cardSummary', () => {
   it('says a page by its label and any other area by its name', () => {
     const task = taskDto({ areas: ['shape', 'greeting'] });
-    expect(cardSummary(task, AREAS, undefined, new Map())).toContain('Areas: Plan, greeting.');
+    expect(cardSummary(task, AREAS, undefined)).toContain('Areas: Plan, greeting.');
   });
 });

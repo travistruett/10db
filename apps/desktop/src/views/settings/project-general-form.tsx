@@ -1,4 +1,10 @@
-import { Delivery, ProjectLanding, WorkspaceMode, type ProjectDto } from '@10db/contracts';
+import {
+  Delivery,
+  ProjectLanding,
+  TaskStatus,
+  WorkspaceMode,
+  type ProjectDto,
+} from '@10db/contracts';
 import {
   Anchor,
   Badge,
@@ -14,22 +20,19 @@ import {
   TextInput,
 } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import { useTasks } from '../../daemon/queries';
 import type { GuideOpener } from '../../shell/page-guide';
 import { FOLDER_EXPERIMENTAL_LINE } from '../board/placement';
 import { FIELD_HOMES } from './general-field-homes';
 import { useFocusTarget } from './focus-target';
 import { shownWorkspaceMode } from './general-values';
-import { MoveOpenTasksRow } from './move-open-tasks-row';
+import { autoStartLeaves, FolderTasksRow, MoveOpenTasksRow } from './move-open-tasks-row';
 import { asNumber, MONO_INPUT, useProjectFields } from './project-fields-state';
 import { ProjectArchiveCard } from './project-archive-card';
 import { ProjectIconRow } from './project-icon-row';
 import { HiddenFieldAlert } from './hidden-field-alert';
 import { SettingRow, SettingsCard } from './setting-row';
 import { whereTasksWorkText } from './where-tasks-work-text';
-
-/** The contract a copy app command keeps, said where the builder sets it. */
-const COPY_APP_HELP =
-  "Starts the copy's own app if it is not running, and prints its address last: an http origin on this Mac, such as http://localhost:9100, never the project's App Address. It runs in the copy's folder under the gate's sandbox with TENDB_COPY_NAME set to the copy's readable name and TENDB_COPY_ID to its 12-character id, and PORT and TENDB_APP_URL set to a port 10db picks for the copy, which it may serve on. It must be safe to repeat. Name what it starts (compose projects, databases, volumes) with TENDB_COPY_NAME, and use TENDB_COPY_ID where you need a fixed hex token. With it, pictures of a copy's work are taken in the copy's app before it lands, and the dev login runs there with both and TENDB_APP_URL set, so it signs in to the copy's database. Blank, the pictures are taken in the shared app once the copy lands. Stop the copy's app in the Teardown Command.";
 
 const landingChoice = (value: string): ProjectLanding =>
   value === ProjectLanding.Hold
@@ -57,6 +60,7 @@ export function ProjectGeneralForm({
     'maxLanes',
     'autoStart',
     'autoStartPerDay',
+    'answerFromRecords',
     'handoffPct',
     'nudgePct',
     'humanWaitMinutes',
@@ -69,8 +73,6 @@ export function ProjectGeneralForm({
     'worktreeSeed',
     'isolate',
     'localCopies',
-    'copyTeardownCommand',
-    'copyAppCommand',
   ]);
   const { values, errors, set } = fields;
   const { ref: gateRef } = useFocusTarget<HTMLDivElement>('gate-command');
@@ -79,12 +81,20 @@ export function ProjectGeneralForm({
   const showPrFields =
     pullRequests || errors.baseBranch !== undefined || errors.prTitlePrefix !== undefined;
 
-  const showCopyFields = values.delivery === Delivery.Local;
   const workspaceMode = shownWorkspaceMode(values);
   const showCopyBase = !pullRequests && workspaceMode === WorkspaceMode.Worktree;
   // Under Commit Directly a copy lands only after the gate runs, so copies need one.
   const needsGate = !pullRequests && values.gateCommand.trim() === '';
   const whereText = whereTasksWorkText(values.delivery, workspaceMode);
+  const tasks = useTasks(project.id);
+  const folderCount = project.autoStart
+    ? (tasks.data ?? []).filter(
+        (t) => t.status === TaskStatus.Open && t.workspaceMode === WorkspaceMode.Shared,
+      ).length
+    : 0;
+  // Move goes to the saved default, so it sits beside Auto-start only while that is Separate Copies.
+  const savedCopies = project.workspaceMode === WorkspaceMode.Worktree;
+  const moveBesideAutoStart = folderCount > 0 && savedCopies;
 
   return (
     <Stack gap="xl">
@@ -210,40 +220,6 @@ export function ProjectGeneralForm({
             }}
           />
         </SettingRow>
-        {/* A pull-request worktree is a separate copy too, torn down when its batch finishes. */}
-        {pullRequests || (showCopyFields && values.localCopies) ? (
-          <SettingRow
-            label="Teardown Command"
-            description="Runs when a copy is retired; it drops the copy's databases."
-            help="Run in a fresh checkout of the commit the copy was cut from, with TENDB_COPY_NAME set to the copy's readable name and TENDB_COPY_ID to its id. Remove what was started under either. It must be safe to run twice."
-          >
-            <TextInput
-              aria-label="Teardown Command"
-              styles={MONO_INPUT}
-              value={values.copyTeardownCommand}
-              onChange={(e) => {
-                set({ copyTeardownCommand: e.currentTarget.value });
-              }}
-            />
-          </SettingRow>
-        ) : null}
-        {showCopyFields && (values.localCopies || values.copyAppCommand.trim() !== '') ? (
-          <SettingRow
-            label="Copy App Command"
-            description="Prints a copy's own app address, so its pictures are taken before it lands."
-            help={COPY_APP_HELP}
-          >
-            <TextInput
-              aria-label="Copy App Command"
-              styles={MONO_INPUT}
-              value={values.copyAppCommand}
-              placeholder="Blank: pictures are taken after the copy lands"
-              onChange={(e) => {
-                set({ copyAppCommand: e.currentTarget.value });
-              }}
-            />
-          </SettingRow>
-        ) : null}
         {showPrFields || showCopyBase ? (
           <SettingRow
             label="Base Branch"
@@ -354,7 +330,7 @@ export function ProjectGeneralForm({
         <SettingRow
           label="Auto-start"
           description="Starts the top Ready task when a lane is free and nothing is queued."
-          help="Takes tasks in Board order, risky kinds included. It passes over Icebox, Backlog, a task that has run before and one it can't start yet. Turning it off stops new starts and leaves running tasks alone."
+          help="Takes tasks in Board order, risky kinds included. It passes over Icebox, Backlog, a task set to Your folder, a task that has run before and one it can't start yet. Turning it off stops new starts and leaves running tasks alone."
         >
           <Switch
             aria-label="Auto-start"
@@ -373,6 +349,26 @@ export function ProjectGeneralForm({
             error={errors.autoStartPerDay}
             onChange={(v) => {
               set({ autoStartPerDay: asNumber(v) });
+            }}
+          />
+        </SettingRow>
+        {moveBesideAutoStart ? (
+          <MoveOpenTasksRow project={project} dirty={fields.dirty} folderCount={folderCount} />
+        ) : folderCount > 0 ? (
+          <FolderTasksRow
+            description={`${autoStartLeaves(folderCount)} Set Where Tasks Work to Separate Copies to move them.`}
+          />
+        ) : null}
+        <SettingRow
+          label="Answer From Records"
+          description="Answers a run's question with your earlier answer to the same one."
+          help="Only an exact repeat: the same words, topic and choices as a product, business, design or engineering question you answered. It always asks on a task of the Security, Auth, Migration or Dependency kind, or one that holds or names what implies one of them (the migrations and deps hazards, unless you changed that), when the choice can't be undone, and when it would file a task first. It also asks when the question's words point to security, sign-in, permissions, stored data or dependencies, though words can miss a phrasing. The card lands in Inbox, under Resolved, where you can withdraw the answer."
+        >
+          <Switch
+            aria-label="Answer From Records"
+            checked={values.answerFromRecords}
+            onChange={(e) => {
+              set({ answerFromRecords: e.currentTarget.checked });
             }}
           />
         </SettingRow>
@@ -438,7 +434,7 @@ export function ProjectGeneralForm({
             </Stack>
           </Radio.Group>
         </SettingRow>
-        <MoveOpenTasksRow project={project} dirty={fields.dirty} />
+        {moveBesideAutoStart ? null : <MoveOpenTasksRow project={project} dirty={fields.dirty} />}
         {pullRequests || values.localCopies ? (
           <SettingRow
             label="Separate Copy for These Areas"

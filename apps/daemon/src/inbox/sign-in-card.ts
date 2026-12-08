@@ -2,6 +2,7 @@ import {
   AreaRole,
   BuilderOwns,
   CARD_OPENS,
+  clipText,
   InboxKind,
   ProjectId,
   SAVE_DEV_LOGIN_TOOL,
@@ -13,6 +14,7 @@ import {
   TaskStatus,
   Urgency,
   WorkspaceMode,
+  WorkstreamState,
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
@@ -30,8 +32,8 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
-import { flagCard, type InboxService } from './service';
-import { CardTier, decidedByBuilder } from './card-tier';
+import { flagCard, type FlagInput, type InboxService } from './service';
+import { CardTier, decidedByBuilder, decidedByRule } from './card-tier';
 
 const RESOLVED = 'The dev login signed the picture browser in';
 
@@ -122,14 +124,15 @@ export function signInSetupTask(project: Pick<ProjectDto, 'name' | 'areas'>): Ta
   return {
     title: `10db's pictures can sign in to ${project.name}`,
     description: [
-      "10db takes pictures of this project's app signed in, and signs its browser in with a dev login: a command, run from this folder, that prints an address which signs a browser in. Write one.",
-      "Read the repository's auth, its user model and its seed or fixture code to find how a session is made. The command must create its fictional user (an address on example.test) when it is missing, refuse to run against any database but the local dev one (a non-local database host or a production environment stops it), be safe to run again and again, and print one sign-in URL or path on the app at $TENDB_APP_URL as its last line.",
-      'Use what the repository already has where it can. Add a small script or management command to this repository only when one is needed, and commit it as part of this task.',
+      "10db takes pictures of this project's app signed in, and signs its browser in with a dev login: a command that prints an address which signs a browser in. Fix it in the repository: a `dev-login` target in the Makefile, or a `dev-login` script in package.json where the project has no Makefile. Change the one that is there; add it only when neither is.",
+      "10db runs it with three variables set: TENDB_APP_URL, the app's address; PORT, the port that app listens on; and TENDB_COPY_ID, the id of the copy it runs in, empty in the builder's own folder. The command must sign in at $TENDB_APP_URL, and where the project gives each copy its own database (TENDB_COPY_ID set), use that copy's.",
+      "Read the repository's auth, its user model and its seed or fixture code to find how a session is made. The command must create its fictional user (an address on example.test) when it is missing, refuse to run against any database but a local dev one (a non-local database host or a production environment stops it), be safe to run again and again, and print one sign-in URL or path on the app at $TENDB_APP_URL as its last line.",
       "Never use a real person's account, email, password or token, in the command, the repository or your handoff.",
-      `Call ${SAVE_DEV_LOGIN_TOOL} with the command: 10db runs it, signs its picture browser in and saves it only if that works, and otherwise tells you what went wrong. Fix it and call again until it is saved. If no command can work as the project stands (the app has no way to make a session without a real person), call ${SAVE_DEV_LOGIN_TOOL} with \`cannot\`, saying what you found and what the builder must decide.`,
+      `Commit the target or script, then call ${SAVE_DEV_LOGIN_TOOL} with the command that runs it (\`make dev-login\`, or the package manager's \`run dev-login\`). Where the project's app runs in copies, 10db proves it in a throwaway copy cut at this task's last commit: it starts the app there, runs the command, signs its picture browser in and tears the copy down. Otherwise it runs it at the app in the project's folder. It saves the command only if the browser signed in, and otherwise tells you what went wrong. Fix it, commit, and call again until it is saved. If no command can work as the project stands (the app has no way to make a session without a real person), call ${SAVE_DEV_LOGIN_TOOL} with \`cannot\`, saying what you found and what the builder must decide.`,
     ].join('\n\n'),
     acceptanceCriteria: [
       `${SAVE_DEV_LOGIN_TOOL} saved the dev login command, or was called with cannot saying what was found and what the builder must decide`,
+      'The dev login is a dev-login target or script committed in the repository, and reads TENDB_APP_URL and TENDB_COPY_ID',
       'The command creates its fictional user when it is missing and touches only the local dev database',
       'The command is safe to repeat and prints one sign-in address on the app',
       "No real person's credentials are in the command, the repository or the handoff",
@@ -146,7 +149,7 @@ function offerOptions(project: ProjectDto): Pick<FlagParts, 'options' | 'recomme
     {
       label: SignInSetupChoice.SetUp,
       description:
-        "Starts a task in this project that reads its sign-in code and writes a dev login; 10db saves it only once it signs the picture browser in. It may add a small script to the project's repository.",
+        "Starts a task in this project that reads its sign-in code and fixes the repository's dev-login target or script; 10db saves it only once it signs the picture browser in, in a throwaway copy where the app runs in copies. It commits that change to the project's repository.",
     },
     { label: SignInSetupChoice.NotNow, description: 'Leave it; set the dev login yourself' },
   ];
@@ -253,8 +256,40 @@ export function applySignInSetupChoice(
   const input = signInSetupTask(project);
   if (input === null) return null;
   const task = insertTask(ctx, projectId, input);
-  flagCard(ctx, {
-    projectId,
+  flagCard(ctx, settingUpCard(project, task.id, task.title, null));
+  return task.id;
+}
+
+/** The `detail` key of the setup card's last failed try. */
+const SIGN_IN_LAST_TRY = 'signInLastTry';
+
+/** A try of the setup task's command that did not sign in: the step it stopped at, in masked words. */
+const SignInSetupTry = z.object({
+  step: z.string(),
+  problem: z.string(),
+  output: z.string(),
+});
+export type SignInSetupTry = z.infer<typeof SignInSetupTry>;
+
+function tryLines(attempt: SignInSetupTry): string[] {
+  return [
+    `Its last try stopped at the ${attempt.step} step: ${attempt.problem}`,
+    ...(attempt.output === '' ? [] : ['What it printed (masked):', attempt.output]),
+  ];
+}
+
+const SETTING_UP_BODY = (title: string): string =>
+  `The task "${title}" is fixing the dev login in the repository. 10db saves it only once it signs the picture browser in, and this card closes then.`;
+
+/** The setup card of a project while `taskId` sets its sign-in up. */
+function settingUpCard(
+  project: ProjectDto,
+  taskId: TaskId,
+  title: string,
+  attempt: SignInSetupTry | null,
+): FlagInput {
+  return {
+    projectId: project.id,
     workstreamId: null,
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
@@ -264,11 +299,132 @@ export function applySignInSetupChoice(
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: `10db is setting up ${project.name}'s picture sign-in`,
-    body: `The task "${task.title}" is writing a dev login. 10db saves it only once it signs the picture browser in, and this card closes then.`,
-    detail: { ...OPEN_APP_PREVIEW, [SIGN_IN_SETUP_TASK]: task.id },
-    foldKey: pictureSignInFoldKey(projectId),
+    body: [SETTING_UP_BODY(title), ...(attempt === null ? [] : tryLines(attempt))].join('\n'),
+    detail: {
+      ...OPEN_APP_PREVIEW,
+      [SIGN_IN_SETUP_TASK]: taskId,
+      ...(attempt === null ? {} : { [SIGN_IN_LAST_TRY]: attempt }),
+    },
+    foldKey: pictureSignInFoldKey(project.id),
+  };
+}
+
+/** Keeps the setup task's last failed try on its card, masked, for the card that says why it ended. */
+export function noteSignInSetupTry(
+  deps: CardDeps,
+  projectId: ProjectId,
+  attempt: SignInSetupTry,
+): void {
+  const taskId = signInSetupTaskOf(deps.state.db, projectId);
+  if (taskId === null) return;
+  const project = getProject(deps.state.db, projectId);
+  const task = getTask(deps.state.db, taskId);
+  deps.inbox.flag({ ...settingUpCard(project, taskId, task.title, attempt), refresh: true });
+}
+
+const ENDED_AS: Record<string, string> = {
+  [WorkstreamState.Done]: 'finished',
+  [WorkstreamState.Failed]: 'failed',
+  [WorkstreamState.Cancelled]: 'was cancelled',
+};
+
+/**
+ * A run of the setup task ended while the card still says it is setting the sign-in up: neither a
+ * saved dev login nor `cannot` closed it. The card says exactly what failed, from its last try, and
+ * offers the setup again.
+ */
+export function settleEndedSignInSetup(
+  deps: CardDeps,
+  taskId: TaskId,
+  ended: WorkstreamState,
+): void {
+  const task = getTask(deps.state.db, taskId);
+  const card = findOpenByFoldKey(
+    deps.state.db,
+    task.projectId,
+    pictureSignInFoldKey(task.projectId),
+  );
+  if (card?.detail?.[SIGN_IN_SETUP_TASK] !== taskId) return;
+  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
+  const attempt = SignInSetupTry.safeParse(card.detail[SIGN_IN_LAST_TRY]);
+  const project = getProject(deps.state.db, task.projectId);
+  deps.inbox.flag({
+    projectId: project.id,
+    workstreamId: null,
+    tier: CardTier.Ask,
+    urgency: Urgency.Normal,
+    closesWhen: {
+      by: 'withdrawn',
+      when: "the project's dev login signs the picture browser in (picture-sign-in)",
+    },
+    decision: decidedByBuilder(BuilderOwns.YourHands),
+    title: `${project.name}'s sign-in setup ended without a working sign-in`,
+    brief: {
+      happened: clipText(
+        `The task setting up ${project.name}'s picture sign-in ${ENDED_AS[ended] ?? 'ended'} without a dev login that signed in.`,
+        200,
+      ),
+      yours:
+        'How the app makes a session for a fictional user is your project to decide: you can fix the dev login yourself or let 10db try again.',
+      did: attempt.success
+        ? [clipText(`Tried the command; it stopped at the ${attempt.data.step} step.`, 200)]
+        : ['Waited for the task to hand over a command; it never did.'],
+      ifLeft: 'Pictures of its signed-in pages are not taken until a dev login works.',
+    },
+    body: [
+      `The task "${task.title}" ${ENDED_AS[ended] ?? 'ended'} without a dev login 10db could prove, so nothing was saved.`,
+      ...(attempt.success ? tryLines(attempt.data) : ['It never handed 10db a command to try.']),
+      `No picture of its signed-in pages is taken while this lasts. ${SIGN_IN_CONTRACT}`,
+      'Fix the command in Settings › App Preview, or let 10db try again.',
+    ].join('\n'),
+    detail: {
+      ...OPEN_APP_PREVIEW,
+      [SIGN_IN_OFFER]: project.id,
+      ...(attempt.success ? { [SIGN_IN_LAST_TRY]: attempt.data } : {}),
+    },
+    ...offerOptions(project),
+    refresh: true,
+    foldKey: pictureSignInFoldKey(project.id),
   });
-  return task.id;
+}
+
+/** The fold key of a project's card for a dev login proven only at the builder's own app. */
+function unprovenFoldKey(projectId: ProjectId): string {
+  return `picture-sign-in-unproven:${projectId}`;
+}
+
+/**
+ * The setup task saved a dev login proven at the builder's folder's app only: the card says it is
+ * not proven in a copy, and why. A later proof in a copy withdraws it.
+ */
+export function unprovenSignInCard(deps: CardDeps, projectId: ProjectId, why: string): void {
+  const project = getProject(deps.state.db, projectId);
+  deps.inbox.flag({
+    projectId,
+    workstreamId: null,
+    tier: CardTier.Status,
+    urgency: Urgency.Low,
+    closesWhen: {
+      by: 'withdrawn',
+      when: "the project's dev login signs in in a copy (clearUnprovenSignInCard)",
+    },
+    decision: decidedByRule(),
+    title: `${project.name}'s sign-in works in your folder's app, not yet in a copy`,
+    body: [
+      "10db saved the dev login: it signed the picture browser in at your folder's app.",
+      `It is not proven in a copy of the project, because ${why}.`,
+      'Pictures of a pass are taken in its own copy, so they may still fail to sign in. Test in a Copy in Settings › App Preview proves it.',
+    ].join('\n'),
+    detail: { ...OPEN_APP_PREVIEW },
+    refresh: true,
+    foldKey: unprovenFoldKey(projectId),
+  });
+}
+
+/** Closes the card saying the project's dev login is not proven in a copy, if one is open. */
+export function clearUnprovenSignInCard(deps: CardDeps, projectId: ProjectId): void {
+  const card = findOpenByFoldKey(deps.state.db, projectId, unprovenFoldKey(projectId));
+  if (card !== undefined) deps.inbox.resolve(card.id, 'The dev login signed in in a copy');
 }
 
 /**

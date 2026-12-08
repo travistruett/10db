@@ -25,7 +25,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
-import { recoverBatches } from './index';
+import { recoverBatches, START_REFUSED_OF_THESE_TASKS } from './index';
 import { subscribeCopyQueue } from './copy-queue';
 
 let h: DeliveryHarness;
@@ -243,6 +243,26 @@ describe("a local project's copy tasks wait their turn", () => {
     end(first.id, BatchState.Abandoned);
     await h.jobs.idle();
     expect(getBatch(h.store.db, third.id).state).toBe(BatchState.Open);
+  });
+
+  it('leaves a pulled copy that became unfit while it waited for the builder to start', async () => {
+    const first = h.starter.startTask(inCopy('Alpha').id);
+    await h.jobs.idle();
+    const beta = inCopy('Beta');
+    h.starter.startTask(beta.id, { selfStarted: true, pulled: true });
+    h.store.write((w) => patchTask(w, beta.id, { rigor: 'light' }));
+
+    end(first.id, BatchState.Abandoned);
+    await h.jobs.idle();
+
+    expect(getTask(h.store.db, beta.id).workspaceMode).toBe('shared');
+    expect(listWorkstreams(h.store.db, {}).filter((w) => w.taskId === beta.id)).toMatchObject([
+      { state: WorkstreamState.Cancelled },
+    ]);
+    // Of this task alone, so the card doesn't hold Auto-start for the whole project.
+    expect(listInbox(h.store.db, { states: ['OPEN'] })).toMatchObject([
+      { detail: { [START_REFUSED_OF_THESE_TASKS]: true, taskIds: [beta.id] } },
+    ]);
   });
 
   it('cuts the fit members of a waiting copy and sends an unfit dependent to the folder behind them', async () => {

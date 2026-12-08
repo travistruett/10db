@@ -1,6 +1,5 @@
 import { InboxListState } from '@10db/contracts';
 import { Alert, Stack, Text } from '@mantine/core';
-import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useInboxRows } from '../../daemon/inbox-queries';
 import { useSlackStatus } from '../../daemon/people';
@@ -14,12 +13,11 @@ import {
   inboxStateMemory,
   narrowed,
   rememberScroll,
-  rememberSelected,
   type InboxSearch,
 } from './inbox-search';
-import { nextSelection } from './inbox-selection';
 import { ResolvedContent } from './resolved-content';
 import { useInboxKeys } from './use-inbox-keys';
+import { useInboxSelection } from './use-inbox-selection';
 import { WaitingContent } from './waiting-content';
 
 function Rows({
@@ -38,74 +36,14 @@ function Rows({
   const rows = useInboxRows(list);
   const { closeSheet, panelOverContent } = useFrameSlots();
   const shown: OpenRow[] = rows.rows.map(inboxRowOf);
-  const keys = shown.map((row) => row.key);
 
-  // The row and scroll the builder left the state at come back with them.
-  const memory = inboxStateMemory(state);
-  const [selectedKey, setSelectedKey] = useState<string | null>(memory.selected);
-  const [lastIndex, setLastIndex] = useState(0);
-  // The old rows stay until the new list's first page arrives; a selection they do not hold goes to the first.
-  const listKey = JSON.stringify(list);
-  const [seenList, setSeenList] = useState(listKey);
-  const [firstRowDue, setFirstRowDue] = useState(false);
-  if (seenList !== listKey) {
-    setSeenList(listKey);
-    setFirstRowDue(true);
-  }
-  // Until the list's first page is in, the remembered row has nothing to be found in: it is kept as it is.
-  const loaded = !rows.isPending;
-  // A new search or filter lands on its first row once its first page is in, not on the old row's index.
-  let fromKey = selectedKey;
-  let fromIndex = lastIndex;
-  if (firstRowDue && loaded && !rows.isPlaceholder) {
-    setFirstRowDue(false);
-    fromKey = selectedKey !== null && keys.includes(selectedKey) ? selectedKey : (keys[0] ?? null);
-    fromIndex = 0;
-  }
-  const pick = loaded
-    ? nextSelection(keys, fromKey, fromIndex)
-    : { key: selectedKey, index: lastIndex };
-  if (pick.key !== selectedKey) setSelectedKey(pick.key);
-  if (pick.index !== lastIndex) setLastIndex(pick.index);
-  useEffect(() => {
-    if (loaded) rememberSelected(state, pick.key);
-  }, [loaded, state, pick.key]);
-  // A move past the loaded end waits for the page it asked for, then goes to the first new row; the page
-  // failing, or turning out empty, drops it.
-  const [awaiting, setAwaiting] = useState<{
-    readonly length: number;
-    readonly failure: Error | null;
-  } | null>(null);
-  if (awaiting !== null) {
-    const newRow = keys[awaiting.length];
-    if (newRow !== undefined) {
-      setSelectedKey(newRow);
-      setAwaiting(null);
-    } else if (
-      !rows.loadingMore &&
-      (!rows.hasMore || (rows.moreError !== null && rows.moreError !== awaiting.failure))
-    )
-      setAwaiting(null);
-  }
-  const selectedRow = !loaded || pick.key === null ? null : (shown[pick.index] ?? null);
-  const item = selectedRow?.kind === OpenRowKind.Inbox ? selectedRow.row.items[0] : null;
+  const selection = useInboxSelection({ state, list, rows: shown, page: rows });
+  const item = selection.row?.kind === OpenRowKind.Inbox ? selection.row.row.items[0] : null;
 
   useInboxKeys({
     count: shown.length,
     optionCount: 0,
-    onMove: (delta) => {
-      const next = shown[pick.index + delta];
-      if (next === undefined) {
-        // Past the loaded end: ask for the next page and move when it lands; at the true end, nothing moves.
-        if (delta !== 1 || !rows.hasMore) return false;
-        rows.loadMore();
-        setAwaiting({ length: shown.length, failure: rows.moreError });
-        return true;
-      }
-      setAwaiting(null);
-      setSelectedKey(next.key);
-      return true;
-    },
+    onMove: selection.move,
     onChoose: () => undefined,
     onNote: () => undefined,
     onSubmit: () => undefined,
@@ -117,19 +55,19 @@ function Rows({
     <InboxRowList
       label="Inbox"
       rows={shown}
-      selected={pick.key}
+      selected={selection.key}
       hasMore={rows.hasMore}
       loadingMore={rows.loadingMore}
       moreError={rows.moreError}
       onNearEnd={rows.loadMore}
-      initialScroll={memory.scrollTop}
+      // The scroll the builder left the state at comes back with them.
+      initialScroll={inboxStateMemory(state).scrollTop}
       onScrollTop={(scrollTop) => {
         rememberScroll(state, scrollTop);
       }}
       focusOnArrival
       onPick={(row) => {
-        setAwaiting(null);
-        setSelectedKey(row.key);
+        selection.select(row.key);
         // Where the panel is a sheet the pick has been made: show the card it chose.
         closeSheet();
       }}

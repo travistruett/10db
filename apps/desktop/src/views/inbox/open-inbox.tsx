@@ -8,7 +8,7 @@ import {
 } from '@10db/contracts';
 import { Alert } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DaemonRequestError } from '../../daemon/client';
 import { dropCard, refreshCard as refreshCardEverywhere } from '../../daemon/inbox-live';
@@ -19,7 +19,7 @@ import { useDaemon } from '../../daemon/provider';
 import { queryKeys, useAnswerInbox, useSystemCheck } from '../../daemon/queries';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useNow } from '../../shell/relative';
-import { cardAnswer, recommended } from './card-answer';
+import { cardAnswer, recommended, startingNote } from './card-answer';
 import { InboxEmpty } from './inbox-empty';
 import { InboxRowList } from './inbox-row-list';
 import {
@@ -35,10 +35,8 @@ import {
   inboxStateMemory,
   narrowed,
   rememberScroll,
-  rememberSelected,
   type InboxSearch,
 } from './inbox-search';
-import { nextSelection } from './inbox-selection';
 import { OpenContent } from './open-content';
 import { useOpenPassWorkbench } from './pass-ready-row';
 import { usePrefetchNextRow } from './prefetch-next-row';
@@ -47,6 +45,7 @@ import { defaultRecording } from './record-decision';
 import { stakeholderMode, StakeholderMode } from './route-line';
 import { systemCards } from './system-cards';
 import { useInboxKeys } from './use-inbox-keys';
+import { useInboxSelection } from './use-inbox-selection';
 
 /** Flag cards have no options; the daemon accepts any choice and closes them. */
 export const DISMISS_CHOICE = 'dismissed';
@@ -58,16 +57,11 @@ interface Draft {
   /** The row's key. */
   readonly id: string;
   readonly choice: string | null;
-  readonly note: string;
+  /** Null until the builder types, so the field shows what the chosen answer starts with. */
+  readonly note: string | null;
   /** How a question's answer is recorded as a decision; absent until the builder changes the default. */
   readonly record?: DecisionRecording | null;
   readonly error: string | null;
-}
-
-/** A page of the list is on its way for a move past the loaded end: how many rows there were, and the last failure. */
-interface AwaitedPage {
-  readonly length: number;
-  readonly failure: Error | null;
 }
 
 /**
@@ -90,7 +84,8 @@ export function OpenInbox({
   readonly onOpenReport: () => void;
 }) {
   const now = useNow();
-  const open = useInboxRows(inboxList(search, new Date(now)));
+  const list = inboxList(search, new Date(now));
+  const open = useInboxRows(list);
   const inOpenChat = useInOpenChat();
   const slack = useSlackStatus();
   const systemChecks = systemCards(useSystemCheck().data, slack.data);
@@ -107,15 +102,9 @@ export function OpenInbox({
     ...ownCards.map(systemRow),
     ...open.rows.filter((row) => !row.items.every(inOpenChat)).map(inboxRowOf),
   ];
-  const keys = shown.map((row) => row.key);
 
-  // The row and scroll the builder left Open at come back with them.
-  const memory = inboxStateMemory(InboxListState.Open);
-  const [selectedKey, setSelectedKey] = useState<string | null>(memory.selected);
-  const [lastIndex, setLastIndex] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [awaiting, setAwaiting] = useState<AwaitedPage | null>(null);
   // A failed dismiss belongs to its row, which may not be the open one, so it never touches the draft.
   const [dismissFailure, setDismissFailure] = useState<{
     readonly key: string;
@@ -127,68 +116,35 @@ export function OpenInbox({
   // Cards the builder chose to answer themselves instead of sending the drafted message.
   const [myself, setMyself] = useState<ReadonlySet<string>>(new Set());
 
-  // Selection follows the row's key, not its position. The row now shown is pinned at once, so a card that
-  // sorts in ahead later never takes over the selection, a half-written note or the keys typed after it; and
-  // when the selected row leaves, the row at its index takes its place and the leaver's draft goes with it.
-  // Until the list's first page is in, the remembered row has nothing to be found in: it is kept as it is.
-  const loaded = !open.isPending;
-  // A new search or filter lands on its first row once its first page is in, not on the old row's index.
-  const listKey = JSON.stringify(inboxList(search, new Date(now)));
-  const [seenList, setSeenList] = useState(listKey);
-  const [firstRowDue, setFirstRowDue] = useState(false);
-  if (seenList !== listKey) {
-    setSeenList(listKey);
-    setFirstRowDue(true);
-  }
-  let fromKey = selectedKey;
-  let fromIndex = lastIndex;
-  if (firstRowDue && loaded && !open.isPlaceholder) {
-    setFirstRowDue(false);
-    fromKey = selectedKey !== null && keys.includes(selectedKey) ? selectedKey : (keys[0] ?? null);
-    fromIndex = 0;
-  }
-  const pick = loaded
-    ? nextSelection(keys, fromKey, fromIndex)
-    : { key: selectedKey, index: lastIndex };
-  if (pick.key !== selectedKey) {
-    setSelectedKey(pick.key);
-    if (selectedKey !== null) setDraft(null);
-  }
-  if (pick.index !== lastIndex) setLastIndex(pick.index);
-  useEffect(() => {
-    if (loaded) rememberSelected(InboxListState.Open, pick.key);
-  }, [loaded, pick.key]);
-  const selectedRow = !loaded || pick.key === null ? null : (shown[pick.index] ?? null);
-  const selectedInbox = selectedRow?.kind === OpenRowKind.Inbox ? selectedRow.row : null;
-  const selected = selectedInbox?.items[0] ?? null;
-
-  // A move past the loaded end waits for the page it asked for, then goes to the first new row; the page
-  // failing, or turning out empty, drops it.
-  if (awaiting !== null) {
-    const newRow = keys[awaiting.length];
-    if (newRow !== undefined) {
-      setSelectedKey(newRow);
+  // A row that leaves takes its draft with it; the notice stays until the builder moves the selection.
+  const selection = useInboxSelection({
+    state: InboxListState.Open,
+    list,
+    rows: shown,
+    page: open,
+    onReplaced: () => {
+      setDraft(null);
+    },
+    onMoved: () => {
       setDraft(null);
       setNotice(null);
-      setAwaiting(null);
-    } else if (
-      !open.loadingMore &&
-      (!open.hasMore || (open.moreError !== null && open.moreError !== awaiting.failure))
-    )
-      setAwaiting(null);
-  }
+    },
+  });
+  const selectedRow = selection.row;
+  const selectedInbox = selectedRow?.kind === OpenRowKind.Inbox ? selectedRow.row : null;
+  const selected = selectedInbox?.items[0] ?? null;
 
   // A draft applies to its own card only, so a card that sorts in ahead never inherits a choice or an error.
   const mine = selectedRow && draft?.id === selectedRow.key ? draft : null;
   const choice = mine?.choice ?? null;
-  const note = mine?.note ?? '';
   const error = mine?.error ?? null;
   const effectiveChoice = selected ? (choice ?? recommended(selected)) : null;
+  const note = mine?.note ?? (selected ? startingNote(selected, effectiveChoice) : '');
   // Until the builder changes it, a question is recorded as the daemon would record it by default.
   const recording =
     mine?.record !== undefined ? mine.record : selected ? defaultRecording(selected) : null;
 
-  usePrefetchNextRow(shown[pick.index + 1]);
+  usePrefetchNextRow(selection.following);
 
   // A drafted message is sent with ⌘↵ only: its options are not live, and a bare Enter sends nothing.
   const previewing =
@@ -199,22 +155,14 @@ export function OpenInbox({
       (m) => m === stakeholderMode(selected, people, null),
     );
 
-  const select = (row: OpenRow): void => {
-    setAwaiting(null);
-    setSelectedKey(row.key);
-    setDraft(null);
-    setNotice(null);
-  };
-
   const patch = (id: string, change: Partial<Omit<Draft, 'id'>>): void => {
     setDraft((current) => ({
-      ...(current?.id === id ? current : { id, choice: null, note: '', error: null }),
+      ...(current?.id === id ? current : { id, choice: null, note: null, error: null }),
       ...change,
     }));
   };
 
   const choose = (row: InboxRow, picked: string): void => {
-    setSelectedKey(row.key);
     patch(row.key, { choice: picked, error: null });
   };
 
@@ -313,26 +261,12 @@ export function OpenInbox({
       previewing
         ? 0
         : (selected?.options.length ?? 0),
-    onMove: (delta) => {
-      const target = pick.index + delta;
-      if (target < 0) return false;
-      const next = shown[target];
-      if (next !== undefined) {
-        select(next);
-        return true;
-      }
-      // Past the loaded end: ask for the next page and move when it lands; at the true end, nothing moves.
-      if (!open.hasMore) return false;
-      open.loadMore();
-      setAwaiting({ length: shown.length, failure: open.moreError });
-      return true;
-    },
+    onMove: selection.move,
     onChoose: (i) => {
       const option = selected?.options[i];
       if (selectedInbox && option) choose(selectedInbox, option.label);
     },
     onNote: () => {
-      if (selectedRow) setSelectedKey(selectedRow.key);
       noteRef.current?.focus();
     },
     onSubmit: submit,
@@ -349,22 +283,23 @@ export function OpenInbox({
       : null;
   const pendingId = answer.isPending ? answer.variables.id : null;
   const selectedItems: readonly InboxItemDto[] = selectedInbox?.items ?? [];
-  const list = (
+  const picker = (
     <InboxRowList
       label="Inbox"
       rows={shown}
-      selected={pick.key}
+      selected={selection.key}
       hasMore={open.hasMore}
       loadingMore={open.loadingMore}
       moreError={open.moreError}
       onNearEnd={open.loadMore}
-      initialScroll={memory.scrollTop}
+      // The scroll the builder left Open at comes back with them.
+      initialScroll={inboxStateMemory(InboxListState.Open).scrollTop}
       onScrollTop={(scrollTop) => {
         rememberScroll(InboxListState.Open, scrollTop);
       }}
       focusOnArrival
       onPick={(row) => {
-        select(row);
+        selection.select(row.key);
         // Where the panel is a sheet the pick has been made: show the card it chose.
         closeSheet();
       }}
@@ -402,7 +337,7 @@ export function OpenInbox({
         : createPortal(
             <>
               {!narrowed(search) ? <ReportRow onOpen={onOpenReport} /> : null}
-              {listEmpty && panelOverContent ? empty : list}
+              {listEmpty && panelOverContent ? empty : picker}
             </>,
             listHost,
           )}
@@ -428,14 +363,10 @@ export function OpenInbox({
             if (selectedInbox) choose(selectedInbox, value);
           },
           onNote: (value) => {
-            if (!selectedInbox) return;
-            setSelectedKey(selectedInbox.key);
-            patch(selectedInbox.key, { note: value });
+            if (selectedInbox) patch(selectedInbox.key, { note: value });
           },
           onRecord: (next) => {
-            if (!selectedInbox) return;
-            setSelectedKey(selectedInbox.key);
-            patch(selectedInbox.key, { record: next });
+            if (selectedInbox) patch(selectedInbox.key, { record: next });
           },
           sendBackNote: sendBackNotes[selected?.id ?? ''] ?? '',
           onSendBackNote: (value) => {
@@ -444,9 +375,8 @@ export function OpenInbox({
           onAnsweredElsewhere: () => {
             setNotice(ANSWERED_ELSEWHERE);
           },
-          onNoteFocus: () => {
-            if (selectedInbox) setSelectedKey(selectedInbox.key);
-          },
+          // The shown card is already the selected one, so focusing its note changes nothing.
+          onNoteFocus: () => undefined,
           onSubmit: submit,
           answeringMyself: selected !== null && myself.has(selected.id),
           onAnswerMyself: (value) => {

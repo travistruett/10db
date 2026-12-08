@@ -1,4 +1,4 @@
-import type { ProjectDto, ProjectId } from '@10db/contracts';
+import { folderCommand, type ProjectDto, type ProjectId } from '@10db/contracts';
 import type { Clock, Timer } from '../clock';
 import type { Logger } from '../log';
 
@@ -17,7 +17,11 @@ export const SIGN_IN_RECHECK_EVERY_MS = 15 * 60_000;
 export function checkable(
   project: Pick<ProjectDto, 'appUrl' | 'devLoginCommand' | 'archivedAt'>,
 ): boolean {
-  return project.archivedAt === null && project.appUrl !== null && project.devLoginCommand !== null;
+  return (
+    project.archivedAt === null &&
+    project.appUrl !== null &&
+    folderCommand(project.devLoginCommand) !== null
+  );
 }
 
 export interface SignInScheduleDeps {

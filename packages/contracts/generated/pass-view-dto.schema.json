@@ -67,6 +67,7 @@
                     "cut",
                     "install",
                     "setup",
+                    "setup_action",
                     "app"
                   ]
                 },
@@ -606,6 +607,12 @@
         }
       ]
     },
+    "copySetupAction": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "turns": {
       "type": "array",
       "items": {
@@ -1119,6 +1126,7 @@
     "pages",
     "preview",
     "copyWait",
+    "copySetupAction",
     "turns",
     "holds",
     "sharedChanges",

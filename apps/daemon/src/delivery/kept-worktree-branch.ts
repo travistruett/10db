@@ -1,5 +1,5 @@
 import type { BatchDto } from '@10db/contracts';
-import { getBatch } from '@10db/db';
+import { getBatch, type DbReader } from '@10db/db';
 import { comparablePath, existsAsEntry, GitTrustError, samePath, type Git } from '../git';
 import { listPaths } from './cards';
 import { fixesOf } from './ci-stop';
@@ -42,6 +42,14 @@ export type CopyRelease =
   /** Not a copy 10db may take the branch from, or one it can't read: left as it is. */
   | 'held';
 
+/** The batch whose copy is at `path`: `root` or one of its fixes. */
+export function copyOwner(db: DbReader, root: BatchDto, path: string): BatchDto | undefined {
+  const where = comparablePath(path);
+  return [root, ...fixesOf(db, root)].find(
+    (batch) => batch.worktreePath !== null && samePath(comparablePath(batch.worktreePath), where),
+  );
+}
+
 /**
  * Takes the pull request's branch off the checkout at `holder` when that is the clean worktree of a
  * finished batch of the pull request, `root`'s own or one of its fixes', and says so in Activity. It
@@ -54,10 +62,7 @@ export async function releaseFinishedCopy(
   holder: string,
 ): Promise<CopyRelease> {
   const branch = root.branch;
-  const where = comparablePath(holder);
-  const owner = [root, ...fixesOf(ctx.state.db, root)].find(
-    (batch) => batch.worktreePath !== null && samePath(comparablePath(batch.worktreePath), where),
-  );
+  const owner = copyOwner(ctx.state.db, root, holder);
   if (branch === null || owner === undefined) return 'held';
   // A removal of the copy takes the same lock.
   return withWorktreeLock(owner.id, async () => {

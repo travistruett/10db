@@ -5,7 +5,8 @@ for a stack project whose app can't start in a pass's copy from what 10db infers
 commands once and 10db saves them after checking them itself.
 
 - **The session is a lane of a task 10db makes** (`copySetupTask`, `brief.ts`: its description is the brief, one
-  area, `Light` rigor). The task's row carries `tasks.copy_setup_pass_id` (`insertCopySetupTask`, `packages/db`),
+  area plus the project-scoped hazards that list commands (so its run starts holding their claims and the guard lets
+  its start script run them), `Light` rigor). The task's row carries `tasks.copy_setup_pass_id` (`insertCopySetupTask`, `packages/db`),
   which keeps it off the Board (`listTasks`) and offers its lane the two tools; its workstream is planned in the
   pass's own batch, so it runs in the copy on the project's account, Claude Code or Codex, with that provider's
   judge on each Bash call. Its command env carries `PORT`, `TENDB_APP_URL` (the port 10db picked and wrote to
@@ -31,19 +32,34 @@ commands once and 10db saves them after checking them itself.
   app command itself in that fresh copy (`runCopyApp`, started shape) and probes the first page route; where the
   project has a dev login it signs in at the copy's own app with the copy's dev login, the handed one or else the
   saved one or the project's (`signedInLoad`), and loads that route; a sign-in that fails there leaves no copy
-  sign-in behind. Only a healthy run saves `copyAppCommand`, `copyTeardownCommand` (when the project has none) and a
-  handed `copyDevLoginCommand` (when the project has a dev login), with one Activity line. An
+  sign-in behind. Only a healthy run saves, with one Activity line: the handed app command folded into
+  `appStartCommand` (`withCopyBranch`, `foldCommands`: an `if TENDB_COPY_ID` branch, the builder's own text kept
+  as the folder branch, a command handed back unchanged not wrapped again) with `copiesRunApp` on,
+  `copyTeardownCommand` when the project has none, and a handed `copyDevLoginCommand` folded into
+  `devLoginCommand` the same way when the project has a dev login. The tool input keeps its names; the project
+  has one field per intent. A command the project's `10db.json` names is never saved: a different one handed in
+  answers `cannot` before anything runs (it is changed in the file). An
   unhealthy run runs the teardown again, restores and answers `cannot`; only Try Again re-enters. The last clean
   teardown (the handed one, else the last recorded one) is pinned as the pass's as soon as the session ends, a
   stop included, when none is pinned.
+- **The brief runs the saved command first** (`copySetupTask`): when the project's start command runs in copies (`copyStartCommand`), whatever the failure,
+  it says to run it as it is, give the call the longest tool timeout (a start may build a database and a tool call has
+  its own limit; fall back to a background run with a log under the copy's run folder), keep it and its teardown when it
+  brings the app up, and change it only for a failure it shows. A timed-out start never sends a session
+  (`pass-apps.ts`: `timedOut` fails the pass at App for Try Again).
+- **The setup task holds the project's claims for its run**: its areas are the setup area plus each project-scoped
+  hazard that lists commands, so the run starts holding them and the guard lets its start script run those commands. It
+  commits nothing, so the runner skips `migrationsBaseFirst` for it (a `held` result would drop the claim, a conflict
+  would turn the lane into a merge). Its own check of the handed commands records its log with `copyLog`, read through
+  `GET /passes/:passId/copy-log` like the pass app's.
 - `delivery/pass-copy.ts` runs the setup at `setting_up` and, once it answers `saved`, starts the pass's app with
   the saved command like any pass's.
 - `save_copy_setup` takes a dev login only for copies (`copyDevLoginCommand`): the brief hands the session the
   project's dev login and asks for one that signs in at `$TENDB_APP_URL` to the copy's own data when the project's
   doesn't. It is handed on, as the other commands are, only as a Bash call of the session that exited 0, one naming
   an account off the reserved test domains is refused unrun (`realAccountProblem`, as `save_dev_login` refuses it),
-  and it is checked only at the copy. It runs only in copies (`devLoginAt`), so nothing the session wrote runs in
-  the builder's folder, and the project's own dev login is never changed; setting a project's sign-in up stays
+  and it is checked only at the copy. It runs only in copies (its branch of the folded command), so nothing the
+  session wrote runs in the builder's folder, and the folder branch stays the builder's own text; setting a project's sign-in up stays
   `save_dev_login`'s.
   Every run of the saved commands is under the gate runner's sandbox with the project's switches: 10db's
   check and each later copy start (`runCopyApp` over `gateRunner`), the teardown here and at retire
@@ -67,8 +83,8 @@ commands once and 10db saves them after checking them itself.
   so the lane the scheduler launched does not park at the load guard. The setup clock does not charge a lane
   parked at a hold (`waitsAtHold`). A self-update does not drain while a pass copy is making, setting up or
   starting (`self-update/AGENTS.md`).
-- **A sign-in-only setup** (`isSignInOnly`: a saved copy app command and teardown, a project dev login, no copy dev
-  login, and the failure that sent the pass to setup was the dev login not signing in at an app that answered,
+- **A sign-in-only setup** (`isSignInOnly`: a start command copies run (`copyStartCommand`) and a teardown, a project
+  dev login with no copy branch (`unfoldCommand`), and the failure that sent the pass to setup was the dev login not signing in at an app that answered,
   `CopySetupStart.signIn`; a setup resumed after a restart is briefed as for an app that did not start) hands the saved app and teardown back unchanged: `takeHandOver` relaxes the run and order checks only when the
   handed app and teardown both equal the saved pair, else each needs a clean run of the session's own; the copy dev
   login always does, and 10db's own check starts the app and verifies the sign-in before saving anything.

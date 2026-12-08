@@ -7,6 +7,9 @@ import { StoredEvalCoverageDetail } from './eval-coverage';
 import { ProjectHarnesses } from './harnesses';
 import { USAGE_HANDOFF_AT, USAGE_HANDOFF_MAX, USAGE_HANDOFF_MIN } from './accounts';
 import { AllowedCommands } from './allowed-commands';
+import { PROJECT_COMMAND_MAX_CHARS } from './app-commands';
+import { AppUrl } from './app-url';
+import { ProjectRepoFileDto } from './project-file';
 import { AuthoringPrompt, HoldCause } from './assumptions';
 import { CriterionMark } from './criterion-marks';
 import { AUTO_CEILING_DEFAULTS, AUTO_START_PER_DAY_DEFAULT } from './auto-ceiling';
@@ -573,12 +576,12 @@ export const NAME_LANDING_BRANCH = 'Name the branch new tasks land in';
  */
 export const PRECHECK_NEEDS_GATE = 'A pre-check needs a gate command: set a gate command first';
 
+export { PROJECT_COMMAND_MAX_CHARS } from './app-commands';
+export { AppUrl, isLoopbackOrigin } from './app-url';
+
 /** What a project that delivers locally must have before its tasks default to separate copies. */
 export const LOCAL_COPY_DEFAULT_NEEDS =
   'Separate copies as the default need copies turned on and a gate command: set both first';
-
-/** The longest command a project setting holds: a copy's app command may carry a proxy and a dev server. */
-export const PROJECT_COMMAND_MAX_CHARS = 6000;
 
 /**
  * A new project's placement with what it left out filled in: separate copies wherever it can run
@@ -663,6 +666,8 @@ export const ProjectInput = z
     autoStart: z.boolean().default(false),
     /** The most tasks Auto-start starts in a day. */
     autoStartPerDay: z.int().min(1).default(AUTO_START_PER_DAY_DEFAULT),
+    /** A run's question the builder already answered is answered with that answer, with no card to wait on. */
+    answerFromRecords: z.boolean().default(false),
     /** How finished work leaves the machine: on the checked-out branch, or as a batch's pull request. */
     delivery: z.enum(Delivery).default(Delivery.Local),
     /** The branch on `origin` a batch is cut from and its pull request targets. */
@@ -726,8 +731,12 @@ export const ProjectInput = z
     localCopies: z.boolean().optional(),
     /** Run when a copy is retired; optional, and a copy without one is retired with nothing to run. */
     copyTeardownCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
-    /** Prints a separate copy's own app address; null when copies serve no app of their own. */
-    copyAppCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
+    /** Left empty, the repository's own `up` target or script fills it (see `ProjectDto`). */
+    appStartCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
+    /** Left empty, the repository's own `dev-login` target or script fills it. */
+    devLoginCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
+    /** Whether a separate copy runs the start command for an app of its own. */
+    copiesRunApp: z.boolean().default(false),
   })
   .refine((p) => p.nudgePct > p.handoffPct, {
     message: 'nudgePct must be above handoffPct',
@@ -778,37 +787,6 @@ export const ProjectInput = z
   .transform((p) => ({ ...p, ...resolvedPlacement(p) }));
 export type ProjectInput = z.input<typeof ProjectInput>;
 export type ProjectConfig = z.output<typeof ProjectInput>;
-
-/** The loopback hosts a project's app address may name: this Mac, never another machine. */
-const LOOPBACK_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
-
-/**
- * Whether `raw` is exactly an `http` or `https` origin on a loopback host (`localhost`, a name under
- * `.localhost`, `127.0.0.1` or `[::1]`), any port: no path, no query, no credentials, written as the
- * browser writes the origin.
- */
-export function isLoopbackOrigin(raw: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return false;
-  }
-  return (
-    (url.protocol === 'http:' || url.protocol === 'https:') &&
-    url.origin === raw &&
-    (LOOPBACK_HOSTS.includes(url.hostname) || url.hostname.endsWith('.localhost'))
-  );
-}
-
-/** Where the builder's dev server answers (Workbench spec §10): a loopback origin only. */
-export const AppUrl = z
-  .string()
-  .refine(
-    isLoopbackOrigin,
-    'An app address is an http origin on this Mac, such as http://localhost:8800',
-  );
-export type AppUrl = z.infer<typeof AppUrl>;
 
 /** Names the app address a dev login signs in on: the shared app's, or a separate copy's own. */
 export const APP_URL_VARIABLE = 'TENDB_APP_URL';
@@ -908,6 +886,8 @@ export const ProjectDto = z.object({
   /** A daemon without the lane pull answers neither, which reads as off. */
   autoStart: z.boolean().default(false),
   autoStartPerDay: z.int().default(AUTO_START_PER_DAY_DEFAULT),
+  /** A daemon that can't answer from records says nothing, which reads as off. */
+  answerFromRecords: z.boolean().default(false),
   delivery: z.enum(Delivery),
   baseBranch: z.string(),
   landing: z.enum(ProjectLanding),
@@ -943,21 +923,23 @@ export const ProjectDto = z.object({
   /** Allows a separate copy for a task of a local-delivery project. */
   localCopies: z.boolean(),
   /**
-   * Run when a copy is retired; null when the project has none. It and the two commands below see
-   * `TENDB_COPY_ID`, a fixed 12-hex token, and `TENDB_COPY_NAME`, the copy's readable name, for what
-   * a person sees (compose projects, databases, volumes).
+   * Run when a copy is retired; null when the project has none. It, `appStartCommand` and
+   * `devLoginCommand` are each one command for the folder and for copies. Each is told `TENDB_COPY_ID`
+   * (a fixed 12-hex token in a copy, empty in the folder), `TENDB_APP_URL` and `PORT`, and in a copy
+   * `TENDB_COPY_NAME`, the copy's readable name, for what a person sees (compose projects, databases,
+   * volumes).
    */
   copyTeardownCommand: z.string().nullable(),
   /**
-   * Run in a copy's folder: starts the copy's own app if it is not running and prints its address
-   * last. Null when copies serve no app, so their pictures wait for the landing.
+   * Whether a separate copy runs `appStartCommand` for an app of its own, so its pictures are taken
+   * there before the work lands (`copyStartCommand`). False: they wait for the landing.
    */
-  copyAppCommand: z.string().nullable(),
+  copiesRunApp: z.boolean(),
   /**
-   * Run in a copy's folder in place of `devLoginCommand`: signs a browser in at a copy that runs its
-   * own backend. Null when copies sign in with the project's dev login.
+   * What the committed `10db.json` says; absent when there is none. The three commands above and
+   * `copiesRunApp` already have it applied (`overlayProjectFile`).
    */
-  copyDevLoginCommand: z.string().nullable(),
+  repoFile: ProjectRepoFileDto.optional(),
   /** Where the builder's dev server answers; null when the project has not said. */
   appUrl: AppUrl.nullable(),
   /** Prints a URL or path on the app's address that signs a browser in; null when the app needs none. */
@@ -975,8 +957,9 @@ export const ProjectDto = z.object({
   /**
    * Brings the project's dev stack up (Ampsio's `make up`): run once by 10db, in the project's folder
    * under the gate's sandbox with Docker allowed, when a picture or the dev login finds nothing
-   * answering at the app address. It is expected to return once the stack is started; null when the
-   * builder keeps the stack up.
+   * answering at the app address. With `copiesRunApp` a copy runs it too, and may print its app's
+   * address last. It is expected to return once the stack is started; null when the builder keeps the
+   * stack up.
    */
   appStartCommand: z.string().nullable(),
   /**
@@ -1041,6 +1024,7 @@ export const ProjectPatch = z
     /** Off stops new pulls; running work is left alone. */
     autoStart: z.boolean(),
     autoStartPerDay: z.int().min(1),
+    answerFromRecords: z.boolean(),
     delivery: z.enum(Delivery),
     baseBranch: BranchName,
     landing: z.enum(ProjectLanding),
@@ -1081,10 +1065,8 @@ export const ProjectPatch = z
     localCopies: z.boolean(),
     /** Blank or null forgets it. */
     copyTeardownCommand: ProjectCommand.nullable(),
-    /** Run under the gate's sandbox in a copy's folder for its app address; blank or null forgets it. */
-    copyAppCommand: ProjectCommand.nullable(),
-    /** Run under the gate's sandbox in a copy's folder in place of the dev login; blank or null forgets it. */
-    copyDevLoginCommand: ProjectCommand.nullable(),
+    /** Whether a separate copy runs the start command for an app of its own. */
+    copiesRunApp: z.boolean(),
     /** Where Open Page goes; null forgets it. */
     appUrl: AppUrl.nullable(),
     /** Run under the gate's sandbox before pictures; blank or null forgets it. */
@@ -1204,6 +1186,29 @@ export const BlockedReason = z.object({
 });
 export type BlockedReason = z.infer<typeof BlockedReason>;
 
+/** Why a dependency still holds up the task that waits on it. */
+export const DependencyHold = {
+  /** It is not finished yet. */
+  Unfinished: 'unfinished',
+  /** It finished, and its work is not on the base yet. */
+  Unlanded: 'unlanded',
+  /** It, or its latest run, was cancelled. */
+  Cancelled: 'cancelled',
+  /** Its latest run failed. */
+  Failed: 'failed',
+  /** It finished, but its pull request closed without merging or its batch was abandoned. */
+  Unmerged: 'unmerged',
+} as const;
+export type DependencyHold = (typeof DependencyHold)[keyof typeof DependencyHold];
+
+/** A dependency that is not done, as the task that waits on it names it. */
+export const UnmetDependency = z.object({
+  taskId: TaskId,
+  title: z.string(),
+  hold: z.enum(DependencyHold),
+});
+export type UnmetDependency = z.infer<typeof UnmetDependency>;
+
 export const TaskDto = z.object({
   id: TaskId,
   projectId: ProjectId,
@@ -1269,6 +1274,8 @@ export const TaskDto = z.object({
   boardOrder: z.number(),
   boardColumnId: BoardColumnId.nullable(),
   dependsOn: z.array(TaskId),
+  /** The dependencies that are not done, set on an open task that has one; absent otherwise. */
+  unmetDependencies: z.array(UnmetDependency).min(1).optional(),
   boardStatus: z.enum(BoardStatus),
   /** Set only while `boardStatus` is Blocked. */
   blocked: BlockedReason.optional(),

@@ -10,6 +10,7 @@ import {
   type WorkstreamDto,
   type WorkstreamId,
 } from '@10db/contracts';
+import type { WaitCycle } from '@10db/db';
 import { CauseChoice } from '../inbox';
 import { STALL, STALL_MINUTE_MS, UNCOUNTED_WAITS } from './thresholds';
 
@@ -18,6 +19,8 @@ export const StallAction = {
   CancelRun: 'Cancel Run',
   RetryDependency: CauseChoice.RetryDependency,
   CancelWaiting: CauseChoice.CancelWaiting,
+  DropDependency: CauseChoice.DropDependency,
+  CancelBlocker: 'Cancel Blocking Run',
   AbandonBatch: 'Abandon Batch',
   KeepWaiting: 'Keep Waiting',
 } as const;
@@ -31,6 +34,8 @@ export interface QueuedRun {
   readonly run: Pick<WorkstreamDto, 'id' | 'projectId' | 'taskId' | 'batchId' | 'state'>;
   readonly title: string;
   readonly wait: QueueWait;
+  /** Set when the run waits for itself through a batch (`dependencyWaits`). */
+  readonly cycle?: WaitCycle | null;
 }
 
 /** A run's gate process that is alive now, as the sweep saw it. */
@@ -91,6 +96,8 @@ export interface Stall {
   readonly dependencyRunId: WorkstreamId | null;
   /** The queued runs Cancel Waiting Tasks cancels. */
   readonly waitingRunIds: readonly WorkstreamId[];
+  /** The step of a wait cycle that Drop Dependency and Cancel Blocking Run take out. */
+  readonly cycle?: WaitCycle | null;
 }
 
 export const runStallKey = (id: WorkstreamId): string => `stuck:run:${id}`;
@@ -132,11 +139,18 @@ export function findStalls(input: StallInput): Stall[] {
   const stall = (s: Omit<Stall, 'fingerprint' | 'since'> & { since: string }): Stall => ({
     ...s,
     since: earliest(s.key, s.since),
-    fingerprint: [s.title, s.reason, s.actions.join(',')].join('\n'),
+    fingerprint: [
+      s.title,
+      s.reason,
+      s.actions.join(','),
+      ...(s.cycle ? [`${s.cycle.runId} ${s.cycle.dependsOnId}`] : []),
+    ].join('\n'),
   });
+  const wayOut = (cycle: WaitCycle | null): StallAction[] =>
+    cycle === null ? [] : [StallAction.DropDependency, StallAction.CancelBlocker];
 
   const runStalls = new Map<WorkstreamId, Stall>();
-  for (const { run, title, wait } of input.queued) {
+  for (const { run, title, wait, cycle = null } of input.queued) {
     const counts =
       wait.endless || (!UNCOUNTED_WAITS.has(wait.kind) && older(wait.since, STALL.queuedMs));
     if (!counts) continue;
@@ -157,11 +171,13 @@ export function findStalls(input: StallInput): Stall[] {
         since: wait.since,
         actions: [
           StallAction.CancelRun,
+          ...wayOut(cycle),
           ...(retry !== null ? [StallAction.RetryDependency] : []),
           ...(abandon ? [StallAction.AbandonBatch] : []),
         ],
         dependencyRunId: retry,
         waitingRunIds: [run.id],
+        cycle,
       }),
     );
   }
@@ -178,6 +194,8 @@ export function findStalls(input: StallInput): Stall[] {
       if (unfinished.length === 0 || stuck.length !== unfinished.length) continue;
       for (const m of unfinished) folded.add(m.id);
       const finished = members.length - unfinished.length;
+      // The batch's card stands in for its runs' cards, so it keeps their way out of a cycle.
+      const cycle = stuck.find((s) => s.cycle)?.cycle ?? null;
       stalls.push(
         stall({
           key: batchStallKey(batch.id),
@@ -193,9 +211,15 @@ export function findStalls(input: StallInput): Stall[] {
           since: stuck
             .map((s) => s.since)
             .reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)),
-          actions: [StallAction.KeepWaiting, StallAction.CancelWaiting, StallAction.AbandonBatch],
+          actions: [
+            StallAction.KeepWaiting,
+            StallAction.CancelWaiting,
+            StallAction.AbandonBatch,
+            ...wayOut(cycle),
+          ],
           dependencyRunId: null,
           waitingRunIds: unfinished.map((m) => m.id),
+          cycle,
         }),
       );
     } else if (

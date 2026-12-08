@@ -116,6 +116,7 @@ import {
   PersonInput,
   PickSize,
   PreviewSignInDto,
+  ProjectCommandsDto,
   TaskPreviewDto,
   TaskPreviewOpenDto,
   ProjectId,
@@ -2271,6 +2272,9 @@ export function createApp(deps: ApiDeps) {
     .get('/projects/:projectId/pass-start', async (c) =>
       c.json(await deps.services.passStart(ProjectId.parse(c.req.param('projectId')))),
     )
+    .get('/passes/:passId/copy-log', async (c) =>
+      c.json(await deps.services.passCopyLog(PassId.parse(c.req.param('passId')))),
+    )
     .get('/passes/:passId/close', async (c) =>
       c.json(await deps.services.passClosePreview(PassId.parse(c.req.param('passId')))),
     )
@@ -3223,6 +3227,25 @@ export function createApp(deps: ApiDeps) {
     .post('/projects/:projectId/pictures/sign-in-check', async (c) =>
       c.json(await deps.services.checkSignIn(ProjectId.parse(c.req.param('projectId')))),
     )
+    .get('/projects/:projectId/commands', async (c) =>
+      c.json(
+        ProjectCommandsDto.parse(
+          await deps.services.projectCommands(ProjectId.parse(c.req.param('projectId'))),
+        ),
+      ),
+    )
+    .get('/projects/:projectId/commands/shot', (c) =>
+      c.body(
+        deps.services.projectCommandsShot(ProjectId.parse(c.req.param('projectId'))),
+        200,
+        // Each sign-in replaces the picture at this one address.
+        { ...PICTURE_HEADERS, 'cache-control': 'private, no-store' },
+      ),
+    )
+    .post('/projects/:projectId/commands/test', (c) => {
+      deps.services.testProjectCommands(ProjectId.parse(c.req.param('projectId')));
+      return c.body(null, 202);
+    })
     .post('/projects/:projectId/preview/sign-in', async (c) =>
       c.json(
         PreviewSignInDto.parse(
@@ -3514,6 +3537,10 @@ export function createApp(deps: ApiDeps) {
     .post('/settings/self-update/install-now', (c) => {
       if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
       return c.json(deps.selfUpdate.installNow());
+    })
+    .post('/settings/self-update/dismiss-updated', (c) => {
+      if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
+      return c.json(deps.selfUpdate.dismissUpdated());
     })
     .get('/settings/keep-awake', (c) => c.json(deps.services.keepAwake()))
     .put(

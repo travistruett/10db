@@ -76,7 +76,8 @@ GitHub builds the app, so nothing compiles on your Mac. `make install-app` insta
 | Install or update 10db from main     | quit 10db (⌘Q), then `make install-app`, then open 10db                              |
 | Something's wrong with the new build | quit 10db, then `make rollback-app` (it prints the matching database backup command) |
 
-Once installed, 10db updates itself from `main` when nothing is mid-session; Settings › Updates turns that off.
+Once installed, 10db follows `main`: when a newer build is ready, an Update button appears at the top right.
+Settings › Updates can have 10db install updates by itself instead, when nothing is mid-session.
 The build is unsigned, so install it only this way: Gatekeeper refuses a copy opened from a download. Backups,
 rollback and the self-update are covered in [Install and update](docs/install.md).
 

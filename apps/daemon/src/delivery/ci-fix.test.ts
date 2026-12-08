@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BatchDto, RequiredCheckJobDto, TaskId } from '@10db/contracts';
 import { getBatch, getTask, listBatches, listTasks, listWorkstreams } from '@10db/db';
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { pathOf, shipped } from '../../test/delivery-worlds';
 import { ManualClock } from '../clock';
+import { stagedCiLogsDir } from './ci-fix-logs';
 import { createPrWatch, type PrWatch } from './index';
 
 const INTERVAL = 120_000;
@@ -225,10 +226,13 @@ describe('starting a fix when a required check fails', () => {
     // The fix ends having changed nothing; the head is still the failing one.
     const [fix] = fixBatches(root);
     const ws = h.only(listWorkstreams(h.store.db, { batchId: fix?.id ?? root.id }));
+    const staged = stagedCiLogsDir(realpathSync(h.ctx.worktreeRoot), fix?.id ?? root.id);
+    expect(existsSync(staged)).toBe(true);
     h.settle(ws.id, 'DONE');
     h.shipper.checkBatch(fix?.id ?? root.id);
     await h.jobs.idle();
     expect(getBatch(h.store.db, fix?.id ?? root.id).state).toBe('CLOSED');
+    expect(existsSync(staged)).toBe(false);
     await round(second);
     await round(second);
     expect(fixBatches(root)).toHaveLength(1);
@@ -372,7 +376,7 @@ describe('one check failing for one cause on several pull requests', () => {
   it('that fails on the base too gets one fix task of the base, which they all wait for', async () => {
     const started: TaskId[] = [];
     const w = watcher({ startTask: (id) => started.push(id) });
-    h.gh.baseFailing.add('deny');
+    h.gh.baseNotGreen.set('deny', 'failing');
     const [first, second] = await twoFailingAlike(w);
 
     const red = cardBody(/^main is red/);
@@ -404,6 +408,8 @@ describe('a refused fix cut', () => {
 
     expect(fixBatches(root)).toEqual([]);
     expect(getBatch(h.store.db, root.id).ciStopped).toBe('no_cut');
+    // The deleted batch's staged logs went with it.
+    expect(readdirSync(join(realpathSync(h.ctx.worktreeRoot), 'ci-logs'))).toEqual([]);
     // The cut's own refusal card, and the stop card in the write that deleted the batch.
     expect(h.cards()).toHaveLength(2);
     expect(h.cards().filter((c) => c.title.startsWith('CI still failing on'))).toHaveLength(1);

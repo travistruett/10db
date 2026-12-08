@@ -29,6 +29,8 @@ export const PassStartPageDto = z.object({
   /** What the page is called (`pageLabel`). */
   label: z.string(),
   route: z.string().nullable(),
+  /** With no route: why, in words the picker shows. */
+  noRouteReason: z.string().optional(),
   /** When a file under the area last changed; null when none is in the repository yet. */
   lastChangedAt: Timestamp.nullable(),
   /** The task that holds the page now; a page taken by a pass waits for it. */

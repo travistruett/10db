@@ -166,6 +166,17 @@
   order: 3;
 }
 
+/* The update's control keeps the window's top right corner, past the view's actions. Where a view drew no title
+   row, the first of the frame's parts at the end takes the free space: the sharing icon, or else this. */
+.titleRow [data-update] {
+  order: 4;
+  margin-left: auto;
+}
+
+.titleRow [data-sharing] ~ [data-update] {
+  margin-left: 0;
+}
+
 .titleRow :global(.mantine-Button-root),
 .titleRow :global(.mantine-Input-input),
 .titleRow :global(.mantine-ActionIcon-root) {

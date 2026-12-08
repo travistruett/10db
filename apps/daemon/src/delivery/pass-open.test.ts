@@ -41,6 +41,7 @@ import {
   openPass,
   passBranchName,
   recoverBatches,
+  retryPassCopy,
   type PassCopyDeps,
   type PassOpenInput,
   type PutBackKeptWork,
@@ -318,6 +319,7 @@ describe('a pass opens in its own copy', () => {
       restart: () => Promise.resolve(),
       stop: () => Promise.resolve(),
       address: () => null,
+      copyLog: () => Promise.resolve(''),
     },
     setup: {
       run: () => Promise.resolve({ kind: 'cannot', problem: 'no setup here', tried: [] }),
@@ -438,6 +440,11 @@ describe('a pass opens in its own copy', () => {
     );
     await waitFor(() => copyOf(opened.pass.id).state === 'failed');
     expect(getBatch(h.store.db, opened.batch.id).state).toBe('CUTTING');
+    // One card names the step that failed and why.
+    const failedCards = () => h.cards().filter((card) => card.title.includes('Polish pages'));
+    expect(failedCards()).toHaveLength(1);
+    expect(failedCards()[0]?.title).toContain('the Copy step');
+    expect(failedCards()[0]?.body).toContain('git filters');
 
     await startAbandon(
       {
@@ -450,9 +457,64 @@ describe('a pass opens in its own copy', () => {
 
     expect(getPass(h.store.db, opened.pass.id)).toMatchObject({ state: 'ABANDONED' });
     expect(copyOf(opened.pass.id)).toMatchObject({ state: 'gone', folder: null });
+    expect(failedCards()).toHaveLength(0);
     expect(getBatch(h.store.db, opened.batch.id)).toMatchObject({
       state: 'ABANDONED',
       worktreePath: null,
     });
+  });
+
+  it("stops at the Setup step when 10db.json's setup action fails, and Try Again runs it again with no setup session", async () => {
+    harness();
+    const people = page('People: UI work', ['people']);
+    let starts = 0;
+    let sessions = 0;
+    const runs = createPassCopyRuns(h.ctx, {
+      apps: {
+        ...copyDeps.apps,
+        ensure: () => {
+          starts += 1;
+          return Promise.resolve(
+            starts === 1
+              ? {
+                  up: false,
+                  stack: false,
+                  problem: 'The setup action "Install" in 10db.json failed (exit 1)',
+                  tried: [],
+                  tail: 'no lockfile',
+                  setupAction: true,
+                }
+              : { up: true, appUrl: null },
+          );
+        },
+      },
+      setup: {
+        run: () => {
+          sessions += 1;
+          return Promise.resolve({ kind: 'cannot', problem: 'no setup here', tried: [] });
+        },
+      },
+    });
+    const opened = await openPass(
+      h.ctx,
+      { projectId: h.project.id, name: 'Polish pages', taskIds: [people.id] },
+      { ...LEASE, copies: runs },
+    );
+    await waitFor(() => copyOf(opened.pass.id).state === 'failed');
+    expect(copyOf(opened.pass.id)).toMatchObject({
+      failedStep: 'setup_action',
+      tail: 'no lockfile',
+    });
+    const failedCards = () => h.cards().filter((card) => card.title.includes('Polish pages'));
+    expect(failedCards()).toHaveLength(1);
+    expect(failedCards()[0]?.title).toContain('the Setup action step');
+    expect(failedCards()[0]?.body).toContain('no lockfile');
+
+    retryPassCopy(h.ctx, runs, opened.pass.id);
+    await waitFor(() => copyOf(opened.pass.id).state === 'ready');
+
+    expect(starts).toBe(2);
+    expect(sessions).toBe(0);
+    expect(failedCards()).toHaveLength(0);
   });
 });

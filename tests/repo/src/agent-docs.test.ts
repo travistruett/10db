@@ -190,6 +190,8 @@ describe('code layout', () => {
       'report-parts.tsx':
         "the Report's lines, each with one Open Card or View Task, not a card's answers",
       'report-view.tsx': "the Report's Back to Inbox, in its title row",
+      'resolved-detail.tsx':
+        "a closed card's Withdraw This Answer: it takes back a decision, and the card has no bar",
       'stakeholder-extras.tsx':
         'Copy for, Reply To and Withdraw, each beside the message it acts on',
       'system-card-list.tsx': "10db's own cards, never answered: each fix sits by its reason",

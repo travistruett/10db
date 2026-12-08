@@ -1,0 +1,48 @@
+import { spawn } from 'node:child_process';
+import { PassThrough } from 'node:stream';
+import type { Logger } from '../log';
+import { createStdioRpc, type StdioChild, type StdioRpc } from './stdio-rpc';
+
+export type CodexSpawn = (codexPath: string, env: Readonly<Record<string, string>>) => StdioChild;
+
+/** The JSON-RPC client of a `codex app-server` child. */
+export function createCodexRpc(child: StdioChild, log: Pick<Logger, 'warn'>): StdioRpc {
+  return createStdioRpc(child, log, 'codex app-server');
+}
+
+/**
+ * Runs the real `codex app-server`; its environment is exactly `env`. A program that cannot start
+ * is reported as an exit with a null code and the reason on stderr, like any other end.
+ */
+export const spawnAppServer: CodexSpawn = (codexPath, env) => {
+  const child = spawn(codexPath, ['app-server', '--stdio', '--strict-config'], {
+    env: { ...env },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const stderr = new PassThrough();
+  child.stderr.pipe(stderr, { end: false });
+  const listeners: ((code: number | null) => void)[] = [];
+  let ended = false;
+  const end = (code: number | null): void => {
+    if (ended) return;
+    ended = true;
+    for (const listener of listeners) listener(code);
+  };
+  child.on('exit', end);
+  child.on('error', (error: NodeJS.ErrnoException) => {
+    stderr.write(`${error.code ?? 'error'}: ${error.message}\n`, () => {
+      end(null);
+    });
+  });
+  return {
+    pid: child.pid,
+    stdin: child.stdin,
+    stdout: child.stdout,
+    stderr,
+    kill: (signal) => child.kill(signal),
+    once: (_event, listener) => {
+      listeners.push(listener);
+      return child;
+    },
+  };
+};

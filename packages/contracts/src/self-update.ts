@@ -8,10 +8,10 @@ export const CommitSha = z
 export type CommitSha = z.infer<typeof CommitSha>;
 
 /**
- * Why an app that is switched on will not update itself: what the builder can read under the switch.
- * `source`, `no-repository`, `not-in-applications` and `gh-missing` last until the app is replaced
- * or gh is installed; `unreachable` lasts while GitHub can't be asked; `failed` until the builder
- * touches the switch or main moves on.
+ * Why an app will not update: what the builder can read under the switch. `source`, `no-repository`,
+ * `not-in-applications` and `gh-missing` last until the app is replaced or gh is installed;
+ * `unreachable` lasts while GitHub can't be asked; `failed` until the builder asks again or main moves
+ * on.
  */
 export const SelfUpdateBlockerKind = z.enum([
   'source',
@@ -32,7 +32,7 @@ export type SelfUpdateBlockerDto = z.infer<typeof SelfUpdateBlockerDto>;
 
 /**
  * Why an available update does not wait for an idle moment: `failed` (its update failed and is not
- * tried again until main moves on or the builder touches the switch), `rolled-back` (the builder
+ * tried again until main moves on or the builder asks), `rolled-back` (the builder
  * rolled back from it), `unbuilt` (it has no finished build newer than the running one yet),
  * `fetching` (nothing is staged yet: its build is being fetched, or waited for while GitHub builds
  * it, which can take many minutes), `unreachable` (no staged build can install, because none is
@@ -50,11 +50,12 @@ export type SelfUpdateNotInstalling = z.infer<typeof SelfUpdateNotInstalling>;
 
 /**
  * `GET /settings/self-update`: whether 10db installs main's build by itself, and which commits are
- * involved. One setting for the whole app, on until the builder turns it off. What it follows is
- * not a setting: it is the repository the app was built for.
+ * involved. One setting for the whole app, off until the builder turns it on: until then a newer
+ * build waits to be asked for. What it follows is not a setting: it is the repository the app was
+ * built for.
  */
 export const SelfUpdateStatusDto = z.object({
-  /** The effective setting: the builder's choice, else on. */
+  /** The effective setting: the builder's choice, else off. */
   enabled: z.boolean(),
   /** True while the builder has made no choice, so `enabled` is the default. */
   isDefault: z.boolean(),
@@ -62,10 +63,20 @@ export const SelfUpdateStatusDto = z.object({
   runningCommit: CommitSha.nullable(),
   /** The commit at the head of main when 10db last saw it ahead of the running one; null otherwise. */
   availableCommit: CommitSha.nullable(),
+  /** The build fetched and checked for the available update; null while none is. */
+  readyCommit: CommitSha.nullable(),
+  /**
+   * The builder pressed Update or Install Now, and the update has neither installed nor failed. With
+   * `enabled` off, nothing installs while this is false.
+   */
+  installRequested: z.boolean(),
+  /** The running build, when an install put it there and the builder has not dismissed that. */
+  updatedTo: CommitSha.nullable(),
   /**
    * Why `availableCommit` is not going to install: null while it waits, drains or installs, and with
-   * none available. Install Now does nothing for `failed` or `rolled-back`; for `unbuilt`,
-   * `fetching` and `unreachable` the daemon remembers it, and drains the moment a build is staged.
+   * none available. Install Now tries a `failed` one again and does nothing for `rolled-back`; for
+   * `unbuilt`, `fetching` and `unreachable` the daemon remembers it, and drains the moment a build is
+   * staged.
    */
   notInstalling: SelfUpdateNotInstalling.nullable(),
   /** Minutes a staged build waits for an idle moment before the factory drains for it. */
@@ -100,11 +111,7 @@ export const SelfUpdateStatusDto = z.object({
     jobs: z.number().int().min(0),
     shapes: z.array(z.object({ id: ShapeId, title: z.string() })),
   }),
-  /**
-   * Why this app will not update itself, whatever the switch says; null when nothing stops it. The
-   * ones that last (a source run, a copy outside Applications, no repository, no gh) show even with
-   * the switch off; a GitHub that can't be reached and a failed update show only while it is on.
-   */
+  /** Why this app is not updating, whatever the switch says; null when nothing stops it. */
   blocker: SelfUpdateBlockerDto.nullable(),
 });
 export type SelfUpdateStatusDto = z.infer<typeof SelfUpdateStatusDto>;
@@ -118,10 +125,11 @@ export const SELF_UPDATE_SWITCH = 'Update 10db by itself';
 
 /**
  * What the builder can do about a shaping turn that holds the update, for the card and for Settings
- * alike. Stop only interrupts, and a hung session may not answer that; the switch ends the drain and
- * quitting ends the session whatever the session does.
+ * alike. Stop only interrupts, and a hung session may not answer that; Install Now and quitting end
+ * the session whatever the session does.
  */
-export const SHAPE_HOLD_WAY_OUT = `If it is stuck, open the conversation and press Stop. If that does not end it, turn ${SELF_UPDATE_SWITCH} off in Settings, which starts lanes again without the update, or quit 10db.`;
+export const SHAPE_HOLD_WAY_OUT =
+  'If it is stuck, open the conversation and press Stop. If that does not end it, press Install Now, or quit 10db.';
 
 /**
  * What every word of an update's hold says the builder can do: the daemon's waits and status line,

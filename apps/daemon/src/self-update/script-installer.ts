@@ -2,7 +2,7 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
-import { CommitSha, SELF_UPDATE_SWITCH } from '@10db/contracts';
+import { CommitSha } from '@10db/contracts';
 import { z } from 'zod';
 import { systemClock, type Clock, type Timer } from '../clock';
 import type { Logger } from '../log';
@@ -95,11 +95,6 @@ export interface ScriptInstaller {
    * stage after. An install under way is left running: it is what quits the app.
    */
   stop(): Promise<void>;
-  /**
-   * The builder turned the switch off: kills a stage under way, with the gh it started, and removes
-   * its folders. Later stages still run.
-   */
-  cancel(): Promise<void>;
   readonly outcome: SelfUpdateDeps['outcome'];
   /** The marker scripts/release/rollback-app.sh leaves: the commit of the app it replaced. */
   readonly rollback: SelfUpdateDeps['rollback'];
@@ -200,19 +195,15 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
   ): StageRun {
     const timeout = options.stageTimeoutMs ?? DEFAULT_STAGE_TIMEOUT_MS;
     let killGroup = (): void => undefined;
-    /** Set when the stage is killed on purpose, by `stop` or `cancel`, not by its deadline. */
-    let cancelled = false;
     /**
      * Marks a failure that left the kept build: the script builds the new one beside it and swaps
-     * it in whole, so a folder that still names `keep` is that build, whole. A stage killed on
-     * purpose keeps nothing, as the switch and a quit both forget the staged build.
+     * it in whole, so a folder that still names `keep` is that build, whole. A stage killed by a
+     * quit keeps nothing, as the quit forgets the staged build.
      */
     const failedKeeping = (
       failure: Extract<StageResult, { ok: false }>,
     ): Extract<StageResult, { ok: false }> =>
-      keep !== null && !cancelled && !stopped && stagedCommit() === keep
-        ? { ...failure, kept: true }
-        : failure;
+      keep !== null && !stopped && stagedCommit() === keep ? { ...failure, kept: true } : failure;
     const ended = new Promise<StageResult>((resolve) => {
       let child: ChildProcessByStdio<null, null, Readable>;
       try {
@@ -282,13 +273,11 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
         });
       });
       child.once('close', (code) => {
-        if (stopped || cancelled) {
+        if (stopped) {
           finish({
             ok: false,
             step: 'stage',
-            message: stopped
-              ? 'The install script was stopped: 10db quit.'
-              : `The install script was stopped: ${SELF_UPDATE_SWITCH} was turned off.`,
+            message: 'The install script was stopped: 10db quit.',
           });
           return;
         }
@@ -318,7 +307,6 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
     });
     return {
       kill: () => {
-        cancelled = true;
         killGroup();
       },
       ended,
@@ -381,8 +369,6 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
       stopped = true;
       await killCurrent();
     },
-
-    cancel: killCurrent,
 
     apply(staged) {
       const script = scriptIn(staged.dir);

@@ -46,6 +46,8 @@ export interface UpdateFacts {
   readonly latest: string | null;
   /** A release that failed its checks; it is not tried again until the builder asks. */
   readonly setAside: string | null;
+  /** A release CI's live test failed (`agent-checks.ts`); it waits until a later run passes it. */
+  readonly held: string | null;
 }
 
 /** What to do about npm's newest release. */
@@ -58,7 +60,8 @@ export function decideUpdate(facts: UpdateFacts): {
     return { kind: UpdateDecision.None, version: null };
   if (majorOf(latest) !== majorOf(facts.pin))
     return { kind: UpdateDecision.NewerMajor, version: latest };
-  if (latest === facts.setAside) return { kind: UpdateDecision.None, version: null };
+  if (latest === facts.setAside || latest === facts.held)
+    return { kind: UpdateDecision.None, version: null };
   return { kind: UpdateDecision.Adopt, version: latest };
 }
 

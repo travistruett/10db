@@ -13,13 +13,8 @@ import {
 } from './codex-home';
 import { readCodexMcpAuth, type McpAuthState } from './codex-mcp-auth';
 import { InitializeResponse } from './codex-protocol';
-import {
-  CodexRpcError,
-  createCodexRpc,
-  spawnAppServer,
-  type CodexRpc,
-  type CodexSpawn,
-} from './codex-rpc';
+import { StdioRpcError, type StdioRpc } from './stdio-rpc';
+import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
 import { codexYourServers } from './codex-your-servers';
 import { stopLoginProcess } from './login-stop';
 import {
@@ -90,7 +85,7 @@ function plainHttpsHref(url: string): string | null {
 }
 
 interface OpenHome {
-  readonly rpc: CodexRpc;
+  readonly rpc: StdioRpc;
   readonly call: CodexCall;
   readonly threadId: string;
   readonly home: string;
@@ -168,7 +163,7 @@ export async function openCodexHome(
   } catch (error) {
     await close();
     if (error instanceof McpSignInError) throw error;
-    if (error instanceof CodexRpcError) throw new McpSignInError('Codex could not start.');
+    if (error instanceof StdioRpcError) throw new McpSignInError('Codex could not start.');
     throw error;
   } finally {
     timer.cancel();
@@ -196,7 +191,7 @@ export async function codexMcpAuthStatus(
     return await Promise.race([read, deadline]);
   } catch (error) {
     if (error instanceof McpSignInError) throw error;
-    if (error instanceof CodexRpcError)
+    if (error instanceof StdioRpcError)
       throw new McpSignInError('Codex could not report the sign-ins.');
     throw error;
   } finally {
@@ -296,7 +291,7 @@ export async function startCodexMcpSignIn(
     settle({ ok: false, message: 'The sign-in did not start.' });
     await outcome;
     if (error instanceof McpSignInError) throw error;
-    if (error instanceof CodexRpcError)
+    if (error instanceof StdioRpcError)
       throw new McpSignInError(
         PORT_IN_USE.test(error.message) ? PORT_MESSAGE : 'Codex could not start the sign-in.',
       );

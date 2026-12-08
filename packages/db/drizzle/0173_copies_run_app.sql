@@ -1,0 +1,1 @@
+ALTER TABLE `projects` ADD `copies_run_app` integer DEFAULT false NOT NULL;

@@ -94,9 +94,21 @@ const DaemonEnv = z.object({
   TENDB_LIVE_CLAUDE: z.enum(['0', '1']).optional(),
   // Test only: with TENDB_LIVE_CLAUDE, runs auto-mode.live.test.ts's Bedrock rows too.
   TENDB_LIVE_BEDROCK: z.enum(['0', '1']).optional(),
-  // Test only: with TENDB_LIVE_CLAUDE, runs the API-key row of lane-sandbox.live.test.ts's OAuth MCP rows on
-  // the key in ANTHROPIC_API_KEY. A key never goes in a session or a file.
+  // Test only: with TENDB_LIVE_CLAUDE, runs the API-key row of lane-sandbox.live.test.ts's OAuth MCP rows, and
+  // claude-adapter.live.test.ts on a keyed account, on the key in ANTHROPIC_API_KEY. A key never goes in a
+  // session or a file.
   TENDB_LIVE_API_KEY: z.enum(['0', '1']).optional(),
+  // Test only: the npm release claude-adapter.live.test.ts and codex.live.test.ts run on in place of the pin,
+  // fetched and checked against the registry's checksum. CI's agent-cli-check workflow sets them to try a
+  // release before the daemon adopts it.
+  TENDB_LIVE_RELEASE_CLAUDE: z
+    .string()
+    .regex(/^\d+\.\d+\.\d+$/)
+    .optional(),
+  TENDB_LIVE_RELEASE_CODEX: z
+    .string()
+    .regex(/^\d+\.\d+\.\d+$/)
+    .optional(),
   // Test only: the builder's signed-in OAuth MCP server the live OAuth rows connect: `<name>` (Linear's server
   // under that name) or `<name>=<https url>`.
   TENDB_LIVE_OAUTH_SERVER: z.string().min(1).optional(),

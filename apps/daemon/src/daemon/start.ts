@@ -319,6 +319,8 @@ import {
   countPrunedBackups,
   createFinishedWorkSweep,
   createHandMadeFolderLook,
+  createTryCopies,
+  type TryCopies,
   removeMergedBranches,
   resolvePnpm,
   queuePassSettle,
@@ -352,6 +354,8 @@ import {
   startPendingChangeTasks,
 } from '../assumptions';
 import { createCopySetup } from '../copy-setup';
+import { watchProjectFiles } from '../project-file';
+import { createProjectFileProposer } from './project-file-proposal';
 import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
@@ -438,6 +442,10 @@ import {
   raiseNoSignInOffer,
   raisePassLocalhostCard,
   raisePictureSignInCard,
+  clearUnprovenSignInCard,
+  noteSignInSetupTry,
+  settleEndedSignInSetup,
+  unprovenSignInCard,
   withdrawStaleConversationCards,
 } from '../inbox';
 import { repairKnowledgeIndex } from '../knowledge';
@@ -542,6 +550,7 @@ import {
   createFirstLoad,
   createSignedInLoad,
   createSignInReporter,
+  createCommandRecorder,
   launchChromium,
   refusedCamera,
   MISSED_AFTER_MS,
@@ -563,6 +572,7 @@ import {
   appAnswers,
   createPassApps,
   createWorktreePreviews,
+  openPreviewLedger,
   startPreview,
   type Preview,
 } from '../preview';
@@ -750,7 +760,7 @@ import {
   createEvalSuggester,
   subscribeEvalAssessment,
 } from '../evals';
-import { droppingWrite } from './release-dependents';
+import { droppingEdgeWrite, droppingWrite } from './release-dependents';
 import { createServices } from './services';
 import {
   allSandboxRootsOf,
@@ -902,6 +912,8 @@ export interface DaemonOptions {
   readonly fetch?: typeof fetch;
   /** The `fetch` a Plan session's Figma tools post a mock-up with and read assets with; the real one by default. */
   readonly figmaFetch?: typeof fetch;
+  /** Opens a Plan mock-up's Figma frame in the builder's browser; `/usr/bin/open` by default. */
+  readonly openUrl?: (url: string) => Promise<void>;
   /** Opens a pass's copy in the builder's editor; `open -a` by default. */
   readonly folderOpener?: FolderOpener;
   /**
@@ -1159,6 +1171,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     createStore(db, () => clock.now()),
     bus,
   );
+  // How each project's app commands last went, for Settings.
+  const commandRan = createCommandRecorder(state, logger.child({ component: 'command-runs' }));
   // Who holds Your folder (a lane, a chat's turn, a takeover), and the waits for it: memory only, so a
   // restart drops the waits.
   const folderHold = createFolderHold({ state, bus });
@@ -1361,8 +1375,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       runner !== null &&
       (!runner.isRunning(id) || runner.isParked(id) || isLaneWaitingOnCard(state.db, id)),
   });
-  let answerBatchCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
-  let answerOutOfMovesCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
+  let answerBatchCard: ReturnType<typeof createBatchCardAnswers> | null = null;
+  let answerOutOfMovesCard: ReturnType<typeof createOutOfMovesAnswers> | null = null;
   let answerStallCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
   let answerAccountCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
   let answerAutoCeilingCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
@@ -1603,10 +1617,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       if (!runner) throw new RunnerNotStartedError('plan');
       return applyPlanAnswer(runner, ctx, item, answer);
     },
-    onFlagAnswer: (item, answer) => {
+    onFlagAnswer: (item, answer, context) => {
       runner?.retryTurn(item, answer);
-      answerBatchCard?.(item, answer);
-      answerOutOfMovesCard?.(item, answer);
+      answerBatchCard?.(item, answer, context);
+      answerOutOfMovesCard?.(item, answer, context);
       answerAccountCard?.(item, answer);
       answerAutoCeilingCard?.(item, answer);
       answerGitCard?.(item, answer);
@@ -1958,8 +1972,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   if (sandboxRoots !== null) {
     logSweep(sweepSystemTempFiles(sandboxRoots.systemTemps), "10db's files");
   }
-  // Every command a separate copy runs is told the copy's name beside its id.
-  const copyName = (copyId: CopyId) => getCopyName(state.db, copyId);
+  // Every command a separate copy runs is told the copy's name beside its id. A command test's copy
+  // has no row; its name comes from the test, made further on.
+  let tries: TryCopies | null = null;
+  const copyName = (copyId: CopyId) =>
+    getCopyName(state.db, copyId) ?? tries?.nameOf(copyId) ?? null;
   // Every lane session and every gate runs in one of these; over a refused root both refuse.
   const sandboxes =
     opts.sandbox && sandboxRoots && runtime
@@ -2208,6 +2225,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       clock,
       dataDir: opts.dataDir,
       logger: logger.child({ component: 'copy-teardown' }),
+      ran: commandRan,
       timeoutMs: limits.gateTimeoutMs,
       sessionEnv: () => launcher.projectEnv(),
       rules: (project) => listPermissionRules(state.db, project.id, null),
@@ -2372,6 +2390,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       });
       scheduler?.requestTick();
     },
+    dropDependency: (taskId, dependsOnId) => {
+      state.write((ctx) => {
+        droppingEdgeWrite(ctx, taskId, dependsOnId);
+      });
+      scheduler?.requestTick();
+    },
     startPrerequisite: (taskId) => {
       startOnItsOwn(taskId, 'prerequisite of a waiting task');
     },
@@ -2381,8 +2405,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger,
   });
   answerBatchCard = createBatchCardAnswers({
-    retry: (id, note) => {
-      starter.retry(id, note);
+    retry: (id, note, context) => {
+      starter.retry(id, note, { context });
       scheduler?.requestTick();
     },
     shipper,
@@ -2413,8 +2437,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     shipWithout: (id, workstreamId) => {
       shipper.shipWithout(id, workstreamId);
     },
-    retry: (id, note) => {
-      starter.retry(id, note);
+    retry: (id, note, context) => {
+      starter.retry(id, note, { context });
       scheduler?.requestTick();
     },
     cancel: (id) => {
@@ -2805,6 +2829,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     screens,
     pictures: picturesNow,
     figmaFetch: opts.figmaFetch ?? outbound,
+    ...(opts.openUrl === undefined ? {} : { openUrl: opts.openUrl }),
     jev: createShapeJev({
       state,
       judge,
@@ -3220,6 +3245,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       flagWorktreeMissing(inbox, batch, path);
     },
     awaitedHolders: () => new Set([...claimWaits.awaitedHolders(), ...createdRunner.gateAwaited()]),
+    joinsHeldFolder: (id) => createdRunner.joinsHeldFolder(id),
     awaitedClaims: () => claimWaits.awaitedClaims(),
     held: () => admission.held(),
     heldOnlyForLoad: () => admission.heldOnlyForLoad(),
@@ -3635,7 +3661,27 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     sessionEnv: () => launcher.projectEnv(),
     rules: (project) => listPermissionRules(state.db, project.id, null),
     checkouts: () => allCheckouts(state.db),
+    answers: appAnswers,
+    ran: commandRan,
   };
+  // The command test: the project's start, sign-in and teardown, in a copy made for it and removed.
+  const commandTests = createTryCopies({
+    ...delivery,
+    logger: logger.child({ component: 'try-copy' }),
+    signIn: passAppSignIn,
+    camera: passAppCamera,
+    daemonPort: () => listenPort ?? opts.port,
+    openLedger: () =>
+      ledgerSweep && sandboxRoots
+        ? openPreviewLedger(
+            { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses },
+            (failure, error) => {
+              logger.warn({ failure, err: error }, 'a test copy ledger failed');
+            },
+          )
+        : null,
+  });
+  tries = commandTests;
   // Signs in at a pass copy's own app and loads a page: the pass app's start check and the copy setup's.
   const passAppSignedInLoad = createSignedInLoad({
     signIn: passAppSignIn,
@@ -3677,6 +3723,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     daemonPort: () => listenPort ?? opts.port,
     onWorkQueued: () => {
       delivery.onWorkQueued();
+    },
+    copyLog: (passId, log) => {
+      passApps.setupLog(passId, log);
     },
     clock,
     logger: logger.child({ component: 'copy-setup' }),
@@ -3779,6 +3828,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The batches' recovery has stopped the gates the last daemon left: the checks recovery's Ready
   // turns asked for may run now.
   beginTurnChecks();
+  // What a command test a dead daemon left is torn down and removed, without holding the start.
+  void commandTests.recover();
   // Pictures of the builder's app (Workbench spec §10): after recovery, so a page recovery made Ready
   // is not shot half settled. The dev login runs through the unslotted gate runner, as an install does.
   // The pinned browser is launched only with a ledger to hold its processes: with the sandbox's roots
@@ -3849,6 +3900,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     dataDir: opts.dataDir,
     clock,
     logger: logger.child({ component: 'app-start' }),
+    ran: commandRan,
     sessionEnv: () => launcher.projectEnv(),
     rules: (project) => listPermissionRules(state.db, project.id, null),
     checkouts: () => allCheckouts(state.db),
@@ -3898,6 +3950,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       sessionEnv: () => launcher.projectEnv(),
       rules: (project) => listPermissionRules(state.db, project.id, null),
       checkouts: () => allCheckouts(state.db),
+      answers: appAnswers,
+      ran: commandRan,
     },
     dataDir: opts.dataDir,
     clock,
@@ -3943,6 +3997,24 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
     copyRecheck = clock.setTimeout(recheckCopies, COPY_RECHECK_MS);
   }, COPY_RECHECK_MS);
+  // Each project's 10db.json as origin's base branch has it, read now and again on a timer; a project
+  // with none is offered one.
+  const projectFileLogger = logger.child({ component: 'project-file' });
+  const projectFileProposer = createProjectFileProposer({
+    git,
+    gh: delivery.gh,
+    logger: projectFileLogger,
+    dataDir: opts.dataDir,
+    networkEnv: () => delivery.networkEnv(),
+    limits: delivery.limits,
+  });
+  const projectFiles = watchProjectFiles({
+    state,
+    git,
+    clock,
+    logger: projectFileLogger,
+    whenMissing: (project, signal) => projectFileProposer.propose(project, signal),
+  });
   // Turn pictures go 14 days after their task is done: swept now and once a day.
   const picturePruning = startPruning({
     planFilesDir: (shapeId) => join(shapesDir, shapeId),
@@ -4057,6 +4129,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       settlePrerequisiteCards(state, getWorkstreamRow(state.db, id.data).projectId);
     } catch (error) {
       logger.warn({ err: error, workstreamId: id.data }, 'could not settle the prerequisite cards');
+    }
+  });
+  // A sign-in setup task's run that ends with neither a saved dev login nor `cannot`: the card says what failed.
+  const unsubscribeEndedSignInSetups = bus.subscribe((event) => {
+    if (event.type !== EventType.WorkstreamChanged) return;
+    const to = Object.values(WorkstreamState).find((s) => s === event.data['to']);
+    if (to === undefined || !isTerminal(to)) return;
+    const id = WorkstreamId.safeParse(event.entityId);
+    if (!id.success) return;
+    try {
+      settleEndedSignInSetup({ state, inbox }, getWorkstreamRow(state.db, id.data).taskId, to);
+    } catch (error) {
+      logger.warn({ err: error, workstreamId: id.data }, 'could not settle an ended sign-in setup');
     }
   });
   keepAwake.refresh();
@@ -4510,6 +4595,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       sandboxRoots: allSandboxRoots,
     }),
     pictures,
+    commandTests,
+    dataDir: opts.dataDir,
     preview: previewNow,
     passApps,
     daemonPort: () => listenPort,
@@ -4654,6 +4741,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     cards: createAutoStartCards({ state, inbox }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
+    copyUnfit: (project, task) => starter.copyUnfit(project, task),
     // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.
     start: (task) => {
       const own = { selfStarted: true, pulled: true };
@@ -4778,7 +4866,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         runningCommit: build.commit,
         intervalMs: updateIntervalMs,
         repository: updateRepository,
-        enabled: () => selfUpdateSetting(state.db).enabled,
+        automatic: () => selfUpdateSetting(state.db).enabled,
         // A card only needs a project to sit under in the Inbox.
         cardProject: () => listActiveProjects(state.db)[0]?.id ?? null,
         headOf:
@@ -4789,7 +4877,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
         mayStage: (lastAt) => githubBudget.mayRead(updateIntervalMs, lastAt),
         stopStage: () => installer.stop(),
-        cancelStage: () => installer.cancel(),
         apply: async (staged) => {
           // The install quits the daemon, which stops each pass's app under the builder: each pass says so.
           passApps.announceUpdate();
@@ -4843,7 +4930,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           createdScheduler.requestTick();
         },
       });
-      answerSelfUpdateCard = createSelfUpdateCardAnswers(selfUpdate, updateLogger);
+      answerSelfUpdateCard = createSelfUpdateCardAnswers(
+        selfUpdate,
+        () => selfUpdateSetting(state.db).enabled,
+        updateLogger,
+      );
     }
   }
   // What this install can never do, known now; a test's own installer needs no gh.
@@ -4881,6 +4972,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         ...selfUpdateSetting(state.db),
         runningCommit: build?.commit ?? null,
         availableCommit: progress?.availableCommit ?? null,
+        readyCommit: progress?.readyCommit ?? null,
+        installRequested: progress?.installRequested ?? false,
+        updatedTo: progress?.updatedTo ?? null,
         notInstalling: progress?.notInstalling ?? null,
         waitMinutes: selfUpdateWaitMinutes(state.db),
         waitingSince: progress?.waitingSince?.toISOString() ?? null,
@@ -4897,18 +4991,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       selfUpdate?.installNow();
       return selfUpdateServices.selfUpdateStatus();
     },
+    dismissUpdated: () => {
+      selfUpdate?.dismissUpdated();
+      return selfUpdateServices.selfUpdateStatus();
+    },
     setSelfUpdate: (enabled) => {
       setSelfUpdateChoice(state, enabled);
       // A head of main whose update failed, or the build make rollback-app replaced, is tried again
       // once the builder touches the switch.
       selfUpdate?.retry();
-      // Off means nothing installs: a stage under way is killed, and a check under way sees the
-      // switch before it installs.
-      if (!enabled) {
-        selfUpdate?.turnOff().catch((error: unknown) => {
-          logger.warn({ err: error }, 'could not stop the self-update’s stage');
-        });
-      }
+      // Off, or back to the default: nothing installs until the builder asks.
+      if (!selfUpdateSetting(state.db).enabled) selfUpdate?.stopAutomatic();
       return selfUpdateServices.selfUpdateStatus();
     },
   };
@@ -5211,6 +5304,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       deliverMessage: (taskId, messageId) =>
         createdRunner.deliverMessage(taskId, messageId, { redo: false }),
       migrationsBase,
+      baseUpdates,
       dependencyChanges,
       laneBaseMerges,
       startPrerequisite: (taskId) => {
@@ -5224,8 +5318,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       copySetup,
       signInSetup: {
         check: (projectId, command) => pictures.checkDevLogin(projectId, command),
+        prove: (projectId, devLoginCommand, sha) =>
+          commandTests.run(projectId, { sha, devLoginCommand }),
+        headOf: (folder) => git.head(folder),
         save: async (projectId, devLoginCommand) => {
           await services.patchProject(projectId, { devLoginCommand });
+        },
+        tried: (projectId, attempt) => {
+          noteSignInSetupTry({ state, inbox }, projectId, attempt);
+        },
+        unproven: (projectId, why) => {
+          unprovenSignInCard({ state, inbox }, projectId, why);
+        },
+        proven: (projectId) => {
+          clearUnprovenSignInCard({ state, inbox }, projectId);
         },
         cannot: (projectId, words) => {
           cannotSignInCard({ state, inbox }, projectId, words);
@@ -5509,6 +5615,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // A capture in flight is dropped; its browser closes with it.
       clearInterval(pictureRetries);
       copyRecheck.cancel();
+      await projectFiles.stop();
       baseRedFetches.abort();
       reviewCardSweep.cancel();
       await pictures?.stop();
@@ -5532,6 +5639,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await Promise.all([passPullRequests.stop(), turnChecks.stopAll()]);
       // A gate that waits must not start because shutdown freed the slot of the one it killed.
       gateSlots.close();
+      // A command test ends its commands; what it had not torn down is the next start's.
+      await commandTests.stop();
       // Aborts a shipping gate and any git or gh child; the batch stays SHIPPING for recovery.
       // Before the delivery jobs: a takeover's open or opener ends, so nothing waits on the terminal.
       await takeover.stop();
@@ -5560,6 +5669,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeYields();
       unsubscribeDeadlockPairs();
       unsubscribeEndedPrerequisites();
+      unsubscribeEndedSignInSetups();
       unsubscribePrerequisiteHolds();
       unsubscribeHazards();
       hazardAssessor.stop();

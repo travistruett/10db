@@ -47,6 +47,7 @@ import {
 import {
   PassAbandonedDto,
   PassCheckDetail,
+  PassCopyLogDto,
   PassDto,
   PassOpenedDto,
   PassOpenRequest,
@@ -173,6 +174,7 @@ import {
   BoardColumnPatch,
   TaskMove,
 } from './board';
+import { ProjectCommandsDto } from './app-commands';
 import {
   InboxItemDto,
   ProjectDto,
@@ -539,6 +541,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'auto-ceiling-today-dto': AutoCeilingTodayDto,
   'task-start-result': TaskStartResult,
   'project-dto': ProjectDto,
+  'project-commands-dto': ProjectCommandsDto,
   'task-dto': TaskDto,
   'task-row-dto': TaskRowDto,
   'project-patch': ProjectPatch,
@@ -785,6 +788,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'pictures-status-dto': PicturesStatusDto,
   'sign-in-check-dto': SignInCheckDto,
   'pass-dto': PassDto,
+  'pass-copy-log-dto': PassCopyLogDto,
   'pass-view-dto': PassViewDto,
   'pass-turn-dto': PassTurnDto,
   'pass-check-detail': PassCheckDetail,

@@ -1,22 +1,46 @@
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { AppUrl, isDaemonAddress, type ProjectDto } from '@10db/contracts';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  AppCommandIntent,
+  AppUrl,
+  CommandRunPlace,
+  copyStartCommand,
+  fillProjectFileUrl,
+  isDaemonAddress,
+  type ProjectDto,
+} from '@10db/contracts';
 import { copyAppPort } from '../sandbox';
 import type { TaskCopy } from './copy-task';
 import type { SignInDeps, SignInProject } from './sign-in';
 import { loginOutputTail } from './sign-in-output';
 import { browserDir } from './storage-state';
 
-// A separate copy's own app: the project's copy app command, run in the copy's folder under the gate's
+// A separate copy's own app: the project's start command (`copyStartCommand`), run in the copy's folder under the gate's
 // sandbox with the copy's id, starts the copy's app when it is not running and prints its address last.
 // Pictures of the copy's work are then taken there, before it lands. Its output may name the copy's
 // databases, so its log is kept as a dev login's is: 0600 under the data directory, removed once read.
 
-/** The longest a copy's app may take to come up and print its address. */
-const COPY_APP_TIMEOUT_MS = 300_000;
+/**
+ * The longest a copy's app may take to come up and print its address. A command may rebuild a database
+ * template for the copy's migrations first, which takes minutes.
+ */
+const COPY_APP_TIMEOUT_MS = 20 * 60_000;
 
-/** What running the copy app command needs of its project. */
-export type CopyAppProject = SignInProject & Pick<ProjectDto, 'copyAppCommand'>;
+/** The most of its last output line a timed-out command's problem quotes. */
+const LAST_LINE_CHARS = 200;
+
+/** How long a copy's app has to answer at the address it was told, when its command printed none. */
+const COPY_APP_ANSWER_MS = 180_000;
+const COPY_APP_PROBE_EVERY_MS = 1_000;
+
+/** How the builder's failure words name the command, by where it comes from. */
+const FROM_SETTINGS = 'The App Start Command, run in a copy,';
+const FROM_FILE = 'The app command in 10db.json, run in a copy,';
+
+/** What running the start command in a copy needs of its project. */
+export type CopyAppProject = SignInProject &
+  Pick<ProjectDto, 'appStartCommand' | 'copiesRunApp' | 'repoFile'>;
 
 export type CopyAppResult =
   | {
@@ -24,6 +48,8 @@ export type CopyAppResult =
       readonly appUrl: AppUrl;
       /** Milliseconds from running the command to reading the address it printed: the stack's start-to-ready time. */
       readonly readyMs: number;
+      /** Everything the command printed, unmasked: a reader shows only what it masks. */
+      readonly printed: string;
       /**
        * Only for a run given `app.onSpawn`: removes the run's sandbox temp dir, which the app it left
        * running still uses. Call it once those processes are ended.
@@ -32,17 +58,17 @@ export type CopyAppResult =
     }
   | {
       readonly ok: false;
+      /** A sentence saying what went wrong, by itself. */
       readonly problem: string;
       readonly output: string;
+      /** The command ran out of time; its output ends with the line it was on. */
+      readonly timedOut?: true;
       /** As on success: set when the run left processes up that the caller must end first. */
       readonly release?: () => Promise<void>;
     };
 
-/**
- * The copy's app address: the command's last non-empty line when it is a loopback origin off the
- * daemon's own port; null for anything else.
- */
-export function copyAppAddress(output: string, daemonPort: number): AppUrl | null {
+/** The loopback origin the command's last non-empty line names; null when it names none. */
+function printedAddress(output: string): AppUrl | null {
   const last = output
     .split('\n')
     .map((line) => line.trim())
@@ -53,8 +79,28 @@ export function copyAppAddress(output: string, daemonPort: number): AppUrl | nul
   const parsed = AppUrl.safeParse(
     last.endsWith('/') && !last.endsWith('//') ? last.slice(0, -1) : last,
   );
-  if (!parsed.success || isDaemonAddress(parsed.data, daemonPort)) return null;
-  return parsed.data;
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The copy's app address: the command's last non-empty line when it is a loopback origin off the
+ * daemon's own port; null for anything else.
+ */
+export function copyAppAddress(output: string, daemonPort: number): AppUrl | null {
+  const printed = printedAddress(output);
+  return printed === null || isDaemonAddress(printed, daemonPort) ? null : printed;
+}
+
+/** Whether `url` answers before the wait is over or the run is stopped. */
+async function answersInTime(deps: SignInDeps, url: AppUrl, signal: AbortSignal): Promise<boolean> {
+  const deadline = deps.now() + COPY_APP_ANSWER_MS;
+  while (!signal.aborted) {
+    if (await deps.answers(url)) return true;
+    if (deps.now() >= deadline) return false;
+    // A stop ends the wait at once; the loop's own check then answers.
+    await delay(COPY_APP_PROBE_EVERY_MS, undefined, { signal }).catch(() => undefined);
+  }
+  return false;
 }
 
 /** A pass's copy app: the port 10db picked, and the copy's env files tracked at its start, opened for reading. */
@@ -66,13 +112,19 @@ export interface CopyAppServing {
    * is told their process group's leader so the caller can end them; the caller then owns them.
    */
   readonly onSpawn?: (pid: number) => void;
+  /**
+   * Told the path of the run's output log once it exists, while the command runs; the log is removed when
+   * the run ends. Its content is unmasked: a reader shows only what it masks.
+   */
+  readonly onLog?: (path: string) => void;
 }
 
 /**
- * Runs the project's copy app command in the copy and reads the address it printed. The command gets
+ * Runs the project's start command in the copy and finds where the app answers. The command gets
  * `PORT` and the app address set to that port: `app`'s for a pass's copy, with its env files open for
  * reading, and the copy's own (`copyAppPort`) for a local or pull-request copy. A command that picks
- * its own port still says where it answers on its last line.
+ * its own port says where it answers on its last line; one that prints no address is taken to serve on
+ * the one it was told, once something answers there.
  */
 export async function runCopyApp(
   deps: SignInDeps,
@@ -82,15 +134,43 @@ export async function runCopyApp(
   signal: AbortSignal,
   app?: CopyAppServing,
 ): Promise<CopyAppResult> {
-  const command = project.copyAppCommand;
+  const command = copyStartCommand(project);
   if (command === null)
-    return { ok: false, problem: 'The project has no copy app command', output: '' };
+    return {
+      ok: false,
+      problem: 'The project has no App Start Command that runs in copies',
+      output: '',
+    };
+  const result = await startCopyApp(deps, project, command, copy, daemonPort, signal, app);
+  if (!signal.aborted)
+    deps.ran?.(project.id, AppCommandIntent.Start, command, {
+      ok: result.ok,
+      where: CommandRunPlace.Copy,
+      problem: result.ok ? null : result.problem,
+      output: result.ok ? '' : result.output,
+    });
+  return result;
+}
+
+async function startCopyApp(
+  deps: SignInDeps,
+  project: CopyAppProject,
+  command: string,
+  copy: TaskCopy,
+  daemonPort: number,
+  signal: AbortSignal,
+  app?: CopyAppServing,
+): Promise<CopyAppResult> {
   const startedAt = deps.now();
+  const fileApp = project.repoFile?.actions.app;
+  const inCopy = fileApp === undefined ? FROM_SETTINGS : FROM_FILE;
   const dir = browserDir(deps.dataDir, project.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const logPath = join(dir, `copy-app-${String(deps.now())}.log`);
   // Made before the command runs, so the runner's write keeps this mode.
   closeSync(openSync(logPath, 'wx', 0o600));
+  app?.onLog?.(logPath);
+  const port = app?.port ?? copyAppPort(copy.copyId);
   let printed: string;
   let release: (() => Promise<void>) | undefined;
   try {
@@ -109,25 +189,32 @@ export async function runCopyApp(
       copyId: copy.copyId,
       // Every copy's app is told its port and address, so one saved command serves a pass's copy and a
       // lane's: a pass's is the port 10db picked, with its tracked env files readable, a lane's its own.
-      ...(app === undefined
-        ? { appPort: copyAppPort(copy.copyId) }
-        : { appPort: app.port, dotEnvReadable: app.envFiles }),
+      appPort: port,
+      ...(app === undefined ? {} : { dotEnvReadable: app.envFiles }),
       ...(app?.onSpawn === undefined ? {} : { onSpawn: app.onSpawn, keepProcesses: true }),
       signal,
     });
     release = result.release;
-    if (result.timedOut)
+    if (result.timedOut) {
+      const output = loginOutputTail(result.tail);
+      const last = output
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+        .at(-1);
       return {
         ok: false,
-        problem: `The copy app command did not finish in ${String(COPY_APP_TIMEOUT_MS / 1000)} seconds`,
-        output: loginOutputTail(result.tail),
+        problem: `${inCopy} ran out of time after ${String(COPY_APP_TIMEOUT_MS / 60_000)} minutes${last === undefined ? '' : ` while: ${last.slice(0, LAST_LINE_CHARS)}`}`,
+        output,
+        timedOut: true,
+        ...(release === undefined ? {} : { release }),
       };
-    if (result.aborted)
-      return { ok: false, problem: 'The copy app command was stopped', output: '' };
+    }
+    if (result.aborted) return { ok: false, problem: `${inCopy} was stopped`, output: '' };
     if (result.exitCode !== 0)
       return {
         ok: false,
-        problem: `The copy app command failed (exit ${String(result.exitCode)})`,
+        problem: `${inCopy} failed (exit ${String(result.exitCode)})`,
         output: loginOutputTail(result.tail),
       };
     try {
@@ -135,7 +222,7 @@ export async function runCopyApp(
     } catch {
       return {
         ok: false,
-        problem: "The copy app command's output could not be read",
+        problem: `What ${inCopy.replace('The', 'the')} printed could not be read`,
         output: '',
         ...(release === undefined ? {} : { release }),
       };
@@ -143,23 +230,38 @@ export async function runCopyApp(
   } finally {
     rmSync(logPath, { force: true });
   }
-  const appUrl = copyAppAddress(printed, daemonPort);
   // An answer 10db refuses is a failed start: the caller ends the group it tracked, then releases the temp dir.
   const kept = release === undefined ? {} : { release };
-  if (appUrl === null)
-    return {
-      ok: false,
-      problem: "The copy app command's last line is no app address on this Mac",
-      output: loginOutputTail(printed),
-      ...kept,
-    };
+  const refused = (problem: string, output: string): CopyAppResult => ({
+    ok: false,
+    problem,
+    output,
+    ...kept,
+  });
+  const named = printedAddress(printed);
+  const appUrl =
+    named ??
+    AppUrl.parse(
+      fileApp?.url === undefined
+        ? `http://127.0.0.1:${String(port)}`
+        : fillProjectFileUrl(fileApp.url, { port, copyId: copy.copyId }),
+    );
+  if (isDaemonAddress(appUrl, daemonPort)) return refused(`${inCopy} named 10db's own port`, '');
   // The shared app is not the copy's: its pictures would show the builder's folder, not the copy.
   if (appUrl === project.appUrl)
-    return {
-      ok: false,
-      problem: "The copy app command printed the project's own app address",
-      output: '',
-      ...kept,
-    };
-  return { ok: true, appUrl, readyMs: Math.max(0, deps.now() - startedAt), ...kept };
+    return refused(`${inCopy} printed the project's own app address`, '');
+  if (named === null && !(await answersInTime(deps, appUrl, signal)))
+    return refused(
+      signal.aborted
+        ? `${inCopy} was stopped`
+        : `${inCopy} printed no address, and nothing answered at ${appUrl} within ${String(COPY_APP_ANSWER_MS / 1000)} seconds`,
+      loginOutputTail(printed),
+    );
+  return {
+    ok: true,
+    appUrl,
+    readyMs: Math.max(0, deps.now() - startedAt),
+    printed,
+    ...kept,
+  };
 }

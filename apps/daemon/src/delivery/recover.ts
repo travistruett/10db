@@ -4,6 +4,7 @@ import {
   CiStopped,
   CleanupKind,
   CopyStep,
+  UNFINISHED_BATCH_STATES,
   type BatchDto,
   type BatchId,
 } from '@10db/contracts';
@@ -36,6 +37,7 @@ import { batchBranchName } from './branch-name';
 import { listStrayBranches, queueLaneBranchSweep, settleAbandonedBranches } from './branch-sweep';
 import { batchCheckout } from './checkout';
 import { countWorktreeRemoval, inFirstSweep, recordCleanup } from './cleanup-report';
+import { sweepStagedCiLogs } from './ci-fix-logs';
 import { stopCiFixing } from './ci-stop';
 import { refuseResolve } from './conflict-resolve-state';
 import {
@@ -405,8 +407,16 @@ export async function recoverBatches(deps: {
     );
   }
 
-  // 6a. The scratch gate branches of passes, whose worktrees the sweep just removed.
-  if (deps.worktrees) await removeScratchLeftovers(deps.worktrees.ctx);
+  // 6a. The scratch gate branches of passes, whose worktrees the sweep just removed, and the staged
+  // CI logs of batches that are finished or gone, after step 1 deleted the rows it can't cut again.
+  if (deps.worktrees) {
+    await removeScratchLeftovers(deps.worktrees.ctx);
+    sweepStagedCiLogs(
+      deps.worktrees.ctx.worktreeRoot,
+      new Set(listBatches(db, { states: UNFINISHED_BATCH_STATES }).map((batch) => batch.id)),
+      deps.logger,
+    );
+  }
 
   // 6b. Abandoned batches whose worktree is gone but whose branch was never settled get their branch
   // deleted, its tip kept first when it holds commits found nowhere else, after step 5 retired what it

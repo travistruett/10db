@@ -6,6 +6,7 @@ import { existsAsEntry, type WorktreeOwner } from '../git';
 import type { DeliveryContext } from './context';
 import { pnpmPackageDirs, ROOT_PACKAGE } from './install-health';
 import type { DependencyRefresh } from './worktree-dependencies';
+import { copyIncludedFiles } from './worktree-include';
 import { seedDirs, seedWorktree } from './worktree-seed';
 
 /**
@@ -36,7 +37,12 @@ export async function seedAndInstall(
   const { owner, project, main, path, signal } = input;
   const db = ctx.state.db;
   // The log names its owner as each kind's own field.
-  const whose = owner.kind === 'batch' ? { batchId: owner.id } : { chatId: owner.id };
+  const whose =
+    owner.kind === 'batch'
+      ? { batchId: owner.id }
+      : owner.kind === 'try'
+        ? { tryId: owner.id }
+        : { chatId: owner.id };
   const sharedLanes = (): boolean =>
     findUnfinishedBatch(db, project.id) !== undefined || sharedLaneRan(db, project.id);
   let seeded = !sharedLanes();
@@ -99,6 +105,28 @@ export async function seedAndInstall(
       { ...whose, path, dirs },
       'worktree not seeded: a shared lane may have written the main checkout; a pnpm install builds node_modules, and nothing else is made',
     );
+  }
+  try {
+    // The git-ignored files `.worktreeinclude` names, such as `.env`: the builder opts in by committing it.
+    // Which files is read from origin's base branch alone, since a lane can edit the folder's
+    // `.worktreeinclude` and `.gitignore`; with no such branch nothing is copied. They are copied whether
+    // or not the directories were cloned: the copy takes only the checkout's own regular files
+    // (`copyIncludedFiles`).
+    const base = await ctx.git.remoteTrackingCommit(main, project.baseBranch);
+    const included = await copyIncludedFiles({
+      from: main,
+      to: path,
+      files: base === null ? [] : await ctx.git.worktreeIncludeFiles(main, base),
+      signal,
+    });
+    if (included.copied > 0 || included.skipped.length > 0) {
+      ctx.logger.info(
+        { ...whose, path, copied: included.copied, skipped: included.skipped },
+        'worktree include files copied',
+      );
+    }
+  } catch (error) {
+    return { failed: 'seed', error };
   }
   if (signal.aborted) return { seeded, dirs, installMakes, installed: { kind: 'aborted' } };
   const results: DependencyRefresh[] = [];

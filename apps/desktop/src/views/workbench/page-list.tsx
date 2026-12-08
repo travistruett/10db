@@ -143,6 +143,7 @@ export function PageList({ pages, tasks, areas, ticks, onTicks, now }: PageListP
               detail={page.route}
               aside={changedLine(page, now)}
               notes={[
+                ...(page.noRouteReason === undefined ? [] : [page.noRouteReason]),
                 ...(page.heldBy === null ? [] : [`Waits for ${page.heldBy.title}`]),
                 ...(blocked === null ? [] : [blocked]),
               ]}

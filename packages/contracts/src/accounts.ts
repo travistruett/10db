@@ -283,6 +283,22 @@ export const AccountPatch = z
   .refine((p) => Object.keys(p).length > 0, { message: 'Change at least one field' });
 export type AccountPatch = z.infer<typeof AccountPatch>;
 
+/** What an account's sign-in calls the group its login belongs to. */
+export const AccountGroupWord = {
+  Workspace: 'Workspace',
+  Organization: 'Organization',
+} as const;
+export type AccountGroupWord = ValueOf<typeof AccountGroupWord>;
+
+/** Who opens a login's sign-in page. */
+export const AccountSignInPage = {
+  /** The agent names the page and the app opens it. It calls back to the daemon's Mac and asks which workspace. */
+  AppOpens: 'app_opens',
+  /** The agent opens the browser itself and prints the link. */
+  AgentOpens: 'agent_opens',
+} as const;
+export type AccountSignInPage = ValueOf<typeof AccountSignInPage>;
+
 export const AccountDto = z.object({
   id: AccountId,
   kind: z.enum(SUPPORTED_ACCOUNT_KINDS),
@@ -307,6 +323,18 @@ export const AccountDto = z.object({
    * server is connected. The daemon's account list sets it; the store's own reads leave it out.
    */
   signInOpens: z.enum(McpSignInOpens).optional(),
+  /**
+   * The words and sign-in style of the agent that signs the account in, so the UI never picks them by kind.
+   * The daemon's account list sets it, as it does `signInOpens`.
+   */
+  agent: z
+    .object({
+      label: z.string(),
+      groupWord: z.enum(AccountGroupWord),
+      /** Null for a kind with no login to sign in to. */
+      signInPage: z.enum(AccountSignInPage).nullable(),
+    })
+    .optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

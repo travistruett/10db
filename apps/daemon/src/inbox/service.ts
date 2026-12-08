@@ -44,6 +44,8 @@ import {
   TaskId,
   ProposalKind,
   QuestionCategory,
+  RETRY_NOTE_DETAIL,
+  RetryNote,
   SHARED_ASK_REPLY_CHOICE,
   SharedAskDetail,
   Urgency,
@@ -143,6 +145,7 @@ import {
   taskFieldsFromProposal,
 } from './proposal-task';
 import { joinedProposalIds } from './proposal-join';
+import { splitRetryNote } from './failure-words';
 
 /** The detail key, and fold key prefix, of the flag that offers to deliver a stored answer again. */
 const REDELIVER_KEY = 'redeliverCard';
@@ -796,11 +799,31 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
   }
 }
 
+/**
+ * The answer as it is recorded and acted on, with only the builder's words in its note. A failed run's card
+ * starts its note field with 10db's own text, which comes back as `context` (`splitRetryNote`).
+ */
+function ownWords(
+  item: InboxItemDto,
+  sent: InboxAnswer,
+): { readonly answer: InboxAnswer; readonly context: string | undefined } {
+  // The detail is JSON read back from the database: a boundary, so parse it.
+  const retry = RetryNote.safeParse(item.detail?.[RETRY_NOTE_DETAIL]);
+  if (!retry.success || sent.note === undefined) return { answer: sent, context: undefined };
+  const { own, context } = splitRetryNote(sent.note, retry.data.note);
+  const answer = { ...sent, note: own };
+  if (own === '') Reflect.deleteProperty(answer, 'note');
+  return { answer, context: context === '' ? undefined : context };
+}
+
 export function createInboxService(deps: {
   readonly state: StateStore;
   onParkedAnswer(target: InboxTarget, item: InboxItemDto): void;
-  /** Acts on an open flag card's answer before it is recorded; throwing keeps the card open. */
-  onFlagAnswer?(item: InboxItemDto, answer: InboxAnswer): void;
+  /**
+   * Acts on an open flag card's answer before it is recorded; throwing keeps the card open. `context` is what
+   * a try-again note held that the builder did not write: it is for the lane, never recorded as theirs.
+   */
+  onFlagAnswer?(item: InboxItemDto, answer: InboxAnswer, context?: string): void;
   /**
    * Acts on an open check card's answer inside the write that closes the card, so the workstream and
    * the card change together; throwing keeps the card open and changes nothing. The result runs once
@@ -1180,8 +1203,9 @@ export function createInboxService(deps: {
     },
 
     answer(id, raw, answerer = Answerer.Builder) {
-      const answer = InboxAnswer.parse(raw);
+      const sent = InboxAnswer.parse(raw);
       const current = getInboxItem(deps.state.db, id);
+      const { answer, context } = ownWords(current, sent);
       // An agent answers for the builder only on a kind they delegated, while it lasts.
       const onBehalf =
         answerer === Answerer.Agent &&
@@ -1218,7 +1242,7 @@ export function createInboxService(deps: {
           answerer !== Answerer.Builder
         )
           throw new InboxAnswerRefused('Only the builder answers this card');
-        deps.onFlagAnswer?.(current, answer);
+        deps.onFlagAnswer?.(current, answer, context);
       }
       if (current.kind === InboxKind.Check && current.state === InboxState.Open) {
         assertKnownChoice(current, answer);

@@ -4,23 +4,89 @@ import { idUuid, mintId, type ToolCallView, signInHarnessOf } from '@10db/contra
 import type { AccountRow } from '@10db/db';
 import { HARNESS_PLUGIN_DIR } from '@10db/harness';
 import { describe, expect, it } from 'vitest';
-import { createTempRepo, type TempDir, testPolicy } from '../../test/fixtures';
+import {
+  createMemoryKeychain,
+  createTempRepo,
+  homeOutsideTemp,
+  type TempDir,
+  testPolicy,
+} from '../../test/fixtures';
 import { loadEnv } from '../env';
 import {
   AgentTool,
   captureLoginEnv,
   createLauncher,
-  ensureAgent,
   devKeychain,
+  ensureLiveAgent,
+  secretFingerprint,
   signInAgentOf,
 } from '../environment';
 import { createLogger, silentLogger } from '../log';
 import { createClaudeAdapter } from './index';
-import type { SessionEvent } from './types';
+import type { AgentAdapter, SessionEvent } from './types';
 
-const live = loadEnv(process.env).TENDB_LIVE_CLAUDE === '1';
+const liveEnv = loadEnv(process.env);
+const live = liveEnv.TENDB_LIVE_CLAUDE === '1';
+/** CI runs these on an API key (`agent-cli-check.yml`); a person runs them on their plan login. */
+const onApiKey = liveEnv.TENDB_LIVE_API_KEY === '1';
+const KEY_REF = 'live-key';
 
-/** A live session on the default account's login, as the daemon starts one, with what it logs. */
+/**
+ * The release the tests run on, as the daemon runs it: the pin, which this test verifies a bump of, or the
+ * newer release CI tries before 10db adopts it (`TENDB_LIVE_RELEASE_CLAUDE`).
+ */
+const liveClaude = (): Promise<string> =>
+  ensureLiveAgent(AgentTool.Claude, liveEnv.TENDB_LIVE_RELEASE_CLAUDE);
+
+/**
+ * The launch of a live session on the account the run uses: the builder's plan login, or with
+ * `TENDB_LIVE_API_KEY` a keyed account whose key comes from `ANTHROPIC_API_KEY` and stays in memory.
+ */
+async function liveLaunch(adapter: AgentAdapter, cwd: string, model: string) {
+  const login = await captureLoginEnv({ inherited: process.env });
+  const key = onApiKey ? process.env['ANTHROPIC_API_KEY'] : undefined;
+  if (onApiKey && (key === undefined || key === ''))
+    throw new Error('TENDB_LIVE_API_KEY=1 needs ANTHROPIC_API_KEY');
+  const keyHome = key === undefined ? null : homeOutsideTemp('live-api-key');
+  const launcher = createLauncher({
+    base: login.vars,
+    clientApp: '10db/live-test',
+    keychain: key === undefined ? devKeychain : createMemoryKeychain({ [KEY_REF]: key }),
+  });
+  const account: AccountRow = {
+    id: mintId('Account'),
+    kind: key === undefined ? 'claude_subscription' : 'anthropic_api_key',
+    label: key === undefined ? 'Claude plan' : 'Live API key',
+    payer: '',
+    expectedIdentity: null,
+    configDir: keyHome?.path ?? launcher.loginConfigDir(),
+    secretRef: key === undefined ? null : KEY_REF,
+    secretFingerprint: key === undefined ? null : secretFingerprint(key),
+    settings: {},
+    laneCap: 4,
+    monthlyCapUsd: null,
+    archived: false,
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+  };
+  const seen = await adapter.probeAccount({
+    ...signInAgentOf(account),
+    cwd,
+    env: launcher.probe(account).env,
+  });
+  // A plan login names its email; a first-party key names its organization, if any.
+  if (key === undefined) expect(seen.email).toBeTruthy();
+  const identity = key === undefined ? seen.email : seen.organization;
+  const launch = launcher.session(
+    { ...account, expectedIdentity: identity ?? null },
+    signInHarnessOf(account.kind),
+    model,
+    [],
+  );
+  return { launch, cleanup: () => keyHome?.cleanup() };
+}
+
+/** A live session on the run's account, as the daemon starts one, with what it logs. */
 async function liveSession(spec: {
   readonly prompt: string;
   readonly promptUuid?: string;
@@ -28,9 +94,7 @@ async function liveSession(spec: {
   readonly resume?: string;
   readonly allowedTools?: readonly string[];
 }) {
-  const login = await captureLoginEnv({ inherited: process.env });
-  // The pinned release, as the daemon runs it: this test is what verifies a bump of that pin.
-  const claudePath = await ensureAgent(AgentTool.Claude);
+  const claudePath = await liveClaude();
   const repo = spec.repo ?? createTempRepo();
   const lines: Record<string, unknown>[] = [];
   const logger = createLogger({
@@ -49,39 +113,10 @@ async function liveSession(spec: {
     logger,
     allowUnsandboxed: true,
   });
-  // The default account lives where the builder's login does; a probe reads who that is.
-  const launcher = createLauncher({
-    base: login.vars,
-    clientApp: '10db/live-test',
-    keychain: devKeychain,
-  });
-  const defaultAccount: AccountRow = {
-    id: mintId('Account'),
-    kind: 'claude_subscription',
-    label: 'Claude plan',
-    payer: '',
-    expectedIdentity: null,
-    configDir: launcher.loginConfigDir(),
-    secretRef: null,
-    secretFingerprint: null,
-    settings: {},
-    laneCap: 4,
-    monthlyCapUsd: null,
-    archived: false,
-    createdAt: new Date(0).toISOString(),
-    updatedAt: new Date(0).toISOString(),
-  };
-  const seen = await adapter.probeAccount({
-    ...signInAgentOf(defaultAccount),
-    cwd: repo.path,
-    env: launcher.probe(defaultAccount).env,
-  });
-  expect(seen.email).toBeTruthy();
-  const launch = launcher.session(
-    { ...defaultAccount, expectedIdentity: seen.email ?? null },
-    signInHarnessOf(defaultAccount.kind),
+  const { launch, cleanup: forgetAccount } = await liveLaunch(
+    adapter,
+    repo.path,
     'claude-haiku-5-5',
-    [],
   );
   const handle = adapter.open({
     sessionId: mintId('Session'),
@@ -116,51 +151,24 @@ async function liveSession(spec: {
     repo,
     cleanup: () => {
       repo.cleanup();
+      forgetAccount();
     },
   };
 }
 
-/** A live Plan session on the default account's login: no settings file, plugin or project server. */
+/** A live Plan session on the run's account: no settings file, plugin or project server. */
 async function livePlanSession(spec: { readonly prompt: string; readonly model?: string }) {
-  const login = await captureLoginEnv({ inherited: process.env });
-  const claudePath = await ensureAgent(AgentTool.Claude);
+  const claudePath = await liveClaude();
   const repo = createTempRepo();
   const adapter = createClaudeAdapter({
     claudePath,
     pluginDir: HARNESS_PLUGIN_DIR,
     logger: silentLogger,
   });
-  const launcher = createLauncher({
-    base: login.vars,
-    clientApp: '10db/live-test',
-    keychain: devKeychain,
-  });
-  const defaultAccount: AccountRow = {
-    id: mintId('Account'),
-    kind: 'claude_subscription',
-    label: 'Claude plan',
-    payer: '',
-    expectedIdentity: null,
-    configDir: launcher.loginConfigDir(),
-    secretRef: null,
-    secretFingerprint: null,
-    settings: {},
-    laneCap: 4,
-    monthlyCapUsd: null,
-    archived: false,
-    createdAt: new Date(0).toISOString(),
-    updatedAt: new Date(0).toISOString(),
-  };
-  const seen = await adapter.probeAccount({
-    ...signInAgentOf(defaultAccount),
-    cwd: repo.path,
-    env: launcher.probe(defaultAccount).env,
-  });
-  const launch = launcher.session(
-    { ...defaultAccount, expectedIdentity: seen.email ?? null },
-    signInHarnessOf(defaultAccount.kind),
+  const { launch, cleanup: forgetAccount } = await liveLaunch(
+    adapter,
+    repo.path,
     spec.model ?? 'claude-haiku-5-5',
-    [],
   );
   const handle = adapter.open({
     sessionId: mintId('Session'),
@@ -194,13 +202,15 @@ async function livePlanSession(spec: { readonly prompt: string; readonly model?:
     handle,
     cleanup: () => {
       repo.cleanup();
+      forgetAccount();
     },
   };
 }
 
-// Runs on the builder's Max subscription through the logged-in claude; never in CI, never on Bedrock.
+// Runs on the builder's plan login through the logged-in claude, or with TENDB_LIVE_API_KEY on an API key,
+// as CI's agent-cli-check workflow runs it; never on Bedrock.
 describe.skipIf(!live)('Claude adapter, live', () => {
-  it('runs one turn on the real claude, billed to the subscription', async () => {
+  it('runs one turn on the real claude, billed to the account it runs on', async () => {
     const { handle, lines, cleanup } = await liveSession({
       prompt: 'Reply with the single word: ready',
     });
@@ -222,8 +232,15 @@ describe.skipIf(!live)('Claude adapter, live', () => {
     expect(types.filter((t) => t === 'ended')).toEqual(['ended']);
     expect(events.at(-1)).toMatchObject({ type: 'ended', reason: 'stopped' });
     const billing = lines.find((l) => l['msg'] === 'claude session billing');
-    expect(billing).toMatchObject({ apiKeySource: 'none', apiProvider: 'firstParty' });
-    expect(billing?.['subscriptionType']).toBeTruthy();
+    if (onApiKey)
+      expect(billing).toMatchObject({
+        apiKeySource: 'ANTHROPIC_API_KEY',
+        apiProvider: 'firstParty',
+      });
+    else {
+      expect(billing).toMatchObject({ apiKeySource: 'none', apiProvider: 'firstParty' });
+      expect(billing?.['subscriptionType']).toBeTruthy();
+    }
     // It streams: the first message's deltas are its text, and the session lists its commands.
     const message = events.find((e) => e.type === 'message');
     if (message?.type !== 'message') throw new Error('no message streamed');

@@ -91,7 +91,8 @@ async function isRegularFile(dir: string, name: string): Promise<boolean> {
   }
 }
 
-async function readFolderFiles(root: string): Promise<FolderFiles> {
+/** The files of the folder's top level that name commands; reads them and runs nothing. */
+export async function readFolderFiles(root: string): Promise<FolderFiles> {
   const packageText = await readSmallFile(root, 'package.json');
   let packageJson: unknown = null;
   if (packageText !== null) {

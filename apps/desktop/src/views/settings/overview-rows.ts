@@ -208,7 +208,6 @@ export function selfUpdateState(
   const blocker = status.blocker;
   if (blocker?.kind === 'source')
     return ready(ConnectionTone.Off, 'Runs from source, never updates itself');
-  if (!status.enabled) return ready(ConnectionTone.Off, 'Off: you turned it off in Updates');
   if (blocker) {
     switch (blocker.kind) {
       case 'no-repository':
@@ -225,9 +224,12 @@ export function selfUpdateState(
   }
   const running = (status.runningCommit ?? '').slice(0, SHORT_COMMIT);
   const next = status.availableCommit?.slice(0, SHORT_COMMIT);
+  if (next === undefined) return ready(ConnectionTone.Works, `Running ${running}`);
   return ready(
     ConnectionTone.Works,
-    next === undefined ? `Running ${running}` : `Running ${running} · ${next} is next`,
+    status.enabled
+      ? `Running ${running} · ${next} is next`
+      : `Running ${running} · ${next} waits for Update`,
   );
 }
 

@@ -2,7 +2,9 @@ import {
   ChatDto,
   ConnectServiceDto,
   type ConnectableService,
+  type FigmaSignInRowDto,
   FigmaSignInsDto,
+  FigmaVia,
   LinearSignInsDto,
   ProjectIntegrationsDto,
   ProjectSlackSharingDto,
@@ -201,6 +203,17 @@ export function useConnectService(service: ConnectableService) {
       ]);
     },
   });
+}
+
+/**
+ * Whether an account has to connect Figma: it definitely has none, or its server isn't signed in. An account
+ * whose connectors were not read may have Figma, so it is not asked to.
+ */
+export function figmaNeedsConnect(row: FigmaSignInRowDto): boolean {
+  return (
+    (row.via === FigmaVia.None && !row.unchecked) ||
+    (row.via === FigmaVia.Server && row.signedIn === false)
+  );
 }
 
 /** How each agent account reaches Figma, from what the daemon has already read. */

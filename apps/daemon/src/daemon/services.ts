@@ -194,6 +194,7 @@ import {
 } from '../accounts';
 import { authoringPrompts, OVERRIDE_WINDOW_DAYS } from '../assumptions';
 import type { Clock } from '../clock';
+import { accountAgent } from './account-agent';
 import { windowBatches, windowRunIds, windowTaskIds } from './list-window';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
 import type { BenchmarkApiServices } from './benchmark-services';
@@ -222,6 +223,7 @@ import {
   type PassOpenInput,
   type PassPullRequests,
   type Shipper,
+  type TryCopies,
   watchpointHitsOf,
 } from '../delivery';
 import {
@@ -255,6 +257,7 @@ import type { Git } from '../git';
 import { coverageSubjects, sumCoverage, type WatchpointCoverageReader } from '../watchpoints';
 import { hazardAssessmentDto, type HazardAssessor } from '../hazards';
 import {
+  clearUnprovenSignInCard,
   createActivityActions,
   earlierMcpApproval,
   readDelegation,
@@ -302,6 +305,7 @@ import {
   unallowedFoundHosts,
 } from '../permissions';
 import { findRegistryHosts } from '../registries';
+import { withConventionalCommands } from './command-conventions';
 import { rolePicks } from '../routing';
 import {
   playbookInputs,
@@ -310,8 +314,9 @@ import {
   routingInputs,
   startTaskWithPlan,
 } from '../team';
-import type { Pictures } from '../pictures';
-import type { PassApps, Preview } from '../preview';
+import { lastCommandRuns, readProofShot, type Pictures } from '../pictures';
+import type { Preview, RunningPassApps } from '../preview';
+import { refreshProjectFile } from '../project-file';
 import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
 import type { TaskThread } from '../conversation';
 import type { GithubApiServices } from './github-services';
@@ -482,10 +487,13 @@ export function createServices(deps: {
     | 'removeTaskLink'
   >;
   readonly pictures: Pictures;
+  /** Runs a project's app commands in a copy made for the test, and the picture it keeps. */
+  readonly commandTests: Pick<TryCopies, 'run' | 'stepOf' | 'problemOf'>;
+  readonly dataDir: string;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
-  /** Each pass's app in its copy, which Restart Preview starts again. */
-  readonly passApps: PassApps;
+  /** Each pass's app in its copy, which Restart Preview starts again, and the setup action run before it. */
+  readonly passApps: Pick<RunningPassApps, 'copyLog' | 'restart' | 'setupAction'>;
   /** The port the API listens on; null until it does. */
   readonly daemonPort: () => number | null;
   readonly starter: BatchStarter;
@@ -576,7 +584,9 @@ export function createServices(deps: {
   readonly figmaSignIns: { list(): Promise<FigmaSignInsDto> };
 }): ApiServices & TaskRemovalServices & TaskLookupServices {
   const db = deps.state.db;
+  const projectFiles = { state: deps.state, git: deps.git, logger: deps.log };
   const waitOf = (id: WorkstreamId): QueueWait | undefined => deps.waits.get(id);
+  const setupActionOf = (passId: PassId): string | null => deps.passApps.setupAction(passId);
   const effectiveWatchpointsOf = (projectId: ProjectId): ProjectWatchpointsDto => {
     getProject(db, projectId);
     const entries = readProjectWatchpoints(db, projectId);
@@ -880,11 +890,14 @@ export function createServices(deps: {
         { ...config, landingBranch: null, landing: ProjectLanding.Merge },
         config,
       );
-      const project = deps.state.write((ctx) => insertProject(ctx, config));
+      const filled = await withConventionalCommands(config);
+      const project = deps.state.write((ctx) => insertProject(ctx, filled));
       deps.pinCheckout(project.repoPath);
+      // A repository that already has a `10db.json` runs by it from the start.
+      await refreshProjectFile(projectFiles, project.id);
       // The registries the project's own files name are allowed from the start; reading them runs nothing.
       allowFoundHosts(deps.state, project.id, await findRegistryHosts(project.repoPath));
-      return project;
+      return getProject(db, project.id);
     },
     listTasks: (projectId) => listTasks(db, projectId),
     listTaskWindow(projectId, reach) {
@@ -1033,7 +1046,7 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },
-    passView: (passId) => passView(db, passId, waitOf),
+    passView: (passId) => passView(db, passId, waitOf, setupActionOf),
     async takeOutPage(passId, taskId, input) {
       const pass = getPass(db, passId);
       const task = getTask(db, taskId);
@@ -1090,7 +1103,7 @@ export function createServices(deps: {
     retryPassCopy: (passId) => {
       deps.retryPassCopy(passId);
     },
-    livePasses: () => livePassViews(db, waitOf),
+    livePasses: () => livePassViews(db, waitOf, setupActionOf),
     passStart: (projectId) =>
       passStartPreview(
         { db, git: deps.git, gateCallsDocker: (project) => gateCallsDocker(deps.git, project) },
@@ -1099,13 +1112,18 @@ export function createServices(deps: {
     async addPassPages(passId, input) {
       await deps.joinPass(passId, input);
       deps.scheduler.requestTick();
-      return passView(db, passId, waitOf);
+      return passView(db, passId, waitOf, setupActionOf);
     },
     renamePass: (passId, input) => deps.state.write((ctx) => renamePass(ctx, passId, input.name)),
     discardKeptWork: (taskId) => deps.discardKeptWork(taskId),
     goalPassPages: (goalId) => goalPassPages({ db, git: deps.git }, goalId),
     taskTurns: (taskId) => taskTurns({ db, git: deps.git, files: turnFiles }, taskId),
     turnActivity: (turnId) => turnLog(db, turnId),
+    passCopyLog: async (passId) => {
+      const { state } = getPass(db, passId).copy;
+      const running = state === PassCopyState.Starting || state === PassCopyState.SettingUp;
+      return { tail: running ? await deps.passApps.copyLog(passId) : '' };
+    },
     openedTurn: (taskId, turnId) => {
       openTurn(deps.state, taskId, turnId);
     },
@@ -1546,6 +1564,39 @@ export function createServices(deps: {
     designCheckPicture: (checkId, part) => deps.pictures.designCheckFile(checkId, part),
     picturesStatus: (projectId) => deps.pictures.status(projectId),
     checkSignIn: (projectId) => deps.pictures.checkSignIn(projectId),
+    projectCommands: async (projectId) => {
+      // Settings asks as it opens, so a file just committed shows without waiting for the next sweep.
+      await refreshProjectFile(projectFiles, projectId);
+      const runs = lastCommandRuns(db, getProject(db, projectId));
+      return {
+        runs,
+        testing: deps.commandTests.stepOf(projectId),
+        testProblem: deps.commandTests.problemOf(projectId),
+        // A picture from before the sign-in failed, or its command changed, proves nothing now.
+        shotAt:
+          runs.signIn?.ok === true ? (readProofShot(deps.dataDir, projectId)?.at ?? null) : null,
+      };
+    },
+    projectCommandsShot: (projectId) => {
+      getProject(db, projectId);
+      const shot = readProofShot(deps.dataDir, projectId);
+      if (shot === null) throw new NotFoundError('signed-in picture', projectId);
+      return new Uint8Array(shot.png);
+    },
+    testProjectCommands: (projectId) => {
+      getProject(db, projectId);
+      // The run's progress and its end are read from `projectCommands`.
+      deps.commandTests
+        .run(projectId)
+        .then((result) => {
+          // The saved dev login signed in in a copy: the card saying it was not proven there is withdrawn.
+          if (result.ok && result.route !== null)
+            clearUnprovenSignInCard({ state: deps.state, inbox: deps.inbox }, projectId);
+        })
+        .catch((error: unknown) => {
+          deps.log.warn({ projectId, err: error }, 'a command test failed');
+        });
+    },
     previewSignIn: (projectId) => {
       getProject(db, projectId);
       return deps.pictures.signInForPreview(projectId);
@@ -1649,11 +1700,15 @@ export function createServices(deps: {
     },
     listAccounts: () =>
       deps.accounts.list().map((account) => {
-        // A kind no harness runs has no sign-in to open, so its card carries none.
+        // A kind no harness runs has no sign-in to open and no agent to name, so it carries neither.
         const harness = harnessesOf(account.kind)[0];
         return harness === undefined
           ? account
-          : { ...account, signInOpens: signInOpensFor(HARNESS_TRAITS[harness].mcpSignIn) };
+          : {
+              ...account,
+              signInOpens: signInOpensFor(HARNESS_TRAITS[harness].mcpSignIn),
+              agent: accountAgent(account.kind, harness),
+            };
       }),
     createAccount: (input) => deps.accounts.create(input),
     patchAccount: (id, patch) => deps.accounts.patch(id, patch),

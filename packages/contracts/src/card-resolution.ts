@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   BatchId,
+  DecisionId,
   PrincipleId,
   ProjectId,
   ProposalId,
@@ -99,6 +100,15 @@ export const CardResolution = z.object({
   reason: z.string().min(1),
 });
 export type CardResolution = z.infer<typeof CardResolution>;
+
+/**
+ * The `detail` key of a question card 10db answered with the builder's answer to the same question: the
+ * decision it came from. Such a card was never open and asked nothing of anyone.
+ */
+export const CARD_ANSWERED_FROM = 'answeredFrom';
+
+export const AnsweredFrom = z.object({ decisionId: DecisionId });
+export type AnsweredFrom = z.infer<typeof AnsweredFrom>;
 
 /**
  * The `detail` key of a failed-run card: the calls 10db skipped in the run (an array of strings), which the

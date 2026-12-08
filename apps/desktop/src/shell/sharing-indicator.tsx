@@ -26,7 +26,7 @@ import { useRemoteHost } from '../hosts/remote-host';
 import { PairDeviceModal } from '../views/settings/pair-device-modal';
 import { SettingsSectionKey } from '../views/settings/sections';
 import { fromNow, useNow } from './relative';
-import { ignoreRestingPointer } from './resting-pointer';
+import { restingPointerRef } from './resting-pointer';
 
 const STEP_NAME: Readonly<Record<SharingStep, string>> = {
   [SharingStep.Installed]: 'Tailscale',
@@ -98,11 +98,6 @@ function shareBlocker(status: SharingStatusDto): string | null {
   return broken === undefined ? null : `Waits for the ${STEP_NAME[broken.step]} step.`;
 }
 
-/** The icon wrapper's ref: one function for every render, so the guard keeps what it has seen. */
-function guardRestingPointer(element: HTMLElement | null): (() => void) | undefined {
-  return element === null ? undefined : ignoreRestingPointer(element);
-}
-
 /**
  * Remote access, at the bar's right just before the view's actions: a phone icon whenever Tailscale is there to read
  * (green while shared, orange while paused, grey otherwise), in the same place in every state so nothing moves. Its
@@ -143,8 +138,9 @@ function ThisMacSharing() {
             no title row. A Settings drawer's × sits right over it, so the wrapper keeps a pointer left resting there
             from opening the card over the page below. */}
         <Box
-          ref={guardRestingPointer}
+          ref={restingPointerRef}
           style={{ display: 'flex', flex: 'none', order: 2, marginLeft: 'auto' }}
+          data-sharing=""
         >
           <HoverCard.Target>
             <ActionIcon variant="subtle" color="gray" aria-label={name}>

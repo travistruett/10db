@@ -2,17 +2,21 @@ import {
   ConflictError,
   DecisionDto,
   EventType,
+  InboxKind,
   InvalidError,
+  KnowledgeScope,
   KnowledgeState,
   mintId,
   NotFoundError,
   type DecisionId,
   type KnowledgeHit,
-  type KnowledgeScope,
   type ProjectId,
+  type QuestionCategory,
   type SourceId,
+  type SourceKind,
 } from '@10db/contracts';
-import { and, desc, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { composed } from './compose';
 import type { DbReader, WriteContext } from './store';
@@ -224,6 +228,70 @@ export function withdrawDecision(
     entityId: id,
     data: { projectId: decision.projectId, reason },
   });
+}
+
+/** A decision that came from an answer to a question card, with what that card asked and was told. */
+export interface DecidedQuestion {
+  readonly decisionId: DecisionId;
+  readonly decidedAt: string;
+  readonly current: boolean;
+  readonly sourceKind: SourceKind;
+  readonly card: Pick<
+    typeof schema.inboxItems.$inferSelect,
+    'title' | 'options' | 'detail' | 'answer'
+  >;
+}
+
+/**
+ * The decisions that came from question cards of `category` and apply to a task: the builder's own, the
+ * project's, and those of `areas`. Newest first, current or not, so a caller can see that the latest
+ * word on a question was taken back.
+ */
+export function decidedQuestions(
+  db: DbReader,
+  filter: {
+    readonly projectId: ProjectId;
+    readonly areas: readonly string[];
+    readonly category: QuestionCategory;
+  },
+): DecidedQuestion[] {
+  const d = alias(schema.decisions, 'd');
+  const projectWide = eq(d.scope, KnowledgeScope.Project);
+  const inScope = or(
+    isNull(d.projectId),
+    and(
+      eq(d.projectId, filter.projectId),
+      filter.areas.length === 0 ? projectWide : or(projectWide, inArray(d.area, [...filter.areas])),
+    ),
+  );
+  return db
+    .select({
+      decisionId: d.id,
+      decidedAt: d.createdAt,
+      current: sql<boolean>`${currentDecisionSql}`.mapWith(Boolean),
+      sourceKind: schema.sources.kind,
+      card: {
+        title: schema.inboxItems.title,
+        options: schema.inboxItems.options,
+        detail: schema.inboxItems.detail,
+        answer: schema.inboxItems.answer,
+      },
+    })
+    .from(d)
+    .innerJoin(schema.sources, eq(schema.sources.id, d.sourceId))
+    .innerJoin(
+      schema.inboxItems,
+      sql`${schema.inboxItems.id} = json_extract(${schema.sources.ref}, '$.inboxId')`,
+    )
+    .where(
+      and(
+        inScope,
+        eq(schema.inboxItems.kind, InboxKind.Question),
+        eq(schema.inboxItems.category, filter.category),
+      ),
+    )
+    .orderBy(desc(d.id))
+    .all();
 }
 
 export function listRecentDecisions(

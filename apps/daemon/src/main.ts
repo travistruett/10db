@@ -63,6 +63,7 @@ import {
   createCodexFeaturesReader,
   FAKE_CODEX_FEATURES,
   fakeFigmaFetch,
+  recordingUrlOpener,
   loadFakeScriptBook,
   scriptedReviewerAnswer,
   scriptedShapeBehaviour,
@@ -239,6 +240,10 @@ try {
     adapter: chooseAdapter(),
     // With the fake adapter, Figma answers as it did when the round trip was first run: no network.
     ...(env.TENDB_FAKE_SCRIPTS ? { figmaFetch: fakeFigmaFetch } : {}),
+    // A sent mock-up's frame is written to a file the e2e reads, in place of opening a browser.
+    ...(env.TENDB_FAKE_SCRIPTS
+      ? { openUrl: recordingUrlOpener(join(dataDir, 'figma-open.log')) }
+      : {}),
     // Nor does Open in Editor launch an app: its opens are written to a file the e2e reads.
     ...(env.TENDB_FAKE_SCRIPTS
       ? { folderOpener: recordingFolderOpener(join(dataDir, 'open-in-editor.log')) }

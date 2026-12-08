@@ -133,6 +133,7 @@ import type {
   PrincipleKind,
   PrincipleStatus,
   ProfileSource,
+  ProjectFileSnapshot,
   ProjectIcon,
   ProjectId,
   ProjectLanding,
@@ -388,6 +389,8 @@ export const projects = sqliteTable('projects', {
   autoStart: integer('auto_start', { mode: 'boolean' }).notNull().default(false),
   /** The most tasks the lane pull starts in a day. */
   autoStartPerDay: integer('auto_start_per_day').notNull().default(10),
+  /** A run's repeat of a question the builder answered gets that answer. */
+  answerFromRecords: integer('answer_from_records', { mode: 'boolean' }).notNull().default(false),
   delivery: text('delivery').$type<Delivery>().notNull().default('local'),
   baseBranch: text('base_branch').notNull().default('main'),
   /** What a finished task's pull request does unless its task says otherwise. */
@@ -423,10 +426,8 @@ export const projects = sqliteTable('projects', {
   localCopies: integer('local_copies', { mode: 'boolean' }).notNull().default(false),
   /** Run when a copy is retired; required while `local_copies` is on. */
   copyTeardownCommand: text('copy_teardown_command'),
-  /** Run in a copy's folder for the copy's own app address; null when copies serve no app. */
-  copyAppCommand: text('copy_app_command'),
-  /** Signs a browser in at a copy's own app, run in the copy's folder; null when copies use the dev login. */
-  copyDevLoginCommand: text('copy_dev_login_command'),
+  /** Whether a separate copy runs the start command for an app of its own. */
+  copiesRunApp: integer('copies_run_app', { mode: 'boolean' }).notNull().default(false),
   /** Where the builder's dev server answers, a loopback origin; null when the project has not said. */
   appUrl: text('app_url').$type<AppUrl>(),
   /** Prints the address that signs the browser for pictures in; null when the app needs no sign-in. */
@@ -463,6 +464,11 @@ export const projects = sqliteTable('projects', {
     .default(sql`'[]'`),
   /** The declared adapter; null reads as the contract's defaults, so they can change for a project that never chose. */
   guestAdapter: text('guest_adapter', { mode: 'json' }).$type<GuestAdapter>(),
+  /**
+   * The committed `10db.json` as last read; null when the repository has none. Its commands are applied
+   * over the columns on every read (`toProjectDto`) and never written into them.
+   */
+  projectFile: text('project_file', { mode: 'json' }).$type<ProjectFileSnapshot>(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

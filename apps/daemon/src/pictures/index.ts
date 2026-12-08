@@ -41,9 +41,17 @@ export { keptRoute, pageAreaRoutes } from './kept-route';
 export { checkShotsOf, missingLines } from './design-shots';
 export { realAccountProblem } from './fictional-account';
 export { loginOutputTail, maskedProse } from './sign-in-output';
-export { parseLoginUrl } from './sign-in';
+export { parseLoginUrl, signIn } from './sign-in';
 export type { PictureSite, SignInDeps } from './sign-in';
 export { createFirstLoad, createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';
 export { runCopyApp } from './copy-app';
+export { runSetupAction } from './copy-setup-action';
+export {
+  createCommandRecorder,
+  lastCommandRuns,
+  readProofShot,
+  writeProofShot,
+  type CommandRecorder,
+} from './command-runs';
 export { firstRoutedPage } from './sign-in-check';
 export { forgetCopyStorageState } from './storage-state';

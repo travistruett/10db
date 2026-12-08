@@ -1,4 +1,5 @@
 import {
+  copyStartCommand,
   CopyStep,
   PassCopyState,
   type AppUrl,
@@ -43,7 +44,7 @@ export function taskInPrCopy(db: TendbDatabase, taskId: TaskId): boolean {
 export function taskInPicturedCopy(db: TendbDatabase, taskId: TaskId): boolean {
   if (taskInLocalCopy(db, taskId)) return true;
   if (!taskInPrCopy(db, taskId)) return false;
-  return getProject(db, getTask(db, taskId).projectId).copyAppCommand !== null;
+  return copyStartCommand(getProject(db, getTask(db, taskId).projectId)) !== null;
 }
 
 /** The separate copy a task's work stands in before it lands: its id and its folder. */

@@ -8,10 +8,12 @@ import {
   listWorkstreams,
   patchBatch,
   patchWorkstream,
+  type DbReader,
 } from '@10db/db';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
+import { FolderWaitCancelledError } from '../folder-hold';
 import {
   SecretHandling,
   within,
@@ -28,6 +30,7 @@ import {
   detailOf,
   LostChoice,
 } from './cards';
+import { batchCheckout } from './checkout';
 import { readConflictResolve, writeConflictResolve } from './conflict-resolve-state';
 import {
   hideNotices,
@@ -37,6 +40,7 @@ import {
   withdraw,
   type DeliveryContext,
 } from './context';
+import { reserveGitNaming } from './folder-wait';
 import { checkInstall, describeBroken } from './install-health';
 import { installedLockfile, noticeRepaired, recordInstall } from './installed-lockfile';
 import { journalDirs, takenNumbers, type TakenNumber } from './migration-numbers';
@@ -226,6 +230,11 @@ export interface BeforeGateOptions {
    */
   readonly atLaunch?: true;
   /**
+   * The lane launching waited on a prerequisite, so it must not start without the base: a batch in
+   * the builder's own checkout is merged too, and a branch that can't take the base says why in `held`.
+   */
+  readonly afterPrerequisite?: true;
+  /**
    * A lane asked mid-session (`lane-base-merge.ts`) and is told what happened by the call's answer,
    * so no Inbox card is raised about the base; the next gate raises what still stands.
    */
@@ -243,8 +252,8 @@ export interface BaseUpdates {
   /**
    * Fetches the batch's base branch, then brings it into a worktree batch's branch so its gate tests
    * what the pull request would merge, and installs again when the worktree's packages don't match
-   * its lockfile. A batch in the builder's own checkout is never merged into: it is only told how far
-   * behind its base it is. A gate runs it as its `beforeStart`, inside `gate`, so no other gate's merge
+   * its lockfile. For a gate, a batch in the builder's own checkout is not merged into: it is only told
+   * how far behind its base it is. A gate runs it as its `beforeStart`, inside `gate`, so no other gate's merge
    * changes the tree under it. Never throws: whatever kept the base or the install out is the note.
    */
   beforeGate(
@@ -264,10 +273,33 @@ export interface BaseUpdates {
    * while its task waited in the queue (`decisions/2026-11-02-a-lane-starts-on-the-base-as-it-is-now.md`).
    * It is `beforeGate` taking its turn among the batch's gates: a copy with no work of its own is
    * fast-forwarded, one with commits gets the base merged in by the same merge, never reset. A fetch
-   * that fails leaves a notice on the batch and the copy as it is. A batch in the builder's own
-   * checkout, and a CI fix batch, whose branch is the pull request's, are left alone. Never throws.
+   * that fails leaves a notice on the batch and the copy as it is. A CI fix batch, whose branch is the
+   * pull request's, is left alone, and so is a batch in the builder's own checkout unless the lane
+   * waited on a prerequisite (`decisions/2026-12-07-a-run-that-waited-restarts-on-the-base.md`).
+   * Never throws.
    */
-  atLaunch(batchId: BatchId, signal: AbortSignal): Promise<BaseUpdate>;
+  atLaunch(batchId: BatchId, signal: AbortSignal, launch?: Launch): Promise<BaseUpdate>;
+  /**
+   * Whether the batch's checkout holds its base branch as origin has it now, fetched first. Nothing is
+   * merged. False too when the fetch or git can't answer.
+   */
+  holdsBase(batchId: BatchId, signal: AbortSignal): Promise<boolean>;
+}
+
+/**
+ * Whether no launch brings the base into the batch's branch: a CI fix's branch is the pull request's,
+ * which stays at the head CI failed on until a resolve step is made to merge it.
+ */
+export function keepsItsHead(db: DbReader, batchId: BatchId): boolean {
+  return getBatch(db, batchId).ciFixOf !== null && readConflictResolve(db, batchId) === null;
+}
+
+/** What the lane launching on a batch's copy needs of it. */
+export interface Launch {
+  /** The lane waited on a prerequisite, whose work its checkout must hold. */
+  readonly afterPrerequisite?: boolean;
+  /** The session launching can resolve conflicts left as markers. */
+  readonly inSession?: boolean;
 }
 
 /** What a gate's evidence or card says about its base and packages; null when there is nothing. */
@@ -304,6 +336,10 @@ function why(error: unknown): string {
       .find((line) => line !== '') ?? 'no reason given'
   );
 }
+
+/** `tail`, which says what a gate ran on; nothing for a lane that does not start without the base. */
+const ranWithout = (options: BeforeGateOptions, tail: string): string =>
+  options.afterPrerequisite ? '' : tail;
 
 /** `notes` that say something, as one note; null when none does. */
 function joined(...notes: readonly (string | null)[]): string | null {
@@ -360,6 +396,23 @@ function installsSaid(installs: number, startedOver: boolean): string {
 
 /** A merge that settled conflicts by itself. */
 type SettledMerge = Extract<BranchMerge, { readonly kind: 'merged' }>;
+
+/**
+ * `merged`, made on top of an `earlier` merge of the base whose generated directories still wait to
+ * be regenerated: both merges' directories are regenerated together, and read from the branch as it
+ * was before the earlier one (its first parent), which still holds the branch's own migrations.
+ */
+function carriedInto(merged: SettledMerge, earlier: PendingMerge): SettledMerge {
+  if (earlier.regenerate.length === 0) return merged;
+  const dropped = new Map<string, readonly string[]>();
+  for (const r of [...earlier.regenerate, ...(merged.regenerate ?? [])])
+    dropped.set(r.dir, [...new Set([...(dropped.get(r.dir) ?? []), ...r.dropped])]);
+  return {
+    ...merged,
+    head: earlier.head,
+    regenerate: [...dropped].map(([dir, files]) => ({ dir, dropped: files })),
+  };
+}
 
 /** Where merging left the branch, and the merge whose generated directories wait for the install. */
 interface Merging {
@@ -516,7 +569,82 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     });
   }
 
-  /** The builder's own checkout: counted, never merged into. */
+  /**
+   * The builder's own checkout, for a run that waited on a prerequisite: the base is merged into the
+   * batch's branch with nothing settled for it, so no conflict marker is written there and no file is
+   * taken from either side. Anything in the way leaves the folder as it was. Nothing is installed.
+   */
+  async function mergeShared(
+    batch: BatchDto,
+    branch: string,
+    from: string,
+    signal: AbortSignal,
+  ): Promise<BaseUpdate> {
+    const origin = baseOf(batch);
+    const { repoPath } = getProject(db, batch.projectId);
+    const out = (reason: string, held?: BaseHeld): BaseUpdate => ({
+      ...notMerged(
+        batch,
+        reason,
+        `10db couldn't merge ${origin} into ${branch} in Your folder (${reason}).`,
+      ),
+      ...(held === undefined ? {} : { held }),
+    });
+    let token: symbol;
+    try {
+      token = await reserveGitNaming(ctx, {
+        projectId: batch.projectId,
+        batchId: batch.id,
+        what: `merging ${origin} into \`${branch}\``,
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof FolderWaitCancelledError) return { kind: 'aborted' };
+      throw error;
+    }
+    try {
+      const merged = await ctx.git.mergeIntoBranch({
+        repo: repoPath,
+        branch,
+        from,
+        message: `Merge ${origin} into ${branch}`,
+      });
+      switch (merged.kind) {
+        case 'conflict':
+          return out(`conflict in ${named(merged.paths)}`, {
+            reason: 'conflict',
+            paths: merged.paths,
+          });
+        case 'blocked': {
+          const { changed, kept } = merged;
+          return out(
+            `in the way: ${named([...changed, ...kept])}`,
+            kept.length > 0
+              ? { reason: 'untracked', paths: kept }
+              : { reason: 'uncommitted', paths: changed },
+          );
+        }
+        case 'up_to_date':
+        case 'merged':
+          break;
+      }
+      try {
+        await moveBase(batch, repoPath, merged.from);
+      } catch (error) {
+        // The folder holds the base all the same, which is what the lane needs.
+        ctx.logger.warn({ batchId: batch.id, err: why(error) }, 'batch base not moved');
+      }
+      return merged.kind === 'up_to_date'
+        ? { kind: 'up_to_date', note: null }
+        : { kind: 'merged', base: merged.from, head: merged.head, note: null };
+    } catch (error) {
+      return out(why(error));
+    } finally {
+      ctx.folderHold.releaseGit(token);
+    }
+  }
+
+  /** The builder's own checkout, at a gate: counted, not merged into. */
   async function shared(batch: BatchDto, branch: string, from: string): Promise<Merged> {
     const origin = baseOf(batch);
     const project = getProject(db, batch.projectId);
@@ -537,7 +665,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     );
     return {
       kind: 'not_merged',
-      note: `${origin} has ${String(behind)} commit${behind === 1 ? '' : 's'} this branch doesn't. 10db merges the base only into the worktrees it makes, never into the builder's own checkout, so this gate ran without them: a failure they fix shows here until ${origin} is merged into ${branch}.`,
+      note: `${origin} has ${String(behind)} commit${behind === 1 ? '' : 's'} this branch doesn't. A gate doesn't merge into the builder's own checkout, so this one ran without them: a failure they fix shows here until ${origin} is merged into ${branch}.`,
     };
   }
 
@@ -1273,14 +1401,25 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     const context = migrationsFor === undefined ? {} : { migrationsFor };
     const forPullRequest = options.forPullRequest === true;
     const holding = (held: BaseHeld) =>
-      migrationsFor === undefined && !forPullRequest && options.inSession !== true ? {} : { held };
+      migrationsFor === undefined &&
+      !forPullRequest &&
+      options.inSession !== true &&
+      options.afterPrerequisite !== true
+        ? {}
+        : { held };
     const origin = baseOf(batch);
     // An earlier gate merged the base and left markers: the merge stands, and what is left is whether
     // a session has resolved them.
     const pending = await pendingOf(batch, path);
+    // A lane that waited on a prerequisite starts only on the base fetched now: the earlier merge,
+    // its markers resolved or not, is carried into this one rather than answered for it. Its note
+    // stays until this merge settles, so a merge that fails leaves it as it was.
+    let carried: { readonly pending: PendingMerge; readonly waiting: readonly string[] } | null =
+      null;
     if (pending !== null) {
       const waiting = await ctx.git.conflictMarkers(path, pending.marked);
-      if (waiting.length > 0)
+      if (options.afterPrerequisite === true) carried = { pending, waiting };
+      else if (waiting.length > 0)
         return alone(
           migrationsFor === undefined
             ? conflicted(batch, pending.from, waiting)
@@ -1294,7 +1433,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
               },
         );
       // The hazard's merge leaves the regeneration to the next gate, which has a clean worktree.
-      if (migrationsFor === undefined) return resolved(batch, path, pending);
+      else if (migrationsFor === undefined) return resolved(batch, path, pending);
     }
     let merged: BranchMerge;
     try {
@@ -1319,7 +1458,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         notMerged(
           batch,
           why(error),
-          `10db couldn't merge ${origin} into this branch (${why(error)}), so this gate ran without its newer commits.`,
+          `10db couldn't merge ${origin} into this branch (${why(error)})${ranWithout(options, ', so this gate ran without its newer commits')}.`,
         ),
       );
     }
@@ -1372,7 +1511,9 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         // batch's tasks are told it started on the stale copy. A gate meeting a notice that is already
         // showing brings it up to date, so it names the files in the way now, not the ones a launch saw.
         const showing = batch.notices.some((n) => n.key === NOTICE_KEY.baseUncommitted);
-        if (changed.length > 0 && (options.atLaunch || showing))
+        // A lane that waited on a prerequisite does not start on the stale copy.
+        const startsStale = options.atLaunch === true && options.afterPrerequisite !== true;
+        if (changed.length > 0 && (startsStale || showing))
           tell(batch, () => {
             showNotice(ctx.state, batch.id, baseNotices.uncommitted(batch, changed));
           });
@@ -1399,6 +1540,12 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         });
       }
       case 'up_to_date':
+        // The earlier merge already brought this base in: what is left of it is as a gate finds it.
+        if (carried !== null)
+          return carried.waiting.length > 0
+            ? alone(conflicted(batch, carried.pending.from, carried.waiting))
+            : resolved(batch, path, carried.pending);
+        break;
       case 'merged':
         break;
     }
@@ -1429,15 +1576,21 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       ctx.state.write((w) => {
         writeConflictResolve(w, batch.id, { ...resolve, merge: merged.head });
       });
-    const marked = merged.marked ?? [];
+    // What is left to settle: this merge's own, and what a carried merge left, its markers and the
+    // directories it took from the base.
+    const settled = carried === null ? merged : carriedInto(merged, carried.pending);
+    const marked = [...new Set([...(carried?.waiting ?? []), ...(merged.marked ?? [])])];
     if (marked.length > 0) {
       // The merge commit stands with git's markers in these files. The generated directories wait
       // for the sources they come from, so 10db keeps what to regenerate until they are resolved.
       const note: PendingMerge = {
-        from: merged.from,
-        head: merged.head,
+        from: settled.from,
+        head: settled.head,
         marked: [...marked],
-        regenerate: (merged.regenerate ?? []).map((r) => ({ dir: r.dir, dropped: [...r.dropped] })),
+        regenerate: (settled.regenerate ?? []).map((r) => ({
+          dir: r.dir,
+          dropped: [...r.dropped],
+        })),
       };
       // The note names the merge commit, so it can only be kept once the merge is made. Without it
       // the next gate finds the branch up to date with the base, and nothing would regenerate the
@@ -1457,8 +1610,8 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         const reason = `10db couldn't keep the note of what to regenerate (${why(error)}), so it won't regenerate them once the conflicts in ${named(marked)} are resolved${lost}`;
         unkept = `10db couldn't keep a note of this merge (${why(error)}), so the next gate won't know that ${named(marked)} still hold conflict markers.`;
         if (note.regenerate.length > 0) {
-          await keepLost(batch, path, merged, forPullRequest);
-          unkept = `${unregenerated(batch, path, merged, { why: reason, logPath: null, restored: false })} ${unkept}`;
+          await keepLost(batch, path, settled, forPullRequest);
+          unkept = `${unregenerated(batch, path, settled, { why: reason, logPath: null, restored: false })} ${unkept}`;
         }
       }
       ctx.logger.info(
@@ -1480,17 +1633,29 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       },
       'base merged into the batch branch',
     );
-    const waiting = (merged.regenerate ?? []).length > 0;
+    let earlier: string | null = null;
+    if (carried !== null) {
+      const ref = mergeRef(ctx.worktreeRoot, batch.id);
+      try {
+        await ctx.git.deleteKeptRef(path, ref);
+      } catch (error) {
+        ctx.logger.warn({ batchId: batch.id, ref, err: why(error) }, 'base merge note not dropped');
+      }
+      earlier = `A session resolved the conflicts an earlier merge of ${origin} left in ${named(carried.pending.marked)}.`;
+    }
+    const waiting = (settled.regenerate ?? []).length > 0;
     return {
       update: {
         kind: 'merged',
         base: merged.from,
         head: merged.head,
-        note: joined(settledNote(batch, merged, !waiting), unmoved),
+        note: joined(settledNote(batch, merged, !waiting), earlier, unmoved),
         ...(forPullRequest ? { resolved: merged.resolved ?? [] } : {}),
       },
-      regenerate: waiting ? merged : null,
-      ...(waiting ? { regeneratedNote: joined(settledNote(batch, merged, true), unmoved) } : {}),
+      regenerate: waiting ? settled : null,
+      ...(waiting
+        ? { regeneratedNote: joined(settledNote(batch, merged, true), earlier, unmoved) }
+        : {}),
       // A catch-up stopped by a broken install doesn't push this merge: its card cannot point to it.
       ...(forPullRequest
         ? { stoppedNote: joined(settledNote(batch, merged, !waiting, true), unmoved) }
@@ -1688,7 +1853,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       if (!local) await ctx.git.fetch(project.repoPath, batch.baseBranch, networkCall(ctx, signal));
     } catch (error) {
       if (stopped()) return { kind: 'aborted' };
-      if (options.atLaunch)
+      if (options.atLaunch && !options.afterPrerequisite)
         try {
           showNotice(ctx.state, batch.id, baseNotices.fetchFailed(batch, error));
         } catch (noticeError) {
@@ -1698,7 +1863,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         notMerged(
           batch,
           why(error),
-          `10db couldn't fetch ${batch.baseBranch} from origin (${why(error)}), so this gate ran on the branch without any newer commits on ${batch.baseBranch}.`,
+          `10db couldn't fetch ${batch.baseBranch} from origin (${why(error)})${ranWithout(options, `, so this gate ran on the branch without any newer commits on ${batch.baseBranch}`)}.`,
         ),
       );
     }
@@ -1711,7 +1876,11 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     if (stopped()) return { kind: 'aborted' };
     merging ??=
       batch.worktreePath === null
-        ? alone(await shared(batch, batch.branch, from))
+        ? alone(
+            options.afterPrerequisite
+              ? await mergeShared(batch, batch.branch, from, signal)
+              : await shared(batch, batch.branch, from),
+          )
         : await merge(batch, batch.branch, batch.worktreePath, from, options);
     const merged = merging.update;
     const path = batch.worktreePath;
@@ -1731,6 +1900,9 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     // Asked for the migrations hazard, the task's session waits on it: the next gate installs. Its
     // merge settled no generated directory (`NOT_WHILE_WORKING`), so none waits to be regenerated.
     if (path === null || options.forMigrations) return merged;
+    // A lane that waited on a prerequisite does not start without the base, so nothing is installed
+    // for it: a broken install must not answer for the missing merge, which lets the lane start.
+    if (options.afterPrerequisite && merged.kind === 'not_merged') return merged;
     const installed = await install(batch, project, path, signal);
     if (installed.kind === 'aborted' || stopped()) return stop();
     // The packages still do not resolve what the lockfile names, so the gate's tools would not even
@@ -1887,25 +2059,43 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         ctx.logger.warn({ batchId, err: why(error) }, 'base not merged before the gate');
         return {
           kind: 'not_merged',
-          note: `10db couldn't bring the base into this branch (${why(error)}), so this gate ran on it as it is.`,
+          note: `10db couldn't bring the base into this branch (${why(error)})${ranWithout(options, ', so this gate ran on it as it is')}.`,
         };
       }
     },
-    async atLaunch(batchId, signal) {
+    async atLaunch(batchId, signal, launch = {}) {
       const batch = getBatch(db, batchId);
-      // The builder's own checkout is never merged into, and a CI fix batch's branch is the pull
-      // request's, which stays at the head CI failed on. A resolve step is the exception: merging
-      // the base, its conflicts left as markers for the session, is what it was made for.
+      // The builder's own checkout is merged into only for a lane that waited on a prerequisite. A
+      // resolve step merges the base, its conflicts left as markers for the session: that is what it
+      // was made for.
       const resolve = readConflictResolve(db, batchId) !== null;
-      if (batch.worktreePath === null || (batch.ciFixOf !== null && !resolve))
+      const waited = launch.afterPrerequisite === true;
+      if ((batch.worktreePath === null && !waited) || keepsItsHead(db, batchId))
         return { kind: 'up_to_date', note: null };
       const update = await baseUpdates.gate(batchId, signal, () =>
         baseUpdates.beforeGate(batchId, signal, {
           atLaunch: true,
-          ...(resolve ? { inSession: true } : {}),
+          ...(waited ? { afterPrerequisite: true } : {}),
+          ...(resolve || launch.inSession === true ? { inSession: true } : {}),
         }),
       );
       return update ?? { kind: 'aborted' };
+    },
+    async holdsBase(batchId, signal) {
+      try {
+        const batch = getBatch(db, batchId);
+        const { repoPath } = getProject(db, batch.projectId);
+        if (!isLocalCopy(db, batchId))
+          await ctx.git.fetch(repoPath, batch.baseBranch, networkCall(ctx, signal));
+        return await ctx.git.isAncestor(
+          batchCheckout(db, batch),
+          batchBaseRef(db, batchId),
+          'HEAD',
+        );
+      } catch (error) {
+        ctx.logger.warn({ batchId, err: why(error) }, 'base not compared with the checkout');
+        return false;
+      }
     },
   };
   return baseUpdates;

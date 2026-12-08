@@ -207,6 +207,7 @@ import type {
   PassCloseAnswerDto,
   PassCloseContinueDto,
   PassClosePreviewDto,
+  PassCopyLogDto,
   PassCloseRequest,
   PassJoinRequest,
   PassOpenRequest,
@@ -230,6 +231,7 @@ import type {
   PersonDto,
   PersonInput,
   PickerProposalDto,
+  ProjectCommandsDto,
   ProjectDto,
   ProjectId,
   ProjectInput,
@@ -395,14 +397,16 @@ export interface PlanRecordServices {
 
 /** The setting that lets 10db install main's build by itself. */
 export interface SelfUpdateServices {
-  /** The one app-wide setting (on until the builder turns it off) and the commits involved. */
+  /** The one app-wide setting (off until the builder turns it on) and the commits involved. */
   selfUpdateStatus(): SelfUpdateStatusDto;
   /** Turns it on or off for the whole app; null goes back to the default. */
   setSelfUpdate(enabled: boolean | null): SelfUpdateStatusDto;
   /** How many minutes a staged update waits before the factory drains for it; null is the default. */
   setSelfUpdateWait(minutes: number | null): SelfUpdateStatusDto;
-  /** Install Now: the staged update drains the factory at once. */
+  /** Update or Install Now: the builder asks for the staged update, and the factory drains for it. */
   installNow(): SelfUpdateStatusDto;
+  /** The builder has read that 10db updated. */
+  dismissUpdated(): SelfUpdateStatusDto;
 }
 
 /** Removing a task that hasn't run. */
@@ -601,6 +605,11 @@ export interface ApiServices extends PlanRecordServices {
   taskTurns(taskId: TaskId): Promise<PassTurnWithFilesDto[]>;
   /** A turn's log, oldest first (Show Log). */
   turnActivity(turnId: PassTurnId): TurnActivityDto[];
+  /**
+   * The last lines its app command has printed, masked, while the pass's copy is starting or being set up;
+   * empty at any other time.
+   */
+  passCopyLog(passId: PassId): Promise<PassCopyLogDto>;
   /** Notes the builder opened the Ready page of this turn, the first time only; 409 for another task's turn. */
   openedTurn(taskId: TaskId, turnId: PassTurnId): void;
   /**
@@ -808,6 +817,12 @@ export interface ApiServices extends PlanRecordServices {
   picturesStatus(projectId: ProjectId): PicturesStatusDto;
   /** Settings › App Preview's Check Sign-in: runs the dev login and loads the app's first routed page. */
   checkSignIn(projectId: ProjectId): Promise<SignInCheckDto>;
+  /** Settings › App Preview: each app command's last run, and the test under way. */
+  projectCommands(projectId: ProjectId): Promise<ProjectCommandsDto>;
+  /** The picture of the signed-in page the last sign-in took; NotFoundError when there is none. */
+  projectCommandsShot(projectId: ProjectId): Uint8Array<ArrayBuffer>;
+  /** Test in a Copy: starts the run and returns at once. */
+  testProjectCommands(projectId: ProjectId): void;
   /** Pick on Page spec §2: the project signed in for its Preview window; never a credential. */
   previewSignIn(projectId: ProjectId): Promise<PreviewSignInDto>;
   /** Whether the task's own copy app runs, for Open Preview on its card and drawer; starts nothing. */
