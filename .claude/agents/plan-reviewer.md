@@ -2,6 +2,7 @@
 name: plan-reviewer
 description: Reviews a spec or implementation plan before execution starts. Dispatch with the document path and the spec it implements.
 model: fable
+effort: medium
 tools: Read, Grep, Glob
 ---
 

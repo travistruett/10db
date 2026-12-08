@@ -80,7 +80,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   (`POST /radar/findings/:id/discuss` or `/radar/runs/:id/discuss`, which starts no turn) and sends the question with
   the setup in front of it (`discussion-setup.ts`: `withSetup`; the thread's `visibleText` shows only the builder's
   words and hides a setup-only message from an earlier build). The placeholder reads "Reply…" once a thread exists. A
-  thread (`DiscussionThread`: a "Discussion" header with Open in Sessions, the kit's `ConversationList`, a working line
+  thread (`DiscussionThread`: a "Discussion" header with the chat's access control (`ChatAccessControl`, `sessions/AGENTS.md`) and Open in Sessions, the kit's `ConversationList`, a working line
   that says "Working…" instead of "Waking up") draws under the item in a vertical `Splitter` (`DiscussionSplit`: one
   remembered share for every finding, double-click resets to 55/45, 160 px minimums, each pane scrolling on its own).
   The finding drawer's body is `fill` (its split scrolls, not the body). A report's discussion chat is
@@ -91,7 +91,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   an approval card, a question or a judge's hold is answered there. It also asks where the work happens: while its chat's work state is
   choosing, `docked-work-choice.tsx` docks Sessions' `WorkBar` over the composer, wired as `chat-tab.tsx` wires it
   (`POST /chats/:id/work`; Esc hides it by `barHidden`, keyed by `askedAt`), and the turn resumes by itself once the builder picks. On the report page the thread, its
-  header (a 36 px band, text centred), messages and working line share the report's reading column
+  header's content (a 36 px band whose background and hairline span the pane; its text stays in the column), messages and working line share the report's reading column
   (`DiscussionThread`'s `column`). Every docked composer offers model and effort; the Workbench page composer talks to a
   pass's task session, not a chat, and keeps none.
 - A report's name is `runLabel` (`run.name`, then the topic's, then the input) in the rail, Home, the title and the

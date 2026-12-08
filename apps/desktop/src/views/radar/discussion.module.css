@@ -58,3 +58,23 @@
   padding-inline: calc(var(--shell-content-padding-inline, 24px) - var(--mantine-spacing-md));
   box-sizing: border-box;
 }
+
+.rest {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The header bar spans the pane edge to edge, hairline included; on the report page its content keeps the
+   column's width and gutter. */
+.bar {
+  flex: none;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.barColumn {
+  max-width: calc(720px + 2 * var(--shell-content-padding-inline, 24px));
+  margin-inline: auto;
+  box-sizing: border-box;
+}
