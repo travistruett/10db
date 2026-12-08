@@ -211,6 +211,8 @@ describe('leftOutAfter and what Apply sends of it', () => {
       leftOutPages: ['inbox'],
     });
     expect(setupPatch(SETUP, CURRENT, [], {}, false, [])).toBeNull();
+    // Taking a page off the list does: only the rebuild makes it.
+    expect(setupPatch(SETUP, CURRENT, [], {}, false, ['inbox'])).toBeNull();
   });
 });
 
