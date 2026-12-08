@@ -19,10 +19,10 @@ export function reconcileRefusedPairs(
   state: StateStore,
   project: ProjectDto,
   log: Pick<Logger, 'warn'>,
-  accounts: readonly AccountDto[] = listAccounts(state.db),
+  accounts?: readonly AccountDto[],
 ): void {
   try {
-    reconcile(state, project, accounts);
+    reconcile(state, project, accounts ?? listAccounts(state.db));
   } catch (error) {
     // A status card never stops a launch, a save or the daemon's start.
     log.warn(
@@ -56,7 +56,14 @@ function reconcile(state: StateStore, project: ProjectDto, accounts: readonly Ac
 
 /** `reconcileRefusedPairs` for every active project: the daemon's start, which covers a project that only chats or reports. */
 export function reconcileAllRefusedPairs(state: StateStore, log: Pick<Logger, 'warn'>): void {
-  const accounts = listAccounts(state.db);
-  for (const project of listActiveProjects(state.db))
-    reconcileRefusedPairs(state, project, log, accounts);
+  try {
+    const accounts = listAccounts(state.db);
+    for (const project of listActiveProjects(state.db))
+      reconcileRefusedPairs(state, project, log, accounts);
+  } catch (error) {
+    log.warn(
+      { err: error instanceof Error ? error.message : String(error) },
+      'the refused harness choices were not reconciled',
+    );
+  }
 }

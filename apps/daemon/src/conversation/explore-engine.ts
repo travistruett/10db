@@ -444,9 +444,14 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     turns.handBack(rt);
     rt.inTurn = false;
     await stops.stopSession(rt, session, 'the project runs on another account or harness');
-    // A seal, an archive or a Stop landed while the handle ended: no fresh session starts after it.
-    if (rt.state !== S.Running || rt.retired) return;
+    // A seal landed while the handle ended: the messages handed back stay queued, as a seal leaves them.
+    if (rt.state === S.Sealed) return;
+    // A Stop (Stopping) or an archive landed meanwhile: its interrupt found no session and armed no grace,
+    // so the chat settles here. It is cold, and an archived one starts nothing.
     setState(rt, S.IdleCold);
+    const conv = conversation(rt.id);
+    hooksOf(conv).onState?.(conv, rt.state);
+    if (rt.retired) return;
     // Under a hold the queue waits, parked, for the release.
     if (holding(rt)) park(rt);
     else reduce(rt, { type: 'builder_message' });
