@@ -1,0 +1,158 @@
+name: agent-cli-check
+
+# Tries npm's newest Claude Code and Codex on 10db's live tests, and publishes a verdict per release as
+# verdicts.json on the agent-checks prerelease. The daemon reads it and does not adopt a release CI
+# failed until a later run passes it (apps/daemon/src/environment/agent-checks.ts,
+# decisions/2026-12-08-ci-tries-each-agent-cli-release-before-10db-adopts-it.md). The run's summary names
+# each release and every test it failed.
+#
+# Claude Code runs on an API key from the agent-checks environment's ANTHROPIC_API_KEY (a repository
+# secret of that name serves too); without it the Claude row says so and publishes nothing. Codex runs
+# against a stand-in model and needs no key. OPENAI_API_KEY is kept for a later real-model Codex row.
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      claude_version:
+        description: Claude Code release to try (default npm's newest)
+        required: false
+        type: string
+      codex_version:
+        description: Codex release to try (default npm's newest)
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: agent-cli-check
+  cancel-in-progress: false
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tool: claude
+            files: src/sessions/claude-adapter.live.test.ts
+          - tool: codex
+            files: test/codex.live.test.ts
+    runs-on: macos-15
+    # The live tests fetch the release, then drive real sessions; a cold pnpm install adds minutes.
+    timeout-minutes: 30
+    environment: agent-checks
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        with:
+          version: 2026.10.25
+          install_args: node pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Decide whether to run
+        id: decide
+        env:
+          TOOL: ${{ matrix.tool }}
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [ "$TOOL" = claude ] && [ "$HAS_KEY" != true ]; then
+            echo "::notice::The agent-checks environment has no ANTHROPIC_API_KEY, so Claude Code is not tried and no verdict is published."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pick the release
+        id: release
+        if: steps.decide.outputs.run == 'true'
+        working-directory: apps/daemon
+        env:
+          TOOL: ${{ matrix.tool }}
+          CLAUDE_INPUT: ${{ inputs.claude_version }}
+          CODEX_INPUT: ${{ inputs.codex_version }}
+        run: |
+          if [ "$TOOL" = claude ]; then requested="$CLAUDE_INPUT"; else requested="$CODEX_INPUT"; fi
+          if [ -n "$requested" ]; then version="$requested"; else version="$(pnpm exec tsx scripts/agent-cli-check.ts latest "$TOOL")"; fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::$TOOL release \"$version\" is not a plain x.y.z version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Run the live tests
+        if: steps.decide.outputs.run == 'true'
+        continue-on-error: true
+        working-directory: apps/daemon
+        env:
+          FILES: ${{ matrix.files }}
+          TENDB_LIVE_CLAUDE: ${{ matrix.tool == 'claude' && '1' || '' }}
+          TENDB_LIVE_API_KEY: ${{ matrix.tool == 'claude' && '1' || '' }}
+          TENDB_LIVE_CODEX: ${{ matrix.tool == 'codex' && '1' || '' }}
+          TENDB_LIVE_RELEASE_CLAUDE: ${{ matrix.tool == 'claude' && steps.release.outputs.version || '' }}
+          TENDB_LIVE_RELEASE_CODEX: ${{ matrix.tool == 'codex' && steps.release.outputs.version || '' }}
+          ANTHROPIC_API_KEY: ${{ matrix.tool == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+        run: pnpm exec vitest run "$FILES" --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/live-report.json"
+      - name: Report the verdict
+        if: steps.decide.outputs.run == 'true'
+        working-directory: apps/daemon
+        env:
+          TOOL: ${{ matrix.tool }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/verdict"
+          pnpm exec tsx scripts/agent-cli-check.ts report "$TOOL" "$VERSION" "$RUNNER_TEMP/live-report.json" "$RUNNER_TEMP/verdict/$TOOL.json"
+      - if: ${{ !cancelled() && steps.decide.outputs.run == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-verdict-${{ matrix.tool }}
+          path: ${{ runner.temp }}/verdict/${{ matrix.tool }}.json
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Merges this run's verdicts into the feed. It checks nothing out and runs no repository code, so the
+  # write token never meets the code a CLI release ran beside.
+  publish:
+    needs: try
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: agent-verdict-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/verdicts
+      - name: Merge and publish the verdicts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DIR: ${{ runner.temp }}
+        run: |
+          shopt -s nullglob
+          entries=("$DIR"/verdicts/*.json)
+          if [ "${#entries[@]}" -eq 0 ]; then
+            echo "::notice::No release was tried, so the feed is left as it was."
+            exit 0
+          fi
+          if ! gh release view agent-checks > /dev/null 2>&1; then
+            gh release create agent-checks --prerelease --latest=false --title 'Agent CLI checks' \
+              --notes "Verdicts of CI's live tests on each Claude Code and Codex release; the 10db daemon reads verdicts.json. Not a 10db release."
+          fi
+          gh release download agent-checks --pattern verdicts.json --dir "$DIR/current" || true
+          current='{"version":1,"tools":{}}'
+          if [ -f "$DIR/current/verdicts.json" ] && jq -e '.version == 1 and (.tools | type == "object")' "$DIR/current/verdicts.json" > /dev/null; then
+            current="$(cat "$DIR/current/verdicts.json")"
+          fi
+          # Each entry replaces its release's verdict and moves it last; each tool keeps its 20 latest.
+          printf '%s' "$current" | jq -s '
+            .[0] as $feed
+            | reduce .[1:][] as $e ($feed;
+                .tools[$e.tool] = (((.tools[$e.tool] // {}) | del(.[$e.version])) + {($e.version): $e.verdict})
+                | .tools[$e.tool] |= (to_entries | .[-20:] | from_entries))
+          ' - "${entries[@]}" > "$DIR/verdicts.json"
+          gh release upload agent-checks "$DIR/verdicts.json" --clobber

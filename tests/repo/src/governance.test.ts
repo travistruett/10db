@@ -211,8 +211,9 @@ describe('repository settings', () => {
     expect(settings.forkPullRequestApproval.approval_policy).toBe('first_time_contributors');
   });
 
-  it('holds every release run for the builder, from v* tags only, and the bot and site to main', () => {
+  it('holds every release run for the builder, from v* tags only, and the bot, site and agent checks to main', () => {
     expect(settings.environments).toEqual({
+      'agent-checks': { reviewers: [], deploymentPolicies: [{ name: 'main', type: 'branch' }] },
       'release-bot': { reviewers: [], deploymentPolicies: [{ name: 'main', type: 'branch' }] },
       release: { reviewers: ['travistruett'], deploymentPolicies: [{ name: 'v*', type: 'tag' }] },
       site: { reviewers: [], deploymentPolicies: [{ name: 'main', type: 'branch' }] },
@@ -304,6 +305,9 @@ describe('scripts/github-settings.mjs against a fake gh', () => {
       'api --method PUT repos/owner/10db/private-vulnerability-reporting',
       'api --method PUT repos/owner/10db/actions/permissions/workflow',
       'api --method PUT repos/owner/10db/actions/permissions/fork-pr-contributor-approval',
+      'api --method PUT repos/owner/10db/environments/agent-checks',
+      'api --method GET repos/owner/10db/environments/agent-checks/deployment-branch-policies',
+      'api --method POST repos/owner/10db/environments/agent-checks/deployment-branch-policies',
       'api --method PUT repos/owner/10db/environments/release-bot',
       'api --method GET repos/owner/10db/environments/release-bot/deployment-branch-policies',
       'api --method POST repos/owner/10db/environments/release-bot/deployment-branch-policies',

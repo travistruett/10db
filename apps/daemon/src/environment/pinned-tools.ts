@@ -2,12 +2,14 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { outboundFetch } from '../outbound';
 import { defaultDataDir } from '../runtime-files';
+import { fetchAgentChecks, verdictOf, type AgentChecks, type FetchChecks } from './agent-checks';
 import { AGENT_PINS, agentRelease, AgentTool, type AgentPin } from './agent-pins';
 import {
   decideUpdate,
   effectiveRelease,
   fetchRegistryIntegrity,
   isNewerRelease,
+  majorOf,
   NO_UPDATES,
   readUpdates,
   RegistryDocumentError,
@@ -182,6 +184,8 @@ export interface PinnedToolsOptions {
   readonly fetchLatest?: FetchLatest;
   /** The checksum npm records for a release's download, which a release adopted by itself must match. */
   readonly fetchIntegrity?: FetchIntegrity;
+  /** CI's verdicts on the releases it tried (`agent-checks.ts`); a release it failed is not adopted. */
+  readonly fetchChecks?: FetchChecks;
   readonly releaseCheckMs?: number;
   /** The wait of each `--version` attempt; a copy is refused when the last one fails. */
   readonly probeTimeoutsMs?: readonly number[];
@@ -215,6 +219,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
   const install = options.install ?? { download: downloadFile, extract: extractWithTar };
   const fetchLatest = options.fetchLatest ?? fetchLatestVersion;
   const fetchIntegrity = options.fetchIntegrity ?? fetchRegistryIntegrity;
+  const fetchChecks = options.fetchChecks ?? (() => fetchAgentChecks());
   const tools = Object.values(AgentTool);
   type CopyState = Pick<AgentStatus, 'state' | 'path' | 'version' | 'problem'>;
   const state = new Map<AgentTool, CopyState>();
@@ -337,17 +342,52 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
     return exclusive(tool, () => check(tool, replaceRefused));
   }
 
+  // CI's verdicts as last read; a feed that can't be read leaves them as they were.
+  let checks: AgentChecks | null = null;
   async function checkReleases(): Promise<void> {
-    await Promise.all(
-      tools.map(async (tool) => {
+    await Promise.all([
+      ...tools.map(async (tool) => {
         try {
           latest.set(tool, await fetchLatest(pins[tool].latestUrl));
         } catch {
           // Upstream can't be reached: the last answer stands.
         }
       }),
-    );
+      fetchChecks()
+        .then((read) => {
+          if (read !== null) checks = read;
+        })
+        .catch(() => undefined),
+    ]);
   }
+
+  // A held release the builder asked to fetch again (Fetch It Again): it is tried like any other.
+  const holdLifted = new Map<AgentTool, string>();
+
+  /**
+   * npm's newest release of `tool` when CI's live test failed it, and why. A later passing run lifts it,
+   * and so does the builder's Fetch It Again.
+   */
+  const heldOf = (
+    tool: AgentTool,
+  ): { readonly version: string; readonly reason: string } | null => {
+    const version = latest.get(tool) ?? null;
+    const verdict = verdictOf(checks, tool, version);
+    if (version === null || verdict === null || verdict.ok || holdLifted.get(tool) === version)
+      return null;
+    const tests = verdict.failed.length > 0 ? verdict.failed.join('; ') : `see ${verdict.run}`;
+    return { version, reason: `CI's live test of ${version} failed: ${tests}` };
+  };
+
+  /** The hold as a set-aside note: only for a release of the pin's major newer than the one running. */
+  const heldNote = (tool: AgentTool, running: string): ReturnType<typeof heldOf> => {
+    const held = heldOf(tool);
+    return held !== null &&
+      isNewerRelease(held.version, running) &&
+      majorOf(held.version) === majorOf(pins[tool].version)
+      ? held
+      : null;
+  };
 
   const decisionOf = (tool: AgentTool) =>
     decideUpdate({
@@ -355,7 +395,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       pin: pins[tool].version,
       latest: latest.get(tool) ?? null,
       setAside: updatesOf(tool).setAside?.version ?? null,
-      held: null,
+      held: heldOf(tool)?.version ?? null,
     });
 
   /**
@@ -506,10 +546,11 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
             newerRelease: decision.kind === UpdateDecision.Adopt ? decision.version : null,
             newerMajor: decision.kind === UpdateDecision.NewerMajor ? decision.version : null,
             lastUpdatedAt: isAdopted(tool) ? (adopted?.at ?? null) : null,
-            // A release a reviewed pin has since reached or passed is no longer worth a note or a card.
+            // A release a reviewed pin has since reached or passed is no longer worth a note or a card. A
+            // release CI failed shows the same way while nothing was set aside here.
             setAside:
               setAside === null || !isNewerRelease(setAside.version, running)
-                ? null
+                ? heldNote(tool, running)
                 : { version: setAside.version, reason: setAside.reason },
           },
         ];
@@ -521,6 +562,8 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
     },
     fetchAgain: async (tool) => {
       const current = updatesOf(tool);
+      const held = heldOf(tool);
+      if (held !== null) holdLifted.set(tool, held.version);
       if (current.setAside !== null) await save(tool, { ...current, setAside: null });
       await retry();
     },
