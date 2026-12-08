@@ -10,7 +10,14 @@ import { useState } from 'react';
 import { withoutTerminalCodes } from '../../conversation';
 import { usePassCopyLog } from '../../daemon/pass-queries';
 import { useNow } from '../../shell/relative';
-import { COPY_STEPS, copyWaitWords, elapsedWords, stepIndexOf, usualWords } from './copy-state';
+import {
+  COPY_STEPS,
+  copyWaitWords,
+  elapsedWords,
+  SETUP_ACTION_STEP,
+  stepIndexOf,
+  usualWords,
+} from './copy-state';
 import { StepState, StepsBar, type Step } from './steps-bar';
 
 export interface CopyProgressProps {
@@ -18,6 +25,8 @@ export interface CopyProgressProps {
   readonly pass: PassDto;
   /** What holds the copy back in 10db's queue (`PassViewDto.copyWait`); null while nothing does. */
   readonly wait: QueueWait | null;
+  /** The 10db.json setup action running in the copy now (`PassViewDto.copySetupAction`); null for none. */
+  readonly setupAction: string | null;
   /** Try Again, and the start after Allow Localhost is on: the copy goes on from where it stopped. */
   readonly onRetry: () => Promise<unknown>;
   /** Allow Localhost on for the project (`PATCH /projects/:id`). */
@@ -28,21 +37,22 @@ export interface CopyProgressProps {
 
 /** A failure before the app is started: its own sentence says all there is to say. */
 const isOwnSentence = (step: PassCopyStep | null): boolean =>
-  step === PassCopyStep.Cut || step === PassCopyStep.Install;
+  step === PassCopyStep.Cut || step === PassCopyStep.Install || step === PassCopyStep.SetupAction;
 
 /**
- * When each state of the copy was first drawn, or last stopped waiting in the queue, so the running one
- * says how long it has worked, never how long it waited.
+ * When each state of the copy was first drawn, or its stage within the state last changed (it stopped
+ * waiting in the queue, or its setup action gave way to its app), so the running one says how long it
+ * has worked, never how long it waited.
  */
-function useStateSince(state: PassCopyState, waiting: boolean, now: number) {
+function useStateSince(state: PassCopyState, stage: string, now: number) {
   const [seen, setSeen] = useState<{
     state: PassCopyState;
-    waiting: boolean;
+    stage: string;
     at: number;
     went: ReadonlySet<PassCopyState>;
-  }>({ state, waiting, at: now, went: new Set([state]) });
-  if (seen.state !== state || seen.waiting !== waiting)
-    setSeen({ state, waiting, at: now, went: new Set(seen.went).add(state) });
+  }>({ state, stage, at: now, went: new Set([state]) });
+  if (seen.state !== state || seen.stage !== stage)
+    setSeen({ state, stage, at: now, went: new Set(seen.went).add(state) });
   return seen;
 }
 
@@ -52,10 +62,16 @@ function useStateSince(state: PassCopyState, waiting: boolean, now: number) {
  * Never a command.
  */
 export function CopyProgress(props: CopyProgressProps) {
-  const { project, pass, wait, onRetry, onAllowLocalhost, onDiscard } = props;
+  const { project, pass, wait, setupAction, onRetry, onAllowLocalhost, onDiscard } = props;
   const { copy } = pass;
   const now = useNow(1000);
-  const { at: since, went } = useStateSince(copy.state, wait !== null, now);
+  // The setup action runs while the copy reads `starting`; any other state has left it behind.
+  const inSetup = copy.state === PassCopyState.Starting ? setupAction : null;
+  const { at: since, went } = useStateSince(
+    copy.state,
+    `${wait === null ? 'working' : 'waiting'}:${inSetup === null ? 'step' : 'setup'}`,
+    now,
+  );
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (job: () => Promise<unknown>) => {
@@ -157,20 +173,40 @@ export function CopyProgress(props: CopyProgressProps) {
       went.has(step.state),
   );
   const at = shown.findIndex((step) => step.state === COPY_STEPS[current]?.state);
+  const stateSteps: Step[] = shown.map((step, n) => ({
+    key: step.state,
+    label: step.label,
+    state:
+      n < at
+        ? StepState.Done
+        : n > at || inSetup !== null
+          ? StepState.Todo
+          : wait === null
+            ? StepState.Running
+            : StepState.Waiting,
+    detail: n === at && inSetup === null ? elapsed : null,
+  }));
+  // A project whose 10db.json names a setup action shows it as its own stage, between the cut and the app.
+  const setupStage: Step[] =
+    project.repoFile?.actions.setup === undefined && inSetup === null
+      ? []
+      : [
+          {
+            key: SETUP_ACTION_STEP.key,
+            label: SETUP_ACTION_STEP.label,
+            state:
+              inSetup !== null
+                ? StepState.Running
+                : current === 0
+                  ? StepState.Todo
+                  : StepState.Done,
+            detail: inSetup === null ? null : elapsed,
+          },
+        ];
   const steps: Step[] = [
-    ...shown.map((step, n) => ({
-      key: step.state,
-      label: step.label,
-      state:
-        n < at
-          ? StepState.Done
-          : n === at
-            ? wait === null
-              ? StepState.Running
-              : StepState.Waiting
-            : StepState.Todo,
-      detail: n === at ? elapsed : null,
-    })),
+    ...stateSteps.slice(0, 1),
+    ...setupStage,
+    ...stateSteps.slice(1),
     { key: 'ready', label: 'Ready', state: StepState.Todo },
   ];
   return (
@@ -178,9 +214,11 @@ export function CopyProgress(props: CopyProgressProps) {
       <Stack gap="sm">
         <StepsBar steps={steps} label="Starting the pass" />
         <Text size="sm" role="status">
-          {wait === null
-            ? COPY_STEPS[current]?.words(project.name, copy.dependencies)
-            : copyWaitWords(wait, project.name)}
+          {inSetup !== null
+            ? SETUP_ACTION_STEP.words(inSetup)
+            : wait === null
+              ? COPY_STEPS[current]?.words(project.name, copy.dependencies)
+              : copyWaitWords(wait, project.name)}
         </Text>
         {usual === null || wait !== null ? null : (
           <Text size="xs" c="dimmed">
@@ -196,7 +234,10 @@ export function CopyProgress(props: CopyProgressProps) {
   );
 }
 
-/** What the app command prints while the copy starts, masked by the daemon; read only while it is open. */
+/**
+ * What the copy's setup action or app command prints while the copy starts, masked by the daemon; read
+ * only while it is open.
+ */
 function LiveLog({ pass }: { readonly pass: PassDto }) {
   const [open, setOpen] = useState(false);
   const log = usePassCopyLog(pass.id, open);
@@ -219,7 +260,7 @@ function LiveLog({ pass }: { readonly pass: PassDto }) {
         <Code
           block
           tabIndex={0}
-          aria-label="What the copy's app command has printed"
+          aria-label="What the copy's command has printed"
           style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}
         >
           {tail.trim() === '' ? 'Nothing to show yet.' : tail}

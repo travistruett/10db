@@ -315,7 +315,7 @@ import {
   startTaskWithPlan,
 } from '../team';
 import { lastCommandRuns, readProofShot, type Pictures } from '../pictures';
-import type { PassApps, Preview } from '../preview';
+import type { Preview, RunningPassApps } from '../preview';
 import { refreshProjectFile } from '../project-file';
 import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
 import type { TaskThread } from '../conversation';
@@ -492,8 +492,8 @@ export function createServices(deps: {
   readonly dataDir: string;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
-  /** Each pass's app in its copy, which Restart Preview starts again. */
-  readonly passApps: PassApps;
+  /** Each pass's app in its copy, which Restart Preview starts again, and the setup action run before it. */
+  readonly passApps: Pick<RunningPassApps, 'copyLog' | 'restart' | 'setupAction'>;
   /** The port the API listens on; null until it does. */
   readonly daemonPort: () => number | null;
   readonly starter: BatchStarter;
@@ -586,6 +586,7 @@ export function createServices(deps: {
   const db = deps.state.db;
   const projectFiles = { state: deps.state, git: deps.git, logger: deps.log };
   const waitOf = (id: WorkstreamId): QueueWait | undefined => deps.waits.get(id);
+  const setupActionOf = (passId: PassId): string | null => deps.passApps.setupAction(passId);
   const effectiveWatchpointsOf = (projectId: ProjectId): ProjectWatchpointsDto => {
     getProject(db, projectId);
     const entries = readProjectWatchpoints(db, projectId);
@@ -1045,7 +1046,7 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },
-    passView: (passId) => passView(db, passId, waitOf),
+    passView: (passId) => passView(db, passId, waitOf, setupActionOf),
     async takeOutPage(passId, taskId, input) {
       const pass = getPass(db, passId);
       const task = getTask(db, taskId);
@@ -1102,7 +1103,7 @@ export function createServices(deps: {
     retryPassCopy: (passId) => {
       deps.retryPassCopy(passId);
     },
-    livePasses: () => livePassViews(db, waitOf),
+    livePasses: () => livePassViews(db, waitOf, setupActionOf),
     passStart: (projectId) =>
       passStartPreview(
         { db, git: deps.git, gateCallsDocker: (project) => gateCallsDocker(deps.git, project) },
@@ -1111,7 +1112,7 @@ export function createServices(deps: {
     async addPassPages(passId, input) {
       await deps.joinPass(passId, input);
       deps.scheduler.requestTick();
-      return passView(db, passId, waitOf);
+      return passView(db, passId, waitOf, setupActionOf);
     },
     renamePass: (passId, input) => deps.state.write((ctx) => renamePass(ctx, passId, input.name)),
     discardKeptWork: (taskId) => deps.discardKeptWork(taskId),

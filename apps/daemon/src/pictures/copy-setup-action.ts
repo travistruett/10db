@@ -1,6 +1,6 @@
 import { closeSync, mkdirSync, openSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ProjectFileActions } from '@10db/contracts';
+import { AppCommandIntent, CommandRunPlace, type ProjectFileActions } from '@10db/contracts';
 import { copyAppPort } from '../sandbox';
 import type { CopyAppProject } from './copy-app';
 import type { TaskCopy } from './copy-task';
@@ -26,7 +26,8 @@ export type SetupActionResult =
 
 /**
  * Runs `action` in the copy and answers whether it exited 0. `onLog` is told its log's path while it
- * runs, so a live log can show it; the log is removed when the run ends.
+ * runs, so a live log can show it; the log is removed when the run ends. A run that was not stopped is
+ * kept as the action's last run.
  */
 export async function runSetupAction(
   deps: SignInDeps,
@@ -35,6 +36,25 @@ export async function runSetupAction(
   copy: TaskCopy,
   signal: AbortSignal,
   serving: { readonly port?: number; readonly onLog?: (path: string) => void } = {},
+): Promise<SetupActionResult> {
+  const result = await runInCopy(deps, project, action, copy, signal, serving);
+  if (!signal.aborted)
+    deps.ran?.(project.id, AppCommandIntent.Setup, action.command, {
+      ok: result.ok,
+      where: CommandRunPlace.Copy,
+      problem: result.ok ? null : result.problem,
+      output: result.ok ? '' : result.output,
+    });
+  return result;
+}
+
+async function runInCopy(
+  deps: SignInDeps,
+  project: CopyAppProject,
+  action: NonNullable<ProjectFileActions['setup']>,
+  copy: TaskCopy,
+  signal: AbortSignal,
+  serving: { readonly port?: number; readonly onLog?: (path: string) => void },
 ): Promise<SetupActionResult> {
   const named = `The setup action "${action.name}" in 10db.json`;
   const dir = browserDir(deps.dataDir, project.id);

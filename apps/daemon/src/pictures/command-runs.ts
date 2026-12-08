@@ -15,9 +15,10 @@ import type { Logger } from '../log';
 import { loginOutputTail } from './sign-in-output';
 import { browserDir } from './storage-state';
 
-// Each of a project's three app commands keeps its last real run, wherever it ran, so Settings can say
-// whether it works. A run is kept by the text of the command that ran: once the command is edited, the
-// run no longer speaks for it. A passed sign-in also keeps one picture of the signed-in page.
+// Each of a project's three app commands, and the setup action its 10db.json names, keeps its last real
+// run, wherever it ran, so Settings can say whether it works. A run is kept by the text of the command
+// that ran: once the command is edited, the run no longer speaks for it. A passed sign-in also keeps one
+// picture of the signed-in page.
 
 /** How a run went; the time is the recorder's. */
 export type CommandOutcome = Omit<CommandRunDto, 'at'>;
@@ -63,7 +64,10 @@ export function createCommandRecorder(
 /** Each intent's last run of the command as it is saved now; null when that command has not run. */
 export function lastCommandRuns(
   db: TendbDatabase,
-  project: Pick<ProjectDto, 'id' | 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand'>,
+  project: Pick<
+    ProjectDto,
+    'id' | 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand' | 'repoFile'
+  >,
 ): ProjectCommandsDto['runs'] {
   const read = (intent: AppCommandIntent, command: string | null): CommandRunDto | null => {
     if (command === null) return null;
@@ -73,6 +77,7 @@ export function lastCommandRuns(
     return { ok, at, where, problem, output };
   };
   return {
+    setup: read(AppCommandIntent.Setup, project.repoFile?.actions.setup?.command ?? null),
     start: read(AppCommandIntent.Start, project.appStartCommand),
     signIn: read(AppCommandIntent.SignIn, project.devLoginCommand),
     teardown: read(AppCommandIntent.Teardown, project.copyTeardownCommand),

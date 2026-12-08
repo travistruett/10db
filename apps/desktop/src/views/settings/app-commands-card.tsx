@@ -20,8 +20,8 @@ import { SignInCheck } from './sign-in-check';
 // The project's three app commands, one per intent: start the app, sign in, tear a copy down. Each is
 // told TENDB_COPY_ID (empty in your folder), TENDB_APP_URL and PORT and adapts by itself, so there is no
 // copy variant to fill in. A command the repository's 10db.json names is shown read-only; the others are
-// edited here. Each shows its last real run, and Test in a Copy runs all three in a throwaway copy of the
-// committed HEAD.
+// edited here. Each shows its last real run, as the file's setup action does, and Test in a Copy runs all
+// three in a throwaway copy of the committed HEAD.
 
 type Fields = ReturnType<typeof useProjectFields>;
 
@@ -47,6 +47,10 @@ const STEP_WORDS: Readonly<Record<CommandTestStep, string>> = {
 /** What each intent's line says when its last run passed, by where it ran. Each is a whole phrase,
  * because the words around the place differ by intent. */
 const PASSED_WORDS = {
+  setup: {
+    [CommandRunPlace.Copy]: 'Ran in a copy',
+    [CommandRunPlace.Folder]: 'Ran in your folder',
+  },
   start: {
     [CommandRunPlace.Copy]: 'Started in a copy',
     [CommandRunPlace.Folder]: 'Started in your folder',
@@ -265,6 +269,7 @@ export function AppCommandsCard({
           label="Setup Command"
           description="Runs before the app in each pass's copy. Not yet in a task's copy or Test in a Copy."
           searchTerms={[]}
+          below={<LastRun intent="setup" run={runs?.setup ?? null} now={now} />}
         >
           <FromFile label="Setup Command" action={setup} />
         </SettingRow>

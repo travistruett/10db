@@ -18,6 +18,7 @@ const STEP_LABELS: Record<PassCopyStep, string> = {
   [PassCopyStep.Cut]: 'Copy',
   [PassCopyStep.Install]: 'Copy',
   [PassCopyStep.Setup]: 'Setup',
+  [PassCopyStep.SetupAction]: 'Setup',
   [PassCopyStep.App]: 'Start app',
 };
 
