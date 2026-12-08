@@ -177,16 +177,22 @@ export async function openReadsFor(input: {
   const projects = [...new Set(input.projects.map(realOr))];
   const secrets = new Set<string>();
   let templates: string[] = [];
-  for (const root of new Set([...projects, checkout])) {
-    try {
-      const found = await envFilesIn(root, undefined, OPEN_BASE_NAMES);
-      for (const path of found.secrets) secrets.add(path);
-      if (root === checkout) templates = found.templates;
-    } catch (error) {
-      const said = error instanceof Error ? error.message : String(error);
-      const folder = said.split(': ').at(-1) ?? said;
-      return { kind: 'closed', why: `${root}: ${folder} can't be listed` };
-    }
+  // The roots are walked together: the start waits for the slowest project, not the sum.
+  const roots = [...new Set([...projects, checkout])];
+  const walks = await Promise.all(
+    roots.map(async (root) => {
+      try {
+        return { root, found: await envFilesIn(root, undefined, OPEN_BASE_NAMES) };
+      } catch (error) {
+        const said = error instanceof Error ? error.message : String(error);
+        return { root, why: `${root}: ${said.split(': ').at(-1) ?? said} can't be listed` };
+      }
+    }),
+  );
+  for (const walk of walks) {
+    if ('why' in walk) return { kind: 'closed', why: walk.why };
+    for (const path of walk.found.secrets) secrets.add(path);
+    if (walk.root === checkout) templates = walk.found.templates;
   }
   const all = [...secrets].sort();
   const needed = input.needed.flatMap((path) => [...new Set([path, realOr(path)])]);
