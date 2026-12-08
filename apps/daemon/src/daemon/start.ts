@@ -440,6 +440,10 @@ import {
   raiseNoSignInOffer,
   raisePassLocalhostCard,
   raisePictureSignInCard,
+  clearUnprovenSignInCard,
+  noteSignInSetupTry,
+  settleEndedSignInSetup,
+  unprovenSignInCard,
   withdrawStaleConversationCards,
 } from '../inbox';
 import { repairKnowledgeIndex } from '../knowledge';
@@ -4104,6 +4108,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger.warn({ err: error, workstreamId: id.data }, 'could not settle the prerequisite cards');
     }
   });
+  // A sign-in setup task's run that ends with neither a saved dev login nor `cannot`: the card says what failed.
+  const unsubscribeEndedSignInSetups = bus.subscribe((event) => {
+    if (event.type !== EventType.WorkstreamChanged) return;
+    const to = Object.values(WorkstreamState).find((s) => s === event.data['to']);
+    if (to === undefined || !isTerminal(to)) return;
+    const id = WorkstreamId.safeParse(event.entityId);
+    if (!id.success) return;
+    try {
+      settleEndedSignInSetup({ state, inbox }, getWorkstreamRow(state.db, id.data).taskId, to);
+    } catch (error) {
+      logger.warn({ err: error, workstreamId: id.data }, 'could not settle an ended sign-in setup');
+    }
+  });
   keepAwake.refresh();
   watcher?.sync();
   watcher
@@ -5273,8 +5290,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       copySetup,
       signInSetup: {
         check: (projectId, command) => pictures.checkDevLogin(projectId, command),
+        prove: (projectId, devLoginCommand, sha) =>
+          commandTests.run(projectId, { sha, devLoginCommand }),
+        headOf: (folder) => git.head(folder),
         save: async (projectId, devLoginCommand) => {
           await services.patchProject(projectId, { devLoginCommand });
+        },
+        tried: (projectId, attempt) => {
+          noteSignInSetupTry({ state, inbox }, projectId, attempt);
+        },
+        unproven: (projectId, why) => {
+          unprovenSignInCard({ state, inbox }, projectId, why);
+        },
+        proven: (projectId) => {
+          clearUnprovenSignInCard({ state, inbox }, projectId);
         },
         cannot: (projectId, words) => {
           cannotSignInCard({ state, inbox }, projectId, words);
@@ -5611,6 +5640,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeYields();
       unsubscribeDeadlockPairs();
       unsubscribeEndedPrerequisites();
+      unsubscribeEndedSignInSetups();
       unsubscribePrerequisiteHolds();
       unsubscribeHazards();
       hazardAssessor.stop();
