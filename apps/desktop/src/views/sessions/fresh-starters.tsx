@@ -61,10 +61,14 @@ export function PlanFromLinear({ project }: { readonly project: ProjectViewDto }
   return (
     <Starter
       title="Plan from Linear"
-      line="Bring in an issue or project and plan its work."
+      line={start.isError ? start.error.message : 'Bring in an issue or project and plan its work.'}
       disabled={start.isPending}
       onClick={() => {
-        void start.mutateAsync().then((chat) => open(chat.id));
+        start.mutate(undefined, {
+          onSuccess: (chat) => {
+            void open(chat.id);
+          },
+        });
       }}
     />
   );

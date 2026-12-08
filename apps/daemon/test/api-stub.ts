@@ -322,6 +322,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     restoreShapeProposal: track('restoreShapeProposal'),
     dropShapeProposal: track('dropShapeProposal'),
     addShapeFile: track('addShapeFile'),
+    addChatFile: track('addChatFile'),
+    setPlanning: track('setPlanning'),
     postTaskMessage: track('postTaskMessage'),
     addTaskAttachment: track('addTaskAttachment'),
     listTaskAttachments: () => [],

@@ -1,4 +1,12 @@
-import type { ChatDto, ChatId, Effort, ProjectId, ProjectViewDto } from '@10db/contracts';
+import {
+  ImageFormat,
+  type ChatDto,
+  type ChatId,
+  type Effort,
+  type ProjectId,
+  type ProjectViewDto,
+  type ShapeFileDto,
+} from '@10db/contracts';
 import { Alert, Box, Button, Container, Group, Select, Text, Title } from '@mantine/core';
 import { useElementSize } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
@@ -14,12 +22,15 @@ import {
 } from '../../conversation/drafts';
 import { ModelMenu } from '../../conversation/model-menu';
 import { useChatModels, useCreateChat, useShowPlan } from '../../daemon/chat-queries';
-import { useUploadShapeFile } from '../../daemon/shape-queries';
+import { useUploadChatFile } from '../../daemon/shape-queries';
 import { dropNotes } from './plan/drop-notes';
 import { PlanSide } from './plan/plan-side';
 import { planChoice, usePlanOpen } from './plan/plan-choice';
 import type { FreshTab as FreshTabState } from './fresh-tabs';
-import { DROP_WORDS } from './plan/plan-words';
+import { DROP_WORDS, PLANNING_PLACEHOLDER } from './plan/plan-words';
+import { AttachedChips } from './attached-chips';
+import { attachedFiles, attachedNote } from './attached-files';
+import { PlanChip } from './session-strip';
 import { PickUpPlan, PlanFromLinear, Starter, StarterRow } from './fresh-starters';
 import { draftKey, sessionDrafts, useSessionDraft, type SendRequest } from './session-drafts';
 
@@ -35,6 +46,9 @@ const OPEN_MENTION = /(^|\s)@\S*$/u;
 const NARROW_PX = 640;
 
 /** The first message Plan from a Document sends with the picked files. */
+/** What a session that does not exist yet can promise to take as a picture: the daemon checks the bytes. */
+const PICTURE_FORMATS = Object.values(ImageFormat);
+
 const READ_THESE = 'Read these and help me turn them into work.';
 
 export interface FreshTabProps {
@@ -46,6 +60,8 @@ export interface FreshTabProps {
   readonly chats: readonly ChatDto[];
   readonly onPickUp: (chatId: ChatId) => void;
   readonly onProject: (projectId: ProjectId) => void;
+  /** Before the first message, whether the session starts with a Plan. */
+  readonly onPlan: (on: boolean) => void;
   readonly onModel: (model: string | null, effort: Effort | null) => void;
   /** The chat exists: the screen replaces this tab with it and, when `send` is set, sends the draft there. */
   readonly onChatMade: (chat: ChatDto, send: SendRequest | null) => void;
@@ -59,6 +75,7 @@ export function FreshTab({
   onPickUp,
   onProject,
   onModel,
+  onPlan,
   onChatMade,
 }: FreshTabProps) {
   const project = projects.find((p) => p.id === tab.projectId);
@@ -69,7 +86,7 @@ export function FreshTab({
   const [draft, setDraft] = useSessionDraft(draftKey.fresh(tab.id));
   const models = useChatModels(tab.projectId);
   const create = useCreateChat();
-  const upload = useUploadShapeFile();
+  const upload = useUploadChatFile();
   const showPlan = useShowPlan();
   const picker = useRef<HTMLInputElement>(null);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -77,67 +94,95 @@ export function FreshTab({
   const [held, setHeld] = useState<readonly File[]>([]);
   const heldNow = useRef<File[]>([]);
   const planOpen = usePlanOpen(tab.id, tab.plan);
+  // A tab that opens with the panel on (⌘⇧N, the switch) shows it until the builder closes it.
   useEffect(() => {
-    planChoice.hasSomething(tab.id, tab.plan);
+    if (tab.plan && planChoice.get(tab.id) === null) planChoice.set(tab.id, true);
   }, [tab.id, tab.plan]);
+  const retry = useRef<{ send: SendRequest | null; plan: boolean } | null>(null);
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   // The chat being made, shared by an `@` and a send that come together, so there is only ever one.
   const making = useRef<{
     promise: Promise<ChatDto>;
-    want: { send: SendRequest | null; files: File[] };
+    want: { send: SendRequest | null; files: File[]; plan: boolean };
   } | null>(null);
 
   useEffect(() => {
     input.current?.focus();
   }, [tab.id]);
 
-  // A second send or drop while the session is being made waits for it, then goes in order: files first
-  // (the session's plan exists by then), then the message.
-  // Files not yet in a session stay held, so a create that failed still has them when the next send, drop or
-  // `@` starts one, and none is held twice.
-  const ensureChat = (send: SendRequest | null, files: readonly File[] = []): Promise<ChatDto> => {
+  // A second send, pick or `@` while the session is being made joins it, so there is only ever one session.
+  // Files not yet in a session stay held, so a create that failed still has them when the next send or `@`
+  // starts one, and none is held twice. Nothing is sent by a drop: the files go up when the session is made and
+  // travel with the message, or wait in the session for the next one.
+  const hold = (files: readonly File[]): void => {
     const fresh = files.filter((file) => !heldNow.current.includes(file));
+    if (fresh.length === 0) return;
     heldNow.current.push(...fresh);
-    if (fresh.length > 0) setHeld([...heldNow.current]);
+    setHeld([...heldNow.current]);
+  };
+  const ensureChat = (
+    send: SendRequest | null,
+    files: readonly File[] = [],
+    plan = false,
+  ): Promise<ChatDto> => {
+    hold(files);
+    // What a failed create asks for again: Try Again repeats the send and the explicit plan.
+    if (send !== null || plan) retry.current = { send, plan };
     if (making.current !== null) {
       making.current.want.send ??= send;
-      making.current.want.files.push(...fresh);
+      making.current.want.plan ||= plan;
       return making.current.promise;
     }
-    const want = { send, files: [...heldNow.current] };
+    const want = { send, files: [...heldNow.current], plan };
     const promise = create
       .mutateAsync({
         projectId: tab.projectId,
         model: tab.model,
         effort: tab.effort,
         tabPosition,
-        ...(tab.plan || want.files.length > 0 ? { plan: true } : {}),
+        ...(tab.plan || want.plan ? { plan: true } : {}),
       })
       .then(async (made) => {
-        // Files that joined a create already under way (an `@` made it) find a session with no plan yet.
-        const chat =
-          want.files.length > 0 && made.planId === null
-            ? await showPlan.mutateAsync(made.id)
-            : made;
         const reasons: string[] = [];
-        let uploaded = 0;
-        for (let next = want.files.shift(); next !== undefined; next = want.files.shift()) {
-          const { planId } = chat;
-          reasons.push(
-            ...(await addFiles([next], uploaded, {
-              ensureConversation: () => Promise.resolve(),
-              upload: (file) =>
-                planId === null
-                  ? Promise.reject(new Error('This session has no plan to add files to.'))
-                  : upload.mutateAsync({ shapeId: planId, file }),
-            })),
-          );
-          uploaded += 1;
+        let chat = made;
+        // A session whose plan was asked for after it was made (an `@` made it first) gets the plan now; the
+        // session stands even when that fails.
+        if (want.plan && made.planId === null) {
+          try {
+            chat = await showPlan.mutateAsync(made.id);
+          } catch (error) {
+            reasons.push(
+              `Couldn't show the Plan: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
         }
+        const kept: ShapeFileDto[] = [];
+        reasons.push(
+          ...(await addFiles(want.files, 0, {
+            ensureConversation: () => Promise.resolve(),
+            upload: async (file) => {
+              const stored = await upload.mutateAsync({ chatId: chat.id, file });
+              kept.push(stored);
+              return stored;
+            },
+          })),
+        );
         dropNotes.leave(chat.id, reasons);
-        // A tab that opened with the panel on keeps it on in the session it becomes.
-        if (tab.plan) planChoice.set(chat.id, true);
-        onChatMade(chat, want.send);
+        // A tab that opened with the panel on keeps it as the builder left it; an explicit plan opens it.
+        if (tab.plan || want.plan) planChoice.set(chat.id, planChoice.get(tab.id) ?? true);
+        retry.current = null;
+        if (want.send === null) {
+          attachedFiles.leave(chat.id, kept);
+          onChatMade(chat, null);
+        } else {
+          const { draft: sent } = want.send;
+          onChatMade(chat, {
+            draft: {
+              ...sent,
+              text: `${sent.text}${chat.planId === null ? attachedNote(kept) : ''}`,
+            },
+          });
+        }
         return chat;
       })
       .finally(() => {
@@ -147,29 +192,33 @@ export function FreshTab({
     return promise;
   };
 
+  const failed = (error: unknown): void => {
+    setCreateError(error instanceof Error ? error.message : String(error));
+  };
+
   const changeDraft = (change: DraftChange): void => {
     const next = applyDraftChange(sessionDrafts.get(draftKey.fresh(tab.id)), change);
     setDraft(next);
     setCreateError(null);
     if (!OPEN_MENTION.test(next.text)) return;
-    ensureChat(null).catch((error: unknown) => {
-      setCreateError(error instanceof Error ? error.message : String(error));
-    });
+    ensureChat(null).catch(failed);
   };
 
   const tryAgain = (): void => {
     setCreateError(null);
-    // The draft stays where it is and moves to the session with the tab; the builder sends it from there.
-    ensureChat(null).catch((error: unknown) => {
-      setCreateError(error instanceof Error ? error.message : String(error));
-    });
+    const again = retry.current;
+    // A send that was asked for goes again as it was; a plain make leaves the draft for the builder to send.
+    ensureChat(again?.send ?? null, [], again?.plan ?? false).catch(failed);
   };
 
   const bring = (files: File[]): void => {
     setCreateError(null);
-    ensureChat(null, files).catch((error: unknown) => {
-      setCreateError(error instanceof Error ? error.message : String(error));
-    });
+    hold(files);
+  };
+
+  const switchPlan = (): void => {
+    if (!tab.plan) planChoice.set(tab.id, true);
+    onPlan(!tab.plan);
   };
 
   const phase = composerPhase({
@@ -213,13 +262,14 @@ export function FreshTab({
           <Composer
             draft={draft}
             onDraft={changeDraft}
-            capabilities={{ images: [] }}
-            phase={phase}
+            capabilities={{ images: PICTURE_FORMATS }}
+            phase={tab.plan ? { ...phase, placeholder: PLANNING_PLACEHOLDER } : phase}
             disabledReason={null}
             error={null}
             // The alert under the composer says why, once, and offers Try Again.
             onFailure={setCreateError}
             inputRef={input}
+            onShiftTab={switchPlan}
             uploads={{
               onFiles: bring,
               refused: [],
@@ -268,18 +318,26 @@ export function FreshTab({
             event.currentTarget.value = '';
             if (files.length === 0) return;
             setCreateError(null);
-            ensureChat({ draft: { ...EMPTY_DRAFT, text: READ_THESE } }, files).catch(
-              (error: unknown) => {
-                setCreateError(error instanceof Error ? error.message : String(error));
-              },
-            );
+            planChoice.set(tab.id, true);
+            onPlan(true);
+            ensureChat({ draft: { ...EMPTY_DRAFT, text: READ_THESE } }, files, true).catch(failed);
           }}
         />
-        {held.length === 0 ? null : (
-          <Text size="xs" c="dimmed" mt="xs" aria-label="Files waiting for the session">
-            {held.map((f) => f.name).join(' · ')}
-          </Text>
-        )}
+        <AttachedChips
+          files={held.map((file, index) => ({
+            id: `${String(index)}-${file.name}`,
+            name: file.name,
+          }))}
+          onDetach={(chip) => {
+            const at = held.findIndex((file, index) => `${String(index)}-${file.name}` === chip.id);
+            if (at < 0) return;
+            heldNow.current.splice(at, 1);
+            setHeld([...heldNow.current]);
+          }}
+        />
+        <Group justify="flex-end" mt={4}>
+          <PlanChip open={tab.plan} onToggle={switchPlan} pending={chosen} />
+        </Group>
         {createError === null ? null : (
           <Alert color="red" mt="sm" py={6} role="alert">
             <Group justify="space-between" wrap="nowrap">

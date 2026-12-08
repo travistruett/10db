@@ -59,6 +59,8 @@ export type ShapeApiServices = Pick<
   | 'restoreShapeProposal'
   | 'dropShapeProposal'
   | 'addShapeFile'
+  | 'addChatFile'
+  | 'setPlanning'
   | 'startShape'
   | 'shapeMeasures'
   | 'getShapeJev'
@@ -226,6 +228,10 @@ export function createShapeServices(deps: {
       shape.dropProposal(shapeId, id);
     },
     addShapeFile: (shapeId, file) => shape.addFile(shapeId, file),
+    addChatFile: (chatId, file) => shape.addChatFile(chatId, file),
+    setPlanning: (chatId, on) => {
+      shape.setPlanning(chatId, on);
+    },
     startShape: (input) => shape.startFromTerminal(input),
     getOneWayPaths: (projectId) => ({ paths: shape.oneWayPaths(projectId) }),
     setOneWayPaths: (projectId, input) => ({

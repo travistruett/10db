@@ -34,6 +34,11 @@ export interface AttachTargetProps {
    */
   readonly window?: string;
   /**
+   * With `window`: a paste into a text field outside this selector is the field's own, not a file for the target;
+   * and a drop while a modal is open is ignored.
+   */
+  readonly pasteOnlyIn?: string;
+  /**
    * The target adds no box of its own: its children are laid out by its parent, as if it were not there
    * (a surface whose layout hands its children their height, like the Board's columns).
    */
@@ -66,6 +71,7 @@ export function AttachTarget({
   disabled = false,
   inputLabel,
   window: windowWords,
+  pasteOnlyIn,
   boxless = false,
   style,
   children,
@@ -80,10 +86,20 @@ export function AttachTarget({
   const take = (files: readonly File[]): void => {
     const key = over.current?.getAttribute(ATTACH_KEY_ATTRIBUTE) ?? null;
     mark(null);
-    if (!disabled && files.length > 0) onFiles([...files], key);
+    // Mantine locks the page's scroll while a modal is open.
+    const underModal =
+      pasteOnlyIn !== undefined && document.body.hasAttribute('data-scroll-locked');
+    if (!disabled && !underModal && files.length > 0) onFiles([...files], key);
   };
-  const paste = (clipboard: DataTransfer | null): boolean => {
+  const paste = (clipboard: DataTransfer | null, target: EventTarget | null = null): boolean => {
     if (disabled) return false;
+    if (
+      pasteOnlyIn !== undefined &&
+      target instanceof Element &&
+      target.closest('input, textarea, [contenteditable=""], [contenteditable="true"]') !== null &&
+      target.closest(pasteOnlyIn) === null
+    )
+      return false;
     const files = pastedFiles(clipboard);
     if (files.length === 0) return false;
     onFiles(files, null);
@@ -91,7 +107,8 @@ export function AttachTarget({
   };
   // The whole window takes a paste too, wherever the cursor is.
   useWindowEvent('paste', (event) => {
-    if (windowWords !== undefined && paste(event.clipboardData)) event.preventDefault();
+    if (windowWords !== undefined && paste(event.clipboardData, event.target))
+      event.preventDefault();
   });
 
   const shared = {

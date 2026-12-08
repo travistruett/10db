@@ -10,3 +10,6 @@ export const planToggleLabel = (open: boolean): string =>
 
 /** Shown over the window while files are dragged onto a session. */
 export const DROP_WORDS = 'Drop to bring it into this session';
+
+/** The composer's placeholder while Planning is on and the plan has no rows yet. */
+export const PLANNING_PLACEHOLDER = 'What should this plan cover?';

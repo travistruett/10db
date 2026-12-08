@@ -28,6 +28,7 @@ import {
   type ProjectId,
   type ShapeDto,
   ShapeFileKind,
+  type ChatId,
   type ShapeFileDto,
   type ShapeFindingId,
   type ShapeAcceptId,
@@ -44,7 +45,13 @@ import {
 } from '@10db/contracts';
 import {
   countShapeFiles,
+  type DbReader,
   deleteAppSetting,
+  getChat,
+  insertFiles,
+  listFiles,
+  planIdOfChat,
+  planOfChat,
   getItem,
   findShapeLinkOfGoal,
   getOneWayPaths,
@@ -216,6 +223,13 @@ export interface ShapeService {
    * other file as a line naming its path. Throws InvalidError, naming the file, when it is refused.
    */
   addFile(shapeId: ShapeId, file: DroppedFile): Promise<ShapeFileDto>;
+  /**
+   * Keeps a file dropped into a chat with or without a plan, in the plan's folder (the one a later plan takes over),
+   * and records it without making a plan. Throws InvalidError, naming the file, when it is refused.
+   */
+  addChatFile(chatId: ChatId, file: DroppedFile): Promise<ShapeFileDto>;
+  /** The builder's Planning switch for a chat with a plan: off stops the drafting tools and tells the agent. */
+  setPlanning(chatId: ChatId, on: boolean): void;
   /**
    * The builder's actions on a row (§6 Editing). Each is one write and reaches the next turn as a note.
    * Throws NotFoundError for a row of another conversation and ConflictError for a converted or dropped one.
@@ -557,6 +571,8 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     }
   };
   const { screens } = deps;
+  // Chats whose builder switched Planning off. Kept in memory: after a restart a chat with a plan is on again.
+  const planningOff = new Set<ChatId>();
   const toolsFor: ShapeToolsFor = (chat) =>
     createShapeToolHandlers(
       {
@@ -575,6 +591,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         ...(deps.openUrl === undefined ? {} : { openUrl: deps.openUrl }),
         ...(deps.owedRules === undefined ? {} : { owedRules: deps.owedRules }),
         ...(deps.noSubagents === undefined ? {} : { noSubagents: deps.noSubagents }),
+        planningOff: (id) => planningOff.has(id),
       },
       chat,
     );
@@ -767,6 +784,61 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         if (checked.mediaType === ShapeFileKind.Pdf)
           readPdfText(storedPath, checked.name, checked.bytes);
         return fileDtoOf(row);
+      } catch (error) {
+        rmSync(storedPath, { force: true });
+        throw error;
+      }
+    },
+
+    setPlanning(chatId, on) {
+      const shapeId = planOfChat(state.db, chatId);
+      if (shapeId === null || planningOff.has(chatId) === !on) return;
+      if (on) planningOff.delete(chatId);
+      else planningOff.add(chatId);
+      turnOf(shapeId).notes.push(
+        on
+          ? 'Planning is on again: you may draft with propose_plan.'
+          : 'Planning is off: the builder turned it off. Just talk; the drafting tools refuse until it is on.',
+      );
+    },
+
+    async addChatFile(chatId, file) {
+      const planId = planOfChat(state.db, chatId);
+      if (planId !== null) return this.addFile(planId, file);
+      // No plan yet: the file goes in the folder a plan would take over, and is the plan's file if one is made.
+      const chat = getChat(state.db, chatId);
+      const shapeId = planIdOfChat(chatId);
+      const planFiles = (db: DbReader): number =>
+        listFiles(db, chat.conversationId).filter((row) => row.itemId === null).length;
+      const checked = await readyToKeep(
+        checkDroppedFile({ name: file.name, bytes: file.bytes, held: planFiles(state.db) }),
+      );
+      if (checked.mediaType === ShapeFileKind.Text || checked.mediaType === ShapeFileKind.Markdown)
+        await refuseSecrets(checked.name, new TextDecoder().decode(checked.bytes));
+      const storedPath = storeFile(deps.filesDir, shapeId, checked.storedName, checked.bytes);
+      try {
+        const row = state.write((ctx) => {
+          const refusal = shapeFileRefusal({
+            name: checked.name,
+            size: checked.bytes.length,
+            held: planFiles(ctx.tx),
+          });
+          if (refusal !== null) throw new InvalidError(refusal);
+          const [made] = insertFiles(ctx, chat.conversationId, null, [
+            {
+              name: checked.name,
+              mediaType: checked.mediaType,
+              size: checked.bytes.length,
+              storedPath,
+              sha256: null,
+            },
+          ]);
+          if (made === undefined) throw new Error('insertFiles wrote no row for one file');
+          return made;
+        });
+        if (checked.mediaType === ShapeFileKind.Pdf)
+          readPdfText(storedPath, checked.name, checked.bytes);
+        return fileDtoOf({ ...row, shapeId });
       } catch (error) {
         rmSync(storedPath, { force: true });
         throw error;

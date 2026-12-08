@@ -67,6 +67,8 @@ export interface ComposerProps {
   readonly onRedo?: (draft: Draft) => Promise<void> | void;
   /** Files go to the screen as they are added; without it, pictures wait in the draft. */
   readonly uploads?: ComposerUploads;
+  /** ⇧Tab in the input, when no suggestion list is open: the screen's own switch (Plan Tasks). */
+  readonly onShiftTab?: () => void;
   /** The screen's own lines under the hint (Plan's files and what Propose needs). */
   readonly notes?: ReactNode;
   readonly inputRef?: RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
@@ -115,6 +117,7 @@ export function Composer({
   actions,
   modelControl,
   uploads,
+  onShiftTab,
   notes,
   onFailure,
   pending,
@@ -271,6 +274,16 @@ export function Composer({
           inputRef={field}
           onKeyDown={(event) => {
             if (isComposing(event)) return;
+            if (
+              event.key === 'Tab' &&
+              event.shiftKey &&
+              onShiftTab !== undefined &&
+              !suggestionsOpen(event.currentTarget)
+            ) {
+              event.preventDefault();
+              onShiftTab();
+              return;
+            }
             if (!isSendKey(event)) return;
             // With a suggestion list open Enter belongs to the list, which picks the highlighted one.
             if (suggestionsOpen(event.currentTarget)) return;
@@ -369,7 +382,9 @@ export function Composer({
       openRef={openPicker}
       disabled={locked}
       inputLabel={uploads === undefined ? 'Choose pictures' : 'Choose files'}
-      {...(uploads?.window === undefined ? {} : { window: uploads.window })}
+      {...(uploads?.window === undefined
+        ? {}
+        : { window: uploads.window, pasteOnlyIn: '[data-composer-frame]' })}
       style={{ flex: 'none' }}
       {...(uploads === undefined ? { accept: pickerAccept(capabilities.images) } : {})}
     >

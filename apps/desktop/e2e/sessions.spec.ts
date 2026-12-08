@@ -88,6 +88,9 @@ async function escapeMenu(page: Page): Promise<void> {
   await expect(menu).toBeHidden();
 }
 
+/** The composer's file input; the empty panel's drop zone and the fresh tab's picker have their own. */
+const composerFiles = (page: Page) => page.getByLabel('Choose files', { exact: true });
+
 /** The polite region's messages, as the page recorded them from its first paint. */
 function record(): void {
   const announced: string[] = [];
@@ -344,9 +347,6 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
 });
 
 /** Runs git in a repository, with git's own config kept out. */
-/** The composer's file input; the empty panel's drop zone and the fresh tab's picker have their own. */
-const composerFiles = (page: Page) => page.getByLabel('Choose files', { exact: true });
-
 function git(repo: string, ...args: string[]): string {
   return execFileSync('git', args, {
     cwd: repo,
@@ -707,13 +707,16 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await page.getByRole('menuitem', { name: 'New Session' }).click();
   await expect(page.getByRole('button', { name: 'Switch session' })).toContainText('New Session');
   await expect(page.getByRole('heading', { name: 'What are we working on?' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Plan Tasks', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Plan Tasks', exact: true, pressed: false }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: /^Plan from a Document/ })).toBeVisible();
   await expect(panel).toHaveCount(0);
 
-  // A file set through the composer makes the session with a plan, and the panel opens by itself showing the file.
-  // Any file whose bytes are text is taken, whatever its name; a binary is refused in the daemon's words.
-  await composerFiles(page).setInputFiles([
+  // Plan from a Document is explicit: it turns Planning on, makes the session with its plan and opens the panel
+  // showing the files. Any file whose bytes are text is taken, whatever its name; a binary is refused in the
+  // daemon's words.
+  await page.getByLabel('Choose documents').setInputFiles([
     {
       name: 'notes.md',
       mimeType: 'text/markdown',
@@ -735,8 +738,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(page.getByText('I have notes.md.')).toBeVisible();
   await expect(page.getByText('I have scores.csv.')).toBeVisible();
   await expect(panel.getByText('Heard So Far')).toBeVisible();
-  // The echo starts with the session's own intake line, then names the dropped file.
-  await expect(panel.getByText('The builder opened this session to plan')).toBeVisible();
+  await expect(panel.getByText('scores.csv')).toBeVisible();
 
   // "propose it": the scripted plan fills the panel, with no Propose press.
   await sendLine(page, 'propose it');
@@ -1173,12 +1175,21 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
 
   // Show Plan Tasks opens the empty panel; a file dropped on the warm session is read from the folder opened at
   // start.
-  await page.getByRole('button', { name: 'Plan Tasks', exact: true }).click();
+  // ⇧Tab in the composer is the Planning switch: on opens the panel and asks what it should cover, off hides it
+  // (the plan is kept), on again shows it.
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await message.press('Shift+Tab');
   await expect(page.getByRole('button', { name: 'Plan Tasks', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
+  await expect(page.getByPlaceholder('What should this plan cover?')).toBeVisible();
   const plain = page.getByRole('complementary', { name: 'Plan Tasks' });
+  await expect(plain).toBeVisible();
+  await message.press('Shift+Tab');
+  await expect(plain).toHaveCount(0);
+  await message.press('Shift+Tab');
+  await expect(plain).toBeVisible();
   await expect(plain.getByText('Drop a document, mock-up or screenshot here')).toBeVisible();
   await expectAccessible(page, 'a plain session with Show Plan Tasks just pressed');
   await composerFiles(page).setInputFiles({
@@ -1195,18 +1206,20 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(plain.getByText('Board polish')).toBeVisible();
   await expect(plain.locator('[data-mark="new"]')).toHaveCount(0);
 
-  // The builder closed the panel: a round that lands leaves it closed, and the menu offers Show Plan Tasks.
+  // The builder switched Planning off: the panel hides and the menu offers Show Plan Tasks.
   await page.getByRole('button', { name: 'More session actions' }).click();
   await page.getByRole('menuitem', { name: 'Close Plan Tasks' }).click();
   await expect(plain).toHaveCount(0);
   // With the Plan closed the Sessions panel is back, and the session's row says its Plan waits for Accept.
   await expect(page.locator('[role="option"][data-state="plan_waiting"]')).toHaveCount(1);
-  await sendLine(page, 'propose it again');
-  await expect(page.getByText('Here is the plan.', { exact: true })).toHaveCount(2);
-  await expect(plain).toHaveCount(0);
   await page.getByRole('button', { name: 'More session actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Show Plan Tasks' })).toBeVisible();
   await escapeMenu(page);
+  // Planning on again lets the agent draft, and the panel is open for the round.
+  await page.getByRole('textbox', { name: 'Message' }).press('Shift+Tab');
+  await expect(plain).toBeVisible();
+  await sendLine(page, 'propose it again');
+  await expect(page.getByText('Here is the plan.', { exact: true })).toHaveCount(2);
   await archive();
 
   // A first message that proposes starts the plan with no Show Plan Tasks.

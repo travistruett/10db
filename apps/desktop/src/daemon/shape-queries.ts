@@ -1,4 +1,5 @@
 import {
+  type ChatId,
   ShapeConvertError,
   ShapeConvertResult,
   ShapeFileDto,
@@ -400,5 +401,41 @@ export function useWithdrawDecision(shapeId: ShapeId) {
       );
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+  });
+}
+
+/** Keeps a file dropped into a chat for its next message; makes no plan. */
+export function useUploadChatFile() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      chatId,
+      file,
+    }: {
+      readonly chatId: ChatId;
+      readonly file: File;
+    }): Promise<ShapeFileDto> =>
+      readJson(
+        await client.chats[':chatId'].files.$post(
+          { param: { chatId }, query: { name: file.name } },
+          {
+            headers: { 'content-type': file.type === '' ? 'application/octet-stream' : file.type },
+            init: { body: file },
+          },
+        ),
+        ShapeFileDto,
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+  });
+}
+
+/** The Planning switch for a chat with a plan: off stops the agent's drafting tools. */
+export function useSetPlanning() {
+  const { client } = useDaemon();
+  return useMutation({
+    mutationFn: async ({ chatId, on }: { readonly chatId: ChatId; readonly on: boolean }) => {
+      await client.chats[':chatId'].planning.$put({ param: { chatId }, json: { on } });
+    },
   });
 }

@@ -1,10 +1,10 @@
 import { List, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useRef } from 'react';
-import { AttachOverlay, AttachTarget } from '../../../attach';
 
 /**
- * Before the first row the panel has only the files brought in and what has been heard so far; with neither it is a drop zone
- * for the documents, mock-ups and screenshots the agent will read.
+ * Before the first row the panel has only the files brought in and what has been heard so far; with neither it
+ * offers to pick documents, mock-ups or screenshots for the agent to read (a drop anywhere on the tab does the
+ * same).
  */
 export function HeardSoFar({
   heard,
@@ -16,7 +16,7 @@ export function HeardSoFar({
   readonly files?: readonly string[];
   readonly onFiles?: (files: File[]) => Promise<void> | void;
 }) {
-  const openPicker = useRef<() => void>(null);
+  const picker = useRef<HTMLInputElement>(null);
   return (
     <Stack gap="sm">
       {heard.length === 0 ? null : (
@@ -25,8 +25,8 @@ export function HeardSoFar({
             Heard So Far
           </Text>
           <List size="sm" spacing={2} listStyleType="none" withPadding={false}>
-            {heard.map((item) => (
-              <List.Item key={item}>{item}</List.Item>
+            {heard.map((item, index) => (
+              <List.Item key={`${String(index)}-${item}`}>{item}</List.Item>
             ))}
           </List>
         </Stack>
@@ -37,38 +37,41 @@ export function HeardSoFar({
             Files
           </Text>
           <List size="sm" spacing={2} listStyleType="none" withPadding={false}>
-            {files.map((name) => (
-              <List.Item key={name}>{name}</List.Item>
+            {files.map((name, index) => (
+              <List.Item key={`${String(index)}-${name}`}>{name}</List.Item>
             ))}
           </List>
         </Stack>
       )}
       {heard.length > 0 || files.length > 0 || onFiles === undefined ? null : (
-        <AttachTarget
-          onFiles={(files) => {
-            void onFiles(files);
-          }}
-          openRef={openPicker}
-          inputLabel="Choose files for the plan"
-        >
+        <>
           <UnstyledButton
             w="100%"
             p="lg"
-            aria-label="Drop a document, mock-up or screenshot here"
-            onClick={() => openPicker.current?.()}
+            onClick={() => picker.current?.click()}
             style={{
               border: '1px dashed var(--mantine-color-dark-4)',
               borderRadius: 'var(--mantine-radius-md)',
               textAlign: 'center',
-              position: 'relative',
             }}
           >
-            <AttachOverlay>Drop Files to Add</AttachOverlay>
             <Text size="sm" c="dimmed">
               Drop a document, mock-up or screenshot here
             </Text>
           </UnstyledButton>
-        </AttachTarget>
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            aria-label="Choose files for the plan"
+            onChange={(event) => {
+              const picked = [...(event.currentTarget.files ?? [])];
+              event.currentTarget.value = '';
+              if (picked.length > 0) void onFiles(picked);
+            }}
+          />
+        </>
       )}
     </Stack>
   );

@@ -15,6 +15,7 @@ import {
   openFreshTab,
   readFreshTabs,
   removeFreshTab,
+  setFreshPlan,
   setFreshModel,
   setFreshProject,
   writeFreshTabs,
@@ -469,6 +470,9 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
               chats={chats}
               onPickUp={(chatId) => {
                 onSearch({ chat: chatId }, false);
+              }}
+              onPlan={(on) => {
+                setFresh((tabsNow) => setFreshPlan(tabsNow, selected.tab.id, on));
               }}
               onProject={(projectId) => {
                 changeProject(selected.tab, projectId);

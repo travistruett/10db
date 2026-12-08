@@ -499,7 +499,7 @@ const StateList = z
  */
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
-const SHAPE_FILE_PATH = /^\/shapes\/[^/]+\/files$/;
+const SHAPE_FILE_PATH = /^\/(shapes|chats)\/[^/]+\/files$/;
 const ShapeFileQuery = z.object({ name: z.string().min(1).max(255) });
 type ShapeFileQuery = z.infer<typeof ShapeFileQuery>;
 const bodyLimiter = bodyLimit({ maxSize: MAX_BODY_BYTES });
@@ -1354,6 +1354,27 @@ export function createApp(deps: ApiDeps) {
             c.req.valid('query').q,
           ),
         ),
+    )
+    .put(
+      '/chats/:chatId/planning',
+      validator('json', (value): { on: boolean } => z.object({ on: z.boolean() }).parse(value)),
+      (c) => {
+        deps.services.setPlanning(ChatId.parse(c.req.param('chatId')), c.req.valid('json').on);
+        return c.body(null, 204);
+      },
+    )
+    // A file dropped into a chat: kept for its next message, and the plan's file if one is made; no plan is made.
+    .post(
+      '/chats/:chatId/files',
+      validator('query', (value): ShapeFileQuery => ShapeFileQuery.parse(value)),
+      async (c) => {
+        const { name } = c.req.valid('query');
+        const bytes = new Uint8Array(await c.req.arrayBuffer());
+        return c.json(
+          await deps.services.addChatFile(ChatId.parse(c.req.param('chatId')), { name, bytes }),
+          201,
+        );
+      },
     )
     // Sessions (spec §7.1, §10): a chat's own routes; its conversation is served by the ones above.
     .get(
