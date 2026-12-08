@@ -14,12 +14,12 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import type { Logger } from '../log';
 
-/** How often every project's file is read again: a merge or a pull moves HEAD and nothing says so. */
+/** How often every project's file is read again: a fetch moves origin's base branch and nothing says so. */
 const PROJECT_FILE_RECHECK_MS = 60_000;
 
 interface ProjectFileDeps {
   readonly state: Pick<StateStore, 'db' | 'write'>;
-  readonly git: Pick<Git, 'fileAt'>;
+  readonly git: Pick<Git, 'fileAt' | 'remoteTrackingCommit'>;
   readonly logger: Pick<Logger, 'debug' | 'warn'>;
 }
 
@@ -37,18 +37,24 @@ function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnaps
 }
 
 /**
- * Reads `10db.json` as the project folder's HEAD has it committed, never the working tree or a copy's
- * branch, and records what it says. A git failure keeps what was read last. True when HEAD has no file.
+ * Reads `10db.json` as origin's base branch has it, at the commit `refs/remotes/origin/<base>` names by
+ * that exact name, and records what it says. Never the folder's HEAD, its working tree or a copy's
+ * branch: lanes commit and write there, and what the file names is run. With no such ref nothing is
+ * read and Settings rules. A git failure keeps what was read last. True when there is no file to use.
  */
 export async function refreshProjectFile(
   deps: ProjectFileDeps,
   projectId: ProjectId,
   signal?: AbortSignal,
 ): Promise<boolean> {
-  const { repoPath } = getProject(deps.state.db, projectId);
+  const { repoPath, baseBranch } = getProject(deps.state.db, projectId);
   let found: Awaited<ReturnType<Git['fileAt']>>;
   try {
-    found = await deps.git.fileAt(repoPath, 'HEAD', PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES);
+    const commit = await deps.git.remoteTrackingCommit(repoPath, baseBranch);
+    found =
+      commit === null
+        ? { kind: 'missing' }
+        : await deps.git.fileAt(repoPath, commit, PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES);
   } catch (error) {
     deps.logger.debug({ projectId, err: error }, `${PROJECT_FILE_NAME} not read`);
     return false;
@@ -62,7 +68,7 @@ export async function refreshProjectFile(
 
 /**
  * Reads every active project's file now and again each `PROJECT_FILE_RECHECK_MS`, until stopped. A
- * project whose HEAD has no file is handed to `whenMissing`, which proposes one.
+ * project whose base branch on origin has no file is handed to `whenMissing`, which proposes one.
  */
 export function watchProjectFiles(
   deps: ProjectFileDeps & {

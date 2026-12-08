@@ -3997,7 +3997,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
     copyRecheck = clock.setTimeout(recheckCopies, COPY_RECHECK_MS);
   }, COPY_RECHECK_MS);
-  // Each project's committed 10db.json, read now and again on a timer; a project with none is offered one.
+  // Each project's 10db.json as origin's base branch has it, read now and again on a timer; a project
+  // with none is offered one.
   const projectFileLogger = logger.child({ component: 'project-file' });
   const projectFileProposer = createProjectFileProposer({
     git,

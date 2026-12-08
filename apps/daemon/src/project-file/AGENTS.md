@@ -4,7 +4,9 @@ The format and the precedence rule are in `@10db/contracts` (`project-file.ts`);
 the file and records it on the project
 (`docs/architecture/decisions/2026-12-08-a-committed-10db-json-names-a-projects-actions-and-wins-over-settings.md`).
 
-- Only what the project folder's HEAD has committed is read, never the working tree or a copy's branch.
+- Only origin's base branch is read, at the commit `Git.remoteTrackingCommit` gives for
+  `refs/remotes/origin/<base>`, never the folder's HEAD, its working tree or a copy's branch: lanes commit
+  there, and what the file names is run. With no such ref nothing is read and Settings rules.
 - `toProjectDto` lays the file over Settings, so `appStartCommand`, `devLoginCommand` and
   `copyTeardownCommand` are what runs. What Settings itself holds is `repoFile.settings`.
 - Never write a project's command column from a `ProjectDto` field the file names: that copies the

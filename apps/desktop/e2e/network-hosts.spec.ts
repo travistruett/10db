@@ -318,13 +318,21 @@ test('a repository with make up, dev-login and copy-teardown fills the app comma
   await expect(page.getByText(/^Failed in a copy .*: /).first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText('no app here').first()).toBeVisible();
 
-  // What the file names is read-only here, and a Save leaves what Settings holds as it was.
-  const named = await createProject(request, 'app-commands-file', undefined, {
-    Makefile: makefile,
-    '10db.json': JSON.stringify({
-      actions: { app: { name: 'Start Stack', command: 'make serve' } },
-    }),
-  });
+  // What the file names is read-only here, and a Save leaves what Settings holds as it was. The file
+  // counts once origin's base branch has it.
+  const named = await createProject(
+    request,
+    'app-commands-file',
+    undefined,
+    {
+      Makefile: makefile,
+      '10db.json': JSON.stringify({
+        actions: { app: { name: 'Start Stack', command: 'make serve' } },
+      }),
+    },
+    'local',
+    true,
+  );
   await selectProject(page, named);
   await page.goto('/settings/pages-and-pictures');
   const start = page.getByRole('textbox', { name: 'App Start Command' });

@@ -12,7 +12,11 @@ const Created = z.looseObject({ id: z.string() });
 export const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
 
 /** A disposable repository for the project, with `files` committed; git config comes from nowhere but this repo. */
-export function createRepository(repo: string, files: Readonly<Record<string, string>>): void {
+export function createRepository(
+  repo: string,
+  files: Readonly<Record<string, string>>,
+  published = false,
+): void {
   mkdirSync(repo, { recursive: true });
   const globalConfig = join(E2E_DIR, 'shape-gitconfig');
   writeFileSync(globalConfig, '');
@@ -37,6 +41,16 @@ export function createRepository(repo: string, files: Readonly<Record<string, st
   }
   git('add', ...Object.keys(all));
   git('commit', '-m', 'Initial commit');
+  if (!published) return;
+  // An origin that has the first commit: what 10db reads from the base branch as origin has it.
+  const origin = `${repo}-origin.git`;
+  git('init', '--bare', '-b', 'main', origin);
+  for (const setting of ['maintenance.auto=false', 'gc.auto=0', 'receive.autogc=false']) {
+    const [name = '', value = ''] = setting.split('=');
+    git('--git-dir', origin, 'config', name, value);
+  }
+  git('remote', 'add', 'origin', origin);
+  git('push', '-u', 'origin', 'main');
 }
 
 /** An area as `POST /projects` takes it. */
@@ -55,9 +69,10 @@ export async function createProject(
   areas: readonly Area[] = [{ name: 'repo', globs: ['**'] }],
   files: Readonly<Record<string, string>> = {},
   delivery: 'local' | 'pull_request' = 'local',
+  published = false,
 ): Promise<string> {
   const repo = join(E2E_DIR, `${name}-repo`);
-  createRepository(repo, files);
+  createRepository(repo, files, published);
   const created = await request.post(`${daemonUrl}/projects`, {
     headers: auth,
     data: {
