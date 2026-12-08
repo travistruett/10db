@@ -1240,6 +1240,13 @@
       "when": 1796724558423,
       "tag": "0176_keep_self_update_on",
       "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "6",
+      "when": 1796726842247,
+      "tag": "0177_sturdy_beast",
+      "breakpoints": true
     }
   ]
 }

@@ -35,6 +35,7 @@ import {
   forgetCopyStorageState,
   loginOutputTail,
   runCopyApp,
+  runSetupAction,
   type PictureSite,
   type SignedInLoadAt,
   type SignInDeps,
@@ -98,6 +99,8 @@ export type PassAppUp =
       readonly tail: string;
       /** The app answers but the dev login did not sign in there. */
       readonly signIn?: true;
+      /** The 10db.json setup action failed, so the app was never started. */
+      readonly setupAction?: true;
     };
 
 export interface PassApps {
@@ -129,6 +132,8 @@ export interface RunningPassApps extends PassApps {
    * shows it while 10db checks them. A path is read as the command prints; a tail is the masked output.
    */
   setupLog(passId: PassId, log: CopyLogSource | null): void;
+  /** The name of the 10db.json setup action running in the pass's copy now; null while none runs. */
+  setupAction(passId: PassId): string | null;
   /**
    * Tells each pass whose app answers that 10db is about to restart for an update, which stops the app;
    * the notice goes once the app answers again. `withdraw` takes it back when the install did not go
@@ -268,6 +273,13 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const entries = new Map<PassId, Entry>();
   /** What copy-setup's own check of the handed commands is printing, by pass. */
   const setupLogs = new Map<PassId, CopyLogSource>();
+  /**
+   * The 10db.json setup actions that ran to the end in each pass's copy, by pass and command, so a
+   * restart of the app does not run one again in this daemon run.
+   */
+  const setupsDone = new Set<string>();
+  /** The name of the 10db.json setup action each pass's copy is running now. */
+  const setupsRunning = new Map<PassId, string>();
   /** One start, restart or stop of a pass at a time. */
   const chains = new Map<PassId, Promise<unknown>>();
   /** What each pass's starts in the chain run under, so a stop ends them before it waits its turn. */
@@ -636,6 +648,79 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     return project.areas.filter((area) => named.has(area.name));
   }
 
+  /** Tells clients the pass's view changed where its row did not: its setup action began or ended. */
+  function sayChanged(passId: PassId): void {
+    try {
+      deps.state.write((ctx) => {
+        const pass = getPass(ctx.tx, passId);
+        ctx.emit({
+          type: EventType.PassChanged,
+          entityType: 'pass',
+          entityId: passId,
+          data: { projectId: pass.projectId, copyState: pass.copy.state },
+        });
+      });
+    } catch (error) {
+      // The setup action's own result stands whether or not clients were told.
+      log.warn({ passId, err: error }, "a pass's setup action was not announced");
+    }
+  }
+
+  /**
+   * Runs the 10db.json setup action in the pass's copy before its app, once per command in this daemon
+   * run: answers null when it ran to the end (or already had), else the failed start. It is told the
+   * port the app will be, so both read one `PORT` and one app address. Its log is the copy's live log
+   * while it runs, and its output stays there when it fails.
+   */
+  async function setupOnce(
+    passId: PassId,
+    project: ProjectDto,
+    setup: NonNullable<NonNullable<ProjectDto['repoFile']>['actions']['setup']>,
+    folder: string,
+    copy: { readonly copyId: CopyId; readonly port: number },
+    signal: AbortSignal,
+  ): Promise<PassAppUp | null> {
+    const key = `${passId}\n${setup.command}`;
+    if (setupsDone.has(key)) return null;
+    setupsRunning.set(passId, setup.name);
+    sayChanged(passId);
+    let ran: Awaited<ReturnType<typeof runSetupAction>>;
+    try {
+      ran = await runSetupAction(
+        deps.signIn,
+        project,
+        setup,
+        { copyId: copy.copyId, folder, appUrl: null },
+        signal,
+        {
+          port: copy.port,
+          onLog: (path) => {
+            setupLogs.set(passId, { path });
+          },
+        },
+      );
+    } finally {
+      setupsRunning.delete(passId);
+      sayChanged(passId);
+    }
+    if (ran.ok) {
+      setupsDone.add(key);
+      setupLogs.delete(passId);
+      return null;
+    }
+    if (isStopped(signal)) return STOPPED;
+    setupLogs.set(passId, { tail: maskedTail(ran.output) });
+    // The repository's own file is wrong, not the handed commands: a setup agent would not fix it.
+    return {
+      up: false,
+      stack: false,
+      problem: ran.problem,
+      tried: [],
+      tail: ran.output,
+      setupAction: true,
+    };
+  }
+
   async function start(passId: PassId, signal: AbortSignal): Promise<PassAppUp> {
     const pass = getPass(db, passId);
     const project = getProject(db, pass.projectId);
@@ -649,6 +734,26 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         tried: [],
         tail: '',
       };
+    /** Picks the pass's port and writes it to its copy; null when the start was stopped meanwhile. */
+    const claimPort = async (): Promise<number | null> => {
+      const picked = await pick(facts.appPort);
+      // Read as a call: the wait above may have run past a stop.
+      if (isStopped(signal)) return null;
+      deps.state.write((ctx) => {
+        patchPassCopy(ctx, passId, { appPort: picked });
+      });
+      return picked;
+    };
+    // The setup action is told the port the app is started on after it, so the port is picked first.
+    let claimed: number | null = null;
+    const setup = project.repoFile?.actions.setup;
+    if (setup !== undefined) {
+      claimed = await claimPort();
+      if (claimed === null) return STOPPED;
+      const copy = { copyId: facts.copyId, port: claimed };
+      const ran = await setupOnce(passId, project, setup, folder, copy, signal);
+      if (ran !== null) return ran;
+    }
     const files = await deps.git.filesAt(project.repoPath, pass.startSha).catch(() => []);
     const plan = await planOf(
       project,
@@ -670,12 +775,13 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         tried: [plan.tried],
         tail: '',
       };
-    const port = await pick(facts.appPort);
-    // Read as a call: the wait above may have run past a stop.
-    if (isStopped(signal)) return STOPPED;
-    deps.state.write((ctx) => {
-      patchPassCopy(ctx, passId, { appPort: port });
-    });
+    claimed ??= await claimPort();
+    if (claimed === null) return STOPPED;
+    const port = claimed;
+    // What 10db.json names is the repository's to change: a setup session can't hand another command for
+    // it, so a failure of the file's own app or sign-in fails the pass here, with what it printed.
+    const fileApp = plan.kind === 'started' && project.repoFile?.actions.app !== undefined;
+    const fileSignIn = project.repoFile?.actions.signIn !== undefined;
     const entry: Entry = {
       passId,
       projectId: project.id,
@@ -742,7 +848,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
           up: false,
           // A command that only ran out of time is slow, not wrong: a setup agent would rewrite it for
           // nothing, so the pass fails here and Try Again runs it again.
-          stack: ran.timedOut !== true,
+          stack: ran.timedOut !== true && !fileApp,
           problem: ran.problem,
           tried: [plan.tried],
           tail: ran.output,
@@ -762,7 +868,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       if (ended) return STOPPED;
       return {
         up: false,
-        stack: health.stack,
+        stack: health.stack && !(health.reason === 'sign_in' ? fileSignIn : fileApp),
         problem: problemOf(project, health),
         tried: [plan.tried],
         tail: health.tail,
@@ -893,6 +999,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       if (log === null) setupLogs.delete(passId);
       else setupLogs.set(passId, log);
     },
+    setupAction: (passId) => setupsRunning.get(passId) ?? null,
     announceUpdate() {
       for (const [passId, entry] of entries)
         if (entry.healthy) notice(passId, PassNoticeKind.PreviewStarting, UPDATING);

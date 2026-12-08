@@ -5,8 +5,15 @@ import { COPY_ID_VARIABLE } from './local-copy';
 // which copy it runs for (`TENDB_COPY_ID`, empty in the builder's own folder), where the app answers
 // (`TENDB_APP_URL`) and the port (`PORT`), and adapts by itself.
 
-/** What each of a project's three app commands is for. */
+/** The longest command a project setting holds: a copy's app command may carry a proxy and a dev server. */
+export const PROJECT_COMMAND_MAX_CHARS = 6000;
+
+/**
+ * What each of a project's commands is for: its three app commands, and the setup action only the
+ * repository's 10db.json can name.
+ */
 export const AppCommandIntent = {
+  Setup: 'setup',
   Start: 'start',
   SignIn: 'signIn',
   Teardown: 'teardown',
@@ -46,6 +53,8 @@ export const ProjectCommandsDto = z
     /** Each intent's last run of the command as it is saved now; null when it has not run. */
     runs: z
       .object({
+        /** The 10db.json setup action's; null too when the file names none. */
+        setup: CommandRunDto.nullable(),
         start: CommandRunDto.nullable(),
         signIn: CommandRunDto.nullable(),
         teardown: CommandRunDto.nullable(),

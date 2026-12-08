@@ -5,6 +5,48 @@
     "runs": {
       "type": "object",
       "properties": {
+        "setup": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "where": {
+                  "type": "string",
+                  "enum": [
+                    "copy",
+                    "folder"
+                  ]
+                },
+                "problem": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "output": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ok",
+                "at",
+                "where",
+                "problem",
+                "output"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "start": {
           "anyOf": [
             {
@@ -133,6 +175,7 @@
         }
       },
       "required": [
+        "setup",
         "start",
         "signIn",
         "teardown"

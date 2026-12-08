@@ -1,5 +1,6 @@
+import { parseProjectFile } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { conventionalCommands } from './command-conventions';
+import { conventionalCommands, projectFileFor } from './command-conventions';
 
 const none = { appStartCommand: null, devLoginCommand: null, copyTeardownCommand: null };
 
@@ -60,5 +61,27 @@ describe('conventionalCommands', () => {
     },
   ])('finds $what', ({ files, found }) => {
     expect(conventionalCommands(files)).toEqual(found);
+  });
+});
+
+describe('projectFileFor', () => {
+  it('names each command found as its action, in a file 10db reads back whole', () => {
+    const text = projectFileFor({
+      ...none,
+      appStartCommand: 'make up',
+      copyTeardownCommand: 'make copy-teardown',
+    });
+    expect(text).not.toBeNull();
+    expect(parseProjectFile(text ?? '')).toEqual({
+      actions: {
+        app: { name: 'Start the app', command: 'make up' },
+        teardown: { name: 'Remove the copy', command: 'make copy-teardown' },
+      },
+      problem: null,
+    });
+  });
+
+  it('proposes nothing when no command was found', () => {
+    expect(projectFileFor(none)).toBeNull();
   });
 });

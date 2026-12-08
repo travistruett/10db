@@ -50,6 +50,7 @@ import {
   type WriteContext,
   passAreasOf,
 } from '@10db/db';
+import { refreshProjectFile } from '../project-file';
 import { insertPlannedWorkstream, resolveStepPlan } from '../team';
 import type { DeliveryContext } from './context';
 import { copyIdOf } from '@10db/db';
@@ -275,6 +276,9 @@ export async function openPass(
         `${project.name} has no ${project.baseBranch} branch to start a pass from`,
       );
     const worktreePath = worktreePathFor(madeWorktreeRoot(ctx.worktreeRoot), project, branch);
+    // The teardown pinned here is the committed one, even one merged since the last sweep.
+    await refreshProjectFile(ctx, project.id);
+    const { copyTeardownCommand } = getProject(db, project.id);
     const written = ctx.state.write((w) => {
       const made = whole
         ? [
@@ -297,8 +301,8 @@ export async function openPass(
         startSha: start,
         copyId: copyIdOf(batchId),
         copyState: PassCopyState.Making,
-        teardownCommand: project.copyTeardownCommand,
-        teardownSha: project.copyTeardownCommand === null ? null : start,
+        teardownCommand: copyTeardownCommand,
+        teardownSha: copyTeardownCommand === null ? null : start,
         branch,
         baseBranch: project.baseBranch,
         // Read from origin by the cut, which has the repository's pinned push URL to hand.

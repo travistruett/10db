@@ -98,11 +98,14 @@
   secrets, nothing cut), and keeps them in its detail (`SIGN_IN_CANNOT`, with the address and command they held
   for). A later failed sign-in that rewrites the card keeps those lines until the builder changes either.
 - One command per intent: start (`appStartCommand`), sign in (`devLoginCommand`) and tear down
-  (`copyTeardownCommand`). Every run of one is told `PORT`, `TENDB_APP_URL` and `TENDB_COPY_ID` (empty, but set, in
-  the builder's folder), and the command adapts. Each intent's last real run is an app setting per project
+  (`copyTeardownCommand`). A committed `10db.json` that names one wins over Settings (`../project-file/AGENTS.md`);
+  its app `url` is where a copy's app is looked for when the command prints no address, and the command is still
+  told `TENDB_APP_URL` at `127.0.0.1:PORT`. Every run of one is told `PORT`, `TENDB_APP_URL` and `TENDB_COPY_ID`
+  (empty, but set, in the builder's folder), and the command adapts. The file's `setup` action runs before a
+  pass copy's app (`copy-setup-action.ts`, called by `preview/pass-apps.ts`), with the same variables. Each intent's last real run is an app setting per project
   (`command-runs.ts`: the command's hash, ok, when, copy or folder, the problem and masked output); a record for
-  other text reads as none. App start, a copy's start, a sign-in (ok only once the browser signed in) and a
-  teardown write it; a dev login not saved yet (sign-in setup's candidate) writes only its proof, so a failed
+  other text reads as none. App start, a copy's start, the file's setup action, a sign-in (ok only once the
+  browser signed in) and a teardown write it; a dev login not saved yet (sign-in setup's candidate) writes only its proof, so a failed
   candidate never hides the saved login's result. Settings › App Preview reads it through
   `GET /projects/:id/commands`. The signed-in picture
   of a check or a Test in a Copy is `browser/<project id>/proof.png`, 0600, outside `screens/`, which prunes.

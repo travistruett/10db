@@ -17,6 +17,7 @@ import {
   REGENERATE_NEEDS_PATHS,
   ScreensMatrix,
   WorkspaceMode,
+  type AppCommandSettings,
   type ScreenTheme,
   type ProjectDto,
 } from '@10db/contracts';
@@ -187,7 +188,15 @@ export type GeneralCheck =
 /** A share of a plan's limit from 0 to 1, as the percent the field shows, to one decimal. */
 const percentOf = (share: number): number => Math.round(share * 1000) / 10;
 
+/**
+ * The app commands Settings itself holds. The project's own fields are what runs, with `10db.json`'s
+ * over them, so a form drafted from those would save the file's commands into Settings.
+ */
+export const settingsCommands = (project: ProjectDto): AppCommandSettings =>
+  project.repoFile?.settings ?? project;
+
 export function generalValues(project: ProjectDto): GeneralValues {
+  const commands = settingsCommands(project);
   return {
     name: project.name,
     gateCommand: project.gateCommand ?? '',
@@ -219,13 +228,13 @@ export function generalValues(project: ProjectDto): GeneralValues {
     worktreeSeed: project.worktreeSeed,
     isolate: project.isolate,
     localCopies: project.localCopies,
-    copyTeardownCommand: project.copyTeardownCommand ?? '',
-    copiesRunApp: project.copiesRunApp,
+    copyTeardownCommand: commands.copyTeardownCommand ?? '',
+    copiesRunApp: commands.copiesRunApp,
     appUrl: project.appUrl ?? '',
-    devLoginCommand: project.devLoginCommand ?? '',
+    devLoginCommand: commands.devLoginCommand ?? '',
     readySelector: project.readySelector ?? '',
     previewCommand: project.previewCommand ?? '',
-    appStartCommand: project.appStartCommand ?? '',
+    appStartCommand: commands.appStartCommand ?? '',
     migrateCommand: project.migrateCommand ?? '',
     guestBuildCommand: project.guestBuildCommand ?? '',
     guestStartCommand: project.guestStartCommand ?? '',
@@ -436,17 +445,18 @@ export function checkGeneral(
   if (!sameCommands(seed, project.worktreeSeed)) patch.worktreeSeed = seed;
   if (!sameCommands(checkedIsolate.names, project.isolate)) patch.isolate = checkedIsolate.names;
   if (values.localCopies !== project.localCopies) patch.localCopies = values.localCopies;
+  const commands = settingsCommands(project);
   const copyTeardownCommand = teardown === '' ? null : teardown;
-  if (copyTeardownCommand !== project.copyTeardownCommand)
+  if (copyTeardownCommand !== commands.copyTeardownCommand)
     patch.copyTeardownCommand = copyTeardownCommand;
-  if (values.copiesRunApp !== project.copiesRunApp) patch.copiesRunApp = values.copiesRunApp;
+  if (values.copiesRunApp !== commands.copiesRunApp) patch.copiesRunApp = values.copiesRunApp;
   const readySelectorText = values.readySelector.trim();
   if (readySelectorText.includes('>>')) errors.readySelector = 'Use plain CSS: no >> chains';
   const address = appUrl?.success ? appUrl.data : null;
   if (address !== project.appUrl) patch.appUrl = address;
   const devLogin = values.devLoginCommand.trim();
   const devLoginCommand = devLogin === '' ? null : devLogin;
-  if (devLoginCommand !== project.devLoginCommand) patch.devLoginCommand = devLoginCommand;
+  if (devLoginCommand !== commands.devLoginCommand) patch.devLoginCommand = devLoginCommand;
   const readySelector = readySelectorText === '' ? null : readySelectorText;
   if (readySelector !== project.readySelector) patch.readySelector = readySelector;
   const preview = values.previewCommand.trim();
@@ -454,7 +464,7 @@ export function checkGeneral(
   if (previewCommand !== project.previewCommand) patch.previewCommand = previewCommand;
   const appStart = values.appStartCommand.trim();
   const appStartCommand = appStart === '' ? null : appStart;
-  if (appStartCommand !== project.appStartCommand) patch.appStartCommand = appStartCommand;
+  if (appStartCommand !== commands.appStartCommand) patch.appStartCommand = appStartCommand;
   const migrate = values.migrateCommand.trim();
   const migrateCommand = migrate === '' ? null : migrate;
   if (migrateCommand !== project.migrateCommand) patch.migrateCommand = migrateCommand;

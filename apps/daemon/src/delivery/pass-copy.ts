@@ -30,7 +30,7 @@ import type { CopySetup } from '../copy-setup';
 import { existsAsEntry } from '../git';
 import { githubRepoOf } from '../github';
 import { loginOutputTail } from '../pictures';
-import type { PassApps } from '../preview';
+import type { PassApps, PassAppUp } from '../preview';
 import { checkoutOf } from './checkout';
 import { networkCall, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
@@ -323,6 +323,11 @@ export async function preparePassCopy(
     set({ state: PassCopyState.Failed, failedStep: step, problem, tried, tail });
     ctx.logger.warn({ passId, step, problem }, 'pass copy failed');
   };
+  /** A start that failed: at the 10db.json setup action run before the app, or at the app itself. */
+  const failStart = (up: Extract<PassAppUp, { up: false }>): void => {
+    const step = up.setupAction === true ? PassCopyStep.SetupAction : PassCopyStep.App;
+    fail(step, up.problem, up.tried, up.tail);
+  };
   const live = (): boolean => !signal.aborted && read().state === PassState.Open;
   let state = read().copy.state;
   if (!live()) return;
@@ -373,7 +378,7 @@ export async function preparePassCopy(
       set({ state: PassCopyState.SettingUp, problem: up.problem, tail: up.tail });
       state = PassCopyState.SettingUp;
     } else {
-      fail(PassCopyStep.App, up.problem, up.tried, up.tail);
+      failStart(up);
       return;
     }
   }
@@ -398,7 +403,7 @@ export async function preparePassCopy(
     const up = await deps.apps.ensure(passId, signal);
     if (!live()) return;
     if (!up.up) {
-      fail(PassCopyStep.App, up.problem, up.tried, up.tail);
+      failStart(up);
       return;
     }
     if (up.appUrl !== null) set({ appUrl: up.appUrl });
@@ -527,8 +532,12 @@ export function retryPassCopy(ctx: DeliveryContext, runs: PassCopyRuns, passId: 
     throw new ConflictError("This pass's copy is not waiting for Try Again");
   if (waiting && !getProject(ctx.state.db, pass.projectId).sandboxLoopback)
     throw new ConflictError("Allow localhost is still off for this pass's project");
+  // The 10db.json setup action runs as the app's start does, so a copy that failed at it starts there
+  // again: a setup session could not change what the repository's file names.
   const again =
-    waiting || pass.copy.failedStep === PassCopyStep.App
+    waiting ||
+    pass.copy.failedStep === PassCopyStep.App ||
+    pass.copy.failedStep === PassCopyStep.SetupAction
       ? PassCopyState.Starting
       : pass.copy.failedStep === PassCopyStep.Setup
         ? PassCopyState.SettingUp

@@ -191,6 +191,12 @@ const realPause = (ms: number, signal: AbortSignal): Promise<void> =>
     );
   });
 
+/** Whether the session handed over another command than the one `10db.json` names for the same thing. */
+const differsFromFile = (
+  action: { readonly command: string } | undefined,
+  handed: string | null,
+): boolean => action !== undefined && handed !== null && handed.trim() !== action.command.trim();
+
 /** Read as a call: the awaits between two looks may have run past a stop. */
 const isStopped = (signal: AbortSignal): boolean => signal.aborted;
 
@@ -471,6 +477,18 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         problem: `${project.name}'s copy has no folder to check`,
         tried: [],
       };
+    // A command `10db.json` names would shadow whatever was saved beside it, so another one is changed there.
+    const file = project.repoFile?.actions;
+    const shadowed = [
+      ...(differsFromFile(file?.app, handed.appCommand) ? ['app'] : []),
+      ...(differsFromFile(file?.signIn, handed.copyDevLoginCommand) ? ['sign-in'] : []),
+    ];
+    if (shadowed.length > 0)
+      return {
+        kind: 'cannot',
+        problem: `${project.name}'s ${shadowed.join(' and ')} command comes from 10db.json, so 10db saved nothing: change it in 10db.json`,
+        tried: [],
+      };
     // The app the check starts is the check's: it is ended before the copy is taken down or the pass starts it.
     const ledger = deps.ledgers
       ? openPreviewLedger(deps.ledgers, (failure, error) => {
@@ -563,17 +581,28 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     }
 
     const keepsTeardown = project.copyTeardownCommand !== null;
+    const savesApp = file?.app === undefined;
     // A copy dev login stands in for the project's only where the project signs in at all.
-    const copyDevLogin = project.devLoginCommand === null ? null : handed.copyDevLoginCommand;
+    const copyDevLogin =
+      project.devLoginCommand === null || file?.signIn !== undefined
+        ? null
+        : handed.copyDevLoginCommand;
+    const saved = [
+      ...(savesApp ? ['how to start the app in a copy'] : []),
+      ...(keepsTeardown ? [] : ['how to take it down']),
+    ];
     deps.state.write((w) => {
       patchProject(w, project.id, {
-        appStartCommand: withCopyBranch(project.appStartCommand, handed.appCommand),
+        ...(savesApp
+          ? { appStartCommand: withCopyBranch(project.appStartCommand, handed.appCommand) }
+          : {}),
         copiesRunApp: true,
         ...(keepsTeardown ? {} : { copyTeardownCommand: handed.teardownCommand }),
         ...(copyDevLogin === null
           ? {}
           : { devLoginCommand: withCopyBranch(project.devLoginCommand, copyDevLogin) }),
       });
+      if (saved.length === 0 && copyDevLogin === null) return;
       postNotice(w, {
         tier: CardTier.Notice,
         projectId: project.id,
@@ -581,7 +610,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         key: `copy-setup-saved:${project.id}`,
         tone: 'info',
         line: `10db worked out how to start ${project.name}'s app in a copy and saved it`,
-        body: `Saved to ${project.name}'s settings: how to start the app in a copy${keepsTeardown ? '' : ', how to take it down'}.${copyDevLogin === null ? '' : ' The dev login command now signs in to a copy’s own app when it runs in one, and as before in your folder.'}`,
+        body: `${saved.length === 0 ? '' : `Saved to ${project.name}'s settings: ${saved.join(', ')}.`}${copyDevLogin === null ? '' : ' The dev login command now signs in to a copy’s own app when it runs in one, and as before in your folder.'}`,
       });
     });
     deps.logger.info({ passId }, 'copy setup saved');

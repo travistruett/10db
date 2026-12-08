@@ -1,6 +1,7 @@
 import {
   CommandRunPlace,
   CommandTestStep,
+  PROJECT_FILE_NAME,
   type CommandRunDto,
   type ProjectDto,
 } from '@10db/contracts';
@@ -11,14 +12,16 @@ import {
   useTestProjectCommands,
 } from '../../daemon/screen-queries';
 import { fromNow, useNow } from '../../shell/relative';
+import { settingsCommands } from './general-values';
 import { MONO_INPUT, type useProjectFields } from './project-fields-state';
 import { SettingRow, SettingsCard } from './setting-row';
 import { SignInCheck } from './sign-in-check';
 
 // The project's three app commands, one per intent: start the app, sign in, tear a copy down. Each is
 // told TENDB_COPY_ID (empty in your folder), TENDB_APP_URL and PORT and adapts by itself, so there is no
-// copy variant to fill in. Each shows its last real run, and Test in a Copy runs all three in a
-// throwaway copy of the committed HEAD.
+// copy variant to fill in. A command the repository's 10db.json names is shown read-only; the others are
+// edited here. Each shows its last real run, as the file's setup action does, and Test in a Copy runs all
+// three in a throwaway copy of the committed HEAD. The file is read from origin's base branch.
 
 type Fields = ReturnType<typeof useProjectFields>;
 
@@ -44,6 +47,10 @@ const STEP_WORDS: Readonly<Record<CommandTestStep, string>> = {
 /** What each intent's line says when its last run passed, by where it ran. Each is a whole phrase,
  * because the words around the place differ by intent. */
 const PASSED_WORDS = {
+  setup: {
+    [CommandRunPlace.Copy]: 'Ran in a copy',
+    [CommandRunPlace.Folder]: 'Ran in your folder',
+  },
   start: {
     [CommandRunPlace.Copy]: 'Started in a copy',
     [CommandRunPlace.Folder]: 'Started in your folder',
@@ -172,6 +179,35 @@ function TestInCopy({
   );
 }
 
+/** An action the repository's file names: read-only, with its name and where it comes from. */
+function FromFile({
+  label,
+  action,
+  url,
+}: {
+  readonly label: string;
+  readonly action: { readonly name: string; readonly command: string };
+  readonly url?: string | undefined;
+}) {
+  return (
+    <Stack gap={4}>
+      <Textarea
+        aria-label={label}
+        readOnly
+        variant="filled"
+        autosize
+        minRows={1}
+        styles={MONO_INPUT}
+        value={action.command}
+      />
+      <Text size="xs" c="dimmed">{`${action.name}, from ${PROJECT_FILE_NAME}`}</Text>
+      {url === undefined ? null : (
+        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{`Preview at ${url}`}</Text>
+      )}
+    </Stack>
+  );
+}
+
 /** App Start, the copies switch, Dev Login and Copy Teardown, each with its last run, and the test. */
 export function AppCommandsCard({
   project,
@@ -184,51 +220,88 @@ export function AppCommandsCard({
   const commands = useProjectCommands(project.id);
   const now = useNow();
   const runs = commands.data?.runs;
+  const file = project.repoFile;
+  const stored = settingsCommands(project);
   const unsaved =
     values.appUrl.trim() !== (project.appUrl ?? '') ||
-    values.appStartCommand.trim() !== (project.appStartCommand ?? '') ||
-    values.devLoginCommand.trim() !== (project.devLoginCommand ?? '') ||
-    values.copyTeardownCommand.trim() !== (project.copyTeardownCommand ?? '') ||
-    values.copiesRunApp !== project.copiesRunApp;
+    values.appStartCommand.trim() !== (stored.appStartCommand ?? '') ||
+    values.devLoginCommand.trim() !== (stored.devLoginCommand ?? '') ||
+    values.copyTeardownCommand.trim() !== (stored.copyTeardownCommand ?? '') ||
+    values.copiesRunApp !== stored.copiesRunApp;
+  // A file that names the app, with a teardown from either place, keeps the switch on whatever it says.
+  const fileRunsCopies = file?.actions.app !== undefined && project.copyTeardownCommand !== null;
   const command = (
     label: string,
     key: 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand',
     placeholder: string,
   ) => (
-    <Textarea
-      aria-label={label}
-      placeholder={placeholder}
-      autosize
-      minRows={1}
-      styles={MONO_INPUT}
-      value={values[key]}
-      error={errors[key]}
-      onChange={(e) => {
-        set({ [key]: e.currentTarget.value });
-      }}
-    />
+    <Stack gap={4}>
+      <Textarea
+        aria-label={label}
+        placeholder={placeholder}
+        autosize
+        minRows={1}
+        styles={MONO_INPUT}
+        value={values[key]}
+        error={errors[key]}
+        onChange={(e) => {
+          set({ [key]: e.currentTarget.value });
+        }}
+      />
+      <Text size="xs" c="dimmed">
+        {stored[key] === null ? 'Not set' : 'From Settings'}
+      </Text>
+    </Stack>
   );
+  const { setup, app, signIn, teardown } = file?.actions ?? {};
   return (
     <SettingsCard
       title="App Commands"
       description="One command each to start your app, sign in and tear a copy down."
     >
+      {file === undefined || file.problem === null ? null : (
+        <Text size="sm" c="red" px="md" py="sm">
+          {`${PROJECT_FILE_NAME} isn't used, so these commands come from Settings. ${file.problem}`}
+        </Text>
+      )}
+      {setup === undefined ? null : (
+        <SettingRow
+          label="Setup Command"
+          description={`Runs before the app in each pass's copy. Not yet in a task's copy or Test in a Copy.${
+            setup.holdAgent ? ' Its holdAgent is not followed yet: no agent waits for it.' : ''
+          }`}
+          searchTerms={[]}
+          below={<LastRun intent="setup" run={runs?.setup ?? null} now={now} />}
+        >
+          <FromFile label="Setup Command" action={setup} />
+        </SettingRow>
+      )}
       <SettingRow
         label="App Start Command"
         description="Brings your app up when nothing answers."
         help={START_HELP}
         below={<LastRun intent="start" run={runs?.start ?? null} now={now} />}
       >
-        {command('App Start Command', 'appStartCommand', 'make up (optional)')}
+        {app === undefined ? (
+          command('App Start Command', 'appStartCommand', 'make up (optional)')
+        ) : (
+          <FromFile label="App Start Command" action={app} url={app.url} />
+        )}
       </SettingRow>
       <SettingRow
         label="Copies Run Their Own App"
         description="Each copy starts its app, so its pictures come before it lands."
         help={SWITCH_HELP}
+        below={
+          fileRunsCopies ? (
+            <Text size="xs" c="dimmed">{`On because ${PROJECT_FILE_NAME} names the app.`}</Text>
+          ) : undefined
+        }
       >
         <Switch
           aria-label="Copies Run Their Own App"
-          checked={values.copiesRunApp}
+          checked={fileRunsCopies || values.copiesRunApp}
+          disabled={fileRunsCopies}
           onChange={(e) => {
             set({ copiesRunApp: e.currentTarget.checked });
           }}
@@ -245,7 +318,11 @@ export function AppCommandsCard({
           </Stack>
         }
       >
-        {command('Dev Login Command', 'devLoginCommand', 'make dev-login (optional)')}
+        {signIn === undefined ? (
+          command('Dev Login Command', 'devLoginCommand', 'make dev-login (optional)')
+        ) : (
+          <FromFile label="Dev Login Command" action={signIn} />
+        )}
       </SettingRow>
       <SettingRow
         label="Copy Teardown Command"
@@ -253,7 +330,11 @@ export function AppCommandsCard({
         help={TEARDOWN_HELP}
         below={<LastRun intent="teardown" run={runs?.teardown ?? null} now={now} />}
       >
-        {command('Copy Teardown Command', 'copyTeardownCommand', 'make copy-teardown (optional)')}
+        {teardown === undefined ? (
+          command('Copy Teardown Command', 'copyTeardownCommand', 'make copy-teardown (optional)')
+        ) : (
+          <FromFile label="Copy Teardown Command" action={teardown} />
+        )}
       </SettingRow>
       <SettingRow label="Test in a Copy" description="Runs all three in a throwaway copy." stacked>
         <TestInCopy project={project} unsaved={unsaved} />

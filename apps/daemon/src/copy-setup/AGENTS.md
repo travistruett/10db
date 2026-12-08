@@ -37,7 +37,8 @@ commands once and 10db saves them after checking them itself.
   as the folder branch, a command handed back unchanged not wrapped again) with `copiesRunApp` on,
   `copyTeardownCommand` when the project has none, and a handed `copyDevLoginCommand` folded into
   `devLoginCommand` the same way when the project has a dev login. The tool input keeps its names; the project
-  has one field per intent. An
+  has one field per intent. A command the project's `10db.json` names is never saved: a different one handed in
+  answers `cannot` before anything runs (it is changed in the file). An
   unhealthy run runs the teardown again, restores and answers `cannot`; only Try Again re-enters. The last clean
   teardown (the handed one, else the last recorded one) is pinned as the pass's as soon as the session ends, a
   stop included, when none is pinned.

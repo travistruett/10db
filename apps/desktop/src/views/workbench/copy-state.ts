@@ -66,6 +66,17 @@ export const COPY_STEPS: readonly {
   },
 ];
 
+/**
+ * The stage of the setup action the repository's 10db.json names: it runs after the cut and before the
+ * app, while the copy reads `starting`, so it is a stage of its own in the steps bar and not a state.
+ */
+export const SETUP_ACTION_STEP = {
+  key: 'setup_action',
+  label: 'Setup',
+  words: (action: string) =>
+    `Running the setup action "${action}" from 10db.json in the copy, before its app starts.`,
+} as const;
+
 /** The copy's index in `COPY_STEPS`; a copy waiting for Allow Localhost waits after the cut. */
 export function stepIndexOf(state: PassCopyState): number {
   if (state === PassCopyState.NeedsLocalhost) return 0;

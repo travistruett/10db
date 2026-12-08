@@ -206,6 +206,7 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
           project={project}
           pass={live.pass}
           wait={live.copyWait}
+          setupAction={live.copySetupAction}
           onRetry={actions.retryCopy}
           onAllowLocalhost={actions.allowLocalhost}
           onDiscard={() => {

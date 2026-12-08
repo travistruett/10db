@@ -1,4 +1,4 @@
-import type { ProjectConfig } from '@10db/contracts';
+import { parseProjectFile, type ProjectConfig, type ProjectFileActions } from '@10db/contracts';
 import { z } from 'zod';
 import { packageManagerOf, readFolderFiles, type FolderFiles } from '../folders';
 import { parseRules } from '../trust';
@@ -44,6 +44,27 @@ export async function withConventionalCommands(config: ProjectConfig): Promise<P
     copyTeardownCommand: config.copyTeardownCommand ?? found.copyTeardownCommand,
     copiesRunApp: config.copiesRunApp || (ownStart && ownTeardown),
   };
+}
+
+/**
+ * The `10db.json` text naming each command found as its action, ready to commit; null when nothing was
+ * found. It is checked against the schema 10db reads it with, so a proposal is never a file 10db refuses.
+ */
+export function projectFileFor(found: AppCommands): string | null {
+  const actions: ProjectFileActions = {
+    ...(found.appStartCommand === null
+      ? {}
+      : { app: { name: 'Start the app', command: found.appStartCommand } }),
+    ...(found.devLoginCommand === null
+      ? {}
+      : { signIn: { name: 'Sign in', command: found.devLoginCommand } }),
+    ...(found.copyTeardownCommand === null
+      ? {}
+      : { teardown: { name: 'Remove the copy', command: found.copyTeardownCommand } }),
+  };
+  if (Object.keys(actions).length === 0) return null;
+  const text = `${JSON.stringify({ actions }, null, 2)}\n`;
+  return parseProjectFile(text).problem === null ? text : null;
 }
 
 export function conventionalCommands(

@@ -455,6 +455,143 @@
     "copiesRunApp": {
       "type": "boolean"
     },
+    "repoFile": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "object",
+          "properties": {
+            "setup": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "command": {
+                  "type": "string",
+                  "maxLength": 6000
+                },
+                "holdAgent": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "command"
+              ],
+              "additionalProperties": false
+            },
+            "app": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "command": {
+                  "type": "string",
+                  "maxLength": 6000
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "command"
+              ],
+              "additionalProperties": false
+            },
+            "signIn": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "command": {
+                  "type": "string",
+                  "maxLength": 6000
+                }
+              },
+              "required": [
+                "name",
+                "command"
+              ],
+              "additionalProperties": false
+            },
+            "teardown": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "command": {
+                  "type": "string",
+                  "maxLength": 6000
+                }
+              },
+              "required": [
+                "name",
+                "command"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "settings": {
+          "type": "object",
+          "properties": {
+            "appStartCommand": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "devLoginCommand": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "copyTeardownCommand": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "copiesRunApp": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "appStartCommand",
+            "devLoginCommand",
+            "copyTeardownCommand",
+            "copiesRunApp"
+          ]
+        }
+      },
+      "required": [
+        "actions",
+        "problem",
+        "settings"
+      ]
+    },
     "appUrl": {
       "type": [
         "string",

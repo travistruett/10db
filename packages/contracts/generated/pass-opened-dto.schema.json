@@ -67,6 +67,7 @@
                     "cut",
                     "install",
                     "setup",
+                    "setup_action",
                     "app"
                   ]
                 },

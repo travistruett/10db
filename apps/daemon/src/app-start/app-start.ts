@@ -202,12 +202,14 @@ export function createAppStart(deps: AppStartDeps): AppStart {
     let result: GateResult;
     try {
       result = await deps.gate.run({
-        // No project id: the run never turns the project's Docker switch on or leaves its note; the
-        // command is the builder's own, and a stack that runs in Docker is its whole purpose.
+        // No project id: the run never turns the project's Docker switch on or leaves its note. A
+        // command typed into Settings is the builder's own, and a stack that runs in Docker is its
+        // whole purpose. One `10db.json` names is the repository's, which agents write: it gets
+        // Docker only where the builder turned the project's switch on.
         project: {
           repoPath: project.repoPath,
           sandboxLoopback: project.sandboxLoopback,
-          sandboxDocker: true,
+          sandboxDocker: project.repoFile?.actions.app === undefined || project.sandboxDocker,
         },
         command,
         logPath: join(deps.dataDir, 'app-start', `${project.id}.log`),

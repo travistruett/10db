@@ -7,6 +7,12 @@ export {
   type WorktreeServed,
   type WorktreeServeInput,
 } from './worktree-preview';
-export { createPassApps, type CopyLogSource, type PassApps } from './pass-apps';
+export {
+  createPassApps,
+  type CopyLogSource,
+  type PassApps,
+  type PassAppUp,
+  type RunningPassApps,
+} from './pass-apps';
 export { maskedTail } from './log-tail';
 export { freePort } from './free-port';

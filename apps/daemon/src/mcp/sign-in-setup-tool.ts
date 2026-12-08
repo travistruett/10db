@@ -2,6 +2,7 @@ import {
   CommandTestStep,
   copyStartCommand,
   currentStep,
+  PROJECT_FILE_NAME,
   SAVE_DEV_LOGIN_DESCRIPTION,
   SAVE_DEV_LOGIN_TOOL,
   SaveDevLoginInput,
@@ -130,6 +131,9 @@ export function saveDevLoginTool(
       const real = realAccountProblem(command);
       if (real !== null) return `Not saved, and not run. ${real}`;
       const project = getProject(db, task.projectId);
+      // The file's command would shadow one saved beside it.
+      if (project.repoFile?.actions.signIn !== undefined)
+        return `Not saved, and not run. ${project.name}'s sign-in command comes from ${PROJECT_FILE_NAME}, so change actions.signIn.command there and commit it; it applies once this task's work lands.`;
       if (copyStartCommand(project) !== null) {
         const sha = await signInSetup.headOf(laneFolder(db, workstreamId, project));
         const proof = await signInSetup.prove(project.id, command, sha);

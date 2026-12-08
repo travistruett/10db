@@ -6,6 +6,7 @@ import {
   AppUrl,
   CommandRunPlace,
   copyStartCommand,
+  fillProjectFileUrl,
   isDaemonAddress,
   type ProjectDto,
 } from '@10db/contracts';
@@ -33,11 +34,13 @@ const LAST_LINE_CHARS = 200;
 const COPY_APP_ANSWER_MS = 180_000;
 const COPY_APP_PROBE_EVERY_MS = 1_000;
 
-/** How the builder's failure words name the command, as Settings › App Preview labels it. */
-const IN_COPY = 'The App Start Command, run in a copy,';
+/** How the builder's failure words name the command, by where it comes from. */
+const FROM_SETTINGS = 'The App Start Command, run in a copy,';
+const FROM_FILE = 'The app command in 10db.json, run in a copy,';
 
 /** What running the start command in a copy needs of its project. */
-export type CopyAppProject = SignInProject & Pick<ProjectDto, 'appStartCommand' | 'copiesRunApp'>;
+export type CopyAppProject = SignInProject &
+  Pick<ProjectDto, 'appStartCommand' | 'copiesRunApp' | 'repoFile'>;
 
 export type CopyAppResult =
   | {
@@ -159,6 +162,8 @@ async function startCopyApp(
   app?: CopyAppServing,
 ): Promise<CopyAppResult> {
   const startedAt = deps.now();
+  const fileApp = project.repoFile?.actions.app;
+  const inCopy = fileApp === undefined ? FROM_SETTINGS : FROM_FILE;
   const dir = browserDir(deps.dataDir, project.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const logPath = join(dir, `copy-app-${String(deps.now())}.log`);
@@ -199,17 +204,17 @@ async function startCopyApp(
         .at(-1);
       return {
         ok: false,
-        problem: `${IN_COPY} ran out of time after ${String(COPY_APP_TIMEOUT_MS / 60_000)} minutes${last === undefined ? '' : ` while: ${last.slice(0, LAST_LINE_CHARS)}`}`,
+        problem: `${inCopy} ran out of time after ${String(COPY_APP_TIMEOUT_MS / 60_000)} minutes${last === undefined ? '' : ` while: ${last.slice(0, LAST_LINE_CHARS)}`}`,
         output,
         timedOut: true,
         ...(release === undefined ? {} : { release }),
       };
     }
-    if (result.aborted) return { ok: false, problem: `${IN_COPY} was stopped`, output: '' };
+    if (result.aborted) return { ok: false, problem: `${inCopy} was stopped`, output: '' };
     if (result.exitCode !== 0)
       return {
         ok: false,
-        problem: `${IN_COPY} failed (exit ${String(result.exitCode)})`,
+        problem: `${inCopy} failed (exit ${String(result.exitCode)})`,
         output: loginOutputTail(result.tail),
       };
     try {
@@ -217,7 +222,7 @@ async function startCopyApp(
     } catch {
       return {
         ok: false,
-        problem: `What ${IN_COPY.replace('The', 'the')} printed could not be read`,
+        problem: `What ${inCopy.replace('The', 'the')} printed could not be read`,
         output: '',
         ...(release === undefined ? {} : { release }),
       };
@@ -234,16 +239,22 @@ async function startCopyApp(
     ...kept,
   });
   const named = printedAddress(printed);
-  const appUrl = named ?? AppUrl.parse(`http://127.0.0.1:${String(port)}`);
-  if (isDaemonAddress(appUrl, daemonPort)) return refused(`${IN_COPY} named 10db's own port`, '');
+  const appUrl =
+    named ??
+    AppUrl.parse(
+      fileApp?.url === undefined
+        ? `http://127.0.0.1:${String(port)}`
+        : fillProjectFileUrl(fileApp.url, { port, copyId: copy.copyId }),
+    );
+  if (isDaemonAddress(appUrl, daemonPort)) return refused(`${inCopy} named 10db's own port`, '');
   // The shared app is not the copy's: its pictures would show the builder's folder, not the copy.
   if (appUrl === project.appUrl)
-    return refused(`${IN_COPY} printed the project's own app address`, '');
+    return refused(`${inCopy} printed the project's own app address`, '');
   if (named === null && !(await answersInTime(deps, appUrl, signal)))
     return refused(
       signal.aborted
-        ? `${IN_COPY} was stopped`
-        : `${IN_COPY} printed no address, and nothing answered at ${appUrl} within ${String(COPY_APP_ANSWER_MS / 1000)} seconds`,
+        ? `${inCopy} was stopped`
+        : `${inCopy} printed no address, and nothing answered at ${appUrl} within ${String(COPY_APP_ANSWER_MS / 1000)} seconds`,
       loginOutputTail(printed),
     );
   return {
