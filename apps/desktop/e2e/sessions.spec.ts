@@ -768,12 +768,25 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(panel.getByText('Drop the Abandon strip', { exact: true })).toHaveCount(0);
 
   // ⋯'s Review section: Plan Review puts a finding on its row and Find Open Questions a question; Accept only warns.
+  // A press says it is running in a line under the head, which moves every row down while it shows and back
+  // when its turn ends. A click sent while the rows move lands off its row, so a row is clicked once the
+  // press's note is on it and the line has gone.
+  const noteLanded = async (title: string): Promise<void> => {
+    const row = panel
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('button', { name: title, exact: true }) })
+      .last();
+    await expect(row.getByRole('img', { name: /^\d+ notes?$/ }).first()).toBeVisible();
+    await expect(panel.getByRole('status', { name: 'Review' })).toHaveCount(0);
+  };
   await panel.getByRole('button', { name: 'More Plan actions' }).click();
   await page.getByRole('menuitem', { name: 'Plan Review' }).click();
+  await noteLanded('Board polish');
   await panel.getByRole('button', { name: 'Board polish', exact: true }).click();
   await expect(panel.getByText('The scope is wider than one pull request.').first()).toBeVisible();
   await panel.getByRole('button', { name: 'More Plan actions' }).click();
   await page.getByRole('menuitem', { name: 'Find Open Questions' }).click();
+  await noteLanded('Compact card density');
   await panel.getByRole('button', { name: 'Compact card density', exact: true }).click();
   await expect(panel.getByText('Which screen does this change first?').first()).toBeVisible();
 
