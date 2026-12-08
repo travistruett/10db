@@ -21,7 +21,8 @@ import { pickerAccept, withPictures } from './pictures';
  * draft as pictures. The screen uploads them and keeps the reasons it refused any.
  */
 export interface ComposerUploads {
-  readonly onFiles: (files: File[]) => void;
+  /** Takes the files. A send pressed while the promise it returns is pending waits for it. */
+  readonly onFiles: (files: File[]) => Promise<void> | void;
   /** Why files were refused, shown above the input until dismissed. */
   readonly refused: readonly string[];
   readonly onDismiss: () => void;
@@ -124,21 +125,27 @@ export function Composer({
   const field = inputRef ?? ownInput;
   const canAttach = uploads !== undefined || capabilities.images.length > 0;
   const filled = hasContent(draft);
-  // The draft as it stands now, for a send that finishes after the builder typed more.
+  // The draft as it stands now, for work that finishes after the builder typed more.
   const current = useRef(draft);
   useEffect(() => {
     current.current = draft;
   });
+  // The screen's uploads still on their way.
+  const uploading = useRef<Promise<unknown> | null>(null);
 
+  // A dropped file is read before it gets here, by a callback from the render at the drop, so it joins
+  // the draft as it stands now: words typed meanwhile stay.
   const addFiles = (files: readonly File[]): void => {
     if (files.length === 0 || locked) return;
     if (uploads !== undefined) {
-      uploads.onFiles([...files]);
+      uploading.current = Promise.allSettled([uploading.current, uploads.onFiles([...files])]);
       return;
     }
-    const added = withPictures(draft.pictures, files, capabilities.images);
-    setOwnRefused(added.refused);
-    onDraft({ ...draft, pictures: added.pictures });
+    setOwnRefused(withPictures(current.current.pictures, files, capabilities.images).refused);
+    onDraft((now) => ({
+      ...now,
+      pictures: withPictures(now.pictures, files, capabilities.images).pictures,
+    }));
   };
 
   const run = async (
@@ -151,6 +158,8 @@ export function Composer({
     // input at once; a send that fails puts it back.
     if (sent !== null) onDraft(afterSend(current.current, sent));
     try {
+      // Files added before Send was pressed reach the conversation before the message does.
+      if (sent !== null && uploading.current !== null) await uploading.current;
       await action();
     } catch (error) {
       // Against the draft as it stands when the failure lands: this composer may have been drawn again
@@ -227,7 +236,7 @@ export function Composer({
         <ComposerInput
           value={draft.text}
           onValue={(text) => {
-            onDraft({ ...draft, text, mentions: mentionText(text).mentions });
+            onDraft((now) => ({ ...now, text, mentions: mentionText(text).mentions }));
           }}
           mentions={mentions}
           slashCommands={capabilities.slashCommands === true}
@@ -253,7 +262,10 @@ export function Composer({
                 file={picture}
                 listItem
                 onRemove={() => {
-                  onDraft({ ...draft, pictures: draft.pictures.filter((_, i) => i !== index) });
+                  onDraft((now) => ({
+                    ...now,
+                    pictures: now.pictures.filter((held) => held !== picture),
+                  }));
                 }}
               />
             ))}
