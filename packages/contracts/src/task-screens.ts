@@ -67,17 +67,17 @@ export const ScreensMatrix = z
     themes: z.array(z.enum(ScreenTheme)).min(1).max(3),
   })
   .refine((m) => m.viewports.length * m.themes.length <= SCREENS_MATRIX_MAX_PICTURES, {
-    message: `The screenshot matrix takes at most ${String(SCREENS_MATRIX_MAX_PICTURES)} pictures a route: fewer viewports or themes`,
+    error: `The screenshot matrix takes at most ${String(SCREENS_MATRIX_MAX_PICTURES)} pictures a route: fewer viewports or themes`,
     path: ['viewports'],
   })
   .refine(
     (m) =>
       new Set(m.viewports.map((v) => `${String(v.width)}x${String(v.height)}`)).size ===
       m.viewports.length,
-    { message: 'A viewport is named twice', path: ['viewports'] },
+    { error: 'A viewport is named twice', path: ['viewports'] },
   )
   .refine((m) => new Set(m.themes).size === m.themes.length, {
-    message: 'A theme is named twice',
+    error: 'A theme is named twice',
     path: ['themes'],
   });
 export type ScreensMatrix = z.infer<typeof ScreensMatrix>;

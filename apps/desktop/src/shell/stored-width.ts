@@ -64,6 +64,6 @@ export function storedWidth({ key, min, max, initial }: StoredWidthOptions): Sto
 /** A width in pixels as the splitter takes it: a fixed size. */
 export function px(width: number): `${number}px` {
   // The splitter's type names a number before the unit, which String() would widen to any string.
-  // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+  // oxlint-disable-next-line typescript/restrict-template-expressions
   return `${width}px`;
 }

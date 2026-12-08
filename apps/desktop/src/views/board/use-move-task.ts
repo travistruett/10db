@@ -31,6 +31,6 @@ export function useMoveTask(projectId: ProjectId) {
     onError: (_error, _input, context) => {
       if (context?.previous) queryClient.setQueryData(key, context.previous);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['tasks'] }),
   });
 }

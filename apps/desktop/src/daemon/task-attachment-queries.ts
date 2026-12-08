@@ -139,7 +139,7 @@ export function useRemoveTaskAttachment(taskId: TaskId) {
         z.null(),
       );
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: attachmentKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: attachmentKeys.all }),
   });
 }
 
@@ -192,7 +192,7 @@ export function useAddTaskLink(taskId: TaskId) {
         await client.tasks[':taskId'].links.$post({ param: { taskId }, json: { path } }),
         TaskLinkDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: attachmentKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: attachmentKeys.all }),
   });
 }
 
@@ -207,6 +207,6 @@ export function useRemoveTaskLink(taskId: TaskId) {
         z.null(),
       );
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: attachmentKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: attachmentKeys.all }),
   });
 }

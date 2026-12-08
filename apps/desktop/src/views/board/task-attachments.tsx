@@ -143,7 +143,7 @@ function LinkPathField({
           value={path}
           error={failed}
           // Opened by the builder's press, so the field is what they came for.
-          // eslint-disable-next-line jsx-a11y/no-autofocus
+          // oxlint-disable-next-line jsx-a11y/no-autofocus
           autoFocus
           onChange={(event) => {
             onPath(event.currentTarget.value);

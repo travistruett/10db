@@ -44,7 +44,7 @@ export const RemoteUrl = z.string().refine(
       return false;
     }
   },
-  { message: 'must be an http or https URL' },
+  { error: 'must be an http or https URL' },
 );
 export const HeaderMap = z.record(
   z.string().regex(HEADER_NAME, 'must be an HTTP header name'),

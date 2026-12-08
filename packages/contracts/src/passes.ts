@@ -539,7 +539,7 @@ export const PassOpenRequest = z
       const pages = open.taskIds.length + (open.pages?.length ?? 0);
       return pages > 0 && pages <= PASS_PAGE_CAP_MAX;
     },
-    { message: `A pass holds 1 to ${String(PASS_PAGE_CAP_MAX)} pages` },
+    { error: `A pass holds 1 to ${String(PASS_PAGE_CAP_MAX)} pages` },
   );
 export type PassOpenRequest = z.infer<typeof PassOpenRequest>;
 

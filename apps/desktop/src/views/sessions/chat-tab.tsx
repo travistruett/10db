@@ -364,7 +364,7 @@ export function ChatTab({
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
     // The focus moves when the tab is shown, not each time the chat changes state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [chat.id]);
 
   // A chat made by a send in a fresh tab sends what the fresh tab sent as soon as it is drawn; a failure
@@ -377,7 +377,7 @@ export function ChatTab({
       setSendError(error instanceof Error ? error.message : String(error));
     });
     // The request is taken once per tab; `post` is the tab's own.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [key]);
 
   // Esc is Stop, unless it belongs to something open on top, a form that keeps it or a waiting card.
@@ -447,7 +447,7 @@ export function ChatTab({
     if (open.length > seenCards.current) say({ kind: 'asks', label: caps.label });
     seenCards.current = open.length;
     // `say` only reads `onAnnounce`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [open, caps.label, onAnnounce]);
   const lastState = useRef(conversation.state);
   useEffect(() => {
@@ -473,7 +473,7 @@ export function ChatTab({
       });
     }
     // The transition is read once per state change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [conversation.state]);
 
   // The go-ahead is a message like any other.

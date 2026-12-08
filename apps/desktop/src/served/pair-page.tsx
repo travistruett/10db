@@ -63,7 +63,7 @@ export function PairPage() {
     if (started.current || fromAddress === null) return;
     started.current = true;
     pair(fromAddress);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, for the code the page opened with.
+    // oxlint-disable-next-line react/exhaustive-deps -- runs once, for the code the page opened with.
   }, []);
 
   if (stage.kind === 'pairing') {

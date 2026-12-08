@@ -113,7 +113,7 @@ export function useSendToAgent() {
         TaskMessageDto,
       ),
     onSuccess: () =>
-      Promise.all(
+      void Promise.all(
         [passKeys.all, conversationKeys.all].map((queryKey) =>
           queryClient.invalidateQueries({ queryKey }),
         ),

@@ -19,7 +19,7 @@ function useOpinionMutation<Input>(
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: call,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: conversationKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: conversationKeys.all }),
   });
 }
 

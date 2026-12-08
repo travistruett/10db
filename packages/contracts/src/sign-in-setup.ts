@@ -35,7 +35,7 @@ export const SaveDevLoginInput = z
       .describe('Instead of a command: why no dev login can work as the project stands.'),
   })
   .refine((input) => (input.command === undefined) !== (input.cannot === undefined), {
-    message: 'Give either command or cannot',
+    error: 'Give either command or cannot',
   });
 export type SaveDevLoginInput = z.infer<typeof SaveDevLoginInput>;
 

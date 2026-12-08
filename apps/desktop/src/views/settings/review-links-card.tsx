@@ -41,8 +41,8 @@ function useConnect() {
     meta: { quiet: true },
     mutationFn: async (body: ConnectReviewRouterBody) =>
       readJson(await client['review-router'].connect.$post({ json: body }), ReviewRouterStatusDto),
-    onSuccess: (status) => queryClient.setQueryData(reviewRouterKeys.all, status),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: reviewRouterKeys.all }),
+    onSuccess: (status) => void queryClient.setQueryData(reviewRouterKeys.all, status),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: reviewRouterKeys.all }),
   });
 }
 
@@ -52,7 +52,7 @@ function useRoadTest() {
   return useMutation({
     meta: { quiet: true },
     mutationFn: async () => readJson(await client['review-router'].test.$post(), ReviewRoadTestDto),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: reviewRouterKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: reviewRouterKeys.all }),
   });
 }
 
@@ -63,7 +63,7 @@ function useDisconnect() {
     meta: { quiet: true },
     mutationFn: async () =>
       readJson(await client['review-router'].$delete(), ReviewRouterStatusDto),
-    onSuccess: (status) => queryClient.setQueryData(reviewRouterKeys.all, status),
+    onSuccess: (status) => void queryClient.setQueryData(reviewRouterKeys.all, status),
   });
 }
 

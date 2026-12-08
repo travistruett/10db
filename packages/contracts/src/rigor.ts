@@ -139,10 +139,10 @@ const ReviewRounds = z.int().min(0).max(3);
 const Steps = z
   .array(z.enum(StepRole))
   .refine((steps) => steps.includes(StepRole.Implement), {
-    message: 'A rigor always runs the build step',
+    error: 'A rigor always runs the build step',
   })
   .refine((steps) => !steps.includes(StepRole.PlanReview) || steps.includes(StepRole.Plan), {
-    message: 'A plan review needs a plan to judge',
+    error: 'A plan review needs a plan to judge',
   });
 
 const noneTwice = (keys: readonly string[]) => new Set(keys).size === keys.length;
@@ -165,12 +165,12 @@ export const PlaybookInput = z.object({
         ships: z.enum(Ships).nullable().optional(),
       }),
     )
-    .refine((rows) => noneTwice(rows.map((r) => r.rigor)), { message: 'A rigor is set twice' })
+    .refine((rows) => noneTwice(rows.map((r) => r.rigor)), { error: 'A rigor is set twice' })
     .default([]),
   cells: z
     .array(CellSetting.extend({ rigor: z.enum(Rigor), role: z.enum(StepRole) }))
     .refine((cells) => noneTwice(cells.map((c) => `${c.rigor}/${c.role}`)), {
-      message: 'A cell is set twice',
+      error: 'A cell is set twice',
     })
     .default([]),
 });

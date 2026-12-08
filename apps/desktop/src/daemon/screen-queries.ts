@@ -95,9 +95,9 @@ export function useCheckSignIn() {
         }),
         SignInCheckDto,
       ),
-    onSettled: async (_check, _error, projectId) => {
-      await queryClient.invalidateQueries({ queryKey: ['pictures-status', projectId] });
-      await queryClient.invalidateQueries({ queryKey: projectCommandsKey(projectId) });
+    onSettled: (_check, _error, projectId) => {
+      void queryClient.invalidateQueries({ queryKey: ['pictures-status', projectId] });
+      void queryClient.invalidateQueries({ queryKey: projectCommandsKey(projectId) });
     },
   });
 }
@@ -153,8 +153,8 @@ export function useTestProjectCommands(projectId: ProjectId) {
       });
       if (!res.ok) throw new Error(`The daemon answered HTTP ${String(res.status)}`);
     },
-    onSettled: async () => {
-      await queryClient.invalidateQueries({ queryKey: projectCommandsKey(projectId) });
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: projectCommandsKey(projectId) });
     },
   });
 }

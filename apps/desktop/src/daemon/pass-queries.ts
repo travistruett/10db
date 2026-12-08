@@ -452,6 +452,6 @@ export function useDiscardKeptWork(taskId: TaskId) {
         }),
         z.null(),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['tasks'] }),
   });
 }

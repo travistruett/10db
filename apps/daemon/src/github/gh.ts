@@ -192,7 +192,8 @@ export type UpdateBranchResult =
 
 /** A failed job's log: `not_yet` while its run is still in progress, which is no error. */
 export type JobLog =
-  { readonly kind: 'ready'; readonly log: string } | { readonly kind: 'not_yet' };
+  | { readonly kind: 'ready'; readonly log: string }
+  | { readonly kind: 'not_yet' };
 
 /** The host integration (batch delivery spec §7): everything 10db asks GitHub, through the gh CLI. */
 export interface Gh {
@@ -492,7 +493,7 @@ export function createSystemGhExec(tools: GhTools): GhExec {
       }
       const cwd = mkdtempSync(join(tmpdir(), '10db-gh-'));
       const done = (): void => {
-        // eslint-disable-next-line no-restricted-syntax -- an empty directory gh ran in and wrote nothing to
+        // oxlint-disable-next-line 10db/no-sync-tree-removal -- an empty directory gh ran in and wrote nothing to
         rmSync(cwd, { recursive: true, force: true });
       };
       const env = ghEnvironment(tools, call.env);

@@ -132,7 +132,7 @@ export function useDismissFinding(shapeId: ShapeId | null) {
         z.null(),
       );
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }
 
@@ -158,7 +158,7 @@ export function useReviewShape(shapeId: ShapeId | null) {
             : await client.shapes[':shapeId']['design-review'].$post({ param, json: {} });
       return { kind, result: await readJson(res, ShapeRehearseResult) };
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }
 
@@ -179,7 +179,7 @@ export function useApproveAttachment(shapeId: ShapeId) {
         z.null(),
       );
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }
 
@@ -203,7 +203,7 @@ export function useFigmaPress(shapeId: ShapeId) {
         }),
         z.object({ status: z.enum(['started', 'running']) }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }
 
@@ -261,7 +261,7 @@ export function useConvertShape(shapeId: ShapeId) {
       return { kind: 'converted', result: await readJson(res, ShapeConvertResult) };
     },
     // Convert writes goals, tasks and decisions, whose own events refresh the Board and Factory.
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }
 
@@ -304,7 +304,7 @@ export function useUndoAccept(shapeId: ShapeId) {
         }),
         ShapeUndoAcceptResult,
       ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }
 
@@ -321,7 +321,7 @@ export function useRemoveDraftGoal() {
     },
     // The goal and its tasks are gone, so the Board and Factory ask again alongside the conversation.
     onSuccess: () =>
-      Promise.all([
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
         queryClient.invalidateQueries({ queryKey: goalKeys.all }),
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
@@ -358,7 +358,7 @@ export function useRowChange(shapeId: ShapeId | null) {
               : await row.drop.$post({ param });
       await readJson(res, z.null());
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }
 
@@ -385,7 +385,7 @@ export function useUploadShapeFile() {
         ShapeFileDto,
       );
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }
 
@@ -403,7 +403,7 @@ export function useWithdrawPrinciple(shapeId: ShapeId) {
         z.null(),
       );
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }
 
@@ -421,6 +421,6 @@ export function useWithdrawDecision(shapeId: ShapeId) {
         z.null(),
       );
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }

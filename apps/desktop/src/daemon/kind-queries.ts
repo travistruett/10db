@@ -24,7 +24,7 @@ export function useCreateKind() {
   return useMutation({
     mutationFn: async (input: KindInput) =>
       readJson(await client.kinds.$post({ json: input }), KindDto),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: KINDS_KEY }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: KINDS_KEY }),
   });
 }
 
@@ -38,7 +38,7 @@ export function usePatchKind() {
         await client.kinds[':kindId'].$patch({ param: { kindId: input.id }, json: input.patch }),
         KindDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: KINDS_KEY }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: KINDS_KEY }),
   });
 }
 
@@ -61,6 +61,6 @@ export function useMoveKind() {
   return useMutation({
     mutationFn: async (input: { readonly kindId: KindId; readonly position: number }) =>
       readJson(await client.kinds.order.$put({ json: input }), KindList),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: KINDS_KEY }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: KINDS_KEY }),
   });
 }

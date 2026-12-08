@@ -152,7 +152,7 @@ function WindowedArticles({
   // The compiler skips a component that calls useVirtualizer, so this one is written by hand: a new
   // function each render would have the virtualizer recompute every article's position on each scroll.
   const getItemKey = useCallback((index: number) => articles[index]?.id ?? index, [articles]);
-  // eslint-disable-next-line react-hooks/incompatible-library -- the skip is why this is its own component.
+  // oxlint-disable-next-line react/incompatible-library -- the skip is why this is its own component.
   const virtualizer = useVirtualizer({
     count: articles.length,
     getScrollElement: () => viewport.current,
@@ -199,7 +199,7 @@ function WindowedArticles({
     // Not the distance from the end as it is now: the window may have shrunk since the entry was drawn.
     if ((opening && !pointed) || atEnd.current) virtualizer.scrollToEnd();
     // Only a new entry moves the list; Why? pointing elsewhere is read as it stands then.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [virtualizer, entryCount]);
 
   // A window that shrinks or grows, or a last message that grows (a files list arriving late), keeps

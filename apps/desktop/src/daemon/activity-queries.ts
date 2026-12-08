@@ -96,7 +96,7 @@ export function useUndoActivity() {
       );
     },
     // The row now says undone, and the move's own notice joins the list.
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: activityKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: activityKeys.all }),
   });
 }
 
@@ -115,7 +115,7 @@ export function useAskNextTime() {
         z.null(),
       );
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: activityKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: activityKeys.all }),
   });
 }
 
@@ -141,7 +141,7 @@ export function useMarkActivitySeen() {
     mutationFn: async () => {
       await readJson(await client.activity.seen.$post(), z.null());
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: activityKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: activityKeys.all }),
   });
 }
 

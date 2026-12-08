@@ -63,6 +63,6 @@ export function useSetQaChecklistItemDone() {
         items?.map((item) => (item.id === input.id ? { ...item, doneAt } : item)),
       );
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: qaChecklistKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: qaChecklistKeys.all }),
   });
 }

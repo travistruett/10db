@@ -37,8 +37,8 @@ export function useLinkTaskToLinear(taskId: TaskId) {
         await client.tasks[':taskId']['linear-link'].$post({ param: { taskId }, json: { issue } }),
         LinearLinkResult,
       ),
-    onSettled: async () => {
-      await Promise.all([
+    onSettled: () => {
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: linearPostKeys.of(taskId) }),
         queryClient.invalidateQueries({ queryKey: TASK_LISTS }),
       ]);
@@ -56,8 +56,8 @@ export function useUnlinkTaskFromLinear(taskId: TaskId) {
         await client.tasks[':taskId']['linear-link'].$delete({ param: { taskId } }),
         TaskDto,
       ),
-    onSettled: async () => {
-      await Promise.all([
+    onSettled: () => {
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: linearPostKeys.of(taskId) }),
         queryClient.invalidateQueries({ queryKey: TASK_LISTS }),
       ]);

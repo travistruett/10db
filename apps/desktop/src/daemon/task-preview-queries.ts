@@ -44,6 +44,6 @@ export function useOpenTaskPreview() {
         await client.tasks[':taskId'].preview.$post({ param: { taskId } }),
         TaskPreviewOpenDto,
       ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: taskPreviewKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: taskPreviewKeys.all }),
   });
 }

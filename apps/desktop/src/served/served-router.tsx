@@ -37,7 +37,7 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   beforeLoad: () => {
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirects by throwing.
+    // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
     throw redirect({ to: '/inbox' });
   },
 });
@@ -64,7 +64,7 @@ const inboxCardRoute = createRoute({
       rememberSelected(InboxListState.Open, id.data);
       openCardDirectly(id.data);
     }
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirects by throwing.
+    // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
     throw redirect({ to: '/inbox' });
   },
 });

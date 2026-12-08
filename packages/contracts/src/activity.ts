@@ -134,7 +134,7 @@ export const ActivityPageQuery = z
       .default(ACTIVITY_PAGE_SIZE),
   })
   .refine((q) => q.project === undefined || q.task === undefined, {
-    message: 'project or task, not both',
+    error: 'project or task, not both',
   });
 export type ActivityPageQuery = z.infer<typeof ActivityPageQuery>;
 

@@ -197,7 +197,7 @@ export function useCreateChat() {
         chat,
       ]);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: chatKeys.all }),
   });
 }
 
@@ -211,11 +211,11 @@ export function usePatchChat() {
     // A model or effort change emits no conversation event when no session is warm, so the open
     // conversation is refetched here for the chip to show the pick.
     onSuccess: (chat) =>
-      queryClient.invalidateQueries({
+      void queryClient.invalidateQueries({
         queryKey: conversationKeys.one(chat.conversationId),
         exact: true,
       }),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: chatKeys.all }),
   });
 }
 
@@ -257,7 +257,7 @@ export function useArchiveChat() {
       }
       return { archived: true, chat: await readJson(res, ChatDto) };
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: chatKeys.all }),
   });
 }
 
@@ -288,7 +288,7 @@ export function useUnarchiveChat() {
   return useMutation({
     mutationFn: async (chatId: ChatId) =>
       readJson(await client.chats[':chatId'].unarchive.$post({ param: { chatId } }), ChatDto),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: chatKeys.all }),
   });
 }
 

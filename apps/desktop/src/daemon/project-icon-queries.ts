@@ -43,7 +43,7 @@ export function useSetProjectIcon(projectId: ProjectId) {
         ),
         ProjectDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
   });
 }
 
@@ -57,6 +57,6 @@ export function useRemoveProjectIcon(projectId: ProjectId) {
         await client.projects[':projectId'].icon.$delete({ param: { projectId } }),
         ProjectDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
   });
 }

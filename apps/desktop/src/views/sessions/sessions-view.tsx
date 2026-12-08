@@ -310,7 +310,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
       );
     }
     // Read once per change in who needs the builder.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [needingKey]);
 
   useSessionKeys((key) => {

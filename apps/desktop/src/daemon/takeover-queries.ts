@@ -75,7 +75,7 @@ export function useOpenTakeover() {
         await client.conversations[':conversationId'].takeover.$post({ param: { conversationId } }),
         TakeoverDto,
       ),
-    onSettled: () => refresh(queries),
+    onSettled: () => void refresh(queries),
   });
 }
 
@@ -108,6 +108,6 @@ export function useHandBack() {
       // A 204 has no body; a refusal reads as the daemon's own words.
       if (!res.ok) await readJson(res, z.never());
     },
-    onSettled: () => refresh(queries),
+    onSettled: () => void refresh(queries),
   });
 }

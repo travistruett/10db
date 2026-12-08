@@ -83,7 +83,7 @@ function StartDraft({
       },
     );
     // Starting is once per attempt; the effect reads the values at the time they are ready.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [waiting, projects.length, attempt]);
   if (projects.length === 0 && !loadingProjects)
     return (

@@ -36,7 +36,7 @@ export function useAllowNetworkHost(projectId: ProjectId) {
         }),
         NetworkHostDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: NETWORK_HOSTS_KEY }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: NETWORK_HOSTS_KEY }),
   });
 }
 
@@ -68,6 +68,6 @@ export function useRemoveNetworkHost(projectId: ProjectId) {
         }),
         NetworkHostDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: NETWORK_HOSTS_KEY }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: NETWORK_HOSTS_KEY }),
   });
 }

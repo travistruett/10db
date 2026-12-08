@@ -80,7 +80,7 @@ export function useOpenGoal() {
     mutationFn: async (goalId: GoalId) =>
       readJson(await client.goals[':goalId'].digest.$get({ param: { goalId } }), GoalDigestDto),
     // The list counted this goal's news from the old mark; the move makes it zero.
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: goalKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: goalKeys.all }),
   });
 }
 
@@ -91,7 +91,7 @@ export function useDiscussGoal(goalId: GoalId) {
   return useMutation({
     mutationFn: async () =>
       readJson(await client.goals[':goalId'].discuss.$post({ param: { goalId } }), ChatDto),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: chatKeys.all }),
   });
 }
 
@@ -102,6 +102,6 @@ export function useEditGoal(goalId: GoalId) {
   return useMutation({
     mutationFn: async (patch: GoalPatch) =>
       readJson(await client.goals[':goalId'].$patch({ param: { goalId }, json: patch }), GoalDto),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: goalKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: goalKeys.all }),
   });
 }

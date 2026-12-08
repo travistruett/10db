@@ -264,7 +264,7 @@ export function useStopConversation() {
         await client.conversations[':conversationId'].stop.$post({ param: { conversationId } }),
         ConversationDto,
       ),
-    onSuccess: (_dto, conversationId) => refreshAfter(queryClient, conversationId),
+    onSuccess: (_dto, conversationId) => void refreshAfter(queryClient, conversationId),
   });
 }
 
@@ -320,7 +320,7 @@ export function useSendNow() {
         }),
         ConversationDto,
       ),
-    onSuccess: (_dto, conversationId) => refreshAfter(queryClient, conversationId),
+    onSuccess: (_dto, conversationId) => void refreshAfter(queryClient, conversationId),
   });
 }
 

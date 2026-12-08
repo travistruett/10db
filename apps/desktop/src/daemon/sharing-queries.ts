@@ -40,7 +40,7 @@ export function useSetSharing() {
     meta: { quiet: true },
     mutationFn: async (body: PutSharingBody) =>
       readJson(await client.sharing.$put({ json: body }), SharingStatusDto),
-    onSuccess: (status) => queryClient.setQueryData(sharingKeys.all, status),
+    onSuccess: (status) => void queryClient.setQueryData(sharingKeys.all, status),
   });
 }
 
@@ -51,7 +51,7 @@ export function useRequestCertificate() {
   return useMutation({
     meta: { quiet: true },
     mutationFn: async () => readJson(await client.sharing.certificate.$post(), SharingStatusDto),
-    onSuccess: (status) => queryClient.setQueryData(sharingKeys.all, status),
+    onSuccess: (status) => void queryClient.setQueryData(sharingKeys.all, status),
   });
 }
 
@@ -62,7 +62,7 @@ export function useConnectTailscale() {
   return useMutation({
     meta: { quiet: true },
     mutationFn: async () => readJson(await client.sharing.connect.$post(), SharingStatusDto),
-    onSuccess: (status) => queryClient.setQueryData(sharingKeys.all, status),
+    onSuccess: (status) => void queryClient.setQueryData(sharingKeys.all, status),
   });
 }
 
@@ -76,7 +76,7 @@ export function useSetStayReachable() {
         await client.sharing['stay-reachable'].$put({ json: { enabled } }),
         SharingStatusDto,
       ),
-    onSuccess: (status) => queryClient.setQueryData(sharingKeys.all, status),
+    onSuccess: (status) => void queryClient.setQueryData(sharingKeys.all, status),
   });
 }
 
