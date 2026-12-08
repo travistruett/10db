@@ -21,7 +21,8 @@ import { browserDir } from './storage-state';
 // picture of the signed-in page.
 
 /** How a run went; the time is the recorder's. */
-export type CommandOutcome = Omit<CommandRunDto, 'at'>;
+export type CommandOutcome = Omit<CommandRunDto, 'at' | 'step' | 'sha'> &
+  Partial<Pick<CommandRunDto, 'step' | 'sha'>>;
 
 export type CommandRecorder = (
   projectId: ProjectId,
@@ -47,6 +48,8 @@ export function createCommandRecorder(
           ...outcome,
           // A command's output can hold addresses and secrets: only its masked tail is kept.
           output: loginOutputTail(outcome.output),
+          step: outcome.step ?? null,
+          sha: outcome.sha ?? null,
           at: ctx.now,
           commandHash: hashOf(command),
         });
@@ -73,8 +76,8 @@ export function lastCommandRuns(
     if (command === null) return null;
     const stored = Stored.safeParse(getAppSetting(db, keyOf(project.id, intent)));
     if (!stored.success || stored.data.commandHash !== hashOf(command)) return null;
-    const { ok, at, where, problem, output } = stored.data;
-    return { ok, at, where, problem, output };
+    const { ok, at, where, problem, output, step, sha } = stored.data;
+    return { ok, at, where, problem, output, step, sha };
   };
   return {
     setup: read(AppCommandIntent.Setup, project.repoFile?.actions.setup?.command ?? null),

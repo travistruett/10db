@@ -31,6 +31,36 @@
                 },
                 "output": {
                   "type": "string"
+                },
+                "step": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "app_start",
+                        "app_timeout",
+                        "app_answer",
+                        "sign_in_command",
+                        "sign_in_origin",
+                        "sign_in_redirect",
+                        "page_not_found",
+                        "page_overlay",
+                        "page_failed",
+                        "picture"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sha": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -73,6 +103,36 @@
                 },
                 "output": {
                   "type": "string"
+                },
+                "step": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "app_start",
+                        "app_timeout",
+                        "app_answer",
+                        "sign_in_command",
+                        "sign_in_origin",
+                        "sign_in_redirect",
+                        "page_not_found",
+                        "page_overlay",
+                        "page_failed",
+                        "picture"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sha": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -115,6 +175,36 @@
                 },
                 "output": {
                   "type": "string"
+                },
+                "step": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "app_start",
+                        "app_timeout",
+                        "app_answer",
+                        "sign_in_command",
+                        "sign_in_origin",
+                        "sign_in_redirect",
+                        "page_not_found",
+                        "page_overlay",
+                        "page_failed",
+                        "picture"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sha": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -157,6 +247,36 @@
                 },
                 "output": {
                   "type": "string"
+                },
+                "step": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "app_start",
+                        "app_timeout",
+                        "app_answer",
+                        "sign_in_command",
+                        "sign_in_origin",
+                        "sign_in_redirect",
+                        "page_not_found",
+                        "page_overlay",
+                        "page_failed",
+                        "picture"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sha": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
