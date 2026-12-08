@@ -10,11 +10,19 @@
 # reported as skipped. Each failing step gets a line naming the command that reruns it and its log
 # ("FAILED lint: pnpm lint (log .gate/lint.log)"), which 10db's fix brief reads; with CI set, each
 # failing step's last 150 log lines come before those lines. The summary line is always last.
+# The gate is a heavy run: scripts/heavy-slot.sh runs it at low priority and one at a time on the Mac.
+# It takes no slot in CI or a sandbox, and sets HEAVY_SLOT_HELD so this re-run does not ask again.
+if [[ -z "${HEAVY_SLOT_HELD:-}" ]]; then
+  exec bash "$(dirname "$0")/heavy-slot.sh" bash "$0" "$@"
+fi
 set -uo pipefail
 cd "$(dirname "$0")/.."
 # Logs from an earlier run would otherwise sit beside this run's, and a skipped step leaves none.
 rm -rf .gate
 mkdir -p .gate
+# The cached `vp run` tasks key on this (scripts/tree-key.mjs); one that cannot be made never matches.
+TENDB_TREE_KEY=$(node scripts/tree-key.mjs 2> /dev/null || date +%s-$$)
+export TENDB_TREE_KEY
 
 ALL_STEPS=(format lint typecheck test build e2e drift knip rust)
 read -r -a steps <<< "${GATE_STEPS:-${ALL_STEPS[*]}}"
@@ -86,7 +94,7 @@ for step in "${steps[@]}"; do
       fi
       ;;
     drift) run_step drift pnpm -s drift ;;
-    knip) run_step knip pnpm -s knip ;;
+    knip) run_step knip pnpm -s exec vp run knip ;;
     rust)
       if [[ -z "${GATE_SKIP_RUST:-}" ]] && command -v cargo > /dev/null 2>&1; then
         run_step rust make -s rust-check

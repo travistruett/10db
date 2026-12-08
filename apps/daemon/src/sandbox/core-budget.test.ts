@@ -76,16 +76,28 @@ describe('the core budget', () => {
         checkout('nested', {
           'vite.config.mts': 'test: { maxWorkers: 3 }',
           'apps/api/package.json': '{"scripts":{"test":"vitest run --maxWorkers 2"}}',
-          '.cargo/config.toml': '[build]\njobs = 3\n[env]\nRUST_TEST_THREADS = "1"\n',
+          '.cargo/config.toml':
+            '[build]\njobs = 3\n[env]\nRUST_TEST_THREADS = "1"\nRAYON_NUM_THREADS = "2"\n',
         }),
         [],
-        every(4, { VITEST_MAX_WORKERS: '2', CARGO_BUILD_JOBS: '3', RUST_TEST_THREADS: '1' }),
+        every(4, {
+          VITEST_MAX_WORKERS: '2',
+          CARGO_BUILD_JOBS: '3',
+          RUST_TEST_THREADS: '1',
+          RAYON_NUM_THREADS: '2',
+        }),
       ],
       [
         'the gate command',
         checkout('command', {}),
         ['pnpm exec vitest run --no-file-parallelism'],
         every(4, { VITEST_MAX_WORKERS: '1' }),
+      ],
+      [
+        'a linter thread count in the gate command',
+        checkout('linter', {}),
+        ['pnpm exec vp lint --threads=1'],
+        every(4, { RAYON_NUM_THREADS: '1' }),
       ],
       ['a symlinked config and a dependency', linked, [], every(4)],
     ] as const;

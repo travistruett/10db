@@ -60,8 +60,8 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   API only to reach a state a lane would reach, never to stand in for the step under test.
 - **No new axe checks.** Accessibility isn't work unless the builder asks (`DESIGN.md`); an existing
   `expectAccessible` call that blocks a change may be removed.
-- **Two workers, each with its own daemon and built UI.** A shard runs `E2E_WORKERS` (2) Playwright workers; `playwright.config.ts`
-  starts a daemon and a UI server per worker (`vite build` of the UI with that daemon's address baked in, then `vite preview`, with the page headers `window-csp.spec.ts` checks) (ports `E2E_DAEMON_PORT[_n]` and `E2E_UI_PORT[_n]`, data dir,
+- **Two workers, each with its own daemon and UI server, one UI build.** A shard runs `E2E_WORKERS` (2) Playwright workers; `playwright.config.ts`
+  starts a daemon and a UI server per worker (`vite preview` of the one UI build `prepare.ts` makes, with the page headers `window-csp.spec.ts` checks; the build holds no address or token, and the page asks its preview server for its worker's daemon through `scripts/e2e-preview-connection.ts`) (ports `E2E_DAEMON_PORT[_n]` and `E2E_UI_PORT[_n]`, data dir,
   worktree root and fake-Tailscale state under `worker-<n>/` of the run's folder), and `paths.ts` and `daemon-url.ts`
   read `TEST_PARALLEL_INDEX` so `E2E_REPO`, `E2E_DATA` and `daemonUrl` name the worker's own. `prepare.ts` makes a
   repo per worker. Files, not tests, go to workers in name order (`fullyParallel` is off), so a spec never shares a

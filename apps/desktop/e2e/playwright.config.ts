@@ -5,6 +5,7 @@ import {
   DESKTOP_DIR,
   E2E_TOKEN,
   E2E_WORKERS,
+  UI_BUILD_DIR,
   WORKER_INDEX,
   workerDir,
 } from './paths';
@@ -92,20 +93,17 @@ export default defineConfig({
         },
       },
       {
-        // The built UI, not the dev server: nothing is transformed on first load or on each page load. The
-        // daemon's address and token are baked into the build, so each worker builds its own copy; vite
-        // preview serves it with the same page headers as the dev server (vite.config.ts). Development mode,
-        // because only a dev build reads the token from the environment (resolveConnection); this copy is
-        // never shipped.
-        command:
-          `NODE_ENV=development pnpm vite build --mode development --outDir ${resolve(dir, 'ui')} --emptyOutDir` +
-          ` && pnpm vite preview --outDir ${resolve(dir, 'ui')} --port ${String(ports.ui)} --strictPort`,
+        // The built UI, not the dev server: nothing is transformed on first load or on each page load. prepare.ts
+        // built it once, for every worker; the page asks its preview server where its daemon is, and the server
+        // answers with this worker's (vite.config.ts). Development mode, because only a dev build reads a
+        // connection that way (resolveConnection); this copy is never shipped.
+        command: `pnpm vite preview --outDir ${UI_BUILD_DIR} --port ${String(ports.ui)} --strictPort`,
         cwd: DESKTOP_DIR,
         url: uiUrl,
         reuseExistingServer: false,
-        timeout: 180_000,
+        timeout: 60_000,
         gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
-        env: { VITE_DAEMON_URL: daemonUrl, VITE_DAEMON_TOKEN: E2E_TOKEN },
+        env: { TENDB_E2E_DAEMON_URL: daemonUrl, TENDB_E2E_DAEMON_TOKEN: E2E_TOKEN },
       },
     ];
   }),
