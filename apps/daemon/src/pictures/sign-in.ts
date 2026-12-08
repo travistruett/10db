@@ -9,6 +9,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  AppCommandIntent,
+  CommandRunPlace,
   folderCommand,
   PageRoute,
   routeUrl,
@@ -18,6 +20,7 @@ import {
 } from '@10db/contracts';
 import type { GateResult, GateRunner } from '../verify';
 import type { PageCamera } from './camera';
+import type { CommandRecorder } from './command-runs';
 import type { TaskCopy } from './copy-task';
 import { loginOutputTail } from './sign-in-output';
 import { browserDir, writeStorageState, type StorageState } from './storage-state';
@@ -99,6 +102,8 @@ export interface SignInDeps {
   readonly checkouts: () => readonly string[];
   /** Whether anything answers at an address: `preview/`'s probe, given in so the modules form no cycle. */
   readonly answers: (appUrl: string) => Promise<boolean>;
+  /** Keeps how a command went, for Settings. */
+  readonly ran?: CommandRecorder;
 }
 
 /** Where a sign-in stopped: before the command ran, in the command, or in the browser opening its address. */
@@ -223,8 +228,29 @@ export async function runDevLogin(
   return { ok: true, url };
 }
 
-/** Runs the project's dev login and opens what it printed; keeps the storage state it leads to. */
+/**
+ * Runs the project's dev login and opens what it printed; keeps the storage state it leads to. A run
+ * that got as far as the command says how it went: passed only once the browser is signed in.
+ */
 export async function signIn(
+  deps: SignInDeps,
+  project: SignInProject,
+  signal: AbortSignal,
+  site?: PictureSite,
+): Promise<SignInResult> {
+  const result = await signInOnce(deps, project, signal, site);
+  const command = project.devLoginCommand;
+  if (command !== null && !signal.aborted && (result.ok || result.step !== SignInStep.Setup))
+    deps.ran?.(project.id, AppCommandIntent.SignIn, command, {
+      ok: result.ok,
+      where: site?.copy ? CommandRunPlace.Copy : CommandRunPlace.Folder,
+      problem: result.ok ? null : result.problem,
+      output: result.ok ? '' : result.output,
+    });
+  return result;
+}
+
+async function signInOnce(
   deps: SignInDeps,
   project: SignInProject,
   signal: AbortSignal,

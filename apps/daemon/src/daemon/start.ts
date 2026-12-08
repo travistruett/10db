@@ -542,6 +542,7 @@ import {
   createFirstLoad,
   createSignedInLoad,
   createSignInReporter,
+  createCommandRecorder,
   launchChromium,
   refusedCamera,
   MISSED_AFTER_MS,
@@ -1161,6 +1162,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     createStore(db, () => clock.now()),
     bus,
   );
+  // How each project's app commands last went, for Settings.
+  const commandRan = createCommandRecorder(state, logger.child({ component: 'command-runs' }));
   // Who holds Your folder (a lane, a chat's turn, a takeover), and the waits for it: memory only, so a
   // restart drops the waits.
   const folderHold = createFolderHold({ state, bus });
@@ -2210,6 +2213,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       clock,
       dataDir: opts.dataDir,
       logger: logger.child({ component: 'copy-teardown' }),
+      ran: commandRan,
       timeoutMs: limits.gateTimeoutMs,
       sessionEnv: () => launcher.projectEnv(),
       rules: (project) => listPermissionRules(state.db, project.id, null),
@@ -3646,6 +3650,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     rules: (project) => listPermissionRules(state.db, project.id, null),
     checkouts: () => allCheckouts(state.db),
     answers: appAnswers,
+    ran: commandRan,
   };
   // Signs in at a pass copy's own app and loads a page: the pass app's start check and the copy setup's.
   const passAppSignedInLoad = createSignedInLoad({
@@ -3860,6 +3865,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     dataDir: opts.dataDir,
     clock,
     logger: logger.child({ component: 'app-start' }),
+    ran: commandRan,
     sessionEnv: () => launcher.projectEnv(),
     rules: (project) => listPermissionRules(state.db, project.id, null),
     checkouts: () => allCheckouts(state.db),
@@ -3910,6 +3916,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       rules: (project) => listPermissionRules(state.db, project.id, null),
       checkouts: () => allCheckouts(state.db),
       answers: appAnswers,
+      ran: commandRan,
     },
     dataDir: opts.dataDir,
     clock,

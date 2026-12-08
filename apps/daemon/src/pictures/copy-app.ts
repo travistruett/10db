@@ -1,7 +1,14 @@
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { AppUrl, copyStartCommand, isDaemonAddress, type ProjectDto } from '@10db/contracts';
+import {
+  AppCommandIntent,
+  AppUrl,
+  CommandRunPlace,
+  copyStartCommand,
+  isDaemonAddress,
+  type ProjectDto,
+} from '@10db/contracts';
 import { copyAppPort } from '../sandbox';
 import type { TaskCopy } from './copy-task';
 import type { SignInDeps, SignInProject } from './sign-in';
@@ -108,6 +115,26 @@ export async function runCopyApp(
   const command = copyStartCommand(project);
   if (command === null)
     return { ok: false, problem: 'The project has no copy app command', output: '' };
+  const result = await startCopyApp(deps, project, command, copy, daemonPort, signal, app);
+  if (!signal.aborted)
+    deps.ran?.(project.id, AppCommandIntent.Start, command, {
+      ok: result.ok,
+      where: CommandRunPlace.Copy,
+      problem: result.ok ? null : result.problem,
+      output: result.ok ? '' : result.output,
+    });
+  return result;
+}
+
+async function startCopyApp(
+  deps: SignInDeps,
+  project: CopyAppProject,
+  command: string,
+  copy: TaskCopy,
+  daemonPort: number,
+  signal: AbortSignal,
+  app?: CopyAppServing,
+): Promise<CopyAppResult> {
   const startedAt = deps.now();
   const dir = browserDir(deps.dataDir, project.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });

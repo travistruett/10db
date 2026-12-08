@@ -1,9 +1,16 @@
-import type { BatchId, CopyId, ProjectDto } from '@10db/contracts';
+import {
+  AppCommandIntent,
+  CommandRunPlace,
+  type BatchId,
+  type CopyId,
+  type PermissionRuleDto,
+  type ProjectDto,
+} from '@10db/contracts';
 import { join } from 'node:path';
 import type { Clock } from '../clock';
+import type { CommandRecorder } from '../pictures';
 import type { GateResult, GateRunner } from '../verify';
 import type { Logger } from '../log';
-import type { PermissionRuleDto } from '@10db/contracts';
 
 /** Runs a copy's pinned teardown command. */
 export interface CopyTeardown {
@@ -34,6 +41,8 @@ export interface CopyTeardownDeps {
     project: ProjectDto,
   ) => readonly Pick<PermissionRuleDto, 'toolName' | 'pattern'>[];
   readonly checkouts: () => readonly string[];
+  /** Keeps how a command went, for Settings. */
+  readonly ran?: CommandRecorder;
 }
 
 export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
@@ -46,7 +55,7 @@ export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
         `batch-${input.batchId}-${String(deps.clock.now().getTime())}.log`,
       );
       deps.logger.info({ batchId: input.batchId, logPath }, 'copy teardown started');
-      return deps.gate.run({
+      const result = await deps.gate.run({
         project: input.project,
         command: input.command,
         copyId: input.copyId,
@@ -58,6 +67,20 @@ export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
         checkouts: deps.checkouts(),
         signal: input.signal,
       });
+      if (!result.aborted) {
+        const ok = result.exitCode === 0 && !result.timedOut;
+        deps.ran?.(input.project.id, AppCommandIntent.Teardown, input.command, {
+          ok,
+          where: CommandRunPlace.Copy,
+          problem: ok
+            ? null
+            : result.timedOut
+              ? 'The teardown did not finish in time'
+              : `The teardown failed (exit ${String(result.exitCode)})`,
+          output: ok ? '' : result.tail,
+        });
+      }
+      return result;
     },
   };
 }

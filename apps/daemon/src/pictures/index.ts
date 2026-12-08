@@ -44,5 +44,12 @@ export { parseLoginUrl } from './sign-in';
 export type { PictureSite, SignInDeps } from './sign-in';
 export { createFirstLoad, createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';
 export { runCopyApp } from './copy-app';
+export {
+  createCommandRecorder,
+  lastCommandRuns,
+  readProofShot,
+  writeProofShot,
+  type CommandRecorder,
+} from './command-runs';
 export { firstRoutedPage } from './sign-in-check';
 export { forgetCopyStorageState } from './storage-state';

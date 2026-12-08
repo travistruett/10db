@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 import {
+  AppCommandIntent,
+  CommandRunPlace,
   folderCommand,
   type PermissionRuleDto,
   type ProjectDto,
@@ -10,7 +12,7 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { clearAppStartCard, raiseAppStartCard, type InboxService } from '../inbox';
 import type { Logger } from '../log';
-import { loginOutputTail } from '../pictures';
+import { loginOutputTail, type CommandRecorder } from '../pictures';
 import { appAnswers } from '../preview';
 import type { GateResult, GateRunner } from '../verify';
 import { dockerAnswers, openDockerDesktop } from './docker-desktop';
@@ -71,6 +73,8 @@ export interface AppStartDeps {
   /** Opens Docker Desktop; `open -a Docker` by default. */
   readonly openDocker?: () => Promise<void>;
   readonly timing?: Partial<AppStartTiming>;
+  /** Keeps how a command went, for Settings. */
+  readonly ran?: CommandRecorder;
 }
 
 export interface AppStart {
@@ -154,7 +158,20 @@ export function createAppStart(deps: AppStartDeps): AppStart {
       } catch (error) {
         log.warn({ projectId: project.id, err: errorText(error) }, 'the app start card not raised');
       }
+      // A start Docker never let begin says nothing of the command.
+      if (ran !== null) {
+        const [problem = saw, ...output] = saw.split('\n');
+        note({ ok: false, problem, output: output.join('\n') });
+      }
       return { up: false, why: saw };
+    };
+    // Kept by the project's saved text, which is what Settings shows.
+    const note = (run: { ok: boolean; problem: string | null; output: string }): void => {
+      if (project.appStartCommand !== null)
+        deps.ran?.(project.id, AppCommandIntent.Start, project.appStartCommand, {
+          ...run,
+          where: CommandRunPlace.Folder,
+        });
     };
 
     if (await wantsDocker(project)) {
@@ -225,6 +242,7 @@ export function createAppStart(deps: AppStartDeps): AppStart {
     }
     failures.delete(project.id);
     clearAppStartCard(deps, project.id);
+    note({ ok: true, problem: null, output: '' });
     log.info({ projectId: project.id }, 'the app was started and answers');
     return { up: true };
   }

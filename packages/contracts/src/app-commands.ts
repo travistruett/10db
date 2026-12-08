@@ -1,8 +1,65 @@
+import { z } from 'zod';
 import { COPY_ID_VARIABLE } from './local-copy';
 
 // A project has one command to start its app, one to sign in and one to tear a copy down. Each is told
 // which copy it runs for (`TENDB_COPY_ID`, empty in the builder's own folder), where the app answers
 // (`TENDB_APP_URL`) and the port (`PORT`), and adapts by itself.
+
+/** What each of a project's three app commands is for. */
+export const AppCommandIntent = {
+  Start: 'start',
+  SignIn: 'signIn',
+  Teardown: 'teardown',
+} as const;
+export type AppCommandIntent = (typeof AppCommandIntent)[keyof typeof AppCommandIntent];
+
+/** Whether a command ran for a separate copy or in the builder's own folder. */
+export const CommandRunPlace = { Copy: 'copy', Folder: 'folder' } as const;
+export type CommandRunPlace = (typeof CommandRunPlace)[keyof typeof CommandRunPlace];
+
+/** A command's last real run. A sign-in passed only once the browser was signed in with what it printed. */
+export const CommandRunDto = z
+  .object({
+    ok: z.boolean(),
+    at: z.string(),
+    where: z.enum(CommandRunPlace),
+    /** What went wrong, in a plain sentence; null for a run that passed. */
+    problem: z.string().nullable(),
+    /** The last lines a failed run printed, masked; empty when it printed none. */
+    output: z.string(),
+  })
+  .strict();
+export type CommandRunDto = z.infer<typeof CommandRunDto>;
+
+/** What a test of the commands in a throwaway copy is doing, in the order it does it. */
+export const CommandTestStep = {
+  Copy: 'copy',
+  Start: 'start',
+  SignIn: 'signIn',
+  Teardown: 'teardown',
+} as const;
+export type CommandTestStep = (typeof CommandTestStep)[keyof typeof CommandTestStep];
+
+/** A project's app commands as Settings shows them (`GET /projects/:id/commands`). */
+export const ProjectCommandsDto = z
+  .object({
+    /** Each intent's last run of the command as it is saved now; null when it has not run. */
+    runs: z
+      .object({
+        start: CommandRunDto.nullable(),
+        signIn: CommandRunDto.nullable(),
+        teardown: CommandRunDto.nullable(),
+      })
+      .strict(),
+    /** The step the test under way is at; null when none runs. */
+    testing: z.enum(CommandTestStep).nullable(),
+    /** Why the last test could not run at all, such as no copy being cut; null otherwise. */
+    testProblem: z.string().nullable(),
+    /** When the picture of the signed-in page was taken (`GET …/commands/shot`); null when there is none. */
+    shotAt: z.string().nullable(),
+  })
+  .strict();
+export type ProjectCommandsDto = z.infer<typeof ProjectCommandsDto>;
 
 /**
  * The start command a copy runs for its own app, or null when copies run none: their pictures are then
