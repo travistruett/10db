@@ -333,6 +333,11 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // The start page's list of pages, narrow and dark, then wide.
   await page.setViewportSize({ width: 480, height: 900 });
   await expect(page.getByRole('checkbox', { name: 'Settings', exact: true })).toBeVisible();
+  // The project has an app address and no command that starts or signs in to it: its health line says
+  // nothing has been checked, and has no failure to show.
+  await expect(page.locator('[data-app-preview-health="unchecked"]')).toContainText(
+    'No command starts or signs in to the app',
+  );
   await scan(page, 480, 'dark', 'picker');
   // The one Apply split the server area and gave its open task every part, so it lost no file.
   const tasks = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {

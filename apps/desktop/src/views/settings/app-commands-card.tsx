@@ -5,13 +5,14 @@ import {
   type CommandRunDto,
   type ProjectDto,
 } from '@10db/contracts';
-import { Button, Code, Group, Image, Stack, Switch, Text, Textarea } from '@mantine/core';
+import { Box, Button, Code, Group, Image, Stack, Switch, Text, Textarea } from '@mantine/core';
 import {
   useCommandsShot,
   useProjectCommands,
   useTestProjectCommands,
 } from '../../daemon/screen-queries';
 import { fromNow, useNow } from '../../shell/relative';
+import { AppPreviewHealthLine } from './app-preview-health-line';
 import { settingsCommands } from './general-values';
 import { MONO_INPUT, type useProjectFields } from './project-fields-state';
 import { SettingRow, SettingsCard } from './setting-row';
@@ -259,6 +260,9 @@ export function AppCommandsCard({
       title="App Commands"
       description="One command each to start your app, sign in and tear a copy down."
     >
+      <Box px="md" py="sm">
+        <AppPreviewHealthLine projectId={project.id} />
+      </Box>
       {file === undefined || file.problem === null ? null : (
         <Text size="sm" c="red" px="md" py="sm">
           {`${PROJECT_FILE_NAME} isn't used, so these commands come from Settings. ${file.problem}`}
