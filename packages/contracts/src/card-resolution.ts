@@ -67,7 +67,20 @@ export const CARD_CLOSES_ITSELF = 'closesItself';
  */
 export const CARD_OPENS = 'opens';
 
+/**
+ * The one System Settings pane a card may send the builder to outside the app, Privacy & Security ›
+ * Developer Tools. The desktop opener's scope holds exactly this address, so no other card text opens one.
+ */
+export const DEVELOPER_TOOLS_SETTINGS_URL =
+  'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_DevTools';
+
 export const CardOpens = z.discriminatedUnion('to', [
+  /** A pane of macOS System Settings, by its key; the app maps each key to its one address. */
+  z.object({
+    to: z.literal('macos_settings'),
+    pane: z.literal('developer-tools'),
+    label: z.string().min(1),
+  }),
   /** A Settings section, by its key. */
   z.object({ to: z.literal('settings'), section: z.string().min(1), label: z.string().min(1) }),
   /** A file or folder on this Mac. */
