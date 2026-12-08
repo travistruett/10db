@@ -538,6 +538,8 @@ export function createServices(deps: {
   /** What 10db's own work counted against a project's daily ceiling today. */
   readonly autoCeiling: Pick<AutoCeiling, 'today'>;
   readonly moves: Pick<AccountMoves, 'move'>;
+  /** Undo of a sign-in repair 10db started: ends its run, removes its task and restores the failed card. */
+  readonly cancelSignInRepair: (projectId: ProjectId, taskId: TaskId) => Promise<void>;
   /** Where worktrees are made; a project's checkout may not overlap it. */
   readonly worktreeRoot: string;
   /** The daemon's git, for inspecting a folder before it is a project. */
@@ -805,6 +807,7 @@ export function createServices(deps: {
         const found = deps.state.write((ctx) => dropPair(ctx, a, b));
         if (!found) throw new ConflictError('This claim deadlock has no record any more');
       },
+      cancelSignInRepair: deps.cancelSignInRepair,
       // Undo makes a removed hand-made worktree again from its branch and copies its saved files back.
       restoreWorktree: (action) =>
         undoHandMadeRemoval({ state: deps.state, git: deps.git }, action),
