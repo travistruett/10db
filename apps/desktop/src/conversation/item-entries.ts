@@ -177,6 +177,7 @@ export function itemEntry(
         : null;
     case 'digest':
     case 'shape_event':
+    case 'second_opinion':
       return null;
   }
 }

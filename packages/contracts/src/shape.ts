@@ -439,7 +439,12 @@ export type ShapeReviewer = ValueOf<typeof ShapeReviewer>;
  * Who a stored finding came from: a session's reviewer, or an imported review (its reviewer's name is
  * kept beside it). No session reports as `imported`: `report_finding` takes `ShapeReviewer` only.
  */
-export const ShapeFindingReviewer = { ...ShapeReviewer, Imported: 'imported' } as const;
+export const ShapeFindingReviewer = {
+  ...ShapeReviewer,
+  Imported: 'imported',
+  /** A second opinion's finding about a plan row. */
+  SecondOpinion: 'second_opinion',
+} as const;
 export type ShapeFindingReviewer = ValueOf<typeof ShapeFindingReviewer>;
 
 /** A finding is open until the session resolves it or the builder dismisses it (§7). */

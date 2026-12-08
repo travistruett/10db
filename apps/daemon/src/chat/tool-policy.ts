@@ -54,4 +54,6 @@ export const CHAT_TOOL_POLICY: Readonly<Record<ChatToolName, ChatToolPolicy>> = 
   [ChatToolName.PushBranch]: J,
   [ChatToolName.OpenPullRequest]: J,
   [ChatToolName.MergePullRequest]: J,
+  // It only drafts a brief on the builder's screen; nothing is sent until the builder asks.
+  [ChatToolName.DraftSecondOpinion]: R,
 };

@@ -229,6 +229,8 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
     };
 
     const handlers: Record<ChatToolName, (input: unknown) => Promise<unknown>> = {
+      [ChatToolName.DraftSecondOpinion]: () =>
+        Promise.reject(new ConflictError('Second opinions are not available yet.')),
       [ChatToolName.ListProjects]: (args) => run(BuilderToolName.ListProjects, args),
       [ChatToolName.ListKinds]: (args) => run(BuilderToolName.ListKinds, args),
       [ChatToolName.ListTasks]: () => run(BuilderToolName.ListTasks, { projectId }),

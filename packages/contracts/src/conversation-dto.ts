@@ -16,6 +16,7 @@ import {
   TaskId,
 } from './ids';
 import { FolderWhileHeldInput } from './folder-hold';
+import { SecondOpinionBody } from './second-opinion';
 import { Effort } from './states';
 import { ToolCallView } from './tool-call-view';
 
@@ -156,6 +157,8 @@ export const ConversationItemDto = z.discriminatedUnion('kind', [
     marker: z.enum(TurnMarker),
     resolvedAt: Timestamp.nullable(),
   }),
+  /** A second opinion asked of another model, as it stands now. */
+  z.object({ ...ItemCommon, kind: z.literal('second_opinion'), opinion: SecondOpinionBody }),
 ]);
 export type ConversationItemDto = z.infer<typeof ConversationItemDto>;
 
