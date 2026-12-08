@@ -3,7 +3,7 @@ import { readdir, realpath } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import type { PermissionRuleDto, ProjectDto } from '@10db/contracts';
 import { pinnedToolsRoot } from '../environment';
-import { isSecretFileName } from '../guard';
+import { foldPathCase, isEnvTemplateName, isSecretFileName } from '../guard';
 import { MISE_SYSTEM_DIRS } from './mise-config';
 import { isSandboxDomain, isSandboxPath, SandboxProfileError } from './profile';
 import { isEqualOrUnder, protectedReads } from './protected-reads';
@@ -98,7 +98,7 @@ const UNWALKED_DIRECTORIES: ReadonlySet<string> = new Set(['node_modules', '.git
 /** Listing errors that mean the directory is gone, so it can hide no secret file. */
 const VANISHED: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR']);
 
-type ListDirectory = (dir: string) => Promise<Dirent[]>;
+export type ListDirectory = (dir: string) => Promise<Dirent[]>;
 const listDirectory: ListDirectory = (dir) => readdir(dir, { withFileTypes: true });
 
 function errorCode(error: unknown): string | null {
@@ -120,17 +120,32 @@ async function secretPathsOf(path: string, entry: Dirent): Promise<string[]> {
   }
 }
 
+/** How a walk tells a secret file from a template by its name. */
+export interface EnvNames {
+  readonly secret: (name: string) => boolean;
+  readonly template: (name: string) => boolean;
+}
+
+const ENV_NAMES: EnvNames = {
+  secret: isSecretFileName,
+  template: (name) =>
+    isEnvTemplateName(name) && foldPathCase(name).startsWith(foldPathCase('.env')),
+};
+
 /**
- * Every `.env*` file under `root` but a template, and every such `.env*` link with the real path it leads to;
- * directories in `UNWALKED_DIRECTORIES` and links are not entered. The walk is asynchronous, as a
- * checkout can hold a large build tree. A directory that vanished mid-walk is skipped; one that
- * can't be listed for any other reason could hide a secret file, so the walk refuses, naming it.
+ * Every `.env*` file under `root` but a template, with every such link and the real path it leads to
+ * (`secrets`), and the `.env*` templates (`templates`); `names` widens what counts, as an open chat's
+ * walk adds `.dev.vars*`. Directories in `UNWALKED_DIRECTORIES` and links are not entered. The walk is
+ * asynchronous, as a checkout can hold a large build tree. A directory that vanished mid-walk is skipped;
+ * one that can't be listed for any other reason could hide a secret file, so the walk refuses, naming it.
  */
-export async function secretFilesIn(
+export async function envFilesIn(
   root: string,
   list: ListDirectory = listDirectory,
-): Promise<string[]> {
+  names: EnvNames = ENV_NAMES,
+): Promise<{ readonly secrets: string[]; readonly templates: string[] }> {
   const found = new Set<string>();
+  const templates = new Set<string>();
   const pending = [root];
   for (let dir = pending.pop(); dir !== undefined; dir = pending.pop()) {
     let entries: Dirent[];
@@ -148,12 +163,22 @@ export async function secretFilesIn(
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
         if (!UNWALKED_DIRECTORIES.has(entry.name)) pending.push(path);
-      } else if (isSecretFileName(entry.name)) {
+      } else if (names.secret(entry.name)) {
         for (const secret of await secretPathsOf(path, entry)) found.add(secret);
+      } else if (names.template(entry.name)) {
+        templates.add(path);
       }
     }
   }
-  return [...found].sort();
+  return { secrets: [...found].sort(), templates: [...templates].sort() };
+}
+
+/** Every `.env*` file under `root` but a template, and the real path of each such link: `envFilesIn`'s secrets. */
+export async function secretFilesIn(
+  root: string,
+  list: ListDirectory = listDirectory,
+): Promise<string[]> {
+  return (await envFilesIn(root, list)).secrets;
 }
 
 export function realCheckoutOf(checkout: string): string {

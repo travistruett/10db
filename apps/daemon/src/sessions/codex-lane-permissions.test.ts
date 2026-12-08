@@ -54,6 +54,8 @@ function spec(
     shellEnv: {},
     disallowedTools: [],
     secretPatterns,
+    openReads: null,
+    closedSettings: null,
     askRules: [],
   };
 }

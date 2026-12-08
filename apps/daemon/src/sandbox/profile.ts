@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { posix } from 'node:path';
 import { z } from 'zod';
+import { ENV_NAME_DENIES, OpenReadsScope, type OpenReads } from './open-reads';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
 import { parseReadPattern, readPatternReaches } from './read-patterns';
 import { realOrSelf } from './real-or-self';
@@ -138,6 +139,44 @@ export function isSandboxDomain(value: string): boolean {
   return sandboxDomain.safeParse(value).success;
 }
 
+/** A plain name in a secret pattern: no glob character. */
+const SECRET_NAME = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * Whether `entry` spells a secret pattern (`secretPatternEntry`): a plain absolute base, then one or more
+ * whole-segment `*`, then plain names (`/h/.local/share/mise/installs/node/<*>/etc`).
+ */
+function isSecretPatternSpelling(entry: string): boolean {
+  const segments = entry.split('/');
+  const first = segments.indexOf('*');
+  if (first < 2 || segments[0] !== '') return false;
+  let at = first;
+  while (segments[at] === '*') at += 1;
+  const base = segments.slice(0, first).join('/');
+  const names = segments.slice(at);
+  return (
+    sandboxPath.safeParse(base).success &&
+    names.length > 0 &&
+    names.every((name) => SECRET_NAME.test(name) && name !== '.' && name !== '..')
+  );
+}
+
+function isNameDeny(entry: string): boolean {
+  return ENV_NAME_DENIES.some((deny) => deny === entry);
+}
+
+/**
+ * A `denyRead` entry: a plain path, or, in an open chat's profile only, one of `ENV_NAME_DENIES` or a
+ * toolchain secret pattern. No other glob: Claude Code drops the whole sandbox on a value it can't parse, so
+ * only the spellings proven on the pinned binary pass.
+ */
+const denyReadEntry = z.string().superRefine((entry, ctx) => {
+  if (isNameDeny(entry) || isSecretPatternSpelling(entry)) return;
+  const parsed = sandboxPath.safeParse(entry);
+  if (parsed.success) return;
+  for (const issue of parsed.error.issues) ctx.addIssue({ code: 'custom', message: issue.message });
+});
+
 /** The settings Claude Code's sandbox takes, with the SDK's field names. */
 const LaneSandboxSettingsSchema = z.strictObject({
   enabled: z.boolean(),
@@ -146,7 +185,7 @@ const LaneSandboxSettingsSchema = z.strictObject({
   allowAppleEvents: z.boolean(),
   autoAllowBashIfSandboxed: z.boolean(),
   filesystem: z.strictObject({
-    denyRead: z.array(sandboxPath),
+    denyRead: z.array(denyReadEntry),
     allowRead: z.array(sandboxReadEntry),
     allowWrite: z.array(sandboxPath),
     denyWrite: z.array(sandboxPath),
@@ -234,6 +273,17 @@ export interface LaneProfileInput {
    * place besides the temp dir where a Unix socket may be bound. No lane or project run has one.
    */
   ownDir?: string;
+  /**
+   * An attended chat's read set (`openReadsFor`). Without it the profile is today's closed base. With it:
+   * - `machine`: no `/` deny, so a command reads the Mac but what is denied (the name globs, every secret
+   *   file, the credential stores, the closed regions, the protected reads and sandbox roots, every toolchain
+   *   secret). `allowRead` keeps only what reopens a deny, plus the templates, so no plain allow ever sits
+   *   over a sibling's `.env`.
+   * - `projects`: `/` stays denied; each registered project opens, its secret files denied by path.
+   */
+  openReads?: OpenReads;
+  /** The toolchain's secret patterns (`ToolchainAccess.secretPatterns`), denied as globs by a `machine` profile. */
+  secretPatterns?: readonly string[];
 }
 
 /** A path and, when it differs and exists, its real path, so a link and its target compare alike. */
@@ -470,6 +520,54 @@ function denyWritesOnce(denyWrites: readonly string[], writable: readonly string
   });
 }
 
+/** The base a read entry opens: a listing's dir, a read pattern's base, or the path itself. */
+function readBase(entry: string): string {
+  return listingDir(entry) ?? parseReadPattern(entry)?.base ?? entry;
+}
+
+/**
+ * The `denyRead` and `allowRead` of a profile. Closed: `/` and the denies, every read. Open, `projects`:
+ * the same, with each project's reads opened (its secret files are among the denies). Open, `machine`: no
+ * `/`, the name globs and the toolchain's secret patterns first, and only the reads that lie strictly inside
+ * a deny (they reopen it) and the templates, as single files.
+ */
+function openFilesystem(input: {
+  readonly openReads: OpenReads | undefined;
+  readonly patterns: readonly string[];
+  readonly projects: readonly string[];
+  readonly denies: readonly string[];
+  readonly toolchainSecrets: readonly string[];
+  readonly reads: readonly string[];
+}): { readonly denyRead: string[]; readonly allowRead: string[] } {
+  const { openReads } = input;
+  if (openReads === undefined)
+    return {
+      denyRead: ['/', ...input.denies, ...input.toolchainSecrets],
+      allowRead: [...input.reads],
+    };
+  const denyPaths = [...input.denies, ...input.toolchainSecrets, ...openReads.closedRegions];
+  switch (openReads.scope) {
+    case OpenReadsScope.Projects:
+      return {
+        denyRead: ['/', ...denyPaths],
+        allowRead: [...input.reads, ...input.projects],
+      };
+    case OpenReadsScope.Machine: {
+      const reopens = (entry: string): boolean =>
+        spellings(readBase(entry)).some((path) =>
+          denyPaths.some((deny) => isEqualOrUnder(path, deny) && !pathsEqual(path, deny)),
+        );
+      return {
+        denyRead: [...ENV_NAME_DENIES, ...input.patterns, ...denyPaths],
+        allowRead: [
+          ...input.reads.filter(reopens),
+          ...openReads.templates.filter((path) => isSandboxPath(path)),
+        ],
+      };
+    }
+  }
+}
+
 /** Builds the lane's sandbox settings from one input and validates them before they reach Claude Code. */
 export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
   let checkout: string;
@@ -493,7 +591,16 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
   );
   const overOwnDir =
     ownDir === undefined ? [] : protectedReads.filter((path) => isEqualOrUnder(ownDir, path));
-  const secrets = [...input.secretFiles, ...input.setupSecrets, ...input.toolchainSecrets];
+  const { openReads } = input;
+  // An open chat's own denies are never reopened by a grant: a secret file or a credential store.
+  const openSecrets =
+    openReads === undefined ? [] : [...openReads.secretFiles, ...openReads.credentialStores];
+  const secrets = [
+    ...input.secretFiles,
+    ...input.setupSecrets,
+    ...input.toolchainSecrets,
+    ...openSecrets,
+  ];
   const denied = [...protectedReads, ...secrets];
   const deniedInOwnDir = denied.filter((path) => !overOwnDir.includes(path));
   const own = [input.tmpDir, ...input.ownFiles];
@@ -547,6 +654,24 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
         `${path} lies under no path the profile closes to writes`,
       );
   }
+  const filesystem = openFilesystem({
+    openReads,
+    patterns: input.secretPatterns ?? [],
+    projects: (openReads?.projects ?? []).filter(
+      (path) => isAllowed(path) && !holdsSandboxRoot(path, input.sandboxRoots),
+    ),
+    denies: [
+      ...protectedReads,
+      ...input.sandboxRoots,
+      ...input.secretFiles,
+      ...input.setupSecrets,
+      ...openSecrets,
+    ],
+    // A machine profile lists every toolchain secret: with no `/` deny, none lies outside a grant.
+    toolchainSecrets:
+      openReads?.scope === OpenReadsScope.Machine ? input.toolchainSecrets : toolchainSecrets,
+    reads: [...readable, ...listings, ...setupReads],
+  });
   const candidate: LaneSandboxSettings = {
     enabled: true,
     failIfUnavailable: true,
@@ -554,15 +679,8 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
     allowAppleEvents: false,
     autoAllowBashIfSandboxed: false,
     filesystem: {
-      denyRead: [
-        '/',
-        ...protectedReads,
-        ...input.sandboxRoots,
-        ...input.secretFiles,
-        ...input.setupSecrets,
-        ...toolchainSecrets,
-      ],
-      allowRead: [...readable, ...listings, ...setupReads],
+      denyRead: filesystem.denyRead,
+      allowRead: filesystem.allowRead,
       allowWrite: writable,
       denyWrite,
       ...(allowWriteWithinDeny.length > 0 ? { allowWriteWithinDeny } : {}),

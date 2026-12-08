@@ -5046,6 +5046,7 @@ describe("a lane's settled read-only line", () => {
     forSession: (input) =>
       Promise.resolve({
         spec: {} as LaneSession['spec'],
+        openReads: null,
         fileAccess: {
           checkout: input.project.repoPath,
           home: root.path,

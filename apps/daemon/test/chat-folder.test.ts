@@ -117,6 +117,7 @@ function brokerPrepare(input: ShapePrepareInput): Promise<ShapePrepared> {
   );
   return Promise.resolve({
     sandbox: null,
+    openReads: null,
     projectMcpServers: {},
     yourMcpServers: {},
     note: null,

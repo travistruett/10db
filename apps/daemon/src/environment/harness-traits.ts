@@ -74,6 +74,12 @@ export interface HarnessTraits {
    * on and is not kept. A new harness decides whether its model over-hands-off.
    */
   readonly handoffOnlyWhenAsked: boolean;
+  /**
+   * Its sandbox takes a name glob in a read deny (`/**\/.env*`) and enforces it, so an attended chat's commands
+   * may read the whole Mac but secrets. False: the chat reads the registered projects only, with each `.env*` file
+   * found at start denied by path. A new harness decides by probing its sandbox with the glob.
+   */
+  readonly takesNameDenyGlob: boolean;
 }
 
 /**
@@ -108,6 +114,7 @@ export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
     usageReportsCalls: true,
     toollessRunsUnsandboxed: true,
     handoffOnlyWhenAsked: false,
+    takesNameDenyGlob: true,
   },
   [Provider.Codex]: {
     tool: AgentTool.Codex,
@@ -127,6 +134,7 @@ export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
     usageReportsCalls: false,
     toollessRunsUnsandboxed: false,
     handoffOnlyWhenAsked: true,
+    takesNameDenyGlob: false,
   },
 };
 

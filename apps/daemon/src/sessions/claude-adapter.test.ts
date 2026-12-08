@@ -169,6 +169,8 @@ describe("a sandboxed lane with the builder's harness settings", () => {
     shellEnv: {},
     disallowedTools: [],
     secretPatterns: [],
+    openReads: null,
+    closedSettings: null,
     askRules: ['Read(//secret/**)'],
   };
   const spec: LaneSessionSpec = {

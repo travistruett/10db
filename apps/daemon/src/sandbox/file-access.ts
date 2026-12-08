@@ -10,6 +10,7 @@ import {
   type FileAccessJudge,
 } from '../guard';
 import { globPatternBases } from './glob-bases';
+import type { OpenReads } from './open-reads';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
 import { secretPatternCloses } from './read-patterns';
 
@@ -36,6 +37,12 @@ export interface FileAccessContext {
    */
   readonly secretsOnCard?: readonly string[];
   readonly readList: readonly string[];
+  /**
+   * An attended chat's open read set (`openReadsFor`). Present, the context reads the Mac as the chat's
+   * commands do, but for the secrets, credential stores and closed regions it names. Absent: a lane's closed
+   * base.
+   */
+  readonly openReads?: OpenReads;
   /** The system documentation this context reads without asking: `SYSTEM_DOC_ROOTS` for a lane. */
   readonly systemDocRoots?: readonly string[];
   /**

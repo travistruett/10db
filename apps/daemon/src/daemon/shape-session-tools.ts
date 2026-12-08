@@ -28,7 +28,10 @@ import {
   EMPTY_SETUP,
   fileAccessJudge,
   laneWritableRoots,
+  openReadsFor,
+  OpenReadsScope,
   SYSTEM_TEMP_ROOTS,
+  type FileAccessContext,
   type LaneSandbox,
   type LaneSession,
 } from '../sandbox';
@@ -352,6 +355,35 @@ function brokersCalls(harness: Provider): boolean {
   }
 }
 
+/** How much of the Mac an open chat's commands read on `harness`, by whether its sandbox takes the name glob. */
+function readsScope(harness: Provider): OpenReadsScope {
+  return HARNESS_TRAITS[harness].takesNameDenyGlob
+    ? OpenReadsScope.Machine
+    : OpenReadsScope.Projects;
+}
+
+/**
+ * The file-tool context a Full access relay's imports are judged on: the session's own, with the open read
+ * set the chat's would get, so a relay and a chat judge the same targets alike. A walk that can't finish
+ * leaves the closed context, as it leaves a chat on the closed profile.
+ */
+async function judgingContext(
+  session: LaneSession,
+  input: ShapePrepareInput,
+  world: { readonly projects: readonly string[]; readonly checkouts: readonly string[] },
+): Promise<FileAccessContext> {
+  const found = await openReadsFor({
+    checkout: session.fileAccess.checkout,
+    projects: world.projects,
+    home: session.fileAccess.home,
+    scope: readsScope(input.harness),
+    needed: [session.fileAccess.home, ...world.checkouts, session.tmpDir],
+  });
+  return found.kind === 'open'
+    ? { ...session.fileAccess, openReads: found.reads }
+    : session.fileAccess;
+}
+
 export function createShapePreparer(
   deps: SessionReadDeps,
 ): (input: ShapePrepareInput) => Promise<ShapePrepared> {
@@ -371,6 +403,8 @@ export function createShapePreparer(
       yourServers,
     } = await plan(project);
     let session: LaneSession;
+    // An attended chat's commands read the Mac but secrets. A Full access relay builds no profile from it.
+    const opensReads = input.chat === true && input.relayOnly !== true;
     try {
       session = await deps.laneSandbox.forSession({
         setup: setupPlan.input,
@@ -385,6 +419,14 @@ export function createShapePreparer(
         mcpServers: servers.stdio,
         yourMcpServers: yours.stdio,
         readOnly: input.writes !== true,
+        ...(opensReads
+          ? {
+              openReads: {
+                scope: readsScope(input.harness),
+                projects: listProjects(state.db).map((candidate) => candidate.repoPath),
+              },
+            }
+          : {}),
         ...(input.unsandboxedAsk === undefined ? {} : { allowUnsandboxedCommands: true }),
         ...(input.planFiles === undefined ? {} : { planFiles: input.planFiles }),
         // The agent that runs the session, and a ChatGPT session's temp root, as its lane's would be.
@@ -396,6 +438,7 @@ export function createShapePreparer(
       withoutLaneSandbox(input.harness);
       return {
         sandbox: null,
+        openReads: null,
         projectMcpServers: {},
         yourMcpServers: {},
         claudeConnectors: false,
@@ -475,8 +518,17 @@ export function createShapePreparer(
         INSTEAD,
       );
       let tracked = false;
+      const importAccess =
+        input.relayOnly === true
+          ? await judgingContext(sandboxed, input, {
+              projects: listProjects(state.db).map((candidate) => candidate.repoPath),
+              checkouts: allCheckouts(state.db),
+            })
+          : undefined;
       return {
         sandbox: sandboxed.spec,
+        openReads: sandboxed.openReads,
+        ...(importAccess === undefined ? {} : { importAccess }),
         commands: {
           protectedPaths: deps.protectedPaths,
           fileAccess: fileAccessJudge(sandboxed.fileAccess),
@@ -489,6 +541,9 @@ export function createShapePreparer(
           [
             problem,
             skipped,
+            session.openReadsClosed === undefined
+              ? null
+              : `Note from 10db: this chat's commands read the project only (${session.openReadsClosed}), not the whole Mac.`,
             leftOutNote([
               ...setupPlan.leftOut,
               ...sandboxed.setup.leftOut,
@@ -569,7 +624,7 @@ export function createFullAccessPreparer(
     let relayNote: string | null = null;
     if (input.relay && relayed !== null) {
       try {
-        base = await relayed({ ...input, writes: true });
+        base = await relayed({ ...input, writes: true, relayOnly: true });
       } catch (error) {
         // The session starts without the builder's setup rather than not at all.
         logger.warn(
@@ -595,6 +650,8 @@ export function createFullAccessPreparer(
     );
     return {
       sandbox: null,
+      openReads: null,
+      ...(base?.importAccess === undefined ? {} : { importAccess: base.importAccess }),
       projectMcpServers: brokered ? {} : (base?.projectMcpServers ?? {}),
       yourMcpServers: base?.yourMcpServers ?? {},
       claudeConnectors: base?.claudeConnectors ?? false,
