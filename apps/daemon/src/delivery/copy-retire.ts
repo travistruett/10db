@@ -307,7 +307,7 @@ async function runTeardown(
       lockReason: worktreeLockReason(batch.id),
     });
     // A teardown may run a command inside the copy's containers, which a failed check stopped.
-    woke = await wakeCopyStack(ctx, batch.id, signal);
+    woke = await wakeCopyStack(ctx, { kind: 'batch', batchId: batch.id }, signal);
     const result = await ctx.copyTeardown.run({
       project: projectAtCheckout(project, path),
       batchId: batch.id,
@@ -342,6 +342,7 @@ async function runTeardown(
       );
     });
     // What was started only for the teardown, and it left up, is stopped again.
-    if (woke && batch.worktreePath !== null) await stopCopyStack(ctx, batch.id, batch.worktreePath);
+    if (woke && batch.worktreePath !== null)
+      await stopCopyStack(ctx, { kind: 'batch', batchId: batch.id }, batch.worktreePath);
   }
 }
