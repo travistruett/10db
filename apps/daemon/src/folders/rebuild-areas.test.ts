@@ -50,4 +50,28 @@ describe('rebuildAreas', () => {
       },
     ]);
   });
+
+  it('keeps a routeless page that holds its own route folder and the code it imports', () => {
+    const files = ['app/(product)/people/[id]/page.tsx', 'components/person-card.tsx'];
+    const routeGlobs = treeGlobs('app/(product)/people', files);
+    const people: AreaDef = {
+      name: 'people',
+      globs: [...routeGlobs, 'components/person-card.tsx'],
+      role: AreaRole.Page,
+      label: 'People',
+    };
+    const { proposed, kept, pages } = rebuildAreas({
+      files,
+      existing: [people],
+      hazards: [],
+      keep: new Map([['people', 'kept: 1 open task names it']]),
+      others: [],
+      pages: [{ name: 'people', routeGlobs, takenGlobs: ['components/person-card.tsx'] }],
+      skipped: [],
+    });
+
+    expect(proposed).toEqual([people]);
+    expect(kept).toEqual([{ name: 'people', reason: 'kept: 1 open task names it' }]);
+    expect(pages).toEqual([]);
+  });
 });
