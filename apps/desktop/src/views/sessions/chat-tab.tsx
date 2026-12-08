@@ -225,7 +225,17 @@ export function ChatTab({
   const [changesOpen, setChangesOpen] = useState(() => changesChoice.get(chat.id) === true);
   // The Plan panel: a session with a plan opens it until the builder closes it, as a column beside the
   // conversation when the tab holds both and a drawer over it when not.
+  const { planId } = chat;
+  const planView = useShapeView(planId);
+  const planHasSomething =
+    planView.data !== undefined &&
+    (planView.data.heard.length > 0 ||
+      planView.data.files.length > 0 ||
+      planView.data.proposals.length > 0);
   const planOpen = usePlanOpen(chat.id, chat.planId !== null);
+  useEffect(() => {
+    planChoice.hasSomething(chat.id, planHasSomething);
+  }, [chat.id, planHasSomething]);
   const besidePlan = planBeside(width);
   const showPlan = useShowPlan();
   const togglePlan = (): void => {
@@ -237,6 +247,9 @@ export function ChatTab({
     // The answer's chat goes into the cache, and a session with a plan opens its panel by default; setting the
     // choice once the refetch ends would reopen a panel the builder closed meanwhile.
     showPlan.mutate(chat.id, {
+      onSuccess: () => {
+        planChoice.set(chat.id, true);
+      },
       onError: (error: unknown) => {
         setGitError(
           `Couldn't show the Plan: ${error instanceof Error ? error.message : String(error)}`,
@@ -248,8 +261,6 @@ export function ChatTab({
     readonly ids: readonly string[];
     readonly nonce: number;
   } | null>(null);
-  const { planId } = chat;
-  const planView = useShapeView(planId);
   const uploadFile = useUploadShapeFile();
   // Reasons files were refused, including those a New Plan tab left for this session.
   const [refusedFiles, setRefusedFiles] = useState<readonly string[]>(() =>
@@ -307,12 +318,23 @@ export function ChatTab({
     (conversation.state !== 'sealed' && !removed && daemon.kind !== 'reconnecting');
 
   // A plan session's dropped, picked and pasted files are the plan's files, which the agent reads.
+  // A session with no plan yet gets one first, as Show Plan Tasks does.
   const dropIntoPlan = async (files: File[]): Promise<void> => {
-    if (planId === null) return;
+    let shapeId = planId;
+    if (shapeId === null) {
+      try {
+        shapeId = (await showPlan.mutateAsync(chat.id)).planId;
+      } catch (error) {
+        setRefusedFiles([error instanceof Error ? error.message : String(error)]);
+        return;
+      }
+      if (shapeId === null) return;
+    }
+    const target = shapeId;
     setRefusedFiles(
       await addFiles(files, planView.data?.files.length ?? 0, {
         ensureConversation: () => Promise.resolve(),
-        upload: (file) => uploadFile.mutateAsync({ shapeId: planId, file }),
+        upload: (file) => uploadFile.mutateAsync({ shapeId: target, file }),
       }),
     );
   };
@@ -591,6 +613,7 @@ export function ChatTab({
         onClose={() => {
           planChoice.set(chat.id, false);
         }}
+        {...(offersPlan ? { onFiles: dropIntoPlan } : {})}
         onAskForChanges={(text) => {
           // A drawer would cover the composer the draft lands in.
           if (!besidePlan) planChoice.set(chat.id, false);
@@ -821,7 +844,7 @@ export function ChatTab({
                         )}
                       </Group>
                     }
-                    {...(planId === null
+                    {...(!offersPlan
                       ? {}
                       : {
                           uploads: {

@@ -16,7 +16,6 @@ import {
   readFreshTabs,
   removeFreshTab,
   setFreshModel,
-  setFreshPlan,
   setFreshProject,
   writeFreshTabs,
   type FreshTab as FreshTabState,
@@ -467,14 +466,15 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
               tab={selected.tab}
               tabPosition={topPosition(chats, selected.tab.projectId)}
               projects={list}
+              chats={chats}
+              onPickUp={(chatId) => {
+                onSearch({ chat: chatId }, false);
+              }}
               onProject={(projectId) => {
                 changeProject(selected.tab, projectId);
               }}
               onModel={(model, effort) => {
                 setFresh((tabsNow) => setFreshModel(tabsNow, selected.tab.id, model, effort));
-              }}
-              onPlan={(on) => {
-                setFresh((tabsNow) => setFreshPlan(tabsNow, selected.tab.id, on));
               }}
               onChatMade={(chat, send) => {
                 chatMade(selected.tab, chat, send);

@@ -1,21 +1,25 @@
-import type { ChatDto, Effort, ProjectId, ProjectViewDto } from '@10db/contracts';
-import { Alert, Box, Button, Container, Group, Select, Text, Tooltip } from '@mantine/core';
-import { IconLayoutSidebarRight } from '@tabler/icons-react';
+import type { ChatDto, ChatId, Effort, ProjectId, ProjectViewDto } from '@10db/contracts';
+import { Alert, Box, Button, Container, Group, Select, Text, Title } from '@mantine/core';
 import { useElementSize } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
 import { Composer } from '../../conversation/composer';
 import { addFiles } from '../../conversation/dropped-files';
 import { ContentWidth } from '../../shell/content-width';
 import { composerPhase } from '../../conversation/composer-phase';
-import { applyDraftChange, hasContent, type DraftChange } from '../../conversation/drafts';
+import {
+  applyDraftChange,
+  EMPTY_DRAFT,
+  hasContent,
+  type DraftChange,
+} from '../../conversation/drafts';
 import { ModelMenu } from '../../conversation/model-menu';
-import { useChatModels, useCreateChat } from '../../daemon/chat-queries';
+import { useChatModels, useCreateChat, useShowPlan } from '../../daemon/chat-queries';
 import { useUploadShapeFile } from '../../daemon/shape-queries';
 import { dropNotes } from './plan/drop-notes';
 import { PlanSide } from './plan/plan-side';
-import { PLAN_PANEL_NAME, planToggleLabel } from './plan/plan-words';
 import { planChoice, usePlanOpen } from './plan/plan-choice';
 import type { FreshTab as FreshTabState } from './fresh-tabs';
+import { PickUpPlan, PlanFromLinear, Starter, StarterRow } from './fresh-starters';
 import { draftKey, sessionDrafts, useSessionDraft, type SendRequest } from './session-drafts';
 
 // Sessions UI spec §6.2: a tab that is not yet a chat. The chat is made at the first `@` or
@@ -29,15 +33,19 @@ const OPEN_MENTION = /(^|\s)@\S*$/u;
 /** Under this width of the tab itself the composer drops its long labels. */
 const NARROW_PX = 640;
 
+/** The first message Plan from a Document sends with the picked files. */
+const READ_THESE = 'Read these and help me turn them into work.';
+
 export interface FreshTabProps {
   readonly tab: FreshTabState;
   /** Where the chat made from this tab goes among the open ones: the top of its project. */
   readonly tabPosition: number;
   readonly projects: readonly ProjectViewDto[];
+  /** The open sessions, for Pick Up a Plan. */
+  readonly chats: readonly ChatDto[];
+  readonly onPickUp: (chatId: ChatId) => void;
   readonly onProject: (projectId: ProjectId) => void;
   readonly onModel: (model: string | null, effort: Effort | null) => void;
-  /** Before the first message, whether the session starts with a Plan. */
-  readonly onPlan: (on: boolean) => void;
   /** The chat exists: the screen replaces this tab with it and, when `send` is set, sends the draft there. */
   readonly onChatMade: (chat: ChatDto, send: SendRequest | null) => void;
 }
@@ -46,9 +54,10 @@ export function FreshTab({
   tab,
   tabPosition,
   projects,
+  chats,
+  onPickUp,
   onProject,
   onModel,
-  onPlan,
   onChatMade,
 }: FreshTabProps) {
   const project = projects.find((p) => p.id === tab.projectId);
@@ -60,11 +69,16 @@ export function FreshTab({
   const models = useChatModels(tab.projectId);
   const create = useCreateChat();
   const upload = useUploadShapeFile();
+  const showPlan = useShowPlan();
+  const picker = useRef<HTMLInputElement>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   // Files dropped before the session exists: kept until it does, and after a failed create.
   const [held, setHeld] = useState<readonly File[]>([]);
   const heldNow = useRef<File[]>([]);
   const planOpen = usePlanOpen(tab.id, tab.plan);
+  useEffect(() => {
+    planChoice.hasSomething(tab.id, tab.plan);
+  }, [tab.id, tab.plan]);
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   // The chat being made, shared by an `@` and a send that come together, so there is only ever one.
   const making = useRef<{
@@ -96,9 +110,14 @@ export function FreshTab({
         model: tab.model,
         effort: tab.effort,
         tabPosition,
-        ...(tab.plan ? { plan: true } : {}),
+        ...(tab.plan || want.files.length > 0 ? { plan: true } : {}),
       })
-      .then(async (chat) => {
+      .then(async (made) => {
+        // Files that joined a create already under way (an `@` made it) find a session with no plan yet.
+        const chat =
+          want.files.length > 0 && made.planId === null
+            ? await showPlan.mutateAsync(made.id)
+            : made;
         const reasons: string[] = [];
         let uploaded = 0;
         for (let next = want.files.shift(); next !== undefined; next = want.files.shift()) {
@@ -115,6 +134,8 @@ export function FreshTab({
           uploaded += 1;
         }
         dropNotes.leave(chat.id, reasons);
+        // A tab that opened with the panel on keeps it on in the session it becomes.
+        if (tab.plan) planChoice.set(chat.id, true);
         onChatMade(chat, want.send);
         return chat;
       })
@@ -143,6 +164,13 @@ export function FreshTab({
     });
   };
 
+  const bring = (files: File[]): void => {
+    setCreateError(null);
+    ensureChat(null, files).catch((error: unknown) => {
+      setCreateError(error instanceof Error ? error.message : String(error));
+    });
+  };
+
   const phase = composerPhase({
     state: 'idle_cold',
     hasText: hasContent(draft),
@@ -156,11 +184,6 @@ export function FreshTab({
   const conversation = (
     <Box style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto' }}>
       <Container size={ContentWidth.Reading} px="md" pt="12vh" pb="xl">
-        {tab.plan ? (
-          <Text size="sm" c="dimmed" mb="md">
-            {`${PLAN_PANEL_NAME} in ${name}: talk it through, or drop a document. The tasks fill in beside the conversation, and nothing reaches the Board until you accept them.`}
-          </Text>
-        ) : null}
         <Group gap="sm" mb="sm" wrap="wrap">
           <Select
             aria-label="Project"
@@ -177,21 +200,14 @@ export function FreshTab({
               if (next !== undefined) onProject(next.id);
             }}
           />
-          <Tooltip label={planToggleLabel(tab.plan)}>
-            <Button
-              variant={tab.plan ? 'light' : 'default'}
-              size="xs"
-              aria-pressed={tab.plan}
-              disabled={chosen}
-              leftSection={<IconLayoutSidebarRight size={14} stroke={1.5} />}
-              onClick={() => {
-                onPlan(!tab.plan);
-              }}
-            >
-              {PLAN_PANEL_NAME}
-            </Button>
-          </Tooltip>
         </Group>
+        <Title order={2} size={20} fw={600} mb={4}>
+          What are we working on?
+        </Title>
+        <Text size="sm" c="dimmed" mb="md">
+          Talk it through, or bring something in. When it turns into work, the tasks show up beside
+          the conversation.
+        </Text>
         <Box mx="calc(var(--mantine-spacing-md) * -1)">
           <Composer
             draft={draft}
@@ -203,20 +219,11 @@ export function FreshTab({
             // The alert under the composer says why, once, and offers Try Again.
             onFailure={setCreateError}
             inputRef={input}
-            {...(tab.plan
-              ? {
-                  uploads: {
-                    onFiles: (files: File[]) => {
-                      setCreateError(null);
-                      ensureChat(null, files).catch((error: unknown) => {
-                        setCreateError(error instanceof Error ? error.message : String(error));
-                      });
-                    },
-                    refused: [],
-                    onDismiss: () => undefined,
-                  },
-                }
-              : {})}
+            uploads={{
+              onFiles: bring,
+              refused: [],
+              onDismiss: () => undefined,
+            }}
             modelControl={
               models.data === undefined ? null : (
                 <ModelMenu
@@ -237,6 +244,34 @@ export function FreshTab({
             onRedo={() => undefined}
           />
         </Box>
+        <StarterRow>
+          <Starter
+            title="Plan from a Document"
+            line="Feedback, a spec or mock-ups. Ends as a goal and tasks."
+            disabled={chosen}
+            onClick={() => picker.current?.click()}
+          />
+          {project === undefined ? null : <PlanFromLinear project={project} />}
+          <PickUpPlan chats={chats} projects={projects} onPick={onPickUp} />
+        </StarterRow>
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          aria-label="Choose documents"
+          onChange={(event) => {
+            const files = [...(event.currentTarget.files ?? [])];
+            event.currentTarget.value = '';
+            if (files.length === 0) return;
+            setCreateError(null);
+            ensureChat({ draft: { ...EMPTY_DRAFT, text: READ_THESE } }, files).catch(
+              (error: unknown) => {
+                setCreateError(error instanceof Error ? error.message : String(error));
+              },
+            );
+          }}
+        />
         {held.length === 0 ? null : (
           <Text size="xs" c="dimmed" mt="xs" aria-label="Files waiting for the session">
             {held.map((f) => f.name).join(' · ')}
@@ -268,6 +303,7 @@ export function FreshTab({
           }}
           onWhy={() => undefined}
           onAskForChanges={() => undefined}
+          onFiles={bring}
         >
           {conversation}
         </PlanSide>

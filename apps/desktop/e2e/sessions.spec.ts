@@ -344,6 +344,9 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
 });
 
 /** Runs git in a repository, with git's own config kept out. */
+/** The composer's file input; the empty panel's drop zone and the fresh tab's picker have their own. */
+const composerFiles = (page: Page) => page.getByLabel('Choose files', { exact: true });
+
 function git(repo: string, ...args: string[]): string {
   return execFileSync('git', args, {
     cwd: repo,
@@ -691,24 +694,26 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   }, projectId);
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // ⌘⇧N from the Board opens a new session with its Plan open in the rail's project, then the title's switcher's
-  // New Session opens that same fresh tab with the Plan off, and its Plan Tasks toggle opens it before the first
-  // message: each has the panel open and empty.
+  // ⌘⇧N from the Board opens a new session with its Plan open in the rail's project, its empty panel a drop zone;
+  // then the title's switcher's New Session opens that same fresh tab as a plain one, with no Plan Tasks toggle on
+  // screen and three starters under the composer.
   await page.goto('/board');
   await expect(page.getByRole('button', { name: /^Project: sessions-plan/ })).toBeVisible();
   await page.keyboard.press('Meta+Shift+n');
   await expect(page).toHaveURL(/\/sessions\?fresh=/);
   const panel = page.getByRole('complementary', { name: 'Plan Tasks' });
-  await expect(panel.getByText('Talk it through, or drop a document.')).toBeVisible();
+  await expect(panel.getByText('Drop a document, mock-up or screenshot here')).toBeVisible();
   await page.getByRole('button', { name: 'Switch session' }).click();
   await page.getByRole('menuitem', { name: 'New Session' }).click();
   await expect(page.getByRole('button', { name: 'Switch session' })).toContainText('New Session');
-  await page.getByRole('button', { name: 'Plan Tasks', exact: true, pressed: false }).click();
-  await expect(panel.getByText('Talk it through, or drop a document.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What are we working on?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Plan Tasks', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Plan from a Document/ })).toBeVisible();
+  await expect(panel).toHaveCount(0);
 
-  // A dropped file and a first message make the session; the reply names the file and Heard so far echoes.
+  // A file set through the composer makes the session with a plan, and the panel opens by itself showing the file.
   // Any file whose bytes are text is taken, whatever its name; a binary is refused in the daemon's words.
-  await page.locator('input[type=file]').setInputFiles([
+  await composerFiles(page).setInputFiles([
     {
       name: 'notes.md',
       mimeType: 'text/markdown',
@@ -724,8 +729,9 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(
     page.getByText("blob.bin can't be added: drop a text file, PDF, image, .docx or .pptx"),
   ).toBeVisible();
-  await sendLine(page, 'Make the cards denser. Thin out the scrollbars');
   await expect(page).toHaveURL(/\/sessions\?chat=/);
+  await expect(panel.getByText('notes.md')).toBeVisible();
+  await sendLine(page, 'Make the cards denser. Thin out the scrollbars');
   await expect(page.getByText('I have notes.md.')).toBeVisible();
   await expect(page.getByText('I have scores.csv.')).toBeVisible();
   await expect(panel.getByText('Heard So Far')).toBeVisible();
@@ -1160,9 +1166,9 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
     'true',
   );
   const plain = page.getByRole('complementary', { name: 'Plan Tasks' });
-  await expect(plain.getByText('Talk it through, or drop a document.')).toBeVisible();
+  await expect(plain.getByText('Drop a document, mock-up or screenshot here')).toBeVisible();
   await expectAccessible(page, 'a plain session with Show Plan Tasks just pressed');
-  await page.locator('input[type=file]').setInputFiles({
+  await composerFiles(page).setInputFiles({
     name: 'notes.md',
     mimeType: 'text/markdown',
     buffer: Buffer.from('# Notes\nMake the cards denser\n'),

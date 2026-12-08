@@ -60,6 +60,8 @@ export interface ProposedPaneProps {
   readonly onWhy: (row: ShapeProposalDto) => void;
   /** Ask for Changes on a mock-up: the session's composer takes the words. */
   readonly onAskForChanges: (text: string) => void;
+  /** Files dropped or picked in the empty panel. */
+  readonly onFiles?: (files: File[]) => Promise<void> | void;
   /**
    * A count in the bar's summary line asked for this section while the pane was a drawer. The pane
    * focuses the section's first row once it has the rows (a drawer mounts it on open) and calls
@@ -91,6 +93,7 @@ export function ProposedPane({
   planItems,
   onWhy,
   onAskForChanges,
+  onFiles,
   jumpRequest = null,
   onJumped,
   titled = true,
@@ -410,7 +413,7 @@ export function ProposedPane({
               />
             </AttachmentsContext>
           ) : (
-            <HeardSoFar heard={view?.heard ?? []} />
+            <HeardSoFar heard={view?.heard ?? []} {...(onFiles === undefined ? {} : { onFiles })} />
           )}
         </Box>
       </ScrollArea>

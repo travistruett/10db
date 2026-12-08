@@ -42,6 +42,8 @@ export interface PlanSideProps {
   readonly onWhy: (row: ShapeProposalDto) => void;
   /** Ask for Changes on a mock-up: puts the words in the session's composer draft and focuses it. */
   readonly onAskForChanges: (text: string) => void;
+  /** Files dropped or picked in the empty panel go into the session. */
+  readonly onFiles?: (files: File[]) => Promise<void> | void;
   /** The session's Changes, when they are open too: the side column's head then switches between the two. */
   readonly changes?: ReactNode;
   /** The conversation, which keeps its place whether or not the panel is beside it. */
@@ -59,6 +61,7 @@ export function PlanSide({
   onClose,
   onWhy,
   onAskForChanges,
+  onFiles,
   changes = null,
   children,
 }: PlanSideProps) {
@@ -100,7 +103,12 @@ export function PlanSide({
       </Box>
     ) : (
       <Box style={{ flex: 1, minHeight: 0 }}>
-        <PlanPanel shapeId={shapeId} onWhy={onWhy} onAskForChanges={onAskForChanges} />
+        <PlanPanel
+          shapeId={shapeId}
+          onWhy={onWhy}
+          onAskForChanges={onAskForChanges}
+          {...(onFiles === undefined ? {} : { onFiles })}
+        />
       </Box>
     );
   const sideBy = open && beside;
