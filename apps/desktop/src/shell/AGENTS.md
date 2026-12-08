@@ -36,8 +36,15 @@ Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
   `TitleRow`'s actions (`data-title-actions`) `order: 3`, so both land between the spacer and the actions and nothing else moves when it
   shows. There is no reconnect button: the provider already retries every second. On a host the pill and card name it and
   the card offers Use This Mac.
+- `UpdateButton` (`update-button.tsx`, `decisions/2026-12-08-an-update-waits-behind-a-button.md`) is the title
+  row's last part (`order: 4`, past the view's actions), so it is the window's top right corner on every view;
+  `AppLayout` draws it over First Run too. It draws only with something to say, so the actions move left when it
+  appears. It takes the row's free space (`margin-left: auto`) only when the sharing icon is absent
+  (`[data-sharing] ~ [data-update]`). A resting pointer does not open its card (`resting-pointer.ts`). A window
+  showing another Mac names that Mac. The startup and version mismatch screens have no usable daemon client and
+  draw none.
 - `SharingIndicator` (`sharing-indicator.tsx`) is the frame's other part of the title row: a phone icon (what
-  sharing is for today) just before the view's actions (`order: 2`; the actions keep the row's end, where a click leaves
+  sharing is for today) just before the view's actions (`order: 2`; the actions come after it, where a click leaves
   the pointer, so the card never opens under a resting pointer over the page), shown whenever Tailscale is there to
   read (`steps.length > 0`): green when shared, orange when paused, grey otherwise, its name `Remote access: <state>`.
   A window showing another Mac (`useRemoteHost()`) draws none: its switch would cut the window off.
@@ -49,7 +56,7 @@ Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
   (`useSetSharing`, disabled with the step it waits on), Turn on Tailscale when the connected step failed
   (`POST /sharing/connect`, the CLI's words on a refusal) and a Settings link to Remote Access. It shows no address:
   on a device that isn't paired the address opens only the Not paired page, so the card offers pairing instead. Where a view draws no
-  actions the icon is the row's end, right under the × of a drawer, which sits on the top edge. When the drawer leaves, the browser reports the still pointer as entering the icon, so the icon's
+  actions and no update shows, the icon is the row's end, right under the × of a drawer, which sits on the top edge. When the drawer leaves, the browser reports the still pointer as entering the icon, so the icon's
   wrapper stops `mouseenter` and `mousemove` at the place of the last pointer event seen outside it
   (`resting-pointer.ts`); the card opens once the pointer really moves on the icon, or arrives from elsewhere.
 - The panel column and the content are a Mantine `Splitter`: the panel's hairline is the handle, and the builder

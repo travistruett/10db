@@ -4866,7 +4866,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         runningCommit: build.commit,
         intervalMs: updateIntervalMs,
         repository: updateRepository,
-        enabled: () => selfUpdateSetting(state.db).enabled,
+        automatic: () => selfUpdateSetting(state.db).enabled,
         // A card only needs a project to sit under in the Inbox.
         cardProject: () => listActiveProjects(state.db)[0]?.id ?? null,
         headOf:
@@ -4877,7 +4877,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
         mayStage: (lastAt) => githubBudget.mayRead(updateIntervalMs, lastAt),
         stopStage: () => installer.stop(),
-        cancelStage: () => installer.cancel(),
         apply: async (staged) => {
           // The install quits the daemon, which stops each pass's app under the builder: each pass says so.
           passApps.announceUpdate();
@@ -4931,7 +4930,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           createdScheduler.requestTick();
         },
       });
-      answerSelfUpdateCard = createSelfUpdateCardAnswers(selfUpdate, updateLogger);
+      answerSelfUpdateCard = createSelfUpdateCardAnswers(
+        selfUpdate,
+        () => selfUpdateSetting(state.db).enabled,
+        updateLogger,
+      );
     }
   }
   // What this install can never do, known now; a test's own installer needs no gh.
@@ -4969,6 +4972,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         ...selfUpdateSetting(state.db),
         runningCommit: build?.commit ?? null,
         availableCommit: progress?.availableCommit ?? null,
+        readyCommit: progress?.readyCommit ?? null,
+        installRequested: progress?.installRequested ?? false,
+        updatedTo: progress?.updatedTo ?? null,
         notInstalling: progress?.notInstalling ?? null,
         waitMinutes: selfUpdateWaitMinutes(state.db),
         waitingSince: progress?.waitingSince?.toISOString() ?? null,
@@ -4985,18 +4991,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       selfUpdate?.installNow();
       return selfUpdateServices.selfUpdateStatus();
     },
+    dismissUpdated: () => {
+      selfUpdate?.dismissUpdated();
+      return selfUpdateServices.selfUpdateStatus();
+    },
     setSelfUpdate: (enabled) => {
       setSelfUpdateChoice(state, enabled);
       // A head of main whose update failed, or the build make rollback-app replaced, is tried again
       // once the builder touches the switch.
       selfUpdate?.retry();
-      // Off means nothing installs: a stage under way is killed, and a check under way sees the
-      // switch before it installs.
-      if (!enabled) {
-        selfUpdate?.turnOff().catch((error: unknown) => {
-          logger.warn({ err: error }, 'could not stop the self-update’s stage');
-        });
-      }
+      // Off, or back to the default: nothing installs until the builder asks.
+      if (!selfUpdateSetting(state.db).enabled) selfUpdate?.stopAutomatic();
       return selfUpdateServices.selfUpdateStatus();
     },
   };

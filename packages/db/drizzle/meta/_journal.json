@@ -1237,8 +1237,8 @@
     {
       "idx": 176,
       "version": "6",
-      "when": 1796716524182,
-      "tag": "0176_sturdy_beast",
+      "when": 1796724558423,
+      "tag": "0176_keep_self_update_on",
       "breakpoints": true
     }
   ]

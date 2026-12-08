@@ -4,12 +4,15 @@ import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { baseHandlers, daemonUrl, renderApp, server } from '../../test/daemon';
 
-it('is on by default, and says it follows the repository the app was built for', async () => {
+it('shows automatic install off until the builder turns it on', async () => {
   const status = SelfUpdateStatusDto.parse({
-    enabled: true,
+    enabled: false,
     isDefault: true,
     runningCommit: '1a2b3c4d5e6f708192a3b4c5d6e7f80910111213',
     availableCommit: null,
+    readyCommit: null,
+    installRequested: false,
+    updatedTo: null,
     notInstalling: null,
     waitMinutes: 15,
     waitingSince: null,
@@ -25,6 +28,7 @@ it('is on by default, and says it follows the repository the app was built for',
   renderApp('/settings/updates');
   const toggle = await screen.findByRole('switch', { name: 'Update 10db by itself' });
   await waitFor(() => {
-    expect((toggle as HTMLInputElement).checked).toBe(true);
+    expect((toggle as HTMLInputElement).disabled).toBe(false);
   });
+  expect((toggle as HTMLInputElement).checked).toBe(false);
 });

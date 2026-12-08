@@ -172,7 +172,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"kind":"row","label":"Your Plugins","description":"Plugins Claude Code has installed or synced from claude.ai, each switchable below.","section":"trust"},
   {"section":"trust","kind":"row","label":"Your Skills","description":"Skills from ~/.claude/skills and ~/.agents/skills."},
   {"section":"updates","kind":"card","label":"Harnesses","description":"The Claude Code and Codex releases 10db runs your sessions on."},
-  {"section":"updates","kind":"row","label":"Pause Lanes for a Waiting Update","description":"Minutes a waiting build may wait before lanes pause."},
+  {"section":"updates","kind":"row","label":"Pause Lanes for a Waiting Update","description":"Minutes a build installing by itself waits before lanes pause."},
   {"section":"updates","kind":"row","label":"Update 10db by itself"},
   {"section":"updates","kind":"row","label":"Update Claude Code and Codex by itself","description":"Uses a newer release of the same major once it passes 10db's checks."},
 ];
