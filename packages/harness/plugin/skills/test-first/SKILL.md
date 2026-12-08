@@ -29,7 +29,7 @@ Commit with `mcp__10db__commit`, naming every path. A commit that adds a test ca
 value card, wrapped to fit:
 `Value: protects=<behavior>; fails_when=<regression>; why_new=<core area or escaped bug>; no_claim=<what green does not prove>`.
 
-CI fails a PR adding more unit tests than max(3, one per 200 added code lines). If yours
-must, add `Test-budget: <reason>` to the commit message.
+If the project's CI caps the unit tests a pull request adds and yours must add more, put
+`Test-budget: <reason>` in the commit message.
 
 Never run `git commit`, `git add -A`, `git stash`, `git checkout`, `git reset` or `git push`.
