@@ -489,6 +489,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   async function begin(entry: Entry, project: ProjectDto): Promise<AppStart> {
     const { signal } = entry.abort;
     entry.state = EntryState.Starting;
+    // Its containers count again through the start's reservation and samples, not as what a stop left running.
+    entry.residual = 0;
     const warm = entry.parked;
     const began = now();
     try {
