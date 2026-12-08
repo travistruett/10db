@@ -14,6 +14,7 @@ mod supervisor;
 mod switch_gate;
 mod tray;
 mod web_link;
+mod window_navigation;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -351,9 +352,10 @@ pub fn run() {
                 &app.config().identifier,
             ))));
             app.manage(preview::Previews::default());
+            window_navigation::build_main_window(app.handle())?;
             // At login 10db starts in the menu bar; the window opens from the tray or the Dock.
             if launched_at_login()
-                && let Some(window) = app.get_webview_window("main")
+                && let Some(window) = app.get_webview_window(window_navigation::MAIN)
                 && let Err(error) = window.hide()
             {
                 eprintln!("10db: could not hide the window at login: {error}");
