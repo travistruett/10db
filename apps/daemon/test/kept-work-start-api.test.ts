@@ -107,7 +107,7 @@ describe('POST /tasks/:id/start of a task with saved UI Workbench work', () => {
     ).toEqual([taskId]);
     expect(getTaskKeptWork(daemon.state.db, taskId)).toBeNull();
     expect(listTaskThread(daemon.state.db, taskId).map((m) => m.body)).toContain(
-      'Put back its saved UI Workbench work: 1 file.',
+      'Put back its saved work: 1 file.',
     );
   });
 });

@@ -257,12 +257,14 @@ const CANCELLED_PATHS_SHOWN = 10;
 
 /**
  * What a batch's tasks are told when every run of the batch was cancelled: nothing ships, and what
- * the runs left stays where it was.
+ * the runs left stays where it was until the task starts again or the cleanup sweep saves it.
  */
 export const keptRunNotices = {
   /**
    * `where` is the folder holding the uncommitted `paths`; `commits` are the run's commits on the branch.
-   * Starting a task of the batch again joins it there, so the new run goes on from them.
+   * Starting a task of the batch again joins it there, so the new run goes on from them. A batch in a
+   * copy of its own with no pull request is one the cleanup sweep parks (`cancelled-park.ts`), so its
+   * notice says the copy goes then and the work comes back at the task's next start.
    */
   kept: (
     batch: BatchDto,
@@ -281,11 +283,15 @@ export const keptRunNotices = {
       parts.push(
         `${String(kept.commits)} commit${kept.commits === 1 ? '' : 's'} on ${branch}, which are not in any pull request`,
       );
+    const parks = batch.worktreePath !== null && batch.prUrl === null;
+    const later = parks
+      ? " If the task is not started again first, 10db's next cleanup, which runs every 6 hours, saves this work with the task and removes the copy. The task's next start then puts the work back in a new copy."
+      : '';
     return {
       key: NOTICE_KEY.cancelledKept,
       tone: 'info',
       line: `Cancelled: nothing shipped, and its work is kept in ${kept.where}`,
-      body: `The run was cancelled, so 10db did not ship this work. What it left is kept:\n\n${parts.join('\n\n')}\n\nStarting the task again goes on from them, in the same copy. To give them up instead, abandon this batch.`,
+      body: `The run was cancelled, so 10db did not ship this work. What it left is kept:\n\n${parts.join('\n\n')}\n\nStarting the task again goes on from them, in the same copy.${later} To give them up instead, abandon this batch.`,
     };
   },
 };
