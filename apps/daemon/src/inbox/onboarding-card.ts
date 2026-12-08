@@ -9,7 +9,7 @@ import {
 } from '@10db/contracts';
 import { findOpenByFoldKey } from '@10db/db';
 import type { StateStore } from '../events';
-import type { InboxService } from './service';
+import type { FlagInput, InboxService } from './service';
 import { CardTier, decidedByBuilder } from './card-tier';
 
 const MAX_SENTENCE_CHARS = 600;
@@ -35,21 +35,17 @@ const flat = (text: string, max: number): string => {
 };
 
 /**
- * The one card for a project whose app 10db worked out, or could not: the proof waits for the builder's look,
- * the failure for their reading of the failing step. A status card that a later run replaces and that closes
- * when the run is committed, fixed or removed, so the project never has more than one. Other states (a run in
- * flight, no app) raise nothing.
+ * The card for a project whose app 10db worked out, or could not: the proof waits for the builder's look, the
+ * failure for their reading of the failing step. A later run replaces it and it closes when the run is
+ * committed, fixed or removed, so the project never has more than one. Other states (a run in flight, no app)
+ * have none.
  */
-export function raiseOnboardingCard(
-  deps: { readonly state: StateStore; readonly inbox: InboxService },
-  run: OnboardingRunDto,
-  projectName: string,
-): void {
+export function onboardingCardInput(run: OnboardingRunDto, projectName: string): FlagInput | null {
   const proved = run.state === OnboardingState.Proved;
   const failed = run.state === OnboardingState.Failed && run.failure !== null;
-  if (!proved && !failed) return;
+  if (!proved && !failed) return null;
   const step = run.failure?.step ?? OnboardingStep.Page;
-  deps.inbox.flag({
+  return {
     projectId: run.projectId,
     workstreamId: null,
     tier: CardTier.Ask,
@@ -74,7 +70,17 @@ export function raiseOnboardingCard(
     },
     foldKey: foldKey(run.projectId),
     refresh: true,
-  });
+  };
+}
+
+/** Raises the run's card, or nothing for a state that has none. */
+export function raiseOnboardingCard(
+  deps: { readonly state: StateStore; readonly inbox: InboxService },
+  run: OnboardingRunDto,
+  projectName: string,
+): void {
+  const input = onboardingCardInput(run, projectName);
+  if (input !== null) deps.inbox.flag(input);
 }
 
 /** Closes the project's onboarding card, if one is open. */

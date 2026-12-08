@@ -13,7 +13,7 @@ import {
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
-import { ActionIcon, Button, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -53,6 +53,7 @@ import type { PassWorkspaceProps } from './pass-workspace-props';
 import { WorkbenchSetup } from './setup/workbench-setup';
 import { WorkbenchSetupModal } from './setup/setup-modal';
 import { newPagesOf } from './setup/setup-rules';
+import { WorkItOut } from '../onboarding/work-it-out';
 import { StartPass } from './start-pass';
 import type { WorkbenchSearch } from './workbench-search';
 
@@ -188,7 +189,17 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
   const loading = <PageLoading shape={PageLoadingShape.List} label="Loading the pages" />;
   // A pass already open, a task's pass of one among them, is shown even where the project names no page.
   const holding = live != null && passHoldsTasks(live.pass.state);
-  if (!hasPages && !holding) return <WorkbenchSetup project={project} />;
+  if (!hasPages && !holding)
+    return (
+      <Stack gap="md">
+        {search.workItOut === true ? (
+          <Paper withBorder radius="md" px="md" py="sm" aria-label="Work It Out">
+            <WorkItOut projectId={project.id} place="workbench" />
+          </Paper>
+        ) : null}
+        <WorkbenchSetup project={project} />
+      </Stack>
+    );
   // The header is known before the data, so it draws while the pass is read.
   if (live === undefined)
     return (

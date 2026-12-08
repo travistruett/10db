@@ -38,3 +38,7 @@ What 10db works out of a project's app when it is added: one run per project, ke
   keeps the tip under `refs/10db/abandoned/`. `recover` runs after the runtime's sweep: noticing starts again, proving
   proves again at the same `sha`.
 - Sentences go through `maskedProse`, never an env value.
+- **The Inbox item and Not Now.** `inbox/onboarding-card.ts` raises one card per project (`foldKey` `onboarding:<id>`,
+  `refresh`) from the service's `ended` for `proved` and `failed` only, and closes it for any other end or a forgotten
+  project. Its `detail.opens` (`to: 'onboarding'`) opens the Workbench start page's checklist. `POST …/not-now` records
+  `notNow` on a proved run and closes the item; the run stays proved.

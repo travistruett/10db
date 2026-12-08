@@ -1,0 +1,19 @@
+# apps/desktop/src/views/onboarding
+
+The checklist that works out a project's app (`WorkItOut`), read from `GET /projects/:id/onboarding`
+(`daemon/onboarding-queries.ts`, refetched on `onboarding.changed`, and every 2 s while a run works so a row's time
+moves). The daemon owns the run (`apps/daemon/src/onboarding/AGENTS.md`); this view only draws it and posts its
+buttons.
+
+- **One component, three places.** `WorkItOut place=add_project|workbench|settings`: the New Project modal after Create
+  (`shell/new-project-modal.tsx`: closing it posts `background`), the Workbench start page inline (`work-it-out-line.tsx`
+  is its line: Work It Out, Review, Show Checklist; `?workItOut=true` opens it), and the top of Settings › App Preview.
+- **Rows** (`rows.tsx`) draw each step with its live last line and time. Show What It's Doing reads `…/log` every 2 s
+  only while open. A `fixing` row lists the setup session's recent steps. Facts sit under Read the repository.
+- **Proof** (`proof.tsx`): the picture, the five worked-out lines, See the File and Not Now (a proved run only).
+  Commit joins them when the draft can be committed. **Failure** (`failure.tsx`): the step, a sentence, the masked tail
+  and Try Again. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
+- **Never blocking.** Keep Going in the Background posts `background`; the end reaches the sidebar mark
+  (`shell/app-status-mark.tsx`, from `GET /app-status`), one Inbox item (`opens.to === 'onboarding'` opens the start
+  page's checklist) and `desktop/notify-onboarding.ts` (a toast in front, a macOS notification behind, nothing while the
+  project's checklist is drawn). Nothing goes in the header.
