@@ -64,6 +64,7 @@ export function SecondOpinionDialog({
   } | null>(null);
   const current = saved?.after === opinion ? saved.body : opinion;
   const [typed, setTyped] = useState<string | null>(null);
+  const [typedQuestion, setTypedQuestion] = useState<string | null>(null);
   const brief = typed ?? current.brief;
   const [refusal, setRefusal] = useState<string | null>(null);
 
@@ -106,18 +107,17 @@ export function SecondOpinionDialog({
   const accountLabel = runnable.find((a) => a.id === accountId)?.label ?? 'the account you pick';
 
   const pickAccount = (value: string | null): void => {
-    // A model and an effort belong to an account: the new one offers its own.
-    void save({
-      accountId: runnable.find((a) => a.id === value)?.id ?? null,
-      model: null,
-      effort: null,
-    });
+    // A model and an effort belong to an account: the daemon puts the new one's own in their place.
+    void save({ accountId: runnable.find((a) => a.id === value)?.id ?? null });
   };
 
   const asking = brief.trim() === '';
   const submit = async (): Promise<void> => {
     clearTimer();
     if (typed !== null && typed !== current.brief) await save({ brief: typed });
+    // A question still being typed is saved first, so Ask sends it.
+    if (typedQuestion !== null && typedQuestion !== (current.question ?? ''))
+      await save({ question: typedQuestion });
     ask.mutate(opinion.id, {
       onSuccess: () => {
         onClose();
@@ -242,6 +242,9 @@ export function SecondOpinionDialog({
               aria-label="Question"
               placeholder="What do you want to know?"
               defaultValue={current.question ?? ''}
+              onChange={(event) => {
+                setTypedQuestion(event.currentTarget.value);
+              }}
               onBlur={(event) => {
                 void save({ question: event.currentTarget.value });
               }}

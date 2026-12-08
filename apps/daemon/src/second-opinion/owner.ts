@@ -4,13 +4,14 @@ import {
   JudgeKind,
   parseItemBody,
   SecondOpinionId,
+  SecondOpinionInclude,
   SecondOpinionToolName,
   TrustSurface,
   type AccountId,
   type Effort,
   type ProjectId,
 } from '@10db/contracts';
-import { getProject, listPrecedents, type ConversationRow } from '@10db/db';
+import { getProject, type ConversationRow } from '@10db/db';
 import { pictureLimitsFor, type ExploreOwnerHooks, type ExploreStart } from '../conversation';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -22,7 +23,7 @@ import {
   type ShapePrepared,
   type ShapePrepareInput,
 } from '../shape';
-import { buildTrustPolicy, precedentLines, sessionDevAccess } from '../trust';
+import { buildTrustPolicy, sessionDevAccess } from '../trust';
 import { repositoryRootOf } from './context-folder';
 import type { SecondOpinionRuns } from './runs';
 import { chatOfOpinion, readOpinion } from './store';
@@ -59,6 +60,18 @@ export interface SecondOpinionHooksDeps {
   ): ShapeLaunch;
   /** The read-only sandbox a session runs commands in; absent, the reviewer runs none. */
   readonly prepare?: (input: ShapePrepareInput) => Promise<ShapePrepared>;
+}
+
+/**
+ * What a session's setup tells the reviewer: never the instructions it was prepared with, which join the
+ * builder's own home instructions to the project's and would go to another vendor whatever is ticked. A
+ * reviewer with the repository reads AGENTS.md itself. The setup's note is for a session with the checkout.
+ */
+export function reviewerSetup(
+  prepared: Pick<ShapePrepared, 'note'> | null,
+  repositoryTicked: boolean,
+): { readonly instructions: null; readonly note: string | null } {
+  return { instructions: null, note: repositoryTicked ? (prepared?.note ?? null) : null };
 }
 
 /** What the reviewer's reads and commands are judged against: its folder, and the root's secret files closed. */
@@ -125,7 +138,7 @@ export function secondOpinionHooks(deps: SecondOpinionHooksDeps): ExploreOwnerHo
             sessionId: start.sessionId,
             harness: launch.account.harness,
             env: launch.env,
-            resumeProviderSessionId: null,
+            resumeProviderSessionId: start.resume,
             planFiles: dir,
             ...(root === project.repoPath ? {} : { checkout: root }),
             signal: ending.signal,
@@ -141,12 +154,17 @@ export function secondOpinionHooks(deps: SecondOpinionHooksDeps): ExploreOwnerHo
     };
     try {
       const commands = prepared?.commands;
+      const setup = reviewerSetup(
+        prepared,
+        opinion.include.includes(SecondOpinionInclude.Repository),
+      );
       const access = reviewerAccess(launch.access, dir, await deps.secretFiles(root), commands);
       const policy = buildTrustPolicy({
         surface: TrustSurface.Chat,
         projectName: project.name,
         checkout: launch.cwd,
-        gateCommand: project.gateCommand,
+        // A read-only reviewer is told nothing of the project's gate or standing approvals.
+        gateCommand: null,
         liveSystems: [],
         switches: trustSwitchesFor(state.db, project.id, warnInvalidTrust(deps.log)),
         grants: [],
@@ -159,7 +177,7 @@ export function secondOpinionHooks(deps: SecondOpinionHooksDeps): ExploreOwnerHo
           }),
           compose: null,
         },
-        precedents: precedentLines(listPrecedents(state.db, project.id), false),
+        precedents: [],
       });
       return {
         spec: {
@@ -176,8 +194,8 @@ export function secondOpinionHooks(deps: SecondOpinionHooksDeps): ExploreOwnerHo
             agents: {},
           },
           cwd: launch.cwd,
-          instructions: prepared?.instructions ?? null,
-          prompt: [prepared?.note ?? null, start.first.text]
+          instructions: setup.instructions,
+          prompt: [setup.note, start.first.text]
             .filter((part): part is string => part !== null && part !== '')
             .join('\n\n'),
           model: launch.model,

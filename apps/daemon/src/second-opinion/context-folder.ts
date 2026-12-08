@@ -162,6 +162,12 @@ export async function writeContext(
       for (const file of exportLayout(readRecordForExport(deps.db, plan)))
         await put(join('plan', file.path), file.text);
   }
+  if (plan === null)
+    for (const [item, what] of [
+      [SecondOpinionInclude.Mockups, 'the mock-ups'],
+      [SecondOpinionInclude.Files, 'the files'],
+    ] as const)
+      if (has(opinion, item)) omitted.push(`${what}: this session has no plan`);
   if (has(opinion, SecondOpinionInclude.Mockups) && plan !== null)
     for (const row of listShapeAttachments(deps.db, plan).filter((a) => a.kind === 'mockup'))
       await put(join('mockups', `${row.key}.html`), row.body);

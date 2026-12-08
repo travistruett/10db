@@ -1,6 +1,7 @@
 import {
   ConflictError,
   ConversationState,
+  ShapeFindingState,
   Effort,
   harnessesOf,
   InvalidError,
@@ -21,7 +22,10 @@ import {
   getChat,
   getConversation,
   getProject,
+  getShapeFinding,
+  settleShapeFinding,
   listAccounts,
+  listAccountModels,
   listAttachmentsOfKinds,
   planOfChat,
   type ChatRow,
@@ -101,6 +105,14 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
   const modelDefault = (chat: ChatRow, accountId: AccountId): string | null =>
     deps.chat.models(chat.projectId, accountId).default;
 
+  /** High where the model offers it; otherwise null, which runs the model's own default. */
+  const effortDefault = (accountId: AccountId, model: string | null): Effort | null =>
+    listAccountModels(state.db, accountId)
+      .find((m) => m.model === model)
+      ?.efforts.includes(Effort.High) === true
+      ? Effort.High
+      : null;
+
   /** What a new Draft ticks; the agent may keep these and drop some, never add to them. */
   const defaultInclude = (chat: ChatRow): SecondOpinionInclude[] => {
     const plan = planOfChat(state.db, chat.id);
@@ -123,6 +135,7 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
 
   const newDraft = (chat: ChatRow, input: DraftSecondOpinionInput | null): SecondOpinionBody => {
     const accountId = defaultAccount(chat);
+    const model = modelDefault(chat, accountId);
     const defaults = defaultInclude(chat);
     const include = input === null ? defaults : fromAgent(input.include, defaults);
     return {
@@ -135,8 +148,8 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
       builderEdited: false,
       include,
       accountId,
-      model: modelDefault(chat, accountId),
-      effort: Effort.High,
+      model,
+      effort: effortDefault(accountId, model),
       weigh: true,
       verdict: null,
       findings: [],
@@ -172,9 +185,13 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
   };
 
   /** Starts the run for an opinion that is Running; a start that throws leaves it Failed, saying why. */
-  const startRun = (running: SecondOpinionBody, chat: ChatRow): SecondOpinionBody => {
+  const startRun = (
+    running: SecondOpinionBody,
+    chat: ChatRow,
+    followUp: string | null = null,
+  ): SecondOpinionBody => {
     try {
-      deps.runs.start(running, chat);
+      deps.runs.start(running, chat, followUp);
       return running;
     } catch (error) {
       const failed: SecondOpinionBody = {
@@ -225,14 +242,13 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
         });
         return filled;
       }
-      // A Draft the builder cancelled stays cancelled unless they have said something since.
+      // The agent's late call after the builder asked or cancelled makes no second Draft: a new one needs the
+      // builder to have said something since the newest opinion.
       const latest = opinionsOf(state.db, chat.conversationId).at(-1);
       const seq = newestOpinionSeq(state.db, chat.conversationId);
       if (
         latest !== undefined &&
         seq !== null &&
-        latest.state === SecondOpinionState.Cancelled &&
-        latest.startedAt === null &&
         !builderTypedAfter(state.db, chat.conversationId, seq)
       )
         return latest;
@@ -256,20 +272,25 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
       }
       if (patch.include !== undefined) next.include = unique(patch.include);
       if (patch.weigh !== undefined) next.weigh = patch.weigh;
-      if (patch.effort !== undefined) next.effort = patch.effort;
       if (patch.accountId !== undefined) {
         if (patch.accountId !== null && findAccountRow(state.db, patch.accountId) === undefined)
           throw new InvalidError('That account no longer exists. Pick another.');
+        // Another account has other models: its default model and effort take the old ones' place, unless
+        // the patch names a model of its own.
         const moved = patch.accountId !== body.accountId;
+        const model =
+          patch.accountId === null
+            ? null
+            : (patch.model ?? (moved ? modelDefault(chat, patch.accountId) : next.model));
         next = {
           ...next,
           accountId: patch.accountId,
-          model:
-            patch.model !== undefined
-              ? patch.model
-              : moved && patch.accountId !== null
-                ? modelDefault(chat, patch.accountId)
-                : next.model,
+          model,
+          effort:
+            patch.effort ??
+            (moved && patch.accountId !== null
+              ? effortDefault(patch.accountId, model)
+              : next.effort),
         };
       } else if (patch.model !== undefined) next.model = patch.model;
       state.write((ctx) => {
@@ -321,6 +342,8 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
         question: question ?? body.question,
       };
       refuseUnready(asked, chat);
+      // The rows and the card agree whatever the new run does: what the last answer stored on rows is withdrawn now.
+      const earlier = body.landed;
       const running: SecondOpinionBody = {
         ...asked,
         state: SecondOpinionState.Running,
@@ -328,13 +351,22 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
         findings: [],
         reply: null,
         error: null,
+        landed: [],
         startedAt: deps.now().toISOString(),
         finishedAt: null,
       };
       state.write((ctx) => {
+        for (const stored of earlier)
+          if (getShapeFinding(ctx.tx, stored.findingId).state === ShapeFindingState.Open)
+            settleShapeFinding(
+              ctx,
+              stored.findingId,
+              ShapeFindingState.Dismissed,
+              'Replaced by Ask Again',
+            );
         saveOpinion(ctx, running);
       });
-      return startRun(running, chat);
+      return startRun(running, chat, question);
     },
 
     get: (id) => readOpinion(state.db, id).body,

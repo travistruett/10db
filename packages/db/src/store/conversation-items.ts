@@ -196,6 +196,19 @@ export function listItemsOfKind(
     .all();
 }
 
+/** Every item of `kind` in any conversation, oldest first: what a start reads to find work a restart cut off. */
+export function listAllItemsOfKind(
+  db: DbReader,
+  kind: ConversationItemKind,
+): ConversationItemRow[] {
+  return db
+    .select()
+    .from(schema.conversationItems)
+    .where(eq(schema.conversationItems.kind, kind))
+    .orderBy(asc(schema.conversationItems.createdAt), bySeq)
+    .all();
+}
+
 /** The conversation's open "Send now" line, if one waits. */
 export function openTurnMarker(
   db: DbReader,

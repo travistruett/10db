@@ -39,7 +39,7 @@ import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
 import { judgeReviewerCall } from '../shape';
-import { reviewerAccess } from './owner';
+import { reviewerAccess, reviewerSetup } from './owner';
 import { keepJudgedBlocks, secretPathsIn } from './context-folder';
 import { createSecondOpinionReturn } from './return';
 import { createSecondOpinionRuns, RESTARTED } from './runs';
@@ -239,6 +239,27 @@ describe('a second opinion run', () => {
     });
   });
 
+  it('fails a Running opinion whose reviewer conversation was never made', async () => {
+    const t = setup();
+    const idle = createSecondOpinions({
+      state: t.state,
+      chat: {
+        models: () => ({ default: 'm1', offered: [{ model: 'm1', tier: null }], webSearch: false }),
+        carryOn: () => undefined,
+      },
+      runs: { start: () => undefined, stop: () => Promise.resolve() },
+      now: () => new Date(),
+    });
+    const draft = idle.openDraft(t.chatId);
+    idle.edit(draft.id, { brief: 'Check', include: [] });
+    idle.ask(draft.id);
+    await t.runs.recover();
+    expect(readOpinion(t.state.db, draft.id).body).toMatchObject({
+      state: SecondOpinionState.Failed,
+      error: RESTARTED,
+    });
+  });
+
   it('fails what a restart left Running, and never starts its conversation again', async () => {
     const t = setup();
     const running = await t.ask([]);
@@ -282,6 +303,14 @@ describe('a second opinion run', () => {
     expect(getConversation(t.state.db, convId).accountId).toBe(t.other.id);
     expect(existsSync(join(dataDir, 'second-opinions', running.id))).toBe(true);
     expect(getChat(t.state.db, t.chatId).archivedAt).toBeNull();
+  });
+});
+
+describe('what the reviewer is told', () => {
+  it('carries no instructions, and no setup note without the repository', () => {
+    const prepared = { note: 'setup note' };
+    expect(reviewerSetup(prepared, false)).toEqual({ instructions: null, note: null });
+    expect(reviewerSetup(prepared, true)).toEqual({ instructions: null, note: 'setup note' });
   });
 });
 

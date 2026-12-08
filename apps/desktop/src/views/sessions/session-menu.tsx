@@ -8,9 +8,9 @@ export interface SessionActions {
   /** Opens or closes the planning panel; the item says to close it while `planOpen`, else to show it. */
   readonly onTogglePlan?: () => void;
   readonly planOpen?: boolean;
-  /** The agent offers Open in Terminal and the session can go there now. */
   /** Opens the Second Opinion dialog on a fresh Draft. */
   readonly onSecondOpinion?: () => void;
+  /** The agent offers Open in Terminal and the session can go there now. */
   readonly onOpenInTerminal?: () => void;
   readonly onMakeTask?: () => void;
   /** Turns Full access on or off; the item reads "Turn Off Full Access" while `fullAccess`. */

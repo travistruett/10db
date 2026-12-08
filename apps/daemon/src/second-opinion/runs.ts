@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import type { SecondOpinionId } from '@10db/contracts';
 import {
   ConversationItemAuthor,
   ConversationItemKind,
@@ -8,7 +9,6 @@ import {
   ConversationState,
   InvalidError,
   parseItemBody,
-  SecondOpinionId,
   SecondOpinionLens,
   SecondOpinionState,
   type ConversationId,
@@ -21,6 +21,7 @@ import {
   insertConversation,
   insertItem,
   lastItems,
+  listAllItemsOfKind,
   listConversationsOfProfile,
   patchConversation,
   type ChatRow,
@@ -41,12 +42,13 @@ import { readOpinion, saveOpinion } from './store';
 const RUN_DEADLINE_MS = 15 * 60_000;
 
 export const RESTARTED = '10db restarted; Ask Again';
+const TIMED_OUT = 'it did not finish within 15 minutes';
 const NO_ANSWER = 'The reviewer stopped without an answer.';
 
 /** What runs an asked opinion: the reviewer session on the account the builder picked. */
 export interface SecondOpinionRuns {
   /** Starts the reviewer for an opinion that is Running now, or runs it again in its own conversation. */
-  start(opinion: SecondOpinionBody, chat: ChatRow): void;
+  start(opinion: SecondOpinionBody, chat: ChatRow, followUp?: string | null): void;
   /** Stops the reviewer's session and ends its run; one that has none is fine. */
   stop(id: SecondOpinionId): Promise<void>;
   /** The opinion a reviewer conversation's session starts for; throws unless a live run holds it. */
@@ -150,8 +152,10 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
 
   const timeOut = (run: Run): void => {
     const done = (): void => {
-      fail(run, 'it did not finish within 15 minutes');
+      fail(run, TIMED_OUT);
     };
+    // The reason is set before the stop, so what the stopped session reports settles with these words.
+    run.error = TIMED_OUT;
     // Stopped first, so what the session still sends reaches a run that is over.
     if (run.conversationId === null) {
       done();
@@ -172,7 +176,12 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
       : parseItemBody(ConversationItemKind.AgentMessage, item.body).text.slice(0, 20_000);
   };
 
-  const prepare = async (run: Run, opinion: SecondOpinionBody, chat: ChatRow): Promise<void> => {
+  const prepare = async (
+    run: Run,
+    opinion: SecondOpinionBody,
+    chat: ChatRow,
+    followUp: string | null,
+  ): Promise<void> => {
     const dir = deps.contextDir(opinion.id);
     const owner = { kind: ConversationOwnerKind.SecondOpinion, id: opinion.id };
     const existing = conversationOf(state.db, owner);
@@ -189,7 +198,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     }
     const root = repositoryRootOf(state.db, chat, opinion, dir);
     const text = again
-      ? `A follow-up from the builder: ${opinion.question ?? 'look again, with the same folder.'}\n\nCall finish_second_opinion again when you are done.`
+      ? `${followUp === null || followUp.trim() === '' ? 'The builder asks you to look again at the same folder.' : `A follow-up from the builder: ${followUp}`}\n\nCall finish_second_opinion again when you are done.`
       : firstMessage(opinion, dir, root);
     const conversationId = state.write((ctx) => {
       const conv =
@@ -217,8 +226,11 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
   };
 
   return {
-    start(opinion, chat) {
-      if (closed) return;
+    start(opinion, chat, followUp = null) {
+      if (closed) {
+        deps.ret.failed(opinion.id, 'it did not start: 10db is stopping');
+        return;
+      }
       const run: Run = {
         opinionId: opinion.id,
         conversationId: null,
@@ -232,7 +244,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
       run.deadline = clock.setTimeout(() => {
         timeOut(run);
       }, RUN_DEADLINE_MS);
-      prepare(run, opinion, chat).catch((error: unknown) => {
+      prepare(run, opinion, chat, followUp).catch((error: unknown) => {
         fail(run, error instanceof Error ? error.message : String(error));
       });
     },
@@ -272,13 +284,23 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     },
 
     async recover() {
+      // Every Running opinion, whether or not its reviewer conversation was made before the restart.
+      for (const item of listAllItemsOfKind(state.db, ConversationItemKind.SecondOpinion)) {
+        try {
+          const body = parseItemBody(ConversationItemKind.SecondOpinion, item.body);
+          if (body.state === SecondOpinionState.Running) deps.ret.failed(body.id, RESTARTED);
+        } catch (error) {
+          log.warn({ err: error, itemId: item.id }, 'a second opinion could not be recovered');
+        }
+      }
       for (const conv of listConversationsOfProfile(state.db, ConversationProfile.Explore)) {
         if (conv.ownerKind !== ConversationOwnerKind.SecondOpinion) continue;
-        const { body } = readOpinion(state.db, SecondOpinionId.parse(conv.ownerId));
-        if (body.state === SecondOpinionState.Running) deps.ret.failed(body.id, RESTARTED);
         // Retired whatever it held, so the engine's own recovery never starts it.
         await engine.retire(conv.id).catch((error: unknown) => {
-          log.warn({ err: error, opinionId: body.id }, 'a reviewer conversation did not retire');
+          log.warn(
+            { err: error, conversationId: conv.id },
+            'a reviewer conversation did not retire',
+          );
         });
       }
     },

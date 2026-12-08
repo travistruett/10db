@@ -59,6 +59,7 @@ import {
   TaskId,
   type CopyId,
   harnessesOf,
+  SecondOpinionState,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -2888,7 +2889,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       );
     },
     dropContexts: async (row) => {
-      for (const opinion of opinionsOf(db, row.conversationId))
+      // A Running opinion's reviewer still reads its folder.
+      for (const opinion of opinionsOf(db, row.conversationId).filter(
+        (o) => o.state !== SecondOpinionState.Running,
+      ))
         await rm(contextDirOf(opts.dataDir, opinion.id), { recursive: true, force: true });
     },
     takeover: () => takeoverService,

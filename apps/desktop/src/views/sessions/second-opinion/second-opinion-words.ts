@@ -18,7 +18,7 @@ export const INCLUDE_LABEL: Readonly<
   [SecondOpinionInclude.Diff]: { label: 'The changes so far' },
   [SecondOpinionInclude.Conversation]: {
     label: 'The conversation',
-    note: 'includes tool output',
+    note: 'includes tool names',
   },
 };
 

@@ -95,6 +95,17 @@ const filled = {
 };
 
 describe('a second opinion', () => {
+  it("puts the new account's default model in place of the old one's when the account changes", () => {
+    const { opinions, chatId, other, started, state } = setup();
+    const draft = opinions.openDraft(chatId);
+    opinions.edit(draft.id, { brief: 'Check', model: 'a-model-only-the-old-account-has' });
+    const own = getConversation(state.db, getChat(state.db, chatId).conversationId).accountId;
+    expect(opinions.edit(draft.id, { accountId: own }).model).toBe('m1');
+    expect(opinions.edit(draft.id, { accountId: other.id }).model).toBe('m1');
+    expect(opinions.ask(draft.id).state).toBe(SecondOpinionState.Running);
+    expect(started).toHaveLength(1);
+  });
+
   it('opens a Draft, takes the builder edit, and Ask moves it to Running with the run started', () => {
     const { state, opinions, chatId, other, started, asked } = setup();
     const draft = opinions.openDraft(chatId);
