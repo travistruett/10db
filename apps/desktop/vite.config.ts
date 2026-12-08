@@ -3,6 +3,7 @@ import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import { z } from 'zod';
 import { pickerSource } from './picker-source.ts';
+import { previewConnectionRoute } from './scripts/e2e-preview-connection.ts';
 import { factoryConnectionRoute } from './scripts/factory-connection-route.ts';
 import { IMG_SRC_DIRECTIVE } from './window-csp.ts';
 
@@ -34,6 +35,15 @@ const factoryConnectionInDev = (dataDir: string | undefined): Plugin => ({
   },
 });
 
+// The e2e's `vite preview` of its one UI build answers that page's connection request with its worker's daemon.
+const e2ePreviewConnection: Plugin = {
+  name: 'tendb-e2e-preview-connection',
+  configurePreviewServer(server) {
+    const route = previewConnectionRoute(process.env);
+    if (route !== null) server.middlewares.use(route);
+  },
+};
+
 // The installed app's daemon is opted in to port 1420's origin, so `pnpm dev:factory` stays on it. `pnpm dev`
 // and the dev window name the port they picked (scripts/dev.sh).
 const factoryDataDir = process.env['TENDB_FACTORY_DATA_DIR'];
@@ -54,6 +64,7 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()], targets: { safari: '18' } }),
     servedAppInDev,
     factoryConnectionInDev(factoryDataDir),
+    e2ePreviewConnection,
   ],
   clearScreen: false,
   server: { port: uiPort, strictPort: true, headers: pageHeaders },

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DESKTOP_DIR, E2E_DIR, E2E_WORKERS, workerDir } from './paths';
+import { DESKTOP_DIR, E2E_DIR, E2E_WORKERS, UI_BUILD_DIR, workerDir } from './paths';
 
 // The phone app the share listener serves (`/app/`), which the phone flow in inbox.spec.ts opens.
 execFileSync('pnpm', ['--filter', '@10db/desktop', 'build:app'], {
@@ -11,6 +11,18 @@ execFileSync('pnpm', ['--filter', '@10db/desktop', 'build:app'], {
 
 rmSync(E2E_DIR, { recursive: true, force: true });
 mkdirSync(E2E_DIR, { recursive: true });
+
+// The UI every worker serves, built once: in development mode, because only a dev build asks its server where
+// the daemon is (resolveConnection), and with VITE_DAEMON_FACTORY so it does; no address or token is baked in.
+execFileSync(
+  'pnpm',
+  ['vite', 'build', '--mode', 'development', '--outDir', UI_BUILD_DIR, '--emptyOutDir'],
+  {
+    cwd: DESKTOP_DIR,
+    stdio: 'inherit',
+    env: { ...process.env, NODE_ENV: 'development', VITE_DAEMON_FACTORY: '1' },
+  },
+);
 
 // The same isolation as tests/git-isolation.setup.ts. An inherited GIT_DIR or GIT_WORK_TREE (git
 // exports them to hooks) would aim these commands at another repository, so no GIT_* variable is
