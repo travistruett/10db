@@ -222,7 +222,7 @@ function LiveLog({ pass }: { readonly pass: PassDto }) {
           aria-label="What the copy's app command has printed"
           style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}
         >
-          {tail.trim() === '' ? 'Nothing printed yet.' : withoutTerminalCodes(tail)}
+          {tail.trim() === '' ? 'Nothing to show yet.' : tail}
         </Code>
       </Collapse>
     </Stack>

@@ -30,6 +30,8 @@ export type CopyAppResult =
       readonly appUrl: AppUrl;
       /** Milliseconds from running the command to reading the address it printed: the stack's start-to-ready time. */
       readonly readyMs: number;
+      /** Everything the command printed, unmasked: a reader shows only what it masks. */
+      readonly printed: string;
       /**
        * Only for a run given `app.onSpawn`: removes the run's sandbox temp dir, which the app it left
        * running still uses. Call it once those processes are ended.
@@ -38,6 +40,7 @@ export type CopyAppResult =
     }
   | {
       readonly ok: false;
+      /** A clause that reads after "the copy app command didn't bring the app up: ". */
       readonly problem: string;
       readonly output: string;
       /** The command ran out of time; its output ends with the line it was on. */
@@ -97,7 +100,7 @@ export async function runCopyApp(
 ): Promise<CopyAppResult> {
   const command = project.copyAppCommand;
   if (command === null)
-    return { ok: false, problem: 'The project has no copy app command', output: '' };
+    return { ok: false, problem: 'the project has no copy app command', output: '' };
   const startedAt = deps.now();
   const dir = browserDir(deps.dataDir, project.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -139,18 +142,17 @@ export async function runCopyApp(
         .at(-1);
       return {
         ok: false,
-        problem: `ran out of time after ${String(COPY_APP_TIMEOUT_MS / 60_000)} minutes${last === undefined ? '' : ` while: ${last.slice(0, LAST_LINE_CHARS)}`}`,
+        problem: `it ran out of time after ${String(COPY_APP_TIMEOUT_MS / 60_000)} minutes${last === undefined ? '' : ` while: ${last.slice(0, LAST_LINE_CHARS)}`}`,
         output,
         timedOut: true,
         ...(release === undefined ? {} : { release }),
       };
     }
-    if (result.aborted)
-      return { ok: false, problem: 'The copy app command was stopped', output: '' };
+    if (result.aborted) return { ok: false, problem: 'it was stopped', output: '' };
     if (result.exitCode !== 0)
       return {
         ok: false,
-        problem: `The copy app command failed (exit ${String(result.exitCode)})`,
+        problem: `it failed (exit ${String(result.exitCode)})`,
         output: loginOutputTail(result.tail),
       };
     try {
@@ -158,7 +160,7 @@ export async function runCopyApp(
     } catch {
       return {
         ok: false,
-        problem: "The copy app command's output could not be read",
+        problem: 'its output could not be read',
         output: '',
         ...(release === undefined ? {} : { release }),
       };
@@ -172,7 +174,7 @@ export async function runCopyApp(
   if (appUrl === null)
     return {
       ok: false,
-      problem: "The copy app command's last line is no app address on this Mac",
+      problem: 'its last line is no app address on this Mac',
       output: loginOutputTail(printed),
       ...kept,
     };
@@ -180,9 +182,15 @@ export async function runCopyApp(
   if (appUrl === project.appUrl)
     return {
       ok: false,
-      problem: "The copy app command printed the project's own app address",
+      problem: "it printed the project's own app address",
       output: '',
       ...kept,
     };
-  return { ok: true, appUrl, readyMs: Math.max(0, deps.now() - startedAt), ...kept };
+  return {
+    ok: true,
+    appUrl,
+    readyMs: Math.max(0, deps.now() - startedAt),
+    printed,
+    ...kept,
+  };
 }

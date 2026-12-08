@@ -40,7 +40,7 @@ import {
 import type { GateResult, GateRunner } from '../verify';
 import { composeFilesOf, composeHoldsWeb } from './compose-web';
 import { freePort as anyFreePort } from './free-port';
-import { maskedLogTail } from './log-tail';
+import { maskedLogTail, maskedTail } from './log-tail';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
 import { statusAt as defaultStatusAt } from './probe';
 import { RESTART_WINDOW_MS, RESTARTS_IN_WINDOW, restartsLeft } from './restart-budget';
@@ -112,6 +112,9 @@ export interface PassApps {
   copyLog(passId: PassId): Promise<string>;
 }
 
+/** Where a pass's copy command output is read from: its running log's path, or what it printed once it returned. */
+export type CopyLogSource = { readonly path: string } | { readonly tail: string };
+
 /** What the daemon holds: the pass copy's view of the apps, and the shutdown's way to end all of them. */
 export interface RunningPassApps extends PassApps {
   /**
@@ -119,6 +122,11 @@ export interface RunningPassApps extends PassApps {
    * (abandoned, closed) can still have an app that was never stopped, and none may outlive the daemon.
    */
   stopAll(): Promise<void>;
+  /**
+   * Where the pass's setup check of the handed commands writes its output (null: none now), so `copyLog`
+   * shows it while 10db checks them. A path is read as the command prints; a tail is the masked output.
+   */
+  setupLog(passId: PassId, log: CopyLogSource | null): void;
   /**
    * Tells each pass whose app answers that 10db is about to restart for an update, which stops the app;
    * the notice goes once the app answers again. `withdraw` takes it back when the install did not go
@@ -200,6 +208,8 @@ interface Entry {
   appUrl: AppUrl | null;
   /** The log the pass's app command is writing now (unmasked: read through `copyLog`); null when none runs. */
   logPath: string | null;
+  /** What the command printed, masked, once it returned: the health wait that follows still shows it. */
+  lastTail: string | null;
   /** The command's exits within the budget's window. */
   exits: number[];
   /** True once the app answered healthy; an exit before that is the start's to report. */
@@ -254,6 +264,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const pick = deps.freePort ?? anyFreePort;
   const log = deps.logger;
   const entries = new Map<PassId, Entry>();
+  /** What copy-setup's own check of the handed commands is printing, by pass. */
+  const setupLogs = new Map<PassId, CopyLogSource>();
   /** One start, restart or stop of a pass at a time. */
   const chains = new Map<PassId, Promise<unknown>>();
   /** What each pass's starts in the chain run under, so a stop ends them before it waits its turn. */
@@ -669,6 +681,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       command: plan.kind === 'served' ? plan.command : null,
       appUrl: null,
       logPath: null,
+      lastTail: null,
       exits: [],
       healthy: false,
       served: null,
@@ -710,8 +723,9 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         },
       );
       if (ran.release !== undefined) kept.release = ran.release;
-      // The run removed its log.
+      // The run removed its log; what it printed stays for the card until the entry is dropped.
       entry.logPath = null;
+      if (ran.ok) entry.lastTail = maskedTail(ran.printed);
       if (!ran.ok) {
         // Read before the drop, which aborts this start's own signal too.
         const ended = stopped.aborted;
@@ -861,8 +875,16 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       return entry?.healthy === true ? entry.appUrl : null;
     },
     copyLog(passId) {
-      const path = entries.get(passId)?.logPath ?? null;
-      return path === null ? Promise.resolve('') : maskedLogTail(path);
+      const entry = entries.get(passId);
+      if (entry?.logPath != null) return maskedLogTail(entry.logPath);
+      if (entry?.lastTail != null) return Promise.resolve(entry.lastTail);
+      const setup = setupLogs.get(passId);
+      if (setup === undefined) return Promise.resolve('');
+      return 'path' in setup ? maskedLogTail(setup.path) : Promise.resolve(setup.tail);
+    },
+    setupLog(passId, log) {
+      if (log === null) setupLogs.delete(passId);
+      else setupLogs.set(passId, log);
     },
     announceUpdate() {
       for (const [passId, entry] of entries)

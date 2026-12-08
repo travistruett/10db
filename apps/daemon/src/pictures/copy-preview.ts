@@ -59,7 +59,11 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
       if (project.copyAppCommand === null)
         return { ok: false, problem: "The project's copies serve no app" };
       const ran = await runCopyApp(deps.signIn, project, copy, await deps.daemonPort(), signal);
-      if (!ran.ok) return { ok: false, problem: ran.problem };
+      if (!ran.ok)
+        return {
+          ok: false,
+          problem: `The task's copy app command didn't bring the app up: ${ran.problem}`,
+        };
       appUrl = ran.appUrl;
       known.set(copy.copyId, appUrl);
     }

@@ -84,7 +84,7 @@ describe('runCopyApp', () => {
       expect(result).toMatchObject({
         ok: false,
         timedOut: true,
-        problem: 'ran out of time after 20 minutes while: rebuilding the template database',
+        problem: 'it ran out of time after 20 minutes while: rebuilding the template database',
       });
     } finally {
       data.cleanup();

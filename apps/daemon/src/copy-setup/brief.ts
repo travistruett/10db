@@ -112,7 +112,7 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
       paragraphs.splice(
         1,
         0,
-        `10db already saved an app command for ${project.name}'s copies. Before anything below, run it exactly as it is and let it take the time it needs: it may build a database, which takes minutes. If it brings the app up, keep it and its teardown unchanged: run the teardown and it again as below, and hand them over as they are. Change it only for a failure it shows, and say what you changed and why in your last message.\n${project.copyAppCommand}`,
+        `10db already saved an app command for ${project.name}'s copies. Before anything below, run it exactly as it is and let it take the time it needs: it may build a database, which takes minutes. A tool call has its own time limit (a shell tool may stop a call after two minutes by default): give the call the longest timeout the tool allows, so the exact command is the call that exits 0, and if it still stops, run it in the background with its output going to a log file under ${COPY_RUN_FOLDER_PREFIX}$TENDB_COPY_ID and read that log until the app answers or the command exits. Never judge the command failed because your own tool call timed out. If it brings the app up, keep it and its teardown unchanged: run the teardown and it again as below, and hand them over as they are. Change it only for a failure it shows, and say what you changed and why in your last message.\n${project.copyAppCommand}`,
       );
   }
   if (project.devLoginCommand !== null) {
