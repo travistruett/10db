@@ -65,7 +65,7 @@ function noteFor(status: SelfUpdateStatusDto): UpdateNote | null {
     };
   if (status.installRequested) {
     if (status.notInstalling === 'rolled-back') return null;
-    if (status.notInstalling !== null)
+    if (status.notInstalling !== null || status.readyCommit === null)
       return {
         label: 'Update Requested',
         text: `10db installs the update to ${build} as soon as its build arrives, then restarts.`,
