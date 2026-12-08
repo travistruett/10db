@@ -866,7 +866,9 @@ export function createServices(deps: {
         archiveProject(ctx, projectId);
       });
       // Its run, copy, picture and record go with it.
-      void deps.onboarding.forget(projectId);
+      deps.onboarding.forget(projectId).catch((error: unknown) => {
+        deps.log.warn({ err: error, projectId }, 'onboarding could not forget an archived project');
+      });
       // A live eval is the builder's spend in this checkout: it ends with the project's work, its stop command run
       // in the background. Both always run, so a sweep that fails to stop never leaves its live run going; each
       // settles on its own and its failure is the stop's own to record.

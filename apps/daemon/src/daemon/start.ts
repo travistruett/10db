@@ -4590,12 +4590,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     prover: createProver({
       runtime: copyAppRuntime,
       leftovers: (copy) => leftoversOf({ lsof: runLsof, engine: delivery.copyContainers }, copy),
-      stacks: (names) => watchStacks(delivery.copyContainers, names),
+      stacks: (roots) => watchStacks(delivery.copyContainers, roots),
       clock,
     }),
   });
   // A run a dead daemon left picks up once the runtime has torn down the copies it journalled.
   void copiesSwept
+    .catch((error: unknown) => {
+      logger.warn({ err: error }, 'the copy sweep failed before onboarding recovered its runs');
+    })
     .then(() => onboarding.recover())
     .catch((error: unknown) => {
       logger.warn({ err: error }, 'onboarding could not recover its runs');

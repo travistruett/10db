@@ -19,7 +19,10 @@ import { z } from 'zod';
 // The run's stored form: an app-setting per project, `onboarding:<projectId>`. It is the DTO without what a
 // reader works out (a row's last log line and elapsed time), plus what Notice found and the next steps read.
 
-const RecordRow = OnboardingRow.omit({ lastLine: true, elapsedMs: true });
+// A row keeps its last line as the run left it: the sentence a finished step ends with.
+const RecordRow = OnboardingRow.omit({ elapsedMs: true }).extend({
+  lastLine: z.string().default(''),
+});
 export type RecordRow = z.infer<typeof RecordRow>;
 
 export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
@@ -30,8 +33,6 @@ export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
   fixedComposeName: z.string().nullable().default(null),
   /** Nothing in the repository serves pages. */
   noApp: z.boolean().default(false),
-  /** The compose stack names Notice found: the builder's own stacks a copy's start must not touch. */
-  composeNames: z.array(z.string()).default([]),
   /** The draft's commit on the base, once made; the ref `refs/10db/onboarding/<id>` keeps it. */
   tip: z.string().nullable().default(null),
   /** The copy's start took over one of the builder's stacks: no repair tries it again as it was. */
@@ -58,6 +59,7 @@ export function initialRows(startedAt: string): RecordRow[] {
     state: step === OnboardingStep.Read ? OnboardingRowState.Running : OnboardingRowState.Waiting,
     label: ROW_LABELS[step],
     startedAt: step === OnboardingStep.Read ? startedAt : null,
+    lastLine: '',
     repairSteps: [],
   }));
 }
@@ -66,7 +68,7 @@ export function initialRows(startedAt: string): RecordRow[] {
 export function withRow(
   rows: readonly RecordRow[],
   step: OnboardingStep,
-  change: Partial<Pick<RecordRow, 'state' | 'label' | 'startedAt'>>,
+  change: Partial<Pick<RecordRow, 'state' | 'label' | 'startedAt' | 'lastLine'>>,
 ): RecordRow[] {
   return rows.map((row) => (row.step === step ? { ...row, ...change } : row));
 }
@@ -109,7 +111,6 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
     reads: _reads,
     fixedComposeName: _fixed,
     noApp: _noApp,
-    composeNames: _names,
     tip: _tip,
     tookOver: _tookOver,
     ...run
@@ -122,7 +123,7 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
       row.startedAt === null || end === null
         ? null
         : Math.max(0, Date.parse(end) - Date.parse(row.startedAt));
-    return { ...row, lastLine: '', elapsedMs: elapsed };
+    return { ...row, elapsedMs: elapsed };
   });
   return { ...run, rows };
 }

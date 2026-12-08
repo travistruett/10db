@@ -156,7 +156,7 @@ export interface AppRuntime {
   resume(copyId: CopyId): void;
   stop(target: AppTarget): Promise<void>;
   /** Tears a made copy down and removes it; null when none was registered or its removal was cut short. */
-  retire(target: AppTarget): Promise<RetiredCopy | null>;
+  retire(target: AppTarget, options?: { readonly teardown: boolean }): Promise<RetiredCopy | null>;
   /** Retires every copy a daemon that stopped part way left journalled. */
   sweep(): Promise<void>;
   stopAll(): void;
@@ -563,6 +563,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       // A made copy is set up once per cut, before its app first starts in it.
       if (entry.journal !== null && setup !== undefined && !entry.setupDone) {
         entry.onPhase?.(AppPhase.Setup);
+        // What the setup started (a database, a stack) is torn down with the copy even when the setup fails.
+        entry.everStarted = true;
         const ran = await runSetupAction(
           commandDeps(entry, true),
           project,
@@ -1361,7 +1363,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   /** The entry a target is served by now, if one is registered. */
   const entryOf = (target: AppTarget): Entry | undefined => byKey.get(keyOf(target));
 
-  async function retireEntry(entry: Entry): Promise<RetiredCopy | null> {
+  async function retireEntry(entry: Entry, teardown = true): Promise<RetiredCopy | null> {
     hush(entry.copyId);
     try {
       entry.abort.abort();
@@ -1375,8 +1377,12 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (entry.parked) await wakeCopyStack(delivery, entry.owner, stopping.signal);
       const { journal } = entry;
       const result = await retireCut(cutDeps, journal, {
-        tearDown: entry.everStarted,
+        tearDown: entry.everStarted && teardown,
         signal: stopping.signal,
+        // A draft's teardown is not a run of the project's own.
+        recorded: !(
+          entry.target.kind === AppTargetKind.Onboarding && entry.target.file !== undefined
+        ),
       });
       if (result !== 'removed') return null;
       forget(entry);
@@ -1442,9 +1448,9 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (entry === undefined || refusalOf(entry) !== null) return;
       await stopApp(entry, true);
     },
-    async retire(target) {
+    async retire(target, options) {
       const entry = entryOf(target);
-      return entry === undefined ? null : await retireEntry(entry);
+      return entry === undefined ? null : await retireEntry(entry, options?.teardown ?? true);
     },
     sweep: () =>
       sweepJournals({

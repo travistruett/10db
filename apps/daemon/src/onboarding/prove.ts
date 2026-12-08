@@ -37,8 +37,6 @@ export interface ProveInput {
   readonly file: ProjectFileActions;
   readonly variant: StartVariant | null;
   readonly fixedComposeName: string | null;
-  /** The compose stack names Notice found in the repository: the builder's own stacks a start must not touch. */
-  readonly composeNames: readonly string[];
   readonly background: () => boolean;
   readonly onRow: (row: RowUpdate) => void;
   readonly onWait: (wait: OnboardingRunDto['wait']) => void;
@@ -63,8 +61,8 @@ export interface Prover {
 export interface ProverDeps {
   readonly runtime: Pick<AppRuntime, 'hold' | 'retire' | 'resources'>;
   readonly leftovers: (copy: RetiredCopy) => Promise<readonly string[]>;
-  /** Watches the builder's own compose stacks, `names` of them, for a start that reaches them. */
-  readonly stacks: (names: readonly string[]) => TakeoverWatch;
+  /** Watches the stacks started from the project's folder (`roots`) for a start that reaches them. */
+  readonly stacks: (roots: readonly string[]) => TakeoverWatch;
   readonly clock: Clock;
 }
 
@@ -78,7 +76,7 @@ const STOPPED_AFTER_ANSWER = 'The app stopped after it answered';
 const fixedNameSentence = (name: string): string =>
   `The compose file names its stack ${name}, so a copy would take over your own; the start command or 10db.json's copy profile must name the copy's`;
 const tookOverSentence = (name: string): string =>
-  `The copy's start took over your ${name} stack; start it again from your folder`;
+  `The copy's start took over your ${name} stack, so its teardown was not run; start it again from your folder`;
 
 const STEPS: readonly OnboardingStep[] = Object.values(OnboardingStep);
 
@@ -125,16 +123,20 @@ const loginPath = (landedUrl: string | null): boolean => {
 };
 
 const fence = (text: string): string => `\`${text}\``;
+const masked = (text: string): string => maskedProse(text);
 
 function worked(file: ProjectFileActions, route: string | null) {
   const { app, signIn, teardown } = file;
   return {
-    app: app === undefined ? 'its start command' : `${fence(app.command)}, its own port per copy`,
-    signIn: signIn === undefined ? 'no sign-in needed' : fence(signIn.command),
+    app:
+      app === undefined
+        ? 'its start command'
+        : `${fence(masked(app.command))}, its own port per copy`,
+    signIn: signIn === undefined ? 'no sign-in needed' : fence(masked(signIn.command)),
     copies:
       teardown === undefined
         ? 'each copy has its own folder and port'
-        : `each copy has its own folder and port; removed by ${fence(teardown.command)}`,
+        : `each copy has its own folder and port; removed by ${fence(masked(teardown.command))}`,
     pages: route === null ? 'the first page loaded' : `${route} loaded`,
     cleanUp: 'nothing left after teardown',
   };
@@ -248,11 +250,12 @@ export function createProver(deps: ProverDeps): Prover {
 
     // No copy of an earlier try stands in for this one.
     await deps.runtime.retire(target);
-    const watch = deps.stacks(input.composeNames);
-    await watch.before();
+    // The builder's own stacks are read when the copy is cut, so what they did before it is not the start's.
+    const watch = deps.stacks([input.project.repoPath]);
+    let watching: Promise<void> = Promise.resolve();
 
     const placed: { copy: RetiredCopy | null } = { copy: null };
-    let lastPhase: AppPhase = AppPhase.Cut;
+    const phases: { last: AppPhase } = { last: AppPhase.Cut };
     let result: Proved | null = null;
     let shotPng: Uint8Array | null = null;
     let route: string | null = null;
@@ -266,7 +269,8 @@ export function createProver(deps: ProverDeps): Prover {
           forRun: null,
           answer: { choice: AppStartChoice.Wait, stops: null },
           onPhase: (phase) => {
-            lastPhase = phase;
+            phases.last = phase;
+            if (phase === AppPhase.Cut) watching = watch.before();
             if (phase === AppPhase.Wait) {
               input.onWait(waitOf());
               return;
@@ -282,6 +286,7 @@ export function createProver(deps: ProverDeps): Prover {
         signal,
       );
       signal.throwIfAborted();
+      await watching;
       const took = placed.copy === null ? null : await watch.after(placed.copy.folder);
       if (held.ok) lease = held.lease;
       if (took !== null) {
@@ -294,20 +299,26 @@ export function createProver(deps: ProverDeps): Prover {
           true,
         );
       } else if (!held.ok) {
-        const step =
-          held.verdict !== null && held.verdict.failed !== null
+        // A setup that fails fails the start's check; it belongs to the Setup row, with the setup's own words.
+        const setupFailed =
+          held.verdict?.failed === VerifyStep.AppStart && phases.last === AppPhase.Setup;
+        const step = setupFailed
+          ? OnboardingStep.Setup
+          : held.verdict !== null && held.verdict.failed !== null
             ? verdictStep(held.verdict.failed)
             : held.copyProblem
               ? OnboardingStep.Copy
-              : phaseStep(lastPhase);
+              : phaseStep(phases.last);
         failAt(step);
         result = failed(
           step,
-          held.verdict?.failed === VerifyStep.AppAnswer
-            ? STOPPED_AFTER_ANSWER
-            : held.verdict === null
-              ? held.problem
-              : verdictSentence(held.verdict),
+          setupFailed
+            ? (held.verdict.problem ?? held.problem)
+            : held.verdict?.failed === VerifyStep.AppAnswer
+              ? STOPPED_AFTER_ANSWER
+              : held.verdict === null
+                ? held.problem
+                : verdictSentence(held.verdict),
           held.verdict?.tail ?? held.output,
           held.verdict,
         );
@@ -369,9 +380,13 @@ export function createProver(deps: ProverDeps): Prover {
         )
           say(step, OnboardingRowState.Skipped);
     say(OnboardingStep.CleanUp, OnboardingRowState.Running);
-    const retired = await deps.runtime.retire(target);
+    // A start that took over the builder's stack is not torn down: its teardown would resolve to that stack too.
+    const tookOver = result !== null && !result.ok && result.tookOver;
+    const retired = await deps.runtime.retire(target, tookOver ? { teardown: false } : undefined);
     signal.throwIfAborted();
-    const left = retired === null ? [] : await deps.leftovers(retired);
+    // A removal cut short, or an entry already gone, still leaves the copy that was placed to look for.
+    const gone = retired ?? placed.copy;
+    const left = gone === null ? [] : await deps.leftovers(gone);
     if (left.length > 0) {
       say(OnboardingStep.CleanUp, OnboardingRowState.Failed, leftoverSentence(left));
       return result?.ok === false

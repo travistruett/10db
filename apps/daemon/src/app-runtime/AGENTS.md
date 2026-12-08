@@ -26,7 +26,8 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass's own app is Task
     setup fails the hold at that phase. `HoldOptions.onLog` is told the log of the setup and of the start, and
     `onPlaced` the made copy as soon as it exists, so a caller can look at it when the hold fails.
   - `retire` answers the `RetiredCopy` it removed (null when none, or when its removal was cut short): what a
-    check of what it left behind needs.
+    check of what it left behind needs. `{ teardown: false }` removes the copy without its teardown. A copy counts
+    as started from the moment its setup runs, so a failed or stopped setup is torn down too.
   - `sweep` retires every journal a dead daemon left (`app-copy:` and the older `try-copy:<projectId>`).
 - `copy-cut.ts` makes and removes a made copy; `batch-busy.ts` says whether a lane, gate or ship check of a batch
   runs, which keeps its app from being stopped.

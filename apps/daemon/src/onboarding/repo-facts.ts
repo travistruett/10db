@@ -233,6 +233,9 @@ export async function readRepoFacts(
     const name = composeNameIn(found.text) ?? fact?.name ?? null;
     if (name !== null) composeNames.push(name);
     else if (fact === null) composeNames.push(`(${file})`);
+    // A file below the root with no name is named for its folder, in the builder's folder and in a copy alike.
+    else if (posix.dirname(file) !== '.')
+      composeNames.push(posix.basename(posix.dirname(file)).toLowerCase());
   }
   const envFiles: string[] = [];
   for (const file of ENV_FILES.filter((f) => fileSet.has(f))) {

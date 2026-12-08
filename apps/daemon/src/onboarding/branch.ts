@@ -54,16 +54,18 @@ export function keepDraftRef(
   return git.keepRef(repo, onboardingRef(projectId), tip);
 }
 
-/** Moves the project's onboarding tip to its abandoned ref and deletes the ref; a project with none is untouched. */
+/**
+ * Moves the project's onboarding commit, whatever the ref holds now, to its abandoned ref and deletes the ref; a
+ * project with none is untouched.
+ */
 export async function abandonDraftCommit(
-  git: Pick<Git, 'keptRefs' | 'keepRef' | 'deleteKeptRef'>,
+  git: Pick<Git, 'keptRefs' | 'keepRef' | 'deleteKeptRef' | 'commitAt'>,
   repo: string,
   projectId: ProjectId,
   attempt: number,
-  tip: string | null,
 ): Promise<void> {
   const ref = onboardingRef(projectId);
   if ((await git.keptRefs(repo, ref)).length === 0) return;
-  if (tip !== null) await git.keepRef(repo, abandonedRef(projectId, attempt), tip);
+  await git.keepRef(repo, abandonedRef(projectId, attempt), await git.commitAt(repo, ref));
   await git.deleteKeptRef(repo, ref);
 }

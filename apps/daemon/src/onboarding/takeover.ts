@@ -1,65 +1,64 @@
-import { copyContainers, realOrSelf, type ParkEngine } from '../sandbox';
+import { copyContainers, isEqualOrUnder, realOrSelf, type ParkEngine } from '../sandbox';
 
 // A static reading of a start can miss a command that takes over the builder's own compose stack. This looks at
-// the engine instead: it records the containers of the stacks Notice found, and after a start says whether one was
-// recreated, or whether one of those stacks now runs from the copy's folder.
+// the engine instead, by place: it records every container started from the project's own folder and, after the
+// start, says whether one was recreated or is gone, or whether a stack of the builder's now runs from the copy.
 
 export type ContainerLister = Pick<ParkEngine, 'list'>;
 
+type Listed = Awaited<ReturnType<ContainerLister['list']>>['containers'][number];
+
 interface Seen {
   readonly id: string;
-  readonly name: string;
   readonly project: string;
 }
 
 export interface TakeoverWatch {
-  /** Records the running containers of the watched stacks. */
+  /** Records the running containers of every stack started from the project's folder. */
   before(): Promise<void>;
-  /** The stack a start took over, or null: a watched container recreated, or one now mounting the copy's folder. */
+  /** The stack a start took over, or null: one of the recorded containers recreated or gone, or one now mounting the copy. */
   after(folder: string): Promise<string | null>;
 }
 
-/** Watches the stacks named `projects` through `engine`; with none named, or no engine, it sees nothing. */
+/** Watches the stacks started from `roots` (the project's folder as written and by real path) through `engine`. */
 export function watchStacks(
   engine: ContainerLister | undefined,
-  projects: readonly string[],
+  roots: readonly string[],
 ): TakeoverWatch {
   let known: readonly Seen[] = [];
-  const read = async (): Promise<Awaited<ReturnType<ContainerLister['list']>>['containers']> => {
-    if (engine === undefined || projects.length === 0) return [];
+  const read = async (): Promise<readonly Listed[]> => {
+    if (engine === undefined) return [];
     try {
       return (await engine.list()).containers;
     } catch {
       return [];
     }
   };
-  const ofWatched = <T extends { readonly composeProject: string | null }>(
-    list: readonly T[],
-  ): T[] =>
+  const all = [...new Set([...roots, ...roots.map(realOrSelf)])];
+  const mine = (list: readonly Listed[]): Listed[] =>
     list.filter(
       (container) =>
-        container.composeProject !== null && projects.includes(container.composeProject),
+        container.composeDir !== null &&
+        container.composeProject !== null &&
+        all.some((root) => isEqualOrUnder(container.composeDir ?? '', root)),
     );
   return {
     async before() {
-      known = ofWatched(await read()).map((container) => ({
+      known = mine(await read()).map((container) => ({
         id: container.id,
-        name: container.names[0] ?? container.id,
-        project: container.composeProject ?? '',
+        project: (container.composeProject ?? '').toLowerCase(),
       }));
     },
     async after(folder) {
-      const now = ofWatched(await read());
-      const roots = [folder, realOrSelf(folder)];
-      for (const mounted of copyContainers(now, roots, [])) return mounted.composeProject;
-      for (const was of known) {
-        const same = now.find(
-          (container) =>
-            container.composeProject === was.project &&
-            (container.names[0] ?? container.id) === was.name,
-        );
-        if (same !== undefined && same.id !== was.id) return was.project;
-      }
+      const listed = await read();
+      const ids = new Set(listed.map((container) => container.id));
+      // A recreated container has a new id, so the old one is gone either way.
+      for (const was of known) if (!ids.has(was.id)) return was.project;
+      const watched = new Set(known.map((was) => was.project));
+      const copy = [folder, realOrSelf(folder)];
+      for (const mounted of copyContainers(listed, copy, []))
+        if (watched.has((mounted.composeProject ?? '').toLowerCase()))
+          return (mounted.composeProject ?? '').toLowerCase();
       return null;
     },
   };

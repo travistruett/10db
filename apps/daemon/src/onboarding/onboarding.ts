@@ -71,6 +71,7 @@ export interface OnboardingDeps {
     | 'fileCommit'
     | 'keepRef'
     | 'keptRefs'
+    | 'commitAt'
     | 'deleteKeptRef'
   >;
   readonly clock: Clock;
@@ -143,8 +144,6 @@ interface Live {
   done: Promise<void>;
   /** The log of the setup action or start now running; in memory only. */
   logPath: string | null;
-  /** The run was stopped by the builder, so it ends failed instead of staying as it was. */
-  halted: boolean;
 }
 
 /** The last non-empty line of a log, masked; empty when it cannot be read. */
@@ -200,14 +199,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const read = withRow(record.rows, OnboardingStep.Read, { state: OnboardingRowState.Passed });
     const found: Pick<
       OnboardingRecord,
-      | 'baseSha'
-      | 'sha'
-      | 'draft'
-      | 'variant'
-      | 'reads'
-      | 'fixedComposeName'
-      | 'noApp'
-      | 'composeNames'
+      'baseSha' | 'sha' | 'draft' | 'variant' | 'reads' | 'fixedComposeName' | 'noApp'
     > = {
       baseSha: sha,
       sha,
@@ -216,7 +208,6 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       reads: [...draft.reads],
       fixedComposeName: draft.fixedComposeName,
       noApp: draft.noApp,
-      composeNames: facts.composeNames.filter((name) => !name.startsWith('(')),
     };
     if (draft.noApp) {
       // Nothing to prove and nothing to repair: no card and no notification, only the sentence.
@@ -255,7 +246,12 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       ...record,
       rows: record.rows.map((row) =>
         row.step === update.step
-          ? { ...row, state: update.state, startedAt: update.startedAt ?? row.startedAt }
+          ? {
+              ...row,
+              state: update.state,
+              startedAt: update.startedAt ?? row.startedAt,
+              lastLine: update.lastLine === '' ? row.lastLine : update.lastLine,
+            }
           : row,
       ),
     });
@@ -287,7 +283,6 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         file: record.draft,
         variant: record.variant,
         fixedComposeName: record.fixedComposeName,
-        composeNames: record.composeNames,
         background: () => readRecord(deps.state.db, projectId)?.background ?? false,
         onRow: (update) => {
           applyRow(projectId, update);
@@ -341,6 +336,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     });
     writePicture(projectId, result.picture);
     if (made.changed) await keepDraftRef(deps.git, project.repoPath, projectId, made.tip);
+    // A draft the base's own file now equals leaves no earlier attempt's ref standing as the project's proposal.
+    else await abandonDraftCommit(deps.git, project.repoPath, projectId, record.attempt);
     deps.ended?.(
       projectId,
       runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now()),
@@ -375,8 +372,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
   /** The run's work, from Notice or, for a run a restarted daemon picks up, from the proof. */
   function run(projectId: ProjectId, from: 'notice' | 'prove'): void {
     const controller = new AbortController();
-    const entry: Live = { controller, done: Promise.resolve(), logPath: null, halted: false };
+    const entry: Live = { controller, done: Promise.resolve(), logPath: null };
     const work = from === 'notice' ? notice : prove;
+    // Registered before the work starts, so the proof finds its entry for the log.
+    live.set(projectId, entry);
     entry.done = work(projectId, controller.signal)
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -395,7 +394,6 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       .finally(() => {
         if (live.get(projectId) === entry) live.delete(projectId);
       });
-    live.set(projectId, entry);
   }
 
   /** Ends the run in flight and waits for its work, and its copy, to be gone. */
@@ -467,7 +465,6 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         reads: [],
         fixedComposeName: null,
         noApp: false,
-        composeNames: [],
         tip: null,
         tookOver: false,
       };
@@ -607,13 +604,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       if (target !== null) await deps.runtime.retire(target);
       try {
         const project = getProject(deps.state.db, projectId);
-        await abandonDraftCommit(
-          deps.git,
-          project.repoPath,
-          projectId,
-          record?.attempt ?? 1,
-          record?.tip ?? null,
-        );
+        await abandonDraftCommit(deps.git, project.repoPath, projectId, record?.attempt ?? 1);
       } catch (error) {
         deps.logger.warn({ err: error, projectId }, 'onboarding could not keep a removed draft');
       }
@@ -643,6 +634,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
                           ? OnboardingRowState.Running
                           : OnboardingRowState.Waiting,
                       startedAt: row.step === OnboardingStep.Copy ? now() : null,
+                      lastLine: row.step === OnboardingStep.Copy ? '10db restarted' : '',
                     },
               );
               save({ ...record, rows, wait: null });

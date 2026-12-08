@@ -14,21 +14,26 @@ import { readRecord } from './run-record';
 
 let h: DeliveryHarness;
 let notes: string;
-beforeEach(() => {
-  ended.length = 0;
-  notes = tempDir('onboarding-notes').path;
-  h = createDeliveryHarness({ delivery: 'local' }, { trigger: false });
-  // What origin's base holds is what Notice reads: a file with a setup and an app, a Makefile with a teardown.
+/** The base's 10db.json, with `setup` as its setup command. */
+function seedFile(setup: string): void {
   h.teammatePush(
     'main',
     '10db.json',
     JSON.stringify({
       actions: {
-        setup: { name: 'Set up', command: `echo ran >> '${notes}/setup.log'` },
+        setup: { name: 'Set up', command: setup },
         app: { name: 'Start the app', command: 'make up' },
       },
     }),
   );
+}
+
+beforeEach(() => {
+  ended.length = 0;
+  notes = tempDir('onboarding-notes').path;
+  h = createDeliveryHarness({ delivery: 'local' }, { trigger: false });
+  // What origin's base holds is what Notice reads: a file with a setup and an app, a Makefile with a teardown.
+  seedFile(`echo ran >> '${notes}/setup.log'`);
   h.teammatePush(
     'main',
     'Makefile',
@@ -51,11 +56,11 @@ const worktrees = (): string[] =>
     (m) => m[1] ?? '',
   );
 
-/** Services over the harness's store, as one daemon start builds them. */
 /** What each daemon told of the runs that ended: told after the picture and the ref are kept. */
 const ended: string[] = [];
 
-function daemon(camera: FakeCamera) {
+/** Services over the harness's store, as one daemon start builds them. */
+function daemon(camera: FakeCamera, takenOver: string | null = null) {
   const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), { camera });
   const onboarding = createOnboarding({
     state: h.state,
@@ -71,7 +76,7 @@ function daemon(camera: FakeCamera) {
       runtime,
       // The Mac's processes are not ours: nothing is listening and nothing works in the copy.
       leftovers: (copy) => leftoversOf({ lsof: () => Promise.resolve('') }, copy),
-      stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(null) }),
+      stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(takenOver) }),
       clock: h.ctx.clock,
     }),
   });
@@ -132,5 +137,35 @@ describe('Prove through the real runtime and a real repository', () => {
 
     camera.release();
     await first.onboarding.stop();
+  });
+
+  it('fails a setup on its own row and still tears down what it started', async () => {
+    seedFile(`echo started > '${notes}/db'; exit 3`);
+    h.git$('fetch', 'origin');
+    const { onboarding } = daemon(new FakeCamera());
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Failed), 'the failure');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.failure?.step).toBe('setup');
+    expect(run?.rows.find((row) => row.step === 'setup')?.state).toBe('failed');
+    // The setup had started something, so the copy's teardown ran, and the copy is gone.
+    expect(existsSync(join(notes, 'db'))).toBe(true);
+    expect(existsSync(join(notes, 'torn'))).toBe(true);
+    expect(worktrees()).toHaveLength(1);
+  });
+
+  it('removes a copy whose start took over a stack without running its teardown', async () => {
+    const { onboarding } = daemon(new FakeCamera(), 'infra');
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Failed), 'the failure');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.failure?.step).toBe('copy');
+    expect(run?.failure?.sentence).toContain('took over your infra stack');
+    // The teardown would resolve to the builder's own stack: it never ran, and the copy is still removed.
+    expect(existsSync(join(notes, 'torn'))).toBe(false);
+    expect(worktrees()).toHaveLength(1);
+    expect(readRecord(h.store.db, h.project.id)?.tookOver).toBe(true);
   });
 });

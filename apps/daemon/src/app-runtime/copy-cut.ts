@@ -102,6 +102,8 @@ export async function retireCut(
   options: {
     readonly tearDown: boolean;
     readonly signal: AbortSignal;
+    /** False for a teardown that is not a run of the project's own command; absent is true. */
+    readonly recorded?: boolean;
   },
 ): Promise<'removed' | 'aborted'> {
   let project: ProjectDto | null = null;
@@ -122,6 +124,7 @@ export async function retireCut(
           copyId: journal.copyId,
           command: journal.teardownCommand,
           appPort: journal.port,
+          ...(options.recorded === false ? { recorded: false } : {}),
           signal: options.signal,
         });
         if (torn.aborted) return 'aborted';

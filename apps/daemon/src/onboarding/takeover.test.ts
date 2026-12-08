@@ -3,12 +3,21 @@ import { watchStacks, type ContainerLister } from './takeover';
 
 type Listed = Awaited<ReturnType<ContainerLister['list']>>['containers'][number];
 
-const container = (id: string, name: string, project: string, binds: string[] = []): Listed => ({
+const ROOT = '/work/shop';
+const COPY = '/work/copies/amber-fox';
+
+const container = (
+  id: string,
+  name: string,
+  project: string,
+  composeDir: string | null,
+  binds: string[] = [],
+): Listed => ({
   id,
   names: [`/${name}`],
   image: 'img',
   binds,
-  composeDir: null,
+  composeDir,
   composeProject: project,
   socket: '/engine.sock',
 });
@@ -25,39 +34,46 @@ function engine(...reads: Listed[][]): ContainerLister {
   };
 }
 
+async function verdict(reads: Listed[][]): Promise<string | null> {
+  const watch = watchStacks(engine(...reads), [ROOT]);
+  await watch.before();
+  return watch.after(COPY);
+}
+
 describe('the takeover check', () => {
-  it('names a watched stack whose container was recreated, or that now mounts the copy, and no other', async () => {
-    const db = container('a1', 'amps-db-1', 'amps');
-    const web = container('b1', 'other-web-1', 'other');
-    const mine = [db, web];
-    const folder = '/work/copies/amber-fox';
+  it('names a stack started from the project folder that was recreated, is gone, or now runs from the copy', async () => {
+    // An unnamed compose file in a subfolder: its project is its folder's name, and no name was ever read.
+    const db = container('a1', 'infra-db-1', 'Infra', `${ROOT}/infra`);
+    const other = container('b1', 'elsewhere-web-1', 'elsewhere', '/somewhere/else');
 
-    // The builder's own containers are as they were: nothing took over.
-    const untouched = watchStacks(engine(mine, mine), ['amps']);
-    await untouched.before();
-    expect(await untouched.after(folder)).toBeNull();
-
-    // `compose up` from the copy recreated a watched container under the same name.
-    const recreated = watchStacks(engine(mine, [container('a2', 'amps-db-1', 'amps'), web]), [
-      'amps',
-    ]);
-    await recreated.before();
-    expect(await recreated.after(folder)).toBe('amps');
-
-    // A watched stack's container now binds a path in the copy's folder.
-    const mounted = watchStacks(
-      engine(mine, [container('a1', 'amps-db-1', 'amps', [`${folder}/data`])]),
-      ['amps'],
-    );
-    await mounted.before();
-    expect(await mounted.after(folder)).toBe('amps');
-
-    // A stack nobody named is not watched, whatever it does.
-    const unwatched = watchStacks(
-      engine(mine, [container('b2', 'other-web-1', 'other', [`${folder}/x`])]),
-      ['amps'],
-    );
-    await unwatched.before();
-    expect(await unwatched.after(folder)).toBeNull();
+    expect(
+      await verdict([
+        [db, other],
+        [db, other],
+      ]),
+    ).toBeNull();
+    // `compose up` from the copy recreated it: a new id under the same name.
+    expect(
+      await verdict([
+        [db, other],
+        [container('a2', 'infra-db-1', 'infra', `${ROOT}/infra`), other],
+      ]),
+    ).toBe('infra');
+    // `--remove-orphans`, `down` or a setup that stopped the stack: gone.
+    expect(await verdict([[db, other], [other]])).toBe('infra');
+    // The same project now binds a path in the copy.
+    expect(
+      await verdict([
+        [db, other],
+        [container('a1', 'infra-db-1', 'infra', COPY, [`${COPY}/data`])],
+      ]),
+    ).toBe('infra');
+    // A stack from somewhere else is not the project's, whatever it does.
+    expect(
+      await verdict([
+        [db, other],
+        [db, container('b2', 'elsewhere-web-1', 'elsewhere', COPY)],
+      ]),
+    ).toBeNull();
   });
 });

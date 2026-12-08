@@ -25,10 +25,12 @@ What 10db works out of a project's app when it is added: one run per project, ke
   `sign_in_*` to SignIn, `page_*` and `picture` to Page), then releases, retires the copy and looks for what is
   left (`leftovers.ts`: a listener on its port, a process working in its folder, a container of a stack started
   from it). It never starts a stack whose draft has a `fixedComposeName`.
-- **`takeover.ts`** is the engine-side defence behind the guard: it records the containers of the stacks Notice named
-  (`RepoFacts.composeNames`) and, after the start, says whether one was recreated or now mounts the copy's folder.
-  The copy is torn down and the Copy row fails; `tookOver` is kept in the record for Repair, which tries nothing
-  again without a changed start.
+- **`takeover.ts`** is the engine-side defence behind the guard, and watches by place, not by name: every container
+  whose compose working directory is under the project's folder, read when the copy is cut and after the start. One
+  recreated or gone, or a stack of the project's now mounting the copy, fails the Copy row. The copy is removed
+  without its teardown (which would resolve to the builder's stack too); `tookOver` is kept in the record for
+  Repair, which tries nothing again without a changed start. Notice names an unnamed compose file below the root for
+  its folder, lowercased, so the guard treats it as fixed.
 - **The draft's commit** (`branch.ts`) is made on `baseSha` by `10db` after a proof and kept at
   `refs/10db/onboarding/<projectId>`; a draft equal to the base's file makes none and the run ends `committed`. The
   record is written first, then the picture (0600), then the ref; `recover` keeps the ref again when only it lags.
