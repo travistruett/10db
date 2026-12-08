@@ -174,6 +174,7 @@ import {
 import {
   AppStartWhy,
   createAppVerifier,
+  failsSignIn,
   signInCheckStateOf,
   VerifyStoppedError,
   verdictSentence,
@@ -2887,6 +2888,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
       uncheckedReport(deps.clock.now(), problem);
     if (project.appUrl === null) return unchecked('The project has no app address');
     if (project.devLoginCommand === null) return unchecked('The project has no dev login command');
+    // A login that only runs in a copy is no sign-in for the folder's app: it says nothing, and the last result stands.
+    if (folderCommand(project.devLoginCommand) === null)
+      return unchecked('The dev login runs only in a copy');
     const port = listenPort ?? (await deps.daemonPort);
     const appUrl = shootableAddress(projectId, port);
     if (appUrl === null) return unchecked("The app address is 10db's own port");
@@ -2929,9 +2933,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
           start: async () => {
             const held = await (deps.holdApp?.(projectId) ??
               Promise.resolve({ up: true as const }));
-            return held.up
+            // A stopped stack is started as a picture's sign-in would start it.
+            const up = held.up ? held : await appUp(projectId, signal);
+            return up.up
               ? { up: true, appUrl }
-              : { up: false, why: AppStartWhy.Error, problem: held.why, tail: '' };
+              : { up: false, why: AppStartWhy.Error, problem: up.why, tail: '' };
           },
           ...(candidate === null ? {} : { devLoginCommand: candidate }),
         },
@@ -2973,8 +2979,22 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (check.state !== SignInCheckState.SignedIn) forgetStorageState(deps.dataDir, projectId);
       return check;
     }
-    // A check stopped by a newer one, or by shutdown, says nothing of the project's sign-in.
-    if (!signal.aborted) await settleCheck(projectId, check, signal);
+    // A check stopped by a newer one, or by shutdown, says nothing of the project's sign-in. What is counted
+    // and announced is the dev login's: a page that failed after it signed in leaves the login working. The
+    // problem kept is the unmasked one, which the lane's closed sentences read.
+    if (!signal.aborted) {
+      const loginWorked =
+        check.state === SignInCheckState.Failed &&
+        verdict.failed !== null &&
+        !failsSignIn(verdict.failed);
+      await settleCheck(
+        projectId,
+        loginWorked
+          ? { ...check, state: SignInCheckState.SignedIn, problem: null, exitCode: 0, output: '' }
+          : { ...check, problem: outcome.raw ?? check.problem },
+        signal,
+      );
+    }
     return check;
   }
 

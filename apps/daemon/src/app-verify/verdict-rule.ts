@@ -110,6 +110,28 @@ export function signInCheckStateOf(step: VerifyStep | null): SignInCheckState {
   }
 }
 
+/**
+ * Whether a failure at this step is the dev login's: only those are counted against the sign-in, announced
+ * and repaired. A page that fails after a sign-in that worked is the page's trouble, so it never starts a repair
+ * of a working login.
+ */
+export function failsSignIn(step: VerifyStep): boolean {
+  switch (step) {
+    case VerifyStep.SignInCommand:
+    case VerifyStep.SignInOrigin:
+    case VerifyStep.SignInRedirect:
+      return true;
+    case VerifyStep.AppStart:
+    case VerifyStep.AppTimeout:
+    case VerifyStep.AppAnswer:
+    case VerifyStep.PageNotFound:
+    case VerifyStep.PageOverlay:
+    case VerifyStep.PageFailed:
+    case VerifyStep.Picture:
+      return false;
+  }
+}
+
 /** A verdict in a sentence for the builder. It names no command, address or token: the verdict holds none. */
 export function verdictSentence(verdict: AppVerdict): string {
   const page = verdict.route ?? 'the first page';
@@ -128,7 +150,7 @@ export function verdictSentence(verdict: AppVerdict): string {
     case VerifyStep.SignInOrigin:
       return verdict.problem ?? 'The dev login signs in to another app than this one.';
     case VerifyStep.SignInRedirect:
-      return `The browser signed in, but ${page} sent it to another page.`;
+      return verdict.problem ?? `The browser signed in, but ${page} sent it to another page.`;
     case VerifyStep.PageNotFound:
       return `${page} was not found (the app answered 404).`;
     case VerifyStep.PageOverlay:

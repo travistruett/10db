@@ -14,3 +14,8 @@ that fails, and say which as an `AppVerdict` (`packages/contracts/src/app-verdic
     which never speaks for the saved command.
   - A verdict holds no command, address or token: problems go through `prose` and tails through `tail`.
 - A 404 or 410 on the asked page is `ShotOutcome.NotFound`, a broken page, never clean.
+- Only the dev login's steps (`failsSignIn`) count against a project's sign-in; a page that fails after a working
+  sign-in (not found, overlay, no picture) is shown but never counted, announced or repaired.
+- A dev login that only runs in a copy (`folderCommand` null, `SignInStep.Setup`) is no sign-in: nothing is noted.
+- `VerifyOutcome.raw` is the failing step's unmasked words, for this daemon's own records; the verdict holds the
+  masked ones, and only a masked text is cut.

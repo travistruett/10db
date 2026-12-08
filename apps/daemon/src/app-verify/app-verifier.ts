@@ -49,6 +49,11 @@ export interface VerifyOutcome {
   readonly appUrl: AppUrl | null;
   /** The first page's load; null when the check stopped before it, or went no further than the sign-in. */
   readonly shot: Shot | null;
+  /**
+   * The failing step's own words as they came, never masked: for this daemon's own records and for the closed
+   * sentences a lane may read, not for anything that leaves. Null when nothing failed.
+   */
+  readonly raw: string | null;
 }
 
 export interface AppVerifier {
@@ -103,6 +108,7 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
       rest: Partial<Pick<AppVerdict, 'problem' | 'exitCode' | 'tail'>> = {},
       appUrl: AppUrl | null = null,
       shot: Shot | null = null,
+      raw: string | null = null,
     ): VerifyOutcome => {
       const at = deps.now();
       return {
@@ -119,6 +125,7 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
         },
         appUrl,
         shot,
+        raw,
       };
     };
     if (gone()) return stopped();
@@ -126,10 +133,13 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
     const start = await request.start(signal);
     if (gone()) return stopped();
     if (!start.up)
-      return finish(appStartStep(start), {
-        problem: deps.prose(start.problem),
-        tail: deps.tail(start.tail),
-      });
+      return finish(
+        appStartStep(start),
+        { problem: deps.prose(start.problem), tail: deps.tail(start.tail) },
+        null,
+        null,
+        start.problem,
+      );
     const { appUrl } = start;
 
     const saved = deps.project(request.projectId);
@@ -139,6 +149,8 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
       : saved;
     const command = project.devLoginCommand;
     const where = request.copy === null ? CommandRunPlace.Folder : CommandRunPlace.Copy;
+    // A dev login that only runs in a copy has not run in the folder: that is no sign-in, so nothing is noted.
+    let signInRan = command !== null;
     // An unsaved login never speaks for the saved command.
     const record = (
       ok: boolean,
@@ -146,7 +158,7 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
       problem: string | null,
       output: string,
     ) => {
-      if (!unsaved && command !== null)
+      if (!unsaved && command !== null && signInRan)
         deps.ran?.(request.projectId, AppCommandIntent.SignIn, command, {
           ok,
           where,
@@ -167,8 +179,15 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
         if (step !== null) {
           const problem = deps.prose(result.problem);
           record(false, step, problem, result.output);
-          return finish(step, { problem, exitCode: result.exitCode, tail: result.output }, appUrl);
+          return finish(
+            step,
+            { problem, exitCode: result.exitCode, tail: result.output },
+            appUrl,
+            null,
+            result.problem,
+          );
         }
+        signInRan = false;
       }
     }
     if (request.through === VerifyThrough.App) {
@@ -180,17 +199,22 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
     if (gone()) return stopped();
     const step = shotStep(shot);
     const said =
-      step === VerifyStep.PageOverlay && shot.overlayText != null
-        ? shot.overlayText.slice(0, OVERLAY_SHOWN)
-        : shot.reason;
-    const problem = said === null ? null : deps.prose(said);
+      step === VerifyStep.PageOverlay && shot.overlayText != null ? shot.overlayText : shot.reason;
+    // Masked whole, then cut: a cut first could split a token the mask would have caught.
+    const problem = said === null ? null : deps.prose(said).slice(0, OVERLAY_SHOWN);
     // A page that landed elsewhere is a sign-in that did not hold; any other page trouble leaves the
     // sign-in itself as it was.
-    if (command !== null && storageState !== null)
+    if (command !== null && signInRan && storageState !== null)
       if (step === VerifyStep.SignInRedirect)
         record(false, step, 'The browser was signed in, but the page landed on another page', '');
       else record(true, null, null, '');
-    return finish(step, step === null ? {} : { problem }, appUrl, shot);
+    return finish(
+      step,
+      step === null ? {} : { problem },
+      appUrl,
+      shot,
+      step === null ? null : shot.reason,
+    );
   }
   return { verify };
 }

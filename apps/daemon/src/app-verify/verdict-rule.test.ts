@@ -1,9 +1,11 @@
 import { SignInCheckState, VerifyStep, type AppVerdict } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
+import type { ShotOutcome } from '../pictures';
 import {
   AppStartWhy,
   appStartStep,
   blocksStart,
+  failsSignIn,
   shotStep,
   signInCheckStateOf,
   signInFailStep,
@@ -15,8 +17,10 @@ import {
 // pass's start; why_new=core area (the one rule table behind a pass's Ready, Check Sign-in and the
 // copy tests); no_claim=the verifier runs the steps in order or the camera classifies a load.
 
-const shot = (outcome: string, extra: object = {}) =>
-  ({ outcome, png: null, cameraFailed: false, ...extra }) as Parameters<typeof shotStep>[0];
+const shot = (
+  outcome: ShotOutcome,
+  extra: Partial<Parameters<typeof shotStep>[0]> = {},
+): Parameters<typeof shotStep>[0] => ({ outcome, png: null, cameraFailed: false, ...extra });
 const PNG = new Uint8Array([1]);
 
 describe('the verdict rule', () => {
@@ -68,6 +72,15 @@ describe('the verdict rule', () => {
     expect(signInCheckStateOf(step)).toBe(state);
   });
 
+  it('counts only the dev login against the sign-in', () => {
+    const counted = Object.values(VerifyStep).filter(failsSignIn);
+    expect(counted).toEqual([
+      VerifyStep.SignInCommand,
+      VerifyStep.SignInOrigin,
+      VerifyStep.SignInRedirect,
+    ]);
+  });
+
   it('says what failed and on which page, with the problem when it has one', () => {
     const verdict = (failed: AppVerdict['failed'], problem: string | null): AppVerdict => ({
       failed,
@@ -85,6 +98,9 @@ describe('the verdict rule', () => {
     expect(verdictSentence(verdict(VerifyStep.PageNotFound, null))).toBe(
       '/people was not found (the app answered 404).',
     );
+    expect(
+      verdictSentence(verdict(VerifyStep.SignInRedirect, 'The browser could not sign in')),
+    ).toBe('The browser could not sign in');
     expect(verdictSentence(verdict(VerifyStep.AppStart, 'The app exited (exit 1)'))).toBe(
       'The app did not start: The app exited (exit 1)',
     );
