@@ -12,8 +12,8 @@ const TURN_RUNNING: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A chat's access as a header toggle: a dim shield while sandboxed, a warm shield-off on a soft tint with Full
- * access. One click flips it (`PATCH /chats/:chatId`, builder only); the tooltip says what each side means.
+ * A chat's access as a header toggle: a dim shield while sandboxed, a muted-orange shield-off with Full access, both
+ * subtle (no fill). One click flips it (`PATCH /chats/:chatId`, builder only); its hover card says what each side means.
  * Nothing shows once the work moved to a task or the chat is in the terminal. The daemon refuses a change
  * mid-turn or while the work moves, so the control says so and does nothing until then.
  */
@@ -21,11 +21,14 @@ export function ChatAccessControl({
   chat,
   conversation,
   onFailed,
+  compact = false,
 }: {
   readonly chat: ChatDto;
   readonly conversation: ConversationDto;
-  /** The daemon refused the change; the caller shows it under its header (`AccessRefusal`). */
-  readonly onFailed: (message: string) => void;
+  /** The daemon refused the change (its message), or a new change starts (null) and clears the last refusal; the caller shows it (`AccessRefusal`). */
+  readonly onFailed: (message: string | null) => void;
+  /** The size of a header's close button (Radar's) rather than the title row's icons. */
+  readonly compact?: boolean;
 }) {
   const patch = usePatchChat();
   const [carded, setCarded] = useState(false);
@@ -46,6 +49,7 @@ export function ChatAccessControl({
       ? 'Wait for the move to finish.'
       : null;
   const agent = conversation.capabilities.label;
+  const icon = compact ? 14 : 16;
   return (
     <HoverCard
       key={card}
@@ -59,8 +63,9 @@ export function ChatAccessControl({
     >
       <HoverCard.Target>
         <ActionIcon
-          variant={on ? 'light' : 'subtle'}
-          color={on ? 'orange' : 'gray'}
+          variant="subtle"
+          color={on ? 'orange.4' : 'gray'}
+          {...(compact ? { size: 'sm' } : {})}
           aria-label="Full access"
           aria-pressed={on}
           // Not `disabled`: the card must still open to say why.
@@ -69,6 +74,7 @@ export function ChatAccessControl({
           onClick={() => {
             setCard((n) => n + 1);
             if (waiting !== null) return;
+            onFailed(null);
             patch.mutate(
               { chatId: chat.id, fullAccess: !on },
               {
@@ -79,7 +85,11 @@ export function ChatAccessControl({
             );
           }}
         >
-          {on ? <IconShieldOff size={16} stroke={1.5} /> : <IconShield size={16} stroke={1.5} />}
+          {on ? (
+            <IconShieldOff size={icon} stroke={1.5} />
+          ) : (
+            <IconShield size={icon} stroke={1.5} />
+          )}
         </ActionIcon>
       </HoverCard.Target>
       <HoverCard.Dropdown>

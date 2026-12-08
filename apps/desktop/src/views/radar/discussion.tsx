@@ -164,8 +164,13 @@ export function DiscussionThread({
           <Text size="xs" c="dimmed">
             Discussion
           </Text>
-          <Group gap="xs" wrap="nowrap">
-            <ChatAccessControl chat={chat} conversation={conversation} onFailed={setAccessError} />
+          <Group gap="sm" wrap="nowrap">
+            <ChatAccessControl
+              chat={chat}
+              conversation={conversation}
+              onFailed={setAccessError}
+              compact
+            />
             <Anchor
               component="button"
               type="button"
