@@ -344,6 +344,15 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   ).toEqual(['server-shared', 'auth', 'orders', 'search']);
 
   await page.setViewportSize({ width: 1280, height: 900 });
+  // Find Pages reads the repository again and shows what it found before anything is saved: Billing,
+  // left out above, is offered unticked.
+  const findPages = page.getByRole('button', { name: 'Find Pages', exact: true });
+  await findPages.click();
+  const found = page.getByRole('dialog', { name: 'Suggestions for workbench' });
+  await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).not.toBeChecked();
+  await found.getByRole('button', { name: 'Cancel' }).click();
+  await expect(found).toHaveCount(0);
+  await expect(findPages).toBeFocused();
   await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
   await page.getByRole('checkbox', { name: 'People', exact: true }).check();
   await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
