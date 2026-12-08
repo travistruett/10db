@@ -9,6 +9,7 @@ import { guardrailHoldCardKey } from './guardrail-hold';
 import {
   chooseLandingHead,
   OUTSTANDING_RETRY_MS,
+  SKIP_BRANCH_NOT_FREE,
   UNKNOWN_MAX_ROUNDS,
   waitsForTurn,
   type LineCandidate,
@@ -185,6 +186,7 @@ export function createLandingLineRound(deps: {
         ctx.state.write((write) => {
           clearBatchNotice(write, root.id, NOTICE_KEY.landingLine);
         });
+      // The branch notice stays until a check of the local branch passes (the next choice of it).
       let mergeState: LineCandidate['mergeState'];
       if (
         read.mergeBlocked === MergeBlocked.Conflicts ||
@@ -248,8 +250,11 @@ export function createLandingLineRound(deps: {
             ? LandingProtection.UpToDate
             : protection;
         // What moved or left the watch since the last round ends what the line remembered of it.
+        // A skip for a branch that is not free is checked again each round: dropping the local commits
+        // frees it without GitHub's head moving.
         for (const [id, skip] of line.skipped)
-          if (entry.heads.get(id) !== skip.head) line.skipped.delete(id);
+          if (entry.heads.get(id) !== skip.head || skip.why === SKIP_BRANCH_NOT_FREE)
+            line.skipped.delete(id);
         const { outstanding } = line;
         if (outstanding !== null && entry.heads.get(outstanding.batchId) !== outstanding.fromHead)
           line.outstanding = null;
@@ -290,6 +295,10 @@ export function createLandingLineRound(deps: {
           const candidate = entry.candidates.find((c) => c.batchId === choice.batchId);
           if (candidate === undefined) break;
           const prior = line.outstanding;
+          const triesBefore =
+            prior?.batchId === choice.batchId && prior.fromHead === choice.expectedHead
+              ? prior.tries
+              : 0;
           try {
             // Catching up, retrying or a fix working is over by itself: the line waits.
             const working = landing.lineBusyNow(choice.batchId);
@@ -297,28 +306,43 @@ export function createLandingLineRound(deps: {
               logger.info({ batchId: choice.batchId, busy: working }, 'landing line waits');
               break;
             }
-            // The local branch holds what GitHub's head lacks, or can't be checked: nothing here ends
-            // that by itself, so the pull request is skipped until its head moves.
-            const busy = await landing.lineBusy(choice.batchId, choice.expectedHead, signal);
-            if (busy !== null) {
-              line.skipped.set(choice.batchId, { head: choice.expectedHead, why: busy });
+            const branch = await landing.lineBusy(choice.batchId, choice.expectedHead, signal);
+            // Busy ends by itself, and a check that failed says nothing of the branch: the line waits.
+            if (branch.kind === 'busy' || branch.kind === 'unchecked') {
+              logger.info({ batchId: choice.batchId, why: branch.why }, 'landing line waits');
+              break;
+            }
+            // The local branch holds what GitHub's head lacks: nothing here ends that, so the pull
+            // request is left out of the line and checked again next round.
+            if (branch.kind === 'not_free') {
+              line.skipped.set(choice.batchId, {
+                head: choice.expectedHead,
+                why: SKIP_BRANCH_NOT_FREE,
+              });
               ctx.state.write((write) => {
                 setBatchNotice(
                   write,
                   choice.batchId,
-                  landingLineNotices.branchNotFree(entry.base, choice.expectedHead, busy),
+                  landingLineNotices.branchNotFree(entry.base, choice.expectedHead, branch.why),
                 );
               });
               continue;
             }
-            const same =
-              prior?.batchId === choice.batchId && prior.fromHead === choice.expectedHead;
+            // Free: the notice of an earlier round's check goes.
+            if (
+              getBatch(ctx.state.db, choice.batchId).notices.some(
+                (n) => n.key === NOTICE_KEY.landingLineBranch,
+              )
+            )
+              ctx.state.write((write) => {
+                clearBatchNotice(write, choice.batchId, NOTICE_KEY.landingLineBranch);
+              });
             // Set before the request: a restart or a crash then never asks twice for one head.
             line.outstanding = {
               batchId: choice.batchId,
               fromHead: choice.expectedHead,
               at: now,
-              tries: same ? prior.tries + 1 : 1,
+              tries: triesBefore + 1,
             };
             deps.onWork();
             const result = await ctx.gh.prUpdateBranch(
@@ -357,11 +381,8 @@ export function createLandingLineRound(deps: {
           } catch (error) {
             if (stopped()) return;
             // No answer: the head is asked about again after the wait, and this was no try.
-            line.outstanding =
-              prior === null || line.outstanding === null
-                ? line.outstanding
-                : { ...line.outstanding, tries: prior.tries };
-            if (line.outstanding !== null) line.outstanding = { ...line.outstanding, at: now };
+            if (line.outstanding !== null)
+              line.outstanding = { ...line.outstanding, tries: triesBefore, at: now };
             logger.warn(
               { batchId: choice.batchId, err: detailOf(error) },
               'could not update a pull request',

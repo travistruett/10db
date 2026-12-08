@@ -39,7 +39,7 @@ function watching(): { asked: string[]; w: PrWatch } {
     landing: {
       catchUp: (id) => asked.push(`catch-up ${id}`),
       lineBusyNow: () => null,
-      lineBusy: () => Promise.resolve(null),
+      lineBusy: () => Promise.resolve({ kind: 'free' } as const),
       catchUpToBase: () => true,
       restartCi: (id) => {
         asked.push(`restart-ci ${id}`);

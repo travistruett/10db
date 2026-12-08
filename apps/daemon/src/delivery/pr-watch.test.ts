@@ -305,7 +305,7 @@ describe('the pull request watch', () => {
         landing: {
           catchUp: (id) => asked.push(`catch-up ${id}`),
           lineBusyNow: () => null,
-          lineBusy: () => Promise.resolve(null),
+          lineBusy: () => Promise.resolve({ kind: 'free' } as const),
           catchUpToBase: () => true,
           restartCi: (id) => {
             asked.push(`restart-ci ${id}`);
@@ -455,7 +455,7 @@ describe('a pull request whose head never got its required checks', () => {
       landing: {
         catchUp: (id) => asked.push(`catch-up ${id}`),
         lineBusyNow: () => null,
-        lineBusy: () => Promise.resolve(null),
+        lineBusy: () => Promise.resolve({ kind: 'free' } as const),
         // A restart held by a drain is asked about and does nothing, as the shipper's is.
         catchUpToBase: () => true,
         restartCi: (id) => {

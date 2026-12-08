@@ -45,6 +45,19 @@ export type LineChoice =
   | { readonly kind: 'update'; readonly batchId: BatchId; readonly expectedHead: string };
 
 /** How long a head may be in flight before it leaves the line. */
+/** What the local checkout says of a pull request's branch before the line asks GitHub to update it. */
+export type LineBranchCheck =
+  | { readonly kind: 'free' }
+  /** A catch-up, retry, CI fix or unpushed merge works on it; that ends by itself. */
+  | { readonly kind: 'busy'; readonly why: string }
+  /** The local branch holds commits GitHub's head lacks; only the builder ends that. */
+  | { readonly kind: 'not_free'; readonly why: string }
+  /** The check itself failed (git or the network): it says nothing of the branch. */
+  | { readonly kind: 'unchecked'; readonly why: string };
+
+/** The skip of a head whose local branch is not free; it is checked again every round. */
+export const SKIP_BRANCH_NOT_FREE = 'the local branch is not free';
+
 export const IN_FLIGHT_MAX_MS = 60 * 60_000;
 /** How long an accepted update may leave the head unchanged before it is asked again. */
 export const OUTSTANDING_RETRY_MS = 15 * 60_000;

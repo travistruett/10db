@@ -64,6 +64,7 @@ import {
 } from './ci-stop';
 import { ghCall, postIn, raiseIn, rewriteIn, withdrawIn, type DeliveryContext } from './context';
 import { clearGuardrailHold } from './guardrail-hold-card';
+import type { LineBranchCheck } from './landing-line';
 import { createLandingLineRound, landsItself } from './landing-line-round';
 import type { LandingProtections } from './landing-protection';
 import { recordLanding } from './landing-record';
@@ -200,7 +201,7 @@ export interface PullRequestLanding {
    * `lineBusyNow`, and whether the local branch holds a commit GitHub's head `head` lacks. Asked of
    * the one pull request the line chose, right before it asks GitHub to update it.
    */
-  lineBusy(batchId: BatchId, head: string, signal: AbortSignal): Promise<string | null>;
+  lineBusy(batchId: BatchId, head: string, signal: AbortSignal): Promise<LineBranchCheck>;
 }
 
 const STATE_OF: Record<PrState, PullRequestState> = {
