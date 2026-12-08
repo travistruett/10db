@@ -29,6 +29,8 @@ export function ChatAccessControl({
 }) {
   const patch = usePatchChat();
   const [carded, setCarded] = useState(false);
+  // A click remounts the card closed, so it never sits over the menu beside the icon.
+  const [card, setCard] = useState(0);
   const preview = useFullAccessPreview(chat.id, carded);
   if (
     chat.taskId !== null ||
@@ -46,6 +48,7 @@ export function ChatAccessControl({
   const agent = conversation.capabilities.label;
   return (
     <HoverCard
+      key={card}
       width={300}
       position="bottom-end"
       withArrow
@@ -64,6 +67,7 @@ export function ChatAccessControl({
           aria-disabled={waiting !== null}
           data-disabled={waiting !== null}
           onClick={() => {
+            setCard((n) => n + 1);
             if (waiting !== null) return;
             patch.mutate(
               { chatId: chat.id, fullAccess: !on },
