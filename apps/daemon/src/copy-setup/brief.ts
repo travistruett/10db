@@ -10,6 +10,7 @@ import {
   type TaskInput,
 } from '@10db/contracts';
 import { COPY_RUN_FOLDER_PREFIX } from '../git';
+import { projectScopedHazards } from './lane-hazards';
 
 // The setup session's task (spec §5.3): its description is the session's brief. The task is 10db's own
 // errand in one pass's copy and is never listed on the Board.
@@ -24,6 +25,13 @@ function setupArea(project: Pick<ProjectDto, 'areas'>): string | null {
     project.areas.find((a) => a.role !== AreaRole.Page) ??
     project.areas[0];
   return area?.name ?? null;
+}
+
+/** The names of the project-scoped hazards that list commands: the ones the guard asks about when unclaimed. */
+function setupHazardNames(project: Pick<ProjectDto, 'hazards'>): string[] {
+  return projectScopedHazards(project.hazards)
+    .filter((h) => h.commands.length > 0)
+    .map((h) => h.name);
 }
 
 /** Where the builder's own stack answers, as a sentence part that ends the clause it sits in. */
@@ -59,6 +67,7 @@ export interface CopySetupBrief {
     ProjectDto,
     | 'name'
     | 'areas'
+    | 'hazards'
     | 'copyTeardownCommand'
     | 'appUrl'
     | 'copyAppCommand'
@@ -120,7 +129,9 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
     acceptanceCriteria: [
       `${SAVE_COPY_SETUP_TOOL} was called with commands that ran and exited 0, or ${CANNOT_SET_UP_COPY_TOOL} was called with plain words`,
     ],
-    areas: [area],
+    // The run starts holding the project-scoped hazards that name commands, so the guard lets its start
+    // script run those commands instead of refusing them as unread; a busy one shows as a wait.
+    areas: [area, ...setupHazardNames(project)],
     rigor: Rigor.Light,
   };
 }
