@@ -309,7 +309,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
 
   // Full access: the header toggle is off, one click turns it on, a reload keeps it and one click turns it off.
   await page.setViewportSize({ width: 1280, height: 900 });
-  const access = page.getByRole('button', { name: 'Full access' });
+  const access = page.getByRole('button', { name: 'Full access', exact: true });
   await expect(access).toHaveAttribute('aria-pressed', 'false');
   await access.click();
   await expect(access).toHaveAttribute('aria-pressed', 'true');

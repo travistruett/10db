@@ -6,7 +6,7 @@ import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
 import { usePatchChat } from '../../daemon/chat-queries';
 import { TitleRow } from '../../shell/title-row';
 import { canOpenTerminal } from './can-open-terminal';
-import { ChatAccessControl } from './full-access';
+import { AccessRefusal, ChatAccessControl } from './full-access';
 import { OriginLink } from './origin-link';
 import { SessionMenuItems, type SessionActions } from './session-menu';
 import { TerminalButton } from './terminal-button';
@@ -111,6 +111,7 @@ export function SessionTitle({
 }: SessionTitleProps) {
   const [typing, setEditing] = useState(false);
   const [askedHere, setAskedHere] = useState(false);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const editing = typing || renaming;
   // Only a session the agent can take to a terminal, and not one in it already or sealed.
   const offersTerminal = projectPath !== null && canOpenTerminal(conversation);
@@ -131,7 +132,19 @@ export function SessionTitle({
       actions={
         <>
           {chat.from === null ? null : <OriginLink from={chat.from} />}
-          <ChatAccessControl chat={chat} conversation={conversation} />
+          <AccessRefusal
+            message={accessError}
+            onClose={() => {
+              setAccessError(null);
+            }}
+          />
+          <ChatAccessControl
+            chat={chat}
+            conversation={conversation}
+            onFailed={(message) => {
+              setAccessError(message);
+            }}
+          />
           {steps}
           {offersTerminal ? (
             <TerminalButton

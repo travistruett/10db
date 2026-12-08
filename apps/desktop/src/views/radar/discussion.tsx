@@ -39,7 +39,7 @@ import {
 import { EdgeShadows, ScrollPane } from '../../shell/scroll-edges';
 import { px, storedWidth } from '../../shell/stored-width';
 import type { HiddenEdges } from '../../shell/use-hidden-edges';
-import { ChatAccessControl } from '../sessions/full-access';
+import { AccessRefusal, ChatAccessControl } from '../sessions/full-access';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { DockedModel } from './topic-conversation';
 import { useDiscussionHidden } from './discussion-hidden';
@@ -111,6 +111,7 @@ export function DiscussionThread({
 }) {
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const [, setHidden] = useDiscussionHidden(chat.id);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const { items } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
   const open = useConversationCards(chat.conversationId);
@@ -164,7 +165,7 @@ export function DiscussionThread({
             Discussion
           </Text>
           <Group gap="xs" wrap="nowrap">
-            <ChatAccessControl chat={chat} conversation={conversation} />
+            <ChatAccessControl chat={chat} conversation={conversation} onFailed={setAccessError} />
             <Anchor
               component="button"
               type="button"
@@ -191,6 +192,12 @@ export function DiscussionThread({
           </Group>
         </Group>
       </Box>
+      <AccessRefusal
+        message={accessError}
+        onClose={() => {
+          setAccessError(null);
+        }}
+      />
       <Box className={column ? classes['column'] : classes['rest']}>
         {notice}
         <Box

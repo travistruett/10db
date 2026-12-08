@@ -1,4 +1,4 @@
-import { ConversationState, type ChatDto, type ConversationDto } from '@10db/contracts';
+import { ConversationState, WorkPlace, type ChatDto, type ConversationDto } from '@10db/contracts';
 import { ActionIcon, Alert, HoverCard, List, Stack, Text } from '@mantine/core';
 import { IconShield, IconShieldOff } from '@tabler/icons-react';
 import { useState } from 'react';
@@ -14,18 +14,20 @@ const TURN_RUNNING: ReadonlySet<string> = new Set([
 /**
  * A chat's access as a header toggle: a dim shield while sandboxed, a warm shield-off on a soft tint with Full
  * access. One click flips it (`PATCH /chats/:chatId`, builder only); the tooltip says what each side means.
- * Nothing shows once the work moved to a task or the chat is in the terminal. A running turn keeps its access;
- * the change starts with the next message.
+ * Nothing shows once the work moved to a task or the chat is in the terminal. The daemon refuses a change
+ * mid-turn or while the work moves, so the control says so and does nothing until then.
  */
 export function ChatAccessControl({
   chat,
   conversation,
+  onFailed,
 }: {
   readonly chat: ChatDto;
   readonly conversation: ConversationDto;
+  /** The daemon refused the change; the caller shows it under its header (`AccessRefusal`). */
+  readonly onFailed: (message: string) => void;
 }) {
   const patch = usePatchChat();
-  const [dismissedError, setDismissedError] = useState<unknown>(null);
   const [carded, setCarded] = useState(false);
   const preview = useFullAccessPreview(chat.id, carded);
   if (
@@ -36,76 +38,92 @@ export function ChatAccessControl({
     return null;
   }
   const on = chat.fullAccess;
-  const running = TURN_RUNNING.has(conversation.state);
+  const waiting = TURN_RUNNING.has(conversation.state)
+    ? 'Waits for the turn to end. Stop the turn to change it now.'
+    : chat.work?.place === WorkPlace.Moving
+      ? 'Wait for the move to finish.'
+      : null;
   const agent = conversation.capabilities.label;
   return (
-    <>
-      {patch.isError && patch.error !== dismissedError ? (
-        <Alert
-          color="red"
-          py={2}
-          role="alert"
-          withCloseButton
-          onClose={() => {
-            setDismissedError(patch.error);
+    <HoverCard
+      width={300}
+      position="bottom-end"
+      withArrow
+      openDelay={150}
+      onOpen={() => {
+        setCarded(true);
+      }}
+    >
+      <HoverCard.Target>
+        <ActionIcon
+          variant={on ? 'light' : 'subtle'}
+          color={on ? 'orange' : 'gray'}
+          aria-label="Full access"
+          aria-pressed={on}
+          // Not `disabled`: the card must still open to say why.
+          aria-disabled={waiting !== null}
+          data-disabled={waiting !== null}
+          onClick={() => {
+            if (waiting !== null) return;
+            patch.mutate(
+              { chatId: chat.id, fullAccess: !on },
+              {
+                onError: (error) => {
+                  onFailed(error.message);
+                },
+              },
+            );
           }}
         >
-          {patch.error.message}
-        </Alert>
-      ) : null}
-      <HoverCard
-        width={300}
-        position="bottom-end"
-        withArrow
-        openDelay={150}
-        onOpen={() => {
-          setCarded(true);
-        }}
-      >
-        <HoverCard.Target>
-          <ActionIcon
-            variant={on ? 'light' : 'subtle'}
-            color={on ? 'orange' : 'gray'}
-            aria-label="Full access"
-            aria-pressed={on}
-            onClick={() => {
-              patch.mutate({ chatId: chat.id, fullAccess: !on });
-            }}
-          >
-            {on ? <IconShieldOff size={16} stroke={1.5} /> : <IconShield size={16} stroke={1.5} />}
-          </ActionIcon>
-        </HoverCard.Target>
-        <HoverCard.Dropdown>
-          <Stack gap={6}>
-            <Text size="sm" fw={500}>
-              {on ? 'Full Access' : 'Sandboxed'}
-            </Text>
-            <Text size="xs">
-              {on
-                ? `This chat can run as ${agent} does in your terminal:`
-                : `This chat runs inside 10db’s sandbox. Full access lets it run as ${agent} does in your terminal:`}
-            </Text>
-            <List size="xs" spacing={2}>
-              <List.Item>Run any command and write anywhere you can.</List.Item>
-              <List.Item>Reach any host.</List.Item>
-              {(preview.data?.notes ?? []).map((note) => (
-                <List.Item key={note}>{note}</List.Item>
-              ))}
-              <List.Item>Load this project’s own settings, hooks and MCP servers too.</List.Item>
-            </List>
+          {on ? <IconShieldOff size={16} stroke={1.5} /> : <IconShield size={16} stroke={1.5} />}
+        </ActionIcon>
+      </HoverCard.Target>
+      <HoverCard.Dropdown>
+        <Stack gap={6}>
+          <Text size="sm" fw={500}>
+            {on ? 'Full Access' : 'Sandboxed'}
+          </Text>
+          <Text size="xs">
+            {on
+              ? `This chat can run as ${agent} does in your terminal:`
+              : `This chat runs inside 10db’s sandbox. Full access lets it run as ${agent} does in your terminal:`}
+          </Text>
+          <List size="xs" spacing={2}>
+            <List.Item>Run any command and write anywhere you can.</List.Item>
+            <List.Item>Reach any host.</List.Item>
+            {(preview.data?.notes ?? []).map((note) => (
+              <List.Item key={note}>{note}</List.Item>
+            ))}
+            <List.Item>Load this project’s own settings, hooks and MCP servers too.</List.Item>
+          </List>
+          <Text size="xs" c="dimmed">
+            {on
+              ? 'It still asks before a force push, a production deploy or deleting files it didn’t make. Click to sandbox it again.'
+              : 'Board tasks are never affected. It starts with your next message.'}
+          </Text>
+          {waiting === null ? null : (
             <Text size="xs" c="dimmed">
-              {on
-                ? 'It still asks before a force push, a production deploy or deleting files it didn’t make. Click to sandbox it again.'
-                : 'Board tasks are never affected. Starts with your next message.'}
+              {waiting}
             </Text>
-            {running ? (
-              <Text size="xs" c="dimmed">
-                A turn is running: the change applies from the next message.
-              </Text>
-            ) : null}
-          </Stack>
-        </HoverCard.Dropdown>
-      </HoverCard>
-    </>
+          )}
+        </Stack>
+      </HoverCard.Dropdown>
+    </HoverCard>
+  );
+}
+
+/** The daemon's refusal of an access change, a dismissible red alert under the header that asked. */
+export function AccessRefusal({
+  message,
+  onClose,
+}: {
+  readonly message: string | null;
+  readonly onClose: () => void;
+}) {
+  if (message === null) return null;
+  return (
+    <Alert color="red" py={2} role="alert" withCloseButton onClose={onClose}>
+      {message}
+    </Alert>
   );
 }

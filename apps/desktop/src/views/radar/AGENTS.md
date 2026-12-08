@@ -91,7 +91,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   an approval card, a question or a judge's hold is answered there. It also asks where the work happens: while its chat's work state is
   choosing, `docked-work-choice.tsx` docks Sessions' `WorkBar` over the composer, wired as `chat-tab.tsx` wires it
   (`POST /chats/:id/work`; Esc hides it by `barHidden`, keyed by `askedAt`), and the turn resumes by itself once the builder picks. On the report page the thread, its
-  header (a 36 px band, text centred), messages and working line share the report's reading column
+  header's content (a 36 px band whose background and hairline span the pane; its text stays in the column), messages and working line share the report's reading column
   (`DiscussionThread`'s `column`). Every docked composer offers model and effort; the Workbench page composer talks to a
   pass's task session, not a chat, and keeps none.
 - A report's name is `runLabel` (`run.name`, then the topic's, then the input) in the rail, Home, the title and the
