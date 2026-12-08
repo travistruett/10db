@@ -11,7 +11,9 @@ copy or a pass's copy may: its brief names the command and the guard lets that o
 project with no Copy App Command is unchanged, and QA there checks by reading.
 
 A QA step that may run the command, in a local or a pull-request copy, has `PORT` and `TENDB_APP_URL` set in its
-shell to the copy's own port (`copyAppPort`), the port the copy's pictures and its teardown are told. No other
+shell to the copy's own port (`copyAppPort`), the port the copy's pictures and its teardown are told. A QA step
+in a pass's copy gets the port 10db picked for the pass's app instead, or neither variable while it has none: a
+command run on another port would start the pass's stack there and end the preview the builder watches. No other
 session of a lane gets them. This is the daemon's work, the same on a Claude plan, through Bedrock or an API key,
 and on a ChatGPT/Codex plan.
 
