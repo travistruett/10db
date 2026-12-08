@@ -21,7 +21,8 @@ export interface CopyTeardown {
    */
   run(input: {
     readonly project: ProjectDto;
-    readonly batchId: BatchId;
+    /** Null for a test of the project's commands, whose copy belongs to no batch. */
+    readonly batchId: BatchId | null;
     readonly copyId: CopyId;
     readonly command: string;
     /** The port the copy's app had, set as `PORT` as it was for the app; null when the copy never had one. */
@@ -52,7 +53,7 @@ export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
         deps.dataDir,
         'logs',
         'teardown',
-        `batch-${input.batchId}-${String(deps.clock.now().getTime())}.log`,
+        `${input.batchId === null ? `try-${input.copyId}` : `batch-${input.batchId}`}-${String(deps.clock.now().getTime())}.log`,
       );
       deps.logger.info({ batchId: input.batchId, logPath }, 'copy teardown started');
       const result = await deps.gate.run({

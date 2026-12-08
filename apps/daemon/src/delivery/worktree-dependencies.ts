@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import {
   BatchId,
   PassCopyDependencies,
-  type CopyId,
+  CopyId,
   type PermissionRuleDto,
   type ProjectDto,
   type ProjectId,
@@ -458,7 +458,12 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
           deps.gate.run({
             project: { repoPath: worktree, sandboxLoopback: project.sandboxLoopback },
             command: installCommand(pnpm, mode, packageDir, nodeBinDir),
-            copyId: owner.kind === 'batch' ? deps.copyIdOf(BatchId.parse(owner.id)) : null,
+            copyId:
+              owner.kind === 'batch'
+                ? deps.copyIdOf(BatchId.parse(owner.id))
+                : owner.kind === 'try'
+                  ? CopyId.parse(owner.id.slice('try_'.length))
+                  : null,
             logPath: attemptLog,
             timeoutMs: deps.timeoutMs,
             env,
