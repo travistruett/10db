@@ -1,4 +1,5 @@
 import {
+  AppPreviewStep,
   CommandRunPlace,
   CommandTestStep,
   PROJECT_FILE_NAME,
@@ -263,7 +264,9 @@ export function AppCommandsCard({
       <Box px="md" py="sm">
         <AppPreviewHealthLine projectId={project.id} />
       </Box>
-      {file === undefined || file.problem === null ? null : (
+      {file === undefined ||
+      file.problem === null ||
+      commands.data?.health.step === AppPreviewStep.ProjectFile ? null : (
         <Text size="sm" c="red" px="md" py="sm">
           {`${PROJECT_FILE_NAME} isn't used, so these commands come from Settings. ${file.problem}`}
         </Text>
