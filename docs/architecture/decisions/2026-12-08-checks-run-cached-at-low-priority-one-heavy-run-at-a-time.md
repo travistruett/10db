@@ -16,7 +16,8 @@
   budget's variables and `TMPDIR` through without keying on them; `**/.env*` is no input, since a sandbox cannot
   read one.
 - **The cache is per checkout:** `node_modules/.vite/task-cache`, so a new worktree starts empty. CI turns task
-  caching off (`run.cache.tasks` is `!CI`): a fresh checkout has nothing to hit, and a stale hit there could
+  caching off (`run.cache.tasks` is `!CI`), and so does a run with no `TENDB_TREE_KEY`, such as a hand-run
+  `vp run knip`, which would otherwise replay under a constant key: a fresh checkout has nothing to hit, and a stale hit there could
   hide a run.
 - **Heavy runs are low priority and take one Mac-wide slot.** `scripts/heavy-slot.sh <command…>` makes the
   directory `~/.10db/run/heavy.lock` (`mkdir` is the lock; `holder` inside holds pid, start time and command),

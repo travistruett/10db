@@ -135,7 +135,7 @@ export default defineConfig({
   run: {
     // CI starts from a clean checkout, so a cache there could only hide a run; locally the cache is
     // node_modules/.vite/task-cache of the checkout, so each worktree has its own.
-    cache: { tasks: !process.env['CI'], scripts: false },
+    cache: { tasks: !process.env['CI'] && Boolean(process.env['TENDB_TREE_KEY']), scripts: false },
     tasks: {
       // The whole-repo lint with types: `vp run check` replays it when nothing it reads changed.
       check: {
