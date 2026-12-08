@@ -20,6 +20,7 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   maxLanes: { label: 'Most Tasks at Once', section: General },
   autoStart: { label: 'Auto-start', section: General },
   autoStartPerDay: { label: 'Tasks a Day', section: General },
+  answerFromRecords: { label: 'Answer From Records', section: General },
   handoffPct: { label: 'Fresh Session', section: General },
   nudgePct: { label: 'Firm Reminder', section: General },
   humanWaitMinutes: { label: 'Wait for Your Answer', section: General },

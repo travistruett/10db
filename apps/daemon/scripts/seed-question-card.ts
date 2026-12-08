@@ -8,6 +8,7 @@ import {
   GuardrailDiffDetail,
   InboxKind,
   InboxOption,
+  mintId,
   withBrief,
   PersonInput,
   ProjectId,
@@ -16,8 +17,10 @@ import {
 } from '@10db/contracts';
 import {
   createStore,
+  getProject,
   insertInboxItem,
   insertPerson,
+  insertTask,
   openDatabase,
   setAppSetting,
   type Json,
@@ -25,6 +28,7 @@ import {
 import { z } from 'zod';
 import { PRODUCT_CALL_OPTIONS } from '../src/acceptance';
 import {
+  answerFromRecord,
   BY_ANSWER,
   CardTier,
   decidedByBuilder,
@@ -39,7 +43,8 @@ import {
  * through `ask_human`; the check is about routing it from the card, so the row is written straight into
  * the database file of a daemon that is idle. It may also sign in Slack workspaces (the `slack.workspaces`
  * setting, with no token) and add people with their contacts. With `acceptance` it writes an acceptance card
- * instead, as the acceptance check raises one, for the Inbox check. Usage: seed-question-card.ts <database> <json>
+ * instead, as the acceptance check raises one, for the Inbox check. With `repeated` no open card is written: a new
+ * task asks the question again. Usage: seed-question-card.ts <database> <json>
  */
 const Seed = z.object({
   projectId: ProjectId,
@@ -64,6 +69,8 @@ const Seed = z.object({
     .object({ root: z.string().min(1), path: z.string().min(1), diff: GuardrailDiffDetail })
     .nullable()
     .default(null),
+  /** A new task's run asks this question again, through the rule that answers a repeat from the record. */
+  repeated: z.boolean().default(false),
 });
 
 const [databasePath, json] = process.argv.slice(2);
@@ -93,7 +100,31 @@ const acceptanceDetail = (acceptance: AcceptanceDetail) => {
   return seed.brief === null ? declared : withBrief(declared, seed.brief, seed.options);
 };
 const { unproven } = seed;
-if (unproven !== null) {
+if (seed.repeated) {
+  // A run's `ask_human` of a question the builder has answered. The run is only named on the card.
+  const answered = store.write((ctx) => {
+    const task = insertTask(ctx, seed.projectId, {
+      title: `Ask again: ${seed.title}`,
+      acceptanceCriteria: ['an answer'],
+      areas: [getProject(ctx.tx, seed.projectId).areas[0]?.name ?? 'repo'],
+    });
+    return answerFromRecord(ctx, {
+      projectId: seed.projectId,
+      taskId: task.id,
+      workstreamId: mintId('Workstream'),
+      sessionId: null,
+      category: QuestionCategory.Product,
+      title: seed.title,
+      topic: null,
+      options: seed.options,
+      urgency: Urgency.Normal,
+      context: [seed.body],
+      oneWayDoor: false,
+      prerequisite: false,
+    });
+  }).value;
+  if (answered === null) throw new Error('no record answered the repeated question');
+} else if (unproven !== null) {
   // The card of a landed run's checks that fix tasks could not prove, as `raiseUnprovenOutOfMoves` raises it. It
   // names no run, so its answers act on nothing.
   const { options, detail, brief } = outOfMovesFields({

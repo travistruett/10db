@@ -388,6 +388,8 @@ export const projects = sqliteTable('projects', {
   autoStart: integer('auto_start', { mode: 'boolean' }).notNull().default(false),
   /** The most tasks the lane pull starts in a day. */
   autoStartPerDay: integer('auto_start_per_day').notNull().default(10),
+  /** A run's repeat of a question the builder answered gets that answer. */
+  answerFromRecords: integer('answer_from_records', { mode: 'boolean' }).notNull().default(false),
   delivery: text('delivery').$type<Delivery>().notNull().default('local'),
   baseBranch: text('base_branch').notNull().default('main'),
   /** What a finished task's pull request does unless its task says otherwise. */

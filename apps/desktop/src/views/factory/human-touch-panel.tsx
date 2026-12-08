@@ -36,6 +36,7 @@ const COLUMNS = [
   'Look',
   'Cards',
   'Per task',
+  'From records',
   'Waited on an answer',
   'Waited on a retry',
 ] as const;
@@ -57,6 +58,7 @@ function DayRow({ day }: { readonly day: HumanTouchDayDto }) {
       <Table.Td>{day.watchpoint}</Table.Td>
       <Table.Td>{day.cards}</Table.Td>
       <Table.Td>{perTask(day.cardsPerTask)}</Table.Td>
+      <Table.Td>{day.fromRecords}</Table.Td>
       <Table.Td>{`${String(Math.round(day.waitingMinutes))} min`}</Table.Td>
       <Table.Td>{`${String(Math.round(day.failedMinutes))} min`}</Table.Td>
     </Table.Tr>
@@ -65,8 +67,9 @@ function DayRow({ day }: { readonly day: HumanTouchDayDto }) {
 
 /**
  * How often a person was needed, per day for the last 14: the Inbox cards raised by kind, the cards per
- * task that ran, the minutes work waited on an answer, and the minutes a failed run waited for a retry
- * (apart, so each figure says one thing). Days are UTC days, today first.
+ * task that ran, the questions answered from records (which are in none of the card counts), the minutes
+ * work waited on an answer, and the minutes a failed run waited for a retry (apart, so each figure says
+ * one thing). Days are UTC days, today first.
  */
 export function HumanTouchPanel({ projectId }: { readonly projectId: ProjectId | null }) {
   const touch = useHumanTouch(projectId);
@@ -74,8 +77,9 @@ export function HumanTouchPanel({ projectId }: { readonly projectId: ProjectId |
     <Stack gap="xs">
       <Title order={3}>Human Touch</Title>
       <Text size="sm" c="dimmed">
-        Cards raised each day, cards per task that ran, minutes work waited on an answer, and
-        minutes a failed run waited for a retry, counted apart (UTC days)
+        Cards raised each day, cards per task that ran, questions answered from your records,
+        minutes work waited on an answer, and minutes a failed run waited for a retry, counted apart
+        (UTC days)
       </Text>
       {touch.isError ? (
         <Alert color="red" title="Couldn't load how often a person was needed">

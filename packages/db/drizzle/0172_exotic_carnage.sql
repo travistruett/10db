@@ -1,0 +1,1 @@
+ALTER TABLE `projects` ADD `answer_from_records` integer DEFAULT false NOT NULL;

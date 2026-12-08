@@ -30,6 +30,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"general","kind":"card","label":"Project"},
   {"section":"general","kind":"card","label":"Running Tasks"},
   {"section":"general","kind":"card","label":"When Work Is Finished"},
+  {"section":"general","kind":"row","label":"Answer From Records","description":"Answers a run's question with your earlier answer to the same one."},
   {"section":"general","kind":"row","label":"Archive This Project","description":"Hides this project everywhere and stops its activity. Nothing is deleted; restore it from Settings › Overview."},
   {"section":"general","kind":"row","label":"Auto-start","description":"Starts the top Ready task when a lane is free and nothing is queued."},
   {"section":"general","kind":"row","label":"Base Branch"},
