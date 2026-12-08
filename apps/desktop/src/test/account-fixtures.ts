@@ -22,6 +22,7 @@ export function accountDto(overrides: Partial<AccountDto> = {}): AccountDto {
     archived: false,
     isDefault: false,
     secretSet: false,
+    agent: { label: 'Claude Code', groupWord: 'Organization', signInPage: 'agent_opens' },
     createdAt: AT,
     updatedAt: AT,
     ...overrides,
