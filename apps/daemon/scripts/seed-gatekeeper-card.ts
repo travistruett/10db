@@ -17,5 +17,5 @@ if (!databasePath || !json) throw new Error('usage: seed-gatekeeper-card.ts <dat
 const seed = Seed.parse(JSON.parse(json));
 const store = createStore(openDatabase(databasePath));
 store.write((ctx) => {
-  flagCard(ctx, gatekeeperFlag(seed.projectId));
+  flagCard(ctx, gatekeeperFlag(seed.projectId, 25));
 });

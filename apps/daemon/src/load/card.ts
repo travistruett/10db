@@ -1,5 +1,6 @@
 import { StatusKind } from '@10db/contracts';
 import type { StatusHold } from '../status';
+import { isProgramScanner } from './culprits';
 import type { Culprit, Owner, OverloadNote, OverloadReport } from './guard';
 
 export const OVERLOAD_FOLD_KEY = 'machine-overloaded';
@@ -30,16 +31,16 @@ function whose(owner: Owner): string {
 /** The macOS services that follow every file a worktree's installs and test runs touch. */
 const FILE_WATCHERS = /(?:^|\/)(?:mds_stores|mdworker|fseventsd)/;
 
-/** The macOS services that assess each program the first time it runs: Gatekeeper, Xprotect, code signing. */
-const PROGRAM_SCANNERS = /(?:^|\/)(?:syspolicyd|XprotectService|amfid)(?:\s|$)/;
-
-/** Whether macOS's per-program security scan is among the busy processes. */
-export function scanningPrograms(culprits: readonly Culprit[]): boolean {
-  return culprits.some((c) => PROGRAM_SCANNERS.test(c.command));
+/** The macOS per-program security scan found busy in a sample: the CPU it used and whether its Inbox card is open. */
+export interface ProgramScan {
+  /** ps's percentage of the scanners together: 100 is one core. */
+  readonly cpu: number;
+  /** Whether the card that offers letting 10db's work skip the scan is open now. */
+  readonly offered: boolean;
 }
 
 /** What the builder can do about it, from who owns the busy processes. */
-function advice(culprits: readonly Culprit[]): string {
+function advice(culprits: readonly Culprit[], scan: ProgramScan | null): string {
   const left = culprits.filter((c) => c.owner.kind === 'ended-lane');
   const other = culprits.filter((c) => c.owner.kind === 'other');
   const parts: string[] = [];
@@ -47,15 +48,15 @@ function advice(culprits: readonly Culprit[]): string {
     parts.push(
       'Spotlight and the file-change watcher follow every file that worktrees’ installs and test runs touch. Two Inbox cards cut that: one for an older folder of hand-made worktrees Spotlight indexes (make them in a folder named *-worktrees.noindex, which it skips), and Remove Merged Worktrees, for the ones whose pull request merged. 10db’s own worktrees are already kept out of Spotlight and removed when their work ships.',
     );
-  if (scanningPrograms(culprits))
+  if (scan !== null)
     parts.push(
-      'macOS’s per-program security scan (Gatekeeper) checks every program a worktree’s installs and test runs start. An Inbox card offers letting 10db’s work skip it, and says what that costs.',
+      `macOS’s per-program security scan (Gatekeeper) is using ${String(Math.round(scan.cpu))}% of a core: it checks every program a worktree’s installs and test runs start.${scan.offered ? ' An Inbox card offers letting 10db’s work skip it, and says what that costs.' : ''}`,
     );
   if (left.length > 0)
     parts.push(
       `Stop what an ended task session left behind (${left.map((c) => `kill ${String(c.pid)}`).join(', ')}); 10db starts work again once the load falls.`,
     );
-  if (other.length === culprits.length)
+  if (culprits.length > 0 && other.length === culprits.length)
     parts.push('Nothing here is 10db’s, so only you can stop it; 10db waits.');
   else if (other.length > 0)
     parts.push(
@@ -64,25 +65,14 @@ function advice(culprits: readonly Culprit[]): string {
   return parts.join(' ');
 }
 
-/** The program's own name from a command line: `/Applications/Foo.app/Contents/MacOS/Foo --x` is `Foo`. */
-export function shortName(command: string): string {
-  const app = /([^/]+)\.app\//.exec(command);
-  if (app?.[1]) return app[1];
-  const first = command.trim().split(/\s+/)[0] ?? command;
-  return first.split('/').pop() ?? first;
-}
-
 /** What a busy macOS service or app is called to someone who does not know its process name. */
 function friendlyName(culprit: Culprit): string {
   if (culprit.owner.kind !== 'other') return '10db’s own work';
-  const name = shortName(culprit.command);
+  const name = culprit.name;
+  if (isProgramScanner(name)) return 'macOS’s program security scan';
   switch (name) {
     case 'fseventsd':
       return 'file indexing';
-    case 'syspolicyd':
-    case 'XprotectService':
-    case 'amfid':
-      return 'macOS’s program security scan';
     case 'mds':
     case 'mds_stores':
       return 'Spotlight';
@@ -98,12 +88,12 @@ export function busiestNames(culprits: readonly Culprit[], limit: number): strin
 }
 
 /** What the status line says while the Mac is overloaded, rewritten at each sample. */
-export function overloadStatus(report: OverloadReport): StatusHold {
+export function overloadStatus(report: OverloadReport, scan: ProgramScan | null): StatusHold {
   const load = `load ${String(Math.round(report.load))} on ${String(report.cores)} cores`;
   const what =
-    report.culprits.length === 0
+    report.culprits.length === 0 && scan === null
       ? '10db could not read which processes are using the CPU.'
-      : advice(report.culprits);
+      : advice(report.culprits, scan);
   return {
     kind: StatusKind.AdmissionHold,
     label: 'Mac overloaded',
@@ -112,7 +102,7 @@ export function overloadStatus(report: OverloadReport): StatusHold {
       `The load average is ${String(Math.round(report.load))} on ${String(report.cores)} cores and has stayed above twice that for several minutes. 10db starts no new task session or check until it falls, and starts them again by itself then. Tasks and checks already running carry on.\n\n${what}`.trimEnd(),
     busiest: busiestNames(report.culprits, 3),
     culprits: report.culprits.map((c) => ({
-      name: shortName(c.command),
+      name: c.name,
       cpuPct: Math.round(c.cpu),
       owner: whose(c.owner),
     })),

@@ -15,6 +15,8 @@ An Inbox card reaches it only through `CardOpens`'s `macos_settings` variant, wh
 constant. The https rule is unchanged: a link from agent text still opens only an `https:` address after the native
 confirm, and the allow list opens nothing wider than this pane.
 
+`apps/desktop/src/desktop/opener-scope.test.ts` checks that the list's only non-https entry is that address.
+
 The card is the Gatekeeper suggestion (`apps/daemon/src/load/gatekeeper-card.ts`).
 
 ## Why

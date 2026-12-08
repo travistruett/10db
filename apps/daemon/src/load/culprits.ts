@@ -116,6 +116,30 @@ function isUnder(path: string, dir: string): boolean {
   return path === dir || path.startsWith(`${dir}/`);
 }
 
+/**
+ * The macOS services that assess each program the first time it runs: Gatekeeper (`syspolicyd`), code
+ * signing (`amfid`) and Xprotect's scanners. Matched on the whole command, before it is shortened.
+ */
+const PROGRAM_SCANNERS = /(?:^|\/)(?:syspolicyd|amfid|xprotect\w*)(?:\s|$)/i;
+
+/** Whether `command` is one of the services that scan each program the first time it runs. */
+export function isProgramScanner(command: string): boolean {
+  return PROGRAM_SCANNERS.test(command);
+}
+
+/** The CPU the program scanners use together, as ps's percentage (100 is one core). */
+export function programScanCpu(rows: readonly ProcessRow[]): number {
+  return rows.filter((r) => isProgramScanner(r.command)).reduce((sum, r) => sum + r.cpu, 0);
+}
+
+/** The program's own name from a command line: `/Applications/Foo.app/Contents/MacOS/Foo --x` is `Foo`. */
+export function shortName(command: string): string {
+  const app = /([^/]+)\.app\//.exec(command);
+  if (app?.[1]) return app[1];
+  const first = command.trim().split(/\s+/)[0] ?? command;
+  return first.split('/').pop() ?? first;
+}
+
 function shortened(command: string): string {
   return command.length <= MAX_COMMAND ? command : `${command.slice(0, MAX_COMMAND - 1)}…`;
 }
@@ -188,6 +212,7 @@ export async function findCulprits(
     pid: proc.pid,
     cpu: proc.cpu,
     command: shortened(proc.command),
+    name: shortName(proc.command),
     owner: ownerOf(proc, byPid, facts, files.get(proc.pid) ?? []),
   }));
 }

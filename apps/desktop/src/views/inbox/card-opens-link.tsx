@@ -22,11 +22,17 @@ export function cardOpens(item: InboxItemDto): CardOpens | null {
 
 /**
  * A link to the place a card's fix is made: a Settings section, a macOS System Settings pane, a Radar report, or a file or folder on the Mac
- * whose daemon raised the card. A window showing another Mac names the path on it instead, since a `file://` link would
- * open this Mac's.
+ * whose daemon raised the card. A window showing another Mac names the path or pane on it instead, since a `file://` link
+ * or a System Settings address would open this Mac's.
  */
 export function CardOpensLink({ opens }: { readonly opens: CardOpens }) {
   const host = useRemoteHost();
+  if (opens.to === 'macos_settings' && host !== null)
+    return (
+      <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+        {`${opens.label}: in System Settings › Privacy & Security › Developer Tools on ${host.name}`}
+      </Text>
+    );
   if (opens.to === 'macos_settings')
     return <ExternalLink url={DEVELOPER_TOOLS_SETTINGS_URL} label={opens.label} asButton />;
   if (opens.to === 'path' && host !== null)

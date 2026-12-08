@@ -19,9 +19,10 @@ import type { Logger } from '../log';
 import { STATUS_HYSTERESIS_MS, type StatusService } from '../status';
 import { projectForMachineCard } from './card-project';
 import { GATEKEEPER_FOLD_KEY, gatekeeperFlag } from './gatekeeper-card';
-import { busiestNames, OVERLOAD_FOLD_KEY, overloadStatus, scanningPrograms } from './card';
+import { busiestNames, OVERLOAD_FOLD_KEY, overloadStatus, type ProgramScan } from './card';
 import {
   findCulprits,
+  programScanCpu,
   systemProcessSnapshot,
   type KnownProcesses,
   type ProcessSnapshot,
@@ -128,6 +129,9 @@ export interface LoadMonitorOptions extends Partial<
 
 const OVERLOAD_STATUS_KEY = 'overload';
 
+/** The program scanners must use this much of a core together, as ps's percentage, to be worth a card. */
+const PROGRAM_SCAN_MIN_CPU = 15;
+
 /** A hold shorter than this was never shown, so it earns no notice either. */
 const NOTICE_AFTER_MS = STATUS_HYSTERESIS_MS;
 
@@ -167,21 +171,52 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
   // The busiest names from the culprits gathered at the hold's start and at each sample after it.
   let busiest: string[] = [];
 
-  // The Gatekeeper card is raised once an overload names the scan; a repeat folds into the open card, and an
-  // answered one (Don't suggest this again) is never raised again.
-  let gatekeeperRaised = false;
-  function suggestDeveloperTools(report: OverloadReport): void {
-    if (gatekeeperRaised || !scanningPrograms(report.culprits)) return;
+  // The scanners' CPU in the latest `ps` read, taken from every process and not only the busiest few.
+  let scanCpu = 0;
+  const watched: ProcessSnapshot = {
+    rows: async () => {
+      const rows = await processes.rows();
+      scanCpu = programScanCpu(rows);
+      return rows;
+    },
+    files: (pids) => processes.files(pids),
+  };
+
+  // The Developer Tools card is raised once, on one project, however many the builder has: an answer or an
+  // open card on any of them ends the offer. Once it ends nothing is read again until a restart.
+  let offerEnded = false;
+  let offerFailureLogged = false;
+  function openOffer(): boolean {
+    return listProjects(db).some(
+      (p) => findOpenByFoldKey(db, p.id, GATEKEEPER_FOLD_KEY) !== undefined,
+    );
+  }
+  function programScan(): ProgramScan | null {
+    if (scanCpu < PROGRAM_SCAN_MIN_CPU) return null;
+    return { cpu: scanCpu, offered: openOffer() };
+  }
+  function suggestDeveloperTools(scan: ProgramScan | null): void {
+    if (offerEnded || scan === null) return;
     try {
+      const projects = listProjects(db);
+      if (projects.some((p) => hasAnsweredByFoldKey(db, p.id, GATEKEEPER_FOLD_KEY))) {
+        offerEnded = true;
+        return;
+      }
+      if (scan.offered) {
+        offerEnded = true;
+        return;
+      }
       const projectId = projectForMachineCard(db);
       if (projectId === null) return;
-      if (hasAnsweredByFoldKey(db, projectId, GATEKEEPER_FOLD_KEY)) return;
-      opts.inbox.flag(gatekeeperFlag(projectId));
-      gatekeeperRaised = true;
+      opts.inbox.flag(gatekeeperFlag(projectId, scan.cpu));
+      offerEnded = true;
     } catch (error) {
+      if (offerFailureLogged) return;
+      offerFailureLogged = true;
       opts.logger.error(
         { err: error instanceof Error ? error.message : String(error) },
-        'could not raise the Gatekeeper card',
+        'could not raise the Developer Tools card',
       );
     }
   }
@@ -218,7 +253,7 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
     ...(opts.sustainedMs === undefined ? {} : { sustainedMs: opts.sustainedMs }),
     ...(opts.clearFactor === undefined ? {} : { clearFactor: opts.clearFactor }),
     culprits: () =>
-      findCulprits(processes, () =>
+      findCulprits(watched, () =>
         knownProcesses(db, {
           daemonPid: opts.daemonPid,
           tempRoot: opts.tempRoot,
@@ -228,8 +263,9 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
     onOverloaded: (report) => {
       latest = report;
       busiest = busiestNames(report.culprits, 3);
-      suggestDeveloperTools(report);
-      opts.status.hold(OVERLOAD_STATUS_KEY, overloadStatus(report));
+      const scan = programScan();
+      suggestDeveloperTools(scan);
+      opts.status.hold(OVERLOAD_STATUS_KEY, overloadStatus(report, scan));
     },
     onLevel: (level, holding) => {
       opts.status.busy(level, holding, holding ? busiest : []);
