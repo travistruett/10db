@@ -1,7 +1,16 @@
-import { TaskPreviewState, type BatchDto, type TaskDto, type TaskId } from '@10db/contracts';
-import { Anchor } from '@mantine/core';
+import {
+  TaskPreviewState,
+  type AppAnswer,
+  type AppBudgetAsk,
+  type BatchDto,
+  type TaskDto,
+  type TaskId,
+} from '@10db/contracts';
+import { Anchor, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
 import { notifications } from '@mantine/notifications';
 import { openAppPageLater } from '../../desktop/tauri';
+import { AppBudgetAskView } from '../../shell/app-budget-ask';
 import { useOpenTaskPreview, useTaskPreview } from '../../daemon/task-preview-queries';
 
 /**
@@ -18,6 +27,11 @@ function previewTaskOf(
     : null;
 }
 
+/** A refusal the builder is asked about on the card: not a failure to report. */
+class AskedError extends Error {
+  override readonly name = 'AskedError';
+}
+
 /** Whether the task's card has a preview link to leave room for: its copy stands and 10db can show its app. */
 export function useHasPreview(
   task: Pick<TaskDto, 'id'>,
@@ -30,6 +44,7 @@ export function useHasPreview(
 const LABELS = {
   [TaskPreviewState.Running]: 'Open Preview',
   [TaskPreviewState.Stopped]: 'Start Preview',
+  [TaskPreviewState.Waiting]: 'Waiting for memory…',
 } as const;
 
 /**
@@ -49,14 +64,27 @@ export function TaskPreviewLink({
   const taskId = previewTaskOf(task, batch);
   const preview = useTaskPreview(taskId);
   const open = useOpenTaskPreview();
+  const [ask, setAsk] = useState<AppBudgetAsk | null>(null);
   const state = preview.data?.state;
   if (taskId === null || state === undefined || state === TaskPreviewState.None) return null;
-  const act = (): void => {
+  const act = (answer?: AppAnswer): void => {
+    setAsk(null);
     openAppPageLater(async () => {
-      const answer = await open.mutateAsync(taskId);
-      if (!answer.ok) throw new Error(answer.problem);
-      return answer.url;
+      const opened = await open.mutateAsync({
+        taskId,
+        ...(answer === undefined ? {} : { answer }),
+      });
+      if (!opened.ok) {
+        // A start that does not fit the memory budget is asked about here, not failed.
+        if (opened.ask !== null) {
+          setAsk(opened.ask);
+          throw new AskedError(opened.problem);
+        }
+        throw new Error(opened.problem);
+      }
+      return opened.url;
     }).catch((failure: unknown) => {
+      if (failure instanceof AskedError) return;
       notifications.show({
         color: 'red',
         title: "Couldn't open the preview",
@@ -64,16 +92,36 @@ export function TaskPreviewLink({
       });
     });
   };
+  const waiting = state === TaskPreviewState.Waiting;
   return (
-    <Anchor
-      component="button"
-      type="button"
-      size={size}
-      underline="hover"
-      disabled={open.isPending}
-      onClick={act}
-    >
-      {open.isPending ? 'Opening Preview…' : LABELS[state]}
-    </Anchor>
+    <Stack gap={4} align="flex-start">
+      <Anchor
+        component="button"
+        type="button"
+        size={size}
+        underline="hover"
+        disabled={open.isPending || waiting}
+        onClick={() => {
+          act();
+        }}
+      >
+        {open.isPending && !waiting ? 'Opening Preview…' : LABELS[state]}
+      </Anchor>
+      {ask === null ? null : (
+        <AppBudgetAskView
+          ask={ask}
+          busy={open.isPending}
+          onAnswer={act}
+          onCancel={() => {
+            setAsk(null);
+          }}
+        />
+      )}
+      {ask === null && waiting ? (
+        <Text size="xs" c="dimmed">
+          Starts when another copy's app stops or memory frees up.
+        </Text>
+      ) : null}
+    </Stack>
   );
 }

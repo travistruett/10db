@@ -354,6 +354,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     previewSignIn: track('previewSignIn'),
     taskPreview: track('taskPreview'),
     openTaskPreview: track('openTaskPreview'),
+    appRuntimeResources: track('appRuntimeResources'),
+    appRuntimeSeen: track('appRuntimeSeen'),
     restartPreview: track('restartPreview'),
     startShape: track('startShape'),
     shapeMeasures: track('shapeMeasures'),

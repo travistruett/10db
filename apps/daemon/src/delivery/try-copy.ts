@@ -7,7 +7,10 @@ import {
   HoldFor,
   VerifyStep,
   VerifyThrough,
+  type AppAnswer,
+  type AppBudgetAsk,
   type ProjectId,
+  type WorkstreamId,
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { AppHeld, AppRuntime } from '../app-runtime';
@@ -34,6 +37,8 @@ export type TryCopyResult =
       readonly step: CommandTestStep;
       readonly problem: string;
       readonly output: string;
+      /** What the builder is asked when the copy's app did not fit in memory. */
+      readonly ask: AppBudgetAsk | null;
     };
 
 export interface TryCopyOptions {
@@ -41,6 +46,12 @@ export interface TryCopyOptions {
   readonly sha?: string;
   /** A dev login not saved yet, tried in place of the project's. */
   readonly devLoginCommand?: string;
+  /** The builder's answer to the ask the last test ended with. */
+  readonly answer?: AppAnswer;
+  /** Whose work the test is; the builder's own press by default, which may be asked. */
+  readonly holdFor?: HoldFor;
+  /** The run the test is for, not counted against the lane reserve. */
+  readonly forRun?: WorkstreamId;
 }
 
 export interface TryCopies {
@@ -49,6 +60,8 @@ export interface TryCopies {
   stepOf(projectId: ProjectId): CommandTestStep | null;
   /** Why the project's last test could not be given a copy; null otherwise. */
   problemOf(projectId: ProjectId): string | null;
+  /** What the project's last test asks the builder, when its app did not fit in memory; null otherwise. */
+  askOf(projectId: ProjectId): AppBudgetAsk | null;
   /** Stops every test; what it had not torn down is left for the next start. */
   stop(): Promise<void>;
 }
@@ -56,17 +69,24 @@ export interface TryCopies {
 const BUSY = 'A test of these commands is already running';
 const NO_LOGIN = 'The dev login could not run in the copy';
 
-const failed = (step: CommandTestStep, problem: string, output = ''): TryCopyResult => ({
+const failed = (
+  step: CommandTestStep,
+  problem: string,
+  output = '',
+  ask: AppBudgetAsk | null = null,
+): TryCopyResult => ({
   ok: false,
   step,
   problem,
   output,
+  ask,
 });
 
 const phaseStep = {
   [AppPhase.Cut]: CommandTestStep.Copy,
   [AppPhase.Start]: CommandTestStep.Start,
   [AppPhase.SignIn]: CommandTestStep.SignIn,
+  [AppPhase.Wait]: CommandTestStep.Wait,
 } as const;
 
 const APP_STEPS: readonly VerifyStep[] = [
@@ -81,6 +101,7 @@ export function createTryCopies(deps: TryCopyDeps): TryCopies {
   const busy = new Map<ProjectId, Promise<unknown>>();
   const steps = new Map<ProjectId, CommandTestStep>();
   const problems = new Map<ProjectId, string>();
+  const asks = new Map<ProjectId, AppBudgetAsk>();
 
   const holding = <T>(projectId: ProjectId, work: () => Promise<T>): Promise<T> => {
     const running = work().finally(() => {
@@ -97,7 +118,7 @@ export function createTryCopies(deps: TryCopyDeps): TryCopies {
   /** What a hold that did not come to a lease says, as the step the builder reads it at. */
   function refused(held: Extract<AppHeld, { ok: false }>): TryCopyResult {
     if (held.copyProblem) return failed(CommandTestStep.Copy, held.problem, held.output);
-    return failed(CommandTestStep.Start, held.problem, held.output);
+    return failed(CommandTestStep.Start, held.problem, held.output, held.ask);
   }
 
   async function test(projectId: ProjectId, options: TryCopyOptions): Promise<TryCopyResult> {
@@ -121,11 +142,12 @@ export function createTryCopies(deps: TryCopyDeps): TryCopies {
         {
           // A project with no dev login has no signed-in page to picture.
           through: devLogin === null ? VerifyThrough.App : VerifyThrough.Picture,
-          holdFor: HoldFor.Builder,
-          forRun: null,
+          holdFor: options.holdFor ?? HoldFor.Builder,
+          forRun: options.forRun ?? null,
+          ...(options.answer === undefined ? {} : { answer: options.answer }),
           onPhase: (phase) => {
             steps.set(projectId, phaseStep[phase]);
-            if (phase !== AppPhase.Cut) progress.started = true;
+            if (phase !== AppPhase.Cut && phase !== AppPhase.Wait) progress.started = true;
           },
         },
         stopping.signal,
@@ -187,15 +209,18 @@ export function createTryCopies(deps: TryCopyDeps): TryCopies {
     run(projectId, options = {}) {
       if (busy.has(projectId)) return Promise.resolve(failed(CommandTestStep.Copy, BUSY));
       problems.delete(projectId);
+      asks.delete(projectId);
       return holding(projectId, async () => {
         const result = await test(projectId, options);
         if (!result.ok && result.step === CommandTestStep.Copy)
           problems.set(projectId, result.problem);
+        if (!result.ok && result.ask !== null) asks.set(projectId, result.ask);
         return result;
       });
     },
     stepOf: (projectId) => steps.get(projectId) ?? null,
     problemOf: (projectId) => problems.get(projectId) ?? null,
+    askOf: (projectId) => asks.get(projectId) ?? null,
     async stop() {
       stopping.abort();
       await Promise.all(busy.values());

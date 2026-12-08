@@ -1,11 +1,12 @@
 import {
+  CopyId,
   PickArrived,
   PickRemoved,
   PreviewShowComposer,
-  type CopyId,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
+import { z } from 'zod';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { remoteHost } from '../hosts/remote-host';
@@ -56,6 +57,12 @@ export async function flashPreviewPick(projectId: ProjectId, pickId: string): Pr
 export async function closePreview(projectId: ProjectId): Promise<void> {
   if (!isTauri()) return;
   await invoke('close_preview', { projectId });
+}
+
+/** The copies whose apps the open Preview windows show. */
+export async function previewCopies(): Promise<readonly CopyId[]> {
+  if (!isTauri()) return [];
+  return z.array(CopyId).parse(await invoke('preview_copies'));
 }
 
 export interface PreviewHandlers {
