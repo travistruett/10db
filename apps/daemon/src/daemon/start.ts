@@ -167,7 +167,7 @@ import {
 import { createBenchmarkServices } from './benchmark-services';
 import { checkoutState } from './checkout-state';
 import { keepSocketsAlive } from './socket-keepalive';
-import { createSizingService } from '../sizing';
+import { createSizingService, readTaskPicturesNeed } from '../sizing';
 import { settleSecondOpinionModel } from './decision-offer';
 import { createJudgeLogRetention } from './judge-log-retention';
 import { createJudgeCredentialReader, createJudgeServices } from './judge-services';
@@ -3995,6 +3995,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   pictures = startPictures({
     appRuntime: copyAppRuntime,
     changedFiles: (taskId) => taskChangedFiles({ db: state.db, git }, taskId),
+    picturesNeed: (taskId) => readTaskPicturesNeed(state.db, taskId),
     ensureApp: (projectId, signal) => appStartNow.ensureUp(projectId, signal),
     appAnswers,
     onNoAnswer: (projectId) => {

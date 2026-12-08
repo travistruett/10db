@@ -284,6 +284,7 @@ describe('shipping a worktree batch', () => {
       clock: new ManualClock(),
       logger: silentLogger,
       devUi: null,
+      picturesNeed: () => null,
     });
     late.pictures = pictures;
     try {

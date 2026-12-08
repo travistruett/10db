@@ -935,6 +935,7 @@ describe('a task whose page looks the same', () => {
       clock: new ManualClock(),
       logger: silentLogger,
       devUi: null,
+      picturesNeed: () => null,
       onAfterCapture: (taskId) => poster?.announceTask(taskId),
     });
   }

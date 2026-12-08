@@ -137,6 +137,7 @@ export function serveJudge(initial: {
             reply_kind: merged(JudgeDecision.ReplyKind),
             task_rigor: merged(JudgeDecision.TaskRigor),
             task_kinds: merged(JudgeDecision.TaskKinds),
+            task_pictures: merged(JudgeDecision.TaskPictures),
             crosses_limit: merged(JudgeDecision.CrossesLimit),
             crosses_limit_second: merged(JudgeDecision.CrossesLimitSecond),
             test_value: merged(JudgeDecision.TestValue),
