@@ -1,5 +1,4 @@
 import {
-  areaLabel,
   isTerminal,
   NEW_TASK_NO_AREAS,
   NEW_TASK_NO_CRITERIA,
@@ -9,6 +8,7 @@ import {
   TaskStatus,
   WorkstreamState,
   type AccountId,
+  type AreaDef,
   type BatchDto,
   type Effort,
   type ModelSetting,
@@ -61,6 +61,7 @@ import {
 import { StateBadge } from '../factory/state-badge';
 import { canRetry } from '../factory/workstream-state';
 import { ReviewRoundsList } from '../review/review-rounds-list';
+import { boardAreaLabel } from './area-label';
 import { criteriaLines } from './areas-text';
 import { closeNote } from './batch/close-note';
 import { CopyTaskId } from './copy-task-id';
@@ -157,10 +158,10 @@ export interface TaskDrawerProps {
    */
   readonly pullRequestBase?: string;
   /**
-   * The project's area names. With them, an open task that isn't running can have its areas changed
-   * here; without them, or while it runs, they show as they are.
+   * The project's areas, which give the task's pages their labels. With them, an open task that isn't
+   * running can have its areas changed here; without them, or while it runs, they are only shown.
    */
-  readonly areaNames?: readonly string[];
+  readonly projectAreas?: readonly AreaDef[];
   /**
    * Offers Open Session when a plan's session made the task. Without it, the drawer asks nothing; without it (a drawer outside the router), nothing.
    */
@@ -188,7 +189,7 @@ export function TaskDrawer({
   onCancelRun,
   place,
   pullRequestBase,
-  areaNames,
+  projectAreas,
   offersPlanSession,
   onOpenWorkbench,
   onOpenBoard,
@@ -233,7 +234,7 @@ export function TaskDrawer({
   // Areas are the claims each launch takes, so they change between lanes; the daemon refuses while a
   // run still holds them.
   const areasEditable =
-    areaNames !== undefined &&
+    projectAreas !== undefined &&
     task.status === TaskStatus.Open &&
     task.boardStatus !== BoardStatus.InProgress;
   const [areas, setAreas] = useState<string[]>([...task.areas]);
@@ -529,7 +530,10 @@ export function TaskDrawer({
                 <MultiSelect
                   label="Areas"
                   description="Fixed once the task starts."
-                  data={areaNames}
+                  // The task's own areas are listed too: one the project has no area for still has a label.
+                  data={[...new Set([...projectAreas.map((area) => area.name), ...task.areas])].map(
+                    (name) => ({ value: name, label: boardAreaLabel(name, projectAreas) }),
+                  )}
                   value={areas}
                   onChange={setAreas}
                 />
@@ -541,7 +545,7 @@ export function TaskDrawer({
                   <Group gap={6}>
                     {task.areas.map((area) => (
                       <Badge key={area} size="sm" variant="light" color="gray" tt="none" fw={500}>
-                        {areaLabel(area, [])}
+                        {boardAreaLabel(area, projectAreas ?? [])}
                       </Badge>
                     ))}
                   </Group>
