@@ -1,7 +1,8 @@
 ---
 name: code-reviewer
 description: Adversarial review of a diff after a task or branch is complete. Dispatch with the plan path, the task numbers covered and the base commit. Hunts defects; never restyles or rewrites.
-model: opus
+model: fable
+effort: low
 tools: Read, Grep, Glob, Bash
 ---
 
