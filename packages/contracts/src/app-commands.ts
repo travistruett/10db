@@ -47,6 +47,39 @@ export const CommandTestStep = {
 } as const;
 export type CommandTestStep = (typeof CommandTestStep)[keyof typeof CommandTestStep];
 
+/** Whether a project's app, its sign-in and its copies work, as one word. */
+export const AppPreviewHealthState = {
+  Working: 'working',
+  Failing: 'failing',
+  Unchecked: 'unchecked',
+  Off: 'off',
+} as const;
+export type AppPreviewHealthState =
+  (typeof AppPreviewHealthState)[keyof typeof AppPreviewHealthState];
+
+/** The step a failing health names: the repository's file, or one of the commands. */
+export const AppPreviewStep = { ProjectFile: 'projectFile', ...AppCommandIntent } as const;
+export type AppPreviewStep = (typeof AppPreviewStep)[keyof typeof AppPreviewStep];
+
+/**
+ * One project's App Preview health line: whether its app starts, signs in and tears copies down, said
+ * in one sentence the builder can act on. Shown in Workbench's start page, Settings, the picture posts
+ * and the daemon log. Never holds an address, token or secret: the tail is masked.
+ */
+export const AppPreviewHealthDto = z
+  .object({
+    state: z.enum(AppPreviewHealthState),
+    /** The first failing step in pipeline order; null unless the state is failing. */
+    step: z.enum(AppPreviewStep).nullable(),
+    sentence: z.string(),
+    /** The last masked lines the failing step printed; empty when none or not failing. */
+    tail: z.string(),
+    /** When the evidence behind the line was taken; null when there is none. */
+    at: z.string().nullable(),
+  })
+  .strict();
+export type AppPreviewHealthDto = z.infer<typeof AppPreviewHealthDto>;
+
 /** A project's app commands as Settings shows them (`GET /projects/:id/commands`). */
 export const ProjectCommandsDto = z
   .object({
@@ -66,6 +99,8 @@ export const ProjectCommandsDto = z
     testProblem: z.string().nullable(),
     /** When the picture of the signed-in page was taken (`GET …/commands/shot`); null when there is none. */
     shotAt: z.string().nullable(),
+    /** The project's App Preview health line. */
+    health: AppPreviewHealthDto,
   })
   .strict();
 export type ProjectCommandsDto = z.infer<typeof ProjectCommandsDto>;

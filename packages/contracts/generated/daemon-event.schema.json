@@ -95,6 +95,7 @@
         "gate.started",
         "gate.finished",
         "folder_hold.changed",
+        "app_preview_health.changed",
         "notice.posted",
         "status.changed",
         "ownership.shadow",

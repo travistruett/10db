@@ -133,6 +133,8 @@ export const EventType = {
   GateFinished: 'gate.finished',
   /** Who holds a project's checkout changed (`entityType: 'project'`, `entityId` the project). */
   FolderHoldChanged: 'folder_hold.changed',
+  /** A project's App Preview health changed (`entityType: 'app_preview_health'`, `entityId` the project). */
+  AppPreviewHealthChanged: 'app_preview_health.changed',
   /** A notice that asks the builder nothing (`NoticePostedData`); filed under its task, else its project, else the app. */
   NoticePosted: 'notice.posted',
   /** The holds the status line shows changed (`StatusDto`); `entityType: 'app'`. */
