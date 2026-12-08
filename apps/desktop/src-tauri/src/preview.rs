@@ -349,6 +349,17 @@ pub fn close_preview(app: AppHandle, project_id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The copies whose apps the open preview windows show, for the main window to report to the daemon so an app
+/// someone is looking at is never stopped for idleness.
+#[tauri::command]
+pub fn preview_copies(previews: State<'_, Previews>) -> Result<Vec<String>, String> {
+    let map = previews.windows.lock().map_err(|e| e.to_string())?;
+    let mut copies: Vec<String> = map.values().filter_map(|p| p.copy_id.clone()).collect();
+    copies.sort();
+    copies.dedup();
+    Ok(copies)
+}
+
 /// What a pick's arrival tells the main window.
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
