@@ -378,8 +378,9 @@ export function createShapePreparer(
         project:
           input.checkout === undefined ? project : projectAtCheckout(project, input.checkout),
         env: input.env,
-        // A conversation has no workstream: only the project's own rules hold.
-        rules: listPermissionRules(state.db, project.id, null),
+        // A conversation has no workstream: only the project's own rules hold. A session sent no
+        // repository gets none: a stored read path or host is the project's, not its context folder's.
+        rules: input.repository === false ? [] : listPermissionRules(state.db, project.id, null),
         resumeProviderSessionId: input.resumeProviderSessionId,
         configDir: sessionConfigDir(input.harness, input.env, homedir()),
         checkouts: allCheckouts(state.db),

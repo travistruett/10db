@@ -16,7 +16,10 @@
 - The reviewer (`owner.ts`) runs in a read-only lane sandbox with sandboxed, read-only Bash, whether or not
   Repository is ticked. Ticked, the sandbox roots at the chat's checkout. Unticked, it roots at the context folder,
   which is no repository: `prepare` gets `repository: false`, so no git dirs are read, and no `setup`, so the
-  builder's skill folders aren't opened. Its PreToolUse is `shape/` `judgeReviewerCall`: a Bash line the lanes'
-  read-only list passes (`laneReadOnlyWords`) runs as a settled allow, and every other ask is refused, naming what
-  runs. A write, a delete or the network is refused by the hook, then by the kernel. On Codex the same sandbox
-  becomes the lane permissions, and the context folder opens as Plan's files do.
+  builder's skill folders aren't opened, and none of the project's stored rules, so no stored read path or host
+  opens either. Its PreToolUse is `shape/` `judgeReviewerCall`: a Bash line the lanes' read-only list passes
+  (`laneReadOnlyWords`) that reads no endless file runs as a settled allow, and every other ask is refused, naming
+  what runs. The hook refuses a write, a delete and the network. Behind it the kernel denies every write to the
+  sandbox's root on both providers; ticked, it still lets a command reach the hosts the project has stored. On
+  Codex the same sandbox becomes the lane permissions (the root maps to `read`, also under the data dir), and the
+  context folder opens as Plan's files do.

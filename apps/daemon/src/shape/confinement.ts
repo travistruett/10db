@@ -8,6 +8,7 @@ import {
   judgePreToolUse,
   laneReadOnlyWords,
   OVER_LONG_PATH_REFUSAL,
+  readsEndlessFile,
   runsInBackground,
   splitCommand,
   stringField,
@@ -486,14 +487,16 @@ const REVIEWER_COMMAND_REFUSAL =
 /**
  * Whether a reviewer's command line, which the guard would put to the builder, is one its read-only sandbox
  * runs as is: every part a read-only command (a `cd` among them), in the foreground and in the sandbox. The
- * kernel, not the guard's path check, confines where it reads.
+ * kernel, not the guard's path check, confines where it reads; a file that never ends (`/dev/zero`) is one
+ * the kernel opens, so the line is checked for those here.
  */
-function reviewerReads(call: ShapeCall): boolean {
+function reviewerReads(call: ShapeCall, checkout: string): boolean {
   if (!COMMAND_TOOLS.has(call.toolName)) return false;
   if (flagged(call.toolInput, 'run_in_background')) return false;
   if (flagged(call.toolInput, 'dangerouslyDisableSandbox')) return false;
   const command = stringField(call.toolInput, 'command');
-  return command !== null && laneReadOnlyWords(command) !== null;
+  const segments = command === null ? null : laneReadOnlyWords(command);
+  return segments !== null && !readsEndlessFile(segments, call.cwd ?? checkout);
 }
 
 /**
@@ -514,7 +517,7 @@ export function judgeReviewerCall(
   if (READ_TOOLS.has(call.toolName) || COMMAND_TOOLS.has(call.toolName)) {
     const verdict = judgeShapeCall(call, access);
     if (verdict.decision !== 'ask') return verdict;
-    if (access.commands !== undefined && reviewerReads(call))
+    if (access.commands !== undefined && reviewerReads(call, access.checkout))
       return { decision: 'allow', settled: REVIEWER_READS };
     return deny(
       COMMAND_TOOLS.has(call.toolName)

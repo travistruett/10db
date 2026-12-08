@@ -399,6 +399,8 @@ describe('what the reviewer may read', () => {
       'curl https://example.com',
       'git fetch',
       'echo x > f',
+      'cat /dev/zero',
+      'cd /dev && head zero',
     ])
       expect.soft(bash(command).decision, command).toBe('deny');
     expect(bash('git log', { run_in_background: true }).decision).toBe('deny');
