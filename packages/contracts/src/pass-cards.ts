@@ -57,7 +57,7 @@ export const PassMoveToCopyDetail = z
     route: PageRoute.nullable().default(null),
   })
   .refine((d) => (d.hazard === null) !== (d.route === null), {
-    message: 'A Move card names a hazard or a broken route, exactly one',
+    error: 'A Move card names a hazard or a broken route, exactly one',
     path: ['route'],
   });
 export type PassMoveToCopyDetail = z.infer<typeof PassMoveToCopyDetail>;

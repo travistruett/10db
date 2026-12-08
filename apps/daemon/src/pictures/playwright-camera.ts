@@ -465,7 +465,7 @@ async function inContext<T>(
     );
     // A page that would not close may still be running, and could reach the next app the proxy
     // lets through: the host closes the browser before this use settles.
-    // eslint-disable-next-line no-unsafe-finally -- a stuck page outranks whatever the use answered
+    // oxlint-disable-next-line no-unsafe-finally -- a stuck page outranks whatever the use answered
     if (!closed) throw new BrowserStuckError('a page of the app would not close');
   }
 }

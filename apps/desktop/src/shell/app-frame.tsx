@@ -176,7 +176,7 @@ export function AppFrame({ children }: { readonly children: ReactNode }) {
       back?.focus();
     };
     // Only the sheet opening or closing moves focus, not a change of which parts it holds.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [sheetOpen]);
 
   useEffect(() => {

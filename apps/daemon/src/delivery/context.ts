@@ -89,7 +89,8 @@ export interface DeliveryContext {
    * still owed; answers the release. None holds nothing (delivery tests).
    */
   readonly holdCopyCaptures?:
-    ((batchId: BatchId, signal: AbortSignal) => Promise<() => void>) | undefined;
+    | ((batchId: BatchId, signal: AbortSignal) => Promise<() => void>)
+    | undefined;
   /**
    * Stops a copy's app and refuses to start it again until `resume`, so retiring the copy never removes it from
    * under a running app. None runs no app (delivery tests).

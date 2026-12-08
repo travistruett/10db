@@ -417,6 +417,8 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /shapes/:shapeId/design-review',
   'POST /shapes/:shapeId/export',
   'POST /shapes/:shapeId/files',
+  'POST /chats/:chatId/files',
+  'PUT /chats/:chatId/planning',
   'POST /shapes/:shapeId/findings/:findingId/dismiss',
   'POST /shapes/:shapeId/principles/:principleId/withdraw',
   'POST /shapes/:shapeId/proposals/:proposalId/drop',

@@ -1,4 +1,5 @@
 import {
+  type ChatId,
   ShapeConvertError,
   ShapeConvertResult,
   ShapeFileDto,
@@ -362,33 +363,6 @@ export function useRowChange(shapeId: ShapeId | null) {
   });
 }
 
-/** Drops a file into the conversation; the daemon's refusal (type, size, count) comes back as its words. */
-export function useUploadShapeFile() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      shapeId,
-      file,
-    }: {
-      readonly shapeId: ShapeId;
-      readonly file: File;
-    }): Promise<ShapeFileDto> => {
-      return readJson(
-        await client.shapes[':shapeId'].files.$post(
-          { param: { shapeId }, query: { name: file.name } },
-          {
-            headers: { 'content-type': file.type === '' ? 'application/octet-stream' : file.type },
-            init: { body: file },
-          },
-        ),
-        ShapeFileDto,
-      );
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
-  });
-}
-
 /** Withdraw Principle: a tombstone with the builder's reason; the principle leaves searches and context. */
 export function useWithdrawPrinciple(shapeId: ShapeId) {
   const { client } = useDaemon();
@@ -422,5 +396,44 @@ export function useWithdrawDecision(shapeId: ShapeId) {
       );
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+  });
+}
+
+/** Keeps a file dropped into a chat for its next message; makes no plan. */
+export function useUploadChatFile() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      chatId,
+      file,
+    }: {
+      readonly chatId: ChatId;
+      readonly file: File;
+    }): Promise<ShapeFileDto> =>
+      readJson(
+        await client.chats[':chatId'].files.$post(
+          { param: { chatId }, query: { name: file.name } },
+          {
+            headers: { 'content-type': file.type === '' ? 'application/octet-stream' : file.type },
+            init: { body: file },
+          },
+        ),
+        ShapeFileDto,
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+  });
+}
+
+/** The Planning switch for a chat with a plan: off stops the agent's drafting tools; the chat's `planning` follows. */
+export function useSetPlanning() {
+  const { client } = useDaemon();
+  return useMutation({
+    mutationFn: async ({ chatId, on }: { readonly chatId: ChatId; readonly on: boolean }) => {
+      return readJson(
+        await client.chats[':chatId'].planning.$put({ param: { chatId }, json: { on } }),
+        z.object({ planning: z.boolean() }),
+      );
+    },
   });
 }

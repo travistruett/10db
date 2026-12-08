@@ -93,7 +93,8 @@ export type VersionProbe = (
 
 /** What `<path> --version` gave: the first line it printed, or why there is none. */
 export type ProbeResult =
-  { readonly ok: true; readonly version: string } | { readonly ok: false; readonly reason: string };
+  | { readonly ok: true; readonly version: string }
+  | { readonly ok: false; readonly reason: string };
 
 /** Runs `<path> --version` for up to `timeoutMs`; a failure says whether it timed out, exited or never started. */
 export function probeVersionResult(

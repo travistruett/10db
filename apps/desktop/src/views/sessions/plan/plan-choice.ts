@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from 'react';
 
 // Whether the builder opened or closed a session's Plan panel, kept for the window as Changes' choice is.
-// A session with a plan opens it until they close it. The Sessions screen reads it too: an open panel
-// folds the sessions list to the rail.
+// The panel opens by itself once, when the plan gets its first proposal row (`firstRow`); an explicit open (the
+// Plan Tasks switch, ⌘⇧N, Plan from a Document) sets the choice at once. After either the builder's choice
+// stands, so closing it keeps it closed. The Sessions screen reads it too: an open panel folds the sessions
+// list to the rail.
 
 const chosen = new Map<string, boolean>();
 const listeners = new Set<() => void>();
@@ -18,6 +20,12 @@ export const planChoice = {
     chosen.set(key, open);
     changed();
   },
+  /** The plan has its first proposal row: opens the panel unless the builder already chose. */
+  firstRow: (key: string): void => {
+    if (chosen.has(key)) return;
+    chosen.set(key, true);
+    changed();
+  },
   subscribe: (listener: () => void): (() => void) => {
     listeners.add(listener);
     return () => {
@@ -26,9 +34,12 @@ export const planChoice = {
   },
 };
 
-/** Whether the panel is open for `key`: the builder's choice, else open for a session with a plan. */
-export function usePlanOpen(key: string | null, hasPlan: boolean): boolean {
+/**
+ * Whether the panel is open for `key`: the builder's choice, else whether the daemon has Planning on for the
+ * session (`planning`, false without a plan).
+ */
+export function usePlanOpen(key: string | null, hasPlan: boolean, planning = false): boolean {
   return useSyncExternalStore(planChoice.subscribe, () =>
-    key === null || !hasPlan ? false : (planChoice.get(key) ?? true),
+    key === null || !hasPlan ? false : (planChoice.get(key) ?? planning),
   );
 }

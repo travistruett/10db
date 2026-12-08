@@ -43,7 +43,7 @@ function useDrawing(key: string, draw: () => Promise<string>): Drawn {
       live = false;
     };
     // `draw` is rebuilt each render; `key` names what it draws.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [key]);
   return drawn.key === key ? drawn.value : { state: 'drawing' };
 }

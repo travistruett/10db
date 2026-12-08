@@ -155,7 +155,7 @@ export const PrincipleDraft = z
     rationale: Rationale.optional().describe('Why the rule holds, in a sentence.'),
   })
   .refine((d) => (d.scope === KnowledgeScope.Area) === (d.area !== undefined), {
-    message: 'area is required for scope "area" and only allowed there',
+    error: 'area is required for scope "area" and only allowed there',
     path: ['area'],
   });
 export type PrincipleDraft = z.output<typeof PrincipleDraft>;

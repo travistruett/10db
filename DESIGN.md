@@ -174,7 +174,7 @@ favors legibility and calm over decoration.
   (an edge fade, a hint, a scroll shadow) and for drag feedback (the column a card would land in).
   Nothing moves for decoration.
 - **Nudges:** a model's suggestion beside an input (Plan's fast-model nudges) is a `Button variant="subtle"
-size="xs"` with a Tabler `sparkles` icon and an × to dismiss, at most two at once; never a badge or a color. A
+  size="xs"` with a Tabler `sparkles` icon and an × to dismiss, at most two at once; never a badge or a color. A
   suggestion built by rules (Sessions' Start from) is not a nudge: it shows its source's icon, with no sparkles and
   no ×.
 - **Fills:** the `bg_1` raised panel is the builder's own message. Code, command output, banners and read-only

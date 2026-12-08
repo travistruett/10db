@@ -20,7 +20,8 @@ export const SignatureRefusal = {
 export type SignatureRefusal = (typeof SignatureRefusal)[keyof typeof SignatureRefusal];
 
 export type SignatureCheck =
-  { ok: true; frame: DoorFrame } | { ok: false; reason: SignatureRefusal };
+  | { ok: true; frame: DoorFrame }
+  | { ok: false; reason: SignatureRefusal };
 
 const NUMBER = /^[0-9]{1,12}$/;
 

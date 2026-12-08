@@ -538,7 +538,7 @@ export const EvalManifest = z
     }
   })
   .refine((m) => m.suites.reduce((n, s) => n + s.coveredPaths.length, 0) <= 200, {
-    message: 'a manifest covers at most 200 globs in all',
+    error: 'a manifest covers at most 200 globs in all',
   });
 export type EvalManifest = z.infer<typeof EvalManifest>;
 

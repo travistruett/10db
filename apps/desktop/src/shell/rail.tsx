@@ -223,7 +223,7 @@ export function Rail({ labels }: { readonly labels: boolean }) {
       {/* The group shares one delay, so scanning down the icons does not wait at each. */}
       <Tooltip.Group openDelay={300} closeDelay={0}>
         {/* ↑/↓ roving is a pointer-free shortcut on the landmark; the links stay the interactive elements. */}
-        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
         <nav
           aria-label="Sections"
           className={classes['rail']}

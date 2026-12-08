@@ -63,6 +63,8 @@ export interface ProposedPaneProps {
   readonly onWhy: (row: ShapeProposalDto) => void;
   /** Ask for Changes on a mock-up: the session's composer takes the words. */
   readonly onAskForChanges: (text: string) => void;
+  /** Files dropped or picked in the empty panel. */
+  readonly onFiles?: (files: File[]) => Promise<void> | void;
   /**
    * A count in the bar's summary line asked for this section while the pane was a drawer. The pane
    * focuses the section's first row once it has the rows (a drawer mounts it on open) and calls
@@ -94,6 +96,7 @@ export function ProposedPane({
   planItems,
   onWhy,
   onAskForChanges,
+  onFiles,
   jumpRequest = null,
   onJumped,
   titled = true,
@@ -180,11 +183,11 @@ export function ProposedPane({
     if (jumpRequest === null || !ready) return;
     // Only the rendered list can say whether the filter hides the section, so a request that it
     // does lifts the filter from here: one extra render, once per request.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // oxlint-disable-next-line react/set-state-in-effect
     jump(jumpRequest.section);
     onJumped?.();
     // A request is handled once, by its nonce.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [jumpRequest?.nonce, ready]);
 
   const actionsFor = (row: ShapeProposalDto): RowAction[] => {
@@ -435,7 +438,11 @@ export function ProposedPane({
               />
             </AttachmentsContext>
           ) : (
-            <HeardSoFar heard={view?.heard ?? []} />
+            <HeardSoFar
+              heard={view?.heard ?? []}
+              files={view?.files.map((f) => f.name) ?? []}
+              {...(onFiles === undefined ? {} : { onFiles })}
+            />
           )}
         </Box>
       </ScrollArea>
@@ -566,7 +573,8 @@ const NOTHING_TO_SAY: Record<ReviewKind, string> = {
 /** What a review press came to, in words. */
 function reviewWords(
   answer:
-    { readonly kind: ReviewKind; readonly result: { status: string; tasks: number } } | undefined,
+    | { readonly kind: ReviewKind; readonly result: { status: string; tasks: number } }
+    | undefined,
   turning: boolean,
 ): string {
   if (answer === undefined) return '';

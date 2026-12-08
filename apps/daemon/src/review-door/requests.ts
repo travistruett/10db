@@ -96,7 +96,8 @@ export function refuseUpgrade(socket: Duplex): void {
 }
 
 type LinkCheck =
-  { ok: true; link: DoorLink; generation: DoorGeneration | null } | { ok: false; reason: string };
+  | { ok: true; link: DoorLink; generation: DoorGeneration | null }
+  | { ok: false; reason: string };
 
 /** The frame's link in the table, at its epoch and unexpired, with its generation when asked. */
 function linkOf(table: DoorTable | null, frame: DoorFrame, needsGeneration: boolean): LinkCheck {

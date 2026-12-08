@@ -7,6 +7,7 @@ import {
   InboxListState,
   type ChatDto,
   type ConversationItemDto,
+  type ShapeFileDto,
   type Effort,
   type ProjectViewDto,
   type SecondOpinionId,
@@ -78,10 +79,13 @@ import { changesChoice } from './changes-choice';
 import { ChangesPanel } from './changes-panel';
 import { dropNotes } from './plan/drop-notes';
 import { planChoice, usePlanOpen } from './plan/plan-choice';
+import { DROP_WORDS, PLANNING_PLACEHOLDER } from './plan/plan-words';
 import { planEventEntry } from './plan/plan-entries';
 import { PlanSide, planBeside } from './plan/plan-side';
 import { addFiles } from '../../conversation/dropped-files';
-import { useShapeView, useUploadShapeFile } from '../../daemon/shape-queries';
+import { useSetPlanning, useShapeView, useUploadChatFile } from '../../daemon/shape-queries';
+import { AttachedChips } from './attached-chips';
+import { attachedFiles, attachedNote } from './attached-files';
 import { changesTotals, withQuote } from './changes-files';
 import { GitStepButton } from './git-step-button';
 import { useSessionKeys } from './use-session-keys';
@@ -228,20 +232,47 @@ export function ChatTab({
   const offersChanges =
     hasChanges || (changes.isError && (work.data?.pullRequest ?? null) !== null);
   const [changesOpen, setChangesOpen] = useState(() => changesChoice.get(chat.id) === true);
-  // The Plan panel: a session with a plan opens it until the builder closes it, as a column beside the
-  // conversation when the tab holds both and a drawer over it when not.
-  const planOpen = usePlanOpen(chat.id, chat.planId !== null);
+  // The Plan panel: it opens by itself when the plan gets its first row, or when the builder switches Planning on,
+  // and stays as they leave it; a column beside the conversation when the tab holds both, a drawer over it when not.
+  const { planId } = chat;
+  const planView = useShapeView(planId);
+  // Only once the plan has been read: a plan still loading is not an empty one.
+  const planHasRows = planView.data !== undefined && planView.data.proposals.length > 0;
+  const planOpen = usePlanOpen(chat.id, chat.planId !== null, chat.planning);
+  useEffect(() => {
+    if (planHasRows) planChoice.firstRow(chat.id);
+  }, [chat.id, planHasRows]);
   const besidePlan = planBeside(width);
   const showPlan = useShowPlan();
+  const setPlanning = useSetPlanning();
+  // The one way the panel opens or closes for a session with a plan: the daemon's Planning switch first, so the
+  // chip, the panel and what the agent may do never disagree; a refusal leaves all three as they were.
+  const setPlanOpen = (open: boolean): void => {
+    setPlanning.mutate(
+      { chatId: chat.id, on: open },
+      {
+        onSuccess: () => {
+          planChoice.set(chat.id, open);
+        },
+        onError: (error: unknown) => {
+          setGitError(
+            `Couldn't switch Planning ${open ? 'on' : 'off'}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        },
+      },
+    );
+  };
   const togglePlan = (): void => {
     if (chat.planId !== null) {
-      planChoice.set(chat.id, !planOpen);
+      setPlanOpen(!planOpen);
       return;
     }
     if (showPlan.isPending) return;
-    // The answer's chat goes into the cache, and a session with a plan opens its panel by default; setting the
-    // choice once the refetch ends would reopen a panel the builder closed meanwhile.
+    // The answer's chat goes into the cache; the panel opens once it is in.
     showPlan.mutate(chat.id, {
+      onSuccess: () => {
+        planChoice.set(chat.id, true);
+      },
       onError: (error: unknown) => {
         setGitError(
           `Couldn't show the Plan: ${error instanceof Error ? error.message : String(error)}`,
@@ -253,8 +284,6 @@ export function ChatTab({
     readonly ids: readonly string[];
     readonly nonce: number;
   } | null>(null);
-  const { planId } = chat;
-  const planView = useShapeView(planId);
   // The Second Opinion dialog is open on this opinion; the conversation's item is its live copy.
   const [opinionId, setOpinionId] = useState<SecondOpinionId | null>(null);
   const openOpinion = useOpenSecondOpinion();
@@ -276,7 +305,6 @@ export function ChatTab({
       },
     });
   };
-  const uploadFile = useUploadShapeFile();
   // Reasons files were refused, including those a New Plan tab left for this session.
   const [refusedFiles, setRefusedFiles] = useState<readonly string[]>(() =>
     dropNotes.take(chat.id),
@@ -326,28 +354,41 @@ export function ChatTab({
   const caps = conversation.capabilities;
   const working = WORKING_STATES.has(conversation.state);
   const removed = project === undefined;
-  // A session with a plan always has the toggle, since its plan can still be read; one without gets Show Plan
-  // Tasks unless its conversation is sealed, its project was removed or the daemon is out of reach.
+  // A session with a plan always has the Planning switch, since its plan can still be read; one without gets it unless its conversation is sealed, its project was removed or the daemon is out of reach.
   const offersPlan =
     planId !== null ||
     (conversation.state !== 'sealed' && !removed && daemon.kind !== 'reconnecting');
 
   // A plan session's dropped, picked and pasted files are the plan's files, which the agent reads.
-  const dropIntoPlan = async (files: File[]): Promise<void> => {
-    if (planId === null) return;
-    setRefusedFiles(
-      await addFiles(files, planView.data?.files.length ?? 0, {
-        ensureConversation: () => Promise.resolve(),
-        upload: (file) => uploadFile.mutateAsync({ shapeId: planId, file }),
-      }),
-    );
+  // Files dropped, picked or pasted into the session are kept in its plan's folder, with no plan made; they
+  // wait beside the composer and go with the next message, which names where each can be read.
+  const uploadChatFile = useUploadChatFile();
+  const [attached, setAttached] = useState<readonly ShapeFileDto[]>(() =>
+    attachedFiles.take(chat.id),
+  );
+  const detach = (file: ShapeFileDto): void => {
+    setAttached((now) => now.filter((held) => held.id !== file.id));
+  };
+  const bringFiles = async (files: File[]): Promise<void> => {
+    const kept: ShapeFileDto[] = [];
+    const reasons = await addFiles(files, planView.data?.files.length ?? attached.length, {
+      ensureConversation: () => Promise.resolve(),
+      upload: async (file) => {
+        const made = await uploadChatFile.mutateAsync({ chatId: chat.id, file });
+        kept.push(made);
+        return made;
+      },
+    });
+    setAttached((now) => [...now, ...kept]);
+    setRefusedFiles(reasons);
   };
 
   const post = async (d: Draft): Promise<void> => {
     const chosen = whileWaiting;
     await send.mutateAsync({
       conversationId: chat.conversationId,
-      text: d.text,
+      // A plan's own intake names its files, so only a chat with none is told here.
+      text: `${d.text}${planId === null ? attachedNote(attached) : ''}`,
       mentions: d.mentions,
       pictures: d.pictures,
       ...(chosen === undefined ? {} : { folder: chosen }),
@@ -364,7 +405,7 @@ export function ChatTab({
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
     // The focus moves when the tab is shown, not each time the chat changes state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [chat.id]);
 
   // A chat made by a send in a fresh tab sends what the fresh tab sent as soon as it is drawn; a failure
@@ -372,12 +413,16 @@ export function ChatTab({
   useEffect(() => {
     const request = sessionDrafts.takeSendRequest(key);
     if (request === null) return;
-    post(request.draft).catch((error: unknown) => {
-      sessionDrafts.set(key, afterFailedSend(sessionDrafts.get(key), request.draft));
-      setSendError(error instanceof Error ? error.message : String(error));
-    });
+    post(request.draft)
+      .then(() => {
+        setAttached([]);
+      })
+      .catch((error: unknown) => {
+        sessionDrafts.set(key, afterFailedSend(sessionDrafts.get(key), request.draft));
+        setSendError(error instanceof Error ? error.message : String(error));
+      });
     // The request is taken once per tab; `post` is the tab's own.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [key]);
 
   // Esc is Stop, unless it belongs to something open on top, a form that keeps it or a waiting card.
@@ -447,7 +492,7 @@ export function ChatTab({
     if (open.length > seenCards.current) say({ kind: 'asks', label: caps.label });
     seenCards.current = open.length;
     // `say` only reads `onAnnounce`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [open, caps.label, onAnnounce]);
   const lastState = useRef(conversation.state);
   useEffect(() => {
@@ -473,7 +518,7 @@ export function ChatTab({
       });
     }
     // The transition is read once per state change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [conversation.state]);
 
   // The go-ahead is a message like any other.
@@ -629,11 +674,12 @@ export function ChatTab({
         width={width}
         shapeId={planId}
         onClose={() => {
-          planChoice.set(chat.id, false);
+          setPlanOpen(false);
         }}
+        {...(offersPlan ? { onFiles: bringFiles } : {})}
         onAskForChanges={(text) => {
           // A drawer would cover the composer the draft lands in.
-          if (!besidePlan) planChoice.set(chat.id, false);
+          if (!besidePlan) setPlanOpen(false);
           setDraft((now) => ({ ...now, text: now.text === '' ? text : `${now.text}\n${text}` }));
           // A closing drawer gives focus back to the Plan toggle as it unmounts; the composer takes it after.
           if (besidePlan) input.current?.focus();
@@ -644,7 +690,7 @@ export function ChatTab({
         }}
         onWhy={(row) => {
           // A drawer would cover the messages it points at.
-          if (!besidePlan) planChoice.set(chat.id, false);
+          if (!besidePlan) setPlanOpen(false);
           setWhy((previous) => ({
             ids: row.sourceMessageIds,
             nonce: (previous?.nonce ?? 0) + 1,
@@ -833,7 +879,11 @@ export function ChatTab({
                         fetchConversationFiles(client, chat.conversationId, q, signal),
                       commands: conversation.commands,
                     }}
-                    phase={phase}
+                    phase={
+                      planOpen && !planHasRows
+                        ? { ...phase, placeholder: PLANNING_PLACEHOLDER }
+                        : phase
+                    }
                     disabledReason={disabledReason}
                     error={sendError}
                     inputRef={input}
@@ -862,23 +912,34 @@ export function ChatTab({
                         )}
                       </Group>
                     }
-                    {...(planId === null
+                    {...(!offersPlan
                       ? {}
                       : {
                           uploads: {
-                            onFiles: dropIntoPlan,
+                            onFiles: bringFiles,
+                            pictures: planId === null ? 'message' : 'plan',
+                            window: DROP_WORDS,
                             refused: refusedFiles,
                             onDismiss: () => {
                               setRefusedFiles([]);
                             },
                           },
                         })}
-                    onSend={post}
+                    onSend={async (d) => {
+                      await post(d);
+                      setAttached([]);
+                    }}
                     onStop={stopNow}
                     onRedo={async (d) => {
                       await redo.mutateAsync({ conversationId: chat.conversationId, text: d.text });
                     }}
-                    notes={strip}
+                    {...(offersPlan ? { onShiftTab: togglePlan } : {})}
+                    notes={
+                      <>
+                        <AttachedChips files={attached} onDetach={detach} />
+                        {strip}
+                      </>
+                    }
                   />
                 )}
               </>

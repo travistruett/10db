@@ -214,7 +214,7 @@ export const StartTopicDraftBody = z
     recommendation: TopicRecommendation.pick({ release: true, displayName: true }).optional(),
   })
   .refine((body) => body.starter === undefined || body.recommendation === undefined, {
-    message: 'A draft starts from a template or a recommendation, not both',
+    error: 'A draft starts from a template or a recommendation, not both',
     path: ['recommendation'],
   });
 export type StartTopicDraftBody = z.infer<typeof StartTopicDraftBody>;

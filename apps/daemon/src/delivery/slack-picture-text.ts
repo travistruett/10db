@@ -101,7 +101,8 @@ export interface TaskPostText {
 export function taskPostText(
   input: TaskPostText,
   pictures:
-    { readonly more: number; readonly notes: readonly string[] } | { readonly skipped: string },
+    | { readonly more: number; readonly notes: readonly string[] }
+    | { readonly skipped: string },
 ): string {
   const tail =
     'skipped' in pictures

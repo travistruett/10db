@@ -82,6 +82,8 @@ export const ChatDto = z.object({
   planId: ShapeId.nullable(),
   /** How many of the Plan's rows wait for Accept; 0 without a Plan. */
   planWaiting: z.int().nonnegative(),
+  /** Whether the chat has a plan and the builder has Planning on: the agent may draft. */
+  planning: z.boolean(),
   /** Whether the chat runs outside 10db's sandbox, as Claude Code does in a terminal. */
   fullAccess: z.boolean(),
   /** Where the chat came from when Radar made it; null for a chat the builder started. */
@@ -112,7 +114,7 @@ export const ChatPatchInput = z
     effort: z.enum(Effort).nullable().optional(),
     fullAccess: z.boolean().optional(),
   })
-  .refine((p) => Object.keys(p).length > 0, { message: 'Change at least one field' });
+  .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' });
 export type ChatPatchInput = z.infer<typeof ChatPatchInput>;
 
 /** What a chat may run on: the account's models and its default. */

@@ -137,7 +137,8 @@ export type PortVerdict =
 
 /** A verdict, or, while `acceptors` is `'pending'`, the address whose acceptor must be identified first. */
 export type PortJudgement =
-  PortVerdict | { readonly kind: 'probe'; readonly connectTo: '127.0.0.1' | '::1' };
+  | PortVerdict
+  | { readonly kind: 'probe'; readonly connectTo: '127.0.0.1' | '::1' };
 
 /** How long an owned verdict and a refusal are kept, and how many fresh checks a session gets a minute. */
 export const PORT_CACHE_MS = 5_000;

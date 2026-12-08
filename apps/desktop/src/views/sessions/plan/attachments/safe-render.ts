@@ -232,7 +232,7 @@ interface ImageSources {
 /** Why a diagram isn't drawn, or null when it has nothing that loads. Throws when it doesn't parse. */
 async function diagramRefusal(source: string): Promise<string | null> {
   // `mermaid.parse`, its replacement, gives the diagram's type but not the parsed db we need to read.
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  // oxlint-disable-next-line typescript/no-deprecated
   const diagram = await mermaid.mermaidAPI.getDiagramFromText(source);
   if (!DRAWN_KINDS.has(diagram.type))
     return 'This kind of diagram isn’t drawn. Use a flowchart, sequence, class, state, ER, Gantt or pie diagram.';

@@ -221,7 +221,7 @@ class FileCodexHome implements CodexHome {
       const real = await realpath(checkout).catch(() => resolve(checkout));
       await this.writeFiles((kept) => {
         // `real` is the folder's own path, read from disk, never a key a caller chose.
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+        // oxlint-disable-next-line typescript/no-dynamic-delete
         delete kept.projects[real];
       });
     });

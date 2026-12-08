@@ -55,3 +55,21 @@ rules. The list in the root's Git section asks first, with these exceptions and 
   Claude Code starts with disables it. It also asks before `gh pr merge --admin`, `gh api` writes
   to rulesets, environments, secrets or the repository's own settings, and `make github-settings`
   (or running `scripts/github-settings.mjs` directly).
+
+## The pull request title hook
+
+`.claude/hooks/pr-title.mjs` (Claude Code, checked by `src/pr-title-hook.test.ts`) lints the title of
+`gh pr create` and `gh pr edit` (`--title` or `-t`) with `commitlint.config.js`, and denies one
+commitlint rejects, with its messages and the title's length. The `pr-title` workflow stays the
+backstop, so whatever the hook can't judge runs: a command it can't parse, a title the shell computes
+(`"$TITLE"`, `$(...)`), a `gh` call inside `bash -c`, a pull request of another project (`-R`,
+`GH_REPO`, a pull request URL, or a `cd` or cwd in another checkout), and one after a directory change
+it can't follow (`cd "$DIR"`, `cd -`, `pushd`, `popd`).
+
+Unlike the git guard, which imports only Node's built-ins, this hook runs `commitlint.config.js` and
+the installed commitlint from the checkout, and a hook runs outside Claude Code's Bash sandbox. So an
+edit to either runs unsandboxed at the next titled `gh pr create` or `edit`. That is the price of
+linting with the repository's own rules; 10db's sandboxed lanes load no repository settings.
+
+Codex has no mirror: a rule in `.codex/rules` matches a command's leading words against fixed strings,
+so it can't read a title or run commitlint. A Codex session learns of a bad title from the workflow.

@@ -146,7 +146,12 @@ export function createAccountMoves(opts: {
   }
 
   return {
-    move(projectId, to, why, { patch = {}, answering } = {}) {
+    move(
+      projectId,
+      to,
+      why,
+      { patch = {}, answering }: { patch?: ProjectPatch; answering?: InboxItemId } = {},
+    ) {
       const project = getProject(db, projectId);
       const from = project.accountId;
       // A limit card answered once no pause holds the account is stale: asking lifts an expired pause,

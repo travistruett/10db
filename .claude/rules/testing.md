@@ -32,7 +32,7 @@ make each one guard something that matters.
 - **Test behavior, not implementation.** Assert on outputs, persisted rows and emitted events.
 - **Tests never inherit `GIT_*`.** Git exports `GIT_DIR` and more to hooks, and the pre-push hook
   runs tests: `tests/git-isolation.setup.ts` (first in every project's `setupFiles`) strips them,
-  and every git call in test code passes an isolated `env` (ESLint enforces it).
+  and every git call in test code passes an isolated `env` (Oxlint enforces it).
 - **Test repositories turn off git's background maintenance.** A fixture that creates a
   repository, bare ones included, sets `maintenance.auto=false`, `gc.auto=0` and
   `receive.autogc=false` in its local config before the first commit or push. On Apple Git 2.50 a

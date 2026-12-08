@@ -170,7 +170,7 @@ export function createLaneTempDir(
     }
     return real;
   } catch (error) {
-    // eslint-disable-next-line no-restricted-syntax -- the dir was made a moment ago and is empty
+    // oxlint-disable-next-line 10db/no-sync-tree-removal -- the dir was made a moment ago and is empty
     rmSync(dir, { recursive: true, force: true });
     if (error instanceof SandboxTempDirError) throw error;
     throw new SandboxTempDirError('Could not prepare the lane temp directory');

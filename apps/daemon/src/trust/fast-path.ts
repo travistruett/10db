@@ -157,7 +157,7 @@ const GLOB_SYNTAX = /[{}\\]|[@!+*?]\(/;
 
 /** A pattern's wildcard characters, and the control characters no plain name holds. */
 const GLOB_MAGIC = /[*?[\]]/;
-// eslint-disable-next-line no-control-regex -- the point is to match them
+// oxlint-disable-next-line no-control-regex -- the point is to match them
 const CONTROL = /[\x00-\x1f\x7f]/;
 
 /** Whether a pattern segment is plain: no padding whitespace and no control character. */

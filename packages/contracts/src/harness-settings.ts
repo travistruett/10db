@@ -279,7 +279,7 @@ export const CodexHarnessSettings = z.object({
   features: z
     .record(CodexFeatureName, z.boolean())
     .refine((features) => Object.keys(features).length <= CODEX_FEATURE_SWITCHES_MAX, {
-      message: `At most ${String(CODEX_FEATURE_SWITCHES_MAX)} features`,
+      error: `At most ${String(CODEX_FEATURE_SWITCHES_MAX)} features`,
     }),
 });
 export type CodexHarnessSettings = z.infer<typeof CodexHarnessSettings>;

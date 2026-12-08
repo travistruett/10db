@@ -70,7 +70,7 @@ function listOf(ids: readonly number[]): string {
   return names.length === 0 ? last : `${names.join(', ')} and ${last}`;
 }
 
-/** The source of `shard-weights.ts`, as Prettier formats it. */
+/** The source of `shard-weights.ts`, as Oxfmt formats it. */
 export function renderShardWeights(weights: readonly Weight[], runIds: readonly number[]): string {
   return [
     '/**',

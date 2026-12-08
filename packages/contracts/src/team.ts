@@ -32,7 +32,7 @@ export const PersonaPatch = z
     archived: z.boolean(),
   })
   .partial()
-  .refine((p) => Object.keys(p).length > 0, { message: 'Change at least one field' });
+  .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' });
 export type PersonaPatch = z.infer<typeof PersonaPatch>;
 
 export const PersonaDto = z.object({
@@ -169,7 +169,7 @@ export const StakeholderTimersDto = z
     returnAfterHours: z.int().min(1).max(168).default(8),
   })
   .refine((t) => t.remindAfterHours === null || t.remindAfterHours < t.returnAfterHours, {
-    message: 'Remind before the question goes back to you',
+    error: 'Remind before the question goes back to you',
     path: ['remindAfterHours'],
   });
 export type StakeholderTimersDto = z.infer<typeof StakeholderTimersDto>;

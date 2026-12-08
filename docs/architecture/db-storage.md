@@ -354,7 +354,7 @@ Built (migration 0155, generated); nothing writes either table yet. The design i
   the newest 200 of the project's gate command ordered by `committed_at`, then `created_at`: a record derived at
   an older commit never outlives a newer one. The cap bounds a line, so `listBaseGateVerdicts` and
   `baseGateVerdictsAt` take no page. Index `base_gate_verdicts_line_idx` on `(project_id, gate_command,
-committed_at)`.
+  committed_at)`.
 - `gate_failure_runs` holds a worktree or copy run's latest failing gate, one row per `workstream_id`, which the
   agreement of two unrelated runs is read from: `project_id`, `gate_command`, `task_id`, `batch_id`,
   `base_branch`, `base`, `head`, `keys`, `evidence_id`, `created_at`. `upsertGateFailureRun` replaces the row,

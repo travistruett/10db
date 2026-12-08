@@ -1,5 +1,10 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "types": ["node"] },
-  "include": ["vitest.config.ts", "tests/git-isolation.setup.ts"]
+  "compilerOptions": { "types": ["node"], "allowImportingTsExtensions": true },
+  "include": [
+    "vitest.config.ts",
+    "vite.config.ts",
+    "tests/git-isolation.setup.ts",
+    "tools/lint-plugin/*.ts"
+  ]
 }

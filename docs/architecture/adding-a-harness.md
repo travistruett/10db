@@ -7,7 +7,7 @@ A harness is the program that runs a session: Claude Code and Codex today, perha
 - `decisions/2026-11-08-10db-runs-pinned-copies-of-codex-and-claude-code.md`
 - `decisions/2026-11-12-10db-trusts-the-developer-and-contains-the-agent.md`
 
-A harness is a `Provider` value (`packages/contracts/src/states.ts`). Outside the single-harness adapter files, code never compares a harness with `Provider.X`; it reads `HARNESS_TRAITS`, switches exhaustively, or calls the adapter. `eslint.config.js` rejects the comparison.
+A harness is a `Provider` value (`packages/contracts/src/states.ts`). Outside the single-harness adapter files, code never compares a harness with `Provider.X`; it reads `HARNESS_TRAITS`, switches exhaustively, or calls the adapter. `10db/no-harness-branch` rejects the comparison.
 
 ## 1. Vet it before writing code
 

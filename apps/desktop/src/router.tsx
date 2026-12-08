@@ -200,7 +200,7 @@ const indexRoute = createRoute({
   path: '/',
   beforeLoad: () => {
     // TanStack Router's redirect is thrown by design.
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirects by throwing.
+    // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
     throw redirect({ to: '/factory' });
   },
 });
@@ -232,7 +232,7 @@ const recordRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sessions/record/$shapeId',
   beforeLoad: ({ params }) => {
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirects by throwing.
+    // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
     if (!ShapeId.safeParse(params.shapeId).success) throw redirect({ to: '/sessions' });
   },
   validateSearch: recordSearch,
@@ -257,7 +257,7 @@ const sessionsRoute = createRoute({
   // A task's tab is gone: an old link to one lands on the task in the Board.
   beforeLoad: ({ search }) => {
     // TanStack Router's redirect is thrown by design.
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirects by throwing.
+    // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
     if (search.task !== undefined) throw redirect({ to: '/board', search: { task: search.task } });
   },
   component: SessionsPage,
@@ -380,7 +380,7 @@ const tasksRoute = createRoute({
   path: '/tasks',
   beforeLoad: () => {
     // TanStack Router's redirect is thrown by design.
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirects by throwing.
+    // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
     throw redirect({ to: '/board' });
   },
 });
@@ -389,7 +389,7 @@ const settingsIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
   beforeLoad: () => {
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirects by throwing.
+    // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
     throw redirect({ to: '/settings/$section', params: { section: SettingsSectionKey.General } });
   },
 });
@@ -400,7 +400,7 @@ const settingsRoute = createRoute({
   validateSearch: settingsSearch,
   beforeLoad: ({ params }) => {
     if (!isSettingsSectionKey(params.section))
-      // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirects by throwing.
+      // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
       throw redirect({
         to: '/settings/$section',
         params: { section: sectionForAddress(params.section) },

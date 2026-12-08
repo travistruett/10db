@@ -22,5 +22,5 @@ export const ProjectPatchRequest = ProjectPatch.refine(
   (p) =>
     !touchesPair(p) ||
     (p.expectedAccountId !== undefined && p.expectedFallbackAccountId !== undefined),
-  { message: PAIR_PATCH_NEEDS_EXPECTED, path: ['expectedAccountId'] },
+  { error: PAIR_PATCH_NEEDS_EXPECTED, path: ['expectedAccountId'] },
 );

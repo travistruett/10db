@@ -1,8 +1,8 @@
 import type { SelfUpdateStatusDto } from '@10db/contracts';
-import { Anchor, Badge, Button, CloseButton, Group, HoverCard, Stack, Text } from '@mantine/core';
+import { Anchor, Badge, Button, Group, HoverCard, Stack, Text } from '@mantine/core';
 import { IconAlertCircle, IconDownload } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
-import { useDismissUpdated, useInstallNow, useSelfUpdate } from '../daemon/self-update-queries';
+import { useInstallNow, useSelfUpdate } from '../daemon/self-update-queries';
 import { useRemoteHost } from '../hosts/remote-host';
 import { SettingsSectionKey } from '../views/settings/sections';
 import {
@@ -115,19 +115,17 @@ function noteFor(status: SelfUpdateStatusDto): UpdateNote | null {
 
 /**
  * The update's control at the top right of the window: Update when a build waits to be asked for or
- * an update failed, what an update under way waits for, and after a restart that 10db updated and to
- * which build. In a window showing another Mac it is that Mac's update, and says so.
+ * an update failed, and what an update under way waits for. A finished update says nothing. In a window
+ * showing another Mac it is that Mac's update, and says so.
  */
 export function UpdateButton() {
   const status = useSelfUpdate().data;
   const host = useRemoteHost();
   // Held here rather than in the card, which unmounts when the pointer leaves: a press stays pending.
   const installNow = useInstallNow();
-  const dismiss = useDismissUpdated();
   if (status === undefined) return null;
   const note = noteFor(status);
-  const updatedTo = status.updatedTo?.slice(0, SHORT) ?? null;
-  if (note === null && updatedTo === null) return null;
+  if (note === null) return null;
   const app = host === null ? '10db' : `10db on ${host.name}`;
   const install = (): void => {
     installNow.mutate();
@@ -136,112 +134,87 @@ export function UpdateButton() {
     // At the bar's end, after the view's actions (`app-frame.module.css`). A drawer's or dialog's × can
     // sit right over it, so a pointer left resting there does not open the card.
     <Group ref={restingPointerRef} gap={8} wrap="nowrap" style={{ flex: 'none' }} data-update="">
-      {updatedTo === null ? null : (
-        <Badge
-          role="status"
-          variant="light"
-          color="green"
-          size="lg"
-          radius="xl"
-          tt="none"
-          fw={500}
-          title={`${app} restarted to install this build.`}
-          rightSection={
-            <CloseButton
-              size="xs"
-              aria-label="Dismiss"
-              onClick={() => {
-                dismiss.mutate();
-              }}
-            />
-          }
-        >
-          {host === null ? 'Updated' : `${host.name} Updated`} to {updatedTo}
-        </Badge>
-      )}
-      {note === null ? null : (
-        <HoverCard width={340} position="bottom-end" withArrow openDelay={150}>
-          <HoverCard.Target>
-            {note.press === Press.Control ? (
-              <Button
-                size="compact-sm"
-                radius="xl"
-                color={note.color}
-                loading={installNow.isPending}
-                leftSection={
-                  note.color === 'red' ? (
-                    <IconAlertCircle size={14} stroke={1.8} aria-hidden />
-                  ) : (
-                    <IconDownload size={14} stroke={1.8} aria-hidden />
-                  )
-                }
-                onClick={install}
-              >
-                {note.label}
-              </Button>
-            ) : (
-              <Badge
-                component="button"
-                type="button"
-                role="status"
-                aria-label={note.label}
-                variant="light"
-                color={note.color}
-                size="lg"
-                radius="xl"
-                tt="none"
-                fw={500}
-                leftSection={<IconDownload size={14} stroke={1.5} aria-hidden />}
-                style={{ cursor: 'default' }}
-              >
-                {note.label}
-              </Badge>
-            )}
-          </HoverCard.Target>
-          <HoverCard.Dropdown>
-            <Stack gap={6}>
-              <Text size="sm" fw={500}>
-                Update {app}
+      <HoverCard width={340} position="bottom-end" withArrow openDelay={150}>
+        <HoverCard.Target>
+          {note.press === Press.Control ? (
+            <Button
+              size="compact-sm"
+              radius="xl"
+              color={note.color}
+              loading={installNow.isPending}
+              leftSection={
+                note.color === 'red' ? (
+                  <IconAlertCircle size={14} stroke={1.8} aria-hidden />
+                ) : (
+                  <IconDownload size={14} stroke={1.8} aria-hidden />
+                )
+              }
+              onClick={install}
+            >
+              {note.label}
+            </Button>
+          ) : (
+            <Badge
+              component="button"
+              type="button"
+              role="status"
+              aria-label={note.label}
+              variant="light"
+              color={note.color}
+              size="lg"
+              radius="xl"
+              tt="none"
+              fw={500}
+              leftSection={<IconDownload size={14} stroke={1.5} aria-hidden />}
+              style={{ cursor: 'default' }}
+            >
+              {note.label}
+            </Badge>
+          )}
+        </HoverCard.Target>
+        <HoverCard.Dropdown>
+          <Stack gap={6}>
+            <Text size="sm" fw={500}>
+              Update {app}
+            </Text>
+            <Text size="xs">{note.text}</Text>
+            {note.detail === null ? null : (
+              <Text size="xs" c="dimmed">
+                {note.detail}
               </Text>
-              <Text size="xs">{note.text}</Text>
-              {note.detail === null ? null : (
-                <Text size="xs" c="dimmed">
-                  {note.detail}
-                </Text>
-              )}
-              {installNow.isError ? (
-                <Text size="xs" c="red" role="alert">
-                  {installNow.error.message}
-                </Text>
-              ) : null}
-              <Group justify="space-between" wrap="nowrap">
-                <Anchor
+            )}
+            {installNow.isError ? (
+              <Text size="xs" c="red" role="alert">
+                {installNow.error.message}
+              </Text>
+            ) : null}
+            <Group justify="space-between" wrap="nowrap">
+              <Anchor
+                size="xs"
+                renderRoot={(props) => (
+                  <Link
+                    {...props}
+                    to="/settings/$section"
+                    params={{ section: SettingsSectionKey.Updates }}
+                  />
+                )}
+              >
+                Update Settings
+              </Anchor>
+              {note.press === Press.Card ? (
+                <Button
+                  variant="default"
                   size="xs"
-                  renderRoot={(props) => (
-                    <Link
-                      {...props}
-                      to="/settings/$section"
-                      params={{ section: SettingsSectionKey.Updates }}
-                    />
-                  )}
+                  loading={installNow.isPending}
+                  onClick={install}
                 >
-                  Update Settings
-                </Anchor>
-                {note.press === Press.Card ? (
-                  <Button
-                    variant="default"
-                    size="xs"
-                    loading={installNow.isPending}
-                    onClick={install}
-                  >
-                    Install Now
-                  </Button>
-                ) : null}
-              </Group>
-            </Stack>
-          </HoverCard.Dropdown>
-        </HoverCard>
-      )}
+                  Install Now
+                </Button>
+              ) : null}
+            </Group>
+          </Stack>
+        </HoverCard.Dropdown>
+      </HoverCard>
     </Group>
   );
 }
