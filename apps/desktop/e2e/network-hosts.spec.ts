@@ -295,6 +295,14 @@ test('a repository with make up, dev-login and copy-teardown fills the app comma
   await expect(page.getByRole('switch', { name: 'Copies Run Their Own App' })).toBeChecked();
   await expectAccessible(page, 'app commands');
 
+  // The command that runs needs only the shell, since the machine running the app may have no make. It
+  // prints words its own text does not hold, so the field showing it can't stand in for its output.
+  await page
+    .getByRole('textbox', { name: 'App Start Command' })
+    .fill("printf 'no app %s\\n' here >&2; exit 1");
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+
   await page.getByRole('button', { name: 'Test in a Copy' }).click();
   await expect(page.getByText(/^Failed in a copy .*: /).first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText('no app here').first()).toBeVisible();
