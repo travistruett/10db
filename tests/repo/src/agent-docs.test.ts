@@ -189,7 +189,7 @@ describe('code layout', () => {
       'pass-ready-row.tsx': "a pass's pages, each with its own Commit on its line",
       'report-parts.tsx':
         "the Report's lines, each with one Open Card or View Task, not a card's answers",
-      'report-view.tsx': "the Report's Back to Inbox, in its title row",
+      'report-view.tsx': "the Report's Back to Inbox, at the top of its content",
       'resolved-detail.tsx':
         "a closed card's Withdraw This Answer: it takes back a decision, and the card has no bar",
       'stakeholder-extras.tsx':
