@@ -29,6 +29,7 @@ import {
   Provider,
   ScreenTheme,
   SignInCheckState,
+  VerifyStep,
   VerifyThrough,
   STORY_FAILURE_TEXT,
   StoryFailure,
@@ -172,7 +173,6 @@ import {
   NO_SESSION_PROBLEM,
 } from './sign-in-output';
 import {
-  AppStartWhy,
   createAppVerifier,
   failsSignIn,
   signInCheckStateOf,
@@ -2930,20 +2930,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
           folder: project.repoPath,
           route: firstRoutedPage(project),
           through: VerifyThrough.Picture,
+          // The app is held up for the check; one that is down still has its login run, which brings it up
+          // through ensureApp, and a login that fails on the browser is judged against the address after.
           start: async () => {
-            const held = await (deps.holdApp?.(projectId) ??
-              Promise.resolve({ up: true as const }));
-            if (held.up) return { up: true, appUrl };
-            // A stopped stack is started as a picture's sign-in would start it. With no command to run it
-            // answers up all the same, so the address is asked again: an app that is down is no failed login.
-            const started = await appUp(projectId, signal);
-            if (!started.up)
-              return { up: false, why: AppStartWhy.Error, problem: started.why, tail: '' };
-            const again = await (deps.holdApp?.(projectId) ??
-              Promise.resolve({ up: true as const }));
-            return again.up
-              ? { up: true, appUrl }
-              : { up: false, why: AppStartWhy.Error, problem: held.why, tail: '' };
+            await (deps.holdApp?.(projectId) ?? Promise.resolve({ up: true as const }));
+            return { up: true, appUrl };
           },
           ...(candidate === null ? {} : { devLoginCommand: candidate }),
         },
@@ -2956,7 +2947,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     if (!sameAddress()) return unchecked('The app address changed during the check');
     const { verdict, shot } = outcome;
-    const check: SignInCheckDto = {
+    let check: SignInCheckDto = {
       state: signInCheckStateOf(verdict.failed),
       at: verdict.at,
       problem: verdict.failed === null ? null : verdictSentence(verdict),
@@ -2968,6 +2959,15 @@ export function startPictures(deps: PicturesDeps): Pictures {
           ? Buffer.from(shot.png).toString('base64')
           : null,
     };
+    // A browser that could not open the address of an app that is down says nothing of the dev login.
+    if (verdict.failed === VerifyStep.SignInRedirect && shot === null) {
+      const held = await (deps.holdApp?.(projectId) ?? Promise.resolve({ up: true as const }));
+      if (!held.up)
+        check = {
+          ...unchecked(`${verdictSentence(verdict)}: the app did not answer (${held.why})`),
+          exitCode: verdict.exitCode,
+        };
+    }
     // Settings shows the page that proved the sign-in; one sent away from it proved nothing.
     if (check.state === SignInCheckState.SignedIn && check.picture !== null) {
       writeProofShot(deps.dataDir, projectId, Buffer.from(check.picture, 'base64'));
