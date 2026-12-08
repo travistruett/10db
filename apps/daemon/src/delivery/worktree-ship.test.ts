@@ -215,14 +215,14 @@ describe('shipping a worktree batch', () => {
     const copyId = copyIdForBatch(h.store.db, batch.id);
     if (copyId === null) throw new Error('a pull-request batch started with no copy id');
     expect(getCopyName(h.store.db, copyId)).toMatch(/-10db-alpha-/);
-    // QA may start the copy's app in a local copy, and not yet in a pull-request one.
+    // QA may start the copy's app in a local copy and in a pull-request one.
     h.state.write((c) => {
       patchProject(c, h.project.id, { appStartCommand: 'serve', copiesRunApp: true });
       insertLocalCopy(c, { batchId: plain.batch.id, teardownCommand: '' });
     });
     const qaCommand = (batchId: BatchDto['id']) =>
       qaAppCommandFor(h.store.db, { role: StepRole.Qa, projectId: h.project.id, batchId });
-    expect([qaCommand(batch.id), qaCommand(plain.batch.id)]).toEqual([null, 'serve']);
+    expect([qaCommand(batch.id), qaCommand(plain.batch.id)]).toEqual(['serve', 'serve']);
     await commitIn(h, batch, 'src/api/alpha.txt');
     h.settle(ws.id, 'DONE');
     h.shipper.checkBatch(batch.id);

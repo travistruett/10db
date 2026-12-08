@@ -73,8 +73,10 @@
 - `pr-landing.ts`: a merged PR's landing row, read until each run has one.
 - A pull-request batch's worktree is a separate copy only when its project has a Teardown Command
   (`insertBatch`, `copyIdForBatch`). Retire a finished one through `retireCopy`, never by removing the worktree:
-  it holds the copy's pictures and runs the pinned teardown first, one per batch at a time. QA starts no app in
-  one. `decisions/2026-12-06-a-pull-request-batchs-worktree-is-a-separate-copy.md`,
+  it holds the copy's pictures and runs the pinned teardown first, one per batch at a time. A QA step may start the
+  copy's app there as in a local copy (`qaAppCommandFor`), told the copy's port (`copyAppPort`) as its pictures are
+  (`decisions/2026-12-07-a-qa-step-starts-the-app-in-a-pull-request-copy.md`).
+  `decisions/2026-12-06-a-pull-request-batchs-worktree-is-a-separate-copy.md`,
   `decisions/2026-12-06-a-pull-request-copy-needs-a-teardown-command.md`,
   `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`,
   `decisions/2026-12-06-a-failing-teardown-can-be-skipped-and-one-teardown-runs-at-a-time.md`.
