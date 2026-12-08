@@ -61,6 +61,7 @@ import {
   type CopyId,
   harnessesOf,
   SecondOpinionState,
+  OnboardingState,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -446,8 +447,10 @@ import {
   raiseNoSignInOffer,
   raisePassLocalhostCard,
   raisePictureSignInCard,
+  clearOnboardingCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
+  raiseOnboardingCard,
   signInNotNowFor,
   settleEndedSignInSetup,
   unprovenSignInCard,
@@ -4587,6 +4590,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'onboarding' }),
     dataDir: opts.dataDir,
     runtime: copyAppRuntime,
+    // The Inbox item follows the run's end: a proof or a failure raises it, anything else closes it.
+    ended: (projectId, run) => {
+      const cards = { state, inbox };
+      if (run === null) {
+        clearOnboardingCard(cards, projectId, 'The project was removed');
+        return;
+      }
+      if (run.state === OnboardingState.Proved || run.state === OnboardingState.Failed)
+        raiseOnboardingCard(cards, run, getProject(db, projectId).name);
+      else clearOnboardingCard(cards, projectId, "The project's app is worked out and committed");
+    },
     prover: createProver({
       runtime: copyAppRuntime,
       leftovers: (copy) => leftoversOf({ lsof: runLsof, engine: delivery.copyContainers }, copy),

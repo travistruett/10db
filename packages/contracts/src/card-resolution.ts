@@ -85,6 +85,8 @@ export const CardOpens = z.discriminatedUnion('to', [
   z.object({ to: z.literal('settings'), section: z.string().min(1), label: z.string().min(1) }),
   /** A file or folder on this Mac. */
   z.object({ to: z.literal('path'), path: z.string().startsWith('/'), label: z.string().min(1) }),
+  /** A project's Work It Out checklist on the Workbench start page: the proof, or the failing step. */
+  z.object({ to: z.literal('onboarding'), projectId: ProjectId, label: z.string().min(1) }),
   /** A Radar report, by its run, with what it holds to act on and to try ("1 to act on") beside the link. */
   z.object({
     to: z.literal('radar_report'),

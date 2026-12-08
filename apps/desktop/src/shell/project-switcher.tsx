@@ -3,6 +3,7 @@ import { ActionIcon, Button, Combobox, Tooltip, UnstyledButton, useCombobox } fr
 import { useDisclosure } from '@mantine/hooks';
 import { IconChevronDown, IconPlus, IconSettings } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
+import { AppStatusMark } from './app-status-mark';
 import { NewProjectModal } from './new-project-modal';
 import { ProjectPickerBody } from './project-picker';
 import { ProjectTile } from './project-tile';
@@ -68,11 +69,17 @@ export function ProjectSwitcher() {
                     <span className={classes['projectName']}>
                       {project?.name ?? 'Choose a Project'}
                     </span>
+                    {project === null ? null : <AppStatusMark projectId={project.id} />}
                     <IconChevronDown size={12} stroke={1.8} aria-hidden />
                   </>
                 ) : (
-                  <span className={classes['tileRing']}>
+                  <span className={classes['tileRing']} style={{ position: 'relative' }}>
                     <ProjectTile name={project?.name ?? '?'} projectId={project?.id} size={26} />
+                    {project === null ? null : (
+                      <span style={{ position: 'absolute', right: -5, bottom: -5 }}>
+                        <AppStatusMark projectId={project.id} />
+                      </span>
+                    )}
                   </span>
                 )}
               </UnstyledButton>
@@ -84,32 +91,35 @@ export function ProjectSwitcher() {
             projects={projects.data ?? []}
             isActive={(id) => id === project?.id}
             rowTrail={(p) => (
-              <ActionIcon
-                component="span"
-                role="button"
-                variant="subtle"
-                color="gray"
-                aria-label={`${p.name} settings`}
-                className={classes['projectGear']}
-                // The option selects on mouse down; the gear opens settings instead.
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                }}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  combobox.closeDropdown();
-                  guard.attempt(() => {
-                    if (p.id !== project?.id) select(p.id);
-                    void navigate({
-                      to: '/settings/$section',
-                      params: { section: SettingsSectionKey.General },
+              <>
+                <AppStatusMark projectId={p.id} />
+                <ActionIcon
+                  component="span"
+                  role="button"
+                  variant="subtle"
+                  color="gray"
+                  aria-label={`${p.name} settings`}
+                  className={classes['projectGear']}
+                  // The option selects on mouse down; the gear opens settings instead.
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    combobox.closeDropdown();
+                    guard.attempt(() => {
+                      if (p.id !== project?.id) select(p.id);
+                      void navigate({
+                        to: '/settings/$section',
+                        params: { section: SettingsSectionKey.General },
+                      });
                     });
-                  });
-                }}
-              >
-                <IconSettings size={16} stroke={1.5} />
-              </ActionIcon>
+                  }}
+                >
+                  <IconSettings size={16} stroke={1.5} />
+                </ActionIcon>
+              </>
             )}
             footer={
               <Combobox.Footer p="sm">
@@ -137,7 +147,6 @@ export function ProjectSwitcher() {
             guard.attempt(() => {
               select(created.id);
             });
-            creator.close();
           }}
         />
       ) : null}

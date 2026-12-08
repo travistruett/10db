@@ -263,6 +263,7 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
             tasks={tasks}
             initial={{ pages: goalPages, taskIds: search.tasks ?? [] }}
             goalId={search.goal ?? null}
+            workItOut={search.workItOut === true}
             now={now}
             onStart={(request) => {
               opening.mutate(request);

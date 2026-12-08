@@ -96,6 +96,8 @@ export interface Onboarding {
   background(projectId: ProjectId): void;
   /** Starts the next attempt of a run that failed or was stopped; a run in flight refuses with a conflict. */
   retry(projectId: ProjectId): OnboardingRunDto;
+  /** The builder closed a proved run's Inbox item without committing; the run stays proved. */
+  notNow(projectId: ProjectId): void;
   /** Stops a run that is noticing, proving or repairing: its copy is torn down and the run ends failed. */
   halt(projectId: ProjectId): Promise<OnboardingRunDto | null>;
   /** Stops another copy's app so the proof's wait can go on; one that refuses to stop is left running. */
@@ -467,6 +469,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         noApp: false,
         tip: null,
         tookOver: false,
+        notNow: false,
       };
       // The last proof's picture is not this run's.
       rmSync(picturePath(projectId), { force: true });
@@ -478,6 +481,11 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       const found = readRecord(deps.state.db, projectId);
       if (found === null || !live.has(projectId) || found.background) return;
       save({ ...found, background: true });
+    },
+    notNow(projectId) {
+      const found = readRecord(deps.state.db, projectId);
+      if (found?.state !== OnboardingState.Proved || found.notNow) return;
+      save({ ...found, notNow: true });
     },
     retry(projectId) {
       const found = readRecord(deps.state.db, projectId);

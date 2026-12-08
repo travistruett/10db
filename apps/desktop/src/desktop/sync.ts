@@ -1,9 +1,14 @@
 import {
+  CARD_OPENS,
+  CardOpens,
   ChatId,
   ConversationId,
   EventType,
   InboxItemId,
   LANE_STATES,
+  OnboardingRunDto,
+  OnboardingState,
+  type ProjectId,
   shouldNotifyOpened,
   triagedToBuilder,
   WorkstreamState,
@@ -17,12 +22,15 @@ import { useEffect, useRef } from 'react';
 import { chatKeys, useOpenChats } from '../daemon/chat-queries';
 import { conversationQueryOptions, readConversationItems } from '../daemon/conversation-queries';
 import { useEventStream } from '../daemon/events';
+import { isRunning, useAppStatuses } from '../daemon/onboarding-queries';
 import { livePassesOptions } from '../daemon/pass-queries';
+import { readJson } from '../daemon/client';
 import { useDaemon } from '../daemon/provider';
 import {
   inboxQueryOptions,
   queryKeys,
   useInbox,
+  useProjects,
   useKeepAwake,
   useWorkstreams,
 } from '../daemon/queries';
@@ -43,6 +51,7 @@ import {
   readyPageOf,
   type PassPageTarget,
 } from './notify-pass';
+import { listenForOnboardingClicks, notifyOnboardingEnded } from './notify-onboarding';
 import { answeredNotice, askedNotices, disagreementNotices } from './notify-card';
 import {
   bringWindowForward,
@@ -114,6 +123,60 @@ export function useDesktopSync(): void {
       }),
     [],
   );
+
+  // A click on an onboarding notification or toast opens the project's start page at its checklist.
+  const openChecklist = useRef<(projectId: ProjectId) => void>(() => undefined);
+  useEffect(() => {
+    openChecklist.current = (projectId) => {
+      select(projectId);
+      void navigate({ to: '/workbench', search: { workItOut: true } });
+      bringWindowForward().catch((error: unknown) => {
+        console.warn('10db: could not bring the window forward', error);
+      });
+    };
+  });
+  useEffect(
+    () =>
+      listenForOnboardingClicks((projectId) => {
+        openChecklist.current(projectId);
+      }),
+    [],
+  );
+
+  // A project's run entering proved, failed or committed is told once. A recheck that returns to committed is
+  // silent, and the first read of the statuses tells nothing: only a change the window saw is news.
+  const appStatuses = useAppStatuses().data;
+  const projectList = useProjects().data;
+  const lastState = useRef(new Map<ProjectId, OnboardingState | null>());
+  const lastSettled = useRef(new Map<ProjectId, OnboardingState>());
+  useEffect(() => {
+    if (appStatuses === undefined) return;
+    for (const status of appStatuses) {
+      const was = lastState.current.get(status.projectId);
+      const settledBefore = lastSettled.current.get(status.projectId);
+      lastState.current.set(status.projectId, status.state);
+      if (status.state !== null && !isRunning(status.state))
+        lastSettled.current.set(status.projectId, status.state);
+      const recheck =
+        status.state === OnboardingState.Committed && settledBefore === OnboardingState.Committed;
+      const ended =
+        was !== undefined &&
+        isRunning(was) &&
+        !recheck &&
+        (status.state === OnboardingState.Proved ||
+          status.state === OnboardingState.Failed ||
+          status.state === OnboardingState.Committed);
+      if (!ended) continue;
+      const name = projectList?.find((project) => project.id === status.projectId)?.name;
+      client.projects[':projectId'].onboarding
+        .$get({ param: { projectId: status.projectId } })
+        .then((res) => readJson(res, OnboardingRunDto))
+        .then((run) => notifyOnboardingEnded(run, name ?? 'The project'))
+        .catch((error: unknown) => {
+          console.warn('10db: could not notify about a worked-out app', error);
+        });
+    }
+  }, [appStatuses, projectList, client]);
 
   // A click on a chat's notification opens its tab and brings the window forward.
   const openSession = useOpenSession();
@@ -201,6 +264,9 @@ export function useDesktopSync(): void {
     if (!opened.success) return;
     const item = items.find((candidate) => candidate.id === opened.data);
     if (!item) return;
+    // A worked-out app's card is told by the checklist's own toast or notification.
+    const opens = CardOpens.safeParse(item.detail?.[CARD_OPENS]);
+    if (opens.success && opens.data.to === 'onboarding') return;
     const ready = readyPageOf(item);
     if (ready === null) {
       if (!shouldNotifyOpened(item)) return;

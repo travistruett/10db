@@ -850,6 +850,8 @@ export interface ApiServices extends PlanRecordServices {
   backgroundOnboarding(projectId: ProjectId): void;
   /** Try Again: the next attempt of a run that failed; a run in flight is a conflict. */
   retryOnboarding(projectId: ProjectId): OnboardingRunDto;
+  /** Not Now on the proof: closes the project's Inbox item; the start page keeps offering the review. */
+  notNowOnboarding(projectId: ProjectId): void;
   /** Stop: ends the run in flight, its copy torn down. */
   stopOnboarding(projectId: ProjectId): Promise<OnboardingRunDto | null>;
   /** Stops another copy's app so a proof waiting for room goes on. */

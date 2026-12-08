@@ -262,6 +262,7 @@ import type { Git } from '../git';
 import { coverageSubjects, sumCoverage, type WatchpointCoverageReader } from '../watchpoints';
 import { hazardAssessmentDto, type HazardAssessor } from '../hazards';
 import {
+  clearOnboardingCard,
   clearUnprovenSignInCard,
   createActivityActions,
   earlierMcpApproval,
@@ -1642,6 +1643,11 @@ export function createServices(deps: {
     retryOnboarding: (projectId) => {
       getProject(db, projectId);
       return deps.onboarding.retry(projectId);
+    },
+    notNowOnboarding: (projectId) => {
+      getProject(db, projectId);
+      deps.onboarding.notNow(projectId);
+      clearOnboardingCard({ state: deps.state, inbox: deps.inbox }, projectId, 'Not now');
     },
     stopOnboarding: (projectId) => {
       getProject(db, projectId);

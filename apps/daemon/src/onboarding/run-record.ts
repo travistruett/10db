@@ -37,6 +37,8 @@ export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
   tip: z.string().nullable().default(null),
   /** The copy's start took over one of the builder's stacks: no repair tries it again as it was. */
   tookOver: z.boolean().default(false),
+  /** The builder closed the proof's Inbox item without committing; the start page still offers Review. */
+  notNow: z.boolean().default(false),
 });
 export type OnboardingRecord = z.infer<typeof OnboardingRecord>;
 
@@ -113,6 +115,7 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
     noApp: _noApp,
     tip: _tip,
     tookOver: _tookOver,
+    notNow: _notNow,
     ...run
   } = record;
   const rows = record.rows.map((row, at) => {

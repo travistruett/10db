@@ -3374,6 +3374,10 @@ export function createApp(deps: ApiDeps) {
         ),
       ),
     )
+    .post('/projects/:projectId/onboarding/not-now', (c) => {
+      deps.services.notNowOnboarding(ProjectId.parse(c.req.param('projectId')));
+      return c.body(null, 204);
+    })
     .post('/projects/:projectId/onboarding/stop', async (c) => {
       const run = await deps.services.stopOnboarding(ProjectId.parse(c.req.param('projectId')));
       return run === null ? c.body(null, 204) : c.json(OnboardingRunDto.parse(run));
