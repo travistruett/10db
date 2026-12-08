@@ -2901,7 +2901,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     log: logger.child({ component: 'second-opinion' }),
     engine: exploreEngine,
-    ret: createSecondOpinionReturn({ state, clock }),
+    ret: createSecondOpinionReturn({ state, clock, chat }),
     contextDir: (id) => contextDirOf(opts.dataDir, id),
     context: {
       db,
