@@ -45,7 +45,8 @@
 - **A failed pass copy makes one Inbox card** naming the step and its output. It goes when the copy moves on.
 - **`.worktreeinclude`** (gitignore syntax) names git-ignored files, such as `.env`, that are copied into each
   new copy from the project folder while the copy is seeded: regular files only, never links, never over a
-  file the copy has.
+  file the copy has. Like Claude Code, 10db reads `.worktreeinclude` from the project folder's working tree,
+  not its HEAD, so a lane that works in Your folder can change which ignored files later copies get.
 
 This is the daemon's work, the same on a Claude plan, through Bedrock or an API key, and on a ChatGPT/Codex plan.
 
