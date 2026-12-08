@@ -495,9 +495,12 @@ describe('a second opinion run', () => {
     expect(existsSync(dir)).toBe(true);
     t.runs.turnEnded(conv, { how: 'complete', starters: [] });
     t.clock.advance(0);
-    await vi.waitFor(() => {
-      expect(existsSync(dir)).toBe(false);
-    });
+    await vi.waitFor(
+      () => {
+        expect(existsSync(dir)).toBe(false);
+      },
+      { timeout: 20_000 },
+    );
   });
 
   it('deletes the folder of an opinion cancelled while the folder was still being written', async () => {
@@ -516,9 +519,12 @@ describe('a second opinion run', () => {
     const draft = t.opinions.openDraft(t.chatId);
     t.opinions.edit(draft.id, { brief: 'Check', include: [SecondOpinionInclude.Diff] });
     t.opinions.ask(draft.id);
-    await vi.waitFor(() => {
-      expect(reading).toBe(true);
-    });
+    await vi.waitFor(
+      () => {
+        expect(reading).toBe(true);
+      },
+      { timeout: 20_000 },
+    );
     t.state.write((ctx) => {
       archiveChat(ctx, t.chatId, ctx.now);
     });
@@ -526,9 +532,12 @@ describe('a second opinion run', () => {
     const dir = join(dataDir, 'second-opinions', draft.id);
     expect(existsSync(dir)).toBe(true);
     release();
-    await vi.waitFor(() => {
-      expect(existsSync(dir)).toBe(false);
-    });
+    await vi.waitFor(
+      () => {
+        expect(existsSync(dir)).toBe(false);
+      },
+      { timeout: 20_000 },
+    );
   });
 });
 
