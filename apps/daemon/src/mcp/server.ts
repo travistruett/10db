@@ -4,6 +4,8 @@ import {
   ChatId,
   ChatToolInputs,
   ChatToolName,
+  SecondOpinionToolInputs,
+  SecondOpinionToolName,
   CheckDesignInput,
   CannotSetUpCopyInput,
   ConversationOwnerKind,
@@ -43,6 +45,9 @@ import { hashToken } from './tokens';
 import { measureWork, WorkKind } from '../slow-work';
 import { ClaimWaits } from './claim-wait';
 import { CHAT_TOOL_DESCRIPTIONS } from './chat-tools';
+
+const SECOND_OPINION_TOOL_DESCRIPTION =
+  'Finish the second opinion and end the run: a verdict of one line, your findings (severity, text, and the plan row key when the finding is about a row, else null) and your full reply in Markdown. Call it once, last.';
 import { SHAPE_TOOL_DESCRIPTIONS } from './shape-tools';
 import { browserTools } from './browser-tools';
 import { checkDesignTool, offersDesignCheck } from './design-check-tool';
@@ -281,6 +286,25 @@ function radarTools(deps: McpDeps, session: SessionRow): RegisteredTool[] | null
   ];
 }
 
+/** A second opinion's one tool, `finish_second_opinion`, for the run whose session this is. */
+function secondOpinionTools(deps: McpDeps, session: SessionRow): RegisteredTool[] | null {
+  const { secondOpinion } = deps;
+  if (secondOpinion === undefined) return null;
+  const sessionId = session.id;
+  const schema = SecondOpinionToolInputs[SecondOpinionToolName.Finish];
+  return [
+    {
+      name: SecondOpinionToolName.Finish,
+      description: SECOND_OPINION_TOOL_DESCRIPTION,
+      schema,
+      run: (input) => {
+        secondOpinion.finish(sessionId, schema.parse(input));
+        return Promise.resolve({ done: true });
+      },
+    },
+  ];
+}
+
 /**
  * A Plan reviewer session's one tool: `report_finding`, stamped with its run's lens and held to its run's
  * efforts by the runs, whatever the call names.
@@ -307,6 +331,8 @@ function conversationTools(deps: McpDeps, session: SessionRow): RegisteredTool[]
   if (conv.ownerKind === ConversationOwnerKind.Reporter) return reporterTools(deps, session);
   if (conv.ownerKind === ConversationOwnerKind.Reviewer) return reviewerTools(deps, session);
   if (conv.ownerKind === ConversationOwnerKind.Radar) return radarTools(deps, session);
+  if (conv.ownerKind === ConversationOwnerKind.SecondOpinion)
+    return secondOpinionTools(deps, session);
   if (conv.ownerKind !== ConversationOwnerKind.Chat) return null;
   const chat: ChatSession = {
     // The owner id of a chat's conversation is a ChatId; parsed, as text read from the database.
