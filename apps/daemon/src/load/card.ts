@@ -30,6 +30,14 @@ function whose(owner: Owner): string {
 /** The macOS services that follow every file a worktree's installs and test runs touch. */
 const FILE_WATCHERS = /(?:^|\/)(?:mds_stores|mdworker|fseventsd)/;
 
+/** The macOS services that assess each program the first time it runs: Gatekeeper, Xprotect, code signing. */
+const PROGRAM_SCANNERS = /(?:^|\/)(?:syspolicyd|XprotectService|amfid)(?:\s|$)/;
+
+/** Whether macOS's per-program security scan is among the busy processes. */
+export function scanningPrograms(culprits: readonly Culprit[]): boolean {
+  return culprits.some((c) => PROGRAM_SCANNERS.test(c.command));
+}
+
 /** What the builder can do about it, from who owns the busy processes. */
 function advice(culprits: readonly Culprit[]): string {
   const left = culprits.filter((c) => c.owner.kind === 'ended-lane');
@@ -38,6 +46,10 @@ function advice(culprits: readonly Culprit[]): string {
   if (culprits.some((c) => FILE_WATCHERS.test(c.command)))
     parts.push(
       'Spotlight and the file-change watcher follow every file that worktrees’ installs and test runs touch. Two Inbox cards cut that: one for an older folder of hand-made worktrees Spotlight indexes (make them in a folder named *-worktrees.noindex, which it skips), and Remove Merged Worktrees, for the ones whose pull request merged. 10db’s own worktrees are already kept out of Spotlight and removed when their work ships.',
+    );
+  if (scanningPrograms(culprits))
+    parts.push(
+      'macOS’s per-program security scan (Gatekeeper) checks every program a worktree’s installs and test runs start. An Inbox card offers letting 10db’s work skip it, and says what that costs.',
     );
   if (left.length > 0)
     parts.push(
@@ -67,6 +79,10 @@ function friendlyName(culprit: Culprit): string {
   switch (name) {
     case 'fseventsd':
       return 'file indexing';
+    case 'syspolicyd':
+    case 'XprotectService':
+    case 'amfid':
+      return 'macOS’s program security scan';
     case 'mds':
     case 'mds_stores':
       return 'Spotlight';

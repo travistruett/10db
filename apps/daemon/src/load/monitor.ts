@@ -4,6 +4,7 @@ import {
   findOpenByFoldKey,
   getBatchRow,
   getWorkstreamRow,
+  hasAnsweredByFoldKey,
   listBatches,
   listPassCheckPids,
   listProjects,
@@ -16,7 +17,9 @@ import type { StateStore } from '../events';
 import { CardTier, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { STATUS_HYSTERESIS_MS, type StatusService } from '../status';
-import { busiestNames, OVERLOAD_FOLD_KEY, overloadStatus } from './card';
+import { projectForMachineCard } from './card-project';
+import { GATEKEEPER_FOLD_KEY, gatekeeperFlag } from './gatekeeper-card';
+import { busiestNames, OVERLOAD_FOLD_KEY, overloadStatus, scanningPrograms } from './card';
 import {
   findCulprits,
   systemProcessSnapshot,
@@ -108,8 +111,8 @@ export interface LoadMonitorOptions extends Partial<
   Pick<LoadGuardOptions, 'read' | 'sampleMs' | 'overloadFactor' | 'sustainedMs' | 'clearFactor'>
 > {
   readonly state: StateStore;
-  /** Withdraws the card an earlier run raised for the overload, and posts the notice when a hold ends. */
-  readonly inbox: Pick<InboxService, 'withdraw' | 'notice'>;
+  /** Withdraws the card an earlier run raised for the overload, posts the notice when a hold ends, and raises the Gatekeeper card. */
+  readonly inbox: Pick<InboxService, 'withdraw' | 'notice' | 'flag'>;
   readonly status: Pick<StatusService, 'hold' | 'release' | 'busy'>;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -138,8 +141,9 @@ function waited(ms: number): string {
 
 /**
  * The load guard with its status line: the hold is reported from the moment an overload is declared,
- * with the busy processes as they change, and lifted when it ends. It raises no card; one left open by
- * an earlier run, which raised one, is withdrawn when the monitor is made.
+ * with the busy processes as they change, and lifted when it ends. It raises no card for the hold itself (one
+ * left open by an earlier run, which raised one, is withdrawn when the monitor is made); the one card it raises
+ * is the Developer Tools suggestion, when macOS's per-program scan is among the busy processes.
  */
 export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
   const db = opts.state.db;
@@ -162,6 +166,25 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
   let latest: OverloadReport | null = null;
   // The busiest names from the culprits gathered at the hold's start and at each sample after it.
   let busiest: string[] = [];
+
+  // The Gatekeeper card is raised once an overload names the scan; a repeat folds into the open card, and an
+  // answered one (Don't suggest this again) is never raised again.
+  let gatekeeperRaised = false;
+  function suggestDeveloperTools(report: OverloadReport): void {
+    if (gatekeeperRaised || !scanningPrograms(report.culprits)) return;
+    try {
+      const projectId = projectForMachineCard(db);
+      if (projectId === null) return;
+      if (hasAnsweredByFoldKey(db, projectId, GATEKEEPER_FOLD_KEY)) return;
+      opts.inbox.flag(gatekeeperFlag(projectId));
+      gatekeeperRaised = true;
+    } catch (error) {
+      opts.logger.error(
+        { err: error instanceof Error ? error.message : String(error) },
+        'could not raise the Gatekeeper card',
+      );
+    }
+  }
 
   function noticeHoldEnded(report: OverloadReport): void {
     const ms = opts.clock.now().getTime() - report.since.getTime();
@@ -205,6 +228,7 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
     onOverloaded: (report) => {
       latest = report;
       busiest = busiestNames(report.culprits, 3);
+      suggestDeveloperTools(report);
       opts.status.hold(OVERLOAD_STATUS_KEY, overloadStatus(report));
     },
     onLevel: (level, holding) => {

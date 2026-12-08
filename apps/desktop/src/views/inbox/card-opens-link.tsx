@@ -1,7 +1,13 @@
-import { CARD_OPENS, CardOpens, type InboxItemDto } from '@10db/contracts';
+import {
+  CARD_OPENS,
+  CardOpens,
+  DEVELOPER_TOOLS_SETTINGS_URL,
+  type InboxItemDto,
+} from '@10db/contracts';
 import { Anchor, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useRemoteHost } from '../../hosts/remote-host';
+import { ExternalLink } from '../board/pull-request-link';
 import { isSettingsSectionKey } from '../settings/sections';
 
 /** Where a card says its fix is made (`detail.opens`), or null when it names none or names a place the app lacks. */
@@ -15,12 +21,14 @@ export function cardOpens(item: InboxItemDto): CardOpens | null {
 }
 
 /**
- * A link to the place a card's fix is made: a Settings section, a Radar report, or a file or folder on the Mac
+ * A link to the place a card's fix is made: a Settings section, a macOS System Settings pane, a Radar report, or a file or folder on the Mac
  * whose daemon raised the card. A window showing another Mac names the path on it instead, since a `file://` link would
  * open this Mac's.
  */
 export function CardOpensLink({ opens }: { readonly opens: CardOpens }) {
   const host = useRemoteHost();
+  if (opens.to === 'macos_settings')
+    return <ExternalLink url={DEVELOPER_TOOLS_SETTINGS_URL} label={opens.label} asButton />;
   if (opens.to === 'path' && host !== null)
     return (
       <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
