@@ -54,6 +54,12 @@ new copy and `putBackAtStart` puts the saved work back there before the session 
 (`decisions/2026-12-07-saved-work-goes-back-whole-or-not-at-all.md`). The cancelled run's commits come back as
 uncommitted changes.
 
+A start that joins takes the `cancelled-kept` notice off as it is accepted, which keeps the sweep off the batch
+while the join is checked. A join that then adds no run (the copy is on another branch, a dependency is not
+merged, 10db is stopping) puts the notice back while the batch is still open with only cancelled runs. The next
+start then still joins the batch, and the sweep still parks it once the refusal's card is closed. If 10db dies
+between the two, the batch has no notice until 10db next starts, when its check of open batches writes it again.
+
 **What the builder is told.** For a batch in its own copy with no pull request, the `cancelled-kept` notice
 says beforehand that the next cleanup, which runs every 6 hours, saves the work with the task and removes the
 copy, and that the task's next start puts it back in a new copy. Once parked, each task's thread says where the

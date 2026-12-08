@@ -41,7 +41,7 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
+import { branchOf, commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { FakeCamera } from '../../test/fake-camera';
 import { isolatedGitEnv } from '../../test/fixtures';
 import { ManualClock } from '../clock';
@@ -562,6 +562,17 @@ describe('shipping a worktree batch', () => {
     expect(notice?.body).toContain(wt);
     expect(notice?.body).toContain('src/api/half-done.txt');
     expect(notice?.body).toContain('Starting the task again goes on from them');
+
+    // A restart that can't join adds no run, so the batch says again that it keeps the work: the
+    // next start still joins it, and the cleanup sweep still finds it.
+    gitIn(wt, 'switch', '-q', '-c', 'elsewhere');
+    h.starter.startTask(ws.taskId);
+    await h.jobs.idle();
+    expect(h.cards().map((card) => card.title)).toEqual([
+      expect.stringContaining(`Couldn't add to "${batch.title}"`),
+    ]);
+    expect(getBatch(h.store.db, batch.id).notices).toEqual([notice]);
+    gitIn(wt, 'switch', '-q', branchOf(batch));
 
     // Starting the task again joins the batch, so the new run finds the edits where they were.
     h.starter.startTask(ws.taskId);
