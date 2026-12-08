@@ -55,10 +55,8 @@ interface World {
   stage: () => Promise<StageResult>;
   /** Stops a stage under way, as the installer kills the script's process group. */
   stopStage: () => Promise<void>;
-  /** Kills a stage under way because the switch was turned off; later stages still run. */
-  cancelStage: () => Promise<void>;
-  /** Whether the builder's switch is on; a test turns it off part way. */
-  enabled: boolean;
+  /** Whether the builder's switch installs by itself; a test turns it off part way. */
+  automatic: boolean;
   /** The commit make rollback-app recorded it replaced, until the daemon takes it in. */
   rolledBackFrom: string | null;
   /** Called as the installer's apply is: a throw here is a synchronous throw from apply. */
@@ -92,7 +90,6 @@ let world: World;
 function make(
   overrides: {
     runningCommit?: string | null;
-    enabled?: boolean;
     cardProject?: ProjectId | null;
     headOf?: () => Promise<string>;
     /** Whether `head` is ahead of `base`; the default answers from `world`. */
@@ -110,7 +107,7 @@ function make(
     runningCommit: overrides.runningCommit === undefined ? RUNNING : overrides.runningCommit,
     intervalMs: 120_000,
     repository: 'o/10db',
-    enabled: () => overrides.enabled !== false && world.enabled,
+    automatic: () => world.automatic,
     cardProject: () => (overrides.cardProject === undefined ? projectId : overrides.cardProject),
     headOf:
       overrides.headOf ??
@@ -143,10 +140,6 @@ function make(
     stopStage: () => {
       world.calls.push('stop-stage');
       return world.stopStage();
-    },
-    cancelStage: () => {
-      world.calls.push('cancel-stage');
-      return world.cancelStage();
     },
     rollback: {
       read: () => world.rolledBackFrom,
@@ -220,8 +213,7 @@ beforeEach(() => {
     pause: () => Promise.resolve(),
     stage: () => Promise.resolve(STAGED_OK),
     stopStage: () => Promise.resolve(),
-    cancelStage: () => Promise.resolve(),
-    enabled: true,
+    automatic: true,
     rolledBackFrom: null,
     apply: () => ({ ok: true }),
     applyAnswers: Promise.resolve(),
@@ -271,7 +263,7 @@ describe('tick', () => {
 
 describe('with automatic install off', () => {
   beforeEach(() => {
-    world.enabled = false;
+    world.automatic = false;
   });
 
   it('stages a newer build and neither holds work nor installs until the builder asks', async () => {
@@ -292,15 +284,15 @@ describe('with automatic install off', () => {
   });
 
   it('keeps the staged build and lets work go on when automatic install is turned off during a drain', async () => {
-    world.enabled = true;
+    world.automatic = true;
     world.busy = 1;
     const update = make();
     await update.tick();
     clock.advance(WAIT_LIMIT_MS);
     expect(await update.tick()).toBe('draining');
 
-    world.enabled = false;
-    await update.turnOff();
+    world.automatic = false;
+    update.stopAutomatic();
     expect(world.drainedSince).toBeNull();
     world.busy = 0;
     expect(await update.tick()).toBe('ready');
@@ -327,7 +319,7 @@ describe('with automatic install off', () => {
     );
   });
 
-  it('records the build an install took to, until the builder dismisses it', async () => {
+  it('records the build an install took to, until the builder dismisses it', () => {
     state.write((ctx) => {
       setAppSetting(ctx, SELF_UPDATE_APPLYING_KEY, { head: RUNNING, commit: RUNNING });
     });

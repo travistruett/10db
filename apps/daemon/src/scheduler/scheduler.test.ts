@@ -1912,7 +1912,7 @@ describe('pull-request delivery', () => {
         runningCommit: 'a'.repeat(40),
         intervalMs: 60_000,
         repository: 'o/10db',
-        enabled: () => true,
+        automatic: () => true,
         cardProject: () => null,
         headOf: () => Promise.resolve('b'.repeat(40)),
         isAhead: () => Promise.resolve(true),
@@ -1920,7 +1920,6 @@ describe('pull-request delivery', () => {
         stage: () =>
           Promise.resolve({ ok: true, current: false, dir: '/stage', commit: 'b'.repeat(40) }),
         stopStage: () => Promise.resolve(),
-        cancelStage: () => Promise.resolve(),
         rollback: { read: () => null, clear: () => undefined },
         apply: (build) => {
           applied.push(build.commit);

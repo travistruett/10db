@@ -132,6 +132,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /accounts/:accountId/resume',
   'POST /accounts/:accountId/test',
   // Installs an update of 10db itself.
+  'POST /settings/self-update/dismiss-updated',
   'POST /settings/self-update/install-now',
   'PUT /settings/self-update',
   'PUT /settings/self-update/wait',

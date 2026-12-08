@@ -12,14 +12,15 @@ export interface SelfUpdateSetting {
 }
 
 /**
- * On until the builder turns it off. What the app follows is not a setting: it is the repository
- * baked into the build (`build-info.json`), so the switch says whether, never from where.
+ * Off until the builder turns it on: a newer build waits behind the app's Update button. What the app
+ * follows is not a setting: it is the repository baked into the build (`build-info.json`), so the
+ * switch says who presses Update, never from where.
  */
 export function selfUpdateSetting(db: DbReader): SelfUpdateSetting {
   const stored = getAppSetting(db, SELF_UPDATE_ENABLED_KEY);
   return typeof stored === 'boolean'
     ? { enabled: stored, isDefault: false }
-    : { enabled: true, isDefault: true };
+    : { enabled: false, isDefault: true };
 }
 
 /** How many minutes a staged update waits for an idle moment before the factory drains for it. */
