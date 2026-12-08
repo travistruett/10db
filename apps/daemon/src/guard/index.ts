@@ -31,7 +31,7 @@ export {
   stripCommandPrefixes,
   type ShellSegment,
 } from './shell-words';
-export { READ_COMMANDS, readOnlyShellRefusal } from './read-only';
+export { laneReadOnlyWords, READ_COMMANDS, readOnlyShellRefusal } from './read-only';
 export { protectedPaths, type ProtectedPath } from './account-rules';
 export { EQUALS_EXPANSION, plainCommandWords } from './plain-command';
 export { plainWordReadings } from './command-forms';

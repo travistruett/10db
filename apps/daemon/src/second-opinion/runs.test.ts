@@ -1,4 +1,13 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -38,6 +47,7 @@ import { reconcileDraft } from '../shape';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
+import { fileAccessJudge } from '../sandbox';
 import { judgeReviewerCall } from '../shape';
 import { reviewerAccess, reviewerSetup } from './owner';
 import { keepJudgedBlocks, secretPathsIn } from './context-folder';
@@ -335,6 +345,63 @@ describe('what the reviewer may read', () => {
       ).decision;
     expect(read('/repo/.env')).toBe('deny');
     expect(read('/repo/src/a.ts')).toBe('allow');
+  });
+
+  it('runs a read-only command line settled, and refuses one that writes, deletes or reaches the network', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), '10db-sop-bash-')));
+    dataDir = root;
+    const repo = join(root, 'repo');
+    const data = join(root, 'data');
+    const ctx = join(data, 'second-opinions', 'sop_1');
+    for (const dir of [join(repo, 'src'), ctx, join(root, 'home'), join(root, 'tmp')])
+      mkdirSync(dir, { recursive: true });
+    writeFileSync(join(repo, 'src', 'a.ts'), 'x');
+    writeFileSync(join(ctx, 'brief.md'), 'x');
+    const base = {
+      checkout: repo,
+      home: join(root, 'home'),
+      protectedReads: [data],
+      sandboxRoots: [join(root, 'tmp')],
+    };
+    const commands = {
+      protectedPaths: [],
+      fileAccess: fileAccessJudge({
+        checkout: repo,
+        home: base.home,
+        protectedReads: base.protectedReads,
+        readList: [],
+        configDir: join(root, 'tmp', 'no-config'),
+        providerSessionId: null,
+        sandboxTemp: { roots: base.sandboxRoots, own: join(root, 'tmp', '10db-own') },
+        setupReads: [ctx],
+      }),
+    };
+    const access = reviewerAccess(base, ctx, [], commands);
+    const bash = (command: string, more: object = {}) =>
+      judgeReviewerCall(
+        { toolName: 'Bash', toolInput: { command, ...more }, cwd: repo },
+        access,
+        'mcp__10db__finish_second_opinion',
+      );
+    for (const command of [
+      'git log --oneline -3',
+      'grep -rn x .',
+      `cd ${ctx} && grep -n x brief.md`,
+      `ls ${ctx}`,
+    ]) {
+      const verdict = bash(command);
+      expect.soft(verdict.decision, command).toBe('allow');
+      expect.soft('settled' in verdict && verdict.settled, command).toBeTruthy();
+    }
+    for (const command of [
+      'touch a',
+      'rm brief.md',
+      'curl https://example.com',
+      'git fetch',
+      'echo x > f',
+    ])
+      expect.soft(bash(command).decision, command).toBe('deny');
+    expect(bash('git log', { run_in_background: true }).decision).toBe('deny');
   });
 });
 
