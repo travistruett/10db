@@ -62,17 +62,8 @@ export {
   type ProcessMember,
   type LedgerSweep,
 } from './lane-processes';
-export { envFilesIn, secretFilesIn } from './project-access';
-export {
-  closedRegions,
-  credentialStores,
-  ENV_NAME_DENIES,
-  isOpenBaseSecretName,
-  openReadsFor,
-  OpenReadsScope,
-  type OpenReads,
-  type OpenReadsResult,
-} from './open-reads';
+export { secretFilesIn } from './project-access';
+export { ENV_NAME_DENIES, openReadsFor, OpenReadsScope, type OpenReads } from './open-reads';
 export { systemProcessTable, type ProcessRow, type ProcessTable } from './process-table';
 export {
   claudeCodeTmpPath,
