@@ -366,3 +366,12 @@ committed_at)`.
   line's records, what a red one may have brought, who holds whom; its header says which tip and own commits each
   placement passes). Designed, not built: the writers that record verdicts from the gates, the copy landing and
   two runs agreeing, and the call from `verify()` (F1b); the `base_red` hold, its card, timer and recovery (F2).
+
+## Self-update's switch
+
+Built (migration 0176, custom; `decisions/2026-12-08-an-update-waits-behind-a-button.md`).
+
+- `app_settings.self_update.enabled` is whether a staged build installs by itself; with no row it does not.
+- The migration stores `true` for a database already in use (it has a project or an event) that has no row,
+  so an install that updated by itself keeps doing so. A fresh database gets no row, and a stored choice is
+  left as it is.

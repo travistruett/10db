@@ -30,6 +30,31 @@
         }
       ]
     },
+    "readyCommit": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "installRequested": {
+      "type": "boolean"
+    },
+    "updatedTo": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "notInstalling": {
       "anyOf": [
         {
@@ -174,6 +199,9 @@
     "isDefault",
     "runningCommit",
     "availableCommit",
+    "readyCommit",
+    "installRequested",
+    "updatedTo",
     "notInstalling",
     "waitMinutes",
     "waitingSince",

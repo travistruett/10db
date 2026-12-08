@@ -26,6 +26,7 @@ import {
   SidebarSheet,
 } from './shell-layout';
 import { UnsavedGuardProvider } from './unsaved-guard';
+import { UpdateButton } from './update-button';
 import { useShellBand } from './use-shell-band';
 import classes from './app-frame.module.css';
 
@@ -346,6 +347,7 @@ export function AppFrame({ children }: { readonly children: ReactNode }) {
                 <div ref={setTitleHost} className={classes['titleHost']} />
                 <ReconnectingIndicator />
                 <SharingIndicator />
+                <UpdateButton />
               </div>
               <div className={classes['content']} inert={sheetOpen}>
                 <main className={classes['main']}>{children}</main>

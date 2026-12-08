@@ -397,14 +397,16 @@ export interface PlanRecordServices {
 
 /** The setting that lets 10db install main's build by itself. */
 export interface SelfUpdateServices {
-  /** The one app-wide setting (on until the builder turns it off) and the commits involved. */
+  /** The one app-wide setting (off until the builder turns it on) and the commits involved. */
   selfUpdateStatus(): SelfUpdateStatusDto;
   /** Turns it on or off for the whole app; null goes back to the default. */
   setSelfUpdate(enabled: boolean | null): SelfUpdateStatusDto;
   /** How many minutes a staged update waits before the factory drains for it; null is the default. */
   setSelfUpdateWait(minutes: number | null): SelfUpdateStatusDto;
-  /** Install Now: the staged update drains the factory at once. */
+  /** Update or Install Now: the builder asks for the staged update, and the factory drains for it. */
   installNow(): SelfUpdateStatusDto;
+  /** The builder has read that 10db updated. */
+  dismissUpdated(): SelfUpdateStatusDto;
 }
 
 /** Removing a task that hasn't run. */
