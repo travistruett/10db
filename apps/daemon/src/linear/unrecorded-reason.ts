@@ -6,6 +6,8 @@ import { COMMENT_NOT_BUILT, REFUSED_CALL } from './reporter-guard';
 
 /** The most of a Linear error a reason carries. */
 const ERROR_CHARS = 200;
+/** The reason when nothing the run saw explains the update it left. */
+export const NOTHING_GIVEN = 'The agent stopped without giving 10db a comment for this update';
 
 /** What a run saw happen to one update it left open. */
 export interface LeftOpen {
@@ -35,5 +37,5 @@ export function unrecordedReason(seen: LeftOpen): string {
     const error = clipText(seen.failedCall.error.replace(/\s+/g, ' ').trim(), ERROR_CHARS);
     return `Linear answered ${seen.failedCall.tool} with an error: ${error}`;
   }
-  return 'The agent stopped without giving 10db a comment for this update';
+  return NOTHING_GIVEN;
 }
