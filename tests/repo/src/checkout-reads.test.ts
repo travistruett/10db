@@ -146,7 +146,7 @@ const BY_PATH: Record<string, string> = {
   'sessions/open-in-root.ts': DESCRIPTOR_ONLY,
   'sessions/project-settings.ts': `${BUILDER_HOME}; the project's settings open by openInRoot`,
   'sessions/repo-config-file.ts': `${DESCRIPTOR_ONLY}; readRepoFileBytes is for the builder's own files`,
-  'shape/attach.ts': DATA_DIR,
+  'shape/mockup-rows.ts': DATA_DIR,
   'shape/plan-parts.ts': DATA_DIR,
   'shape/service.ts': DATA_DIR,
   'takeover/files.ts': DATA_DIR,
