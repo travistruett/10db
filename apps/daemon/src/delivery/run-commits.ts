@@ -61,8 +61,8 @@ export function sharesBatchWorktree(db: DbReader, row: WorkstreamRow, checkout: 
 /**
  * The ref whose commits a merge of the base brings into a run's branch, none of them the run's own:
  * its batch's base, for a run in a copy of its own. Null for a run in the builder's checkout, Your
- * folder's lanes included, which 10db never merges the base into and whose work lands on that very
- * branch.
+ * folder's lanes included, whose work lands on that very branch; 10db merges the base there only as
+ * a run that waited on a prerequisite launches.
  */
 function runBaseRef(
   db: DbReader,

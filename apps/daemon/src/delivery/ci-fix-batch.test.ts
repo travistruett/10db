@@ -19,6 +19,7 @@ import {
   listWorkstreams,
   patchBatch,
   patchWorkstream,
+  transitionBatch,
   type DbReader,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -276,6 +277,25 @@ describe('cutting a fix batch', () => {
     expect(fix).toMatchObject({ state: 'OPEN', branch });
     expect(gitIn(kept, 'branch', '--show-current')).toBe('');
     expect(readFileSync(join(kept, '.env'), 'utf8')).toBe('SECRET=1\n');
+
+    // That fix ends with its work half done, so its own copy keeps the branch: the fix of a newer
+    // failing head is refused with a card that names the copy and the file in it.
+    const ended = pathOf(fix);
+    writeFileSync(join(ended, 'notes.txt'), 'half done\n');
+    h.state.write((w) => {
+      transitionBatch(w, fix.id, { to: 'ABANDONED', reason: 'ended' });
+    });
+    const next = fixBatchOf(root, handPush(branch, 'by-hand.txt'));
+
+    await cutWorktree(h.ctx, next.fix.id, next.plans, new AbortController().signal);
+
+    const card = h.only(h.cards().filter((c) => c.title.includes(`at ${ended},`)));
+    expect(card.body).toContain('notes.txt');
+    // A CI fix has no start of its own to repeat.
+    expect(card.body).not.toContain('start again');
+    expect(listBatches(h.store.db, {}).map((b) => b.id)).not.toContain(next.fix.id);
+    expect(gitIn(ended, 'branch', '--show-current')).toBe(branch);
+    expect(readFileSync(join(ended, 'notes.txt'), 'utf8')).toBe('half done\n');
   });
 
   it('is refused when origin cannot give the failing head, leaving the branch in place', async () => {

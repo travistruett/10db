@@ -5,16 +5,14 @@ import { optionLabel } from './permission-labels';
 /** What an answer says about being taken back, in words; none for an answer that only records something. */
 const UNDO_WORDS = { yes: 'Can be undone.', no: "Can't be undone." } as const;
 
-/** What a button needs before it is pressed, so the builder knows before the click. */
-export function needsNote(option: InboxOption): boolean {
-  return option.needsNote === true;
-}
-
-/** What one answer line says besides its description: whether it can be undone and whether it needs a note. */
-function marks(option: InboxOption): string {
+/**
+ * What an answer says besides its description, so the builder knows before the click: whether it can be taken
+ * back and whether it needs a note.
+ */
+export function marks(option: InboxOption): string {
   return [
     option.undo === undefined ? null : UNDO_WORDS[option.undo],
-    needsNote(option) ? 'Needs your note.' : null,
+    option.needsNote === true ? 'Needs your note.' : null,
   ]
     .filter((part) => part !== null)
     .join(' ');
@@ -30,17 +28,17 @@ function Line({ label, testId, children }: { label: string; testId: string; chil
 }
 
 /**
- * A builder card's opening, in 10db's own words: what happened, why it is yours, what each button does and what
- * happens if it is left. It is one column of plain lines, so a phone's sheet and the window's pane read alike.
- * Null for a card raised with no brief, which draws as before.
+ * A builder card's opening, in 10db's own words: what happened, why it is yours and what happens if it is left.
+ * It is one column of plain lines, so a phone's sheet and the window's pane read alike. Null for a card raised
+ * with no brief.
  */
 export function CardBriefBlock({
   item,
-  area = null,
+  listButtons = false,
 }: {
   readonly item: InboxItemDto;
-  /** The name of the area a principle proposal is for, which its area answer names. */
-  readonly area?: string | null;
+  /** Lists what each answer does, for a card whose answers are bar buttons with nowhere to say it. */
+  readonly listButtons?: boolean;
 }) {
   const brief = briefOf(item);
   if (brief === null) return null;
@@ -59,7 +57,7 @@ export function CardBriefBlock({
       <Line label="Why it is yours" testId="brief-yours">
         {brief.yours}
       </Line>
-      {item.options.length === 0 ? null : (
+      {!listButtons || item.options.length === 0 ? null : (
         <div data-testid="brief-buttons">
           <Text size="sm" fw={600}>
             What each button does:
@@ -68,7 +66,7 @@ export function CardBriefBlock({
             {item.options.map((option) => (
               <List.Item key={option.label}>
                 <Text span fw={500}>
-                  {optionLabel(item, option, area)}
+                  {optionLabel(item, option, null)}
                 </Text>
                 {` — ${option.description}`}
                 {marks(option) === '' ? null : (

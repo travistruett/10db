@@ -1,30 +1,37 @@
-import type { BatchDto } from '@10db/contracts';
+import { InvalidError, type BatchDto } from '@10db/contracts';
 import { findOpenByFoldKey, getProject } from '@10db/db';
 import { GitTrustError } from '../git';
 import { looseWork } from './build-output';
-import { detailOf, keptWorktreeKey, listPaths, type CatchUpStop } from './cards';
+import {
+  detailOf,
+  keptWorktreeKey,
+  listPaths,
+  startCards,
+  type CardText,
+  type CatchUpStop,
+} from './cards';
 import { networkCall, type DeliveryContext } from './context';
 import { teardownFoldKey } from './copy-retire';
 import { unseededIgnoredFiles } from './worktree-cleanup';
 
 /**
- * Why the copy of `fix` at `path` is still there: an open card for a retirement that failed, else
+ * Why the copy of `owner` at `path` is still there: an open card for a retirement that failed, else
  * what the copy holds now. A card's answer is named only while that card is open. Writes nothing.
  */
-async function whyKept(ctx: DeliveryContext, fix: BatchDto, path: string): Promise<string> {
+async function whyKept(ctx: DeliveryContext, owner: BatchDto, path: string): Promise<string> {
   const open = (key: string): boolean =>
-    findOpenByFoldKey(ctx.state.db, fix.projectId, key) !== undefined;
+    findOpenByFoldKey(ctx.state.db, owner.projectId, key) !== undefined;
   // A failed teardown ends the retirement before the copy's files are looked at.
-  if (open(teardownFoldKey(fix.id)))
+  if (open(teardownFoldKey(owner.id)))
     return "10db did not finish cleaning it up: its teardown, or the removal after it, failed. The Inbox card about that copy's teardown says what went wrong and offers Retry.";
   const removal = [
-    keptWorktreeKey.batchChanges(fix.id),
-    keptWorktreeKey.batchIgnored(fix.id),
-    keptWorktreeKey.removeFailed(fix.worktreePath ?? path),
+    keptWorktreeKey.batchChanges(owner.id),
+    keptWorktreeKey.batchIgnored(owner.id),
+    keptWorktreeKey.removeFailed(owner.worktreePath ?? path),
   ].some(open)
     ? ' The Inbox card about that copy offers Remove worktree.'
     : '';
-  const project = getProject(ctx.state.db, fix.projectId);
+  const project = getProject(ctx.state.db, owner.projectId);
   try {
     const changed = await ctx.git.changedPaths(path);
     if (changed.length > 0)
@@ -45,6 +52,27 @@ async function whyKept(ctx: DeliveryContext, fix: BatchDto, path: string): Promi
     return `10db kept it unread, because git there can't be trusted: ${error.message}`;
   }
   return '10db could not remove it, and tries again.';
+}
+
+/**
+ * The card of a CI fix that is not started because 10db's own kept copy of `owner` at `path` has the
+ * pull request's `branch`, with uncommitted work in it: the copy, why it is still there, and how a
+ * fix is made after all, since a fix has no start to repeat.
+ */
+export async function heldCopyRefusal(
+  ctx: DeliveryContext,
+  held: { readonly owner: BatchDto; readonly path: string; readonly branch: string },
+): Promise<CardText> {
+  const { owner, path, branch } = held;
+  const why = await whyKept(ctx, owner, path);
+  return {
+    ...startCards.notStarted(
+      new InvalidError(
+        `${branch} is checked out in 10db's kept worktree at ${path}, which has uncommitted changes`,
+      ),
+    ),
+    body: `10db started no CI fix, and nothing was pushed. ${why.trim()}\n\nOnce that copy is gone or has no uncommitted changes, Try Again on the pull request's "CI still failing" card reruns the failed jobs, and 10db starts a fix if they fail again.`,
+  };
 }
 
 /**

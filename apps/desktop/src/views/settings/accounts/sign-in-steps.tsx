@@ -1,4 +1,4 @@
-import { AccountKind, type AccountDto } from '@10db/contracts';
+import { AccountSignInPage, type AccountDto } from '@10db/contracts';
 import {
   ActionIcon,
   Button,
@@ -16,7 +16,6 @@ import { IconCheck, IconCopy, IconRefresh, IconTerminal2 } from '@tabler/icons-r
 import { useAccountSignIn } from '../../../daemon/account-queries';
 import type { HostRef } from '../../../daemon/connection';
 import { useRemoteHost } from '../../../hosts/remote-host';
-import { signsInThroughChatGpt } from './chatgpt-sign-in';
 import { ConnectAccount } from './connect-account';
 
 /**
@@ -31,7 +30,7 @@ function TerminalSteps({
   readonly host: HostRef | null;
 }) {
   const signIn = useAccountSignIn(account.id, true);
-  const isCodex = signsInThroughChatGpt(account.kind);
+  const { agent } = account;
   return (
     <Stack gap="xs">
       {host === null ? null : (
@@ -81,12 +80,12 @@ function TerminalSteps({
       <Text size="sm">2. Sign in as the email this account should use</Text>
       {host === null ? null : (
         <Text size="sm" c="dimmed">
-          {isCodex
-            ? `The sign-in page opens in a browser on ${host.name}. Finish it there (Screen Sharing).`
-            : `The sign-in page opens in a browser on ${host.name}. Finish it there (Screen Sharing), or over ssh open the link Claude Code prints in this Mac's browser.`}
+          {agent?.signInPage === AccountSignInPage.AgentOpens
+            ? `The sign-in page opens in a browser on ${host.name}. Finish it there (Screen Sharing), or over ssh open the link ${agent.label} prints in this Mac's browser.`
+            : `The sign-in page opens in a browser on ${host.name}. Finish it there (Screen Sharing).`}
         </Text>
       )}
-      {isCodex ? (
+      {agent?.signInPage === AccountSignInPage.AppOpens ? (
         <Text size="sm">
           Sign-in asks which workspace to use. Pick the one whose plan should pay for this
           account&apos;s work.
@@ -126,8 +125,9 @@ function IconAction({
 
 /**
  * How to sign a subscription in: Connect, with the Terminal steps and the check as icon buttons on its line.
- * The check's result is `IdentityCheck`'s. In a window showing another Mac a Claude plan gets the Terminal
- * steps alone: its Connect would open a browser on that Mac's screen, where nobody here sees it.
+ * The check's result is `IdentityCheck`'s. In a window showing another Mac, an account whose page the app
+ * can't open gets the Terminal steps alone: its Connect would open a browser on that Mac's screen, where
+ * nobody here sees it.
  */
 export function SignInSteps({
   account,
@@ -142,7 +142,7 @@ export function SignInSteps({
 }) {
   const [terminal, { toggle }] = useDisclosure(false);
   const host = useRemoteHost();
-  if (host !== null && account.kind === AccountKind.ClaudeSubscription)
+  if (host !== null && account.agent?.signInPage !== AccountSignInPage.AppOpens)
     return (
       <Stack gap="xs">
         <TerminalSteps account={account} host={host} />

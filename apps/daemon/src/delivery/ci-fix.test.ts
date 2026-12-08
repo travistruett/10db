@@ -372,7 +372,7 @@ describe('one check failing for one cause on several pull requests', () => {
   it('that fails on the base too gets one fix task of the base, which they all wait for', async () => {
     const started: TaskId[] = [];
     const w = watcher({ startTask: (id) => started.push(id) });
-    h.gh.baseFailing.add('deny');
+    h.gh.baseNotGreen.set('deny', 'failing');
     const [first, second] = await twoFailingAlike(w);
 
     const red = cardBody(/^main is red/);

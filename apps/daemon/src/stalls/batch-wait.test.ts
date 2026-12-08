@@ -2,14 +2,18 @@ import {
   CopyWait,
   EventType,
   QueueWaitKind,
+  TaskStatus,
   WorkstreamState,
   type QueueWait,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
+  addPrerequisite,
   createTestStore,
+  dropDependency,
   getBatch,
+  getTask,
   insertBatch,
   insertTask,
   insertWorkstream,
@@ -17,6 +21,7 @@ import {
   listInbox,
   patchBatch,
   seedProject,
+  setTaskStatus,
   transitionBatch,
   transitionWorkstream,
   type Store,
@@ -170,6 +175,7 @@ describe('a task queued behind a failed one', () => {
       cancel: () => Promise.resolve(),
       retry: (id) => retried.push(id),
       dropPrerequisite: () => undefined,
+      dropDependency: () => undefined,
       startPrerequisite: () => undefined,
       abandon: () => undefined,
       log: silentLogger,
@@ -189,6 +195,117 @@ describe('a task queued behind a failed one', () => {
     sweep.sweep();
     expect(open().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
     expect(open().filter((c) => c.title.endsWith('failed; 1 task waits on it'))).toHaveLength(1);
+  });
+});
+
+describe('a cycle of waits through a batch', () => {
+  it("raises one card that can take out the step that closes it: that edge, or that task's run", () => {
+    const project = seedProject(store, { delivery: 'pull_request', workspaceMode: 'worktree' });
+    const task = (title: string, dependsOn: TaskId[] = []) =>
+      state.write((ctx) =>
+        insertTask(ctx, project.id, {
+          title,
+          acceptanceCriteria: ['it works'],
+          areas: ['api'],
+          dependsOn,
+        }),
+      ).id;
+    const queue = (taskId: TaskId, title: string) =>
+      state.write((ctx) => {
+        const batch = insertBatch(ctx, {
+          projectId: project.id,
+          title,
+          baseBranch: 'main',
+          worktreePath: `/nonexistent/${title}`,
+        });
+        transitionBatch(ctx, batch.id, { to: 'OPEN' });
+        const run = insertWorkstream(ctx, taskId, {
+          batchId: batch.id,
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        });
+        return { run: run.id, batchId: batch.id };
+      });
+    const built = task('Build the api');
+    const docs = task('Write the docs');
+    const client = task('Use the api', [built]);
+    const other = task('Ship the client', [client]);
+    const done = queue(built, 'shared');
+    const blocker = state.write((ctx) => {
+      const { Starting, Running, Verifying, Done } = WorkstreamState;
+      for (const to of [Starting, Running, Verifying, Done])
+        transitionWorkstream(ctx, done.run, { to, fence: null });
+      setTaskStatus(ctx, built, TaskStatus.Done);
+      return insertWorkstream(ctx, docs, {
+        batchId: done.batchId,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      }).id;
+    });
+    const waiting = queue(client, 'own').run;
+    state.write((ctx) => addPrerequisite(ctx, docs, client));
+
+    const since = clock.now().toISOString();
+    const wait = (endless: boolean): QueueWait => ({
+      kind: QueueWaitKind.Dependency,
+      line: 'for its turn',
+      endless,
+      since,
+      on: null,
+    });
+    const sweep = createStallSweep({
+      state,
+      inbox,
+      waits: { get: (id) => wait(id === waiting) },
+      held: () => false,
+      dataDir: '/nonexistent',
+      gateTimeoutFloorMs: 30 * 60_000,
+      clock,
+      logger: silentLogger,
+      restart: () => Promise.resolve('not_active' as const),
+      isRestarting: () => false,
+      isRunning: () => true,
+      maxRecoveryAttempts: 3,
+    });
+    sweep.sweep();
+    const statuses = createStatusSweep({ state, clock, logger: silentLogger });
+    statuses.start();
+    clock.advance(STATUS_ESCALATES_AFTER_MS + 60_000);
+    statuses.stop();
+
+    const cards = listInbox(store.db, { states: ['OPEN'] });
+    expect(cards.map((c) => c.options.map((o) => o.label))).toEqual([
+      [
+        'Keep Waiting',
+        'Cancel Waiting Tasks',
+        'Abandon Batch',
+        'Drop Dependency',
+        'Cancel Blocking Run',
+      ],
+    ]);
+    const [card] = cards;
+    if (card === undefined) throw new Error('no Stuck card was raised');
+    const cancelled: WorkstreamId[] = [];
+    const answer = createStallCardAnswers({
+      state,
+      cancel: (id) => Promise.resolve(void cancelled.push(id)),
+      retry: () => undefined,
+      dropPrerequisite: () => undefined,
+      dropDependency: (taskId, dependsOnId) => {
+        state.write((ctx) => {
+          dropDependency(ctx, taskId, dependsOnId);
+        });
+      },
+      startPrerequisite: () => undefined,
+      abandon: () => undefined,
+      log: silentLogger,
+    });
+    answer(card, { choice: 'Cancel Blocking Run' });
+    expect(cancelled).toEqual([blocker]);
+    answer(card, { choice: 'Drop Dependency' });
+    expect([docs, client, other].map((id) => getTask(store.db, id).dependsOn)).toEqual([
+      [],
+      [built],
+      [client],
+    ]);
   });
 });
 
@@ -237,6 +354,7 @@ describe('a shipping batch past the stall threshold', () => {
       cancel: () => Promise.resolve(),
       retry: () => undefined,
       dropPrerequisite: () => undefined,
+      dropDependency: () => undefined,
       startPrerequisite: () => undefined,
       abandon: () => undefined,
       log: silentLogger,

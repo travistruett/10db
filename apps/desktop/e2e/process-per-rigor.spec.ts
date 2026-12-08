@@ -228,6 +228,17 @@ test('a Standard task whose review still rejects after its last round fails with
   await expect(page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) })).toHaveCount(
     1,
   );
+  // The first line names the finding. Try Again is recommended with its reason and already picked, and
+  // its note holds what the next run is told; any other answer starts with an empty note.
+  await expect(main.getByText(/step found \d+ blocking issues?\b/)).toBeVisible();
+  const again = page.getByRole('radio', { name: /Try Again/ });
+  await expect(again).toBeChecked();
+  await expect(again).toContainText('Recommended');
+  await expect(again).toContainText('The findings name what to change');
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await expect(note).toHaveValue(/The empty state still has no test\./);
+  await page.getByRole('radio', { name: /Later/ }).click();
+  await expect(note).toHaveValue('');
   await page.getByRole('link', { name: /^Board/ }).click();
   await expect(
     page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: title }),

@@ -750,7 +750,7 @@ import {
   createEvalSuggester,
   subscribeEvalAssessment,
 } from '../evals';
-import { droppingWrite } from './release-dependents';
+import { droppingEdgeWrite, droppingWrite } from './release-dependents';
 import { createServices } from './services';
 import {
   allSandboxRootsOf,
@@ -1363,8 +1363,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       runner !== null &&
       (!runner.isRunning(id) || runner.isParked(id) || isLaneWaitingOnCard(state.db, id)),
   });
-  let answerBatchCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
-  let answerOutOfMovesCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
+  let answerBatchCard: ReturnType<typeof createBatchCardAnswers> | null = null;
+  let answerOutOfMovesCard: ReturnType<typeof createOutOfMovesAnswers> | null = null;
   let answerStallCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
   let answerAccountCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
   let answerAutoCeilingCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
@@ -1605,10 +1605,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       if (!runner) throw new RunnerNotStartedError('plan');
       return applyPlanAnswer(runner, ctx, item, answer);
     },
-    onFlagAnswer: (item, answer) => {
+    onFlagAnswer: (item, answer, context) => {
       runner?.retryTurn(item, answer);
-      answerBatchCard?.(item, answer);
-      answerOutOfMovesCard?.(item, answer);
+      answerBatchCard?.(item, answer, context);
+      answerOutOfMovesCard?.(item, answer, context);
       answerAccountCard?.(item, answer);
       answerAutoCeilingCard?.(item, answer);
       answerGitCard?.(item, answer);
@@ -2374,6 +2374,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       });
       scheduler?.requestTick();
     },
+    dropDependency: (taskId, dependsOnId) => {
+      state.write((ctx) => {
+        droppingEdgeWrite(ctx, taskId, dependsOnId);
+      });
+      scheduler?.requestTick();
+    },
     startPrerequisite: (taskId) => {
       startOnItsOwn(taskId, 'prerequisite of a waiting task');
     },
@@ -2383,8 +2389,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger,
   });
   answerBatchCard = createBatchCardAnswers({
-    retry: (id, note) => {
-      starter.retry(id, note);
+    retry: (id, note, context) => {
+      starter.retry(id, note, { context });
       scheduler?.requestTick();
     },
     shipper,
@@ -2415,8 +2421,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     shipWithout: (id, workstreamId) => {
       shipper.shipWithout(id, workstreamId);
     },
-    retry: (id, note) => {
-      starter.retry(id, note);
+    retry: (id, note, context) => {
+      starter.retry(id, note, { context });
       scheduler?.requestTick();
     },
     cancel: (id) => {
@@ -3223,6 +3229,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       flagWorktreeMissing(inbox, batch, path);
     },
     awaitedHolders: () => new Set([...claimWaits.awaitedHolders(), ...createdRunner.gateAwaited()]),
+    joinsHeldFolder: (id) => createdRunner.joinsHeldFolder(id),
     awaitedClaims: () => claimWaits.awaitedClaims(),
     held: () => admission.held(),
     heldOnlyForLoad: () => admission.heldOnlyForLoad(),
@@ -4657,6 +4664,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     cards: createAutoStartCards({ state, inbox }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
+    copyUnfit: (project, task) => starter.copyUnfit(project, task),
     // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.
     start: (task) => {
       const own = { selfStarted: true, pulled: true };
@@ -5214,6 +5222,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       deliverMessage: (taskId, messageId) =>
         createdRunner.deliverMessage(taskId, messageId, { redo: false }),
       migrationsBase,
+      baseUpdates,
       dependencyChanges,
       laneBaseMerges,
       startPrerequisite: (taskId) => {

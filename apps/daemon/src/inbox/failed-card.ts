@@ -58,6 +58,8 @@ export interface FailedCardContent {
   readonly body: string;
   /** Replaces the card's "Task failed: <task>" title, for a failure that has its own words. */
   readonly title?: string;
+  /** The card's first line, saying what failed; the title stands there without it. */
+  readonly happened?: string;
   /** The label of the answer the card recommends. */
   readonly recommendation?: string;
   readonly options?: readonly InboxOption[];
@@ -65,18 +67,18 @@ export interface FailedCardContent {
 }
 
 /**
- * What the failed card opens with. The run used up what 10db may try by itself, so whether it gets another
- * go, ships what it made or stops is the builder's call; the answers' own lines say what each does.
+ * What the failed card opens with. The run used up what 10db may try by itself, so the next move is the
+ * builder's call. Which moves there are differs by card, and the answers' own lines say what each does.
  */
 function failedBrief(input: {
-  readonly title: string;
+  readonly happened: string;
   readonly runs: number;
   readonly hasAnswers: boolean;
 }): CardBrief {
   return {
-    happened: clipText(input.title, 200),
+    happened: clipText(input.happened, 200),
     yours:
-      'The run used all the tries 10db may take by itself, so only you can say whether it gets another go, ships what it made, or stops.',
+      'The run used all the tries 10db may take by itself, so only you can say what happens to it next.',
     did:
       input.runs > 1
         ? [`Ran the task ${String(input.runs)} times, and each run failed.`]
@@ -132,7 +134,11 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
     },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title,
-    brief: failedBrief({ title, runs, hasAnswers: options.length > 0 }),
+    brief: failedBrief({
+      happened: content.happened ?? title,
+      runs,
+      hasAnswers: options.length > 0,
+    }),
     body: withHoldingUp(content.body, detail),
     ...(content.recommendation === undefined ? {} : { recommendation: content.recommendation }),
     ...(options.length === 0 ? {} : { options }),

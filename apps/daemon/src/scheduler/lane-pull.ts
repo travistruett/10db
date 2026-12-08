@@ -14,7 +14,6 @@ import {
   countLanes,
   countPulledTasks,
   dependencyWaits,
-  findUnfinishedBatch,
   getAccountRow,
   getTask,
   getWorkstream,
@@ -22,16 +21,13 @@ import {
   listOwedTasks,
   listQueuedProjectRuns,
   listUnfinishedBatches,
+  placeTaskByRule,
   type LaneCounts,
   type QueuedProjectRun,
 } from '@10db/db';
 import { dayOf, unready, type AccountRuntime, type AutoCeiling } from '../accounts';
 import type { Clock } from '../clock';
-import {
-  awaitsMergedDependency,
-  lanesInProjectCheckout,
-  START_REFUSED_OF_THESE_TASKS,
-} from '../delivery';
+import { awaitsMergedDependency, folderLanding, START_REFUSED_OF_THESE_TASKS } from '../delivery';
 import type { StateStore } from '../events';
 import { cardsResolvedByEvent, type AutoCeilingCards, type AutoStartCards } from '../inbox';
 import type { Logger } from '../log';
@@ -62,6 +58,8 @@ export interface LanePullDeps {
   readonly ceiling: Pick<AutoCeiling, 'reached'> & Pick<AutoCeilingCards, 'raise'>;
   readonly cards: AutoStartCards;
   readonly joiningProblem: (taskId: TaskId) => string | null;
+  /** Why a local project's task can't be a separate copy; null when it can. */
+  readonly copyUnfit: (project: ProjectDto, task: TaskDto) => string | null;
   /** Starts the task as the Board's Start does, marked as pulled. Throws when the start is refused. */
   readonly start: (task: TaskDto) => void;
   readonly logger: Logger;
@@ -75,8 +73,9 @@ export interface LanePull {
 /**
  * Keeps free lanes full in the projects with Auto-start on. It runs after a tick's launches, so a lane
  * still free has nothing queued that could take it. It starts one task a pass and never a second one
- * while the first has not launched, or is cutting or joining; each check leaves the project alone and
- * writes nothing, and none asks `AccountRuntime.blocked`, which raises cards.
+ * while the first has not launched, or is cutting or joining; each check of the project leaves it alone
+ * and writes nothing, and none asks `AccountRuntime.blocked`, which raises cards. It never starts a
+ * task in Your folder: a copy task that would end up there is placed there instead and left.
  */
 export function createLanePull(deps: LanePullDeps): LanePull {
   const db = deps.state.db;
@@ -153,21 +152,44 @@ export function createLanePull(deps: LanePullDeps): LanePull {
   }
 
   /**
-   * Whether a pull-request project's task can't start now, which Start would refuse or not do: its
-   * task in Your folder while that folder is taken, or a task whose dependency's code is not on the
-   * base branch by the PR watch's last read. Neither is tried, so it is pulled once that changes.
+   * Why Start would run a copy task in Your folder all the same: a local project's task that can't be
+   * a copy moves there, and a pull-request project's task joins its landing's open batch there.
+   */
+  function folderBound(project: ProjectDto, task: TaskDto): string | null {
+    if (task.workspaceMode !== WorkspaceMode.Worktree) return null;
+    if (project.delivery === Delivery.Local) return deps.copyUnfit(project, task);
+    const batch = folderLanding(db, task);
+    return batch === null ? null : `its landing's batch "${batch.title}" works in Your folder`;
+  }
+
+  /**
+   * Whether the task would start in Your folder. If so it is placed there with the reason, so its card
+   * says why Auto-start leaves it and the builder's Start still runs it.
+   */
+  function leftForBuilder(project: ProjectDto, task: TaskDto): boolean {
+    try {
+      const reason = folderBound(project, task);
+      if (reason === null) return false;
+      deps.state.write((w) =>
+        placeTaskByRule(w, task.id, { workspaceMode: WorkspaceMode.Shared, reason }),
+      );
+    } catch (error) {
+      // Passed over all the same, so one such task never stops the pull.
+      deps.logger.warn(
+        { taskId: task.id, err: error instanceof Error ? error.message : String(error) },
+        'Auto-start could not place a task',
+      );
+    }
+    return true;
+  }
+
+  /**
+   * Whether a pull-request project's task can't start now, which Start would refuse: its dependency's
+   * code is not on the base branch by the PR watch's last read. It is not tried, so it is pulled once
+   * that changes.
    */
   function notStartable(project: ProjectDto, task: TaskDto): boolean {
-    if (project.delivery !== Delivery.PullRequest) return false;
-    const shared = task.workspaceMode === WorkspaceMode.Shared;
-    const batch = shared ? findUnfinishedBatch(db, project.id) : undefined;
-    // An open batch takes the task; with none, a new branch can't be cut under another lane's files.
-    if (
-      shared &&
-      (batch ? batch.state !== BatchState.Open : lanesInProjectCheckout(db, project) > 0)
-    )
-      return true;
-    return awaitsMergedDependency(db, task, batch?.id ?? null);
+    return project.delivery === Delivery.PullRequest && awaitsMergedDependency(db, task, null);
   }
 
   function nextTask(project: ProjectDto): TaskDto | null {
@@ -176,7 +198,8 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     const next = nextToPull(candidates, (id) => {
       if (owed.has(id) || tried.get(project.id)?.has(id)) return true;
       if (deps.joiningProblem(id) !== null) return true;
-      return notStartable(project, getTask(db, id));
+      const task = getTask(db, id);
+      return leftForBuilder(project, task) || notStartable(project, task);
     });
     return next?.task ?? null;
   }

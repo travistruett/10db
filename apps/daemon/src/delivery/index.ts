@@ -14,8 +14,9 @@ export { laneLandingDetail, recordLanding } from './landing-record';
 export {
   createBaseUpdates,
   gateNote,
-  heldFiles,
+  keepsItsHead,
   type BaseHeld,
+  heldFiles,
   type BaseUpdate,
   type BaseUpdates,
   type BeforeGateOptions,
@@ -85,6 +86,7 @@ export {
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
 export {
+  firstWorryingLine,
   gateTailLines,
   readGateFailures,
   readStepLog,
@@ -165,9 +167,15 @@ export { createPrWatch, subscribePrWatch, type PrWatch } from './pr-watch';
 export { createCiStopAnswers } from './ci-stop';
 export { createGuardrailHoldAnswers } from './guardrail-hold-card';
 export { createGhCardAnswers } from './gh-card';
-export { batchCardFields, createBatchCardAnswers } from './batch-card';
+export {
+  BatchCardChoice,
+  batchCardFields,
+  createBatchCardAnswers,
+  loneRunCardFields,
+} from './batch-card';
 export { createBranchCardAnswers } from './branch-card';
 export { baseRedKey, START_REFUSED_OF_THESE_TASKS, StartChoice } from './cards';
+export { folderLanding } from './landing-join';
 export {
   afterTurnHeldAgain,
   afterTurnPassed,
@@ -225,7 +233,6 @@ export {
   checkoutOf,
   claimScopeOf,
   claimScopeOfBatch,
-  lanesInProjectCheckout,
   projectAtCheckout,
 } from './checkout';
 export { createWorktreeDependencies } from './worktree-dependencies';
