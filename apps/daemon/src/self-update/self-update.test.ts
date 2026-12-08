@@ -269,6 +269,78 @@ describe('tick', () => {
   });
 });
 
+describe('with automatic install off', () => {
+  beforeEach(() => {
+    world.enabled = false;
+  });
+
+  it('stages a newer build and neither holds work nor installs until the builder asks', async () => {
+    const update = make();
+    expect(await update.tick()).toBe('ready');
+    clock.advance(UPDATE_WINDOW_MS + WAIT_LIMIT_MS);
+    expect(await update.tick()).toBe('ready');
+    expect(world.calls).toEqual(['stage']);
+    expect(update.status().waitingSince).not.toBeNull();
+
+    // Asked with work running: the same drain, which installs once that work ends.
+    world.busy = 1;
+    update.installNow();
+    await waitForAsync(async () => (await update.tick()) === 'draining');
+    expect(world.calls).not.toContain('apply');
+    world.busy = 0;
+    expect(await update.tick()).toBe('applying');
+  });
+
+  it('keeps the staged build and lets work go on when automatic install is turned off during a drain', async () => {
+    world.enabled = true;
+    world.busy = 1;
+    const update = make();
+    await update.tick();
+    clock.advance(WAIT_LIMIT_MS);
+    expect(await update.tick()).toBe('draining');
+
+    world.enabled = false;
+    await update.turnOff();
+    expect(world.drainedSince).toBeNull();
+    world.busy = 0;
+    expect(await update.tick()).toBe('ready');
+    expect(world.calls).not.toContain('apply');
+    expect(world.calls.filter((call) => call === 'stage')).toHaveLength(1);
+  });
+
+  it('says why an install the builder asked for failed, and installs only when asked again', async () => {
+    world.apply = () => ({ ok: false, step: 'start-install', message: 'spawn failed' });
+    const update = make();
+    await update.tick();
+    update.installNow();
+    await waitForAsync(async () => (await update.tick()) === 'failed-before');
+    expect(update.status().notInstalling).toBe('failed');
+    expect(update.status().problem?.message).toContain('spawn failed');
+
+    // The ask is spent: a retry with no new ask only brings the build back to wait.
+    update.retry();
+    expect(await update.tick()).toBe('ready');
+    world.apply = () => ({ ok: true });
+    update.installNow();
+    await waitForAsync(() =>
+      Promise.resolve(world.calls.filter((c) => c === 'apply').length === 2),
+    );
+  });
+
+  it('records the build an install took to, until the builder dismisses it', async () => {
+    state.write((ctx) => {
+      setAppSetting(ctx, SELF_UPDATE_APPLYING_KEY, { head: RUNNING, commit: RUNNING });
+    });
+    const update = make();
+    update.settle();
+    expect(update.status().updatedTo).toBe(RUNNING);
+    // A later start still says it, until dismissed.
+    expect(make().status().updatedTo).toBe(RUNNING);
+    update.dismissUpdated();
+    expect(update.status().updatedTo).toBeNull();
+  });
+});
+
 describe('a drain past its limit', () => {
   it('installs over lanes but not over a running gate, which it names, until the gate ends', async () => {
     world.busy = 2;
