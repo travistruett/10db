@@ -135,7 +135,6 @@ jobs:
       options: --init --user 1001
     env:
       GATE_STEPS: e2e
-      GATE_E2E_ARGS: --shard=${{ matrix.shard }}/2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,6 +143,11 @@ jobs:
         with:
           version: 2026.10.25
           install_args: node pnpm
+      # Spec files split by the seconds each takes, not by test count, so the two shards finish together
+      # (scripts/e2e-shard.mjs); first-run.spec.ts stays first in shard 1.
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: echo "GATE_E2E_ARGS=$(node scripts/e2e-shard.mjs "$SHARD/2")" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - run: bash scripts/gate.sh
       - if: failure()

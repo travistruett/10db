@@ -67,7 +67,7 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   repo per worker. Files, not tests, go to workers in name order (`fullyParallel` is off), so a spec never shares a
   daemon with a spec running at the same time, and no spec may read what another file left. `E2E_WORKERS=1` runs one
   daemon when debugging; `--workers` must not exceed it.
-- **Run time stays about where it was.** CI runs two shards (`GATE_E2E_ARGS: --shard=n/2`). A flow that adds minutes folds into one that exists. No workflow runs the
+- **Run time stays about where it was.** CI runs two shards, each the spec files `scripts/e2e-shard.mjs n/2` prints, split by the seconds a file takes (a new spec is placed unweighted; update its table when a file grows). A flow that adds minutes folds into one that exists. No workflow runs the
   specs on a macOS runner (`docs/architecture/decisions/2026-12-07-webkit-e2e-no-longer-runs-on-macos-runners.md`):
   macOS's WebKit is checked by running the e2e step on a Mac (`GATE_STEPS=e2e bash scripts/gate.sh`).
 - **The e2e daemon never reads the whole machine.** `playwright.config.ts` starts it with `TENDB_MONITORS=off`: with
