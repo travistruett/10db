@@ -380,7 +380,7 @@ export function ProjectGeneralForm({
         <SettingRow
           label="Answer From Records"
           description="Answers a run's question with your earlier answer to the same one."
-          help="Only an exact repeat: the same words, topic and choices as a product, design or engineering question you answered. Never one about security, sign-in, permissions, stored data or dependencies, one that can't be undone, or one that would file a task first. The card lands in Inbox, under Resolved, where you can withdraw the answer."
+          help="Only an exact repeat: the same words, topic and choices as a product, design or engineering question you answered. It asks every time when the task's kind or the question's words point to security, sign-in, permissions, stored data or dependencies, when the choice can't be undone, and when it would file a task first. A word list can miss a phrasing, such as a library named only by its name. The card lands in Inbox, under Resolved, where you can withdraw the answer."
         >
           <Switch
             aria-label="Answer From Records"

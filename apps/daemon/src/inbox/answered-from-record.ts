@@ -63,12 +63,77 @@ export interface AnswerForLane {
 }
 
 /**
- * Words that mark a question as one the builder is asked every time: a wrong repeat about security,
- * stored data or what the project depends on costs more than a card. Matched anywhere in a word, so
- * the screen errs toward asking.
+ * Word stems that mark a question as one the builder is asked every time: a wrong repeat about
+ * security, sign-in, stored data or what the project depends on costs more than a card. Matched
+ * anywhere in a word, so the screen errs toward asking.
  */
-const ASKED_EVERY_TIME =
-  /secur|auth|credential|secret|password|token|permission|sandbox|crypt|migrat|schema|database|dependenc|packag|librar|upgrad|install/i;
+const RISKY_STEMS = [
+  // security and sign-in
+  'secur',
+  'auth',
+  'credential',
+  'secret',
+  'passw',
+  'passphrase',
+  'token',
+  'permission',
+  'sandbox',
+  'crypt',
+  'login',
+  'logout',
+  'signin',
+  'signup',
+  'session',
+  'cookie',
+  'account',
+  'privacy',
+  'personal',
+  // stored data
+  'migrat',
+  'schema',
+  'database',
+  'delet',
+  'purg',
+  'backup',
+  'retention',
+  // what the project depends on
+  'dependenc',
+  'packag',
+  'librar',
+  'upgrad',
+  'install',
+  'vendor',
+  'third-party',
+  'third party',
+];
+
+/** Short or common words that count only at the start of a word, so they don't match inside others. */
+const RISKY_WORDS = [
+  'sign(?:ed|s|ing)?[ -]?(?:in|up|out)\\b',
+  'log(?:ged|s|ging)?[ -]?(?:in|out)\\b',
+  '(?:api|private|ssh)[ -]?keys?\\b',
+  'ssh\\b',
+  'pii\\b',
+  'sso\\b',
+  'mfa\\b',
+  '2fa\\b',
+  'data',
+  'records?\\b',
+  'drop\\b',
+  'wipe',
+  'truncat',
+  'erase',
+  'sdks?\\b',
+  'p?npm\\b',
+  'crates?\\b',
+  'gems?\\b',
+  'pip\\b',
+];
+
+const ASKED_EVERY_TIME = new RegExp(
+  [...RISKY_STEMS, ...RISKY_WORDS.map((word) => `\\b${word}`)].join('|'),
+  'i',
+);
 
 const RISK_KINDS: ReadonlySet<string> = new Set(Object.values(RiskKindKey));
 

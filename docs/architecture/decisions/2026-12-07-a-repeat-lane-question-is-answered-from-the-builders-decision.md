@@ -18,7 +18,10 @@ answered this way.
   or with `record_decision` never answers.
 - **Asked every time:** a one-way door, a question naming a prerequisite, a category that records no decision, a
   task of a security, auth, migration or dependency kind, and a title, topic, consequence, scope or option that
-  matches the word list in `apps/daemon/src/inbox/answered-from-record.ts`.
+  matches the word list in `apps/daemon/src/inbox/answered-from-record.ts` (security, sign-in, sessions and keys;
+  stored data, records and deletion; packages, libraries and other outside code). The list errs toward asking but
+  can't catch every phrasing, such as a library named only by its name, so the setting's help says it skips what
+  the words point to rather than promising it never answers such a question.
 - **What is written:** a question card already resolved, decided by a rule, naming the decision; a line in the
   task's thread; no new decision and no notification. Factory counts these apart from the builder's cards.
 - **Overruling** is Withdraw This Answer on the resolved card. It stops later answers and redoes nothing.

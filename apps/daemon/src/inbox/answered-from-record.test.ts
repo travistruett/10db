@@ -69,10 +69,11 @@ const QUESTION = {
 };
 
 /** Raises the question as a lane would and returns the open card. */
-function raise(): InboxItemDto {
+function raise(title: string = QUESTION.title): InboxItemDto {
   const { item, afterCommit } = state.write((ctx) =>
     inbox.raiseQuestion(ctx, {
       ...QUESTION,
+      title,
       projectId: project.id,
       workstreamId: seeded.workstream.id,
       sessionId: mintId('Session'),
@@ -100,9 +101,10 @@ function decide(
     readonly choice?: string;
     readonly answerer?: Answerer;
     readonly record?: DecisionRecording;
+    readonly title?: string;
   } = {},
 ): DecisionId {
-  const card = raise();
+  const card = raise(how.title);
   inbox.answer(
     card.id,
     {
@@ -259,6 +261,20 @@ describe("answering a lane's question from the builder's decision", () => {
         return { context: ['This adds a dependency.'] };
       },
     ],
+    ...[
+      'Should a login stay signed in for 30 days?',
+      'Keep the session cookie for a month?',
+      'Rotate the API key monthly?',
+      'Delete accounts inactive for a year?',
+      'Keep old records after export?',
+      'Pull in a third-party SDK for charts?',
+    ].map((title): [string, () => Partial<LaneQuestion>] => [
+      `that reads as sign-in, stored data or a dependency: ${title}`,
+      () => {
+        decide({ title });
+        return { title };
+      },
+    ]),
     [
       'behind a one-way door',
       () => {
