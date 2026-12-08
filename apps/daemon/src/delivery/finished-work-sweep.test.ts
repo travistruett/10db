@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   BatchDto,
@@ -10,6 +10,9 @@ import type {
 import {
   closeTask,
   getBatch,
+  getTask,
+  getTaskKeptWork,
+  getWorkstream,
   getWorkstreamRow,
   insertBatch,
   recordPullRequestStatus,
@@ -34,6 +37,7 @@ import { raise } from './context';
 import { BranchChoice, prCards, worktreeCards, WorktreeChoice } from './cards';
 import { countPrunedBackups, PRUNED_BACKUPS_FILE, readCleanupReport } from './cleanup-report';
 import { createFinishedWorkSweep } from './finished-work-sweep';
+import { putBackAtStart } from './kept-work-start';
 import { retireWorktree } from './worktree-cleanup';
 
 let h: DeliveryHarness;
@@ -71,13 +75,27 @@ async function failed(
   return { batch, ws, head };
 }
 
+const HALF_DONE = 'src/api/half-done.txt';
+
+/** A run cancelled after one commit, with a file it never committed: its batch stays open, its work kept. */
+async function cancelled(title: string): Promise<{ batch: BatchDto; ws: WorkstreamDto }> {
+  const { batch, ws } = await opened(h, { title });
+  await commitIn(h, batch, `src/api/${title.toLowerCase()}.txt`);
+  writeFileSync(join(pathOf(batch), HALF_DONE), 'edited when the run was cancelled\n');
+  h.settle(ws.id, 'CANCELLED');
+  h.shipper.checkBatch(batch.id);
+  await h.jobs.idle();
+  return { batch, ws };
+}
+
 const branchExists = (batch: BatchDto): boolean =>
   h.git$('branch', '--list', branchOf(batch)) !== '';
 
 describe('the finished work sweep', () => {
-  it('abandons a failed batch whose task was closed, and leaves one whose task is open', async () => {
+  it("abandons a failed batch whose task was closed, saves a cancelled run's work before it gives up its copy, and leaves a failed one whose task is open", async () => {
     const dropped = await failed('Alpha');
     const wanted = await failed('Beta');
+    const stopped = await cancelled('Gamma');
     raise(
       h.inbox,
       h.project.id,
@@ -104,12 +122,30 @@ describe('the finished work sweep', () => {
     expect(branchExists(wanted.batch)).toBe(true);
     expect(h.only(h.cards()).targets.map((t) => t.workstreamId)).toEqual([wanted.ws.id]);
 
+    // The cancelled run's task is still open: git holds its commit and its uncommitted file as the
+    // task's saved work, so the copy goes with nothing copied aside.
+    const saved = getTaskKeptWork(h.store.db, stopped.ws.taskId);
+    expect(getBatch(h.store.db, stopped.batch.id).state).toBe('ABANDONED');
+    expect(existsSync(pathOf(stopped.batch))).toBe(false);
+    expect(branchExists(stopped.batch)).toBe(false);
+    expect(h.git$('rev-parse', `refs/10db/kept/${stopped.ws.taskId}`)).toBe(saved?.keptSha);
+    expect(h.git$('ls-tree', '-r', '--name-only', saved?.keptSha ?? '').split('\n')).toEqual(
+      expect.arrayContaining(['src/api/gamma.txt', HALF_DONE]),
+    );
+    expect(existsSync(h.keptRoot)).toBe(false);
+
     // Settings › Capacity reads what was removed and the space it took.
     const report = readCleanupReport(h.store.db);
-    expect(report.recent).toMatchObject([
-      { kind: 'worktree', name: pathOf(dropped.batch) },
-      { kind: 'backup', name: backup, bytes: 2048 * 1024 },
-    ]);
+    const removed = (kind: string): string[] =>
+      report.recent.filter((item) => item.kind === kind).map((item) => item.name);
+    expect(removed('worktree').sort()).toEqual(
+      [pathOf(dropped.batch), pathOf(stopped.batch)].sort(),
+    );
+    expect(report.recent.at(-1)).toMatchObject({
+      kind: 'backup',
+      name: backup,
+      bytes: 2048 * 1024,
+    });
     expect(report.bytesFreed).toBeGreaterThan(2048 * 1024);
     expect(report.held).toBe(1);
     expect(report.lastSweptAt).not.toBeNull();
@@ -117,7 +153,7 @@ describe('the finished work sweep', () => {
     expect(report.firstSweep).toEqual({
       finishedAt: report.lastSweptAt,
       bytesFreed: report.bytesFreed,
-      removedCount: 2,
+      removedCount: 3,
     });
 
     h.state.write((w) => closeTask(w, wanted.ws.taskId));
@@ -125,8 +161,22 @@ describe('the finished work sweep', () => {
     await sweep();
 
     const later = readCleanupReport(h.store.db);
-    expect(later.removedCount).toBe(3);
+    expect(later.removedCount).toBe(4);
     expect(later.firstSweep).toEqual(report.firstSweep);
+
+    // Starting the cancelled task again cuts a new copy, and its start puts the saved work back there.
+    h.starter.startTask(stopped.ws.taskId);
+    await h.jobs.idle();
+    const again = getWorkstream(
+      h.store.db,
+      getTask(h.store.db, stopped.ws.taskId).workstreamId ?? stopped.ws.id,
+    );
+    expect(again.batchId).not.toBe(stopped.batch.id);
+    h.settle(again.id, 'STARTING');
+    await putBackAtStart(h.ctx, again.id, new AbortController().signal);
+    const copy = pathOf(getBatch(h.store.db, again.batchId ?? stopped.batch.id));
+    expect(readFileSync(join(copy, 'src/api/gamma.txt'), 'utf8')).toBe('src/api/gamma.txt\n');
+    expect(readFileSync(join(copy, HALF_DONE), 'utf8')).toBe('edited when the run was cancelled\n');
   });
 
   it('retries a finished batch removal every six hours, but not one the builder kept', async () => {

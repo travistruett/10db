@@ -24,6 +24,7 @@ import {
 } from '@10db/db';
 import { replacementUnsettled } from './batch-members';
 import { queueLaneBranchSweep } from './branch-sweep';
+import { parkCancelledBatches } from './cancelled-park';
 import { batchesWithOpenCards } from './carded-batches';
 import { keptWorktreeKey, WorktreeChoice } from './cards';
 import type { DeliveryContext } from './context';
@@ -155,7 +156,8 @@ function retryRemovals(
 
 /**
  * Clears what finished and dropped work left, while the daemon runs: at the first call, and after
- * that at most every six hours. It abandons each batch whose tasks are all closed or moved on, tries
+ * that at most every six hours. It parks each batch that only keeps its cancelled runs' work
+ * (`parkCancelledBatches`), abandons each batch whose tasks are all closed or moved on, tries
  * again to remove each finished batch's worktree, queues the sweep of ended runs' branches, and
  * deletes from origin the branches of pull requests that merged or closed (`removePushedBranches`). It
  * never sweeps worktrees no batch names, which at this time may be scratch ones in use.
@@ -171,17 +173,22 @@ export function createFinishedWorkSweep(
   return async (signal) => {
     const now = ctx.clock.now().getTime();
     if (now - lastAt < SWEEP_EVERY_MS || stopped(signal)) return;
+    // Set before anything is awaited, so a round that comes while this one works starts no second sweep.
+    lastAt = now;
     const db = ctx.state.db;
     // Read once: the removals queued below are counted after this sweep has looked.
     const first = inFirstSweep(db);
-    const abandoned = abandonDropped(ctx, (id, reason) => deps.abandon(id, reason), first, signal);
+    const abandon = (id: BatchId, reason: string): unknown => deps.abandon(id, reason);
+    const parked = await parkCancelledBatches(ctx, abandon, first, signal);
     if (stopped(signal)) return;
-    const retried = retryRemovals(ctx, abandoned, first);
+    const abandoned = abandonDropped(ctx, abandon, first, signal);
+    if (stopped(signal)) return;
+    const retried = retryRemovals(ctx, new Set([...parked, ...abandoned]), first);
     for (const project of listActiveProjects(db)) queueLaneBranchSweep(ctx, project.id);
-    // Set before the network work below, so a slow origin never starts a second sweep.
-    lastAt = now;
     const branches = await removePushedBranches(ctx, signal);
-    const held = listLiveWorktrees(db).filter((b) => !abandoned.has(b.id) && !retried.has(b.id));
+    const held = listLiveWorktrees(db).filter(
+      (b) => !parked.has(b.id) && !abandoned.has(b.id) && !retried.has(b.id),
+    );
     recordCleanup(
       ctx,
       branches.map((name) => ({ kind: CleanupKind.PushedBranch, name, bytes: null })),
@@ -190,6 +197,7 @@ export function createFinishedWorkSweep(
     ctx.logger.info(
       {
         first,
+        parked: parked.size,
         abandoned: abandoned.size,
         retried: retried.size,
         pushedBranchesDeleted: branches.length,
