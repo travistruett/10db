@@ -23,6 +23,8 @@ export interface PlanPanelProps {
   /** Why?: the session scrolls to the messages a row came from and marks them. */
   readonly onWhy: (row: ShapeProposalDto) => void;
   readonly onAskForChanges: (text: string) => void;
+  /** Files dropped or picked in the empty panel; without it the panel has no drop zone. */
+  readonly onFiles?: (files: File[]) => Promise<void> | void;
   /** The Plan page's own tab, whose page names it: no title and no way to open the page. */
   readonly full?: boolean;
 }
@@ -31,7 +33,13 @@ export interface PlanPanelProps {
  * The session's Plan: its rows beside the conversation, with Accept, an expand button that opens the
  * Plan page (the same rows, then its record), and ⋯ holding the reviews, Export and Undo Accept.
  */
-export function PlanPanel({ shapeId, onWhy, onAskForChanges, full = false }: PlanPanelProps) {
+export function PlanPanel({
+  shapeId,
+  onWhy,
+  onAskForChanges,
+  onFiles,
+  full = false,
+}: PlanPanelProps) {
   const query = useShapeView(shapeId);
   const navigate = useNavigate();
   const error = query.isError ? query.error.message : null;
@@ -48,6 +56,7 @@ export function PlanPanel({ shapeId, onWhy, onAskForChanges, full = false }: Pla
         titled={!full}
         onWhy={onWhy}
         onAskForChanges={onAskForChanges}
+        {...(onFiles === undefined ? {} : { onFiles })}
         expand={
           view === undefined || full ? null : (
             <Tooltip label="Open the full page, with its documents, decisions and reviews">

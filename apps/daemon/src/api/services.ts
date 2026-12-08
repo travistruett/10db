@@ -745,6 +745,13 @@ export interface ApiServices extends PlanRecordServices {
   unpinShapeProposal(shapeId: ShapeId, id: ShapeProposalId, field?: string): void;
   restoreShapeProposal(shapeId: ShapeId, id: ShapeProposalId): void;
   dropShapeProposal(shapeId: ShapeId, id: ShapeProposalId): void;
+  /** The builder's Planning switch for a chat: off stops the agent's drafting tools. */
+  setPlanning(chatId: ChatId, on: boolean): void;
+  /** Keeps a file dropped into a chat, with no plan made; refused as `addShapeFile` is. */
+  addChatFile(
+    chatId: ChatId,
+    file: { readonly name: string; readonly bytes: Uint8Array },
+  ): Promise<ShapeFileDto>;
   /** Keeps a dropped file; throws InvalidError naming the file and the reason when it is refused. */
   addShapeFile(
     shapeId: ShapeId,

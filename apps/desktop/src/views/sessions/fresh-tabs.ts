@@ -15,7 +15,7 @@ export const FreshTab = z.object({
   effort: z.enum(Effort).nullable().default(null),
   /** Where the tab sits in the strip, which the chat made from it takes. */
   position: z.int().nonnegative(),
-  /** The Plan toggle is on: the session this tab becomes starts with its Plan. */
+  /** The Planning switch is on: the session this tab becomes starts with its Plan. */
   plan: z.boolean().default(false),
 });
 export type FreshTab = z.infer<typeof FreshTab>;
@@ -35,7 +35,7 @@ export interface Opened {
 /**
  * A fresh tab right after `afterPosition`, in the selected project, or the first one when it is not
  * among `projects`; null when there are no projects. A project keeps one fresh tab: when it has one,
- * that tab opens again, keeping its draft and taking the Plan toggle asked for, so the panel never
+ * that tab opens again, keeping its draft and taking the Planning switch asked for, so the panel never
  * lists two empty New Session rows.
  */
 export function openFreshTab(
@@ -100,7 +100,7 @@ export function setFreshModel(
   return tabs.map((tab) => (tab.id === id ? { ...tab, model, effort } : tab));
 }
 
-/** The Plan toggle on a tab before its first message: the session it becomes starts with a Plan or not. */
+/** The Planning switch on a tab before its first message: the session it becomes starts with a Plan or not. */
 export function setFreshPlan(
   tabs: readonly FreshTab[],
   id: string,

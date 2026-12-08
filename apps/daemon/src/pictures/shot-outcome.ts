@@ -46,8 +46,9 @@ function origin(raw: string): string {
  * app's origin is `failed` ("left the app's address"), never `elsewhere`, so a redirect to another port
  * neither counts as the app nor asks for a sign-in; another path of the app is `elsewhere`; an overlay
  * is `overlay`, even on a document that answered 500, since a dev server's build error answers so and
- * its text is what says what broke; a document that answered 500 or more is `failed`; a page whose own data
- * request answered 500 or more is `failed` too, since it shows the app's error, not its pages; else `clean`.
+ * its text is what says what broke; a document that answered 404 or 410 is `not_found`, never `clean`; a document
+ * that answered 500 or more is `failed`; a page whose own data request answered 500 or more is `failed` too,
+ * since it shows the app's error, not its pages; else `clean`.
  */
 export function shotOutcome(appUrl: string, route: string, load: PageLoad): Outcome {
   const asked = routeUrl(appUrl, route);
@@ -67,6 +68,9 @@ export function shotOutcome(appUrl: string, route: string, load: PageLoad): Outc
     return { outcome: ShotOutcome.Elsewhere, reason: null };
   }
   if (load.overlayText !== null) return { outcome: ShotOutcome.Overlay, reason: null };
+  if (load.status === 404 || load.status === 410) {
+    return { outcome: ShotOutcome.NotFound, reason: `the page answered ${String(load.status)}` };
+  }
   if (load.status !== null && load.status >= 500) {
     return { outcome: ShotOutcome.Failed, reason: `the page answered ${String(load.status)}` };
   }

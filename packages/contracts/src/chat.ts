@@ -82,6 +82,8 @@ export const ChatDto = z.object({
   planId: ShapeId.nullable(),
   /** How many of the Plan's rows wait for Accept; 0 without a Plan. */
   planWaiting: z.int().nonnegative(),
+  /** Whether the chat has a plan and the builder has Planning on: the agent may draft. */
+  planning: z.boolean(),
   /** Whether the chat runs outside 10db's sandbox, as Claude Code does in a terminal. */
   fullAccess: z.boolean(),
   /** Where the chat came from when Radar made it; null for a chat the builder started. */

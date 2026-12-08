@@ -9,7 +9,8 @@ import type { ComposerPhase } from './composer-phase';
 import { afterFailedSend, afterSend, hasContent, type Draft, type DraftChange } from './drafts';
 import { isComposing, isSendKey } from './escape';
 import { mentionText } from './mention-text';
-import { pickerAccept, withPictures } from './pictures';
+import { nameImage } from './dropped-files';
+import { pickerAccept, takesAsPicture, withPictures } from './pictures';
 
 // Sessions UI spec §7.9, §7.11: one frame holding the input and its bar, with the hint under it. Enter
 // sends and Shift+Enter is a new line, never while an IME composes and never while an `@` or `/` list
@@ -26,6 +27,13 @@ export interface ComposerUploads {
   /** Why files were refused, shown above the input until dismissed. */
   readonly refused: readonly string[];
   readonly onDismiss: () => void;
+  /**
+   * Where a picture the model takes goes: `plan` sends it with every other file to `onFiles`; `message` keeps
+   * it in the draft as a picture, and only the other files go to `onFiles`.
+   */
+  readonly pictures?: 'plan' | 'message';
+  /** Words shown over the whole window while files are dragged anywhere on it, which then drops into this composer. */
+  readonly window?: string;
 }
 
 export interface ComposerProps {
@@ -59,6 +67,8 @@ export interface ComposerProps {
   readonly onRedo?: (draft: Draft) => Promise<void> | void;
   /** Files go to the screen as they are added; without it, pictures wait in the draft. */
   readonly uploads?: ComposerUploads;
+  /** ⇧Tab in the input, when no suggestion list is open: the screen's own switch (Plan Tasks). */
+  readonly onShiftTab?: () => void;
   /** The screen's own lines under the hint (Plan's files and what Propose needs). */
   readonly notes?: ReactNode;
   readonly inputRef?: RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
@@ -107,6 +117,7 @@ export function Composer({
   actions,
   modelControl,
   uploads,
+  onShiftTab,
   notes,
   onFailure,
   pending,
@@ -119,7 +130,7 @@ export function Composer({
   const stoppingNow = useRef<'stop' | 'redo' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [ownRefused, setOwnRefused] = useState<readonly string[]>([]);
-  const refused = uploads?.refused ?? ownRefused;
+  const refused = uploads === undefined ? ownRefused : [...uploads.refused, ...ownRefused];
   const openPicker = useRef<() => void>(null);
   const ownInput = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
   const field = inputRef ?? ownInput;
@@ -138,7 +149,23 @@ export function Composer({
   const addFiles = (files: readonly File[]): void => {
     if (files.length === 0 || locked) return;
     if (uploads !== undefined) {
-      uploading.current = Promise.allSettled([uploading.current, uploads.onFiles([...files])]);
+      const named = files.map(nameImage);
+      const pictures =
+        uploads.pictures === 'message'
+          ? named.filter((file) => takesAsPicture(file, capabilities.images))
+          : [];
+      const rest = named.filter((file) => !pictures.includes(file));
+      if (pictures.length > 0) {
+        setOwnRefused(
+          withPictures(current.current.pictures, pictures, capabilities.images).refused,
+        );
+        onDraft((now) => ({
+          ...now,
+          pictures: withPictures(now.pictures, pictures, capabilities.images).pictures,
+        }));
+      }
+      if (rest.length > 0)
+        uploading.current = Promise.allSettled([uploading.current, uploads.onFiles(rest)]);
       return;
     }
     setOwnRefused(withPictures(current.current.pictures, files, capabilities.images).refused);
@@ -215,8 +242,8 @@ export function Composer({
       <AttachRefusals
         reasons={refused}
         onDismiss={() => {
-          if (uploads === undefined) setOwnRefused([]);
-          else uploads.onDismiss();
+          setOwnRefused([]);
+          uploads?.onDismiss();
         }}
       />
       <Box
@@ -227,7 +254,7 @@ export function Composer({
         style={{ borderRadius: 'var(--mantine-radius-md)' }}
       >
         {/* The frame turns into the drop target while files are over it, as the chat apps do. */}
-        {canAttach ? (
+        {canAttach && uploads?.window === undefined ? (
           <AttachOverlay>
             {uploads === undefined ? 'Drop Pictures to Attach' : 'Drop Files to Add'}
           </AttachOverlay>
@@ -247,6 +274,16 @@ export function Composer({
           inputRef={field}
           onKeyDown={(event) => {
             if (isComposing(event)) return;
+            if (
+              event.key === 'Tab' &&
+              event.shiftKey &&
+              onShiftTab !== undefined &&
+              !suggestionsOpen(event.currentTarget)
+            ) {
+              event.preventDefault();
+              onShiftTab();
+              return;
+            }
             if (!isSendKey(event)) return;
             // With a suggestion list open Enter belongs to the list, which picks the highlighted one.
             if (suggestionsOpen(event.currentTarget)) return;
@@ -345,6 +382,9 @@ export function Composer({
       openRef={openPicker}
       disabled={locked}
       inputLabel={uploads === undefined ? 'Choose pictures' : 'Choose files'}
+      {...(uploads?.window === undefined
+        ? {}
+        : { window: uploads.window, pasteOnlyIn: '[data-composer-frame]' })}
       style={{ flex: 'none' }}
       {...(uploads === undefined ? { accept: pickerAccept(capabilities.images) } : {})}
     >
