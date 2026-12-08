@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const COMMITLINT = join(ROOT, 'node_modules/@commitlint/cli/cli.js');
@@ -232,7 +232,7 @@ function simpleCommands(source) {
   return commands;
 }
 
-/** The program a simple command runs, and its arguments. */
+/** The program a simple command runs, its arguments, and the words that stand before it. */
 function invocation(words) {
   let start = 0;
   while (
@@ -242,7 +242,26 @@ function invocation(words) {
     start += 1;
   }
   const [program, ...args] = words.slice(start);
-  return { program: program === undefined ? '' : basename(program.text), args };
+  const before = words.slice(0, start);
+  return { program: program === undefined ? '' : basename(program.text), args, before };
+}
+
+/** The repository these words set `GH_REPO` to, or null. */
+function ghRepo(words) {
+  const word = words.findLast(({ text }) => text.startsWith('GH_REPO='));
+  return word ? { text: word.text.slice('GH_REPO='.length), computed: word.computed } : null;
+}
+
+/** Where `cd`, `pushd` or `popd` leaves the shell, or null when the command doesn't say. */
+function changeDirectory(from, program, args) {
+  if (program !== 'cd') return null;
+  const target = args.find((arg) => arg.computed || !['--', '-L', '-P'].includes(arg.text));
+  if (target === undefined) return homedir();
+  if (target.computed || target.text === '-') return null;
+  const path = target.text.replace(/^~(?=\/|$)/, homedir());
+  if (path.startsWith('~')) return null;
+  if (isAbsolute(path)) return path;
+  return from === null ? null : resolve(from, path);
 }
 
 /** The title and repository a `gh pr create` or `gh pr edit` names, or null for any other call. */
@@ -274,7 +293,11 @@ function pullRequestCall(args) {
     if (flag === '--title' || flag === '-t') named.title = value ?? null;
     if (flag === '--repo' || flag === '-R') named.repo = value ?? null;
   }
-  return positionals[0] === 'pr' && SUBCOMMANDS.has(positionals[1]) ? named : null;
+  if (positionals[0] !== 'pr' || !SUBCOMMANDS.has(positionals[1])) return null;
+  // A pull request named by its URL belongs to that repository, whatever else the command says.
+  const url = /^https?:\/\/[^/]+\/[^/]+\/([^/]+)\/pull\//.exec(positionals[2] ?? '');
+  if (url) named.repo = { text: url[1], computed: false };
+  return named;
 }
 
 function packageName(directory) {
@@ -296,19 +319,23 @@ function inAnotherProject(directory) {
 /** The titles the command would give this project's pull requests. */
 function titles(command, cwd) {
   const found = [];
+  // Null once the command moves somewhere the hook can't follow.
   let directory = cwd;
+  let exported = process.env.GH_REPO ? { text: process.env.GH_REPO, computed: false } : null;
   for (const words of simpleCommands(command)) {
-    const { program, args } = invocation(words);
-    if (program === 'cd' && args[0] !== undefined && !args[0].computed) {
-      directory = resolve(directory, args[0].text.replace(/^~(?=\/|$)/, homedir()));
+    const { program, args, before } = invocation(words);
+    if (['cd', 'pushd', 'popd'].includes(program)) {
+      directory = changeDirectory(directory, program, args);
     }
+    if (program === 'export') exported = ghRepo(args) ?? exported;
     if (program !== 'gh') continue;
     const call = pullRequestCall(args);
     if (call === null || call.title === null || call.title.computed) continue;
+    const repo = call.repo ?? ghRepo(before) ?? exported;
     const elsewhere =
-      call.repo === null
-        ? inAnotherProject(directory)
-        : call.repo.computed || basename(call.repo.text) !== packageName(ROOT);
+      repo === null
+        ? directory === null || inAnotherProject(directory)
+        : repo.computed || basename(repo.text) !== packageName(ROOT);
     if (!elsewhere) found.push(call.title.text);
   }
   return found;

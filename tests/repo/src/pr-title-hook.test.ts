@@ -43,6 +43,7 @@ describe('the pull request title hook', () => {
       [`gh pr edit 12 -t 'feature: add a thing'`, 'type-enum'],
       [`gh pr create -t'fix(nope): add a thing'`, 'scope-enum'],
       [`gh pr new -dt $'fix(nope): add a thing'`, 'scope-enum'],
+      [`gh pr edit https://github.com/ttruett/10db/pull/3 -t 'fix(nope): x'`, 'scope-enum'],
       [`GH_PAGER= gh --repo ttruett/10db pr edit 12 --title fix\\(nope\\):\\ x`, 'scope-enum'],
       [
         `url=$(gh pr create --body "$(cat <<'EOF'\nIt's a "body") with (parens\nEOF\n)" --title 'Add a thing')`,
@@ -73,6 +74,12 @@ describe('the pull request title hook', () => {
       `gh pr create --title "$TITLE"`,
       `gh pr create --title "$(git log -1 --format=%s)"`,
       `gh pr create -R someone/else --title 'Add a thing'`,
+      `GH_REPO=someone/else gh pr create --title 'Add a thing'`,
+      `export GH_REPO=someone/else && gh pr create --title 'Add a thing'`,
+      `gh pr edit https://github.com/someone/else/pull/3 --title 'Add a thing'`,
+      `cd "$OTHER" && gh pr create --title 'Add a thing'`,
+      `pushd ../else && gh pr create --title 'Add a thing'`,
+      `cd - && gh pr create --title 'Add a thing'`,
       `gh pr create --title 'Add a thing`,
     ];
     for (const command of rows) expect.soft(denial(command), command).toBeNull();
@@ -80,7 +87,7 @@ describe('the pull request title hook', () => {
     // Another project's pull request follows that project's rules, not these.
     const other = createThrowawayRepo('10db-pr-title');
     try {
-      expect(denial(`cd ${other.dir} && gh pr create --title 'Add a thing'`)).toBeNull();
+      expect(denial(`cd -- ${other.dir} && gh pr create --title 'Add a thing'`)).toBeNull();
     } finally {
       other.remove();
     }
