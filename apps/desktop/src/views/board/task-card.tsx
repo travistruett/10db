@@ -1,13 +1,5 @@
 import {
-<<<<<<< 02884a95dbf78c4aa19de5464e54b6f472aa64c6
-  areaLabel,
   DependencyHold,
-||||||| 9d2e54ffd
-  areaLabel,
-  BoardStatus,
-=======
-  BoardStatus,
->>>>>>> 03e0b017f644d24db865618ca71a6a22806a45d2
   TaskStatus,
   type AreaDef,
   type BatchDto,
@@ -17,14 +9,8 @@ import {
 import { Box, Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconPaperclip } from '@tabler/icons-react';
 import type { RunWithSteps } from '../../daemon/run-steps';
-<<<<<<< 02884a95dbf78c4aa19de5464e54b6f472aa64c6
-import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE, autoStartLine } from './auto-started';
-||||||| 9d2e54ffd
-import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE } from './auto-started';
-=======
 import { boardAreaLabel } from './area-label';
-import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE } from './auto-started';
->>>>>>> 03e0b017f644d24db865618ca71a6a22806a45d2
+import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE, autoStartLine } from './auto-started';
 import { ciResult } from './ci-line';
 import { EvalMarkerLines } from './eval-marker';
 import { IndicatorRow, type Indicator } from './indicator-row';
