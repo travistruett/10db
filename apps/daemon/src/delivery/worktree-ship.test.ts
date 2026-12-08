@@ -272,6 +272,7 @@ describe('shipping a worktree batch', () => {
         sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
         rules: () => [],
         checkouts: () => [],
+        answers: () => Promise.resolve(true),
       },
       signInReporter: createSignInReporter({ state: h.state }),
       dataDir: h.dataDir,

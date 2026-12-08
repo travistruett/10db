@@ -177,6 +177,7 @@ async function startSetup(
     sessionEnv: () => ({}),
     rules: () => [],
     checkouts: () => [],
+    answers: () => Promise.resolve(true),
   };
   const setup = createCopySetup({
     state: h.state,

@@ -3645,6 +3645,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     sessionEnv: () => launcher.projectEnv(),
     rules: (project) => listPermissionRules(state.db, project.id, null),
     checkouts: () => allCheckouts(state.db),
+    answers: appAnswers,
   };
   // Signs in at a pass copy's own app and loads a page: the pass app's start check and the copy setup's.
   const passAppSignedInLoad = createSignedInLoad({
@@ -3908,6 +3909,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       sessionEnv: () => launcher.projectEnv(),
       rules: (project) => listPermissionRules(state.db, project.id, null),
       checkouts: () => allCheckouts(state.db),
+      answers: appAnswers,
     },
     dataDir: opts.dataDir,
     clock,

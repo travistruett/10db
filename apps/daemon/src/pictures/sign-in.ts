@@ -97,6 +97,8 @@ export interface SignInDeps {
     project: SignInProject,
   ) => readonly Pick<PermissionRuleDto, 'toolName' | 'pattern'>[];
   readonly checkouts: () => readonly string[];
+  /** Whether anything answers at an address: `preview/`'s probe, given in so the modules form no cycle. */
+  readonly answers: (appUrl: string) => Promise<boolean>;
 }
 
 /** Where a sign-in stopped: before the command ran, in the command, or in the browser opening its address. */

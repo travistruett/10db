@@ -6,6 +6,7 @@ import {
   BatchState,
   BrowserState,
   copyStartCommand,
+  folderCommand,
   isDaemonAddress,
   EventType,
   NotFoundError,
@@ -1674,7 +1675,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (aborted()) return stopped;
     if (!up.up) return { ok: false, why: up.why, warn: true };
     let storageState = readStorageState(deps.dataDir, project.id, site.copy?.copyId ?? null);
-    if (storageState === null && project.devLoginCommand !== null) {
+    // A login only a copy runs signs nothing in at the folder's app.
+    const login =
+      site.copy === null ? folderCommand(project.devLoginCommand) : project.devLoginCommand;
+    if (storageState === null && login !== null) {
       if (!siteStands(site, project.id, port, task.id, passId))
         return { ok: false, why: 'the app address changed', warn: false };
       storageState = await runSignIn(project, signal, site);
@@ -2899,7 +2903,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const signedIn = (state: StorageState): LaneSignIn =>
       state.cookies.length === 0 ? problem(NO_SESSION_PROBLEM) : { kind: 'signed-in', state };
     const project = getProject(db, projectId);
-    if (project.devLoginCommand === null) return { kind: 'no-dev-login' };
+    if (folderCommand(project.devLoginCommand) === null) return { kind: 'no-dev-login' };
     const port = listenPort ?? (await deps.daemonPort);
     if (project.appUrl === null) return problem('The project has no app address');
     const appUrl = shootableAddress(projectId, port);
