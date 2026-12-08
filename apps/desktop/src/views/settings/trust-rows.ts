@@ -37,7 +37,8 @@ const ROWS: Readonly<Record<TrustSwitchKey, Omit<TrustRow, 'key'>>> = {
   yourInstructions: {
     label: 'Your Instructions',
     description: "Your ~/.claude/CLAUDE.md, after the project's.",
-    providers: "Claude and Codex: after the project's instructions, in the same place.",
+    providers:
+      "Claude and Codex: after the project's instructions, in the same place. Imports (@path) are expanded in chats, not in the files shown here; a secret or protected target is left out.",
     whileOn: null,
   },
   yourSkills: {

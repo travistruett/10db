@@ -12,6 +12,7 @@ import {
   type Instructions,
 } from './instructions';
 import { leftOutNote, OWN_SKILL_REASON } from './left-out';
+import type { FileAccessContext } from '../sandbox';
 
 let root: TempDir;
 let checkout: string;
@@ -47,6 +48,7 @@ function read(
     yours?: boolean;
     laneWritable?: string[];
     scope?: readonly string[] | null;
+    imports?: undefined;
   } = {},
 ): Instructions {
   return readInstructions({
@@ -312,5 +314,124 @@ describe('projectInstructionsLoaded', () => {
   ])('%s', (_name, arrange, opts, loaded) => {
     arrange();
     expect(projectInstructionsLoaded(read(opts))).toBe(loaded);
+  });
+});
+
+describe('readInstructions imports', () => {
+  /** A chat's file access on the open read base: the Mac but for credential stores and secrets. */
+  function chatAccess(registered: string): FileAccessContext {
+    return {
+      checkout,
+      home,
+      protectedReads: [join(home, '.ssh'), join(home, '.claude')],
+      secretFiles: [join(home, 'tools', '.npmrc')],
+      readList: [],
+      configDir: join(home, '.claude'),
+      providerSessionId: null,
+      sandboxTemp: { roots: [], own: join(home, 'tmp-own') },
+      openReads: {
+        scope: 'machine',
+        projects: [checkout, registered],
+        secretFiles: [],
+        credentialStores: [join(home, '.ssh')],
+        closedRegions: [join(home, 'Library')],
+        templates: [],
+      },
+    };
+  }
+
+  it('inlines what a chat may read, and leaves out one line for each import it may not', () => {
+    const registered = join(realpathSync(root.path), 'agent-os');
+    write(join(registered, 'AGENTS.md'), 'AGENTOS-TEXT @./local.md @~/other.md');
+    write(join(registered, 'local.md'), 'LOCAL-TEXT');
+    write(join(home, 'other.md'), 'OTHER-TEXT');
+    write(join(home, 'a.md'), 'A-TEXT @./b.md');
+    write(join(home, 'b.md'), 'B-TEXT @c.md');
+    write(join(home, 'c.md'), 'C-TEXT @d.md');
+    write(join(home, 'd.md'), 'D-TEXT @e.md');
+    write(join(home, 'e.md'), 'E-TEXT');
+    write(join(home, '.claude/x.md'), 'FROM-DOT-CLAUDE');
+    write(join(home, '.claude/x.json'), '{"x":1}');
+    write(join(home, 'proj/.env'), 'KEY=1');
+    write(join(home, 'proj/.dev.vars'), 'KEY=2');
+    write(join(home, '.ssh/config'), 'Host *');
+    write(join(home, 'tools/.npmrc'), 'token');
+    write(join(checkout, 'notes.md'), 'NOTES-TEXT');
+    symlinkSync(join(checkout, 'notes.md'), join(home, 'lnk.md'));
+    write(join(root.path, 'outside.md'), 'OUTSIDE-TEXT');
+    write(join(home, 'big.md'), 'z'.repeat(INSTRUCTIONS_MAX_CHARS));
+    write(
+      join(home, '.claude/CLAUDE.md'),
+      [
+        '@~/a.md',
+        '@~/a.md again',
+        '@~/.claude/x.md',
+        `@${join(registered, 'AGENTS.md')}`,
+        '@~/.claude/x.json',
+        '@~/proj/.env',
+        '@~/proj/.dev.vars',
+        '@~/.ssh/config',
+        '@~/tools/.npmrc',
+        '@~/missing.md',
+        '@~/lnk.md',
+        '@~/big.md',
+        'in a span `@~/other.md` and mail me@example.com',
+        '```',
+        '@~/other.md',
+        '```',
+      ].join('\n'),
+    );
+    write(join(checkout, 'AGENTS.md'), 'PROJECT @../outside.md');
+    const access = chatAccess(registered);
+    const withImports = read({ laneWritable: [checkout, registered], imports: undefined });
+    const text = readInstructions({
+      checkout,
+      home,
+      project: true,
+      yours: true,
+      laneWritable: [checkout, registered],
+      scope: null,
+      imports: { fileAccess: access, laneWritable: [checkout, registered] },
+    }).text;
+    const out = text ?? '';
+    for (const inlined of [
+      'A-TEXT',
+      'B-TEXT',
+      'C-TEXT',
+      'D-TEXT',
+      'FROM-DOT-CLAUDE',
+      'AGENTOS-TEXT',
+      'LOCAL-TEXT',
+    ])
+      expect(out.split(inlined)).toHaveLength(2);
+    for (const left of [
+      '@e.md: ',
+      '@~/.claude/x.json: ',
+      '@~/proj/.env: ',
+      '@~/proj/.dev.vars: ',
+      '@~/.ssh/config: ',
+      '@~/tools/.npmrc: ',
+      '@~/missing.md: it leads nowhere',
+      '@~/lnk.md: it leads into a folder a lane can write',
+      '@~/big.md: over the size',
+      '@~/other.md: outside the folder it came from',
+      '@../outside.md: outside the project',
+    ])
+      expect(out).toContain(`(10db left out ${left.startsWith('@') ? left : `@${left}`}`);
+    for (const never of [
+      'OTHER-TEXT',
+      'NOTES-TEXT',
+      'OUTSIDE-TEXT',
+      'E-TEXT',
+      'KEY=',
+      'token',
+      'Host *',
+    ])
+      expect(out).not.toContain(never);
+    // Code and a mail address are not imports: they stay as written.
+    expect(out).toContain('in a span `@~/other.md` and mail me@example.com');
+    // Without imports the text is the files as they are.
+    expect(withImports.text).toContain('@~/a.md');
+    expect(withImports.text).not.toContain('A-TEXT');
   });
 });

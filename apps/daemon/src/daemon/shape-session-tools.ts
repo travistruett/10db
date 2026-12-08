@@ -35,7 +35,12 @@ import {
   type LaneSandbox,
   type LaneSession,
 } from '../sandbox';
-import { leftOutNote, planSessionSetup, yourMcpForSession } from '../session-setup';
+import {
+  leftOutNote,
+  planSessionSetup,
+  readChatInstructions,
+  yourMcpForSession,
+} from '../session-setup';
 import {
   skippedServersNote,
   splitProjectMcp,
@@ -211,10 +216,11 @@ function sessionReads(deps: Omit<SessionReadDeps, 'laneSandbox'>) {
       systemTempRoots: SYSTEM_TEMP_ROOTS,
     }).map((root) => root.path);
     // Read when each session is prepared: a switch flipped meanwhile applies from the next one.
+    const switches = trustSwitchesFor(state.db, project.id, warnInvalidTrust(logger));
     const setupPlan = planSessionSetup({
       home: deps.builderHome,
       checkout: project.repoPath,
-      switches: trustSwitchesFor(state.db, project.id, warnInvalidTrust(logger)),
+      switches,
       laneWritable: writableRoots,
       scope: null,
     });
@@ -271,6 +277,8 @@ function sessionReads(deps: Omit<SessionReadDeps, 'laneSandbox'>) {
       instructions,
       yours,
       yourServers,
+      switches,
+      writableRoots,
     };
   }
 
@@ -401,6 +409,8 @@ export function createShapePreparer(
       instructions,
       yours,
       yourServers,
+      switches,
+      writableRoots,
     } = await plan(project);
     let session: LaneSession;
     // An attended chat's commands read the Mac but secrets. A Full access relay builds no profile from it.
@@ -525,6 +535,22 @@ export function createShapePreparer(
               checkouts: allCheckouts(state.db),
             })
           : undefined;
+      // A chat's instructions expand their `@` imports, judged by the file access its own tools have; a relay's
+      // is the judging-only context, since its session has no sandbox of its own. Other sessions' texts
+      // stay as the setup plan read them.
+      const chatInstructions =
+        input.chat === true
+          ? readChatInstructions({
+              home: deps.builderHome,
+              checkout: project.repoPath,
+              switches,
+              laneWritable: writableRoots,
+              imports: {
+                fileAccess: importAccess ?? sandboxed.fileAccess,
+                laneWritable: writableRoots,
+              },
+            }).text
+          : instructions;
       return {
         sandbox: sandboxed.spec,
         openReads: sandboxed.openReads,
@@ -572,7 +598,7 @@ export function createShapePreparer(
             .filter((line) => line !== null)
             .join('\n\n') || null,
         credentialsExpireAt: earliestExpiry(projectMcp),
-        instructions,
+        instructions: chatInstructions,
         setup: sandboxed.setup,
         canUseTool: broker,
         readRequest: createReadRequest(

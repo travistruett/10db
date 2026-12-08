@@ -64,3 +64,11 @@ a future release that lists a glob it doesn't enforce, which the start check can
   likeliest to reach once `/` is open.
 - Cost if wrong: a credential store missed is readable to a chat's commands (the judge still watches for probing);
   one line closes it. A walk adds a start cost per registered project, measured in the pull request.
+
+## Imports
+
+A chat's instructions expand `@path` imports as Claude Code does, and each target is judged by the chat's own
+read set (`importRefusal` over its `FileAccessContext`, a Full access relay's built for judging only), so an import
+never reads what the chat's Read would refuse: secrets, protected files and toolchain secrets stay out. Lanes,
+reviewers, Radar runs and the reporter expand none: their instructions are unchanged. A file in lane-writable ground
+imports only from inside its own checkout, so what a lane can write never points the prompt at the Mac.
