@@ -180,7 +180,9 @@ function noAccountLine(choice: HarnessChoice): string {
   const names = SUPPORTED_ACCOUNT_KINDS.filter(
     (kind) => harnessRule(kind, choice.harness).allowed,
   ).map((kind) => ACCOUNT_KIND_LABEL[kind]);
-  return `No account can run ${choice.label}: add a ${names.join(' or ')} in Accounts.`;
+  const last = names.pop();
+  const list = names.length === 0 ? (last ?? '') : `${names.join(', ')} or ${last ?? ''}`;
+  return `No account can run ${choice.label}: add a ${list} in Accounts.`;
 }
 
 /** One option per harness, disabled with its reason when no live account can run it. */

@@ -11,7 +11,7 @@ import {
 } from '@10db/contracts';
 import { Alert, Box, Group, NumberInput, Select, Stack, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useAccounts, useAutoCeilingToday } from '../../daemon/account-queries';
 import { DaemonRequestError } from '../../daemon/client';
 import { queryKeys, usePatchProject } from '../../daemon/queries';
@@ -155,6 +155,14 @@ function HarnessSelect({
   );
 }
 
+/** A pair save the daemon refused because the project moved since the draft began. */
+class ProjectMovedError extends Error {
+  override readonly name = 'ProjectMovedError';
+  constructor(options: ErrorOptions) {
+    super('This project moved while you were editing', options);
+  }
+}
+
 /** What a save refused as stale tells the builder. */
 const MOVED_NOTICE =
   'The account or backup changed while this page was open (10db moves a project at a usage limit). The page shows them as they are now; make your change again if you still want it.';
@@ -195,7 +203,7 @@ export function ProjectHarnessSection({ project }: { readonly project: ProjectDt
           pair.reset();
           setMoved(true);
           await queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-          throw new Error('This project moved while you were editing', { cause: error });
+          throw new ProjectMovedError({ cause: error });
         }
         throw error;
       }
@@ -238,6 +246,7 @@ export function ProjectHarnessSection({ project }: { readonly project: ProjectDt
           label="Runs On"
           description="The harness that runs this project's sessions, and whose plan or key pays for them."
           help="Running tasks switch at their next session."
+          searchTerms={['Account', 'Billing', 'Harness']}
           stacked
         >
           <Group wrap="nowrap" gap="sm" align="center">
@@ -273,6 +282,7 @@ export function ProjectHarnessSection({ project }: { readonly project: ProjectDt
           label="Backup"
           description="Used when the account reaches its usage limit."
           help="A pay-as-you-go backup needs a monthly cap."
+          searchTerms={['Backup Account', 'Fallback']}
           stacked
         >
           <Group wrap="nowrap" gap="sm" align="center">
@@ -414,11 +424,11 @@ export function ProjectHarnessSection({ project }: { readonly project: ProjectDt
         <AutoCeilingToday projectId={project.id} />
       </SettingsCard>
       <HiddenFieldAlert fields={limit} />
-      {harnessesInUse(draft).map(({ harness, note }) => (
-        <Stack key={harness} gap="xl">
-          {HARNESS_CARDS[harness]({ fields: settings, note })}
-        </Stack>
-      ))}
+      <Stack gap="xl">
+        {harnessesInUse(draft).map(({ harness, note }) => (
+          <Fragment key={harness}>{HARNESS_CARDS[harness]({ fields: settings, note })}</Fragment>
+        ))}
+      </Stack>
       <HiddenFieldAlert fields={settings} />
     </Stack>
   );

@@ -1032,7 +1032,7 @@ export interface ApiServices extends PlanRecordServices {
   setAgentUpdates(enabled: boolean | null): Promise<SystemCheckDto>;
   /** Fetch It Again: forgets a set-aside or refused copy of `tool`, fetches it afresh, and returns the check. */
   fetchAgentAgain(tool: AgentCopy['tool']): Promise<SystemCheckDto>;
-  /** Settings › Harness Settings: the features the pinned Codex lists, with 10db's own value where it sets one. */
+  /** Settings › Harness: the features the pinned Codex lists, with 10db's own value where it sets one. */
   codexFeatures(): Promise<CodexFeaturesDto>;
   keepAwake(): KeepAwakeStatus;
   setKeepAwake(mode: KeepAwakeMode): KeepAwakeStatus;

@@ -943,7 +943,7 @@ export interface DaemonOptions {
     resolved: ResolvedTools,
     ghLogin: GhLoginProbe,
   ) => Promise<SystemCheckDto>;
-  /** The features the pinned Codex lists, for Settings › Harness Settings; none wired (tests) lists nothing and says so. */
+  /** The features the pinned Codex lists, for Settings › Harness; none wired (tests) lists nothing and says so. */
   readonly codexFeatures?: () => Promise<CodexFeaturesDto>;
   /** The pinned Claude Code and Codex the daemon runs; the system check reports them. None where nothing is managed (tests). */
   readonly agents?: AgentTools;
