@@ -28,12 +28,12 @@ Answer each item with a source link, in the decision record of step 5. A "no" on
 | check  | License, telemetry, maturity                                                                                                                                     | Pin churn, what leaves the Mac                                    |
 | check  | A trial: 5-10 tasks 10db already finished, run by hand, compared on pass rate and tokens                                                                         | Benchmarks aren't your repositories                               |
 
-For an ACP harness, also check what ACP leaves out: the sandbox, the config home, usage and limits, and skill and MCP installs. Vetting AGY (Antigravity CLI 1.5.26) showed what else to check before choosing a design:
+For an ACP harness, also check what ACP leaves out: the sandbox, the config home, usage and limits, and skill and MCP installs. Check these too before choosing a design:
 
-- **Client terminals and fs.** Does the agent use ACP's `terminal/*` and `fs/*` when the client offers them, every time? If not, 10db can't own command execution through ACP. AGY never used them.
-- **A local server the agent runs.** Can a child process drive it, and does a call through it raise a permission request? AGY's language server ran shell commands for any local caller, with no request and without checking its token.
-- **Its own deny rules and hooks under ACP.** AGY ignored its `permissions.deny` under ACP. A `PreToolUse` hook could deny, but a hook that errors lets the call through.
-- **Where its login lives.** Running the whole agent under `srt` gives its shell everything the agent needs: AGY's login needed the Keychain, and its server needed loopback. Prefer Claude Code's split: the harness outside the sandbox, its shell inside, and its file tools judged on 10db's path rules.
+- **Client terminals and fs.** Does the agent use ACP's `terminal/*` and `fs/*` when the client offers them, every time? If not, 10db can't own command execution through ACP.
+- **Other ways in.** Does the agent run anything a child process could drive (a local server, a socket, a CLI), and does a call made that way still raise a permission request?
+- **Its own deny rules and hooks under ACP.** Do they still apply, and does a hook that errors refuse the call or let it through?
+- **Where its login lives.** Running the whole agent under `srt` gives its shell everything the agent itself needs, such as a Keychain login or loopback. Prefer Claude Code's split: the harness outside the sandbox, its shell inside, and its file tools judged on 10db's path rules.
 
 ## 2. Decide its pairs: `HARNESS_RULES`
 
