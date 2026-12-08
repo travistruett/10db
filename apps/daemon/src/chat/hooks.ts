@@ -838,7 +838,11 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                 ...(launch.access.secretFiles ?? []),
                 ...(setup === null || setup.reads.length === 0 ? [] : setup.secretFiles),
                 ...openReads.secretFiles,
+                ...(ready?.openReadsSecrets?.files ?? []),
               ],
+              ...(ready?.openReadsSecrets === undefined
+                ? {}
+                : { secretPatterns: ready.openReadsSecrets.patterns }),
             }),
         ...(ready?.commands === undefined ? {} : { commands: ready.commands }),
       };

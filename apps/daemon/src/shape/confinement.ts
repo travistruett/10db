@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { JudgeKind, ShapeToolName } from '@10db/contracts';
 import { z } from 'zod';
 import {
@@ -15,6 +15,7 @@ import {
   type ProtectedPath,
 } from '../guard';
 import {
+  expandHome,
   isEqualOrUnder,
   readAccess,
   readPathsOf,
@@ -81,6 +82,8 @@ export interface ShapeAccess {
    * closed regions (`readAccess`). Absent, they read the checkout and the conversation's files only.
    */
   readonly openReads?: OpenReads;
+  /** Secret patterns (`FileAccessContext.secretPatterns`) closed alongside `openReads`. */
+  readonly secretPatterns?: readonly string[];
   /** The conversation's dropped files (§5.4). */
   readonly filesDir: string;
   /** A plan's folder, readable as `filesDir` is; absent for a session with no plan. */
@@ -259,6 +262,7 @@ function fileAccessContext(access: ShapeAccess): FileAccessContext {
     protectedReads: access.protectedReads,
     ...(access.secretFiles === undefined ? {} : { secretFiles: access.secretFiles }),
     ...(access.openReads === undefined ? {} : { openReads: access.openReads }),
+    ...(access.secretPatterns === undefined ? {} : { secretPatterns: access.secretPatterns }),
     readList: [access.filesDir],
     // Nothing of Claude Code's is readable: a large result is read back through a narrower search.
     configDir: join(NOWHERE, 'no-claude-config'),
@@ -291,7 +295,11 @@ function openedReads(access: ShapeAccess): string[] {
 const GREP_OUTSIDE =
   "Grep reads file contents outside the sandbox and can't skip every secret file on this Mac. Search outside this project with rg in a command; the sandbox keeps secret files closed to it.";
 
-function isGrepScope(real: string, access: ShapeAccess): boolean {
+/**
+ * Whether a Grep of `spelled` stays in the chat's own folders on every reading of it: as written, with its
+ * links resolved, and as the kernel opens it (a `..` after a link leads elsewhere).
+ */
+function isGrepScope(spelled: string, access: ShapeAccess): boolean {
   const roots = [access.checkout, access.filesDir, ...openedReads(access)].flatMap((root) => {
     try {
       return [root, realpathSync(root)];
@@ -299,7 +307,19 @@ function isGrepScope(real: string, access: ShapeAccess): boolean {
       return [root];
     }
   });
-  return roots.some((root) => isEqualOrUnder(real, root));
+  const expanded = expandHome(spelled, access.home);
+  const lexical = resolve(access.checkout, expanded);
+  const raw = isAbsolute(expanded) ? expanded : `${access.checkout}${sep}${expanded}`;
+  // The native call resolves a link before the `..` after it, as the kernel does; the JS one reads `..` as text.
+  const resolved = (path: string): string => {
+    try {
+      return realpathSync.native(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  const readings = [lexical, resolved(lexical), resolved(raw)];
+  return readings.every((reading) => roots.some((root) => isEqualOrUnder(reading, root)));
 }
 
 function judgeRead(call: ShapeCall, access: ShapeAccess): GuardVerdict {
@@ -312,10 +332,10 @@ function judgeRead(call: ShapeCall, access: ShapeAccess): GuardVerdict {
   try {
     for (current of paths) {
       if (isOverLongPath(current)) return deny(OVER_LONG_PATH_REFUSAL);
-      const { access: where, realPath } = readAccess(current, ctx, call.toolName !== 'Read');
+      const { access: where } = readAccess(current, ctx, call.toolName !== 'Read');
       // `allowed` is the read list, which holds only the conversation's files directory here.
       if (where === 'inside' || where === 'allowed') {
-        if (open && call.toolName === 'Grep' && !isGrepScope(realPath, access))
+        if (open && call.toolName === 'Grep' && !isGrepScope(current, access))
           return deny(GREP_OUTSIDE);
         continue;
       }

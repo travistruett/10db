@@ -528,6 +528,14 @@ export function createShapePreparer(
       return {
         sandbox: sandboxed.spec,
         openReads: sandboxed.openReads,
+        ...(sandboxed.openReads === null
+          ? {}
+          : {
+              openReadsSecrets: {
+                files: sandboxed.fileAccess.secretFiles ?? [],
+                patterns: sandboxed.fileAccess.secretPatterns ?? [],
+              },
+            }),
         ...(importAccess === undefined ? {} : { importAccess }),
         commands: {
           protectedPaths: deps.protectedPaths,

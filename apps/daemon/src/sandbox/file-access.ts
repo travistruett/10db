@@ -367,7 +367,9 @@ function judgeRead(real: string, ctx: FileAccessContext, tree: boolean): ReadAcc
   // A listing of a closed region is a question too, though names are otherwise listed freely.
   if (closed && tree && access === 'contains-protected') return 'ask';
   // The open base reads the Mac: only a closed region stays a question.
-  return access === 'ask' && !closed ? 'allowed' : access;
+  // A checkout secret a card may open stays a question.
+  const onCard = isSecretOnCard(real, ctx) || reachesSecretOnCard(real, ctx);
+  return access === 'ask' && !closed && !onCard ? 'allowed' : access;
 }
 
 function judgeClosedBaseRead(real: string, ctx: FileAccessContext, tree: boolean): ReadAccess {

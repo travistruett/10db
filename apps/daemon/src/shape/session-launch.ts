@@ -121,6 +121,14 @@ export interface ShapePrepared {
   /** The read set the session's commands open (an attended chat's open base), or null: a closed profile. */
   readonly openReads: OpenReads | null;
   /**
+   * With `openReads`, the secrets the sandbox closes that the open set doesn't list: the toolchain's secret files
+   * and the patterns for versions installed later. The chat's file tools close them as its commands are.
+   */
+  readonly openReadsSecrets?: {
+    readonly files: readonly string[];
+    readonly patterns: readonly string[];
+  };
+  /**
    * A Full access relay's judging-only context: the session's file-tool context with the open read set, for the
    * imports of its relayed instructions. Absent everywhere else, where `canUseTool` and the sandbox judge.
    */
