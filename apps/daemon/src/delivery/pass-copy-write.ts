@@ -1,5 +1,6 @@
 import {
   BuilderOwns,
+  clipText,
   EventType,
   PassCopyState,
   PassCopyStep,
@@ -38,7 +39,23 @@ function failedCopyCard(pass: PassDto, projectName: string): Card {
     urgency: Urgency.Normal,
     closesWhen: { by: 'withdrawn', when: 'the copy moves on from failed, or goes' },
     decision: decidedByBuilder(BuilderOwns.YourHands),
+    brief: {
+      happened: clip(
+        `The copy for "${pass.name}" stopped at ${step}, so its app and pictures are not ready.`,
+      ),
+      yours:
+        'The step runs a command from your project, so the fix is in your repository or its Settings, which only you can change.',
+      did: [clip(problem ?? `Ran ${step} in the copy, and it stopped.`)],
+      ifLeft: 'Stays here, and the pass stays without a running copy until you press Try Again.',
+    },
   };
+}
+
+/** The longest line a brief's `happened` and `did` allow. */
+const BRIEF_LINE_MAX = 200;
+
+function clip(line: string): string {
+  return clipText(line, BRIEF_LINE_MAX);
 }
 
 /**

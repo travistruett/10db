@@ -104,6 +104,7 @@ const BY_PATH: Record<string, string> = {
   'pass/close.ts': DATA_DIR,
   'pictures/command-runs.ts': DATA_DIR,
   'pictures/copy-app.ts': DATA_DIR,
+  'pictures/copy-setup-action.ts': WRITE_ONLY,
   'pictures/pictures.ts': DATA_DIR,
   'pictures/sign-in.ts': DATA_DIR,
   'pictures/storage-state.ts': DATA_DIR,
