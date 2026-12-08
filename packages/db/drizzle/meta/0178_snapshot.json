@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4e511c91-ff4e-4016-9766-2dee13b9ffd6",
+  "id": "ec01949f-c451-4823-87c3-452fa78068de",
   "prevId": "92448ce4-25af-4de4-b255-e3983cc34aef",
   "tables": {
     "aa_models": {
@@ -1742,15 +1742,6 @@
             "seq"
           ],
           "isUnique": true
-        },
-        "conversation_items_second_opinion_idx": {
-          "name": "conversation_items_second_opinion_idx",
-          "columns": [
-            "created_at",
-            "seq"
-          ],
-          "isUnique": false,
-          "where": "\"conversation_items\".\"kind\" = 'second_opinion'"
         }
       },
       "foreignKeys": {
@@ -6357,6 +6348,27 @@
         },
         "app_url": {
           "name": "app_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "copy_verdict": {
+          "name": "copy_verdict",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "copy_phase_at": {
+          "name": "copy_phase_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "copy_wait": {
+          "name": "copy_wait",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

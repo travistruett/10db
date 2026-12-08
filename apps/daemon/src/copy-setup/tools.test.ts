@@ -211,6 +211,7 @@ async function startSetup(
       restart: () => Promise.resolve(),
       stop: () => Promise.resolve(),
       address: () => null,
+      verify: () => Promise.resolve(null),
       copyLog: () => Promise.resolve(''),
     },
     setup,

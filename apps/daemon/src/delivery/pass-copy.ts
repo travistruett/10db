@@ -5,7 +5,10 @@ import {
   InvalidError,
   PassCopyState,
   PassCopyStep,
+  PassCopyWaitKind,
   PassState,
+  VerifyStep,
+  type AppAnswer,
   type BatchId,
   type PassDto,
   type PassId,
@@ -29,7 +32,7 @@ import {
 import type { CopySetup } from '../copy-setup';
 import { existsAsEntry } from '../git';
 import { githubRepoOf } from '../github';
-import { loginOutputTail } from '../pictures';
+import { loginOutputTail, maskedProse } from '../pictures';
 import type { PassApps, PassAppUp } from '../preview';
 import { checkoutOf } from './checkout';
 import { networkCall, type DeliveryContext } from './context';
@@ -271,9 +274,11 @@ function inCutQueue<T>(
   batchId: BatchId,
   signal: AbortSignal,
   stopped: T,
+  waiting: (waits: boolean) => void,
   work: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const batch = getBatch(ctx.state.db, batchId);
+  waiting(true);
   return new Promise<T>((resolve, reject) => {
     const early = (): void => {
       resolve(stopped);
@@ -281,6 +286,7 @@ function inCutQueue<T>(
     signal.addEventListener('abort', early, { once: true });
     ctx.jobs.run(jobKey(batch, JobQueue.Cut), async (jobSignal) => {
       signal.removeEventListener('abort', early);
+      waiting(false);
       try {
         if (signal.aborted) {
           resolve(stopped);
@@ -306,6 +312,7 @@ export async function preparePassCopy(
   deps: PassCopyDeps,
   passId: PassId,
   signal: AbortSignal,
+  answer?: AppAnswer,
 ): Promise<void> {
   const db = ctx.state.db;
   const read = (): PassDto => getPass(db, passId);
@@ -320,7 +327,7 @@ export async function preparePassCopy(
     tried: readonly string[],
     tail: string,
   ): void => {
-    set({ state: PassCopyState.Failed, failedStep: step, problem, tried, tail });
+    set({ state: PassCopyState.Failed, failedStep: step, problem, tried, tail, wait: null });
     ctx.logger.warn({ passId, step, problem }, 'pass copy failed');
   };
   /** A start that failed: at the 10db.json setup action run before the app, or at the app itself. */
@@ -339,6 +346,13 @@ export async function preparePassCopy(
         read().batchId,
         signal,
         { kind: 'stopped' },
+        (waits) => {
+          set({
+            wait: waits
+              ? { kind: PassCopyWaitKind.CutQueue, since: ctx.clock.now().toISOString(), ask: null }
+              : null,
+          });
+        },
         (s) => cutPassCopy(ctx, passId, s),
       );
       if (!live() || cut.kind === 'stopped') return;
@@ -357,24 +371,28 @@ export async function preparePassCopy(
     // Serving needs loopback, and 10db turns nothing on: the copy waits for the builder's yes (spec §7.1).
     const project = getProject(db, read().projectId);
     if (!project.sandboxLoopback && project.appUrl !== null) {
-      set({ state: PassCopyState.NeedsLocalhost, problem: null, tail: null });
+      set({
+        state: PassCopyState.NeedsLocalhost,
+        problem: null,
+        tail: null,
+        wait: { kind: PassCopyWaitKind.Localhost, since: ctx.clock.now().toISOString(), ask: null },
+      });
       ctx.logger.info({ passId }, 'pass copy waits for Allow localhost');
       return;
     }
   }
 
-  // Whether the app that sent the pass to setup answered but did not sign in; a setup resumed after a restart
-  // does not know, and is briefed as for an app that did not start.
-  let signInFailure = false;
   if (state === PassCopyState.Starting) {
-    set({ state: PassCopyState.Starting, problem: null, tail: null });
-    const up = await deps.apps.ensure(passId, signal);
+    set({ state: PassCopyState.Starting, problem: null, tail: null, wait: null });
+    const up = await deps.apps.ensure(passId, signal, answer);
     if (!live()) return;
     if (up.up) {
       if (up.appUrl !== null) set({ appUrl: up.appUrl });
       state = PassCopyState.PuttingBack;
+    } else if (up.ask !== undefined) {
+      // The start does not fit in memory: the copy waits, with the ask, for the builder's answer.
+      return;
     } else if (up.stack) {
-      signInFailure = up.signIn === true;
       set({ state: PassCopyState.SettingUp, problem: up.problem, tail: up.tail });
       state = PassCopyState.SettingUp;
     } else {
@@ -387,10 +405,7 @@ export async function preparePassCopy(
     const { problem, tail } = read().copy;
     const done = await deps.setup.run(
       passId,
-      {
-        failure: problem === null ? null : { problem, tail: tail ?? '' },
-        signIn: signInFailure,
-      },
+      { failure: problem === null ? null : { problem, tail: tail ?? '' } },
       signal,
     );
     if (!live() || done.kind === 'stopped') return;
@@ -400,10 +415,10 @@ export async function preparePassCopy(
     }
     // The commands are saved, so the app starts as any pass's does: its address is then the pass's.
     set({ state: PassCopyState.Starting, problem: null, tail: null });
-    const up = await deps.apps.ensure(passId, signal);
+    const up = await deps.apps.ensure(passId, signal, answer);
     if (!live()) return;
     if (!up.up) {
-      failStart(up);
+      if (up.ask === undefined) failStart(up);
       return;
     }
     if (up.appUrl !== null) set({ appUrl: up.appUrl });
@@ -432,16 +447,78 @@ export async function preparePassCopy(
       }
     }
     if (!live()) return;
-    set({ state: PassCopyState.Ready, failedStep: null, problem: null, tried: [], tail: null });
+    set({
+      state: PassCopyState.Ready,
+      failedStep: null,
+      problem: null,
+      tried: [],
+      tail: null,
+      verdict: null,
+      wait: null,
+    });
     ctx.logger.info({ passId }, 'pass copy ready');
     ctx.onWorkQueued();
+    // Ready means the app answers; what lies after it (the sign-in, the first page) is found and said,
+    // and leaves the copy ready whatever it finds.
+    await deps.apps.verify(passId, signal);
   }
+}
+
+/**
+ * Checks the app of a copy that is ready again: starts it when it is down, then runs the steps after it.
+ * An `answer` replies to the memory ask the copy shows. Every exit leaves a verdict, or the ask.
+ */
+export async function verifyPassCopy(
+  ctx: DeliveryContext,
+  deps: Pick<PassCopyDeps, 'apps'>,
+  passId: PassId,
+  signal: AbortSignal,
+  answer?: AppAnswer,
+): Promise<void> {
+  const live = (): boolean =>
+    !signal.aborted && getPass(ctx.state.db, passId).state === PassState.Open;
+  if (!live()) return;
+  ctx.state.write((w) => {
+    writeCopy(w, passId, { verdict: null });
+  });
+  // A wait for the builder's answer about memory is the app's: it asks and leaves no verdict.
+  if (answer !== undefined) {
+    const up = await deps.apps.ensure(passId, signal, answer);
+    if (!live()) return;
+    if (!up.up) {
+      // Another ask is the header's to show; any other answer (Cancel, a start that failed) is the verdict.
+      if (up.ask !== undefined) return;
+      ctx.state.write((w) => {
+        writeCopy(w, passId, {
+          verdict: {
+            failed: VerifyStep.AppStart,
+            problem: maskedProse(up.problem),
+            exitCode: null,
+            tail: loginOutputTail(up.tail),
+            route: null,
+            elapsedMs: 0,
+            sha: null,
+            at: ctx.clock.now().toISOString(),
+          },
+          wait: null,
+        });
+      });
+      return;
+    }
+  }
+  await deps.apps.verify(passId, signal);
 }
 
 /** The runs of passes' copies in this daemon, so a Discard or a shutdown can stop one. */
 export interface PassCopyRuns {
   /** Queues `preparePassCopy` from the recorded state and answers at once; a run going already stays. */
-  start(passId: PassId): void;
+  start(passId: PassId, answer?: AppAnswer): void;
+  /** Checks the app of a ready copy again (starting it when it is down); a run going already stays. */
+  verify(passId: PassId, answer?: AppAnswer): void;
+  /** Whether a run of the pass's copy goes now. */
+  active(passId: PassId): boolean;
+  /** Ends the run that waits for memory and goes on with the builder's answer. */
+  answer(passId: PassId, answer: AppAnswer): void;
   /** Stops the pass's run, if there is one, and waits until it has ended. */
   stop(passId: PassId): Promise<void>;
   /**
@@ -489,21 +566,62 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
     run.controller.abort();
     await run.done;
   };
-  return {
-    start(passId) {
-      if (running.has(passId)) return;
-      const controller = new AbortController();
-      const done = preparePassCopy(ctx, deps, passId, controller.signal)
-        .catch((error: unknown) => {
-          ctx.logger.error({ passId, err: errorText(error) }, 'pass copy run failed');
-          // A step that rejects because the run was stopped (shutdown, Discard) is not a failure: the
-          // copy keeps its state and a restart goes on from it.
-          if (!controller.signal.aborted) failRun(passId, error);
+  const launch = (passId: PassId, work: (signal: AbortSignal) => Promise<void>): void => {
+    if (running.has(passId)) return;
+    const controller = new AbortController();
+    const done = work(controller.signal)
+      .catch((error: unknown) => {
+        ctx.logger.error({ passId, err: errorText(error) }, 'pass copy run failed');
+        // A step that rejects because the run was stopped (shutdown, Discard) is not a failure: the
+        // copy keeps its state and a restart goes on from it.
+        if (!controller.signal.aborted) failRun(passId, error);
+      })
+      .finally(() => {
+        running.delete(passId);
+      });
+    running.set(passId, { controller, done });
+  };
+  const runs: PassCopyRuns = {
+    start(passId, answer) {
+      launch(passId, (signal) => preparePassCopy(ctx, deps, passId, signal, answer));
+    },
+    verify(passId, answer) {
+      launch(passId, (signal) => verifyPassCopy(ctx, deps, passId, signal, answer));
+    },
+    active: (passId) => running.has(passId),
+    answer(passId, answer) {
+      stop(passId)
+        .then(() => {
+          const pass = getPass(ctx.state.db, passId);
+          if (pass.state !== PassState.Open) return;
+          if (pass.copy.state === PassCopyState.Ready) runs.verify(passId, answer);
+          else runs.start(passId, answer);
         })
-        .finally(() => {
-          running.delete(passId);
+        .catch((error: unknown) => {
+          ctx.logger.error({ passId, err: errorText(error) }, 'pass copy answer failed');
+          try {
+            ctx.state.write((w) => {
+              writeCopy(w, passId, {
+                verdict: {
+                  failed: VerifyStep.Picture,
+                  problem: maskedProse(`The check stopped: ${errorText(error)}`),
+                  exitCode: null,
+                  tail: '',
+                  route: null,
+                  elapsedMs: 0,
+                  sha: null,
+                  at: ctx.clock.now().toISOString(),
+                },
+                wait: null,
+              });
+            });
+          } catch (writeError) {
+            ctx.logger.error(
+              { passId, err: errorText(writeError) },
+              'pass copy failure not recorded',
+            );
+          }
         });
-      running.set(passId, { controller, done });
     },
     stop,
     async retire(passId) {
@@ -519,16 +637,42 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
       for (const run of running.values()) run.controller.abort();
     },
   };
+  return runs;
 }
 
 /**
- * Try Again: the copy is made again from the step that failed. Refused (409) unless the pass is open and
- * its copy failed, or waits at Allow localhost, which must be on by then; it goes on at the app step.
+ * Try Again, by where the copy is:
+ * - failed, or waiting at Allow localhost (which must be on by then): made again from the step that failed;
+ * - starting, waiting for the builder's answer about memory: goes on with `answer`;
+ * - ready with its pictures blocked, or its app waiting for memory: checked again, which is 409 while a
+ *   check runs.
+ * Anything else is refused (409).
  */
-export function retryPassCopy(ctx: DeliveryContext, runs: PassCopyRuns, passId: PassId): void {
+export function retryPassCopy(
+  ctx: DeliveryContext,
+  runs: PassCopyRuns,
+  passId: PassId,
+  answer?: AppAnswer,
+): void {
   const pass = getPass(ctx.state.db, passId);
-  const waiting = pass.copy.state === PassCopyState.NeedsLocalhost;
-  if (pass.state !== PassState.Open || (pass.copy.state !== PassCopyState.Failed && !waiting))
+  if (pass.state !== PassState.Open) throw new ConflictError("This pass's copy is not open");
+  const { state, wait, verdict } = pass.copy;
+  // A start waiting for memory is answered: the run that waits ends and goes on with the answer.
+  if (runs.active(passId) && wait?.kind === PassCopyWaitKind.Memory && answer !== undefined) {
+    runs.answer(passId, answer);
+    return;
+  }
+  if (runs.active(passId)) throw new ConflictError("This pass's copy is being checked");
+  if (state === PassCopyState.Ready && (verdict?.failed != null || wait?.ask != null)) {
+    runs.verify(passId, answer);
+    return;
+  }
+  if (state === PassCopyState.Starting && wait?.ask != null) {
+    runs.start(passId, answer);
+    return;
+  }
+  const waiting = state === PassCopyState.NeedsLocalhost;
+  if (state !== PassCopyState.Failed && !waiting)
     throw new ConflictError("This pass's copy is not waiting for Try Again");
   if (waiting && !getProject(ctx.state.db, pass.projectId).sandboxLoopback)
     throw new ConflictError("Allow localhost is still off for this pass's project");
@@ -548,6 +692,7 @@ export function retryPassCopy(ctx: DeliveryContext, runs: PassCopyRuns, passId: 
       state: again,
       failedStep: null,
       tried: [],
+      wait: null,
       ...(again === PassCopyState.SettingUp ? {} : { problem: null, tail: null }),
     });
   });
