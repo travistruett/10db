@@ -38,7 +38,9 @@ import { reconcileDraft } from '../shape';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
-import { cleanDiff } from './context-folder';
+import { judgeReviewerCall } from '../shape';
+import { reviewerAccess } from './owner';
+import { keepJudgedBlocks, secretPathsIn } from './context-folder';
 import { createSecondOpinionReturn } from './return';
 import { createSecondOpinionRuns, RESTARTED } from './runs';
 import { createSecondOpinions } from './service';
@@ -52,10 +54,25 @@ afterEach(() => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
-const DIFF = [
-  'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n',
-  'diff --git a/.env b/.env\n--- a/.env\n+++ b/.env\n@@ -1 +1 @@\n-K=1\n+K=SECRET\n',
-].join('');
+/** The files of a change: a secret edited, a key file deleted, and a `.env` renamed to an innocent name. */
+const CHANGED = [
+  { path: 'src/a.ts', added: 1, removed: 1, text: 'a.ts: b' },
+  { path: '.env', added: 0, removed: 1, text: 'K=SECRET' },
+  { path: 'keys/server key.pem', added: 0, removed: 9, text: 'PRIVATE KEY' },
+  { path: 'config/settings.txt', added: 1, removed: 0, text: 'K=SECRET' },
+];
+/** What git prints for the change, leaving out the files named. */
+const changesFor = (only: readonly string[] | undefined) => {
+  const kept = CHANGED.filter((f) => only === undefined || only.includes(f.path));
+  return Promise.resolve({
+    // A file that appeared in the live worktree after the list was read comes back with the second read.
+    diff: [...kept, ...(only === undefined ? [] : [{ path: 'src/late.ts', text: 'LATE' }])]
+      .map((f) => `diff --git a/${f.path} b/${f.path}\n+${f.text}\n`)
+      .join(''),
+    truncated: false,
+    files: CHANGED.map(({ path, added, removed }) => ({ path, added, removed })),
+  });
+};
 
 const reviewerOf = (db: Parameters<typeof conversationOf>[0], id: SecondOpinionId) => {
   const conv = conversationOf(db, { kind: ConversationOwnerKind.SecondOpinion, id });
@@ -125,7 +142,7 @@ function setup() {
       shapesDir: join(dataDir, 'shapes'),
       secretFiles: (root) => Promise.resolve([join(root, '.env')]),
       protectedReads: [],
-      diffOf: () => Promise.resolve(DIFF),
+      changesOf: (_chat, only) => changesFor(only),
     },
   });
   const opinions = createSecondOpinions({
@@ -177,8 +194,12 @@ describe('a second opinion run', () => {
     const patch = readFileSync(join(dir, 'diff.patch'), 'utf8');
     expect(patch).toContain('src/a.ts');
     expect(patch).not.toContain('SECRET');
+    // A deleted key file, a renamed .env and the edited .env are all cut, by name and by shape.
+    expect(patch).not.toContain('PRIVATE KEY');
+    expect(patch).not.toContain('settings.txt');
+    expect(patch).not.toContain('LATE');
     expect(readOpinion(t.state.db, running.id).body.omitted).toEqual([
-      '1 secret or protected file in the diff',
+      '4 secret, protected or unchecked files in the diff',
     ]);
 
     const session = mintId('Session');
@@ -245,7 +266,7 @@ describe('a second opinion run', () => {
         shapesDir: '',
         secretFiles: () => Promise.resolve([]),
         protectedReads: [],
-        diffOf: () => Promise.resolve(''),
+        changesOf: (_chat, only) => changesFor(only),
       },
     });
     await fresh.recover();
@@ -261,12 +282,52 @@ describe('a second opinion run', () => {
   });
 });
 
+describe('what the reviewer may read', () => {
+  it("refuses a Read of the repository's .env when Repository is ticked", () => {
+    const access = reviewerAccess(
+      { checkout: '/repo', home: '/home/b', protectedReads: [], sandboxRoots: [] },
+      '/data/second-opinions/sop_1',
+      ['/repo/.env'],
+    );
+    const read = (file_path: string) =>
+      judgeReviewerCall(
+        {
+          toolName: 'Read',
+          toolInput: { file_path },
+          agentId: undefined,
+          agentType: undefined,
+          cwd: '/repo',
+        },
+        access,
+        'mcp__10db__finish_second_opinion',
+      ).decision;
+    expect(read('/repo/.env')).toBe('deny');
+    expect(read('/repo/src/a.ts')).toBe('allow');
+  });
+});
+
 describe('the diff a reviewer is sent', () => {
-  it('cuts the files that must not leave and names them', () => {
-    const cut = cleanDiff(DIFF, (path) => path === '.env');
-    expect(cut.left).toEqual(['.env']);
-    expect(cut.diff).toContain('src/a.ts');
-    expect(cut.diff).not.toContain('.env');
+  it('keeps only the blocks of judged paths, quoted names included', () => {
+    const block = (path: string) => `diff --git a/${path} b/${path}\n+x\n`;
+    const diff =
+      block('src/a.ts') +
+      block('src/a.ts.new') +
+      'diff --git "a/caf\\303\\251" "b/caf\\303\\251"\n+y\n';
+    const kept = keepJudgedBlocks(diff, ['src/a.ts', 'café']);
+    expect(kept.diff).toContain('src/a.ts\n');
+    expect(kept.diff).toContain('caf\\303\\251');
+    expect(kept.diff).not.toContain('.new');
+    expect(kept.dropped).toBe(1);
+  });
+
+  it('cuts secret paths by name, deleted or not, and a path it cannot judge', () => {
+    const cut = secretPathsIn(
+      ['src/a.ts', '.env.local', 'a/.env.example', 'keys/server key.pem', '.ssh/config', ''],
+      '/repo',
+      [],
+      [],
+    );
+    expect(cut).toEqual(['.env.local', 'keys/server key.pem', '.ssh/config', '']);
   });
 });
 

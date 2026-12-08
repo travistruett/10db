@@ -2908,7 +2908,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       shapesDir,
       secretFiles: (root) => secretFilesIn(root),
       protectedReads: guarded.map((p) => p.path),
-      diffOf: async (row) => (await createChatChanges({ state, git })(row.id)).diff,
+      changesOf: (row, only) => createChatChanges({ state, git })(row.id, only),
     },
   });
   const secondOpinions = createSecondOpinions({
@@ -4437,6 +4437,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
       runs: secondOpinionRuns,
       contextDir: (id) => contextDirOf(opts.dataDir, id),
+      secretFiles: (root) => secretFilesIn(root),
       launch: createRadarLaunch({
         db,
         launcher,

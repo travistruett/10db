@@ -49,6 +49,8 @@ export interface SecondOpinionHooksDeps {
   readonly mcp: { readonly url: string };
   readonly runs: Pick<SecondOpinionRuns, 'begin' | 'startFailed' | 'turnEnded' | 'stateChanged'>;
   readonly contextDir: (id: SecondOpinionId) => string;
+  /** The checkout's secret files by real path: the reviewer's reads are judged against them. */
+  readonly secretFiles: (root: string) => Promise<readonly string[]>;
   /** The launch on the account named, on the model and effort picked. */
   launch(
     projectId: ProjectId,
@@ -57,6 +59,24 @@ export interface SecondOpinionHooksDeps {
   ): ShapeLaunch;
   /** The read-only sandbox a session runs commands in; absent, the reviewer runs none. */
   readonly prepare?: (input: ShapePrepareInput) => Promise<ShapePrepared>;
+}
+
+/** What the reviewer's reads and commands are judged against: its folder, and the root's secret files closed. */
+export function reviewerAccess(
+  base: ShapeLaunch['access'],
+  dir: string,
+  secretFiles: readonly string[],
+  commands?: ShapeAccess['commands'],
+): ShapeAccess {
+  return {
+    ...base,
+    filesDir: dir,
+    planFilesDir: dir,
+    secretFiles: [...(base.secretFiles ?? []), ...secretFiles],
+    agentModels: [],
+    judge: JudgeKind.Rules,
+    ...(commands === undefined ? {} : { commands }),
+  };
 }
 
 export function secondOpinionHooks(deps: SecondOpinionHooksDeps): ExploreOwnerHooks {
@@ -121,14 +141,7 @@ export function secondOpinionHooks(deps: SecondOpinionHooksDeps): ExploreOwnerHo
     };
     try {
       const commands = prepared?.commands;
-      const access: ShapeAccess = {
-        ...launch.access,
-        filesDir: dir,
-        planFilesDir: dir,
-        agentModels: [],
-        judge: JudgeKind.Rules,
-        ...(commands === undefined ? {} : { commands }),
-      };
+      const access = reviewerAccess(launch.access, dir, await deps.secretFiles(root), commands);
       const policy = buildTrustPolicy({
         surface: TrustSurface.Chat,
         projectName: project.name,

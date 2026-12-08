@@ -1,6 +1,6 @@
 import { cpSync, existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   ConversationItemKind,
   parseItemBody,
@@ -17,31 +17,40 @@ import {
   type DbReader,
 } from '@10db/db';
 import { chatRoot } from '../chat';
+import { isSecretFileName } from '../guard';
 import { exportLayout, readRecordForExport } from '../plan-record';
 
 // What a reviewer reads: a folder of its own holding exactly what the builder ticked, and nothing else.
 
-/** A path's own files in a unified diff, split from the rest of it. */
-const DIFF_HEADER = /^diff --git a\/(.+?) b\/(.+)$/;
+/** Names that hold keys whatever the folder: a private key, a certificate bundle, a keystore. */
+const KEY_NAME =
+  /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*\.(?:pem|key|p12|pfx|jks|keystore|asc|gpg))$/i;
+/** Folders whose whole contents are credentials. */
+const KEY_FOLDER = /(?:^|\/)\.(?:ssh|aws|gnupg)(?:\/|$)/;
 
 /**
- * The diff without the files that must never leave: each file's block is kept or cut by `excluded`, and the
- * cut ones are named so the card can say so. Pure.
+ * The paths among `paths` that must never reach a reviewer: by name (a `.env*` file that is no template, a key
+ * file, a credentials folder), by being one of the checkout's secret files or under a protected path. The name
+ * is read from the path text, so a file the change deleted or renamed away is cut as one still on disk is.
+ * An empty path, or one with a NUL, can't be judged and is cut too. Pure.
  */
-export function cleanDiff(
-  diff: string,
-  excluded: (path: string) => boolean,
-): { readonly diff: string; readonly left: readonly string[] } {
-  const blocks = diff.split(/^(?=diff --git )/m);
-  const kept: string[] = [];
-  const left: string[] = [];
-  for (const block of blocks) {
-    const head = DIFF_HEADER.exec(block.split('\n')[0] ?? '');
-    const path = head?.[2];
-    if (path !== undefined && excluded(path)) left.push(path);
-    else kept.push(block);
-  }
-  return { diff: kept.join(''), left };
+export function secretPathsIn(
+  paths: readonly string[],
+  root: string,
+  secretFiles: readonly string[],
+  protectedReads: readonly string[],
+): string[] {
+  return paths.filter((path) => {
+    if (path === '' || path.includes('\0')) return true;
+    const full = resolve(root, path);
+    return (
+      isSecretFileName(basename(path)) ||
+      KEY_NAME.test(path) ||
+      KEY_FOLDER.test(path) ||
+      secretFiles.some((s) => full === s || full.startsWith(`${s}/`) || s.endsWith(`/${path}`)) ||
+      protectedReads.some((p) => full === p || full.startsWith(`${p}/`))
+    );
+  });
 }
 
 export interface ContextDeps {
@@ -52,8 +61,58 @@ export interface ContextDeps {
   readonly secretFiles: (root: string) => Promise<readonly string[]>;
   /** Paths no session reads (10db's data, account configs). */
   readonly protectedReads: readonly string[];
-  /** What the chat changed, as a unified diff; rejects when it has changed nothing. */
-  readonly diffOf: (chat: ChatRow) => Promise<string>;
+  /**
+   * What the chat changed, with the diff text of the `only` paths (every file when undefined); the file list always covers every file, a
+   * rename as the old path and the new one. Rejects when it has changed nothing.
+   */
+  readonly changesOf: (
+    chat: ChatRow,
+    only: readonly string[] | undefined,
+  ) => Promise<{
+    readonly diff: string;
+    readonly truncated: boolean;
+    readonly files: readonly {
+      readonly path: string;
+      readonly added: number | null;
+      readonly removed: number | null;
+    }[];
+  }>;
+}
+
+/** How git writes a path in a diff header: quoted, with octal escapes, when it holds a control or non-ASCII byte, a quote or a backslash. */
+function headerPath(path: string): string {
+  if (!/[^\x20-\x7e]|["\\]/.test(path)) return path;
+  const escaped = [...Buffer.from(path, 'utf8')]
+    .map((byte) => {
+      if (byte === 0x22) return '\\"';
+      if (byte === 0x5c) return '\\\\';
+      if (byte >= 0x20 && byte < 0x7f) return String.fromCharCode(byte);
+      return `\\${byte.toString(8).padStart(3, '0')}`;
+    })
+    .join('');
+  return `"${escaped}"`;
+}
+
+/**
+ * The blocks of `diff` whose header names exactly one of the judged `allowed` paths (a diff without renames
+ * names a file once on each side); any other block, or text before the first block, is dropped and counted.
+ * Pure.
+ */
+export function keepJudgedBlocks(
+  diff: string,
+  allowed: readonly string[],
+): { readonly diff: string; readonly dropped: number } {
+  const headers = new Set(
+    allowed.flatMap((path) => [`diff --git ${headerPath(`a/${path}`)} ${headerPath(`b/${path}`)}`]),
+  );
+  let dropped = 0;
+  const kept = diff.split(/^(?=diff --git )/m).filter((block) => {
+    if (block === '') return false;
+    if (headers.has(block.split('\n')[0] ?? '')) return true;
+    dropped += 1;
+    return false;
+  });
+  return { diff: kept.join(''), dropped };
 }
 
 /** The folder a reviewer reads in: the checkout when Repository is ticked (the chat's worktree if it has one). */
@@ -114,19 +173,27 @@ export async function writeContext(
   if (has(opinion, SecondOpinionInclude.Diff)) {
     try {
       const root = chatRoot(chat, getProject(deps.db, chat.projectId)).root;
-      const secrets = new Set(await deps.secretFiles(root));
-      const cut = cleanDiff(await deps.diffOf(chat), (path) => {
-        const full = resolve(root, path);
-        return (
-          secrets.has(full) ||
-          [...secrets].some((s) => s.endsWith(`/${path}`)) ||
-          deps.protectedReads.some((p) => full === p || full.startsWith(`${p}/`))
-        );
-      });
-      await put('diff.patch', cut.diff);
-      if (cut.left.length > 0)
+      const files = (await deps.changesOf(chat, undefined)).files;
+      const all = files.map((f) => f.path);
+      const byName = secretPathsIn(all, root, await deps.secretFiles(root), deps.protectedReads);
+      // Git shows a renamed secret as a deletion and an addition under a name that says nothing; with a secret
+      // deleted in this change, every file that only adds lines could be its content, so none is sent.
+      const deletedSecret = files.some(
+        (f) => byName.includes(f.path) && f.added === 0 && (f.removed ?? 0) > 0,
+      );
+      const cut = deletedSecret
+        ? files.filter((f) => byName.includes(f.path) || (f.removed ?? 0) === 0).map((f) => f.path)
+        : byName;
+      const allowed = all.filter((path) => !cut.includes(path));
+      // Only the judged paths are asked for, and only their blocks are kept: the folder is live, so a file that
+      // appeared since the list was read, or one a path matched beneath it, is never sent unjudged.
+      const changes = await deps.changesOf(chat, allowed);
+      const kept = keepJudgedBlocks(changes.diff, allowed);
+      await put('diff.patch', kept.diff);
+      const left = cut.length + kept.dropped;
+      if (left > 0)
         omitted.push(
-          `${String(cut.left.length)} secret or protected ${cut.left.length === 1 ? 'file' : 'files'} in the diff`,
+          `${String(left)} secret, protected or unchecked ${left === 1 ? 'file' : 'files'} in the diff`,
         );
     } catch {
       omitted.push('the diff: this session has no changes to read yet');

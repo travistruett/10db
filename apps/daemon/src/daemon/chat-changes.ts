@@ -6,7 +6,10 @@ import type { StateStore } from '../events';
 import { GitError, type Git } from '../git';
 
 /** What a session's Changes reads of git. */
-export type ChatChanges = (chatId: ChatId) => Promise<WorkstreamChangesDto>;
+export type ChatChanges = (
+  chatId: ChatId,
+  only?: readonly string[],
+) => Promise<WorkstreamChangesDto>;
 
 /**
  * What a session changed, in the shape a Board task's Changes has, read from the session's root: a branch
@@ -21,7 +24,7 @@ export function createChatChanges(deps: {
     'head' | 'branchTip' | 'changedPaths' | 'recordPaths' | 'commitsSince' | 'diffSince'
   >;
 }): ChatChanges {
-  return async (chatId) => {
+  return async (chatId, only) => {
     const chat = getChat(deps.state.db, chatId);
     const project = getProject(deps.state.db, chat.projectId);
     const { root } = chatRoot(chat, project);
@@ -41,6 +44,7 @@ export function createChatChanges(deps: {
             base: head,
             head,
             uncommitted: true,
+            ...(only === undefined ? {} : { only }),
           });
         }
         case WorkPlace.Branch: {
@@ -53,6 +57,7 @@ export function createChatChanges(deps: {
               base: chat.baseHead,
               head: await git.head(root),
               uncommitted: true,
+              ...(only === undefined ? {} : { only }),
             });
           const tip = await git.branchTip(root, chat.branch);
           if (tip === null) throw new ConflictError(`The branch ${chat.branch} is gone.`);
@@ -62,6 +67,7 @@ export function createChatChanges(deps: {
             base: chat.baseHead,
             head: tip,
             uncommitted: false,
+            ...(only === undefined ? {} : { only }),
           });
         }
       }
