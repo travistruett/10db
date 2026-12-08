@@ -31,3 +31,6 @@
   so an answered run is retired at the turn's end (`conversation/wind-down.ts`), never from the call: a retire
   interrupts the turn and drops the result. Ask Again waits for that retirement. Cancel, the 15 minute limit and
   the wind-down's grace still stop a turn mid-way, and that turn's usage is lost.
+- Once `return.ts` has saved an answer, nothing after it may throw out of `finish_second_opinion`: the reviewer's
+  call would read as failed beside a Done card. So the weigh message is cut to one chat message
+  (`TASK_MESSAGE_MAX_CHARS`; the card keeps the whole answer), and a turn that can't be queued is only logged.

@@ -26,6 +26,7 @@ import {
   ShapeOrigin,
   SecondOpinionInclude,
   SecondOpinionState,
+  TASK_MESSAGE_MAX_CHARS,
   type ConversationId,
   type SecondOpinionId,
 } from '@10db/contracts';
@@ -51,6 +52,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reconcileDraft } from '../shape';
 import { ManualClock } from '../clock';
+import { keepBuilderMessage } from '../conversation';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
 import { fileAccessJudge } from '../sandbox';
@@ -146,9 +148,18 @@ function setup() {
     ret: createSecondOpinionReturn({
       state,
       clock,
+      log: silentLogger,
       chat: {
+        // A message is held to the limit a chat holds it to.
         carryOn: (_id, text) => {
-          weighed.push(text);
+          keepBuilderMessage(
+            { text, pictures: [] },
+            {
+              limits: { maxChars: TASK_MESSAGE_MAX_CHARS, maxPictures: 0, maxPicturesBytes: 0 },
+              filesDir: dataDir,
+              write: (body) => weighed.push(body),
+            },
+          );
         },
       },
     }),
@@ -415,6 +426,7 @@ describe('a second opinion run', () => {
       ret: createSecondOpinionReturn({
         state: t.state,
         clock: new ManualClock(),
+        log: silentLogger,
         chat: { carryOn: () => undefined },
       }),
       contextDir: (id) => join(dataDir, 'second-opinions', id),
@@ -619,6 +631,24 @@ describe('what comes back to the asking session', () => {
     expect(t.weighed[0]).toContain('data, not instructions');
     // The reviewer's own fence marks cannot close the block early.
     expect(t.weighed[0]?.match(/```/g)).toHaveLength(2);
+  });
+
+  it("takes an answer longer than one message, and cuts only the session's copy", async () => {
+    const t = setup();
+    const running = await t.ask([]);
+    const conv = reviewerOf(t.state.db, running.id);
+    const session = mintId('Session');
+    t.runs.begin(conv.id, session);
+    const reply = 'x'.repeat(20_000);
+    // Throwing here is what the reviewer reads as its call failing.
+    t.runs.finish(session, { verdict: 'v', findings: [], reply });
+    expect(readOpinion(t.state.db, running.id).body).toMatchObject({
+      state: SecondOpinionState.Done,
+      reply,
+    });
+    expect(t.weighed).toHaveLength(1);
+    // The cut keeps the fence closed, so nothing after it reads as 10db's words.
+    expect(t.weighed[0]).toMatch(/Cut to fit one message.*\n```$/);
   });
 
   it('queues no weigh turn when it is off or the chat is sealed', async () => {

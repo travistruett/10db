@@ -2930,12 +2930,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       shape.heard(conversationId, itemId);
     },
   });
+  const secondOpinionLog = logger.child({ component: 'second-opinion' });
   const secondOpinionRuns = createSecondOpinionRuns({
     state,
     clock,
-    log: logger.child({ component: 'second-opinion' }),
+    log: secondOpinionLog,
     engine: exploreEngine,
-    ret: createSecondOpinionReturn({ state, clock, chat }),
+    ret: createSecondOpinionReturn({ state, clock, log: secondOpinionLog, chat }),
     contextDir: (id) => contextDirOf(opts.dataDir, id),
     context: {
       db,

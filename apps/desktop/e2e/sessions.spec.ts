@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { ConversationItemsPage, ConversationOwnerKind } from '@10db/contracts';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
@@ -28,6 +30,19 @@ const FILES: Readonly<Record<string, string>> = {
 
 const Tasks = z.array(z.looseObject({ id: z.string(), title: z.string() }));
 const Workstreams = z.array(z.looseObject({ id: z.string(), projectId: z.string() }));
+
+/** The tool calls in a project's second opinion reviewer conversation, which no screen lists. */
+async function reviewerCalls(request: APIRequestContext, projectId: string) {
+  const db = new DatabaseSync(join(E2E_DATA, '10db.sqlite'), { readOnly: true });
+  const row = db
+    .prepare('SELECT id FROM conversations WHERE project_id = ? AND owner_kind = ?')
+    .get(projectId, ConversationOwnerKind.SecondOpinion);
+  db.close();
+  const { id } = z.object({ id: z.string() }).parse(row);
+  const answer = await request.get(`${daemonUrl}/conversations/${id}/items`, { headers: auth });
+  const { items } = ConversationItemsPage.parse(await answer.json());
+  return items.filter((item) => item.kind === 'tool_call');
+}
 
 async function setScheme(page: Page, scheme: 'dark' | 'light'): Promise<void> {
   const html = page.locator('html');
@@ -1263,6 +1278,10 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(opinionCard.getByText('added to Compact card density')).toBeVisible();
   // The reviewer's turn ends after its answer, and the card then says what it used.
   await expect(opinionCard.getByText('1.2K tokens · the provider reports no cost')).toBeVisible();
+  // The reviewer's own conversation holds the call that gave the answer as succeeded, not cut off.
+  expect(await reviewerCalls(request, projectId)).toMatchObject([
+    { partial: false, call: { tool: 'finish_second_opinion', status: 'done' } },
+  ]);
   await expect(page.getByText('A second opinion came back').first()).toBeVisible({
     timeout: 60_000,
   });
