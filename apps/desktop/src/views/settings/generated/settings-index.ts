@@ -10,27 +10,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"areas","kind":"card","label":"Hazards","description":"Lockfiles, migrations and other files any task might change, kept to one task at a time."},
   {"section":"backups","kind":"row","label":"Copy Backups To"},
   {"section":"backups","kind":"row","label":"What's Copied","description":"The nightly database backup, with sign-ins and review links removed, and your notes folder."},
-<<<<<<< 4e92f23af5a67a3863dcbf011c04275995842219
-  {"section":"billing","kind":"card","label":"Daily Ceiling for 10db's Own Work","description":"Fix tasks and CI fixes 10db starts itself wait for the day once they reach it. Work you or your agent start is never held."},
-  {"section":"billing","kind":"row","label":"Account","description":"Whose plan pays for this project's sessions."},
-  {"section":"billing","kind":"row","label":"Backup Account","description":"Used when the account reaches its usage limit."},
-  {"section":"billing","kind":"row","label":"Dollars a Day","description":"Counted on a pay-as-you-go account (Bedrock, an API key or OpenRouter)."},
-  {"section":"billing","kind":"row","label":"Sessions Not Measured","description":"Counted for a plan session that reported no share and for a metered session that used tokens but has no cost (a model its list gives no price, or a Codex report of $0). Every kind of account checks this one."},
-  {"section":"billing","kind":"row","label":"Share of the Plan's Limit","description":"Counted on a Claude or ChatGPT plan, from the share each session reports."},
-  {"section":"billing","kind":"row","label":"Spending Limit per Task","description":"Models that cost more per task aren't used."},
-  {"section":"billing","kind":"row","label":"Switch At","description":"How much of a Claude plan's limit to use first."},
   {"section":"capacity","kind":"card","label":"Cleanup","description":"Folders and branches of finished work, and old database backups, that 10db removed."},
-||||||| 89c8e54d2
-  {"section":"billing","kind":"card","label":"Daily Ceiling for 10db's Own Work","description":"Fix tasks and CI fixes 10db starts itself wait for the day once they reach it. Work you or your agent start is never held."},
-  {"section":"billing","kind":"row","label":"Account","description":"Whose plan pays for this project's sessions."},
-  {"section":"billing","kind":"row","label":"Backup Account","description":"Used when the account reaches its usage limit."},
-  {"section":"billing","kind":"row","label":"Dollars a Day","description":"Counted on a pay-as-you-go account (Bedrock, an API key or OpenRouter)."},
-  {"section":"billing","kind":"row","label":"Sessions Not Measured","description":"Counted for a plan session that reported no share and for a metered session that used tokens but has no cost (a model its list gives no price, or a Codex report of $0). Every kind of account checks this one."},
-  {"section":"billing","kind":"row","label":"Share of the Plan's Limit","description":"Counted on a Claude or ChatGPT plan, from the share each session reports."},
-  {"section":"billing","kind":"row","label":"Spending Limit per Task","description":"Models that cost more per task aren't used."},
-  {"section":"billing","kind":"row","label":"Switch At","description":"How much of a Claude plan's limit to use first."},
-=======
->>>>>>> 7ff4333bebfb0c5e719136248fbf5d5046177897
   {"section":"capacity","kind":"card","label":"Other Caps"},
   {"section":"capacity","kind":"row","label":"First Cleanup"},
   {"section":"capacity","kind":"row","label":"Free Disk to Keep"},
