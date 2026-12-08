@@ -380,7 +380,12 @@ export function ProposedPane({
             </Stack>
           ) : view !== undefined && hasProposals ? (
             <AttachmentsContext
-              value={{ shapeId: view.shape.id, attachments: view.attachments, onAskForChanges }}
+              value={{
+                shapeId: view.shape.id,
+                projectId: view.shape.projectId,
+                attachments: view.attachments,
+                onAskForChanges,
+              }}
             >
               <ProposedList
                 projectId={view.shape.projectId}

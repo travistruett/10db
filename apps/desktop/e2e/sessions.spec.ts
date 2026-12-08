@@ -8,7 +8,7 @@ import { test } from './routed-test';
 import { inConversationColumn } from './conversation-column';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
-import { E2E_DIR } from './paths';
+import { E2E_DATA, E2E_DIR } from './paths';
 import { sendLine } from './new-plan-session';
 import { resizePage } from './resize-page';
 import { auth, createProject } from './shape-project';
@@ -777,9 +777,36 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await panel.getByRole('button', { name: 'Compact card density', exact: true }).click();
   await expect(panel.getByText('Which screen does this change first?').first()).toBeVisible();
 
+  // An account with no Figma: a mock-up says so in place of Open in Figma, with the way to connect. The fake
+  // adapter never reads connectors, so the daemon's own answer is only a maybe; this one is a no.
+  const accountId = z
+    .array(z.looseObject({ id: z.string(), accountId: z.string() }))
+    .parse(
+      await (await request.get(`${daemonUrl}/projects`, { headers: auth, maxRetries: 2 })).json(),
+    )
+    .find((p) => p.id === projectId)?.accountId;
+  const figmaSignIns = `${daemonUrl}/settings/sign-ins/figma`;
+  await page.route(figmaSignIns, async (route) => {
+    const response = await route.fetch({ maxRetries: 2 });
+    const none = { via: 'none', signedIn: null, note: null, unchecked: false, serverKey: null };
+    await route.fulfill({
+      response,
+      json: { rows: [{ accountId, accountLabel: 'Claude', ...none }] },
+    });
+  });
+
   // A mock-up the session drew is approved from its row.
   await sendLine(page, 'mock it up');
   await expect(page.getByText('Here is a mock-up.', { exact: true })).toBeVisible();
+  await expect(panel.getByText("Figma isn't connected to this project's account")).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Connect Figma' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: /^Open in Figma/ })).toHaveCount(0);
+  // Back in the window after connecting, the sign-ins are read again and the button returns.
+  await page.unroute(figmaSignIns);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(panel.getByRole('button', { name: /^Open in Figma/ })).toBeVisible();
   await panel.getByRole('button', { name: /^Approve mock-up/ }).click();
   await expect(panel.getByRole('button', { name: /^Remove approval of mock-up/ })).toBeVisible();
   // Ask for Changes puts a draft naming the task in the composer and sends nothing.
@@ -793,13 +820,19 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   // its Bring Back from Figma files what the frame holds as a second version, its asset link inlined.
   await panel.getByRole('button', { name: /^Open in Figma/ }).click();
   await expect(page.getByText('Sent to Figma.', { exact: true })).toBeVisible();
+  // The send opens its frame; this daemon writes the address down instead of opening a browser.
+  expect(readFileSync(join(E2E_DATA, 'figma-open.log'), 'utf8')).toContain(
+    'https://www.figma.com/design/rvZrpBrtjeoBiCCBo5cyce',
+  );
   await panel.getByRole('button', { name: /^Figma actions for mock-up/ }).click();
   await expect(page.getByRole('menuitem', { name: 'Open Frame in Figma' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Bring Back from Figma' }).click();
   await expect(page.getByText('Brought back from Figma.', { exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: /^Approve mock-up/ })).toBeVisible();
-  // Only the newest version is drawn with its buttons; the approved first one folds behind Earlier Versions,
-  // which says it is the approved one while folded.
+  // The approval moves to what came back: version 2 is the design target, with nothing left to approve on it.
+  await expect(panel.getByRole('button', { name: /^Remove approval of mock-up/ })).toBeVisible();
+  await expect(panel.getByRole('button', { name: /^Approve mock-up/ })).toHaveCount(0);
+  // Only the newest version is drawn with its buttons; the first one folds behind Earlier Versions, where it
+  // can be approved again.
   const versions = panel.locator('iframe[title^="Mockup"]');
   await expect(panel.getByText('Mock-up · Version 2', { exact: true })).toBeVisible();
   await expect(versions).toHaveCount(1);
@@ -807,9 +840,10 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(
     versions.nth(0).contentFrame().locator('img[src^="data:image/svg+xml;base64,"]'),
   ).toHaveCount(1);
-  await expect(panel.getByText('Version 1 Approved', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Version 1 Approved', { exact: true })).toHaveCount(0);
   await panel.getByRole('button', { name: 'Earlier Versions (1)' }).click();
   await expect(versions).toHaveCount(2);
+  await expect(panel.getByRole('button', { name: /^Approve version 1 of mock-up/ })).toBeVisible();
   await expect(panel.getByRole('button', { name: /^Figma actions for mock-up/ })).toHaveCount(1);
   await panel.getByRole('button', { name: 'Hide Earlier Versions' }).click();
 
@@ -879,8 +913,9 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(taskPage.getByText(/^Sized [A-Z]+ /)).toBeVisible();
   await taskPage.getByRole('button', { name: /Plan context/ }).click();
   await expect(taskPage.getByText('Approved mock-up · density')).toBeVisible();
+  // The task gets the design as edited in Figma, not the one first approved.
   await expect(
-    taskPage.frameLocator('iframe[title^="Mockup"]').getByText('Cards sit closer together.'),
+    taskPage.frameLocator('iframe[title^="Mockup"]').getByText('Dense board, from Figma'),
   ).toBeVisible();
 
   // The goal is under Goals in the sidebar, saying how to begin; its page offers the start, and a task
