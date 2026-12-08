@@ -93,10 +93,18 @@ function withLabel(area: AreaDef, from: { readonly label?: string | undefined })
 const filesOf = (area: AreaDef, files: readonly string[]): string[] =>
   files.filter((f) => area.globs.some((g) => globReaches(f, g)));
 
+/** Whether `area` holds the route folder of `page` and files beside it. */
+function holdsScreen(area: AreaDef, page: PlannedPage, files: readonly string[]): boolean {
+  const mine = new Set(filesOf(area, files));
+  const screen = filesOf({ name: page.name, globs: [...page.routeGlobs] }, files);
+  return screen.length > 0 && screen.length < mine.size && screen.every((f) => mine.has(f));
+}
+
 /**
  * The project's new area list. Kept areas come first, exactly as they are, except that one whose
  * globs are a page's route folder becomes that page (its globs only grow, so no open task loses a
- * file). Then the pages, then the other areas: one with no role whose files kept areas already hold
+ * file), and a kept page with no route that holds screens found as pages, none of them its own route
+ * folder, is kept as shared code, with the same globs. Then the pages, then the other areas: one with no role whose files kept areas already hold
  * goes, one a page holds whole goes, one a page overlaps is marked shared, and a name a kept area or
  * hazard has is made unique. A list the project would refuse loses its last page, with the words,
  * until it is valid. A list that is the project's own is answered with no page. Pure.
@@ -129,6 +137,26 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
     const reason = input.keep.get(area.name);
     if (reason === undefined) continue;
     used.add(area.name);
+    // A routeless page that is really a folder of screens would keep every one of them out. One that
+    // holds a found page's whole route folder is that page, with its own code beside it, and stays.
+    if (
+      area.role === AreaRole.Page &&
+      area.route === undefined &&
+      !input.pages.some((p) => p.routeGlobs.every((g) => area.globs.includes(g))) &&
+      input.pages.some((p) => holdsScreen(area, p, input.files))
+    ) {
+      kept.push({
+        name: area.name,
+        globs: area.globs,
+        role: AreaRole.Shared,
+        ...(area.catchAll === undefined ? {} : { catchAll: area.catchAll }),
+      });
+      keptReasons.push({
+        name: area.name,
+        reason: `${reason}; its screens are pages of their own now, so it is shared code`,
+      });
+      continue;
+    }
     const page =
       area.role === undefined ? pending.find((p) => isRouteFolderOf(area.globs, p)) : undefined;
     if (page === undefined) {
@@ -170,11 +198,13 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
       globs: [...new Set([...page.routeGlobs, ...taken])],
       role: AreaRole.Page,
     };
-    // A label the builder set stays; a page with none gets the guess.
-    const own = input.existing.find((e) => e.role === AreaRole.Page && e.name === name)?.label;
+    // A label the builder set stays; a page with none gets the guess. So does an address the builder
+    // gave a page whose files show none.
+    const own = input.existing.find((e) => e.role === AreaRole.Page && e.name === name);
+    const route = page.route ?? own?.route;
     pages.push(
-      withLabel(page.route === undefined ? area : { ...area, route: page.route }, {
-        label: own ?? page.label,
+      withLabel(route === undefined ? area : { ...area, route }, {
+        label: own?.label ?? page.label,
       }),
     );
   }

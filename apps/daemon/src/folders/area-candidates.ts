@@ -63,8 +63,10 @@ const ROUTE_ROOTS = ['app', 'src/app', 'pages', 'src/pages'] as const;
 
 /** A folder with fewer files than this is not worth an area of its own. */
 const MIN_FILES = 3;
-/** A route group needs this many screens before it is split into them. */
+/** A folder with this many folders of its own holds several things, such as a route group's screens. */
 const MIN_SCREENS = 3;
+/** The file that marks a Next app, whose `app/` is a route folder with or without route groups. */
+const NEXT_CONFIG = /^next\.config\.(?:js|mjs|cjs|ts)$/u;
 /** A commit touching more candidates than this is a sweep, not a sign of coupling. */
 const MAX_COMMIT_SPREAD = 4;
 const MIN_SHARED_COMMITS = 4;
@@ -105,6 +107,10 @@ const isManifestDir = (dir: Dir) => dir.direct.some((f) => MANIFESTS.has(baseNam
 const holdsUnit = (dir: Dir): boolean =>
   [...dir.dirs.values()].some((d) => isManifestDir(d) || holdsUnit(d));
 const isRouteGroup = (name: string) => /^\(.+\)$/u.test(name);
+/** A folder named for a value in the path (`[id]`, `[...slug]`). */
+const isDynamic = (name: string) => name.startsWith('[');
+/** A private folder, a parallel route slot or an intercepting route: no screen is looked for below it. */
+const isAside = (name: string) => /^(?:_|@|\(\.+\))/u.test(name);
 
 /** The file that makes a route folder a screen (Next's `page.tsx`); `route.ts` alone is an endpoint. */
 export const isPageFile = (path: string): boolean =>
@@ -115,11 +121,23 @@ const pageAtPath = (dir: Dir): boolean =>
   dir.direct.some(isPageFile) ||
   [...dir.dirs].some(([name, child]) => isRouteGroup(name) && pageAtPath(child));
 
-/** The route groups inside a container of screens, nested ones too: they add nothing to a path. */
-const nestedGroups = (container: Dir): Dir[] =>
-  [...container.dirs].flatMap(([name, child]) =>
-    isRouteGroup(name) ? [child, ...nestedGroups(child)] : [],
+/** Whether a screen with a static name is below `dir`, looking through route groups and `[x]` folders. */
+const hasStaticScreen = (dir: Dir): boolean =>
+  [...dir.dirs].some(([name, child]) =>
+    isRouteGroup(name) || isDynamic(name)
+      ? hasStaticScreen(child)
+      : !isAside(name) && holdsPage(child),
   );
+
+/**
+ * Whether a route folder is passed through to the screens below it rather than being one screen: it
+ * has a static screen below, and it adds nothing to a path (a route group), is a value in one (`[id]`)
+ * or shows no page of its own.
+ */
+const isPassedThrough = (name: string, dir: Dir): boolean =>
+  !isAside(name) &&
+  hasStaticScreen(dir) &&
+  (isRouteGroup(name) || isDynamic(name) || !pageAtPath(dir));
 
 /** Where in the repository a draft candidate lives: whole folders and folders' own files. */
 interface Draft extends Holder, Roled {
@@ -139,25 +157,30 @@ const draftOf = (
 const SHARED: Roled = { role: AreaRole.Shared };
 
 /**
- * A screen's role and route from its folders below the app's route folder. Route groups (`(shop)`)
- * leave the path; a private folder (`_parts`) is no screen, so it is shared code. A folder with no page
- * file below it (route handlers, `api/`) is neither a screen nor code the screens share, so it has no
- * role. A dynamic name (`[id]`), a parallel route slot (`@modal`), an intercepting route (`(.)photo`) or
- * a path no route can be (one with a space) is a page no single path shows.
+ * The path that shows what is in these folders below the app's route folder. Route groups (`(shop)`)
+ * leave it. There is none for a dynamic name (`[id]`), a parallel route slot (`@modal`), an
+ * intercepting route (`(.)photo`) or a path no route can be (one with a space).
+ */
+export function addressOf(folders: readonly string[]): string | undefined {
+  const names = folders.filter((name) => !isRouteGroup(name));
+  const route = `/${names.join('/')}`;
+  const none =
+    names.some((name) => isDynamic(name) || name.startsWith('@') || name.startsWith('(')) ||
+    !AreaRoute.safeParse(route).success;
+  return none ? undefined : route;
+}
+
+/**
+ * A screen's role and route from its folders below the app's route folder. A private folder (`_parts`)
+ * is no screen, so it is shared code. A folder with no page file below it (route handlers, `api/`) is
+ * neither a screen nor code the screens share, so it has no role.
  */
 function screenRole(screen: Dir, below: readonly string[]): Roled {
   if (below.some((name) => name.startsWith('_'))) return SHARED;
   if (!holdsPage(screen)) return {};
   // Only a page file at the screen's own path (or in a route group there) is shown at that path.
-  if (!pageAtPath(screen)) return { role: AreaRole.Page };
-  const names = below.filter((name) => !isRouteGroup(name));
-  const route = `/${names.join('/')}`;
-  if (
-    names.some((name) => name.startsWith('[') || name.startsWith('@') || name.startsWith('(')) ||
-    !AreaRoute.safeParse(route).success
-  )
-    return { role: AreaRole.Page };
-  return { role: AreaRole.Page, route };
+  const route = pageAtPath(screen) ? addressOf(below) : undefined;
+  return route === undefined ? { role: AreaRole.Page } : { role: AreaRole.Page, route };
 }
 
 /** The folders `steps` below `dir`, one for each step, or null when one step is missing. */
@@ -179,12 +202,18 @@ interface RouteRoot {
   readonly between: readonly Dir[];
 }
 
-/** Where a framework app keeps its routes, when it has route groups. */
+/**
+ * Where a framework app keeps its routes: a route folder with route groups, or a Next app's `app/` or
+ * `src/app/` with a page file.
+ */
 function routeRootOf(unit: Dir): RouteRoot | null {
+  const next = unit.direct.some((f) => NEXT_CONFIG.test(baseName(f)));
   for (const candidate of ROUTE_ROOTS) {
     const way = descend(unit, candidate.split('/'));
     const routes = way?.at(-1);
-    if (way && routes && [...routes.dirs.keys()].some(isRouteGroup))
+    if (!way || !routes) continue;
+    const appRouter = next && candidate.endsWith('app') && holdsPage(routes);
+    if (appRouter || [...routes.dirs.keys()].some(isRouteGroup))
       return { routes, between: way.slice(0, -1) };
   }
   return null;
@@ -207,9 +236,30 @@ function screensOf(group: Dir): { container: Dir; passed: Dir[] } | null {
 }
 
 /**
- * A framework app split by route group and screen. A route folder beside the groups is a screen too,
- * with every folder below it. The app and each folder on the way to its routes keep their own files,
- * which are shared, and their other folders stand beside the screens.
+ * One folder of the route folder read down to its screens: the folders passed through, whose own files
+ * the screens share, and each screen's folder.
+ */
+function walkRoute(name: string, top: Dir): { passed: Dir[]; screens: Dir[] } {
+  // A route group's way down to its screens is passed through whatever it holds.
+  const chain = isRouteGroup(name) ? screensOf(top) : null;
+  const way = new Set(chain === null ? [] : [...chain.passed, chain.container]);
+  const passed: Dir[] = [];
+  const screens: Dir[] = [];
+  const walk = (name: string, dir: Dir): void => {
+    if (!way.has(dir) && !isPassedThrough(name, dir)) {
+      screens.push(dir);
+      return;
+    }
+    passed.push(dir);
+    for (const [below, child] of dir.dirs) walk(below, child);
+  };
+  walk(name, top);
+  return { passed, screens };
+}
+
+/**
+ * A framework app split by screen (`walkRoute`). The app and each folder on the way to its routes keep
+ * their own files, which are shared, and their other folders stand beside the screens.
  */
 function splitRoutes(unit: Dir, { routes, between }: RouteRoot): Draft[] {
   const drafts: Draft[] = [];
@@ -223,56 +273,24 @@ function splitRoutes(unit: Dir, { routes, between }: RouteRoot): Draft[] {
   };
   const below = (dir: Dir) => dir.path.slice(routes.path.length + 1).split('/');
   for (const [name, child] of routes.dirs) {
-    if (!isRouteGroup(name)) {
-      drafts.push(
-        draftOf(AreaCandidateKind.Route, child.path, child.path, screenRole(child, [name])),
-      );
-      continue;
-    }
-    const screens = screensOf(child);
-    if (screens === null) {
-      // A group of few screens is one page, which no single path shows.
+    const { passed, screens } = walkRoute(name, child);
+    for (const screen of screens)
       drafts.push(
         draftOf(
           AreaCandidateKind.Route,
-          child.path,
-          child.path,
-          holdsPage(child) ? { role: AreaRole.Page } : {},
+          screen.path,
+          screen.path,
+          screenRole(screen, below(screen)),
         ),
       );
-      continue;
-    }
-    const left: Draft = {
-      kind: AreaCandidateKind.Route,
-      label: child.path,
-      trees: [],
-      directs: [child.path, ...screens.passed.map((d) => d.path), screens.container.path],
-      ...SHARED,
-    };
-    // A route group among the screens is passed through: its own files are shared, and its folders
-    // are screens like their neighbours.
-    for (const container of [screens.container, ...nestedGroups(screens.container)]) {
-      if (container !== screens.container)
-        drafts.push({
-          kind: AreaCandidateKind.Route,
-          label: container.path,
-          trees: [],
-          directs: [container.path],
-          ...SHARED,
-        });
-      for (const [name, screen] of container.dirs) {
-        if (isRouteGroup(name)) continue;
-        drafts.push(
-          draftOf(
-            AreaCandidateKind.Route,
-            screen.path,
-            screen.path,
-            screenRole(screen, below(screen)),
-          ),
-        );
-      }
-    }
-    drafts.push(left);
+    if (passed.length > 0)
+      drafts.push({
+        kind: AreaCandidateKind.Route,
+        label: child.path,
+        trees: [],
+        directs: passed.map((dir) => dir.path),
+        ...SHARED,
+      });
   }
   for (const [n, dir] of way.slice(0, -1).entries()) {
     const next = way[n + 1];
@@ -436,42 +454,32 @@ export function treeGlobs(folder: string, files: readonly string[]): string[] {
   return [...globs];
 }
 
-/** A framework app with route groups: its unit, its route folder, and the folders whose own files are its layouts. */
+/** A framework app with file routes: its unit, its route folder, and the folders whose own files are its layouts. */
 export interface FileRouteApp {
   readonly unit: string;
   readonly routes: string;
-  /** The unit, the folders down to its routes, the route folder and each route group's own folders. */
+  /** The unit, the folders down to its routes, the route folder and each folder passed through to a screen. */
   readonly layoutFolders: readonly string[];
 }
 
 function routeAppOf(unit: Dir): FileRouteApp | null {
   const root = routeRootOf(unit);
   if (root === null) return null;
-  const groups = [...root.routes.dirs]
-    .filter(([name]) => isRouteGroup(name))
-    .flatMap(([, group]) => {
-      const screens = screensOf(group);
-      return screens === null
-        ? [group.path]
-        : [
-            group.path,
-            ...screens.passed.map((d) => d.path),
-            screens.container.path,
-            ...nestedGroups(screens.container).map((d) => d.path),
-          ];
-    });
+  const passed = [...root.routes.dirs].flatMap(([name, child]) =>
+    walkRoute(name, child).passed.map((dir) => dir.path),
+  );
   return {
     unit: unit.path,
     routes: root.routes.path,
     layoutFolders: [
-      ...new Set([unit.path, ...root.between.map((d) => d.path), root.routes.path, ...groups]),
+      ...new Set([unit.path, ...root.between.map((d) => d.path), root.routes.path, ...passed]),
     ],
   };
 }
 
 /**
- * The framework apps `deriveAreaCandidates` splits by route group and screen, found the way it finds
- * them: each package or app, and the top of a repository that is one package.
+ * The framework apps `deriveAreaCandidates` splits by screen, found the way it finds them: each
+ * package or app, and the top of a repository that is one package.
  */
 export function fileRouteApps(files: readonly string[]): FileRouteApp[] {
   const root = buildTree(files);
@@ -622,8 +630,9 @@ function mergeOverlapping(
 }
 
 /**
- * Merges candidates that nearly always change in the same commits. Units and the leftover candidate
- * are never merged, and a commit that touches many candidates says nothing about any pair.
+ * Merges candidates that nearly always change in the same commits. Units, pages (two screens in one
+ * area have no route) and the leftover candidate are never merged, and a commit that touches many
+ * candidates says nothing about any pair.
  */
 export function mergeCoupledCandidates(
   candidates: readonly AreaCandidate[],
@@ -632,7 +641,10 @@ export function mergeCoupledCandidates(
   const holdings = holdingsOf(candidates);
   const mergeable = new Map(
     candidates.flatMap((c, i) =>
-      c.kind === AreaCandidateKind.Route || c.kind === AreaCandidateKind.Folder ? [[c, i]] : [],
+      c.role !== AreaRole.Page &&
+      (c.kind === AreaCandidateKind.Route || c.kind === AreaCandidateKind.Folder)
+        ? [[c, i]]
+        : [],
     ),
   );
   const touched = (commit: readonly string[]): Set<number> => {
