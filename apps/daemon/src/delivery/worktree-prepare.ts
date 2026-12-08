@@ -6,6 +6,7 @@ import { existsAsEntry, type WorktreeOwner } from '../git';
 import type { DeliveryContext } from './context';
 import { pnpmPackageDirs, ROOT_PACKAGE } from './install-health';
 import type { DependencyRefresh } from './worktree-dependencies';
+import { copyIncludedFiles } from './worktree-include';
 import { seedDirs, seedWorktree } from './worktree-seed';
 
 /**
@@ -94,6 +95,21 @@ export async function seedAndInstall(
           cloned.map((dir) => rm(join(path, dir), { recursive: true, force: true })),
         );
         seeded = false;
+      }
+      if (seeded) {
+        // The git-ignored files `.worktreeinclude` names, such as `.env`: the builder opts in by writing it.
+        const included = await copyIncludedFiles({
+          from: main,
+          to: path,
+          files: await ctx.git.worktreeIncludeFiles(main),
+          signal,
+        });
+        if (included.copied > 0 || included.skipped.length > 0) {
+          ctx.logger.info(
+            { ...whose, path, copied: included.copied, skipped: included.skipped },
+            'worktree include files copied',
+          );
+        }
       }
     } catch (error) {
       return { failed: 'seed', error };

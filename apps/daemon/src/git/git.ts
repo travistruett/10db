@@ -352,6 +352,9 @@ type CommitsReverted =
 /** Where `mergedCommit` keeps the commits it makes reachable. */
 const KEPT_REF_PREFIX = 'refs/10db/';
 
+/** The checkout file naming the git-ignored files each copy brings in, in gitignore syntax. */
+const WORKTREE_INCLUDE = '.worktreeinclude';
+
 /** A commit id, whole or abbreviated. */
 const COMMIT_ID_PREFIX = /^[0-9a-f]{7,64}$/i;
 
@@ -1317,6 +1320,12 @@ export interface Git extends ChatGit {
   branchTip(repo: string, branch: string): Promise<string | null>;
   /** Ignored directories of the checkout, top-level and nested, without the trailing `/`. */
   ignoredDirectories(repo: string): Promise<string[]>;
+  /**
+   * The files a copy brings in from the checkout because its `.worktreeinclude` names them, as Claude
+   * Code does: untracked files its gitignore-syntax patterns match that the checkout's own ignore
+   * rules also ignore, sorted. Empty when `.worktreeinclude` is missing or is not a regular file.
+   */
+  worktreeIncludeFiles(repo: string): Promise<string[]>;
   /**
    * The unified diff from `base` to `head`, read with no external diff program and no textconv
    * filter, cut to at most `maxBytes` of UTF-8 on a character boundary, plus the per-file counts
@@ -6491,6 +6500,30 @@ export function createGit(opts: GitOptions = {}): Git {
         .split('\0')
         .filter((entry) => entry.endsWith('/'))
         .map((entry) => entry.slice(0, -1));
+    },
+    async worktreeIncludeFiles(repo) {
+      const c = await pinned(repo);
+      const include = join(c.real, WORKTREE_INCLUDE);
+      try {
+        if (!(await lstat(include)).isFile()) return [];
+      } catch {
+        return [];
+      }
+      const named = (
+        await git(c, ['ls-files', '-z', '--others', '--ignored', `--exclude-from=${include}`])
+      )
+        .split('\0')
+        .filter((entry) => entry !== '');
+      if (named.length === 0) return [];
+      // Exit 1 is check-ignore's answer that none of them is ignored.
+      const ignored = await git(c, ['check-ignore', '-z', '--stdin'], {
+        input: `${named.join('\0')}\0`,
+        answerExitCodes: [1],
+      });
+      return ignored
+        .split('\0')
+        .filter((entry) => entry !== '')
+        .sort();
     },
     async retrust(repo, candidate) {
       const real = realpathSync(repo);

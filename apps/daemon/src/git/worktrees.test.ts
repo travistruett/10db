@@ -648,6 +648,43 @@ describe('ignoredDirectories', () => {
   });
 });
 
+describe('worktreeIncludeFiles', () => {
+  it('lists the git-ignored files .worktreeinclude names, and nothing tracked or unignored', async () => {
+    writeFileSync(join(main(), '.gitignore'), '.env\nsecrets/\nbuild/\n');
+    writeFileSync(join(main(), 'config.local'), 'tracked');
+    raw(main(), 'add', '.gitignore', 'config.local');
+    raw(main(), 'commit', '-q', '-m', 'ignore');
+    writeFileSync(join(main(), '.worktreeinclude'), '.env\nsecrets/\nconfig.local\nnotes.txt\n');
+    writeFileSync(join(main(), '.env'), 'KEY=1');
+    mkdirSync(join(main(), 'apps', 'web'), { recursive: true });
+    writeFileSync(join(main(), 'apps', 'web', '.env'), 'KEY=2');
+    mkdirSync(join(main(), 'secrets'));
+    writeFileSync(join(main(), 'secrets', 'a.pem'), 'pem');
+    mkdirSync(join(main(), 'build'));
+    writeFileSync(join(main(), 'build', 'out.js'), 'out');
+    writeFileSync(join(main(), 'notes.txt'), 'not ignored');
+    before = mainState();
+    expect(await git.worktreeIncludeFiles(main())).toEqual([
+      '.env',
+      'apps/web/.env',
+      'secrets/a.pem',
+    ]);
+  });
+
+  it('lists nothing without a .worktreeinclude, or when it is a link', async () => {
+    writeFileSync(join(main(), '.gitignore'), '.env\n');
+    raw(main(), 'add', '.gitignore');
+    raw(main(), 'commit', '-q', '-m', 'ignore');
+    writeFileSync(join(main(), '.env'), 'KEY=1');
+    before = mainState();
+    expect(await git.worktreeIncludeFiles(main())).toEqual([]);
+    writeFileSync(join(elsewhere.path, 'include'), '.env\n');
+    symlinkSync(join(elsewhere.path, 'include'), join(main(), '.worktreeinclude'));
+    before = mainState();
+    expect(await git.worktreeIncludeFiles(main())).toEqual([]);
+  });
+});
+
 describe('pruneWorktrees', () => {
   it('drops an unlocked entry whose directory is gone and keeps a locked one', async () => {
     await add('a');

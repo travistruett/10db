@@ -277,13 +277,19 @@ describe('seeding a new copy', () => {
     expect(installsIn(batch)).toHaveLength(1);
   });
 
-  it('clones the main checkout node_modules of a project that is not pnpm’s when no shared batch is unfinished', async () => {
+  it('clones the main checkout node_modules and .worktreeinclude files of a project that is not pnpm’s when no shared batch is unfinished', async () => {
     withUnlockedProject();
+    h.commit('.gitignore', 'node_modules/\n.env\n');
+    h.git$('push', '-q', 'origin', 'main');
+    writeFileSync(join(h.repo, '.worktreeinclude'), '.env\n');
+    mkdirSync(join(h.repo, 'apps', 'web'), { recursive: true });
+    writeFileSync(join(h.repo, 'apps', 'web', '.env'), 'KEY=1\n');
     const batch = await startedOne(copy('Copied'));
     expect(batch.state).toBe('OPEN');
     expect(readFileSync(join(batch.worktreePath ?? '', 'node_modules/pkg/index.js'), 'utf8')).toBe(
       'module.exports = 1;\n',
     );
+    expect(readFileSync(join(batch.worktreePath ?? '', 'apps/web/.env'), 'utf8')).toBe('KEY=1\n');
     expect(installsIn(batch)).toHaveLength(0);
   });
 
