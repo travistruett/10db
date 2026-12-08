@@ -155,13 +155,13 @@ describe('scripts/check-changed.mjs', () => {
 
   it('is what `make check-changed` runs', () => {
     expect(readRepoFile('Makefile')).toMatch(
-      /^check-changed:\n\t@node scripts\/check-changed\.mjs$/m,
+      /^check-changed:\n\t@bash scripts\/heavy-slot\.sh node scripts\/check-changed\.mjs$/m,
     );
   });
 
   it('is what `make precheck` runs, with --precheck', () => {
     expect(readRepoFile('Makefile')).toMatch(
-      /^precheck:\n\t@node scripts\/check-changed\.mjs --precheck$/m,
+      /^precheck:\n\t@bash scripts\/heavy-slot\.sh --priority-only node scripts\/check-changed\.mjs --precheck$/m,
     );
   });
 });
@@ -362,8 +362,8 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
 
   // The format, lint and drift steps, plus knip and the repo rule tests, which `runPrecheckEverywhere` adds.
   const EVERY_PACKAGE_STEPS = [
-    'pnpm exec knip',
-    'pnpm exec vitest run tests/repo/',
+    'pnpm exec vp run knip',
+    'pnpm exec vp run repo-tests',
     'pnpm run drift',
     'pnpm run format:check',
     'pnpm run lint',
@@ -413,10 +413,10 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
       expect(commands).toContain(
         'pnpm exec vp fmt --check --no-error-on-unmatched-pattern apps/x/src/a.ts apps/y/src/c.ts',
       );
-      // The type-aware lint reads the whole repo's types, so it is one `vp check` however many
-      // packages changed.
-      expect(commands.filter((c) => c.startsWith('pnpm exec vp check'))).toEqual([
-        'pnpm exec vp check --no-fmt --deny-warnings',
+      // The type-aware lint reads the whole repo's types, so it is one cached `vp check` however
+      // many packages changed.
+      expect(commands.filter((c) => c.startsWith('pnpm exec vp run check'))).toEqual([
+        'pnpm exec vp run check',
       ]);
     } finally {
       chmodSync(join(dir, 'apps/x/locked'), 0o755);
@@ -538,9 +538,9 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
       'tests/repo/package.json': JSON.stringify({ name: '@10db/repo-checks' }),
     });
     expect(run.stdout).toContain('CHECK-CHANGED PASS');
-    expect(run.commands).toContain('pnpm exec knip');
-    expect(run.commands).toContain('pnpm exec vitest run tests/repo/');
-    expect(run.commands.filter((c) => /run lint|vp check/.test(c))).toEqual([]);
+    expect(run.commands).toContain('pnpm exec vp run knip');
+    expect(run.commands).toContain('pnpm exec vp run repo-tests');
+    expect(run.commands.filter((c) => /run lint|vp (run )?check/.test(c))).toEqual([]);
   });
 
   it('runs the steps over every package, not the gate, when there is no base', () => {

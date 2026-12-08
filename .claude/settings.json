@@ -33,7 +33,7 @@
       "Bash(git fetch origin)",
       "Bash(make check-changed)",
       "Bash(make precheck)",
-      "Bash(pnpm exec prettier --check *)",
+      "Bash(pnpm exec vp fmt --check *)",
       "Bash(pnpm exec vitest run *)",
       "Bash(pnpm exec vitest related *)",
       "Bash(pnpm exec tsc --noEmit)",

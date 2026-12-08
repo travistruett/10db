@@ -14,6 +14,9 @@ export const E2E_DIR = join(
   `10db-e2e-${createHash('sha256').update(DESKTOP_DIR).digest('hex').slice(0, 12)}`,
 );
 
+/** The UI build prepare.ts makes once, which every worker's preview server serves. */
+export const UI_BUILD_DIR = join(E2E_DIR, 'ui');
+
 const WorkerEnv = z.object({
   E2E_WORKERS: z.coerce.number().int().min(1).max(8).default(2),
   // Playwright sets it in each worker process; the runner has none, which reads as the first worker.
