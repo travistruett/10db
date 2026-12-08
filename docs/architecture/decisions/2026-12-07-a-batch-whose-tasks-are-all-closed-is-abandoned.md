@@ -32,6 +32,9 @@ hours (`delivery/finished-work-sweep.ts`). It does five things, in this order.
    until it is answered, that Delete Branch lets the next cleanup delete it from GitHub, and that Keep leaves
    both.
 
+An open card names a batch when its detail holds the batch's id, or when it is a refused start's card whose
+Retry start would join that batch (`delivery/carded-batches.ts`).
+
 What cleanup removes is counted in the app setting `cleanup.report`: each folder's size, measured before it
 goes, each branch on origin, when the sweep last looked and how many folders it left held. Settings › Capacity ›
 Cleanup shows it. Also counted:

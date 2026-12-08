@@ -5,6 +5,7 @@ import type {
   BatchId,
   InboxItemDto,
   PullRequestState,
+  TaskId,
   WorkstreamDto,
 } from '@10db/contracts';
 import {
@@ -17,6 +18,7 @@ import {
   insertBatch,
   recordPullRequestStatus,
   setAppSetting,
+  setTaskStatus,
   transitionBatch,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -78,8 +80,11 @@ async function failed(
 const HALF_DONE = 'src/api/half-done.txt';
 
 /** A run cancelled after one commit, with a file it never committed: its batch stays open, its work kept. */
-async function cancelled(title: string): Promise<{ batch: BatchDto; ws: WorkstreamDto }> {
-  const { batch, ws } = await opened(h, { title });
+async function cancelled(
+  title: string,
+  dependsOn: TaskId[] = [],
+): Promise<{ batch: BatchDto; ws: WorkstreamDto }> {
+  const { batch, ws } = await opened(h, { title, dependsOn });
   await commitIn(h, batch, `src/api/${title.toLowerCase()}.txt`);
   writeFileSync(join(pathOf(batch), HALF_DONE), 'edited when the run was cancelled\n');
   h.settle(ws.id, 'CANCELLED');
@@ -96,6 +101,19 @@ describe('the finished work sweep', () => {
     const dropped = await failed('Alpha');
     const wanted = await failed('Beta');
     const stopped = await cancelled('Gamma');
+    // A cancelled run whose task was started again and refused: what it depends on was opened again
+    // since. The refusal's Retry start goes on in the cancelled run's copy.
+    const needed = h.addTask('Epsilon');
+    h.state.write((w) => {
+      setTaskStatus(w, needed.id, 'done');
+    });
+    const asked = await cancelled('Delta', [needed.id]);
+    h.state.write((w) => {
+      setTaskStatus(w, needed.id, 'open');
+    });
+    expect(() => h.starter.startTask(asked.ws.taskId)).toThrow(
+      'Not started: tasks depend on unfinished work',
+    );
     raise(
       h.inbox,
       h.project.id,
@@ -120,7 +138,12 @@ describe('the finished work sweep', () => {
     expect(getBatch(h.store.db, wanted.batch.id).state).toBe('OPEN');
     expect(existsSync(pathOf(wanted.batch))).toBe(true);
     expect(branchExists(wanted.batch)).toBe(true);
-    expect(h.only(h.cards()).targets.map((t) => t.workstreamId)).toEqual([wanted.ws.id]);
+    // The dropped batch's cards are closed. Two still ask: the failed run of the task that is still
+    // open, and the refused restart.
+    const open = h.cards();
+    expect(open).toHaveLength(2);
+    expect(open.flatMap((card) => card.targets.map((t) => t.workstreamId))).toEqual([wanted.ws.id]);
+    expect(open.flatMap((card) => card.detail?.['taskIds'] ?? [])).toEqual([asked.ws.taskId]);
 
     // The cancelled run's task is still open: git holds its commit and its uncommitted file as the
     // task's saved work, so the copy goes with nothing copied aside.
@@ -133,6 +156,13 @@ describe('the finished work sweep', () => {
       expect.arrayContaining(['src/api/gamma.txt', HALF_DONE]),
     );
     expect(existsSync(h.keptRoot)).toBe(false);
+
+    // The refused restart's card would start its task in the other cancelled run's copy, so that copy
+    // stays as the run left it, with nothing saved for the task.
+    expect(getBatch(h.store.db, asked.batch.id).state).toBe('OPEN');
+    expect(existsSync(join(pathOf(asked.batch), HALF_DONE))).toBe(true);
+    expect(branchExists(asked.batch)).toBe(true);
+    expect(getTaskKeptWork(h.store.db, asked.ws.taskId)).toBeNull();
 
     // Settings › Capacity reads what was removed and the space it took.
     const report = readCleanupReport(h.store.db);
@@ -147,7 +177,7 @@ describe('the finished work sweep', () => {
       bytes: 2048 * 1024,
     });
     expect(report.bytesFreed).toBeGreaterThan(2048 * 1024);
-    expect(report.held).toBe(1);
+    expect(report.held).toBe(2);
     expect(report.lastSweptAt).not.toBeNull();
     // The first cleanup is the leftovers found on the update: all of the above, and nothing later.
     expect(report.firstSweep).toEqual({
