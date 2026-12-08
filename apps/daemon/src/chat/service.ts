@@ -1,6 +1,7 @@
 import { rmdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { planningSwitch } from '../shape';
 import {
   ACTIVE_STATES,
   CHAT_DEFAULT_TITLE,
@@ -273,12 +274,14 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
   const { state, engine } = deps;
   const dtoOf = (id: ChatId, origins?: ReadonlyMap<ChatId, ChatOrigin>): ChatDto => {
     const view = chatView(state.db, id);
+    const planId = planOfChat(state.db, id);
     return {
       ...view,
       from: (origins ?? chatOrigins(state.db, [view])).get(id) ?? null,
       conversation: engine.view(view.conversationId),
-      planId: planOfChat(state.db, id),
+      planId,
       planWaiting: planWaitingOfChat(state.db, id),
+      planning: planId !== null && !planningSwitch.isOff(id),
     };
   };
 

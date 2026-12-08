@@ -15,8 +15,8 @@ import {
   openFreshTab,
   readFreshTabs,
   removeFreshTab,
-  setFreshModel,
   setFreshPlan,
+  setFreshModel,
   setFreshProject,
   writeFreshTabs,
   type FreshTab as FreshTabState,
@@ -129,6 +129,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   const planFolded = usePlanOpen(
     selected === null ? null : selected.kind === 'chat' ? selected.chat.id : selected.tab.id,
     selected !== null && hasPlan(selected),
+    selected?.kind === 'chat' && selected.chat.planning,
   );
 
   // A session is seen while it is selected and the window has focus.
@@ -474,14 +475,18 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
               tab={selected.tab}
               tabPosition={topPosition(chats, selected.tab.projectId)}
               projects={list}
+              chats={chats}
+              onPickUp={(chatId) => {
+                onSearch({ chat: chatId }, false);
+              }}
+              onPlan={(on) => {
+                setFresh((tabsNow) => setFreshPlan(tabsNow, selected.tab.id, on));
+              }}
               onProject={(projectId) => {
                 changeProject(selected.tab, projectId);
               }}
               onModel={(model, effort) => {
                 setFresh((tabsNow) => setFreshModel(tabsNow, selected.tab.id, model, effort));
-              }}
-              onPlan={(on) => {
-                setFresh((tabsNow) => setFreshPlan(tabsNow, selected.tab.id, on));
               }}
               onChatMade={(chat, send) => {
                 chatMade(selected.tab, chat, send);

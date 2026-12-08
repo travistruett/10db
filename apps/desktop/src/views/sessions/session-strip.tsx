@@ -1,7 +1,7 @@
 import { Group, Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconLayoutSidebarRight, IconMessages } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
-import { PLAN_PANEL_NAME, planToggleLabel } from './plan/plan-words';
+import { PLAN_PANEL_NAME } from './plan/plan-words';
 import classes from './session-strip.module.css';
 
 export interface StripChanges {
@@ -20,6 +20,29 @@ export interface StripPlan {
   readonly onToggle: () => void;
   /** While the session's plan is being made. */
   readonly pending?: boolean;
+}
+
+/** The one Plan Tasks switch: a quiet chip while off, "Planning" in the accent tone while on. */
+export function PlanChip({ open, onToggle, pending }: StripPlan) {
+  return (
+    <Tooltip label={`${PLAN_PANEL_NAME} · ⇧Tab`}>
+      <UnstyledButton
+        className={classes['toggle']}
+        aria-pressed={open}
+        aria-label={PLAN_PANEL_NAME}
+        disabled={pending === true}
+        onClick={onToggle}
+        {...(open ? { 'data-on': '' } : {})}
+      >
+        {pending === true ? (
+          <Loader size={10} />
+        ) : (
+          <IconLayoutSidebarRight size={12} stroke={1.5} />
+        )}
+        {open ? 'Planning' : PLAN_PANEL_NAME}
+      </UnstyledButton>
+    </Tooltip>
+  );
 }
 
 export interface StripSecondOpinion {
@@ -66,24 +89,7 @@ export function SessionStrip({
         </Text>
       </Tooltip>
       {context}
-      {plan === undefined ? null : (
-        <Tooltip label={planToggleLabel(plan.open)}>
-          <UnstyledButton
-            className={classes['toggle']}
-            aria-pressed={plan.open}
-            aria-label={PLAN_PANEL_NAME}
-            disabled={plan.pending === true}
-            onClick={plan.onToggle}
-          >
-            {plan.pending === true ? (
-              <Loader size={10} />
-            ) : (
-              <IconLayoutSidebarRight size={12} stroke={1.5} />
-            )}
-            {PLAN_PANEL_NAME}
-          </UnstyledButton>
-        </Tooltip>
-      )}
+      {plan === undefined ? null : <PlanChip {...plan} />}
       {secondOpinion === undefined ? null : (
         <Tooltip label="Ask another model to review this session">
           <UnstyledButton
