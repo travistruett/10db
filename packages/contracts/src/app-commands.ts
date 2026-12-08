@@ -57,6 +57,9 @@ export const AppPreviewHealthState = {
 export type AppPreviewHealthState =
   (typeof AppPreviewHealthState)[keyof typeof AppPreviewHealthState];
 
+/** How a failing sign-in's health sentence opens; the problem follows, then a full stop. */
+export const SIGN_IN_FAILS_PREFIX = 'Sign-in fails: ';
+
 /** The step a failing health names: the repository's file, or one of the commands. */
 export const AppPreviewStep = { ProjectFile: 'projectFile', ...AppCommandIntent } as const;
 export type AppPreviewStep = (typeof AppPreviewStep)[keyof typeof AppPreviewStep];

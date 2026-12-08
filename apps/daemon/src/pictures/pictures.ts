@@ -3,6 +3,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
   APP_URL_IS_DAEMON,
   AppPreviewHealthState,
+  AppPreviewStep,
+  SIGN_IN_FAILS_PREFIX,
   type AppPreviewHealthDto,
   BatchId,
   BatchState,
@@ -534,16 +536,26 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /**
    * Why a picture went without a sign-in, for Slack and Linear: the failure as one sentence of the closed set
-   * lanes read, never the command's output, and where that output is when the command itself failed.
+   * lanes read, never the command's output, and where that output is when the command itself failed. A failing
+   * sign-in is said as the health line says it, its problem cut to the same closed set.
    */
+  /**
+   * The health line's sentence when the sign-in is what fails, else null. Other steps' sentences echo the
+   * repository's file and the setup action's words, which lanes never read; the problem is cut to the closed set.
+   */
+  function signInHealthSentence(projectId: ProjectId): string | null {
+    const health = deps.appPreviewHealth(projectId);
+    if (health.state !== AppPreviewHealthState.Failing || health.step !== AppPreviewStep.SignIn)
+      return null;
+    const problem = health.sentence.slice(SIGN_IN_FAILS_PREFIX.length).replace(/\.$/, '');
+    return `${SIGN_IN_FAILS_PREFIX}${laneSignInProblem(problem)}.`;
+  }
   function notSignedIn(projectId: ProjectId, again: boolean): string {
     const said = again
       ? 'the browser could not be signed in again'
       : 'the browser could not be signed in';
-    // The project's health line says it the same way in Settings and the Workbench.
-    const health = deps.appPreviewHealth(projectId);
-    if (health.state === AppPreviewHealthState.Failing)
-      return `${said}: ${health.sentence.charAt(0).toLowerCase()}${health.sentence.slice(1)}`;
+    const healthy = signInHealthSentence(projectId);
+    if (healthy !== null) return `${said}: ${healthy.charAt(0).toLowerCase()}${healthy.slice(1)}`;
     const problem = signIns.get(projectId)?.problem ?? null;
     if (problem === null) return said;
     const sentence = laneSignInProblem(problem);
@@ -3130,10 +3142,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
         return { kind: 'skipped', reason: `${why.charAt(0).toUpperCase()}${why.slice(1)}` };
       const failed = signInRecordOf(db, project.id);
       if (failed !== null) {
-        const health = deps.appPreviewHealth(project.id);
         return {
           kind: 'skipped',
-          reason: health.state === AppPreviewHealthState.Failing ? health.sentence : failed.problem,
+          reason: signInHealthSentence(project.id) ?? laneSignInProblem(failed.problem),
         };
       }
       const browser = deps.camera.status();

@@ -2,6 +2,7 @@ import {
   AppCommandIntent,
   AppPreviewHealthState,
   AppPreviewStep,
+  SIGN_IN_FAILS_PREFIX,
   type AppPreviewHealthDto,
   type CommandRunDto,
   type ProjectCommandsDto,
@@ -77,7 +78,7 @@ function failing(
     sentence:
       step === AppPreviewStep.ProjectFile
         ? `10db.json is not used: ${done(why)}.`
-        : `${STEP_NAME[step]} fails: ${done(why)}.`,
+        : `${step === AppPreviewStep.SignIn ? SIGN_IN_FAILS_PREFIX : `${STEP_NAME[step]} fails: `}${done(why)}.`,
     tail: loginOutputTail(tail),
     at,
   };
