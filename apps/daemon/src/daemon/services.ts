@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ACTIVE_STATES,
+  type AppAnswer,
   AreaRole,
   endedOnBranch,
   JudgeDecision,
@@ -523,8 +524,8 @@ export function createServices(deps: {
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
   readonly abandonPass: (passId: PassId) => Promise<PassAbandonedDto>;
   readonly openPassInEditor: (passId: PassId, signal: AbortSignal) => Promise<void>;
-  /** Try Again on a pass whose copy failed: queues the copy again from the step that failed. */
-  readonly retryPassCopy: (passId: PassId) => void;
+  /** Try Again on a pass's copy: queues it again from the step that failed, answers its ask or checks it again. */
+  readonly retryPassCopy: (passId: PassId, answer?: AppAnswer) => void;
   /** Adds pages to an open pass in the project's delivery queue (`joinPass` with its lease and put-back). */
   readonly joinPass: (passId: PassId, input: PassJoinRequest) => Promise<PassJoined>;
   /** Discards a task's saved Workbench work in its project's delivery queue. */
@@ -1125,8 +1126,8 @@ export function createServices(deps: {
       return deps.abandonPass(passId);
     },
     openPassInEditor: (passId, signal) => deps.openPassInEditor(passId, signal),
-    retryPassCopy: (passId) => {
-      deps.retryPassCopy(passId);
+    retryPassCopy: (passId, answer) => {
+      deps.retryPassCopy(passId, answer);
     },
     livePasses: () => livePassViews(db, waitOf, setupActionOf),
     passStart: (projectId) =>

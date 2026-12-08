@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { BatchDto, FailingCheckDto } from './batches';
+import { PassCopyWait } from './app-resources';
+import { AppVerdict } from './app-verdict';
 import { AppUrl, NextActionKind, Title } from './entities';
 import {
   BatchId,
@@ -140,6 +142,15 @@ export const PassCopyDto = z.object({
    * read only while this copy is on its way to ready, and null otherwise or when fewer than two have a time.
    */
   usualReadyMs: z.int().nonnegative().nullable(),
+  /**
+   * What the app's check found once it answered: null while none has run or the last one passed. A failed
+   * step after the app answers leaves the copy ready, with the pictures blocked.
+   */
+  verdict: AppVerdict.nullable(),
+  /** When the copy entered the phase it shows now (an ISO time); the progress clock reads it. */
+  phaseAt: z.iso.datetime().nullable(),
+  /** What the copy waits for before it goes on; null while it waits for nothing. */
+  wait: PassCopyWait.nullable(),
 });
 export type PassCopyDto = z.infer<typeof PassCopyDto>;
 

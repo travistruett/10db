@@ -7,8 +7,16 @@ import {
   EventType,
   folderCommand,
   PassCopyState,
+  PassCopyWaitKind,
   PassNoticeKind,
+  ScreenTheme,
+  VerifyStep,
+  VerifyThrough,
+  type AppAnswer,
+  type AppBudgetAsk,
+  type AppVerdict,
   type CopyId,
+  type PassCopyWait,
   type PassId,
   type ProjectDto,
   type ProjectId,
@@ -24,6 +32,13 @@ import {
   patchProject,
   setPassNotice,
 } from '@10db/db';
+import {
+  AppStartWhy,
+  createAppVerifier,
+  VerifyStoppedError,
+  type AppStart,
+  type AppVerifier,
+} from '../app-verify';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
@@ -34,10 +49,11 @@ import {
   firstRoutedPage,
   forgetCopyStorageState,
   loginOutputTail,
+  maskedProse,
   runCopyApp,
   runSetupAction,
-  type PictureSite,
-  type SignedInLoadAt,
+  signIn,
+  type PageCamera,
   type SignInDeps,
 } from '../pictures';
 import type { GateResult, GateRunner } from '../verify';
@@ -52,9 +68,9 @@ import { readServePackages } from './serve-inputs';
 
 // A pass's app runs in the pass's own copy, on a port 10db picks, one per pass (spec §5): the project's
 // copy app command (started), else a command that keeps running and serves on `PORT` (served). It is
-// healthy when the pass's first page route answers below 500 and, with a dev login, the signed-in load
-// stays on it. Its processes are in a ledger, an exit while wanted is started again within a budget, and
-// the pass's header says only what needs a look.
+// up when the pass's first page route answers below 500; the sign-in and the first page are the pass's
+// `verify`, which leaves the copy ready whatever it finds. Its processes are in a ledger, an exit while
+// wanted is started again within a budget, and the pass's header says only what needs a look.
 
 /** The header's one notice about the app; a later one replaces it. */
 const NOTICE_ID = 'preview-server';
@@ -97,15 +113,42 @@ export type PassAppUp =
       readonly problem: string;
       readonly tried: readonly string[];
       readonly tail: string;
-      /** The app answers but the dev login did not sign in there. */
-      readonly signIn?: true;
+      /** The start does not fit in memory: what the builder is asked (the copy waits meanwhile). */
+      readonly ask?: AppBudgetAsk;
       /** The 10db.json setup action failed, so the app was never started. */
       readonly setupAction?: true;
     };
 
+/** What a pass's app asks of the copy apps' memory budget before it starts (the app runtime's). */
+export interface PassStart {
+  readonly passId: PassId;
+  readonly projectId: ProjectId;
+  /** The pass's copy folder, which says whether its app brings containers. */
+  readonly folder: string;
+  readonly answer?: AppAnswer;
+}
+
+export type PassAdmitted =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly problem: string; readonly ask: AppBudgetAsk | null };
+
+export interface PassBudget {
+  /** Lets the start in, or says why not; `onWait` is called once when the builder chose to wait. */
+  admitPass(start: PassStart, signal: AbortSignal, onWait: () => void): Promise<PassAdmitted>;
+  /** The pass's app stopped: what it reserved is free. */
+  releasePass(passId: PassId): void;
+}
+
 export interface PassApps {
-  /** Starts the pass's app when it isn't running and waits until it is healthy or fails; `appUrl` null: no app. */
-  ensure(passId: PassId, signal: AbortSignal): Promise<PassAppUp>;
+  /**
+   * Starts the pass's app when it isn't running and waits until it answers or fails; `appUrl` null: no app.
+   * A start that does not fit in memory is `up: false` with an `ask`, and an `answer` replies to it.
+   */
+  ensure(passId: PassId, signal: AbortSignal, answer?: AppAnswer): Promise<PassAppUp>;
+  /** Runs the steps after the app in the pass's chain; writes a verdict on every exit unless superseded. */
+  verify(passId: PassId, signal: AbortSignal): Promise<AppVerdict | null>;
+  /** Whether a verify of the pass runs now. */
+  verifying(passId: PassId): boolean;
   restart(passId: PassId): Promise<void>;
   stop(passId: PassId): Promise<void>;
   /** The pass's app address while it answers. */
@@ -150,22 +193,14 @@ export interface PassAppsDeps {
   readonly clock: Clock;
   readonly dataDir: string;
   readonly daemonPort: () => number;
-  /** Signs the pictures browser in at a copy's site and loads `route`; built over `signIn`'s `PictureSite`. */
-  readonly signedInLoad: SignedInLoadAt;
-  /**
-   * Loads `route` once at a copy's site with no sign-in, so a dev server builds the page before the copy
-   * reads ready; an app with a dev login is loaded by `signedInLoad` instead. Without it nothing loads.
-   */
-  readonly firstLoad?: (
-    projectId: ProjectId,
-    site: PictureSite,
-    route: string,
-    signal: AbortSignal,
-  ) => Promise<void>;
   /** What the copy app command's run needs: the gate runner's env, rules and checkouts, and the browser. */
   readonly signIn: SignInDeps;
-  /** Reads the start commit: its files, its manifests and its compose files. */
-  readonly git: Pick<Git, 'filesAt' | 'fileAt'>;
+  /** Loads the first page for the verify. */
+  readonly camera: Pick<PageCamera, 'shoot'>;
+  /** The copy apps' memory budget, which a pass's app starts under. */
+  readonly budget: PassBudget;
+  /** Reads the start commit: its files, its manifests and its compose files; a copy's own commit. */
+  readonly git: Pick<Git, 'filesAt' | 'fileAt' | 'head'>;
   /** Where its processes are remembered for a later start to reap; null keeps no ledger. */
   readonly ledgers?: PreviewLedgers | null;
   /** The status a page answers with, null for none; a real look by default. */
@@ -231,14 +266,6 @@ type Health =
       readonly stack: boolean;
       readonly reason: 'exited' | 'silent' | 'error' | 'stopped';
       readonly tail: string;
-    }
-  | {
-      readonly ok: false;
-      readonly stack: true;
-      readonly reason: 'sign_in';
-      readonly tail: '';
-      /** Why the dev login did not sign in there. */
-      readonly signIn: string;
     };
 
 const tailOf = (output: string): string =>
@@ -256,7 +283,8 @@ const FRAMEWORK_WORDS: Readonly<Record<Framework, string>> = {
 
 const isStopped = (signal: AbortSignal): boolean => signal.aborted;
 
-const STOPPED: PassAppUp = { up: false, stack: false, problem: 'Stopped', tried: [], tail: '' };
+const STOPPED_UP = { up: false, stack: false, problem: 'Stopped', tried: [], tail: '' } as const;
+const STOPPED: PassAppUp = STOPPED_UP;
 
 /** A real timer on purpose: it paces a real child process, as the other preview timers do. */
 const pause = (ms: number): Promise<void> =>
@@ -285,6 +313,30 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   /** What each pass's starts in the chain run under, so a stop ends them before it waits its turn. */
   const wanted = new Map<PassId, Set<AbortController>>();
   const now = (): number => deps.clock.now().getTime();
+  /** The check of each pass's app that runs now: a newer one ends the older, which then writes nothing. */
+  const verifies = new Map<PassId, AbortController>();
+  // The verifier records the dev login's run itself, once, with the step it failed at.
+  const unrecorded: SignInDeps = { ...deps.signIn, ran: () => undefined };
+  const verifierFor = (project: ProjectDto): AppVerifier =>
+    createAppVerifier({
+      project: (projectId) => getProject(db, projectId),
+      signIn: (signInProject, signal, site) => signIn(unrecorded, signInProject, signal, site),
+      shoot: ({ appUrl, route, storageState, signal }) =>
+        deps.camera.shoot({
+          appUrl,
+          route,
+          viewport: project.screens.viewports[0] ?? { width: 1440, height: 900 },
+          theme: project.screens.themes[0] ?? ScreenTheme.Default,
+          storageState,
+          devUi: null,
+          signal,
+        }),
+      head: (folder) => deps.git.head(folder),
+      now: () => deps.clock.now(),
+      tail: loginOutputTail,
+      prose: maskedProse,
+      ...(deps.signIn.ran === undefined ? {} : { ran: deps.signIn.ran }),
+    });
 
   function inChain<T>(passId: PassId, work: () => Promise<T>): Promise<T> {
     const run = (chains.get(passId) ?? Promise.resolve()).then(work, work);
@@ -315,6 +367,70 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   function clearNotice(passId: PassId): void {
     if (!getPassProgress(db, passId).notices.some((n) => n.id === NOTICE_ID)) return;
     deps.state.write((ctx) => clearPassNotice(ctx, passId, NOTICE_ID));
+  }
+
+  /** Writes what the pass's copy waits for (null: nothing) and tells clients, when it changed. */
+  function setWait(passId: PassId, wait: PassCopyWait | null): void {
+    const current = getPass(db, passId).copy.wait;
+    if (
+      current === null
+        ? wait === null
+        : wait !== null &&
+          current.kind === wait.kind &&
+          current.since === wait.since &&
+          JSON.stringify(current.ask) === JSON.stringify(wait.ask)
+    )
+      return;
+    deps.state.write((ctx) => {
+      const changed = patchPassCopy(ctx, passId, { wait });
+      ctx.emit({
+        type: EventType.PassChanged,
+        entityType: 'pass',
+        entityId: passId,
+        data: { projectId: changed.projectId, copyState: changed.copy.state },
+      });
+    });
+  }
+
+  /** Waits for room in the copy apps' memory; a start that does not fit leaves its ask in the pass's copy. */
+  async function admitted(
+    passId: PassId,
+    project: ProjectDto,
+    folder: string,
+    signal: AbortSignal,
+    answer: AppAnswer | undefined,
+  ): Promise<Extract<PassAppUp, { up: false }> | null> {
+    const since = (): string => deps.clock.now().toISOString();
+    const room = await deps.budget.admitPass(
+      {
+        passId,
+        projectId: project.id,
+        folder,
+        ...(answer === undefined ? {} : { answer }),
+      },
+      signal,
+      () => {
+        setWait(passId, { kind: PassCopyWaitKind.Memory, since: since(), ask: null });
+      },
+    );
+    if (room.ok) {
+      setWait(passId, null);
+      return null;
+    }
+    if (isStopped(signal)) return STOPPED_UP;
+    if (room.ask !== null) {
+      setWait(passId, { kind: PassCopyWaitKind.Memory, since: since(), ask: room.ask });
+      return {
+        up: false,
+        stack: false,
+        problem: room.ask.sentence,
+        tried: [],
+        tail: '',
+        ask: room.ask,
+      };
+    }
+    setWait(passId, null);
+    return { up: false, stack: false, problem: room.problem, tried: [], tail: '' };
   }
 
   // Stopping.
@@ -348,6 +464,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     entries.delete(passId);
     entry.abort.abort();
     await end(entry.served);
+    deps.budget.releasePass(passId);
     log.info({ passId }, 'a pass app was stopped');
   }
 
@@ -567,7 +684,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     }
   }
 
-  /** Looks at the first page route until it answers below 500, then loads it signed in when there is a dev login. */
+  /** Looks at the first page route until it answers below 500. */
   async function waitHealthy(
     entry: Entry,
     project: ProjectDto,
@@ -579,7 +696,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     for (;;) {
       if (signal.aborted) return { ok: false, stack: false, reason: 'stopped', tail: '' };
       const status = await statusAt(appUrl, entry.route);
-      if (status !== null && status < 500) break;
+      if (status !== null && status < 500) return { ok: true };
       serverErrors = status === null ? 0 : serverErrors + 1;
       if (serverErrors >= SERVER_ERROR_LOOKS)
         return { ok: false, stack: true, reason: 'error', tail: '' };
@@ -602,35 +719,11 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         };
       await pause(timing.probeEveryMs);
     }
-    const site: PictureSite = {
-      appUrl,
-      copy: { copyId: entry.copyId, folder: entry.folder, appUrl },
-    };
-    if (project.devLoginCommand === null) {
-      const started = now();
-      // Only a head start: a load that can't run (no pictures browser) or fails leaves the app as ready.
-      try {
-        await deps.firstLoad?.(project.id, site, entry.route, signal);
-        log.info({ passId: entry.passId, ms: now() - started }, 'a pass app loaded its first page');
-      } catch (error) {
-        log.info(
-          { passId: entry.passId, err: error instanceof Error ? error.message : String(error) },
-          "a pass app's first page was not loaded",
-        );
-      }
-      return { ok: true };
-    }
-    const load = await deps.signedInLoad(project.id, site, entry.route, signal);
-    if (load.outcome === 'lands_on_sign_in')
-      return { ok: false, stack: true, reason: 'sign_in', tail: '', signIn: load.problem };
-    return { ok: true };
   }
 
   /** The plain words a failed start gives, never the command. */
   function problemOf(project: ProjectDto, health: Extract<Health, { ok: false }>): string {
     switch (health.reason) {
-      case 'sign_in':
-        return `${project.name}'s app answers, but the dev login didn't sign in there: ${health.signIn}`;
       case 'error':
         return `${project.name}'s app answers with an error on its first page`;
       case 'exited':
@@ -721,7 +814,11 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     };
   }
 
-  async function start(passId: PassId, signal: AbortSignal): Promise<PassAppUp> {
+  async function start(
+    passId: PassId,
+    signal: AbortSignal,
+    answer: AppAnswer | undefined,
+  ): Promise<PassAppUp> {
     const pass = getPass(db, passId);
     const project = getProject(db, pass.projectId);
     const facts = passCopyFacts(db, passId);
@@ -778,10 +875,11 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     claimed ??= await claimPort();
     if (claimed === null) return STOPPED;
     const port = claimed;
+    const refused = await admitted(passId, project, folder, signal, answer);
+    if (refused !== null) return refused;
     // What 10db.json names is the repository's to change: a setup session can't hand another command for
-    // it, so a failure of the file's own app or sign-in fails the pass here, with what it printed.
+    // it, so a failure of the file's own app fails the pass here, with what it printed.
     const fileApp = plan.kind === 'started' && project.repoFile?.actions.app !== undefined;
-    const fileSignIn = project.repoFile?.actions.signIn !== undefined;
     const entry: Entry = {
       passId,
       projectId: project.id,
@@ -868,11 +966,10 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       if (ended) return STOPPED;
       return {
         up: false,
-        stack: health.stack && !(health.reason === 'sign_in' ? fileSignIn : fileApp),
+        stack: health.stack && !fileApp,
         problem: problemOf(project, health),
         tried: [plan.tried],
         tail: health.tail,
-        ...(health.reason === 'sign_in' ? { signIn: true as const } : {}),
       };
     }
     if (stopped.aborted) {
@@ -927,14 +1024,19 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   }
 
   /** Brings the app up unless it is, and says in the header why not once the copy has been ready. */
-  async function bringUp(passId: PassId, until: AbortSignal): Promise<PassAppUp> {
+  async function bringUp(
+    passId: PassId,
+    until: AbortSignal,
+    answer?: AppAnswer,
+  ): Promise<PassAppUp> {
     if (until.aborted) return STOPPED;
     const earlier = entries.get(passId);
     if (earlier?.healthy === true) return { up: true as const, appUrl: earlier.appUrl };
     await drop(passId);
-    const up = await start(passId, until);
-    // Once the copy has been ready, nothing writes its state again: a failure is the header's notice.
-    if (!up.up && up !== STOPPED && passCopyFacts(db, passId).everReady)
+    const up = await start(passId, until, answer);
+    // Once the copy has been ready, nothing writes its state again: a failure is the header's notice, and
+    // a start that waits for memory is the header's ask.
+    if (!up.up && up !== STOPPED && up.ask === undefined && passCopyFacts(db, passId).everReady)
       notice(
         passId,
         PassNoticeKind.PreviewStopped,
@@ -943,9 +1045,115 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     return up;
   }
 
-  function ensure(passId: PassId, signal: AbortSignal): Promise<PassAppUp> {
+  /** What an app that did not come up says to the verifier. */
+  function startOf(up: PassAppUp): AppStart {
+    if (up.up && up.appUrl !== null) return { up: true, appUrl: up.appUrl };
+    const failed = up.up ? null : up;
+    return {
+      up: false,
+      why: AppStartWhy.Error,
+      problem: failed?.problem ?? 'The pass has no app to check',
+      tail: failed?.tail ?? '',
+    };
+  }
+
+  /** Writes the verdict of a check that is still the pass's current one, and tells clients. */
+  function writeVerdict(passId: PassId, verdict: AppVerdict): void {
+    deps.state.write((ctx) => {
+      const changed = patchPassCopy(ctx, passId, { verdict });
+      ctx.emit({
+        type: EventType.PassChanged,
+        entityType: 'pass',
+        entityId: passId,
+        data: { projectId: changed.projectId, copyState: changed.copy.state },
+      });
+    });
+  }
+
+  async function verify(passId: PassId, signal: AbortSignal): Promise<AppVerdict | null> {
+    verifies.get(passId)?.abort();
+    const mine = new AbortController();
+    verifies.set(passId, mine);
+    const until = AbortSignal.any([signal, mine.signal]);
+    const current = (): boolean => verifies.get(passId) === mine;
+    const began = now();
+    const pass = getPass(db, passId);
+    const project = getProject(db, pass.projectId);
+    const folder = pass.copy.folder;
+    const route = firstRoutedPage({ areas: passAreas(passId, project) });
+    /** A verdict for an exit the verifier did not reach: `picture`, with the words the builder reads. */
+    const stoppedAt = (problem: string): AppVerdict => ({
+      failed: VerifyStep.Picture,
+      problem: maskedProse(problem),
+      exitCode: null,
+      tail: '',
+      route,
+      elapsedMs: Math.max(0, now() - began),
+      sha: null,
+      at: deps.clock.now().toISOString(),
+    });
+    try {
+      if (folder === null) return null;
+      const sha = await deps.git.head(folder).catch(() => null);
+      // A project with no app to show has nothing after the app to check.
+      if (project.appUrl === null)
+        return await settle({
+          failed: null,
+          problem: null,
+          exitCode: null,
+          tail: '',
+          route: null,
+          elapsedMs: 0,
+          sha,
+          at: deps.clock.now().toISOString(),
+        });
+      const asked = { ask: false };
+      const outcome = await verifierFor(project).verify(
+        {
+          projectId: project.id,
+          copy: {
+            copyId: passCopyFacts(db, passId).copyId ?? ('' as CopyId),
+            folder,
+            appUrl: null,
+          },
+          folder,
+          route,
+          through: VerifyThrough.Picture,
+          start: async (startSignal) => {
+            const up = await ensure(passId, startSignal);
+            if (!up.up && up.ask !== undefined) asked.ask = true;
+            return startOf(up);
+          },
+        },
+        until,
+      );
+      // An app that waits for the builder's answer about memory has no verdict yet: the header asks.
+      if (asked.ask) return null;
+      return await settle(outcome.verdict);
+    } catch (error) {
+      if (error instanceof VerifyStoppedError || until.aborted) return null;
+      log.warn(
+        { passId, err: error instanceof Error ? error.message : String(error) },
+        'a pass check threw',
+      );
+      return await settle(
+        stoppedAt(`The check stopped: ${error instanceof Error ? error.message : String(error)}`),
+      );
+    } finally {
+      if (current()) verifies.delete(passId);
+    }
+
+    async function settle(verdict: AppVerdict): Promise<AppVerdict | null> {
+      if (!current() || until.aborted) return null;
+      writeVerdict(passId, verdict);
+      await Promise.resolve();
+      return verdict;
+    }
+  }
+
+  function ensure(passId: PassId, signal: AbortSignal, answer?: AppAnswer): Promise<PassAppUp> {
     const { until, release } = register(passId, signal);
-    return inChain(passId, () => bringUp(passId, until)).finally(release);
+    return inChain(passId, () => bringUp(passId, until, answer)).finally(release);
   }
 
   function stop(passId: PassId): Promise<void> {
@@ -953,6 +1161,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     return inChain(passId, async () => {
       await drop(passId);
       clearNotice(passId);
+      setWait(passId, null);
       // A copy that is going has no use for its sign-in: it is the copy's own and was kept for its app.
       const pass = getPass(db, passId);
       const { copyId } = passCopyFacts(db, passId);
@@ -966,6 +1175,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
 
   return {
     ensure,
+    verify,
+    verifying: (passId) => verifies.has(passId),
     async restart(passId) {
       const { until, release } = register(passId, new AbortController().signal);
       try {

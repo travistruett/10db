@@ -123,6 +123,14 @@ class NoReviewLinkError extends Error {
   }
 }
 
+/** The Preview opened, but signed out: the dev login failed its check in this copy. */
+class SignedOutError extends Error {
+  override name = 'SignedOutError';
+  constructor(because: string) {
+    super(`The page is open, but signed out: ${because}`);
+  }
+}
+
 interface Address {
   readonly appUrl: string;
   readonly route: string;
@@ -178,7 +186,7 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
       const unreachable = error instanceof TypeError || daemonDown;
       setRefused({
         key,
-        title,
+        title: error instanceof SignedOutError ? 'Opened signed out' : title,
         reason: unreachable
           ? "10db's daemon isn't answering. It may be restarting; 10db reconnects on its own."
           : error instanceof Error
@@ -310,6 +318,8 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
               repoPath: about.repoPath,
               copyId: signIn.copyId,
             });
+            // A copy whose dev login failed its check opens signed out: the window says why.
+            if (signIn.signedOutBecause !== null) throw new SignedOutError(signIn.signedOutBecause);
           })
       : null;
   const previewOff =

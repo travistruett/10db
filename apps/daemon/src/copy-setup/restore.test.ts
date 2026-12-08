@@ -41,6 +41,8 @@ it("puts the pass's copy back to its start, keeps its seeded packages and leaves
       restart: () => Promise.resolve(),
       stop: () => Promise.resolve(),
       address: () => null,
+      verify: () => Promise.resolve(null),
+      verifying: () => false,
       copyLog: () => Promise.resolve(''),
     },
     setup: { run: () => Promise.resolve({ kind: 'stopped' }) },

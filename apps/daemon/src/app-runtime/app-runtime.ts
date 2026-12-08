@@ -16,6 +16,7 @@ import {
   type AppVerdict,
   type CopyId,
   type ProjectDto,
+  type PassId,
   type ProjectId,
   StopRefusal,
   type WorkstreamId,
@@ -44,7 +45,7 @@ import {
   type CopyOwner,
   type DeliveryContext,
 } from '../delivery';
-import type { PreviewLedger } from '../preview';
+import type { PassAdmitted, PassStart, PreviewLedger } from '../preview';
 import {
   copyOfTask,
   firstRoutedPage,
@@ -133,6 +134,14 @@ export interface AppRuntime {
   lanesChanged(): void;
   /** Whether a hold for the target waits for memory to start. */
   waiting(target: AppTarget): boolean;
+  /**
+   * Lets a pass's app start in, or says why not: the pass's own app is run by the pass, but it takes memory
+   * from the same budget. A fit reserves its expected bytes until `releasePass`; `onWait` is called once when
+   * the builder chose to wait.
+   */
+  admitPass(start: PassStart, signal: AbortSignal, onWait: () => void): Promise<PassAdmitted>;
+  /** A pass's app stopped: its reserved bytes are free. */
+  releasePass(passId: PassId): void;
   resources(): AppResourcesDto;
   /** Where the copy's app answers while it runs; null otherwise. */
   appUrlOf(copyId: CopyId): AppUrl | null;
@@ -612,7 +621,15 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           return { entry: existing };
         if (existing.journal === null) await unlink(existing, key);
       }
-      const known = entries.get(standing.copyId);
+      // A pass's page is shown in the pass's own app, wherever that answers now; it never starts a second one.
+      if (getTask(db, target.taskId).passId != null && standing.appUrl === null)
+        return unplaced("The pass's app is not up yet");
+      let known = entries.get(standing.copyId);
+      if (known !== undefined && known.external !== standing.appUrl) {
+        entries.delete(known.copyId);
+        if (byKey.get(known.key) === known) byKey.delete(known.key);
+        known = undefined;
+      }
       if (known !== undefined) {
         byKey.set(key, known);
         return { entry: known };
@@ -754,10 +771,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     }
   }
 
-  const composed = (entry: Entry): boolean =>
+  const composedAt = (folder: string): boolean =>
     ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'].some((name) =>
-      existsSync(join(entry.copy.folder, name)),
+      existsSync(join(folder, name)),
     );
+  const composed = (entry: Entry): boolean => composedAt(entry.copy.folder);
+  /** What each pass's app was expected to take when it was let in. */
+  const passReserved = new Map<PassId, number>();
 
   /** What the entry counts for against the budget: its measured use, else what its start was expected to take. */
   const usedBy = (entry: Entry): number =>
@@ -808,7 +828,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       });
 
   const inUseBytes = (): number =>
-    [...entries.values()].filter(runsApp).reduce((sum, entry) => sum + usedBy(entry), 0);
+    [...entries.values()].filter(runsApp).reduce((sum, entry) => sum + usedBy(entry), 0) +
+    [...passReserved.values()].reduce((sum, bytes) => sum + bytes, 0);
 
   /** Measures every running app, keeps the peaks, stops what no one looked at, and wakes the holds that wait. */
   async function sample(): Promise<void> {
@@ -986,6 +1007,93 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       }
     } finally {
       if (waited) entry.admitWaits -= 1;
+    }
+  }
+
+  /** The wait of a pass's start: until an app stops, a lease ends, the meter samples or the start is ended. */
+  function untilChange(signals: readonly AbortSignal[]): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const wake = (): void => {
+        changes.delete(wake);
+        for (const one of signals) one.removeEventListener('abort', wake);
+        resolve();
+      };
+      changes.add(wake);
+      for (const one of signals) one.addEventListener('abort', wake, { once: true });
+    });
+  }
+
+  async function admitPass(
+    start: PassStart,
+    signal: AbortSignal,
+    onWait: () => void,
+  ): Promise<PassAdmitted> {
+    const need = expectedBytes(readAppCost(db, start.projectId), false, composedAt(start.folder));
+    const total = totalmem();
+    let choice = start.answer?.choice;
+    let stops = start.answer?.stops ?? null;
+    let waited = false;
+    let freed = 0;
+    let lastRead: number | null | undefined;
+    for (;;) {
+      if (signal.aborted || stopping.signal.aborted)
+        return { ok: false, problem: STOPPED_RUNTIME, ask: null };
+      const memory = deps.memory();
+      if (memory?.engineFreeBytes !== lastRead) {
+        lastRead = memory?.engineFreeBytes;
+        freed = 0;
+      }
+      const decision = admitStart({
+        needBytes: need.bytes,
+        needContainerBytes: need.containerBytes,
+        inUseBytes: inUseBytes() - (passReserved.get(start.passId) ?? 0),
+        budgetBytes: copyBudgetBytes({
+          totalBytes: total,
+          otherBusyLanes: busyLaneCount(db, null),
+        }),
+        pressure: memory?.pressure ?? null,
+        engineFreeBytes: memory?.engineFreeBytes == null ? null : memory.engineFreeBytes + freed,
+        engineTotalBytes: memory?.engineTotalBytes ?? null,
+        floorBytes: memory?.floorBytes ?? 0,
+        running: runningApps(true),
+        holdFor: HoldFor.Builder,
+      });
+      if (choice === AppStartChoice.Cancel)
+        return {
+          ok: false,
+          problem: `Not started: ${decision.sentence ?? 'it does not fit in memory'}`,
+          ask: null,
+        };
+      if (
+        decision.kind === AdmissionKind.Start ||
+        (choice === AppStartChoice.StartAnyway && memory?.pressure !== PRESSURE_CRITICAL)
+      ) {
+        passReserved.set(start.passId, need.bytes);
+        return { ok: true };
+      }
+      if (decision.kind === AdmissionKind.Skip)
+        return { ok: false, problem: decision.sentence ?? 'No room', ask: null };
+      if (decision.kind === AdmissionKind.StopThenStart) {
+        const before = inUseBytes();
+        for (const target of decision.stops) freed += await stopForRoom(target);
+        if (inUseBytes() >= before)
+          return { ok: false, problem: decision.sentence ?? 'No room', ask: null };
+        continue;
+      }
+      if (choice === AppStartChoice.StopIdlest || choice === AppStartChoice.StopApp) {
+        if (stops !== null) freed += await stopForRoom(stops);
+        choice = undefined;
+        stops = null;
+        continue;
+      }
+      if (choice !== AppStartChoice.Wait)
+        return { ok: false, problem: decision.sentence ?? '', ask: decision.ask };
+      if (!waited) {
+        waited = true;
+        onWait();
+      }
+      ensureMeter();
+      await untilChange([signal, stopping.signal]);
     }
   }
 
@@ -1307,6 +1415,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     },
     waiting(target) {
       return (entryOf(target)?.admitWaits ?? 0) > 0;
+    },
+    admitPass,
+    releasePass(passId) {
+      if (passReserved.delete(passId)) poke();
     },
     resources() {
       const total = totalmem();

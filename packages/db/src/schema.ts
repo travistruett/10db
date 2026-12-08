@@ -20,6 +20,8 @@ import type {
   AbandonStep,
   AccountId,
   AppUrl,
+  AppVerdict,
+  PassCopyWait,
   AccountSettings,
   AreaDef,
   BaseGateVerdictId,
@@ -2790,6 +2792,12 @@ export const passes = sqliteTable(
     /** The port the copy's app answers on, once picked. */
     appPort: integer('app_port'),
     appUrl: text('app_url').$type<AppUrl>(),
+    /** What the app's check found once it answered (an `AppVerdict`); null while none has run or it passed. */
+    copyVerdict: text('copy_verdict', { mode: 'json' }).$type<AppVerdict>(),
+    /** When the copy entered the state it is in; the progress clock reads it. */
+    copyPhaseAt: text('copy_phase_at'),
+    /** What the copy waits for before it goes on (a `PassCopyWait`); null while it waits for nothing. */
+    copyWait: text('copy_wait', { mode: 'json' }).$type<PassCopyWait>(),
     /** The teardown command pinned at the start commit, and the commit it was read at. */
     teardownCommand: text('teardown_command'),
     teardownSha: text('teardown_sha'),

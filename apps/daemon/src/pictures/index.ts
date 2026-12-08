@@ -46,7 +46,7 @@ export { loginOutputTail, maskedProse } from './sign-in-output';
 export { parseLoginUrl, runDevLogin, signIn } from './sign-in';
 export type { PictureSite, SignInDeps, SignInProject, SignInResult, SignInStep } from './sign-in';
 export type { TaskCopy } from './copy-task';
-export { createFirstLoad, createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';
+export { createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';
 export { runCopyApp } from './copy-app';
 export { runSetupAction } from './copy-setup-action';
 export {

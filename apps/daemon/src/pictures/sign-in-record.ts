@@ -40,6 +40,16 @@ export function signInBasis(
   return JSON.stringify([project.appUrl, project.devLoginCommand, project.appStartCommand]);
 }
 
+/** What a failure that happened in a pass's copy leads with, so it is told from the folder's own. */
+export const IN_A_COPY = 'In a copy: ';
+
+/** Where a sign-in succeeded: the project's own folder, or a pass's copy. */
+export const SignInWhere = { Folder: 'folder', Copy: 'copy' } as const;
+export type SignInWhere = (typeof SignInWhere)[keyof typeof SignInWhere];
+
+/** Whether the record is a copy's failure, which a passing check of the folder does not clear. */
+export const isCopyRecord = (record: SignInRecord): boolean => record.problem.startsWith(IN_A_COPY);
+
 const recordKey = (projectId: ProjectId): string => `pictures-sign-in.${projectId}`;
 
 /** The project's failed sign-in, or null when its last one succeeded or none failed. */
@@ -77,8 +87,11 @@ export interface SignInReporter {
       readonly output: string;
     },
   ): SignInRecord;
-  /** A sign-in succeeded: clears the record. */
-  succeeded(projectId: ProjectId): void;
+  /**
+   * A sign-in succeeded: clears the record. A copy's failure is cleared only by a sign-in that succeeded in a
+   * copy, and the folder's only by one that succeeded in the folder.
+   */
+  succeeded(projectId: ProjectId, where?: SignInWhere): void;
 }
 
 export function createSignInReporter(deps: {
@@ -135,8 +148,9 @@ export function createSignInReporter(deps: {
       return record;
     },
 
-    succeeded(projectId) {
-      if (signInRecordOf(deps.state.db, projectId) === null) return;
+    succeeded(projectId, where = SignInWhere.Folder) {
+      const kept = signInRecordOf(deps.state.db, projectId);
+      if (kept === null || isCopyRecord(kept) !== (where === SignInWhere.Copy)) return;
       deps.state.write((ctx) => {
         deleteAppSetting(ctx, recordKey(projectId));
       });
