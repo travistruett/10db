@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppPreviewHealthState } from './app-commands';
 import { AppBudgetAsk } from './app-resources';
+import { AppTarget } from './app-target';
 import { ProjectId, TaskId } from './ids';
 import { ProjectFileActions } from './project-file';
 
@@ -136,6 +137,18 @@ export const OnboardingRunDto = z.strictObject({
 export type OnboardingRunDto = z.infer<typeof OnboardingRunDto>;
 
 export const OnboardingStartBody = z.strictObject({ repair: z.boolean() });
+
+/** Stops another copy's app so the proof's wait for room can go on. */
+export const OnboardingSpeedUpBody = z.strictObject({ stops: AppTarget });
+export type OnboardingSpeedUpBody = z.infer<typeof OnboardingSpeedUpBody>;
+
+/** The draft as the file it would make, and what it changes of the base's. */
+export const OnboardingFileDto = z.strictObject({ text: z.string(), diff: z.string() });
+export type OnboardingFileDto = z.infer<typeof OnboardingFileDto>;
+
+/** The masked last lines of the log of what runs now. */
+export const OnboardingLogDto = z.strictObject({ text: z.string() });
+export type OnboardingLogDto = z.infer<typeof OnboardingLogDto>;
 export type OnboardingStartBody = z.infer<typeof OnboardingStartBody>;
 
 export const ProjectAppStatusDto = z.strictObject({

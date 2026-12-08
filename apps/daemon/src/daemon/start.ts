@@ -781,7 +781,8 @@ import {
   subscribeEvalAssessment,
 } from '../evals';
 import { droppingEdgeWrite, droppingWrite } from './release-dependents';
-import { createOnboarding } from '../onboarding';
+import { runLsof } from '../lsof';
+import { createOnboarding, createProver, leftoversOf, watchStacks } from '../onboarding';
 import { createServices } from './services';
 import {
   allSandboxRootsOf,
@@ -3912,7 +3913,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   beginTurnChecks();
   // What a dead daemon left journalled (a made copy, a command test's) is torn down and removed, without
   // holding the start.
-  void copyAppRuntime.sweep();
+  const copiesSwept = copyAppRuntime.sweep();
   // Pictures of the builder's app (Workbench spec §10): after recovery, so a page recovery made Ready
   // is not shot half settled. The dev login runs through the unslotted gate runner, as an install does.
   // The pinned browser is launched only with a ledger to hold its processes: with the sandbox's roots
@@ -4584,7 +4585,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     git,
     clock,
     logger: logger.child({ component: 'onboarding' }),
+    dataDir: opts.dataDir,
+    runtime: copyAppRuntime,
+    prover: createProver({
+      runtime: copyAppRuntime,
+      leftovers: (copy) => leftoversOf({ lsof: runLsof, engine: delivery.copyContainers }, copy),
+      stacks: (names) => watchStacks(delivery.copyContainers, names),
+      clock,
+    }),
   });
+  // A run a dead daemon left picks up once the runtime has torn down the copies it journalled.
+  void copiesSwept
+    .then(() => onboarding.recover())
+    .catch((error: unknown) => {
+      logger.warn({ err: error }, 'onboarding could not recover its runs');
+    });
   const services = createServices({
     state,
     onboarding,

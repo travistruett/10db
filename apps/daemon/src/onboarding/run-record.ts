@@ -7,6 +7,7 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import {
+  deleteAppSetting,
   getAppSetting,
   setAppSetting,
   type DbReader,
@@ -29,6 +30,12 @@ export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
   fixedComposeName: z.string().nullable().default(null),
   /** Nothing in the repository serves pages. */
   noApp: z.boolean().default(false),
+  /** The compose stack names Notice found: the builder's own stacks a copy's start must not touch. */
+  composeNames: z.array(z.string()).default([]),
+  /** The draft's commit on the base, once made; the ref `refs/10db/onboarding/<id>` keeps it. */
+  tip: z.string().nullable().default(null),
+  /** The copy's start took over one of the builder's stacks: no repair tries it again as it was. */
+  tookOver: z.boolean().default(false),
 });
 export type OnboardingRecord = z.infer<typeof OnboardingRecord>;
 
@@ -87,12 +94,26 @@ export function writeRecord(ctx: WriteContext, record: OnboardingRecord): void {
   });
 }
 
+/** Removes the run, and says it changed. */
+export function deleteRecord(ctx: WriteContext, projectId: ProjectId): void {
+  deleteAppSetting(ctx, recordKey(projectId));
+  ctx.emit({ type: EventType.OnboardingChanged, entityType: 'onboarding', entityId: projectId });
+}
+
 /**
  * The run as the window reads it. A row's time runs to the next row's start, else to the run's end, else to
  * `now`; its last line is the log's, which only Prove has.
  */
 export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
-  const { reads: _reads, fixedComposeName: _fixed, noApp: _noApp, ...run } = record;
+  const {
+    reads: _reads,
+    fixedComposeName: _fixed,
+    noApp: _noApp,
+    composeNames: _names,
+    tip: _tip,
+    tookOver: _tookOver,
+    ...run
+  } = record;
   const rows = record.rows.map((row, at) => {
     const next = record.rows.slice(at + 1).find((r) => r.startedAt !== null)?.startedAt;
     const end =

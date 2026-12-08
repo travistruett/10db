@@ -20,5 +20,19 @@ What 10db works out of a project's app when it is added: one run per project, ke
 - **`noApp`** ends the run `no_app` with one sentence and no card or notification.
 - **One run per project.** `onboarding.ts` owns it; every start goes through `start`, which joins a run in flight.
   `stop()` aborts the runs and waits. A run that was aborted stays `noticing` until `recover()` starts it again.
-- Until Prove exists the run ends `failed` at the Copy row with "Not proved yet".
+- **Prove** (`prove.ts`) holds an onboarding target through the runtime (`through: Picture`, never asking: over
+  budget it waits and names the apps that could stop), maps the hold's phases and its verdict to rows (`app_*` to Start,
+  `sign_in_*` to SignIn, `page_*` and `picture` to Page), then releases, retires the copy and looks for what is
+  left (`leftovers.ts`: a listener on its port, a process working in its folder, a container of a stack started
+  from it). It never starts a stack whose draft has a `fixedComposeName`.
+- **`takeover.ts`** is the engine-side defence behind the guard: it records the containers of the stacks Notice named
+  (`RepoFacts.composeNames`) and, after the start, says whether one was recreated or now mounts the copy's folder.
+  The copy is torn down and the Copy row fails; `tookOver` is kept in the record for Repair, which tries nothing
+  again without a changed start.
+- **The draft's commit** (`branch.ts`) is made on `baseSha` by `10db` after a proof and kept at
+  `refs/10db/onboarding/<projectId>`; a draft equal to the base's file makes none and the run ends `committed`. The
+  record is written first, then the picture (0600), then the ref; `recover` keeps the ref again when only it lags.
+- `halt` ends a run in flight as `failed` at its running row; `forget` (project archived) also retires its copy and
+  keeps the tip under `refs/10db/abandoned/`. `recover` runs after the runtime's sweep: noticing starts again, proving
+  proves again at the same `sha`.
 - Sentences go through `maskedProse`, never an env value.

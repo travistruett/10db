@@ -29,6 +29,9 @@ export const DEV_UI_READS: readonly string[] = [
   '/projects/:projectId/commands/shot',
   // The run Notice and Prove keep, and each project's status: database reads.
   '/projects/:projectId/onboarding',
+  '/projects/:projectId/onboarding/picture',
+  '/projects/:projectId/onboarding/file',
+  '/projects/:projectId/onboarding/log',
   '/app-status',
   '/events',
   '/events/head',

@@ -865,6 +865,8 @@ export function createServices(deps: {
       deps.state.write((ctx) => {
         archiveProject(ctx, projectId);
       });
+      // Its run, copy, picture and record go with it.
+      void deps.onboarding.forget(projectId);
       // A live eval is the builder's spend in this checkout: it ends with the project's work, its stop command run
       // in the background. Both always run, so a sweep that fails to stop never leaves its live run going; each
       // settles on its own and its failure is the stop's own to record.
@@ -1634,6 +1636,34 @@ export function createServices(deps: {
     backgroundOnboarding: (projectId) => {
       getProject(db, projectId);
       deps.onboarding.background(projectId);
+    },
+    retryOnboarding: (projectId) => {
+      getProject(db, projectId);
+      return deps.onboarding.retry(projectId);
+    },
+    stopOnboarding: (projectId) => {
+      getProject(db, projectId);
+      return deps.onboarding.halt(projectId);
+    },
+    speedUpOnboarding: async (projectId, stops) => {
+      getProject(db, projectId);
+      await deps.onboarding.speedUp(projectId, stops);
+    },
+    onboardingPicture: (projectId) => {
+      getProject(db, projectId);
+      const picture = deps.onboarding.picture(projectId);
+      if (picture === null) throw new NotFoundError('onboarding picture', projectId);
+      return new Uint8Array(picture);
+    },
+    onboardingFile: async (projectId) => {
+      getProject(db, projectId);
+      const file = await deps.onboarding.file(projectId);
+      if (file === null) throw new NotFoundError('onboarding file', projectId);
+      return file;
+    },
+    onboardingLog: (projectId) => {
+      getProject(db, projectId);
+      return { text: deps.onboarding.log(projectId) };
     },
     appStatuses: () => [...deps.onboarding.statuses()],
     testProjectCommands: (projectId, answer) => {

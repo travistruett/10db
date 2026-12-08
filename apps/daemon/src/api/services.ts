@@ -1,6 +1,9 @@
 import type {
   OnboardingRunDto,
   OnboardingStartBody,
+  OnboardingFileDto,
+  OnboardingLogDto,
+  AppTarget,
   ProjectAppStatusDto,
   AdmissionDto,
   AppAnswer,
@@ -845,6 +848,18 @@ export interface ApiServices extends PlanRecordServices {
   startOnboarding(projectId: ProjectId, body: OnboardingStartBody): OnboardingRunDto;
   /** Keep Going in the Background. */
   backgroundOnboarding(projectId: ProjectId): void;
+  /** Try Again: the next attempt of a run that failed; a run in flight is a conflict. */
+  retryOnboarding(projectId: ProjectId): OnboardingRunDto;
+  /** Stop: ends the run in flight, its copy torn down. */
+  stopOnboarding(projectId: ProjectId): Promise<OnboardingRunDto | null>;
+  /** Stops another copy's app so a proof waiting for room goes on. */
+  speedUpOnboarding(projectId: ProjectId, stops: AppTarget): Promise<void>;
+  /** The proof's picture; NotFoundError when there is none. */
+  onboardingPicture(projectId: ProjectId): Uint8Array<ArrayBuffer>;
+  /** The draft as a file, and its change to the base's; NotFoundError when there is no draft. */
+  onboardingFile(projectId: ProjectId): Promise<OnboardingFileDto>;
+  /** The masked last lines of the log of what runs now. */
+  onboardingLog(projectId: ProjectId): OnboardingLogDto;
   /** Every live project's app status: whether a run is going, its state and the health line's. */
   appStatuses(): ProjectAppStatusDto[];
   /** Test in a Copy: starts the run and returns at once. */
