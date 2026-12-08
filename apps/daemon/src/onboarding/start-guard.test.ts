@@ -143,6 +143,62 @@ describe('the fixed compose name guard', () => {
       { Makefile: `up:\n${COMPOSE_UP}`, 'package.json': '{"scripts":{"up":"make up"}}' },
       'npm run up',
     ],
+    [
+      'a pinned -p beside a TENDB test',
+      {
+        Makefile:
+          'up:\n\t@[ -n "$(TENDB_COPY_ID)" ] && echo copy\n\tdocker compose -p shop up -d\n',
+      },
+    ],
+    [
+      '-p through a variable holding a literal',
+      { Makefile: 'P := shop\nup:\n\tdocker compose -p $(P) up -d\n' },
+    ],
+    [
+      'a variable holding the whole compose command',
+      { Makefile: 'DC := docker compose -p shop\nup:\n\t$(DC) up -d\n' },
+    ],
+    [
+      '-p on a continued line',
+      {
+        Makefile:
+          'up:\n\t@[ -n "$(TENDB_COPY_ID)" ] && echo copy\n\tdocker compose \\\n\t  -p shop up -d\n',
+      },
+    ],
+    [
+      'COMPOSE_PROJECT_NAME exported by a script',
+      {
+        Makefile: 'up:\n\t@[ -n "$(TENDB_COPY_ID)" ] && echo copy\n\tbash scripts/up.sh\n',
+        'scripts/up.sh': 'export COMPOSE_PROJECT_NAME=shop\ndocker compose up -d\n',
+      },
+    ],
+    [
+      'an override of COMPOSE_PROJECT_NAME',
+      {
+        Makefile:
+          'override COMPOSE_PROJECT_NAME := shop\nup:\n\t@[ -n "$(TENDB_COPY_ID)" ] && echo copy\n\tdocker compose up -d\n',
+      },
+    ],
+    [
+      'COMPOSE_PROJECT_NAME inline on the recipe line',
+      {
+        Makefile:
+          'up:\n\t@[ -n "$(TENDB_COPY_ID)" ] && echo copy\n\tCOMPOSE_PROJECT_NAME=shop docker compose up -d\n',
+      },
+    ],
+    ['-p from a variable no copy sets', { Makefile: 'up:\n\tdocker compose -p $(STACK) up -d\n' }],
+    ['a command word that is an unset variable', { Makefile: 'up:\n\t$(DC) up -d\n' }],
+    ['another runner', { Makefile: 'up:\n\tjust up\n' }],
+    [
+      'a script that runs make',
+      { Makefile: 'up:\n\tbash scripts/up.sh\n', 'scripts/up.sh': 'make -C infra up\n' },
+    ],
+    [
+      'a copy variable named only in a trailing comment',
+      {
+        Makefile: `IN_COPY := 1 # TENDB_COPY_ID\nup:\nifdef IN_COPY\n${COMPOSE_UP}else\n${COMPOSE_UP}endif\n`,
+      },
+    ],
   ])('names the stack when it reads %s as fixed', async (_name, files, start) => {
     expect(await fixedName({ 'docker-compose.yml': SHOP, ...files }, start)).toBe('shop');
   });
@@ -176,6 +232,13 @@ describe('the fixed compose name guard', () => {
       await fixedName({
         ...files,
         Makefile: 'up:\n\tdocker compose -p "$(TENDB_COPY_NAME)" up -d\n',
+      }),
+    ).toBeNull();
+    // A name from a variable a copy sets is the copy's, resolved through the Makefile's own.
+    expect(
+      await fixedName({
+        ...files,
+        Makefile: 'P := $(TENDB_COPY_NAME)\nup:\n\tdocker compose -p $(P) up -d\n',
       }),
     ).toBeNull();
     expect(

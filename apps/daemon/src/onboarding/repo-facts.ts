@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { packageManagerOf } from '../folders';
 import type { Git } from '../git';
 import { Framework, inferServeCommand, readServePackages } from '../preview';
-import { composeFact, composeNameIn, projectNameIn } from './compose-facts';
+import { composeFact, composeNameIn, projectNamesIn } from './compose-facts';
 import {
   includedMakefiles,
   makeRecipe,
@@ -227,20 +227,20 @@ export async function readRepoFacts(
       composeNames.push(`(${file})`);
       continue;
     }
-    const name = composeNameIn(found.text);
-    if (name !== null) composeNames.push(name);
     const fact = composeFact(found.text);
     if (fact !== null) composes.push({ file, fact });
-    else if (name === null) composeNames.push(`(${file})`);
+    // The raw text answers when the schema read lost the name, and the schema read when the raw text did.
+    const name = composeNameIn(found.text) ?? fact?.name ?? null;
+    if (name !== null) composeNames.push(name);
+    else if (fact === null) composeNames.push(`(${file})`);
   }
   const envFiles: string[] = [];
   for (const file of ENV_FILES.filter((f) => fileSet.has(f))) {
     envFiles.push(file);
-    const name = projectNameIn((await text(file)) ?? '');
-    if (name !== null) composeNames.push(name);
+    // A value that is a variable names no stack Notice can read; the guard judges that where it is set.
+    const names = projectNamesIn((await text(file)) ?? '').filter((n) => !n.includes('$'));
+    composeNames.push(...names);
   }
-  const makefileName2 = projectNameIn(makefile);
-  if (makefileName2 !== null) composeNames.push(makefileName2);
 
   const web = (await readServePackages(deps.git, repo, sha)).flatMap((pkg) => {
     const serve = inferServeCommand(pkg, project.previewCommand);

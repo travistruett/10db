@@ -77,13 +77,15 @@ export function makeVariants(makefile: string): MakeVariant[] {
 }
 
 /**
- * The Makefile without its comments: a whole-line comment (a recipe's too) and a trailing one. A `#` after a
- * `$` or inside a quoted word is not a comment, but a miss there only hides text, which fails closed.
+ * The Makefile as make reads it for rules: backslash-continued lines joined into one, and a whole-line comment
+ * (a recipe's too) blanked. A trailing `#` is kept, since a `#` inside a quoted word or after a `$` is not a
+ * comment and cutting there would hide text; readers that must not see a comment's words cut it themselves.
  */
 export function withoutMakeComments(makefile: string): string {
   return makefile
+    .replace(/\\\r?\n[ \t]*/g, ' ')
     .split('\n')
-    .map((line) => (/^\s*[@+-]*\s*#/.test(line) ? '' : line.replace(/(?<![$\\])\s#.*$/, '')))
+    .map((line) => (/^\s*[@+-]*\s*#/.test(line) ? '' : line))
     .join('\n');
 }
 

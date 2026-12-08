@@ -91,17 +91,17 @@ export function composeFact(text: string): ComposeFact | null {
 }
 
 /**
- * The stack names a compose file's text gives, read line by line so a file that is not valid YAML or too odd
- * for `composeFact` still yields its top-level `name:`.
+ * The stack name a compose file's text gives, read line by line so a file that is not valid YAML or too odd
+ * for `composeFact` still yields its top-level `name:` (quoted or not, with a space before the colon).
  */
 export function composeNameIn(text: string): string | null {
-  const found = /^name:[ \t]*["']?([^\s"'#]+)/m.exec(text);
+  const found = /^["']?name["']?[ \t]*:[ \t]*["']?([^\s"'#,}]+)/m.exec(text);
   return found?.[1] ?? null;
 }
 
-/** The `COMPOSE_PROJECT_NAME` an env file or Makefile sets, whatever its value. */
-export function projectNameIn(text: string): string | null {
-  const found =
-    /^[ \t]*(?:export[ \t]+)?COMPOSE_PROJECT_NAME[ \t]*[:?]?=[ \t]*["']?([^\s"'#]+)/m.exec(text);
-  return found?.[1] ?? null;
+/** Every value `COMPOSE_PROJECT_NAME` is set to in a text, in a file, a Makefile, a recipe or a script. */
+export function projectNamesIn(text: string): string[] {
+  return [...text.matchAll(/\bCOMPOSE_PROJECT_NAME[ \t]*[:?]?=[ \t]*["']?([^\s"';]+)/g)].flatMap(
+    (m) => m[1] ?? [],
+  );
 }

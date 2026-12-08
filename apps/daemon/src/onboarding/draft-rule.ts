@@ -1,5 +1,6 @@
 import type { OnboardingFact, ProjectFileActions, StartVariant } from '@10db/contracts';
 import { CONVENTIONAL_NAMES } from '../folders';
+import { maskedProse } from '../pictures';
 import { Framework } from '../preview';
 import type { RepoFacts } from './repo-facts';
 
@@ -124,19 +125,22 @@ export function draftProjectFile(facts: RepoFacts): Draft {
 
   const start = actions.app?.command ?? null;
   const guard = start === null ? null : facts.startGuard(start);
-  const names = [...facts.composeNames, ...(guard?.names ?? [])];
-  // Fails closed: a stack name is fixed unless the start was read and branches on a copy's variable. A start
-  // that was read whole and never mentions compose can't be starting the stack, and nor can a framework's serve.
+  const names = [...facts.composeNames];
+  // Fails closed. A name the start pins (`-p shop`, COMPOSE_PROJECT_NAME) fixes the stack whatever the recipe
+  // branches on. Otherwise a stack name is fixed unless the start was read and branches on a copy's variable; a
+  // start read whole that never mentions compose can't be starting the stack, and nor can a framework's serve.
   const fixedComposeName =
-    names.length === 0
-      ? null
-      : stackOnly
-        ? (names[0] ?? null)
-        : guard === null || framework !== undefined
-          ? null
-          : !guard.copyAware && (guard.unread || guard.mentionsCompose)
-            ? (names[0] ?? null)
-            : null;
+    guard !== null && guard.names.length > 0
+      ? (guard.names[0] ?? null)
+      : names.length === 0
+        ? null
+        : stackOnly
+          ? (names[0] ?? null)
+          : guard === null || framework !== undefined
+            ? null
+            : !guard.copyAware && (guard.unread || guard.mentionsCompose)
+              ? (names[0] ?? null)
+              : null;
 
   const makeTarget = start === null ? null : /^make\s+(\S+)/.exec(start)?.[1];
   const found = facts.makeVariants.find((v) => v.target === makeTarget);
@@ -226,9 +230,10 @@ function factLines(
   const web = facts.procfile.find((p) => p.name === 'web');
   if (web !== undefined)
     lines.push(
-      fact(`Procfile starts web with ${code(web.command.replace(/^(?:\w+=\S*\s+)+/, ''))}`, [
-        'Procfile',
-      ]),
+      fact(
+        `Procfile starts web with ${code(maskedProse(web.command.replace(/^(?:\w+=\S*\s+)+/, '')))}`,
+        ['Procfile'],
+      ),
     );
   if (facts.devcontainer !== null && facts.devcontainer.forwardPorts.length > 0)
     lines.push(
