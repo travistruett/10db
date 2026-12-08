@@ -263,7 +263,7 @@ export function AppCommandsCard({
       {setup === undefined ? null : (
         <SettingRow
           label="Setup Command"
-          description="10db does not run setup yet."
+          description="Runs before the app in each pass's copy. Not yet in a task's copy or Test in a Copy."
           searchTerms={[]}
         >
           <FromFile label="Setup Command" action={setup} />
