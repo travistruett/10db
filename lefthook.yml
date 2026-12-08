@@ -11,7 +11,7 @@ pre-commit:
       run: pnpm exec vp fmt --check --no-error-on-unmatched-pattern {staged_files}
     - name: lint
       glob: '*.{ts,tsx,js,mjs,cjs}'
-      run: pnpm exec vp lint --deny-warnings {staged_files}
+      run: pnpm exec vp lint --deny-warnings --no-error-on-unmatched-pattern {staged_files}
     - name: cargo-fmt
       glob: '*.rs'
       run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check

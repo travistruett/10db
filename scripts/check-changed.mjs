@@ -588,7 +588,11 @@ async function main() {
   if (sourceChanged)
     failed.push(
       ...(await runTogether([
-        { name: 'lint', command: 'pnpm', args: ['exec', 'vp', 'check', '--no-fmt'] },
+        {
+          name: 'lint',
+          command: 'pnpm',
+          args: ['exec', 'vp', 'check', '--no-fmt', '--deny-warnings'],
+        },
       ])),
     );
   // The tests run alone, so their output streams to the log as they run; and the UI's wait timeouts

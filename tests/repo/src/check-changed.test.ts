@@ -416,7 +416,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
       // The type-aware lint reads the whole repo's types, so it is one `vp check` however many
       // packages changed.
       expect(commands.filter((c) => c.startsWith('pnpm exec vp check'))).toEqual([
-        'pnpm exec vp check --no-fmt',
+        'pnpm exec vp check --no-fmt --deny-warnings',
       ]);
     } finally {
       chmodSync(join(dir, 'apps/x/locked'), 0o755);
