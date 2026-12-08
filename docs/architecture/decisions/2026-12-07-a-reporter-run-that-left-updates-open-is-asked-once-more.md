@@ -25,13 +25,27 @@ A Codex account lacks one thing: 10db can't say that its Linear server failed to
 
 The Ampsio project's updates kept failing with "the session ended without recording" and went through on a later
 try. That text replaced whatever happened (a refused `report_linear_post`, a refused `save_comment`, a session
-error), and nothing was logged, so the failures could not be explained afterwards. The daemon's log around two of
-the failures (2026-12-08 02:29 and 04:14 UTC, AMP-182) holds no `linear-reporter` line naming a cause, only MCP
-OAuth status lines. So the cause is not established. The likely ones, from the code: the agent on a Codex account
-stops before `save_comment` or changes 10db's text, which the guard refuses; the Codex session's Linear server
-fails to start without 10db noticing; or a refused `report_linear_post` or a session error whose reason was
-dropped. The warning line "a reporter run ended without recording" (component `linear-reporter`) names the cause
-of the next failure.
+error), and nothing was logged, so the failures could not be explained afterwards.
+
+What the evidence names. Before this change, a run that took its updates and ended its turn normally failed them
+with "the session ended without recording" in one case only: `reachOutcome` read `reached`, so the run had a
+Linear call answered or allowed, and the updates were still pending. Ampsio's Linear server (`linear-ampsio`, over
+HTTP) signs in with OAuth (the daemon's log around the failures shows its MCP OAuth status lines), not with a
+static `Authorization` header, so `authorizedLinearServer` finds nothing 10db can write with and the run's
+`writer` is null. On such a
+run `report_linear_post` records nothing: it hands back 10db's comment as a `save_comment` to make, and the
+update is recorded only when the guard lets that call out with exactly 10db's text. So each of those failures
+was a Codex agent that reached Linear and then ended its turn before a `save_comment` carrying 10db's text went
+through. The 02:29 variant ("without calling Linear") is the same agent ending its turn before any Linear call,
+with the account's Linear signed in (`reachOutcome`'s `retry`). A later try's fresh session usually finished the
+steps, which is why retries cleared it. It is specific to an account whose agent carries the comment; a Claude
+or Codex account whose Linear entry carries a key 10db can use gets 10db's own write and can't fail this way.
+
+What it does not name: which step the agent left out (no `report_linear_post`, a refused one, no `save_comment`,
+or one whose text the guard refused), or a Linear server that failed to start in the Codex session. The log
+around two of the failures (2026-12-08 02:29 and 04:14 UTC, AMP-182) has no `linear-reporter` line, because the
+old code logged none. The warning line "a reporter run ended without recording" (component `linear-reporter`)
+now names the step on the next failure, and the second ask finishes the run when the agent merely stopped.
 
 One more turn in a session that has already read the issue is cheap, and finishes a run whose agent stopped part
 of the way. It can't write a comment twice: a row is recorded before its comment goes out, and only pending rows
