@@ -6,7 +6,10 @@ import { isDirectoryInside } from './worktree-seed';
 
 export interface IncludeResult {
   readonly copied: number;
-  /** Paths left out: already in the copy, not a regular file in the checkout, or under a link. */
+  /**
+   * Paths left out: already in the copy, under a link on either side, or in the checkout not a regular
+   * file or one with a second hard link.
+   */
   readonly skipped: readonly string[];
 }
 
@@ -15,6 +18,10 @@ export interface IncludeResult {
  * `from` into the copy at `to`. Only regular files are copied, cloned where the volume can; a link is
  * never followed on either side, a path the copy already holds is kept, and a parent folder is made
  * only where every folder above it in the copy is a real folder inside it.
+ *
+ * A lane that worked in the checkout may have written there, so the source is held to the checkout
+ * too: every folder above the file is a real folder inside it, and the file has one name only, since a
+ * hard link could be to a file outside it.
  */
 export async function copyIncludedFiles(input: {
   readonly from: string;
@@ -22,6 +29,7 @@ export async function copyIncludedFiles(input: {
   readonly files: readonly string[];
   readonly signal: AbortSignal;
 }): Promise<IncludeResult> {
+  const realFrom = foldPathCase(realPathOf(input.from));
   const realTo = foldPathCase(realPathOf(input.to));
   let copied = 0;
   const skipped: string[] = [];
@@ -29,7 +37,7 @@ export async function copyIncludedFiles(input: {
     input.signal.throwIfAborted();
     const source = join(input.from, file);
     const target = join(input.to, file);
-    if (!(await isRegularFile(source)) || (await exists(target))) {
+    if (!(await isOwnFile(input.from, file, realFrom)) || (await exists(target))) {
       skipped.push(file);
       continue;
     }
@@ -43,9 +51,21 @@ export async function copyIncludedFiles(input: {
   return { copied, skipped };
 }
 
-async function isRegularFile(path: string): Promise<boolean> {
+/**
+ * True when `file` in `from` is a regular file with one name, under folders that are each a real
+ * folder (not a link) whose real path lies inside `realFrom`.
+ */
+async function isOwnFile(from: string, file: string, realFrom: string): Promise<boolean> {
+  let at = from;
+  for (const part of file.split('/').slice(0, -1)) {
+    at = join(at, part);
+    if (!(await isDirectoryInside(at, realFrom))) return false;
+  }
+  const source = join(from, file);
+  if (!(await isDirectoryInside(dirname(source), realFrom))) return false;
   try {
-    return (await lstat(path)).isFile();
+    const entry = await lstat(source);
+    return entry.isFile() && entry.nlink === 1;
   } catch {
     return false;
   }

@@ -96,21 +96,6 @@ export async function seedAndInstall(
         );
         seeded = false;
       }
-      if (seeded) {
-        // The git-ignored files `.worktreeinclude` names, such as `.env`: the builder opts in by writing it.
-        const included = await copyIncludedFiles({
-          from: main,
-          to: path,
-          files: await ctx.git.worktreeIncludeFiles(main),
-          signal,
-        });
-        if (included.copied > 0 || included.skipped.length > 0) {
-          ctx.logger.info(
-            { ...whose, path, copied: included.copied, skipped: included.skipped },
-            'worktree include files copied',
-          );
-        }
-      }
     } catch (error) {
       return { failed: 'seed', error };
     }
@@ -120,6 +105,25 @@ export async function seedAndInstall(
       { ...whose, path, dirs },
       'worktree not seeded: a shared lane may have written the main checkout; a pnpm install builds node_modules, and nothing else is made',
     );
+  }
+  try {
+    // The git-ignored files `.worktreeinclude` names, such as `.env`: the builder opts in by writing it.
+    // Copied whether or not the directories were cloned: a lane cannot write `.env` files, which
+    // the sandbox denies it, and the copy takes only the checkout's own regular files (`copyIncludedFiles`).
+    const included = await copyIncludedFiles({
+      from: main,
+      to: path,
+      files: await ctx.git.worktreeIncludeFiles(main),
+      signal,
+    });
+    if (included.copied > 0 || included.skipped.length > 0) {
+      ctx.logger.info(
+        { ...whose, path, copied: included.copied, skipped: included.skipped },
+        'worktree include files copied',
+      );
+    }
+  } catch (error) {
+    return { failed: 'seed', error };
   }
   if (signal.aborted) return { seeded, dirs, installMakes, installed: { kind: 'aborted' } };
   const results: DependencyRefresh[] = [];

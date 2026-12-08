@@ -6546,6 +6546,8 @@ export function createGit(opts: GitOptions = {}): Git {
       } catch {
         return [];
       }
+      // No `--directory`: it names a wholly matched folder (`secrets/`) in place of its files, and
+      // every untracked folder above a match, and only files are copied.
       const named = (
         await git(c, ['ls-files', '-z', '--others', '--ignored', `--exclude-from=${include}`])
       )
