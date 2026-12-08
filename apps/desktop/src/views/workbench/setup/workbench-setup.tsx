@@ -88,18 +88,19 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
       </Text>
     );
 
-  if (read.isPending)
-    return (
-      <Stack gap="md" w="100%" maw={CONTENT_WIDTH_PX[ContentWidth.Reading]} mx="auto">
-        {heading}
-        <Group gap="sm">
-          <Loader size="sm" />
-          <Text size="sm" c="dimmed" role="status">
-            Reading the repository…
-          </Text>
-        </Group>
-      </Stack>
-    );
+  const readingScreen = (
+    <Stack gap="md" w="100%" maw={CONTENT_WIDTH_PX[ContentWidth.Reading]} mx="auto">
+      {heading}
+      <Group gap="sm">
+        <Loader size="sm" />
+        <Text size="sm" c="dimmed" role="status">
+          Reading the repository…
+        </Text>
+      </Group>
+    </Stack>
+  );
+
+  if (read.isPending) return readingScreen;
   if (read.isError)
     return (
       <Stack gap="md" w="100%" maw={CONTENT_WIDTH_PX[ContentWidth.Reading]} mx="auto">
@@ -150,13 +151,22 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
     if (on && !areasOn && setup.areas.pages.some((page) => page.name === name))
       setRebuildEdit(true);
   };
+<<<<<<< 582df1eb6e5aba58e9555e04c60374d2c32df2a3
   if (!offered && suggestions.length === 0)
+||||||| ae8d12dc6
+  if (!offered && setup.settings.length === 0)
+=======
+  const nothing = !offered && setup.settings.length === 0;
+  // An earlier read that found nothing says nothing about the one under way.
+  if (nothing && reading) return readingScreen;
+  if (nothing)
+>>>>>>> c6cc541bc23b29645ba3cae23d97dedc8abe476d
     return (
       <Stack gap="md">
         {onCancel === undefined ? <TitleRow title="UI Workbench" /> : null}
         <EmptyState
           icon={IconTools}
-          title="No pages found"
+          title={hasPages ? 'No new pages' : 'No pages found'}
           action={{
             label: 'Open Areas and Hazards',
             icon: IconMap2,
@@ -168,7 +178,9 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
             },
           }}
         >
-          {`10db read ${project.name} and found no routes to work through. A page is an area with a route.`}
+          {hasPages
+            ? `10db read ${project.name} and found nothing to change.`
+            : `10db read ${project.name} and found no routes to work through. A page is an area with a route.`}
         </EmptyState>
         {back === null ? null : <Group justify="flex-end">{back}</Group>}
       </Stack>
@@ -191,7 +203,9 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
   return (
     <Stack gap="lg" w="100%" maw={CONTENT_WIDTH_PX[ContentWidth.Reading]} mx="auto">
       {heading}
-      {!offered ? null : (
+      {!offered ? (
+        <Text size="sm">No new pages found.</Text>
+      ) : (
         <Stack gap="sm">
           {hasPages && rebuildOffered ? (
             <Checkbox

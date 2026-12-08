@@ -13,13 +13,14 @@ import {
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
-import { ActionIcon, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Stack, Text, Tooltip } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { closePreview } from '../../desktop/preview';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  setupKeys,
   useAbandonPass,
   useAddPages,
   useRetryPassCopy,
@@ -61,8 +62,11 @@ import type { WorkbenchSearch } from './workbench-search';
  */
 function StartPageHeader({
   project,
+  onFindPages,
 }: {
   /** The project's name, which the icons-only rail does not show. */ readonly project?: string;
+  /** Draws Find Pages; given only where the project's pages are listed. */
+  readonly onFindPages?: () => void;
 }) {
   return (
     <>
@@ -73,22 +77,29 @@ function StartPageHeader({
       <PageIntro
         description="Work through pages with the agents, live."
         actions={
-          <Tooltip label="App Preview Settings" withArrow>
-            <ActionIcon
-              variant="default"
-              size={30}
-              aria-label="App Preview Settings"
-              renderRoot={(props) => (
-                <Link
-                  {...props}
-                  to="/settings/$section"
-                  params={{ section: SettingsSectionKey.PagesAndPictures }}
-                />
-              )}
-            >
-              <IconSettings size={16} stroke={1.5} />
-            </ActionIcon>
-          </Tooltip>
+          <>
+            {onFindPages === undefined ? null : (
+              <Button variant="default" size="xs" onClick={onFindPages}>
+                Find Pages
+              </Button>
+            )}
+            <Tooltip label="App Preview Settings" withArrow>
+              <ActionIcon
+                variant="default"
+                size={30}
+                aria-label="App Preview Settings"
+                renderRoot={(props) => (
+                  <Link
+                    {...props}
+                    to="/settings/$section"
+                    params={{ section: SettingsSectionKey.PagesAndPictures }}
+                  />
+                )}
+              >
+                <IconSettings size={16} stroke={1.5} />
+              </ActionIcon>
+            </Tooltip>
+          </>
         }
       />
     </>
@@ -107,6 +118,8 @@ export interface WorkbenchActions {
   readonly retryCopy: () => Promise<unknown>;
   /** Turns Allow Localhost on for the project: `PATCH /projects/:projectId`. */
   readonly allowLocalhost: () => Promise<unknown>;
+  /** Reads the repository for pages again: `POST /projects/:projectId/workbench-setup`. */
+  readonly findPages: () => Promise<unknown>;
 }
 
 export interface WorkbenchScreenProps {
@@ -215,8 +228,19 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
   if (live === null || !passHoldsTasks(live.pass.state))
     return (
       <Stack gap="md">
-        <StartPageHeader project={project.name} />
-        <WorkbenchSetupModal project={project} opened={dialog === 'setup'} onClose={closeDialog} />
+        <StartPageHeader
+          project={project.name}
+          onFindPages={() => {
+            void actions.findPages();
+            setDialog('setup');
+          }}
+        />
+        <WorkbenchSetupModal
+          project={project}
+          opened={dialog === 'setup'}
+          onClose={closeDialog}
+          returnFocus
+        />
         {closed === null ? null : (
           <Text size="sm" role="status">
             {`${closed.name} finished; its work is on ${closed.returnBranch}.`}
@@ -358,6 +382,7 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
   const abandoning = useAbandonPass();
   const retrying = useRetryPassCopy();
   const patching = usePatchProject(project.id);
+  const queryClient = useQueryClient();
   const passId = (): PassViewDto['pass']['id'] => {
     const view = live.data;
     if (view === null || view === undefined)
@@ -388,6 +413,7 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
     abandon: () => abandoning.mutateAsync(passId()),
     retryCopy: () => retrying.mutateAsync(passId()),
     allowLocalhost: () => patching.mutateAsync({ sandboxLoopback: true }),
+    findPages: () => queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) }),
   };
   // A read that failed with nothing read before says why; a refetch that fails keeps what was read, so
   // a daemon blip never takes the pass, and its drafts, off the screen. The picker needs what Start Pass

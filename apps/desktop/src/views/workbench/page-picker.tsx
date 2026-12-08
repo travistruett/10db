@@ -159,6 +159,7 @@ export function PagePicker(props: PagePickerProps) {
         kind: 'page',
         aside: changedLine(page, now),
         notes: [
+          ...(page.noRouteReason === undefined ? [] : [page.noRouteReason]),
           ...(page.heldBy === null ? [] : [`Waits for ${page.heldBy.title}`]),
           ...(blocked === null ? [] : [blocked]),
         ],

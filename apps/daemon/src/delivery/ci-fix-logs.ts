@@ -5,10 +5,12 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import type { BatchId } from '@10db/contracts';
+import { BatchId } from '@10db/contracts';
+import type { Logger } from '../log';
 
 /**
  * The folder in a fix batch's copy that holds its failing jobs' full logs. A lane reads its own copy
@@ -29,9 +31,51 @@ export class CiLogsPathTakenError extends Error {
   }
 }
 
-/** Where a fix batch's logs wait, outside any copy, until its worktree is cut. */
+const STAGED_CI_LOGS = 'ci-logs';
+
+/** Where a fix batch's logs are staged, outside any copy, for as long as its worktree may be cut. */
 export function stagedCiLogsDir(worktreeRoot: string, batchId: BatchId): string {
-  return join(worktreeRoot, 'ci-logs', batchId);
+  return join(worktreeRoot, STAGED_CI_LOGS, batchId);
+}
+
+/**
+ * Removes the staged logs of a batch that is never cut again: a finished one, or one that is deleted
+ * or was never made. A failure is only logged: the next start's sweep tries again.
+ */
+export function removeStagedCiLogs(worktreeRoot: string, batchId: BatchId, logger: Logger): void {
+  try {
+    // eslint-disable-next-line no-restricted-syntax -- only 10db fills this tree, with a few logs
+    rmSync(stagedCiLogsDir(worktreeRoot, batchId), { recursive: true, force: true });
+  } catch (error) {
+    logger.warn(
+      { batchId, err: error instanceof Error ? error.message : String(error) },
+      'staged CI logs not removed',
+    );
+  }
+}
+
+/** Removes the staged logs of every batch not in `keep`. An entry not named for a batch stays. */
+export function sweepStagedCiLogs(
+  worktreeRoot: string,
+  keep: ReadonlySet<BatchId>,
+  logger: Logger,
+): void {
+  const staged = join(worktreeRoot, STAGED_CI_LOGS);
+  let names: string[];
+  try {
+    if (!existsSync(staged)) return;
+    names = readdirSync(staged);
+  } catch (error) {
+    logger.warn(
+      { err: error instanceof Error ? error.message : String(error) },
+      'staged CI logs not swept',
+    );
+    return;
+  }
+  for (const name of names) {
+    const id = BatchId.safeParse(name);
+    if (id.success && !keep.has(id.data)) removeStagedCiLogs(worktreeRoot, id.data, logger);
+  }
 }
 
 /** Saves each log, by file name, in `dir`. */
