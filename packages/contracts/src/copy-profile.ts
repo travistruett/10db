@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import type { CopyId, CopyName } from './local-copy';
+import {
+  COPY_ID_VARIABLE,
+  COPY_NAME_VARIABLE,
+  PLACE_VARIABLE,
+  type CopyId,
+  type CopyName,
+} from './local-copy';
+import { inOwnShell } from './own-shell';
 import { action } from './project-file-action';
 
 // A project whose copies run their app in Docker Compose names the stack in `10db.json`'s `copy`
@@ -24,7 +31,13 @@ const ServiceName = z
   .string()
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/, 'A service name is letters, digits, _, . and -');
 
-const HealthPath = z.string().regex(/^\/[^\s]*$/, 'A health path starts with / and has no spaces');
+const HealthPath = z
+  .string()
+  .regex(/^\/[^\s\\]*$/, 'A health path starts with / and has no spaces or backslashes')
+  .refine(
+    (path) => !path.startsWith('//'),
+    'A health path stays on the app: it does not start with //',
+  );
 
 export const CopyProfile = z.strictObject({
   compose: z.strictObject({
@@ -49,8 +62,6 @@ export function composeProjectFor(copyId: CopyId, name: CopyName | null): string
   return name ?? `10db-${copyId}`;
 }
 
-const inOwnShell = (command: string): string => `sh -c '${command.replaceAll("'", "'\\''")}'`;
-
 /** `docker compose` for the copy's stack, with the profile's files, in the copy's folder. */
 function composeCommand(profile: CopyProfile): string {
   const { files, envFile } = profile.compose;
@@ -61,10 +72,13 @@ function composeCommand(profile: CopyProfile): string {
   ].join(' ');
 }
 
+/** Stops a command that runs outside a copy, where no stack is named for it. */
+const COPY_ONLY_GUARD = `: "\${${COMPOSE_PROJECT_VARIABLE}:?10db names each copy stack; this runs only in a copy}"`;
+
 /** What starts a copy's app: its prepare command, then the stack up under the copy's name. */
 export function profileStartCommand(profile: CopyProfile): string {
   return [
-    `: "\${${COMPOSE_PROJECT_VARIABLE}:?10db names each copy stack; this runs only in a copy}"`,
+    COPY_ONLY_GUARD,
     ...(profile.prepare === undefined ? [] : [inOwnShell(profile.prepare.command)]),
     `${composeCommand(profile)} up -d --remove-orphans`,
   ].join(' && ');
@@ -74,6 +88,7 @@ export function profileStartCommand(profile: CopyProfile): string {
 export function profileSignInCommand(profile: CopyProfile): string | null {
   const { signIn } = profile;
   if (signIn === undefined) return null;
-  const told = ['TENDB_APP_URL', 'TENDB_COPY_ID', 'TENDB_COPY_NAME', 'TENDB_PLACE', 'PORT'];
-  return `${composeCommand(profile)} exec -T ${told.map((name) => `-e ${name}`).join(' ')} ${signIn.service} ${inOwnShell(signIn.command)}`;
+  // `TENDB_APP_URL` stays a string: its home, `entities.ts`, imports this module's parent.
+  const told = ['TENDB_APP_URL', COPY_ID_VARIABLE, COPY_NAME_VARIABLE, PLACE_VARIABLE, 'PORT'];
+  return `${COPY_ONLY_GUARD} && ${composeCommand(profile)} exec -T ${told.map((name) => `-e ${name}`).join(' ')} ${signIn.service} ${inOwnShell(signIn.command)}`;
 }

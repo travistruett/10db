@@ -91,7 +91,7 @@ const PILOT = CopyProfile.parse({
 /** Runs `command` through `sh` with a stub `docker` first on PATH that prints its argv, one per line. */
 function runWithStubDocker(command: string, env: Record<string, string>) {
   const bin = join(dir, 'bin');
-  mkdirSync(bin);
+  mkdirSync(bin, { recursive: true });
   writeFileSync(
     join(bin, 'docker'),
     '#!/bin/sh\nfor a in "$@"; do printf "docker:%s\\n" "$a"; done\n',
@@ -130,11 +130,15 @@ describe('the compose commands 10db builds from a copy profile', () => {
     ]);
   });
 
-  it('start refuses outside a copy, before anything runs', () => {
-    const run = runWithStubDocker(profileStartCommand(PILOT), withRunTarget({}, {}, noCopyName));
-    expect(run.status).not.toBe(0);
-    expect(run.stdout).toBe('');
-    expect(run.stderr).toContain('this runs only in a copy');
+  it('start and sign-in refuse outside a copy, before anything runs', () => {
+    // An inherited project name must not stand in for the copy's.
+    const outside = withRunTarget({ TENDB_COMPOSE_PROJECT: 'amps' }, {}, noCopyName);
+    for (const command of [profileStartCommand(PILOT), profileSignInCommand(PILOT) ?? '']) {
+      const run = runWithStubDocker(command, outside);
+      expect.soft(run.status).not.toBe(0);
+      expect.soft(run.stdout).toBe('');
+      expect.soft(run.stderr).toContain('this runs only in a copy');
+    }
   });
 
   it('sign-in runs its command inside the named service with the place variables', () => {
@@ -162,13 +166,5 @@ describe('the compose commands 10db builds from a copy profile', () => {
       'docker:-c',
       "docker:python manage.py dev_login 'x y'",
     ]);
-  });
-
-  it('names no compose project outside a copy, even when the project env sets one', () => {
-    const env = withRunTarget({ TENDB_COMPOSE_PROJECT: 'amps' }, {}, noCopyName);
-    expect(env['TENDB_COMPOSE_PROJECT']).toBeUndefined();
-    expect(withRunTarget({}, { copyId }, noCopyName)['TENDB_COMPOSE_PROJECT']).toBe(
-      '10db-0123456789ab',
-    );
   });
 });

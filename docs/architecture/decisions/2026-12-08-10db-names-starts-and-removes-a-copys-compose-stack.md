@@ -5,7 +5,7 @@
 
 ## Decision
 
-**Built (the profile and the commands); designed, not built: starting through it, the port check and removal.**
+**Built: the profile, the commands built from it, and the variable. Designed, not built: the port check, the health probe, run records and removal. `copyStartCommand` already returns the profile's start for a project that has one.**
 
 - **`10db.json` gains an optional `copy` section** (strict, like the rest): `compose` (`files`, an optional
   `envFile`, the `web` service and container port, and up to four `health` paths), `prepare`, `signIn` (an
@@ -20,7 +20,7 @@
 - **The stack is named `TENDB_COMPOSE_PROJECT`**, the copy's readable name (else `10db-<copy id>`). Every
   command in a copy is told it, and it is unset outside one. 10db never sets `COMPOSE_PROJECT_NAME`, so a
   project's own one-off `compose run` keeps joining its shared stack. The start refuses to run without the
-  variable, so it cannot name the builder's stack.
+  variable, and so does the sign-in, so neither can name the builder's stack. A health path starts with one `/`, never `//` or a backslash, so a probe cannot leave the copy's app.
 
 ## Why
 
