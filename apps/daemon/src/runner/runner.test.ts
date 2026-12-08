@@ -5557,9 +5557,12 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
     expect(spec?.profile.allowedTools).toContain(`Read(/${realpathSync(engine.repoPath)}/**)`);
     expect(spec?.profile.allowedTools).not.toContain('Read');
     expect(spec?.prompt).toContain('a bare `mktemp` fails in the sandbox');
+    // The session is told its place; the sandbox gets the project's env and applies the place itself.
+    const { TENDB_PLACE: place, ...projectEnv } = spec?.env ?? {};
+    expect(place).toBe('folder');
     expect(probe.inputs[0]).toMatchObject({
       project: { id: engine.project.id, repoPath: engine.repoPath, sandboxLoopback: false },
-      env: spec?.env,
+      env: projectEnv,
       rules: [],
       resumeProviderSessionId: null,
       configDir: join(homedir(), '.claude'),

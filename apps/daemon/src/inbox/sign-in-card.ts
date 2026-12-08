@@ -3,6 +3,9 @@ import {
   BuilderOwns,
   CARD_OPENS,
   clipText,
+  CardDecider,
+  DecisionRule,
+  Delivery,
   InboxKind,
   ProjectId,
   SAVE_DEV_LOGIN_TOOL,
@@ -34,6 +37,7 @@ import { z } from 'zod';
 import type { StateStore } from '../events';
 import { flagCard, type FlagInput, type InboxService } from './service';
 import { CardTier, decidedByBuilder, decidedByRule } from './card-tier';
+import { postNotice } from './notice';
 
 const RESOLVED = 'The dev login signed the picture browser in';
 
@@ -48,6 +52,10 @@ export interface PictureSignInFailure {
   readonly problem: string;
   readonly exitCode: number | null;
   readonly output: string;
+  /** What 10db says of its own repair of this failure; absent keeps the card's last line. */
+  readonly repairLine?: string | null;
+  /** Why 10db could not start the repair it tried; absent keeps the card's last reason. */
+  readonly refused?: string;
 }
 
 interface CardDeps {
@@ -69,15 +77,6 @@ export function signInSetupTaskOf(db: DbReader, projectId: ProjectId): TaskId | 
   const named = TaskId.safeParse(card?.detail?.[SIGN_IN_SETUP_TASK]);
   if (!named.success) return null;
   return getTask(db, named.data).status === TaskStatus.Open ? named.data : null;
-}
-
-/**
- * Whether the project has a picture sign-in card a check could close. The card that says a task is
- * writing the dev login is left out: the task's own check saves it.
- */
-export function pictureSignInCardOpen(db: DbReader, projectId: ProjectId): boolean {
-  const card = findOpenByFoldKey(db, projectId, pictureSignInFoldKey(projectId));
-  return card !== undefined && signInSetupTaskOf(db, projectId) === null;
 }
 
 /** The area the setup task names: the catch-all, else the first that is no page, else the first; null with none. */
@@ -125,14 +124,14 @@ export function signInSetupTask(project: Pick<ProjectDto, 'name' | 'areas'>): Ta
     title: `10db's pictures can sign in to ${project.name}`,
     description: [
       "10db takes pictures of this project's app signed in, and signs its browser in with a dev login: a command that prints an address which signs a browser in. Fix it in the repository: a `dev-login` target in the Makefile, or a `dev-login` script in package.json where the project has no Makefile. Change the one that is there; add it only when neither is.",
-      "10db runs it with three variables set: TENDB_APP_URL, the app's address; PORT, the port that app listens on; and, in a copy only, TENDB_COPY_ID, the id of that copy; in the builder's own folder TENDB_COPY_ID is unset. The command must sign in at $TENDB_APP_URL, and where the project gives each copy its own database (TENDB_COPY_ID set), use that copy's.",
+      "10db runs it with these variables set: TENDB_APP_URL, the app's address; PORT, the port that app listens on; TENDB_PLACE, folder or copy (branch on it); and, in a copy only, TENDB_COPY_ID, the id of that copy, for names; in the builder's own folder TENDB_COPY_ID is unset. The command must sign in at $TENDB_APP_URL, and where the project gives each copy its own database (TENDB_PLACE is copy), use that copy's.",
       "Read the repository's auth, its user model and its seed or fixture code to find how a session is made. The command must create its fictional user (an address on example.test) when it is missing, refuse to run against any database but a local dev one (a non-local database host or a production environment stops it), be safe to run again and again, and print one sign-in URL or path on the app at $TENDB_APP_URL as its last line.",
       "Never use a real person's account, email, password or token, in the command, the repository or your handoff.",
       `Commit the target or script, then call ${SAVE_DEV_LOGIN_TOOL} with the command that runs it (\`make dev-login\`, or the package manager's \`run dev-login\`). Where the project's app runs in copies, 10db proves it in a throwaway copy cut at this task's last commit: it starts the app there, runs the command, signs its picture browser in and tears the copy down. Otherwise it runs it at the app in the project's folder. It saves the command only if the browser signed in, and otherwise tells you what went wrong. Fix it, commit, and call again until it is saved. If no command can work as the project stands (the app has no way to make a session without a real person), call ${SAVE_DEV_LOGIN_TOOL} with \`cannot\`, saying what you found and what the builder must decide.`,
     ].join('\n\n'),
     acceptanceCriteria: [
       `${SAVE_DEV_LOGIN_TOOL} saved the dev login command, or was called with cannot saying what was found and what the builder must decide`,
-      'The dev login is a dev-login target or script committed in the repository, and reads TENDB_APP_URL and TENDB_COPY_ID',
+      'The dev login is a dev-login target or script committed in the repository, and reads TENDB_APP_URL, TENDB_PLACE and TENDB_COPY_ID',
       'The command creates its fictional user when it is missing and touches only the local dev database',
       'The command is safe to repeat and prints one sign-in address on the app',
       "No real person's credentials are in the command, the repository or the handoff",
@@ -178,6 +177,23 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
     cannot === null
       ? []
       : ['10db tried to set the sign-in up and could not.', ...cannotLines(cannot)];
+  const standing = findOpenByFoldKey(
+    deps.state.db,
+    failure.projectId,
+    pictureSignInFoldKey(failure.projectId),
+  )?.detail;
+  // A line or a refusal the card already carries stays until a newer one replaces it.
+  const repairLine =
+    failure.repairLine === undefined
+      ? z.string().nullable().catch(null).parse(standing?.[SIGN_IN_REPAIR_LINE])
+      : failure.repairLine;
+  const refused =
+    failure.refused ?? z.string().nullable().catch(null).parse(standing?.[SIGN_IN_REPAIR_REFUSED]);
+  // A setup task that ended leaves its last try on the card; a later failed check keeps it.
+  const lastTry = SignInSetupTry.safeParse(
+    findOpenByFoldKey(deps.state.db, failure.projectId, pictureSignInFoldKey(failure.projectId))
+      ?.detail?.[SIGN_IN_LAST_TRY],
+  );
   deps.inbox.flag({
     projectId: failure.projectId,
     workstreamId: null,
@@ -192,14 +208,22 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
     body: [
       failure.problem,
       ...setupFound,
+      ...(lastTry.success ? tryLines(lastTry.data) : []),
+      ...(refused === null
+        ? []
+        : [`10db tried to repair it and could not start the task: ${refused}`]),
       `No picture of its pages is taken while this lasts, so none reaches Slack or Linear. ${SIGN_IN_CONTRACT}`,
-      'Fix the command in Settings › App Preview, or let 10db set it up. 10db checks it again when it changes, when the daemon starts and once a day, and every 15 minutes while this card is open. This card closes itself when it signs in.',
+      'Fix the command in Settings › App Preview, or let 10db set it up. 10db checks it again when it changes, when the daemon starts and once a day, and every hour while it fails. This card closes itself when it signs in.',
+      ...(repairLine === null ? [] : [repairLine]),
       ...printed,
     ].join('\n'),
     detail: {
       ...OPEN_APP_PREVIEW,
       [SIGN_IN_OFFER]: failure.projectId,
       ...(cannot === null ? {} : { [SIGN_IN_CANNOT]: cannot }),
+      ...(lastTry.success ? { [SIGN_IN_LAST_TRY]: lastTry.data } : {}),
+      ...(repairLine === null ? {} : { [SIGN_IN_REPAIR_LINE]: repairLine }),
+      ...(refused === null ? {} : { [SIGN_IN_REPAIR_REFUSED]: refused }),
       ...(failure.exitCode === null ? {} : { exitCode: failure.exitCode }),
     },
     ...offer,
@@ -252,16 +276,102 @@ export function applySignInSetupChoice(
   const detail = OfferDetail.safeParse(item.detail);
   if (!detail.success) return null;
   const projectId = detail.data[SIGN_IN_OFFER];
+  // A task already setting it up (a click on a stale card, or a repair 10db started) is not made twice.
+  if (signInSetupTaskOf(ctx.tx, projectId) !== null) return null;
   const project = getProject(ctx.tx, projectId);
   const input = signInSetupTask(project);
   if (input === null) return null;
   const task = insertTask(ctx, projectId, input);
-  flagCard(ctx, settingUpCard(project, task.id, task.title, null));
+  flagCard(ctx, settingUpCard(project, task.id, task.title, null, []));
+  return task.id;
+}
+
+/**
+ * Not Now on the sign-in card: the project and the dev login command text the answer was for, which holds off
+ * 10db's own repair until the command changes. Null for any other answer, or a project with no command.
+ */
+export function signInNotNowFor(
+  ctx: WriteContext,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+): { readonly projectId: ProjectId; readonly command: string } | null {
+  if (item.kind !== InboxKind.Flag || answer.choice !== SignInSetupChoice.NotNow) return null;
+  // The detail is the item's own JSON, written when it was raised.
+  const detail = OfferDetail.safeParse(item.detail);
+  if (!detail.success) return null;
+  const projectId = detail.data[SIGN_IN_OFFER];
+  const { devLoginCommand } = getProject(ctx.tx, projectId);
+  return devLoginCommand === null ? null : { projectId, command: devLoginCommand };
+}
+
+/**
+ * The same sign-in failure repeated, so 10db starts the setup task on its own, inside the check's write: the
+ * task, the setting-up card that says why, and a notice with Undo and Ask Me Next Time. Answers the task to
+ * start once the write commits; null when a setup task is already open or the project has no area to name.
+ */
+export function startSignInRepair(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  problem: string,
+): TaskId | null {
+  if (signInSetupTaskOf(ctx.tx, projectId) !== null) return null;
+  const project = getProject(ctx.tx, projectId);
+  const input = signInSetupTask(project);
+  if (input === null) return null;
+  const task = insertTask(ctx, projectId, input);
+  const where =
+    project.delivery === Delivery.PullRequest
+      ? 'on a branch, through the gate, like any other task'
+      : 'in your folder, committing there, as 10db does for other fixes it starts itself';
+  flagCard(
+    ctx,
+    settingUpCard(project, task.id, task.title, null, [
+      // The failure's own words: what the card said when the task started.
+      `10db started it because the same failure repeated: ${problem}`,
+      `The task works ${where}.`,
+    ]),
+  );
+  postNotice(ctx, {
+    tier: CardTier.Notice,
+    projectId,
+    taskId: task.id,
+    key: `sign-in-repair:${task.id}`,
+    tone: 'info',
+    line: `10db started a task to repair ${project.name}'s picture sign-in`,
+    body: [
+      `The dev login failed the same way on two checks: ${problem}`,
+      `The task fixes the dev login ${where}, and 10db saves the fix only once it signs the picture browser in.`,
+    ].join('\n'),
+    decision: {
+      by: CardDecider.Rule,
+      rule: DecisionRule.SignInRepair,
+      confidence: null,
+      undo: {
+        state: 'undoable',
+        action: { kind: 'cancel_sign_in_repair', projectId, taskId: task.id },
+      },
+    },
+  });
   return task.id;
 }
 
 /** The `detail` key of the setup card's last failed try. */
 const SIGN_IN_LAST_TRY = 'signInLastTry';
+
+/** The `detail` keys of the failed card's line about the repair and of a refused start's reason. */
+const SIGN_IN_REPAIR_LINE = 'signInRepairLine';
+const SIGN_IN_REPAIR_REFUSED = 'signInRepairRefused';
+
+/** The `detail` key of why 10db started the setup task itself, kept so a rewrite of the card says it again. */
+const SIGN_IN_REPAIR_WHY = 'signInRepairWhy';
+
+/** What the open setting-up card says of why 10db started its task by itself; none for a task the builder started. */
+function repairWhy(db: DbReader, projectId: ProjectId): string[] {
+  const card = findOpenByFoldKey(db, projectId, pictureSignInFoldKey(projectId));
+  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
+  const why = z.array(z.string()).safeParse(card?.detail?.[SIGN_IN_REPAIR_WHY]);
+  return why.success ? why.data : [];
+}
 
 /** A try of the setup task's command that did not sign in: the step it stopped at, in masked words. */
 const SignInSetupTry = z.object({
@@ -287,6 +397,7 @@ function settingUpCard(
   taskId: TaskId,
   title: string,
   attempt: SignInSetupTry | null,
+  why: readonly string[],
 ): FlagInput {
   return {
     projectId: project.id,
@@ -299,12 +410,17 @@ function settingUpCard(
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: `10db is setting up ${project.name}'s picture sign-in`,
-    body: [SETTING_UP_BODY(title), ...(attempt === null ? [] : tryLines(attempt))].join('\n'),
+    body: [SETTING_UP_BODY(title), ...why, ...(attempt === null ? [] : tryLines(attempt))].join(
+      '\n',
+    ),
     detail: {
       ...OPEN_APP_PREVIEW,
       [SIGN_IN_SETUP_TASK]: taskId,
+      ...(why.length === 0 ? {} : { [SIGN_IN_REPAIR_WHY]: [...why] }),
       ...(attempt === null ? {} : { [SIGN_IN_LAST_TRY]: attempt }),
     },
+    // The failed card is open when a repair starts: without a refresh the open card would stay as it is.
+    refresh: true,
     foldKey: pictureSignInFoldKey(project.id),
   };
 }
@@ -319,7 +435,9 @@ export function noteSignInSetupTry(
   if (taskId === null) return;
   const project = getProject(deps.state.db, projectId);
   const task = getTask(deps.state.db, taskId);
-  deps.inbox.flag({ ...settingUpCard(project, taskId, task.title, attempt), refresh: true });
+  deps.inbox.flag(
+    settingUpCard(project, taskId, task.title, attempt, repairWhy(deps.state.db, projectId)),
+  );
 }
 
 const ENDED_AS: Record<string, string> = {
@@ -334,7 +452,7 @@ const ENDED_AS: Record<string, string> = {
  * offers the setup again.
  */
 export function settleEndedSignInSetup(
-  deps: CardDeps,
+  deps: CardDeps & { readonly recheck?: (projectId: ProjectId) => void },
   taskId: TaskId,
   ended: WorkstreamState,
 ): void {
@@ -386,6 +504,8 @@ export function settleEndedSignInSetup(
     refresh: true,
     foldKey: pictureSignInFoldKey(project.id),
   });
+  // A task that finished may have fixed what the command runs without changing its text.
+  if (ended === WorkstreamState.Done) deps.recheck?.(project.id);
 }
 
 /** The fold key of a project's card for a dev login proven only at the builder's own app. */

@@ -118,6 +118,13 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
     row.kind === 'chat' ? row.chat.planId !== null : row.tab.plan;
   const selected =
     rows.find((r) => r.key === wanted) ?? rows.find((r) => !hasPlan(r)) ?? rows[0] ?? null;
+  // The session the fallback chose goes into the address, so turning its Plan on cannot move the screen to another.
+  const fallbackChat = wanted === null && selected?.kind === 'chat' ? selected.chat.id : null;
+  const fallbackFresh = wanted === null && selected?.kind === 'fresh' ? selected.tab.id : null;
+  useEffect(() => {
+    if (fallbackChat !== null) onSearch({ chat: fallbackChat }, true);
+    else if (fallbackFresh !== null) onSearch({ fresh: fallbackFresh }, true);
+  }, [fallbackChat, fallbackFresh, onSearch]);
   // An open Plan panel folds the sessions list to the rail: the frame draws a panel only while a view gives it one.
   const planFolded = usePlanOpen(
     selected === null ? null : selected.kind === 'chat' ? selected.chat.id : selected.tab.id,

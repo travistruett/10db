@@ -1,7 +1,9 @@
 import { ReportWindowKind, type InboxItemId, type TaskId } from '@10db/contracts';
-import { Alert, Box, Button, ScrollArea, SegmentedControl } from '@mantine/core';
+import { Alert, Box, Button, Container, ScrollArea, SegmentedControl } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { useMarkReportRead, useReport } from '../../daemon/report-queries';
+import { ContentWidth } from '../../shell/content-width';
+import { PageIntro } from '../../shell/page-intro';
 import { TitleRow } from '../../shell/title-row';
 import { ReportBody } from './report-body';
 
@@ -68,27 +70,29 @@ export function ReportView({
   });
   return (
     <>
-      <TitleRow
-        title="Report"
-        switcher={
-          <SegmentedControl
-            size="xs"
-            aria-label="Report window"
-            value={window}
-            onChange={(value) => {
-              setWindow(windowOf(value));
-            }}
-            data={WINDOWS.map((value) => ({ value, label: WINDOW_LABELS[value] }))}
-          />
-        }
-        actions={
-          <Button size="xs" variant="default" onClick={back}>
-            Back to Inbox
-          </Button>
-        }
-      />
+      <TitleRow title="Report" />
       <ScrollArea style={{ flex: 1, minHeight: 0 }} aria-label="Report" type="auto">
         <Box px="xl" py="lg">
+          <Container size={ContentWidth.Page} px={0} mb="lg">
+            <PageIntro
+              toolbar={
+                <>
+                  <SegmentedControl
+                    size="xs"
+                    aria-label="Report window"
+                    value={window}
+                    onChange={(value) => {
+                      setWindow(windowOf(value));
+                    }}
+                    data={WINDOWS.map((value) => ({ value, label: WINDOW_LABELS[value] }))}
+                  />
+                  <Button size="xs" variant="default" onClick={back}>
+                    Back to Inbox
+                  </Button>
+                </>
+              }
+            />
+          </Container>
           {report.error ? (
             <Alert color="red" title="Couldn't load the Report">
               {report.error.message}

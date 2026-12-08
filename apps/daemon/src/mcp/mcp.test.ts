@@ -653,6 +653,7 @@ describe('edits left behind in a shared checkout', () => {
       state,
       moves: {
         moveProject: () => undefined,
+        cancelSignInRepair: () => Promise.resolve(),
         restoreWorktree: () => Promise.resolve(),
         forgetClaimDeadlock: (a, b) => {
           const found = state.write((ctx) => dropPair(ctx, a, b));

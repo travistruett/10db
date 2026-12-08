@@ -924,8 +924,9 @@ export const ProjectDto = z.object({
   localCopies: z.boolean(),
   /**
    * Run when a copy is retired; null when the project has none. It, `appStartCommand` and
-   * `devLoginCommand` are each one command for the folder and for copies. Each is told `TENDB_COPY_ID`
-   * (a fixed 12-hex token in a copy, empty in the folder), `TENDB_APP_URL` and `PORT`, and in a copy
+   * `devLoginCommand` are each one command for the folder and for copies. Each is told `TENDB_PLACE`
+   * (`folder` or `copy`: branch on it), `TENDB_APP_URL` and `PORT`, and in a copy `TENDB_COPY_ID` (a fixed 12-hex
+   * token, unset in the folder) and
    * `TENDB_COPY_NAME`, the copy's readable name, for what a person sees (compose projects, databases,
    * volumes).
    */

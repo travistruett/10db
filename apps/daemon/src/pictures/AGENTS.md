@@ -47,9 +47,7 @@
   0600 before the command writes it and deleted once read; the address is never logged. The storage state is
   `<data dir>/browser/<project id>/state.json` (0600, temp and rename), read back through zod
   (`storage-state.ts`). The state is forgotten when the app address or the dev login command changes. A capture signs in when no state is kept, and once again when a page lands elsewhere; a
-  page still elsewhere says so once on the task's thread (`ELSEWHERE_NOTICE`) and on the status line. A route still elsewhere after a fresh sign-in is not signed in for again for that task, and a dev login stopped with its capture leaves the last sign-in as it was. No picture is taken before the API listens (`PicturesDeps.daemonPort`), nor of an app address on its port, checked again before each sign-in and shot. A refused fetch of the browser is tried again on the next ask after ten minutes, or when a pass opens. Start-up holds back the afters of a pass it finds closing or being abandoned, and removes dev login logs a stopped daemon left. Each
-  capture logs its route, outcome, milliseconds and bytes; one that keeps nothing without being stopped logs
-  why (`no picture taken`), and an after the queue would not take says so. `GET /tasks/:taskId/screens`, `GET
+  page still elsewhere says so once on the task's thread (`ELSEWHERE_NOTICE`) and on the status line. A route still elsewhere after a fresh sign-in is not signed in for again for that task, and a dev login stopped with its capture leaves the last sign-in as it was. No picture is taken before the API listens (`PicturesDeps.daemonPort`), nor of an app address on its port, checked again before each sign-in and shot. A refused browser fetch is tried again on the next ask after ten minutes, or when a pass opens. Start-up holds back the afters of a closing or abandoned pass, and removes dev login logs a stopped daemon left. Each capture logs its route, outcome and bytes; one that keeps nothing says why. `GET /tasks/:taskId/screens`, `GET
 /screens/:screenId` (a PNG, private and immutable; 404 once pruned) and `GET /projects/:projectId/pictures`
   are refused to screens. `DaemonOptions.pictures` is `{ kind: 'pinned' }` from the entry point; tests give a
   camera (`test/fake-camera.ts`); absent, the daemon takes no pictures and fetches nothing. No picture is
@@ -75,9 +73,8 @@
   login, kept it from telling (no answer, an error overlay, a browser that could not open the address while the app
   was down). The output is masked (`sign-in-output.ts`: addresses, queries, the outbound scan's secret patterns and long
   bare tokens). It runs by itself once the API listens, when the app address or the dev login command changes (the
-  check under way is stopped), and every 24 h, for each live project with both; while the project's card is open
-  (`PicturesDeps.signInCardOpen`; not the setting-up card) it runs every 15 minutes too, and may start the app as the
-  daily one does. A failed command or check reports
+  check under way is stopped), and every 24 h, for each live project with both; hourly while it fails with no setup task open and when `10db.json` or the base branch moves
+  (`recheck`), and may start the app as the daily one does. A failed command or check reports
   through `PicturesDeps.onSignIn`, and `daemon/start.ts` raises the project's one card (`inbox/sign-in-card.ts`), which
   a check or a picture's sign-in that works closes; an `unchecked` check changes nothing. A project whose address is
   cleared closes its card.
@@ -97,11 +94,13 @@
   with what was found and what the builder must decide, masked as prose (`maskedProse`: addresses, query strings and
   secrets, nothing cut), and keeps them in its detail (`SIGN_IN_CANNOT`, with the address and command they held
   for). A later failed sign-in that rewrites the card keeps those lines until the builder changes either.
+- A failed check counts once (`SignInReporter.checkFailed`); a repeat with the stack up starts the setup task
+  (`signInRepairVerdict`; `decisions/2026-12-08-a-repeated-sign-in-failure-starts-its-repair.md`).
 - One command per intent: start (`appStartCommand`), sign in (`devLoginCommand`) and tear down
   (`copyTeardownCommand`). A committed `10db.json` that names one wins over Settings (`../project-file/AGENTS.md`);
   its app `url` is where a copy's app is looked for when the command prints no address, and the command is still
-  told `TENDB_APP_URL` at `127.0.0.1:PORT`. Every run of one is told `PORT`, `TENDB_APP_URL` and `TENDB_COPY_ID`
-  (unset in the builder's folder, as for every command 10db runs), and the command adapts. The file's `setup` action runs before a
+  told `TENDB_APP_URL` at `127.0.0.1:PORT`. Every run of one is told `PORT`, `TENDB_APP_URL` and `TENDB_PLACE`
+  (`folder` or `copy`), and the command adapts. The file's `setup` action runs before a
   pass copy's app (`copy-setup-action.ts`, called by `preview/pass-apps.ts`), with the same variables. Each intent's last real run is an app setting per project
   (`command-runs.ts`: the command's hash, ok, when, copy or folder, the problem and masked output); a record for
   other text reads as none. App start, a copy's start, the file's setup action, a sign-in (ok only once the
@@ -113,8 +112,7 @@
   `daemon/start.ts`;
   `decisions/2026-11-25-the-daemon-uploads-a-tasks-pictures-to-linear-and-says-why-it-has-none.md`): the command,
   its exit code and the masked last lines of its output, kept per project (`pictures-sign-in.<projectId>`) and cleared
-  when a sign-in succeeds or the app address or dev login command changes. The builder's card is the sign-in check's
-  (above). `Pictures.outlook(taskId)` is the one place that says what a task that names a page can expect of
+  when a sign-in succeeds or the app address or dev login command changes. The builder's card is the sign-in check's (above). `Pictures.outlook(taskId)` is the one place that says what a task that names a page can expect of
   its after: `none` (with a `why` when it has no after: no app address, no page named, no capture recorded), `wait` (an After capture of it is queued or running), `later` (a local copy not yet shipped) or
   `skipped` with the reason (a separate copy, the recorded sign-in failure, a refused browser); the Linear `ended` and
   landing comments and the Slack post read it, and the Linear reporter waits on `wait`.
@@ -159,7 +157,7 @@
   `PORT` and `TENDB_APP_URL` in every copy (`decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`): a
   pass's is the free port 10db picked, a local or pull-request copy's is read from its id (`copyAppPort`,
   `sandbox/command-env.ts`), so the command copy setup saves, which names `$PORT`, runs in both. The dev login then
-  runs in the copy's folder with `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
+  runs in the copy's folder with `TENDB_PLACE`, `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
   gets `TENDB_APP_URL`, which `sandbox/env-allowlist.ts` lets through), and its state is
   `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
   since a localhost cookie is shared by every port, and a changed start command or copy switch forgets them too. A pass's copy runs the same command with the port 10db picked (`runCopyApp`'s `app`: `PORT`, and its tracked env files open); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
