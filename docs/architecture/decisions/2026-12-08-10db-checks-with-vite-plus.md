@@ -33,7 +33,7 @@
     config need it. 10db does not use `vp test` or `vp build`, so the two copies never meet.
   - The commit hook runs `vp lint`, which is type-aware (there is no flag to turn it off): about 1.4 CPU-s and
     0.5 GB for one daemon file, against 10 CPU-s and 1.4 GB for ESLint.
-  - Oxfmt formats the repository once, in a commit of its own listed in `.git-blame-ignore-revs`.
+  - Oxfmt formats the repository once, in a commit of its own (48 files; the rest already matched).
 
 ## Why
 
