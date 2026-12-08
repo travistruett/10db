@@ -1143,7 +1143,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     accounts.getByRole('row', { name: /Client B/ }).getByText('Needs a Secret'),
   ).toBeVisible();
 
-  // An OpenRouter account runs Codex, so a project's Billing picker offers it. Saving its key would write
+  // An OpenRouter account runs Codex, so a project's Harness section offers it. Saving its key would write
   // the login Keychain, so the key's request is dropped: the account exists, and says its key wasn't saved.
   await page.route(/\/accounts\/[^/]+\/secret$/, (route) => route.abort());
   await page.getByRole('button', { name: 'Add Account' }).click();
@@ -1161,7 +1161,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(accounts.getByRole('row', { name: /Router C/ })).toContainText('Runs Codex');
   await page.unroute(/\/accounts\/[^/]+\/secret$/);
   await chooseScope(page, 'This Project');
-  await page.getByRole('link', { name: /Billing/ }).click();
+  await page.getByRole('link', { name: 'Harness', exact: true }).click();
   // The daily ceiling of 10db's own work: its three fields at their defaults, and today's counted line.
   await expect(page.getByRole('textbox', { name: 'Daily Ceiling, Dollars' })).toHaveValue('$10');
   await expect(
@@ -1173,9 +1173,105 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(page.getByTestId('auto-ceiling-today')).toContainText(
     "Today: $0.00 · 0% of the plan's limit · 0 sessions not measured",
   );
+  // The project runs Claude Code on its Claude plan. Under Claude Code the OpenRouter account is greyed out.
+  await expect(page.getByRole('combobox', { name: 'Harness', exact: true })).toHaveValue(
+    'Claude Code',
+  );
   await page.getByRole('combobox', { name: 'Account', exact: true }).click();
-  await expect(page.getByRole('option', { name: /Router C/ })).toBeEnabled();
+  await expect(page.getByRole('option', { name: /Router C/ })).toHaveAttribute(
+    'data-combobox-disabled',
+    'true',
+  );
   await page.keyboard.press('Escape');
+
+  // The backup is Codex on Router C. The store refuses a pay-as-you-go backup without a monthly cap, so
+  // Router C gets one first. A Claude plan's login can't run Codex, and the option says why.
+  const accountRows = z
+    .array(z.object({ id: z.string(), label: z.string() }))
+    .parse(await (await request.get(`${daemonUrl}/accounts`, { headers: authHeader })).json());
+  const routerId = accountRows.find((a) => a.label === 'Router C')?.id;
+  const planId = accountRows.find((a) => a.label === 'Claude plan')?.id;
+  if (routerId === undefined || planId === undefined) throw new Error('accounts missing');
+  expect(
+    (
+      await request.patch(`${daemonUrl}/accounts/${routerId}`, {
+        headers: authHeader,
+        data: { monthlyCapUsd: 50 },
+      })
+    ).ok(),
+  ).toBe(true);
+  const backupHarness = page.getByRole('combobox', { name: 'Backup Harness', exact: true });
+  const backupAccount = page.getByRole('combobox', { name: 'Backup Account', exact: true });
+  await backupHarness.click();
+  await page.getByRole('option', { name: /^Codex/ }).click();
+  await backupAccount.click();
+  const claudePlan = page.getByRole('option', { name: /Company A/ });
+  await expect(claudePlan).toHaveAttribute('data-combobox-disabled', 'true');
+  await expect(claudePlan).toContainText(
+    "Anthropic's terms allow a Claude plan's login only in Claude Code.",
+  );
+  await page.getByRole('option', { name: /Router C/ }).click();
+  // The backup's harness gets its cards, marked, after the main one's.
+  await expect(page.getByRole('heading', { name: 'Codex (on backup)' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Codex Lanes Run With (on backup)' }),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
+  const savedPair = page.getByRole('button', { name: 'Save', exact: true });
+  await savedPair.click();
+  await expect(savedPair).toBeHidden();
+  const pairOf = async () =>
+    z
+      .array(
+        z.object({
+          id: z.string(),
+          accountId: z.string(),
+          fallbackAccountId: z.string().nullable(),
+        }),
+      )
+      .parse(await (await request.get(`${daemonUrl}/projects`, { headers: authHeader })).json())
+      .find((project) => project.id === projectId);
+  expect(await pairOf()).toMatchObject({ accountId: planId, fallbackAccountId: routerId });
+  await page.reload();
+  await expect(backupHarness).toHaveValue('Codex');
+  await expect(backupAccount).toHaveValue('Router C');
+  await expect(page.getByRole('heading', { name: 'Codex (on backup)' })).toBeVisible();
+
+  // A save drafted before the project moved is refused, and the page shows the project as it is now. The
+  // builder takes the backup off; meanwhile the project moves onto Router C, as a usage limit would move it.
+  // Mantine hides its clear button from the accessibility tree, so it is found by its label.
+  await page.locator('[aria-label="Clear Backup Account"]').click();
+  await expect(savedPair).toBeVisible();
+  expect(
+    (
+      await request.patch(`${daemonUrl}/projects/${projectId}`, {
+        headers: authHeader,
+        data: {
+          accountId: routerId,
+          expectedAccountId: planId,
+          expectedFallbackAccountId: routerId,
+        },
+      })
+    ).ok(),
+  ).toBe(true);
+  await savedPair.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'This project moved' })).toBeVisible();
+  // The refused save did not move the project back or clear its backup.
+  expect(await pairOf()).toMatchObject({ accountId: routerId, fallbackAccountId: routerId });
+  // Back on the Claude plan with no backup, for the specs that share this daemon.
+  expect(
+    (
+      await request.patch(`${daemonUrl}/projects/${projectId}`, {
+        headers: authHeader,
+        data: {
+          accountId: planId,
+          fallbackAccountId: null,
+          expectedAccountId: routerId,
+          expectedFallbackAccountId: routerId,
+        },
+      })
+    ).ok(),
+  ).toBe(true);
   await chooseScope(page, 'All Projects');
 
   // Capacity: this Mac's cores and memory, a suggestion under each limit, and Gates at Once saved on blur.

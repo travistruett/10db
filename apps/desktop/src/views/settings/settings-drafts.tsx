@@ -219,5 +219,9 @@ export function useDraft<T>({
     set: (next: T) => {
       setEdit({ value: next });
     },
+    /** Drops the edit, so the draft shows what is saved. */
+    reset: () => {
+      setEdit(null);
+    },
   };
 }

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
@@ -38,6 +39,60 @@ async function expectAccessible(page: Page, label: string): Promise<void> {
   expect(found).toEqual([]);
 }
 
+const AUTH = { Authorization: `Bearer ${E2E_TOKEN}` };
+
+const Pair = z.object({
+  id: z.string(),
+  name: z.string(),
+  accountId: z.string(),
+  fallbackAccountId: z.string().nullable(),
+});
+
+/**
+ * Gives the project its own capped OpenRouter account as a Codex backup, so the Harness section shows the
+ * Codex cards (only harnesses in use do). OpenRouter runs Codex, and the store refuses an uncapped
+ * pay-as-you-go backup. Returns what puts the project back as it was.
+ */
+async function withCodexBackup(request: APIRequestContext): Promise<() => Promise<void>> {
+  const projects = z
+    .array(Pair)
+    .parse(await (await request.get(`${daemonUrl}/projects`, { headers: AUTH })).json());
+  const project = projects.find((p) => p.name === 'e2e') ?? projects[0];
+  if (project === undefined) throw new Error('no project');
+  const made = await request.post(`${daemonUrl}/accounts`, {
+    headers: AUTH,
+    data: { kind: 'openrouter', label: 'Router Hosts', monthlyCapUsd: 50 },
+  });
+  expect(made.ok()).toBe(true);
+  const { account } = z.object({ account: z.object({ id: z.string() }) }).parse(await made.json());
+  const patch = (data: object) =>
+    request.patch(`${daemonUrl}/projects/${project.id}`, {
+      headers: AUTH,
+      data: {
+        ...data,
+        expectedAccountId: project.accountId,
+        expectedFallbackAccountId: project.fallbackAccountId,
+      },
+    });
+  expect((await patch({ fallbackAccountId: account.id, fallbackHarness: 'codex' })).ok()).toBe(
+    true,
+  );
+  return async () => {
+    const back = await request.patch(`${daemonUrl}/projects/${project.id}`, {
+      headers: AUTH,
+      data: {
+        fallbackAccountId: project.fallbackAccountId,
+        expectedAccountId: project.accountId,
+        expectedFallbackAccountId: account.id,
+      },
+    });
+    expect(back.ok()).toBe(true);
+    expect(
+      (await request.post(`${daemonUrl}/accounts/${account.id}/archive`, { headers: AUTH })).ok(),
+    ).toBe(true);
+  };
+}
+
 const SAVED_SEEN = '__savedSeen';
 
 /**
@@ -74,6 +129,7 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   request,
 }) => {
   await ensureProject(request);
+  const putBack = await withCodexBackup(request);
   await claudeIsInstalled(page);
   await page.addInitScript(() => {
     window.localStorage.setItem('mantine-color-scheme-value', 'dark');
@@ -152,10 +208,11 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(unsaved).toHaveCount(0);
 
-  // Harness Settings holds the builder's own Claude settings for the project's lanes. Text that isn't
-  // a JSON object is never saved; keys Claude Code doesn't list, and keys 10db keeps, are named.
-  await page.getByRole('link', { name: 'Harness Settings' }).click();
-  await expect(page).toHaveURL(/\/settings\/harness-settings$/);
+  // Harness holds the builder's own Claude settings for the project's lanes, beside the Codex switches of
+  // its backup. Text that isn't a JSON object is never saved; keys Claude Code doesn't list, and keys 10db
+  // keeps, are named.
+  await page.getByRole('link', { name: 'Harness', exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/harness$/);
   const claude = page.getByRole('textbox', { name: 'Claude Settings' });
   await expect(claude).toHaveValue('');
   await claude.fill('{ "env": ');
@@ -198,4 +255,5 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   await claude.fill('');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(unsaved).toHaveCount(0);
+  await putBack();
 });

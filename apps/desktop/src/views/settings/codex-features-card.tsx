@@ -72,7 +72,9 @@ function FeatureRow({
 export function CodexFeaturesCard({
   switches,
   onChange,
+  note,
 }: {
+  readonly note?: string;
   readonly switches: Switches;
   readonly onChange: (switches: Switches) => void;
 }) {
@@ -88,6 +90,7 @@ export function CodexFeaturesCard({
     <Stack gap="xs">
       <SettingsCardHeading
         title="Codex"
+        {...(note === undefined ? {} : { note })}
         description={`${String(Object.keys(switches).length)} switched for this project's Codex lanes.`}
         help={CODEX_HELP}
         action={
