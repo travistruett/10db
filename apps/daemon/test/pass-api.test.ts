@@ -399,7 +399,11 @@ describe('POST /projects/:projectId/passes', () => {
       kind: 'codex_signin',
       label: 'ChatGPT plan',
     });
-    await api().patch(`/projects/${project.id}`, ProjectDto, { accountId: account.id });
+    await api().patch(`/projects/${project.id}`, ProjectDto, {
+      accountId: account.id,
+      expectedAccountId: project.accountId,
+      expectedFallbackAccountId: project.fallbackAccountId,
+    });
 
     const opened = await api().post(`/projects/${project.id}/passes`, PassOpenedDto, {
       name: 'Polish pages',

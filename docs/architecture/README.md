@@ -9,6 +9,7 @@
   number.
 - `db-storage.md`: what each table and migration in `packages/db` holds, by feature; the rules
   for changing the schema stay in `packages/db/AGENTS.md`.
+- `adding-a-harness.md`: the steps to add an agent harness or an account kind.
 - `open-questions.md`: questions with no answer yet, each with who or what can answer it.
 - `proposals/`: changes under discussion. `reviews/`: review reports.
 

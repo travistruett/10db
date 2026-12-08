@@ -93,7 +93,8 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 - The skill's token reaches only the routes in `AGENT_SKILL_ALLOWED` (`api/agent-skill-access.ts`). A new route goes
   there, naming the skill command that calls it, or into `AGENT_SKILL_REFUSED` (`api/agent-skill-refused.ts`);
   `render-reads.test.ts` fails while it is in neither. `PATCH /projects/:projectId` takes only
-  `AGENT_SKILL_PROJECT_FIELDS` from the skill.
+  `AGENT_SKILL_PROJECT_FIELDS` from the skill, and a patch that changes the account, backup or a harness needs both
+  `expectedAccountId` and `expectedFallbackAccountId` (`api/project-patch-route.ts`).
 - A route, project field or judge decision that lets agents do more is named in `api/builder-only-settings.ts` in the
   same commit; only the builder's window or a paired device, sending the builder's answerer header, reaches it
   (`decisions/2026-12-03-settings-that-widen-what-agents-may-do-are-builder-only.md`).

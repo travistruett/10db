@@ -11,9 +11,12 @@ export function SettingsCardHeading({
   description,
   help,
   action,
+  note,
 }: {
   readonly title: string;
   readonly description?: string;
+  /** A dimmed word beside the title, such as "on backup". */
+  readonly note?: string;
   readonly help?: ReactNode;
   readonly action?: ReactNode;
 }) {
@@ -23,6 +26,7 @@ export function SettingsCardHeading({
       {...(description === undefined || description === '' ? {} : { line: description })}
       {...(help ? { help } : {})}
       {...(action === undefined ? {} : { action })}
+      {...(note === undefined ? {} : { note })}
     />
   );
 }
@@ -33,9 +37,12 @@ export function SettingsCard({
   description,
   help,
   action,
+  note,
   children,
 }: {
   readonly title?: string;
+  /** A dimmed word beside the title, such as "on backup". */
+  readonly note?: string;
   /** One short dimmed line under the title. */
   readonly description?: string;
   /** The long version of the title's note, behind an info button beside the title. */
@@ -56,6 +63,7 @@ export function SettingsCard({
           {...(description === undefined ? {} : { description })}
           help={help}
           action={action}
+          {...(note === undefined ? {} : { note })}
         />
       ) : null}
       <Paper withBorder radius="md">

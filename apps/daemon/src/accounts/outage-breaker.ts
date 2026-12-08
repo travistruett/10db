@@ -1,6 +1,6 @@
 import {
   AccountPauseReason,
-  requireHarness,
+  signInHarnessOf,
   type AccountId,
   type AccountRefusal,
   type ProjectId,
@@ -153,7 +153,7 @@ export function createOutageBreaker(deps: {
     if (deps.loadHeld()) return { result: 'inconclusive', cause: '', refusal: null };
     let spec;
     try {
-      const harness = requireHarness(account);
+      const harness = signInHarnessOf(account.kind);
       const launch = deps.launcher.probe(account);
       spec = { harness, launch };
     } catch (error) {

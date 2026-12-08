@@ -1,4 +1,4 @@
-import { harnessOf, type KindDto, type ProjectDto, type ProjectId } from '@10db/contracts';
+import type { AccountId, KindDto, ProjectId, Provider } from '@10db/contracts';
 import {
   getAccount,
   getAppSetting,
@@ -17,18 +17,17 @@ import {
 } from '../routing';
 
 /**
- * What choosing a model reads for a project: the profiles its account offers, and the account's own tier
- * overrides with its list, which decides whether an override is offered. A reader of the database gathers
- * them, so the rules themselves stay pure.
+ * What choosing a model reads for an account running a harness: the profiles it offers, and the account's own
+ * tier overrides with its list, which decides whether an override is offered. A reader of the database
+ * gathers them, so the rules themselves stay pure.
  */
 export function routingInputs(
   db: DbReader,
-  project: Pick<ProjectDto, 'accountId' | 'provider'>,
+  input: { readonly accountId: AccountId; readonly harness: Provider },
 ): Pick<ChooseInput, 'profiles' | 'tierOverrides' | 'accountModels'> {
-  const account = getAccount(db, project.accountId);
-  // The account's harness decides which models a step can run on; the project's own provider only covers
-  // an account no harness runs.
-  const provider = harnessOf(account) ?? project.provider;
+  const account = getAccount(db, input.accountId);
+  // The harness decides which models a step can run on.
+  const provider = input.harness;
   const accountModels = listAccountModels(db, account.id);
   return {
     // The provider's profiles, and with a model list only those it names; `offeredProfiles` still applies the

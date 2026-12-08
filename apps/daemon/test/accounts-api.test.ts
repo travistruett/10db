@@ -83,7 +83,11 @@ const projectBody = (repoPath: string) => ({
 /** A project on `accountId` with one started task, which waits when the account can't start a session. */
 async function startedTaskOn(api: Api, repoPath: string, accountId: string) {
   const project = await api.post('/projects', ProjectDto, projectBody(repoPath));
-  const moved = await api.patch(`/projects/${project.id}`, ProjectDto, { accountId });
+  const moved = await api.patch(`/projects/${project.id}`, ProjectDto, {
+    accountId,
+    expectedAccountId: project.accountId,
+    expectedFallbackAccountId: project.fallbackAccountId,
+  });
   await api.post(`/projects/${project.id}/tasks`, TaskDto, {
     title: 'T',
     acceptanceCriteria: ['x'],
@@ -149,6 +153,34 @@ describe('accounts over HTTP', () => {
       expect(files.filter(existsSync)).toContain(join(data.path, '10db.sqlite'));
       for (const file of files.filter(existsSync))
         expect(readFileSync(file).includes(SECRET), file).toBe(false);
+    } finally {
+      repo.cleanup();
+    }
+  });
+
+  it('refuses a change of account, backup or harness that does not say which pair it saw', async () => {
+    const { api } = await start();
+    const repo = createTempRepo();
+    try {
+      const project = await api.post('/projects', ProjectDto, projectBody(repo.path));
+      const { account } = await api.post('/accounts', AccountCreatedDto, {
+        kind: 'claude_subscription',
+        label: 'Company A',
+      });
+      for (const body of [
+        { accountId: account.id },
+        { fallbackAccountId: null },
+        { accountId: account.id, expectedAccountId: project.accountId },
+      ])
+        await expect(api.patch(`/projects/${project.id}`, ProjectDto, body)).rejects.toThrow(
+          '-> 400',
+        );
+      const moved = await api.patch(`/projects/${project.id}`, ProjectDto, {
+        accountId: account.id,
+        expectedAccountId: project.accountId,
+        expectedFallbackAccountId: project.fallbackAccountId,
+      });
+      expect(moved.accountId).toBe(account.id);
     } finally {
       repo.cleanup();
     }

@@ -124,7 +124,7 @@ import {
   PrecedentAnswer,
   PrecedentPatch,
   ProjectInput,
-  ProjectPatch,
+  type ProjectPatch,
   PROTOCOL_VERSION,
   RetryInput,
   RoutingRulesInput,
@@ -253,6 +253,7 @@ import {
   agentSkillMay,
   agentSkillMayPatchProject,
 } from './agent-skill-access';
+import { ProjectPatchRequest } from './project-patch-route';
 import {
   BUILDER_ONLY_SETTING_REFUSAL,
   builderOnlyJudgePatch,
@@ -2343,7 +2344,7 @@ export function createApp(deps: ApiDeps) {
     )
     .patch(
       '/projects/:projectId',
-      validator('json', (value): ProjectPatch => ProjectPatch.parse(value)),
+      validator('json', (value): ProjectPatch => ProjectPatchRequest.parse(value)),
       async (c) => {
         const patch = c.req.valid('json');
         // The skill adds hazards; every other field decides what 10db runs or how, so it is the builder's.

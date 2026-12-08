@@ -2,7 +2,6 @@ import {
   EvalAssessmentState,
   EvalManifestSource,
   EventType,
-  type AccountId,
   type EvalAssessmentDto,
   type ProjectId,
 } from '@10db/contracts';
@@ -166,9 +165,9 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
     if (picked === null) return refuse("10db couldn't read this project's files.");
     let asked: unknown = null;
     const asker = deps.asker;
-    const capture: AreaNamer = async (prompt, signal2, accountId?: AccountId) => {
+    const capture: AreaNamer = async (prompt, signal2, on) => {
       try {
-        return await asker(prompt, signal2, accountId);
+        return await asker(prompt, signal2, on);
       } catch (error) {
         asked = error;
         throw error;
@@ -184,7 +183,7 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
       }),
       deps.askMs ?? ASSESS_MS,
       signal,
-      project.accountId,
+      project,
     );
     if (asked instanceof CompletionError) {
       // Only a model that can't be asked at all is final; a limit or a stopped model is tried again.

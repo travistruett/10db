@@ -72,6 +72,7 @@ export type SettingsProject = Pick<
   | 'sandboxDockerOptOut'
   | 'areas'
   | 'accountId'
+  | 'harnesses'
 >;
 
 export interface SuggestedSettings {
@@ -169,7 +170,7 @@ async function devLogin(
     devLoginPrompt(found, evidence),
     deps.askMs ?? NAMING_MS,
     signal,
-    project.accountId,
+    project,
   );
   const command = text === null ? null : devLoginAnswer(text, found, devLoginWords(found, scripts));
   if (command === null) return null;

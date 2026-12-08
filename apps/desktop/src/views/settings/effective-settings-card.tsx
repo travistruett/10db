@@ -155,7 +155,9 @@ function ClaudeRow({
 export function ClaudeEffectiveCard({
   text,
   onChange,
+  note,
 }: {
+  readonly note?: string;
   readonly text: string;
   readonly onChange: (text: string) => void;
 }) {
@@ -164,6 +166,7 @@ export function ClaudeEffectiveCard({
     <Stack gap="xs">
       <SettingsCardHeading
         title="Claude Lanes Run With"
+        {...(note === undefined ? {} : { note })}
         description="Each setting, and who set it."
         help={CLAUDE_EFFECTIVE_HELP}
       />
@@ -194,7 +197,9 @@ function CodexRow({ row }: { readonly row: EffectiveCodexSetting }) {
 /** The config 10db passes to a Codex lane: the builder's feature switches and the keys 10db keeps. */
 export function CodexEffectiveCard({
   switches,
+  note,
 }: {
+  readonly note?: string;
   readonly switches: Readonly<Record<string, boolean>>;
 }) {
   const rows = effectiveCodexSettings(switches);
@@ -202,6 +207,7 @@ export function CodexEffectiveCard({
     <Stack gap="xs">
       <SettingsCardHeading
         title="Codex Lanes Run With"
+        {...(note === undefined ? {} : { note })}
         description="Each setting 10db passes, and who set it."
         help={CODEX_EFFECTIVE_HELP}
       />

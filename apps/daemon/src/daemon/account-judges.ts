@@ -2,9 +2,10 @@ import {
   isModelTier,
   JudgeKind,
   Rigor,
-  harnessOf,
+  harnessesOf,
   StepRole,
   type AccountJudgeDto,
+  signInHarnessOf,
 } from '@10db/contracts';
 import { listAccounts, type DbReader } from '@10db/db';
 import { chooseModel, resolveSteps } from '../routing';
@@ -23,8 +24,8 @@ export function accountJudges(
 ): AccountJudgeDto[] {
   // An account no harness runs never runs a session, so it has no judge.
   return listAccounts(db).flatMap((account) => {
-    const harness = harnessOf(account);
-    if (harness === null) return [];
+    const harness = harnessesOf(account.kind)[0];
+    if (harness === undefined) return [];
     const agent = { kind: account.kind, harness };
     const build = resolveSteps({
       rigor: Rigor.Standard,
@@ -32,7 +33,7 @@ export function accountJudges(
       ...playbookInputs(db, null),
     }).find((step) => step.role === StepRole.Implement);
     const choice = chooseModel({
-      ...routingInputs(db, { accountId: account.id, provider: harness }),
+      ...routingInputs(db, { accountId: account.id, harness: signInHarnessOf(account.kind) }),
       def: { role: StepRole.Implement, need: build?.need ?? 0 },
       requirements: build?.requirements ?? [{ kind: 'automatic' }],
       effort: build?.effort ?? null,

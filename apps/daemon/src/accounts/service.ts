@@ -6,8 +6,8 @@ import {
   AccountProblem,
   AccountSecretInput,
   EventType,
-  harnessOf,
-  requireHarness,
+  harnessesOf,
+  signInHarnessOf,
   signsInWithLogin,
   ConflictError,
   InvalidError,
@@ -227,16 +227,7 @@ export function createAccountService(deps: {
     create(input) {
       const account = deps.state.write((ctx) => {
         const created = insertAccount(ctx, input, {
-          configDirFor: (id) =>
-            accountConfigDir(
-              root,
-              id,
-              requireHarness({
-                kind: input.kind,
-                label: input.label,
-                settings: 'settings' in input ? input.settings : {},
-              }),
-            ),
+          configDirFor: (id) => accountConfigDir(root, id, signInHarnessOf(input.kind)),
         });
         // Every created account, keyed kinds too, gets one. Inside the transaction: a directory that
         // can't be made leaves no row behind.
@@ -298,8 +289,8 @@ export function createAccountService(deps: {
     async identity(id) {
       const row = getAccountRow(db, id);
       // Nothing to probe: no harness runs the account, so it has no login or organization to report.
-      const harness = harnessOf(row);
-      if (harness === null)
+      const harness = harnessesOf(row.kind)[0];
+      if (harness === undefined)
         throw new InvalidError(`${row.label} runs no harness, so it has no identity to check`);
       let launch;
       try {
@@ -398,7 +389,7 @@ export function createAccountService(deps: {
       try {
         login = await deps.adapter.startLogin({
           kind: row.kind,
-          harness: requireHarness(row),
+          harness: signInHarnessOf(row.kind),
           cwd: deps.dataDir,
           env: launch.env,
         });

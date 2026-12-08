@@ -28,7 +28,7 @@ import {
   type ConversationItemRow,
   type ConversationRow,
 } from '@10db/db';
-import { accountAgentOf } from '../environment';
+import { projectAgentOf } from '../environment';
 import { pushedAgainAfter } from './delivery-rules';
 import type { ExploreOwnerHooks } from './explore-hooks';
 import { settleRestart } from './explore-recovery';
@@ -39,6 +39,7 @@ import {
   type EngineCore,
   type ExploreEngineDeps,
   type Runtime,
+  type Session,
   type Taken,
 } from './explore-runtime';
 import { createPauses } from './explore-pauses';
@@ -177,9 +178,9 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   };
   const accountOf = (conv: ConversationRow) => {
     // An owner may run its sessions on another of the builder's accounts than the project's own.
-    const id =
-      owners.get(conv.ownerKind)?.account?.(conv) ?? getProject(state.db, conv.projectId).accountId;
-    return { id, ...accountAgentOf(getAccountRow(state.db, id)) };
+    const project = getProject(state.db, conv.projectId);
+    const id = owners.get(conv.ownerKind)?.account?.(conv) ?? project.accountId;
+    return { id, ...projectAgentOf(project, getAccountRow(state.db, id)) };
   };
   const capabilitiesOf = (conv: ConversationRow) =>
     adapter.capabilities(accountOf(conv), conv.model);
@@ -303,6 +304,18 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   const reduce = (rt: Runtime, event: ExploreEvent): ExploreOutcome => {
     const conv = conversation(rt.id);
     const hooks = hooksOf(conv);
+    // A warm session of another account or harness is closed before a builder message reaches it: the
+    // message waits and starts a fresh session from the digest.
+    if (
+      event.type === 'builder_message' &&
+      rt.state === S.IdleWarm &&
+      !rt.retired &&
+      rt.session !== null &&
+      onAnotherPair(rt, rt.session)
+    ) {
+      rt.closeReason = 'the project runs on another account or harness';
+      reduceOnce(rt, { type: 'idle_close' });
+    }
     if (
       event.type === 'builder_message' &&
       !BUSY.has(rt.state) &&
@@ -329,6 +342,12 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       hooks.onState?.(conversation(rt.id), rt.state);
     }
     return outcome;
+  };
+
+  /** Whether the project now runs this conversation on another account or harness than `session` does. */
+  const onAnotherPair = (rt: Runtime, session: Session): boolean => {
+    const now = accountOf(conversation(rt.id));
+    return now.id !== session.pair.accountId || now.harness !== session.pair.harness;
   };
 
   const reduceOnce = (rt: Runtime, event: ExploreEvent): ExploreOutcome => {
@@ -417,6 +436,27 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
 
   // --- Effects ---------------------------------------------------------------------------------------
 
+  /**
+   * Ends the handle of a session on another pair, keeping the messages it was handed, and starts a fresh
+   * session from the digest in its place.
+   */
+  const replaceSession = async (rt: Runtime, session: Session): Promise<void> => {
+    turns.handBack(rt);
+    rt.inTurn = false;
+    await stops.stopSession(rt, session, 'the project runs on another account or harness');
+    // A seal landed while the handle ended: the messages handed back stay queued, as a seal leaves them.
+    if (rt.state === S.Sealed) return;
+    // A Stop (Stopping) or an archive landed meanwhile: its interrupt found no session and armed no grace,
+    // so the chat settles here. It is cold, and an archived one starts nothing.
+    setState(rt, S.IdleCold);
+    const conv = conversation(rt.id);
+    hooksOf(conv).onState?.(conv, rt.state);
+    if (rt.retired) return;
+    // Under a hold the queue waits, parked, for the release.
+    if (holding(rt)) park(rt);
+    else reduce(rt, { type: 'builder_message' });
+  };
+
   const apply = async (rt: Runtime, effect: ExploreEffect, taken: Taken): Promise<void> => {
     switch (effect) {
       case E.Start:
@@ -425,7 +465,14 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       case E.Push:
       case E.NextTurn:
         // A session's first message is its prompt, so its turn began with it: `started` pushes nothing.
-        if (taken.event !== 'started' && !rt.inTurn) turns.beginTurn(rt);
+        if (taken.event === 'started' || rt.inTurn) return;
+        // The project moved to another pair while the handle ran a turn: the queued messages wait and a
+        // fresh session starts from the digest, never on the handle.
+        if (rt.session !== null && onAnotherPair(rt, rt.session)) {
+          await replaceSession(rt, rt.session);
+          return;
+        }
+        turns.beginTurn(rt);
         return;
       case E.OnTurnEnded: {
         const conv = conversation(rt.id);
@@ -490,7 +537,9 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         const still = receipt === null ? null : turns.itemsOf(rt, receipt.stillQueued);
         const again = pushedAgainAfter(handed(rt), still);
         if (!holding(rt)) {
-          turns.handTo(rt, session, again);
+          // On another pair nothing is sent to the handle; the turn that follows starts a fresh session.
+          if (!onAnotherPair(rt, session)) turns.handTo(rt, session, again);
+          else turns.handBack(rt);
           return;
         }
         // Under a hold nothing new runs: what may have been lost waits, parked, for the release.

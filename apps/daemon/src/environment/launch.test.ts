@@ -1,4 +1,4 @@
-import { mintId } from '@10db/contracts';
+import { mintId, Provider } from '@10db/contracts';
 import type { AccountRow } from '@10db/db';
 import { describe, expect, it } from 'vitest';
 import { createMemoryKeychain } from '../../test/fixtures';
@@ -108,7 +108,7 @@ describe('an OpenRouter launch', () => {
   };
 
   it('runs Codex in its own home with the account key, never the builder keys or home', () => {
-    const { env } = over().session(row(), 'openai/gpt-5', []);
+    const { env } = over().session(row(), Provider.Codex, 'openai/gpt-5', []);
     expect(env['OPENROUTER_API_KEY']).toBe(KEY);
     expect(env['CODEX_HOME']).toBe(CODEX_DIR);
     for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL', 'CODEX_ACCESS_TOKEN'])
@@ -116,7 +116,7 @@ describe('an OpenRouter launch', () => {
   });
 
   it('hands a takeover the key through the Keychain, with the builder keys unset', () => {
-    const launch = over().takeover(row(), 'openai/gpt-5', []);
+    const launch = over().takeover(row(), Provider.Codex, 'openai/gpt-5', []);
     expect(launch.set['CODEX_HOME']).toBe(CODEX_DIR);
     expect(launch.keychain).toEqual([{ variable: 'OPENROUTER_API_KEY', account: 'account:o' }]);
     expect(launch.scrub).toBe(true);
@@ -124,13 +124,32 @@ describe('an OpenRouter launch', () => {
     expect(JSON.stringify(launch)).not.toContain(KEY);
   });
 
+  it('refuses a harness the rules refuse for the kind, before it reads the Keychain', () => {
+    const reads = { count: 0 };
+    const keyed = row();
+    for (const launch of [
+      () => over(reads).session(keyed, Provider.Claude, 'openai/gpt-5', []),
+      () => over(reads).takeover(keyed, Provider.Claude, 'openai/gpt-5', []),
+      () => over(reads).read(keyed, Provider.Claude),
+    ])
+      expect(launch).toThrow(
+        expect.objectContaining({
+          name: 'AccountLaunchError',
+          accountId: keyed.id,
+          problem: 'cannot_bill',
+          message: 'Claude Code on OpenRouter is left out by your call.',
+        }) as Error,
+      );
+    expect(reads.count).toBe(0);
+  });
+
   it('refuses a row with no home of its own, before it reads the Keychain: never ~/.codex', () => {
     const reads = { count: 0 };
     const stray = row({ configDir: null, laneCap: 0 });
     for (const launch of [
-      () => over(reads).session(stray, 'openai/gpt-5', []),
+      () => over(reads).session(stray, Provider.Codex, 'openai/gpt-5', []),
       () => over(reads).probe(stray),
-      () => over(reads).takeover(stray, 'openai/gpt-5', []),
+      () => over(reads).takeover(stray, Provider.Codex, 'openai/gpt-5', []),
     ])
       expect(launch).toThrow(
         expect.objectContaining({ name: 'AccountLaunchError', accountId: stray.id }) as Error,
@@ -149,7 +168,7 @@ describe('a ChatGPT sign-in launch', () => {
   });
 
   it('runs on its own CODEX_HOME and none of the OpenAI credentials', () => {
-    const { env } = launcher().session(codexAccount, 'gpt-5.6-sol', []);
+    const { env } = launcher().session(codexAccount, Provider.Codex, 'gpt-5.6-sol', []);
     expect(env['CODEX_HOME']).toBe(CODEX_DIR);
     expect(env).not.toHaveProperty('CLAUDE_CONFIG_DIR');
     for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL', 'CODEX_ACCESS_TOKEN'])

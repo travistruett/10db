@@ -1,7 +1,7 @@
 import {
   AccountId,
   Delivery,
-  harnessOf,
+  harnessesOf,
   ToolName,
   WorkspaceMode,
   type ProjectDto,
@@ -186,7 +186,7 @@ export function useProjectSetup(
       ? WorkspaceMode.Shared
       : picked;
   // A project never runs on an account no harness runs, so it neither defaults to one nor counts as a choice.
-  const agentAccounts = accounts.filter((a) => harnessOf(a) !== null);
+  const agentAccounts = accounts.filter((a) => harnessesOf(a.kind).length > 0);
   const accountId =
     accountChoice ?? agentAccounts.find((a) => a.isDefault)?.id ?? agentAccounts[0]?.id ?? null;
   const chooseAccount = agentAccounts.length > 1;

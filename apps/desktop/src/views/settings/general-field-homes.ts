@@ -7,8 +7,7 @@ export interface FieldHome {
   readonly section: SettingsSectionKey;
 }
 
-const { General, PagesAndPictures, Sharing, NetworkHosts, Billing, HarnessSettings } =
-  SettingsSectionKey;
+const { General, PagesAndPictures, Sharing, NetworkHosts, Harness } = SettingsSectionKey;
 
 /** Where each field of the project's typed settings is shown, so a mistake in one can point to it. */
 export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
@@ -24,10 +23,10 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   handoffPct: { label: 'Fresh Session', section: General },
   nudgePct: { label: 'Firm Reminder', section: General },
   humanWaitMinutes: { label: 'Wait for Your Answer', section: General },
-  budgetCeiling: { label: 'Spending Limit per Task', section: Billing },
-  autoCeilingUsd: { label: 'Daily Ceiling, Dollars', section: Billing },
-  autoCeilingShare: { label: "Daily Ceiling, Share of the Plan's Limit", section: Billing },
-  autoCeilingSessions: { label: 'Daily Ceiling, Sessions Not Measured', section: Billing },
+  budgetCeiling: { label: 'Spending Limit per Task', section: Harness },
+  autoCeilingUsd: { label: 'Daily Ceiling, Dollars', section: Harness },
+  autoCeilingShare: { label: "Daily Ceiling, Share of the Plan's Limit", section: Harness },
+  autoCeilingSessions: { label: 'Daily Ceiling, Sessions Not Measured', section: Harness },
   delivery: { label: 'Delivery', section: General },
   baseBranch: { label: 'Base Branch', section: General },
   landing: { label: 'When Checks Pass', section: General },
@@ -56,6 +55,6 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   guestDocker: { label: 'Docker', section: PagesAndPictures },
   guestBrowserHosts: { label: 'Browser Hosts', section: PagesAndPictures },
   screens: { label: 'Screenshot Matrix', section: PagesAndPictures },
-  claudeHarnessSettings: { label: 'Claude Settings', section: HarnessSettings },
-  codexFeatures: { label: 'Codex Features', section: HarnessSettings },
+  claudeHarnessSettings: { label: 'Claude Settings', section: Harness },
+  codexFeatures: { label: 'Codex Features', section: Harness },
 };

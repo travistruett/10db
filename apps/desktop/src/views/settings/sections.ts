@@ -9,8 +9,7 @@ export const SettingsSectionKey = {
   Watchpoints: 'watchpoints',
   AllWatchpoints: 'all-watchpoints',
   NetworkHosts: 'network-hosts',
-  HarnessSettings: 'harness-settings',
-  Billing: 'billing',
+  Harness: 'harness',
   ProjectTrust: 'project-trust',
   Team: 'team',
   Integrations: 'integrations',
@@ -84,17 +83,16 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   section(SettingsSectionKey.RoutingRules, Project, 'Planning', 'Question Routing'),
   section(SettingsSectionKey.Linear, Project, 'Planning', 'Linear'),
   section(SettingsSectionKey.Team, Project, 'Agents', 'Playbook'),
-  section(SettingsSectionKey.Billing, Project, 'Agents', 'Billing'),
+  section(
+    SettingsSectionKey.Harness,
+    Project,
+    'Agents',
+    'Harness',
+    "Planned: a raw Codex config override, and key suggestions as you type in Claude's settings.",
+  ),
   section(SettingsSectionKey.ProjectTrust, Project, 'Agents', 'Trust'),
   // The key keeps the address the section had as Network Hosts, so an old link still lands here.
   section(SettingsSectionKey.NetworkHosts, Project, 'Agents', 'Sandbox'),
-  section(
-    SettingsSectionKey.HarnessSettings,
-    Project,
-    'Agents',
-    'Harness Settings',
-    "Planned: a raw Codex config override, and key suggestions as you type in Claude's settings.",
-  ),
   section(SettingsSectionKey.Overview, App, null, 'Overview'),
   section(SettingsSectionKey.Accounts, App, 'AI', 'Accounts'),
   section(SettingsSectionKey.Playbook, App, 'AI', 'Playbook'),
@@ -125,6 +123,8 @@ const RETIRED_SECTIONS: Readonly<Record<string, SettingsSectionKey>> = {
   'personas-and-flows': SettingsSectionKey.Playbook,
   'sign-ins': SettingsSectionKey.Integrations,
   'project-integrations': SettingsSectionKey.Integrations,
+  billing: SettingsSectionKey.Harness,
+  'harness-settings': SettingsSectionKey.Harness,
 };
 
 /** Where an address that is not a section now lands: the section that took over its content, else General. */

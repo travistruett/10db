@@ -236,6 +236,13 @@ export default defineConfig(
     languageOptions: { globals: globals.node },
   },
   {
+    // The daemon's scripts name no harness in a comparison either: they read the traits table.
+    files: ['apps/daemon/scripts/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ENUM_RULE, ...HARNESS_COMPARISON_RULES],
+    },
+  },
+  {
     files: ['apps/daemon/src/**/*.ts'],
     ignores: ['**/*.test.ts'],
     rules: {

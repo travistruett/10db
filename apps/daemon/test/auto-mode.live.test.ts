@@ -23,6 +23,7 @@ import {
   type AreaDef,
   type TrustPolicy,
   type TrustSurface,
+  signInHarnessOf,
 } from '@10db/contracts';
 import { createTestStore, seedProject, type AccountRow } from '@10db/db';
 import { HARNESS_PLUGIN_DIR } from '@10db/harness';
@@ -36,7 +37,7 @@ import {
   createLauncher,
   ensureAgent,
   devKeychain,
-  accountAgentOf,
+  signInAgentOf,
 } from '../src/environment';
 import { createEventBus, createStateStore } from '../src/events';
 import { createGit } from '../src/git';
@@ -443,12 +444,13 @@ async function drive(spec: RowSpec, checkout: string, dataDir: string): Promise<
     updatedAt: new Date(0).toISOString(),
   };
   const seen = await adapter.probeAccount({
-    ...accountAgentOf(defaultAccount),
+    ...signInAgentOf(defaultAccount),
     cwd: checkout,
     env: launcher.probe(defaultAccount).env,
   });
   const launch = launcher.session(
     { ...defaultAccount, expectedIdentity: seen.email ?? null },
+    signInHarnessOf(defaultAccount.kind),
     spec.model ?? spec.account.model,
     [],
   );

@@ -50,9 +50,10 @@ export function nextActionAfterCrash(
 }
 
 /**
- * Before a session on the project's account, when the conversation the lane would resume ran on
- * another one: Claude Code keeps a conversation in its account's config directory, so the lane
- * starts fresh as after a failed resume, from the step's latest handoff. The builder's answer and message
+ * Before a session on the project's pair, when the conversation the lane would resume ran on another
+ * account or another harness: a harness keeps a conversation in its own folder under the account's
+ * directory and no other can read it, so the lane starts fresh as after a failed resume, from the step's
+ * latest handoff. The builder's answer and message
  * still reach the fresh session, and so does a gate failure the lane was fixing.
  */
 export function nextActionOnAnotherAccount(

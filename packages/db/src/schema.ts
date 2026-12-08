@@ -333,7 +333,11 @@ export const projects = sqliteTable('projects', {
   areas: text('areas', { mode: 'json' }).$type<AreaDef[]>().notNull(),
   hazards: text('hazards', { mode: 'json' }).$type<HazardDef[]>().notNull(),
   maxLanes: integer('max_lanes').notNull(),
-  provider: text('provider').$type<Provider>().notNull(),
+  /** The harness the project runs on each account it uses, by account id; an account with no entry runs its kind's first. */
+  harnesses: text('harnesses', { mode: 'json' })
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default(sql`'{}'`),
   accountId: text('account_id')
     .$type<AccountId>()
     .notNull()

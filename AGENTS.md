@@ -48,6 +48,7 @@ A local macOS control plane that runs Claude Code sessions as a software factory
     instructions and the web. The builder turns things off, not on.
   - When in doubt, do what Claude Code does. A restriction Claude Code doesn't have needs a reason
     tied to a hard limit or to 10db's own coordination. Specs say which; plan review checks it.
+- Adding an agent harness or an account kind follows `docs/architecture/adding-a-harness.md`.
 - Import workspace packages by name through their entry point only. Packages never import apps.
 - Pin every dependency exactly, latest stable when added. A held-back pin gets a decision saying
   why.
