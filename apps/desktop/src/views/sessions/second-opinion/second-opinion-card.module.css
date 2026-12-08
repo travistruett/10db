@@ -1,0 +1,24 @@
+/* A second opinion's card in the transcript: a violet edge sets another model's words apart from the session's own. */
+.card {
+  border: 1px solid color-mix(in srgb, var(--mantine-color-violet-5) 35%, transparent);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 4px 0 18px;
+  background: color-mix(in srgb, var(--mantine-color-violet-5) 6%, transparent);
+}
+
+.quiet {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 4px 0 18px;
+}
+
+.findings {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.findings li {
+  margin-bottom: 5px;
+}

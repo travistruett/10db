@@ -9,6 +9,7 @@ import {
   type ConversationItemDto,
   type Effort,
   type ProjectViewDto,
+  type SecondOpinionId,
   type ToolCallView,
 } from '@10db/contracts';
 import { Alert, Box, Button, Group, Text } from '@mantine/core';
@@ -59,6 +60,10 @@ import { useInboxPage } from '../../daemon/queries';
 import { useHandBack, useTakeover, useTakeoverCommand } from '../../daemon/takeover-queries';
 import dayjs from 'dayjs';
 import { chatEntries } from './chat-entries';
+import { proposalTitle } from './plan/proposal-text';
+import { SecondOpinionDialog } from './second-opinion/second-opinion-dialog';
+import { secondOpinionEntry } from './second-opinion/second-opinion-entry';
+import { useOpenSecondOpinion } from '../../daemon/second-opinion-queries';
 import { FolderWait } from './folder-wait';
 import { keepingHolders } from './folder-holders';
 import { useOpenTask } from './open-session';
@@ -110,7 +115,7 @@ export interface ChatTabProps {
   /** What the title row's ⋯ menu does besides renaming, Show Plan Tasks and Open in Terminal. */
   readonly actions: Omit<
     SessionActions,
-    'onRename' | 'onOpenInTerminal' | 'onTogglePlan' | 'planOpen'
+    'onRename' | 'onOpenInTerminal' | 'onTogglePlan' | 'planOpen' | 'onSecondOpinion'
   >;
   readonly renaming?: boolean;
   readonly onRenamed?: () => void;
@@ -250,6 +255,24 @@ export function ChatTab({
   } | null>(null);
   const { planId } = chat;
   const planView = useShapeView(planId);
+  // The Second Opinion dialog is open on this opinion; the conversation's item is its live copy.
+  const [opinionId, setOpinionId] = useState<SecondOpinionId | null>(null);
+  const openOpinion = useOpenSecondOpinion();
+  const openOpinion_ = (() => {
+    const item = items.find((i) => i.kind === 'second_opinion' && i.opinion.id === opinionId);
+    return item?.kind === 'second_opinion' ? item.opinion : (openOpinion.data ?? null);
+  })();
+  const canAskOpinion = project !== undefined && conversation.state !== 'sealed';
+  const askSecondOpinion = (): void => {
+    openOpinion.mutate(chat.id, {
+      onSuccess: (body) => {
+        setOpinionId(body.id);
+      },
+      onError: (error) => {
+        setSendError(error.message);
+      },
+    });
+  };
   const uploadFile = useUploadShapeFile();
   // Reasons files were refused, including those a New Plan tab left for this session.
   const [refusedFiles, setRefusedFiles] = useState<readonly string[]>(() =>
@@ -459,9 +482,14 @@ export function ChatTab({
 
   const entries = chatEntries(
     itemEntries(items, live, {
-      ...(planId === null
-        ? {}
-        : { own: (item: ConversationItemDto) => planEventEntry(item, planId) }),
+      own: (item: ConversationItemDto) =>
+        secondOpinionEntry(item, {
+          rowTitle: (key) => {
+            const row = planView.data?.proposals.find((p) => p.key === key);
+            return row === undefined ? null : proposalTitle(row);
+          },
+          onOpen: setOpinionId,
+        }) ?? (planId === null ? undefined : planEventEntry(item, planId)),
       sendNow: () => {
         sendNow.mutate(chat.conversationId);
       },
@@ -576,6 +604,9 @@ export function ChatTab({
       {...(offersPlan
         ? { plan: { open: planOpen, onToggle: togglePlan, pending: showPlan.isPending } }
         : {})}
+      {...(canAskOpinion
+        ? { secondOpinion: { onOpen: askSecondOpinion, pending: openOpinion.isPending } }
+        : {})}
     />
   );
 
@@ -656,6 +687,7 @@ export function ChatTab({
             actions={{
               ...actions,
               ...(offersPlan ? { onTogglePlan: togglePlan, planOpen } : {}),
+              ...(canAskOpinion ? { onSecondOpinion: askSecondOpinion } : {}),
             }}
             {...(renaming === undefined ? {} : { renaming })}
             {...(onRenamed === undefined ? {} : { onRenamed })}
@@ -859,6 +891,18 @@ export function ChatTab({
           </ConversationLayout>
         </Box>
       </PlanSide>
+      {openOpinion_ === null || project === undefined ? null : (
+        <SecondOpinionDialog
+          key={openOpinion_.id}
+          opinion={openOpinion_}
+          projectId={chat.projectId}
+          agent={caps.label}
+          has={{ plan: planId !== null, diff: hasChanges }}
+          onClose={() => {
+            setOpinionId(null);
+          }}
+        />
+      )}
       <ChangesDrawer
         opened={changesOpen && !planOpen}
         onClose={() => {

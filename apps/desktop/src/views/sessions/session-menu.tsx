@@ -9,6 +9,8 @@ export interface SessionActions {
   readonly onTogglePlan?: () => void;
   readonly planOpen?: boolean;
   /** The agent offers Open in Terminal and the session can go there now. */
+  /** Opens the Second Opinion dialog on a fresh Draft. */
+  readonly onSecondOpinion?: () => void;
   readonly onOpenInTerminal?: () => void;
   readonly onMakeTask?: () => void;
   /** Turns Full access on or off; the item reads "Turn Off Full Access" while `fullAccess`. */
@@ -33,6 +35,9 @@ export function SessionMenuItems({ actions }: { readonly actions: SessionActions
         <Menu.Item onClick={actions.onTogglePlan}>
           {planToggleLabel(actions.planOpen === true)}
         </Menu.Item>
+      )}
+      {actions.onSecondOpinion === undefined ? null : (
+        <Menu.Item onClick={actions.onSecondOpinion}>Second Opinion</Menu.Item>
       )}
       {actions.onOpenInTerminal === undefined ? null : (
         <Menu.Item onClick={actions.onOpenInTerminal}>
