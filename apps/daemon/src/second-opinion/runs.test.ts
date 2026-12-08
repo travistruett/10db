@@ -10,13 +10,17 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import {
   ConversationOwnerKind,
   ConversationProfile,
   ConversationState,
+  Effort,
   InvalidError,
   mintId,
   PlanDraft,
+  Provider,
+  SessionMode,
   ShapeMessageAuthor,
   ShapeMessageKind,
   ShapeOrigin,
@@ -37,10 +41,12 @@ import {
   insertChat,
   insertConversation,
   insertPerson,
+  insertSession,
   insertShapeMessage,
   listItems,
   seedAccount,
   seedProject,
+  updateSessionUsage,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reconcileDraft } from '../shape';
@@ -177,6 +183,7 @@ function setup() {
     return running;
   };
   return {
+    clock,
     weighed,
     state,
     project,
@@ -228,6 +235,64 @@ describe('a second opinion run', () => {
       reply: 'Full answer',
     });
     expect(listItems(t.state.db, conv.id)).toHaveLength(1);
+  });
+
+  it("keeps the reviewer until its turn has ended, so the turn's usage is recorded and shown", async () => {
+    const t = setup();
+    const running = await t.ask([]);
+    const conv = reviewerOf(t.state.db, running.id);
+    const session = t.state.write((ctx) =>
+      insertSession(ctx, {
+        conversationId: conv.id,
+        accountId: t.other.id,
+        provider: Provider.Codex,
+        model: 'm1',
+        effort: Effort.High,
+        mode: SessionMode.Managed,
+        mcpTokenHash: 'hash',
+      }),
+    ).id;
+    t.runs.begin(conv.id, session);
+    t.runs.finish(session, { verdict: 'v', findings: [], reply: 'r' });
+    // The turn is still going: retiring now would interrupt it and drop what it used.
+    t.clock.advance(0);
+    expect(t.retired).toEqual([]);
+    // Asked again meanwhile: the follow-up waits, so the earlier turn's end can't settle the new run.
+    t.opinions.again(running.id, 'And the retry?');
+    await setImmediate();
+    expect(t.queued).toHaveLength(1);
+
+    // The turn ends: its result is on the session row before the owner hears of it.
+    t.state.write((ctx) => {
+      updateSessionUsage(ctx, session, { inputTokens: 900, cachedTokens: 300, outputTokens: 40 });
+    });
+    t.runs.turnEnded(conv, { how: 'complete', starters: [] });
+    t.clock.advance(0);
+    expect(t.retired).toEqual([conv.id]);
+    await vi.waitFor(() => {
+      expect(t.queued).toHaveLength(2);
+    });
+    expect(readOpinion(t.state.db, running.id).body.state).toBe(SecondOpinionState.Running);
+
+    const second = t.state.write((ctx) =>
+      insertSession(ctx, {
+        conversationId: conv.id,
+        accountId: t.other.id,
+        provider: Provider.Codex,
+        model: 'm1',
+        effort: Effort.High,
+        mode: SessionMode.Managed,
+        mcpTokenHash: 'hash 2',
+      }),
+    ).id;
+    t.runs.begin(conv.id, second);
+    t.runs.finish(second, { verdict: 'v2', findings: [], reply: 'r2' });
+    t.state.write((ctx) => {
+      updateSessionUsage(ctx, second, { inputTokens: 500, cachedTokens: 100, outputTokens: 20 });
+    });
+    t.runs.turnEnded(conv, { how: 'complete', starters: [] });
+    // A ChatGPT plan bills no dollars, so the card has tokens and no cost.
+    expect(readOpinion(t.state.db, running.id).body.usage).toEqual({ tokens: 620, costUsd: null });
   });
 
   it('gives each sentence run and each block its own paragraph, and leaves code as sent', async () => {

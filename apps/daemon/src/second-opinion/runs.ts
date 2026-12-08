@@ -18,6 +18,7 @@ import {
 } from '@10db/contracts';
 import {
   conversationOf,
+  getSession,
   insertConversation,
   insertItem,
   lastItems,
@@ -28,7 +29,7 @@ import {
   type ConversationRow,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
-import { BUSY, type ExploreEngine, type TurnEnd } from '../conversation';
+import { BUSY, windDown, type ExploreEngine, type TurnEnd, type WindDown } from '../conversation';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { repositoryRootOf, writeContext, type ContextDeps } from './context-folder';
@@ -36,7 +37,8 @@ import type { SecondOpinionReturn } from './return';
 import { readOpinion, saveOpinion } from './store';
 
 // The reviewer session of an asked opinion: its own conversation on the account the builder picked, started only
-// while a live run in this process holds it, so a restart never sends anything again. A run settles once.
+// while a live run in this process holds it, so a restart never sends anything again. A run settles once; an
+// answered one keeps its session until the turn ends, which is when its usage is known.
 
 /** How long one reviewer session may run before 10db stops it. */
 const RUN_DEADLINE_MS = 15 * 60_000;
@@ -83,6 +85,8 @@ interface Run {
   busySeen: boolean;
   settled: boolean;
   error: string | null;
+  /** Set from the reviewer's answer until its turn ends. */
+  windDown: WindDown | null;
 }
 
 const LENS_WORDS: Readonly<Record<SecondOpinionLens, string>> = {
@@ -110,20 +114,24 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
   const byId = new Map<SecondOpinionId, Run>();
   const byConversation = new Map<ConversationId, Run>();
   const bySession = new Map<SessionId, Run>();
+  /** Answered opinions whose reviewer isn't retired yet: their next run waits, so it never joins that turn. */
+  const ending = new Map<SecondOpinionId, Promise<void>>();
   let closed = false;
 
   const forget = (run: Run): void => {
     run.deadline?.cancel();
+    run.windDown?.cancel();
     if (run.sessionId !== null) bySession.delete(run.sessionId);
   };
 
   /** Retires the conversation once the run is over, so nothing sent to it later starts a session. */
-  const retireAfter = (run: Run): void => {
+  const retireAfter = (run: Run, retired?: () => void): void => {
     clock.setTimeout(() => {
       const id = run.conversationId;
       const done = (): void => {
         if (byId.get(run.opinionId) === run) byId.delete(run.opinionId);
         if (id !== null && byConversation.get(id) === run) byConversation.delete(id);
+        retired?.();
       };
       if (id === null) {
         done();
@@ -139,6 +147,36 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
         })
         .finally(done);
     }, 0);
+  };
+
+  /** Puts the answer's tokens and cost on its card, from the session row its turn's end wrote. */
+  const showUsage = (opinionId: SecondOpinionId, sessionId: SessionId): void => {
+    const session = getSession(state.db, sessionId);
+    const tokens = session.inputTokens + session.cachedTokens + session.outputTokens;
+    if (tokens === 0) return;
+    // A plan's session has no cost, and Codex gives no dollars of its own: both read as none reported.
+    const costUsd = session.costUsd !== null && session.costUsd > 0 ? session.costUsd : null;
+    state.write((ctx) => {
+      const { body } = readOpinion(ctx.tx, opinionId);
+      // Asked again meanwhile: the card is the new run's.
+      if (body.state === SecondOpinionState.Done)
+        saveOpinion(ctx, { ...body, usage: { tokens, costUsd } });
+    });
+  };
+
+  /** Retires an answered run once its reviewer's turn has ended. */
+  const retireAtTurnEnd = (run: Run, sessionId: SessionId): void => {
+    const retired = new Promise<void>((resolve) => {
+      run.windDown = windDown(clock, () => {
+        run.windDown = null;
+        showUsage(run.opinionId, sessionId);
+        retireAfter(run, () => {
+          if (ending.get(run.opinionId) === retired) ending.delete(run.opinionId);
+          resolve();
+        });
+      });
+    });
+    ending.set(run.opinionId, retired);
   };
 
   /** Ends the run once, as Failed. */
@@ -182,6 +220,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     chat: ChatRow,
     followUp: string | null,
   ): Promise<void> => {
+    await ending.get(opinion.id);
     const dir = deps.contextDir(opinion.id);
     const owner = { kind: ConversationOwnerKind.SecondOpinion, id: opinion.id };
     const existing = conversationOf(state.db, owner);
@@ -239,6 +278,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
         busySeen: false,
         settled: false,
         error: null,
+        windDown: null,
       };
       byId.set(opinion.id, run);
       run.deadline = clock.setTimeout(() => {
@@ -252,6 +292,11 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     async stop(id) {
       const run = byId.get(id);
       if (run === undefined) return;
+      // An answered run only waits for its turn to end: stopping it retires it now.
+      if (run.windDown !== null) {
+        run.windDown.turnOver();
+        return;
+      }
       run.settled = true;
       forget(run);
       if (run.conversationId !== null)
@@ -280,7 +325,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
       run.settled = true;
       forget(run);
       deps.ret.finished(run.opinionId, input);
-      retireAfter(run);
+      retireAtTurnEnd(run, sessionId);
     },
 
     async recover() {
@@ -312,6 +357,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
 
     turnEnded(conv, end) {
       const run = byConversation.get(conv.id);
+      run?.windDown?.turnOver();
       if (run === undefined || run.settled) return;
       if (end.how === 'complete') fail(run, NO_ANSWER, lastWords(conv.id));
       else
@@ -340,7 +386,9 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
 
     close() {
       closed = true;
-      for (const run of byId.values()) forget(run);
+      // An answered run another has replaced in `byId` is still found by its conversation.
+      for (const run of [...byId.values(), ...byConversation.values()]) forget(run);
+      ending.clear();
       byId.clear();
       byConversation.clear();
       bySession.clear();
