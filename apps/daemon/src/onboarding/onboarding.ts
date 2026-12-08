@@ -531,7 +531,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       return {
         ...dto,
         rows: dto.rows.map((row) =>
-          row.state === OnboardingRowState.Running ? { ...row, lastLine: line } : row,
+          row.state === OnboardingRowState.Running && line !== ''
+            ? { ...row, lastLine: line }
+            : row,
         ),
       };
     },

@@ -41,7 +41,7 @@ async function verdict(reads: Listed[][]): Promise<string | null> {
 }
 
 describe('the takeover check', () => {
-  it('names a stack started from the project folder that was recreated, is gone, or now runs from the copy', async () => {
+  it('names a stack of the project that now runs from the copy, and never one that only went away', async () => {
     // An unnamed compose file in a subfolder: its project is its folder's name, and no name was ever read.
     const db = container('a1', 'infra-db-1', 'Infra', `${ROOT}/infra`);
     const other = container('b1', 'elsewhere-web-1', 'elsewhere', '/somewhere/else');
@@ -52,22 +52,30 @@ describe('the takeover check', () => {
         [db, other],
       ]),
     ).toBeNull();
-    // `compose up` from the copy recreated it: a new id under the same name.
+    // `compose up` from the copy recreated it: a new container of the same project, running from the copy.
     expect(
       await verdict([
         [db, other],
-        [container('a2', 'infra-db-1', 'infra', `${ROOT}/infra`), other],
+        [container('a2', 'infra-db-1', 'infra', COPY, [`${COPY}/data`]), other],
       ]),
     ).toBe('infra');
-    // `--remove-orphans`, `down` or a setup that stopped the stack: gone.
-    expect(await verdict([[db, other], [other]])).toBe('infra');
-    // The same project now binds a path in the copy.
-    expect(
-      await verdict([
-        [db, other],
-        [container('a1', 'infra-db-1', 'infra', COPY, [`${COPY}/data`])],
-      ]),
-    ).toBe('infra');
+    // The builder's own `down`, or a crash, during the proof: gone, and the copy runs nothing of it.
+    expect(await verdict([[db, other], [other]])).toBeNull();
+    // An engine that can't be read says nothing, so nothing looks gone.
+    const flaky = watchStacks(
+      (() => {
+        let reads = 0;
+        return {
+          list: () =>
+            (reads += 1) === 1
+              ? Promise.resolve({ containers: [db], failed: [] })
+              : Promise.reject(new Error('no engine')),
+        };
+      })(),
+      [ROOT],
+    );
+    await flaky.before();
+    expect(await flaky.after(COPY)).toBeNull();
     // A stack from somewhere else is not the project's, whatever it does.
     expect(
       await verdict([

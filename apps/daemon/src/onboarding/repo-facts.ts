@@ -235,7 +235,13 @@ export async function readRepoFacts(
     else if (fact === null) composeNames.push(`(${file})`);
     // A file below the root with no name is named for its folder, in the builder's folder and in a copy alike.
     else if (posix.dirname(file) !== '.')
-      composeNames.push(posix.basename(posix.dirname(file)).toLowerCase());
+      // Compose names a project for its folder: lowercased, with anything outside [a-z0-9_-] dropped.
+      composeNames.push(
+        posix
+          .basename(posix.dirname(file))
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]/g, ''),
+      );
   }
   const envFiles: string[] = [];
   for (const file of ENV_FILES.filter((f) => fileSet.has(f))) {
