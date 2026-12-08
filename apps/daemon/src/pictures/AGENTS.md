@@ -101,7 +101,7 @@
   (`copyTeardownCommand`). A committed `10db.json` that names one wins over Settings (`../project-file/AGENTS.md`);
   its app `url` is where a copy's app is looked for when the command prints no address, and the command is still
   told `TENDB_APP_URL` at `127.0.0.1:PORT`. Every run of one is told `PORT`, `TENDB_APP_URL` and `TENDB_PLACE`
-  (`folder` or `copy`, as for every command 10db runs; `TENDB_COPY_ID` is the copy's id, unset in the folder), and the command adapts. The file's `setup` action runs before a
+  (`folder` or `copy`), and the command adapts. The file's `setup` action runs before a
   pass copy's app (`copy-setup-action.ts`, called by `preview/pass-apps.ts`), with the same variables. Each intent's last real run is an app setting per project
   (`command-runs.ts`: the command's hash, ok, when, copy or folder, the problem and masked output); a record for
   other text reads as none. App start, a copy's start, the file's setup action, a sign-in (ok only once the
@@ -159,7 +159,7 @@
   `PORT` and `TENDB_APP_URL` in every copy (`decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`): a
   pass's is the free port 10db picked, a local or pull-request copy's is read from its id (`copyAppPort`,
   `sandbox/command-env.ts`), so the command copy setup saves, which names `$PORT`, runs in both. The dev login then
-  runs in the copy's folder with `TENDB_PLACE=copy`, `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
+  runs in the copy's folder with `TENDB_PLACE`, `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
   gets `TENDB_APP_URL`, which `sandbox/env-allowlist.ts` lets through), and its state is
   `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
   since a localhost cookie is shared by every port, and a changed start command or copy switch forgets them too. A pass's copy runs the same command with the port 10db picked (`runCopyApp`'s `app`: `PORT`, and its tracked env files open); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
