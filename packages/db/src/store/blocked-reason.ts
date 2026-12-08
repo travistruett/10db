@@ -73,8 +73,7 @@ const FAILED: Readonly<Record<WorkstreamFailure, string>> = {
   [WorkstreamFailure.InstallBroken]: "Its copy's installed packages are broken",
   [WorkstreamFailure.NoPnpm]: '10db found no trustworthy pnpm to install its packages',
   [WorkstreamFailure.LandingRefused]: 'Its work could not land on the base branch',
-  [WorkstreamFailure.BaseNotMerged]:
-    'Its branch conflicts with the base in files no session can fix',
+  [WorkstreamFailure.BaseNotMerged]: "10db couldn't bring the base into its branch",
 };
 
 const CI_STOPPED: Readonly<Record<CiStopped, string>> = {

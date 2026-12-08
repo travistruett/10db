@@ -27,7 +27,7 @@ const CAUSES: Record<WorkstreamFailure, { readonly side: FailureSide; readonly l
   },
   [WorkstreamFailure.BaseNotMerged]: {
     side: FailureSide.Environment,
-    line: "Cause: the batch's base conflicts with its branch, not the work itself.",
+    line: "Cause: 10db couldn't bring the base into the branch, not the work itself.",
   },
   [WorkstreamFailure.NoResult]: {
     side: FailureSide.Task,

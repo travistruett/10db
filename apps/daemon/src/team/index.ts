@@ -37,3 +37,4 @@ export {
   type StepEntry,
 } from './step-flow';
 export { builderNotesOf } from './builder-notes';
+export { outstandingRetryContext } from './retry-context';

@@ -6,6 +6,7 @@ import {
   PullRequestState,
   Rigor,
   TaskStatus,
+  WorkspaceMode,
   WorkstreamState,
   type TaskDto,
   type TaskId,
@@ -13,6 +14,7 @@ import {
 import {
   acquireClaims,
   FOLDER_CLAIM,
+  getTask,
   insertBatch,
   insertPass,
   insertTask,
@@ -20,6 +22,7 @@ import {
   listInbox,
   listWorkstreams,
   patchProject,
+  patchTask,
   recordPullRequestStatus,
   schema,
   setTaskStatus,
@@ -57,13 +60,19 @@ const finish = (name: string) => [
   ],
 ];
 
+/** Starts the task's run in Your folder: the pull takes only copy tasks, and these runs need no cut. */
+function startInFolder(taskId: TaskId, opts: Parameters<typeof startTaskWithPlan>[2]): void {
+  engine.state.write((ctx) => patchTask(ctx, taskId, { workspaceMode: WorkspaceMode.Shared }));
+  startTaskWithPlan(engine.state, taskId, opts);
+}
+
 /** An engine whose scheduler runs the lane pull after each tick, and what each test turns. */
 async function pulling(
   book: Parameters<typeof createTestEngine>[0],
   project: Parameters<typeof createTestEngine>[1] = {},
 ) {
-  engine = await createTestEngine(book, project);
-  const knobs = { held: false, refuse: true, globalCap: 4 };
+  engine = await createTestEngine(book, { localCopies: true, ...project });
+  const knobs = { held: false, refuse: true, globalCap: 4, unfit: '' };
   const tried: string[] = [];
   const caps = {
     get global() {
@@ -81,10 +90,11 @@ async function pulling(
     ceiling: { reached: () => null, raise: () => undefined },
     cards: createAutoStartCards({ state: engine.state, inbox: engine.inbox }),
     joiningProblem: () => null,
+    copyUnfit: (_project, task) => (task.title === knobs.unfit ? 'set a gate command first' : null),
     start: (task) => {
       tried.push(task.title);
       if (knobs.refuse && task.title === 'Refused') throw new Error('the checkout has changes');
-      startTaskWithPlan(engine.state, task.id, { selfStarted: true, pulled: true });
+      startInFolder(task.id, { selfStarted: true, pulled: true });
     },
     logger: silentLogger,
   });
@@ -120,6 +130,7 @@ async function pulling(
           areas: [area],
           rigor: Rigor.Light,
           dependsOn: [...dependsOn],
+          workspaceMode: WorkspaceMode.Worktree,
         }),
       ),
     tick: async (): Promise<void> => {
@@ -187,6 +198,23 @@ describe('the lane pull', () => {
     expect(cards).toHaveLength(1);
   });
 
+  it('sends a task that can’t be a copy to Your folder and leaves it for the builder', async () => {
+    const { knobs, tried, file, tick, turn, runs } = await pulling({});
+    const unfit = file('Unfit');
+    file('Fit');
+    knobs.unfit = 'Unfit';
+
+    turn(true);
+    await tick();
+    expect(tried).toEqual(['Fit']);
+    expect(getTask(engine.store.db, unfit.id)).toMatchObject({
+      workspaceMode: WorkspaceMode.Shared,
+      placementReason: 'set a gate command first',
+      workstreamId: null,
+    });
+    expect(runs().map((r) => r.taskTitle)).toEqual(['Fit']);
+  });
+
   it('pulls beside a Workbench page that waits for the builder', async () => {
     const { tried, file, tick, turn } = await pulling({});
     const page = engine.state.write((ctx) =>
@@ -236,7 +264,9 @@ describe('the lane pull', () => {
         ],
       },
     );
-    const start = (task: TaskDto) => startTaskWithPlan(engine.state, task.id, {});
+    const start = (task: TaskDto) => {
+      startInFolder(task.id, {});
+    };
 
     // Asked waits for the builder, holding Your folder. Dependent stays queued for it to finish, and
     // Behind for the folder.
@@ -271,6 +301,58 @@ describe('the lane pull', () => {
     await tick();
     expect(tried).toEqual(['Next']);
     expect(runs().filter((r) => r.state === WorkstreamState.Queued)).toHaveLength(3);
+  });
+
+  it('passes over a task whose prerequisite ended or has not landed, and says which', async () => {
+    const { tried, file, tick, turn, runs } = await pulling({});
+    /** A prerequisite whose one run ended in `state`, with nothing in a batch. */
+    const ended = (title: string, state: WorkstreamState): TaskDto => {
+      const task = file(title);
+      engine.state.write((ctx) => {
+        const run = insertWorkstream(ctx, task.id, {
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        });
+        ctx.tx
+          .update(schema.workstreams)
+          .set({ state })
+          .where(eq(schema.workstreams.id, run.id))
+          .run();
+      });
+      return task;
+    };
+    // Not started, and in Your folder so the pull never takes it itself.
+    const unfinished = file('Unfinished');
+    engine.state.write((ctx) =>
+      patchTask(ctx, unfinished.id, { workspaceMode: WorkspaceMode.Shared }),
+    );
+    const dependents = [
+      file('After cancelled', [ended('Cancelled', WorkstreamState.Cancelled).id]),
+      file('After failed', [ended('Failed', WorkstreamState.Failed).id]),
+      file('After unfinished', [unfinished.id]),
+    ];
+    file('Other');
+
+    turn(true, 10);
+    await tick();
+    expect(tried).toEqual(['Other']);
+    expect(dependents.map((t) => getTask(engine.store.db, t.id).unmetDependencies)).toMatchObject([
+      [{ title: 'Cancelled', hold: 'cancelled' }],
+      [{ title: 'Failed', hold: 'failed' }],
+      [{ title: 'Unfinished', hold: 'unfinished' }],
+    ]);
+
+    const other = runs().find((r) => r.taskTitle === 'Other');
+    if (!other) throw new Error('Other was not started');
+    engine.state.write((ctx) => {
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'DONE' })
+        .where(eq(schema.workstreams.id, other.id))
+        .run();
+      setTaskStatus(ctx, unfinished.id, TaskStatus.Done);
+    });
+    await tick();
+    expect(tried).toEqual(['Other', 'After unfinished']);
   });
 
   it('passes over a task whose dependency’s pull request is not merged until it merges', async () => {

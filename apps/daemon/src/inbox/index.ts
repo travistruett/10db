@@ -154,6 +154,15 @@ export {
   withdrawFailedCard,
 } from './failed-card';
 export {
+  baseWords,
+  gateWords,
+  handoffWords,
+  isMechanicalGateFailure,
+  reviewWords,
+  whyTryAgain,
+  type FailureWords,
+} from './failure-words';
+export {
   createOutOfMovesAnswers,
   OUT_OF_MOVES_DETAIL,
   OutOfMovesChoice,

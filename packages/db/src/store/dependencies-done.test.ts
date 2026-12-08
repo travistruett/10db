@@ -184,4 +184,61 @@ describe('dependenciesDone', () => {
       ['ship', true],
     ]);
   });
+
+  it('finds the cycle through a separate copy that has not landed', () => {
+    const { task, openBatch, queue, finish } = pullRequestProject();
+    const a = task('A');
+    const b = task('B');
+    const p = task('P', [a]);
+    const copy = openBatch('copy');
+    store.write((ctx) => insertLocalCopy(ctx, { batchId: copy, teardownCommand: 'true' }));
+    finish(a, copy);
+    const waiter = queue(b, copy);
+    queue(p, openBatch('own'));
+    store.write((ctx) => addPrerequisite(ctx, b, p));
+
+    expect(dependencyWaits(store.db, p).map((w) => [w.landing, w.cycle])).toEqual([
+      [true, { taskId: b, taskTitle: 'B', dependsOnId: p, dependsOnTitle: 'P', runId: waiter }],
+    ]);
+  });
+
+  it('names one task of a cycle that runs through two batches', () => {
+    const { task, openBatch, queue, finish } = pullRequestProject();
+    // X holds A and B, Y holds C and D: P waits for X to ship, B for Y, and D for P.
+    const a = task('A');
+    const b = task('B');
+    const c = task('C');
+    const d = task('D');
+    const p = task('P', [a]);
+    const x = openBatch('x');
+    const y = openBatch('y');
+    finish(a, x);
+    finish(c, y);
+    queue(b, x);
+    queue(d, y);
+    queue(p, openBatch('own'));
+    store.write((ctx) => addPrerequisite(ctx, b, c));
+    store.write((ctx) => addPrerequisite(ctx, d, p));
+
+    const named = [p, b, d].filter((id) =>
+      dependencyWaits(store.db, id).some((w) => w.waitsForThis),
+    );
+    expect(named).toHaveLength(1);
+  });
+
+  it('finds no cycle through a member that is finishing', () => {
+    const { task, openBatch, queue, finish } = pullRequestProject();
+    const a = task('A');
+    const b = task('B');
+    const p = task('P', [a]);
+    const shared = openBatch('shared');
+    finish(a, shared);
+    const verifying = queue(b, shared);
+    for (const to of [S.Starting, S.Running, S.Verifying])
+      store.write((ctx) => transitionWorkstream(ctx, verifying, { to, fence: null }));
+    queue(p, openBatch('own'));
+    store.write((ctx) => addPrerequisite(ctx, b, p));
+
+    expect(dependencyWaits(store.db, p).map((w) => w.waitsForThis)).toEqual([false]);
+  });
 });

@@ -3,6 +3,7 @@ import {
   BatchState,
   CiStopped,
   InvalidError,
+  type BatchDto,
   type BatchId,
   type PassCopyDependencies,
   type ProjectDto,
@@ -31,8 +32,9 @@ import { refuseResolve } from './conflict-resolve-state';
 import { ghCall, networkCall, raiseIn, showNotice, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
 import { unmergedDependencies } from './deps';
+import { heldCopyRefusal } from './held-copy';
 import { noticeUnbuilt, recordInstall } from './installed-lockfile';
-import { releaseFinishedCopy } from './kept-worktree-branch';
+import { copyOwner, releaseFinishedCopy } from './kept-worktree-branch';
 import { landingWarnings, missingLandingBranch, type SameStart } from './landing';
 import { seedNotices } from './notices';
 import { forgetStartSiblings } from './start-siblings';
@@ -326,6 +328,8 @@ export async function cutWorktree(
         if (!stopped()) await refuse(startCards.fetchFailed(fix.branch, error));
         return;
       }
+      // 10db's own copy that keeps the branch for the uncommitted work in it.
+      let dirty: { readonly owner: BatchDto; readonly path: string } | null = null;
       try {
         if (!(await ctx.git.hasCommit(main, fix.head)))
           throw new InvalidError(
@@ -334,19 +338,25 @@ export async function cutWorktree(
         const holder = await ctx.git.branchInUse(main, fix.branch);
         if (holder !== null) {
           const tip = await ctx.git.branchTip(main, fix.branch);
+          const root = getBatch(db, fix.of);
+          const owner = copyOwner(db, root, holder);
           // Only for a cut that can then go ahead: a branch past the failing head refuses it anyway.
           if (
+            owner !== undefined &&
             tip !== null &&
             (await ctx.git.isAncestor(main, tip, fix.head)) &&
-            (await releaseFinishedCopy(ctx, getBatch(db, fix.of), holder)) === 'dirty'
+            (await releaseFinishedCopy(ctx, root, holder)) === 'dirty'
           )
-            throw new InvalidError(
-              `${fix.branch} is checked out in 10db's kept worktree at ${holder}, which has uncommitted changes`,
-            );
+            dirty = { owner, path: holder };
         }
-        await ctx.git.fastForwardBranch(main, fix.branch, fix.head);
+        if (dirty === null) await ctx.git.fastForwardBranch(main, fix.branch, fix.head);
       } catch (error) {
         if (!stopped()) await refuse(startCards.notStarted(error));
+        return;
+      }
+      if (dirty !== null) {
+        const card = await heldCopyRefusal(ctx, { ...dirty, branch: fix.branch });
+        if (!stopped()) await refuse(card);
         return;
       }
       if (stopped()) return;

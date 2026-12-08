@@ -438,9 +438,9 @@ function BoardColumns({
                   gateCommand={stepCheck}
                   startNote={noteOf(task)}
                   place={ws ? places.get(ws.id) : undefined}
-                  peers={peers}
                   goalTitle={task.goalId ? goalTitles.get(task.goalId) : undefined}
                   evalMarkers={evalMarkers.data?.tasks[task.id]}
+                  autoStart={project.autoStart}
                 />
               );
             }}
@@ -457,7 +457,6 @@ function BoardColumns({
                 task,
                 project.areas,
                 cardRunOf(task),
-                peers,
                 batch,
                 stepCheck,
                 landingOf(task, batch) ?? null,
@@ -466,6 +465,7 @@ function BoardColumns({
                 allBatches,
                 placementOpen(task, ws?.state) ? placementLabel(task.workspaceMode) : null,
                 batch ? batchTaskCount(batch, workstreams) : 1,
+                project.autoStart,
               );
             }}
             renderMenu={(task) => {

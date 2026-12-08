@@ -2,16 +2,19 @@ import { WorkstreamState, type NextAction, type TaskId, type WorkstreamId } from
 import {
   activeClaimsOf,
   claimRequestsForTask,
+  dependencyWaits,
   getProject,
   getTask,
   getWorkstreamRow,
   listWorkstreamPlaces,
+  taskHasRunASession,
   workstreamsHoldingClaims,
   type DbReader,
   type WorkstreamPlace,
   type WorkstreamRow,
 } from '@10db/db';
-import { folderOwners } from '../delivery';
+import { folderOwners, laneBranchOf } from '../delivery';
+import { parkedClaims } from '../mcp';
 
 /** Another task that works in the same folder and may yet commit or revert files the run's gate read. */
 export interface ForeignOwner {
@@ -35,7 +38,10 @@ const WRITING: readonly WorkstreamState[] = [
   WorkstreamState.PausedLimit,
 ];
 
-/** What a queued run does next when it goes back to its own files: commit or fix them, or check them again. */
+/**
+ * What a queued run does next when it goes back to its own files: commit or fix them, or check them again.
+ * Any other next action says so only for a task that has run a session, since a never-run one has them too.
+ */
 const BACK_TO_FILES: readonly NextAction['kind'][] = ['uncommitted', 'fix', 'merge', 'verify'];
 
 /**
@@ -90,6 +96,10 @@ function settlingRuns(
  * run that claims one of them can settle it without this one or a waiting task: one such file is enough to
  * hold it for as long as they wait. A file nobody claims depends on no one. A queued run can only when its
  * launch needs no claim that a waiting task or a held run keeps. Anything else would hold both for ever.
+ *
+ * A run restarted before it was parked on a prerequisite or a claim is queued with what it waits for. A
+ * lane run's park takes its files out of the folder. A run with no lane branch keeps its claims and nothing
+ * parks it, so its prerequisite or its asked claim may never come while the `waiting` tasks wait.
  */
 function canSettle(
   db: DbReader,
@@ -106,8 +116,16 @@ function canSettle(
     return settlingRuns(db, run.projectId, claimers, holdOf, further).length === claimers.length;
   }
   if (run.state !== WorkstreamState.Queued) return true;
-  if (!BACK_TO_FILES.includes(getWorkstreamRow(db, run.id).nextAction.kind)) return false;
-  const needs = claimRequestsForTask(getTask(db, run.taskId), getProject(db, run.projectId));
+  const row = getWorkstreamRow(db, run.id);
+  const onLane = laneBranchOf(row) !== null;
+  if (!BACK_TO_FILES.includes(row.nextAction.kind)) {
+    if (!taskHasRunASession(db, run.taskId)) return false;
+    if (!onLane && dependencyWaits(db, run.taskId).length > 0) return false;
+  }
+  const needs = [
+    ...claimRequestsForTask(getTask(db, run.taskId), getProject(db, run.projectId)),
+    ...(onLane ? [] : parkedClaims(db, run.id)),
+  ];
   const keeping = listWorkstreamPlaces(db, {
     projectId: run.projectId,
     ids: workstreamsHoldingClaims(db),

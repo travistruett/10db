@@ -173,6 +173,12 @@ export interface SchedulerOptions {
    */
   readonly awaitedHolders?: () => ReadonlySet<WorkstreamId>;
   /**
+   * Whether a held gate waits on this queued run while a gate-held run keeps Your Folder. The held run
+   * writes nothing and cannot finish first, so this one works beside it: it asks for no folder claim, and
+   * its first start gives way to no chat that only waits for the folder, which waits for the held run.
+   */
+  readonly joinsHeldFolder?: (id: WorkstreamId) => boolean;
+  /**
    * The claims running tasks wait for inside request_claim. After each tick's launches, a holder that is
    * queued or paused and did not launch gives the claim up, so a run that is not running never keeps a
    * running one waiting; its next launch takes it again.
@@ -479,6 +485,15 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     return opts.folderHold.blockers(projectId, { kind: FolderAsker.LaneStart });
   }
 
+  /** The holders among `chats` that keep this run's first start out of Your folder. */
+  function keepsFirstStartOut(
+    id: WorkstreamId,
+    chats: readonly FolderBlocker[],
+  ): readonly FolderBlocker[] {
+    if (!(opts.joinsHeldFolder?.(id) ?? false)) return chats;
+    return chats.filter((b) => b.holder.kind !== FolderHolderKind.WaitingChat);
+  }
+
   /** Shows on a task that it waits for a chat's turn to finish with Your folder, naming the holder. */
   function waitForFolder(
     id: WorkstreamId,
@@ -542,8 +557,13 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     // A run parked on a claim takes it with its areas, so it starts again holding what it waited for.
     const parked = reads.parks(ws.id).map((park) => ({ kind: park.kind, name: park.name }));
     // A run in the project's own folder takes its turn there first, so two folder tasks that also share an
-    // area conflict on the folder, and the wait line names the folder.
-    const inFolder = areaScope === undefined && inPass === null && task.setsUpPass === null;
+    // area conflict on the folder, and the wait line names the folder. One a held gate waits on takes no
+    // turn behind the held run (`joinsHeldFolder`).
+    const inFolder =
+      areaScope === undefined &&
+      inPass === null &&
+      task.setsUpPass === null &&
+      !(opts.joinsHeldFolder?.(ws.id) ?? false);
     // Saved work comes back with the claims that own its files, which may be none of the task's areas.
     return {
       projectId: project.id,
@@ -983,7 +1003,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       const firstInFolder =
         inPass === null && batch?.worktreePath == null && !reads.hasSession(ws.id);
       if (firstInFolder) {
-        const held = chatHoldersThisTick(project.id);
+        const held = keepsFirstStartOut(ws.id, chatHoldersThisTick(project.id));
         if (held.length > 0) {
           waitForFolder(ws.id, notice, held);
           found(
@@ -1192,7 +1212,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       try {
         fence = opts.state.write((ctx) => {
           // The take and the start are both synchronous: read again here, a chat can't slip between.
-          if (firstInFolder && chatHolders(project.id).length > 0) return null;
+          if (firstInFolder && keepsFirstStartOut(ws.id, chatHolders(project.id)).length > 0)
+            return null;
           // The turn is read again in the launch's write, so a take or a new queue between the two waits.
           const pairs = queuingPairs(ctx.tx, ws.id);
           if (pairs.some((pair) => !turnOver(ctx.tx, pair))) return null;

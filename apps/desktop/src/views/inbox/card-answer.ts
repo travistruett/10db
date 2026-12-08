@@ -1,6 +1,8 @@
 import {
   InboxKind,
   isParkChoice,
+  RETRY_NOTE_DETAIL,
+  RetryNote,
   type DecisionRecording,
   type InboxAnswer,
   type InboxItemDto,
@@ -9,6 +11,15 @@ import {
 /** A recommendation preselects only when it names one of the options. */
 export function recommended(item: InboxItemDto): string | null {
   return item.options.some((o) => o.label === item.recommendation) ? item.recommendation : null;
+}
+
+/**
+ * What the note field holds until the builder types in it: the words the card's try-again answer tells the
+ * next run while that answer is picked, and nothing for any other.
+ */
+export function startingNote(item: InboxItemDto, choice: string | null): string {
+  const retry = RetryNote.safeParse(item.detail?.[RETRY_NOTE_DETAIL]);
+  return retry.success && retry.data.choice === choice ? retry.data.note : '';
 }
 
 /**

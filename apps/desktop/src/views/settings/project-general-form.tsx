@@ -1,4 +1,10 @@
-import { Delivery, ProjectLanding, WorkspaceMode, type ProjectDto } from '@10db/contracts';
+import {
+  Delivery,
+  ProjectLanding,
+  TaskStatus,
+  WorkspaceMode,
+  type ProjectDto,
+} from '@10db/contracts';
 import {
   Anchor,
   Badge,
@@ -14,12 +20,13 @@ import {
   TextInput,
 } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import { useTasks } from '../../daemon/queries';
 import type { GuideOpener } from '../../shell/page-guide';
 import { FOLDER_EXPERIMENTAL_LINE } from '../board/placement';
 import { FIELD_HOMES } from './general-field-homes';
 import { useFocusTarget } from './focus-target';
 import { shownWorkspaceMode } from './general-values';
-import { MoveOpenTasksRow } from './move-open-tasks-row';
+import { autoStartLeaves, FolderTasksRow, MoveOpenTasksRow } from './move-open-tasks-row';
 import { asNumber, MONO_INPUT, useProjectFields } from './project-fields-state';
 import { ProjectArchiveCard } from './project-archive-card';
 import { ProjectIconRow } from './project-icon-row';
@@ -85,6 +92,15 @@ export function ProjectGeneralForm({
   // Under Commit Directly a copy lands only after the gate runs, so copies need one.
   const needsGate = !pullRequests && values.gateCommand.trim() === '';
   const whereText = whereTasksWorkText(values.delivery, workspaceMode);
+  const tasks = useTasks(project.id);
+  const folderCount = project.autoStart
+    ? (tasks.data ?? []).filter(
+        (t) => t.status === TaskStatus.Open && t.workspaceMode === WorkspaceMode.Shared,
+      ).length
+    : 0;
+  // Move goes to the saved default, so it sits beside Auto-start only while that is Separate Copies.
+  const savedCopies = project.workspaceMode === WorkspaceMode.Worktree;
+  const moveBesideAutoStart = folderCount > 0 && savedCopies;
 
   return (
     <Stack gap="xl">
@@ -354,7 +370,7 @@ export function ProjectGeneralForm({
         <SettingRow
           label="Auto-start"
           description="Starts the top Ready task when a lane is free and nothing is queued."
-          help="Takes tasks in Board order, risky kinds included. It passes over Icebox, Backlog, a task that has run before and one it can't start yet. Turning it off stops new starts and leaves running tasks alone."
+          help="Takes tasks in Board order, risky kinds included. It passes over Icebox, Backlog, a task set to Your folder, a task that has run before and one it can't start yet. Turning it off stops new starts and leaves running tasks alone."
         >
           <Switch
             aria-label="Auto-start"
@@ -376,6 +392,13 @@ export function ProjectGeneralForm({
             }}
           />
         </SettingRow>
+        {moveBesideAutoStart ? (
+          <MoveOpenTasksRow project={project} dirty={fields.dirty} folderCount={folderCount} />
+        ) : folderCount > 0 ? (
+          <FolderTasksRow
+            description={`${autoStartLeaves(folderCount)} Set Where Tasks Work to Separate Copies to move them.`}
+          />
+        ) : null}
         <SettingRow
           label="Where Tasks Work"
           description={
@@ -438,7 +461,7 @@ export function ProjectGeneralForm({
             </Stack>
           </Radio.Group>
         </SettingRow>
-        <MoveOpenTasksRow project={project} dirty={fields.dirty} />
+        {moveBesideAutoStart ? null : <MoveOpenTasksRow project={project} dirty={fields.dirty} />}
         {pullRequests || values.localCopies ? (
           <SettingRow
             label="Separate Copy for These Areas"

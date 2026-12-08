@@ -27,9 +27,9 @@ describe('gateFailureAction', () => {
       { kind: 'hold' },
     ],
     [
-      '2: files nobody owns get the project’s fix task, however often the gate ran',
+      '2: files nobody owns get a fix task in the batch, however often the gate ran',
       input({ blame: 'unowned', reran: true }),
-      { kind: 'unowned_fix' },
+      { kind: 'fix' },
     ],
     [
       '3: a crash runs the gate again, never out of moves',

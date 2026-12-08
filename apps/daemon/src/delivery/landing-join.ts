@@ -37,6 +37,17 @@ function unfinishedBatch(
 }
 
 /**
+ * The open batch of the task's landing when it works in Your folder, which a start would join whatever
+ * the task's own placement says; null when there is none.
+ */
+export function folderLanding(db: DbReader, task: TaskDto): BatchDto | null {
+  const groupId = task.landingGroupId;
+  if (groupId === null || groupId === undefined) return null;
+  const batch = unfinishedBatch(db, groupId, undefined);
+  return batch?.state === BatchState.Open && batch.worktreePath === null ? batch : null;
+}
+
+/**
  * Why a task can't leave `failed`, the batch of its failed run, for its own placement: its landing
  * has a batch working somewhere else, and one pull request means one place. A batch that holds only
  * the task's attempt holds no one else's work, so starting over ends it and frees the landing. Null

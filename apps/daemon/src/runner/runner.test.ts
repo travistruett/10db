@@ -26,7 +26,12 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   ConflictError,
+  ConversationOwnerKind,
+  ConversationProfile,
+  ConversationState,
+  Delivery,
   EventType,
+  type BatchId,
   EvidenceKind,
   ExternalKind,
   InboxAnswerRefused,
@@ -79,6 +84,8 @@ import {
   getWorkstream,
   getWorkstreamRow,
   insertBatch,
+  insertChat,
+  insertConversation,
   insertEvidence,
   insertWorkstream,
   insertInboxItem,
@@ -118,9 +125,9 @@ import {
   listJudgeCalls,
 } from '@10db/db';
 import { readSkillBody } from '@10db/harness';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startWait } from './start-wait';
-import { fileFlakyTests } from '../delivery';
+import { createBatchCardAnswers, fileFlakyTests } from '../delivery';
 import {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
@@ -132,7 +139,7 @@ import {
 import { accountItemLabel, createLauncher } from '../environment';
 import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
-import { KEEP_NOT_OFFERED, recordBreak } from '../mcp';
+import { KEEP_NOT_OFFERED, parkOnClaim, recordBreak } from '../mcp';
 import { createQueueWaits, createScheduler } from '../scheduler';
 import { GATE_FILES_POLL_MS } from './gate-foreign-hold';
 import { insertPlannedWorkstream, planForStart } from '../team';
@@ -994,6 +1001,47 @@ describe('runner', () => {
       state: 'QUEUED',
       failureReason: null,
       failureKind: null,
+    });
+  });
+
+  // Value: protects=a lint-only gate past the retry limit gets one more session before it asks the builder;
+  // fails_when=a mechanical failure cards at once, or is given another session every time;
+  // why_new=recovery (core); no_claim=that the extra session fixes it.
+  it('gives a gate that fails only lint one more session past the limit, then cards it with what failed', async () => {
+    // The gate fails only over the run's own file, so the base is not read as red.
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [write('src/api/a.txt'), commit('op-lintonly-0001', ['src/api/a.txt']), turn],
+          [turn],
+        ],
+      },
+      {
+        gateCommand:
+          "test ! -f src/api/a.txt || { mkdir -p .gate; echo 'error: a.txt is unused' > .gate/lint.log; echo 'FAILED lint: pnpm lint (log .gate/lint.log)'; exit 2; }",
+      },
+    );
+    const { workstream } = engine.addTask('Alpha');
+    engine.state.write((ctx) => {
+      patchWorkstream(ctx, workstream.id, null, { attempt: DEFAULT_RUNNER_LIMITS.maxFixAttempts });
+    });
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', nextAction: { kind: 'fix' } });
+    expect(openCard()).toBeUndefined();
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'gate_failed' });
+    expect(openCard()).toMatchObject({
+      recommendation: 'Spend More Attempts',
+      detail: {
+        brief: { happened: 'The lint check failed: error: a.txt is unused' },
+        retryNote: {
+          choice: 'Spend More Attempts',
+          note: expect.stringContaining('Failing check: lint (`pnpm lint`)') as string,
+        },
+      },
     });
   });
 
@@ -3558,8 +3606,26 @@ describe('flows', () => {
       ]);
       expect(step(workstream.id, 1)?.sentBack).toBe(3);
 
-      // The builder's retry goes to the implement step with the findings.
-      engine.retry(workstream.id);
+      // Outside a batch the card still recommends trying again, with the note the lane is told.
+      assert(card);
+      expect(card.options.map((o) => o.label)).toEqual(['Retry', 'Later']);
+      expect(card).toMatchObject({
+        recommendation: 'Retry',
+        detail: {
+          retryNote: {
+            choice: 'Retry',
+            note: expect.stringContaining('the card hides what the reviewer found') as string,
+          },
+        },
+      });
+
+      // The builder's retry, answered on the card, goes to the implement step with the findings. The run is
+      // in no batch, so nothing ships.
+      const unshipped = () => assert.fail('a run in no batch ships nothing');
+      createBatchCardAnswers({
+        retry: (id, note) => void engine.retry(id, note),
+        shipper: { shipAnyway: unshipped, shipWithout: unshipped },
+      })(card, { choice: 'Retry' });
       expect(ws(workstream.id)).toMatchObject({
         state: 'QUEUED',
         stepIndex: 0,
@@ -7070,6 +7136,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
             order.push(`batch gate ${batchId}`);
             return run();
           },
+          holdsBase: () => Promise.resolve(true),
           atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
         };
       }
@@ -7132,6 +7199,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         // A sibling's gate holds the batch's turn for as long as this test runs.
         const behindASibling: BaseUpdates = {
           beforeGate: () => Promise.resolve({ kind: 'up_to_date', note: null }),
+          holdsBase: () => Promise.resolve(true),
           atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
           gate: (_batchId, gateSignal) =>
             new Promise((resolve) => {
@@ -7261,6 +7329,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
             order.push(`batch gate ${batchId}`);
             return go();
           },
+          holdsBase: () => Promise.resolve(true),
           atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
         };
         const restore = watchGates(order);
@@ -7315,6 +7384,7 @@ describe('the base merge leaving conflict markers in a task that used its fix at
     const baseUpdates: BaseUpdates = {
       beforeGate: () => Promise.resolve(answers.shift() ?? { kind: 'up_to_date', note: null }),
       gate: (_batchId, _signal, go) => go(),
+      holdsBase: () => Promise.resolve(true),
       atLaunch: (batchId) => {
         engine.state.write((ctx) => {
           for (const w of listWorkstreams(ctx.tx, { batchId }))
@@ -7349,6 +7419,7 @@ describe('the base merge leaving conflict markers in a task that used its fix at
         return Promise.resolve(answers.shift() ?? { kind: 'up_to_date', note: null });
       },
       gate: (_batchId, _signal, go) => go(),
+      holdsBase: () => Promise.resolve(true),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
     };
     engine = await createTestEngine({ Alpha: [[turn], [turn]] }, {}, { baseUpdates });
@@ -7379,6 +7450,7 @@ describe('the base merge leaving conflict markers in a task that used its fix at
         return Promise.resolve(conflicted);
       },
       gate: (_batchId, _signal, go) => go(),
+      holdsBase: () => Promise.resolve(true),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
     };
     engine = await createTestEngine({ Alpha: [[turn], [turn]] }, {}, { baseUpdates });
@@ -7422,12 +7494,16 @@ describe('the base merge leaving conflict markers in a task that used its fix at
     expect(ws(workstream.id).failureKind).toBe('retry_limit');
   });
 
-  it('does not say the markers are still there when a new base merge made them after the merge session', async () => {
-    const workstream = await usedUp([conflicted, { ...conflicted, fresh: true }], [[turn], [turn]]);
+  it('gives a new base merge after the merge session one more, then does not say its markers are still there', async () => {
+    const fresh: BaseUpdate = { ...conflicted, fresh: true };
+    const workstream = await usedUp([conflicted, fresh, fresh], [[turn], [turn], [turn]]);
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', nextAction: { kind: 'merge' } });
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id).state).toBe('FAILED');
-    expect(engine.adapter.prompts).toHaveLength(2);
+    expect(engine.adapter.prompts).toHaveLength(3);
     const reason = ws(workstream.id).failureReason ?? '';
     expect(reason).toContain('README.md');
     expect(reason).toContain('retry limit');
@@ -7539,6 +7615,7 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
         return Promise.resolve(answer);
       },
       gate: (_batchId, _signal, go) => go(),
+      holdsBase: () => Promise.resolve(true),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
     };
     engine = await createTestEngine({ Alpha: script }, {}, { migrationsBase, baseUpdates });
@@ -7669,6 +7746,7 @@ describe("the batch's base when a lane launches", () => {
     const baseUpdates: BaseUpdates = {
       beforeGate: () => Promise.resolve({ kind: 'up_to_date', note: null }),
       gate: (_batchId, _signal, run) => run(),
+      holdsBase: () => Promise.resolve(true),
       atLaunch: (batchId) => {
         launches.push({ batch: batchId, sessions: engine.adapter.prompts.length });
         return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
@@ -7745,6 +7823,7 @@ describe("a batch's gate while new work is held", () => {
         order.push('turn');
         return run();
       },
+      holdsBase: () => Promise.resolve(true),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
     };
   }
@@ -8826,9 +8905,10 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
 
   async function startBothLanes(
     alphaFile: string,
-    betaSessions = settlesInSession,
+    betaSessions: FakeScriptBook[string] = settlesInSession,
     git?: Git,
     onLaneFreed?: () => void,
+    claims?: { sliceMs: number; pollMs: number },
   ) {
     // The engine's state store is made with the engine, and the runner reads the waits through this.
     const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
@@ -8851,6 +8931,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
           endGate: (id) => held.waits?.endGate(id),
         },
       },
+      claims ? { claims } : {},
     );
     const queueWaits = createQueueWaits({ state: engine.state, clock: engine.clock });
     held.waits = queueWaits;
@@ -8926,6 +9007,43 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     });
     expect(gateEvidence(alpha.id).map((e) => e.exitCode)).toEqual([0]);
     expect(ws(alpha.id).attempt).toBe(0);
+  });
+
+  // Value: protects=a held gate and the run it waits on never wait for each other when that run asks
+  // for an area the held run keeps; fails_when=request_claim keeps the asker waiting in its session,
+  // or its park leaves its claims on the held files; why_new=claims and recovery (gate hold
+  // deadlock); no_claim=a Workbench page, or a gate read while the park is still moving the files.
+  it('lets the held run go when its owner leaves to wait for a claim the held run keeps', async () => {
+    const { alpha, beta, waits } = await startBothLanes(
+      'src/api/a.txt',
+      [
+        [
+          write('src/ui/x.py', 'DIRTY'),
+          { do: 'await_signal', name: 'beta-asks' },
+          {
+            do: 'mcp',
+            tool: 'request_claim',
+            args: { opId: 'op-held-ask', kind: 'area', name: 'api', reason: 'the fix is in api' },
+          },
+          { do: 'mcp', tool: 'write_handoff', args: handoffArgs('op-held-handoff', 'Fix api') },
+          turn,
+        ],
+      ],
+      undefined,
+      undefined,
+      { sliceMs: 200, pollMs: 10 },
+    );
+    await waitFor(() => waits.get(alpha.id)?.kind === 'gate' || undefined);
+
+    engine.adapter.signal('beta-asks');
+    // Beta's claims go only once the park has put its files on its lane.
+    await waitFor(() => activeClaims(engine.store.db, beta.id).length === 0 || undefined);
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(alpha.id).state === 'DONE' || undefined;
+    });
+    expect(ws(alpha.id).attempt).toBe(0);
+    expect(ws(beta.id)).toMatchObject({ state: 'QUEUED', attempt: 0 });
   });
 
   // Value: protects=of two verifying runs whose gates blame each other, only one holds on the other;
@@ -9042,6 +9160,176 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(beta.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
     await engine.runner.cancel(alpha.id);
   });
+
+  // Value: protects=a gate never waits for a fix task whose session needs a hazard the run keeps;
+  // fails_when=only the fix task's areas are compared with the run's claims; why_new=claims (gate hold
+  // deadlock); no_claim=a hazard no glob ties to the files that the session never asks for.
+  it.each([
+    { needs: 'its files sit under', globs: ['src/db/**'], asks: false },
+    { needs: 'its session parked on', globs: ['migrations/**'], asks: true },
+  ])('never waits for a fix task that needs a hazard $needs', async ({ globs, asks }) => {
+    const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
+    engine = await createTestEngine(
+      { Alpha: [[write('src/api/a.txt'), commit('op-hazard-alpha', ['src/api/a.txt']), turn]] },
+      {
+        delivery: 'local',
+        gateCommand: 'true',
+        changedCheckCommand: `echo 'src/db/z.txt:1:1: E501'; exit 1`,
+        areas: ['api', 'db'].map((name) => ({ name, globs: [`src/${name}/**`] })),
+        hazards: [{ name: 'schema', globs, commands: [] }],
+      },
+      {
+        gateWaits: {
+          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
+          gateTurn: (id) => held.waits?.gateTurn(id),
+          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+          gateFix: (id, input) => held.waits?.gateFix(id, input),
+          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
+          endGate: (id) => held.waits?.endGate(id),
+        },
+      },
+    );
+    const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
+    held.waits = waits;
+    mkdirSync(join(engine.repoPath, 'src/db'), { recursive: true });
+    writeFileSync(join(engine.repoPath, 'src/db/z.txt'), 'left by hand\n');
+    const alpha = engine.addTask('Alpha', ['api', 'schema']).workstream;
+    engine.launch(alpha.id);
+    if (asks) {
+      await waitFor(() => waits.get(alpha.id)?.line.includes('fix task'));
+      // The fix task's session asked for the hazard Alpha keeps, and left to wait for it.
+      const fix = listWorkstreams(engine.store.db, {}).find((w) => w.id !== alpha.id);
+      assert(fix);
+      engine.state.write((ctx) => {
+        parkOnClaim(ctx, { workstreamId: fix.id, kind: 'hazard', name: 'schema' });
+      });
+    }
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(alpha.id).state === 'QUEUED' || undefined;
+    });
+    expect(ws(alpha.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
+    // A fix task is filed only where the need showed after the wait began.
+    expect(listWorkstreams(engine.store.db, {})).toHaveLength(asks ? 2 : 1);
+  });
+
+  // Value: protects=the fix task a held gate waits on starts beside that run in Your Folder, through the
+  // real scheduler, in either delivery; fails_when=it asks for the folder claim the held run keeps, gives
+  // way to a chat that waits for that run, or has no batch where only batched work launches;
+  // why_new=escaped bug (gate hold deadlock); no_claim=a chat's turn or a takeover.
+  it.each([Delivery.Local, Delivery.PullRequest])(
+    'starts the fix task a held run waits for although that run keeps Your Folder (%s delivery)',
+    async (delivery) => {
+      const check = `if grep -q DIRTY src/ui/z.txt; then echo 'src/ui/z.txt:1:1: E501'; exit 1; fi`;
+      const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
+      engine = await createTestEngine(
+        {
+          Alpha: [[write('src/api/a.txt'), commit('op-turn-alpha', ['src/api/a.txt']), turn]],
+          'Fix the failing check in src/ui/z.txt': [
+            [write('src/ui/z.txt', 'clean'), commit('op-turn-fix', ['src/ui/z.txt']), turn],
+            // The filed task's plan reviews it, so it lands only once that step runs too.
+            [
+              {
+                do: 'mcp' as const,
+                tool: 'complete_step',
+                args: { opId: 'op-turn-fix-review', summary: 'Clean.', verdict: 'approve' },
+              },
+              turn,
+            ],
+          ],
+        },
+        { delivery, gateCommand: 'true', changedCheckCommand: check, prTitlePrefix: 'feat(app)' },
+        {
+          gateWaits: {
+            gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
+            gateTurn: (id) => held.waits?.gateTurn(id),
+            gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+            gateFix: (id, input) => held.waits?.gateFix(id, input),
+            gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+            gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
+            endGate: (id) => held.waits?.endGate(id),
+          },
+        },
+      );
+      const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
+      held.waits = waits;
+      // Pull-request work in Your Folder runs in a batch whose branch is checked out there.
+      let batchId: BatchId | undefined;
+      if (delivery === Delivery.PullRequest) {
+        const git = (...args: string[]) =>
+          execFileSync('git', ['-C', engine.repoPath, ...args], {
+            env: isolatedGitEnv(),
+            encoding: 'utf8',
+          }).trim();
+        git('checkout', '-q', '-b', 'batch/one');
+        batchId = engine.state.write((ctx) => {
+          const inserted = insertBatch(ctx, {
+            projectId: engine.project.id,
+            title: 'One task',
+            baseBranch: 'main',
+          });
+          return transitionBatch(ctx, inserted.id, {
+            to: 'OPEN',
+            patch: { branch: 'batch/one', baseSha: git('rev-parse', 'HEAD') },
+          }).id;
+        });
+      }
+      mkdirSync(join(engine.repoPath, 'src/ui'), { recursive: true });
+      writeFileSync(join(engine.repoPath, 'src/ui/z.txt'), 'DIRTY\n');
+      const folderHold = createFolderHold({ state: engine.state, bus: createEventBus() });
+      const scheduler = createScheduler({
+        folderHold,
+        state: engine.state,
+        clock: engine.clock,
+        caps: { global: 1 },
+        instanceId: 'test-daemon',
+        leaseMs: 60_000,
+        tickMs: 2_000,
+        logger: silentLogger,
+        runner: engine.runner,
+        accounts: { ...engine.accounts, prepare: () => undefined },
+        branches: createGit(),
+        onWrongBranch: () => undefined,
+        onWorktreeMissing: () => undefined,
+        keptWork: engine.keptWork,
+        awaitedHolders: () => engine.runner.gateAwaited(),
+        joinsHeldFolder: (id) => engine.runner.joinsHeldFolder(id),
+      });
+      const alpha = engine.addTask('Alpha', ['api'], [], undefined, batchId).workstream;
+      expect(await scheduler.tick()).toBe(1);
+      await waitFor(() => waits.get(alpha.id)?.line.includes('fix task'));
+      // A chat parks its message until the folder frees, which it does only once Alpha is done.
+      const chat = engine.state.write((ctx) => {
+        const id = mintId('Chat');
+        const conversation = insertConversation(ctx, {
+          projectId: engine.project.id,
+          owner: { kind: ConversationOwnerKind.Chat, id },
+          profile: ConversationProfile.Explore,
+          state: ConversationState.IdleCold,
+        });
+        return insertChat(ctx, {
+          id,
+          projectId: engine.project.id,
+          conversationId: conversation.id,
+          title: 'Retry login',
+          tabPosition: 0,
+        });
+      });
+      folderHold.wait(engine.project.id, chat.id, () => 'kept');
+
+      expect(await scheduler.tick()).toBe(1);
+      // The fix task is queued again between its steps, and starts beside the held run each time.
+      let ticked: Promise<unknown> = Promise.resolve();
+      await waitFor(() => {
+        engine.clock.advance(GATE_FILES_POLL_MS);
+        ticked = scheduler.tick();
+        return ws(alpha.id).state === 'DONE' || undefined;
+      });
+      await ticked;
+      expect(ws(alpha.id).attempt).toBe(0);
+    },
+  );
 
   it('still sends the run back when the failure names a file it committed itself', async () => {
     const { alpha } = await startBothLanes('src/api/bad.txt');

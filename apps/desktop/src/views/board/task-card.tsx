@@ -1,17 +1,16 @@
 import {
-  BoardStatus,
+  DependencyHold,
   TaskStatus,
   type AreaDef,
   type BatchDto,
   type EvalMarkerDto,
   type TaskDto,
-  type TaskId,
 } from '@10db/contracts';
 import { Box, Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconPaperclip } from '@tabler/icons-react';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { boardAreaLabel } from './area-label';
-import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE } from './auto-started';
+import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE, autoStartLine } from './auto-started';
 import { ciResult } from './ci-line';
 import { EvalMarkerLines } from './eval-marker';
 import { IndicatorRow, type Indicator } from './indicator-row';
@@ -32,8 +31,6 @@ export interface TaskCardProps {
   readonly batches?: readonly BatchDto[] | undefined;
   /** The project's gate command, named while the task is checked. */
   readonly gateCommand?: string | null | undefined;
-  /** Titles and statuses of the project's tasks, for the dependency marker. */
-  readonly peers: ReadonlyMap<TaskId, Pick<TaskDto, 'title' | 'status' | 'boardStatus'>>;
   /** A Start asked for and not yet answered, or refused; it takes the place of the task's own line. */
   readonly startNote?: StartNote | null | undefined;
   /** A queued task's place in line, counting from 1. */
@@ -42,6 +39,8 @@ export interface TaskCardProps {
   readonly goalTitle?: string | undefined;
   /** The eval suites the task's change touched, with where each stands. */
   readonly evalMarkers?: readonly EvalMarkerDto[] | undefined;
+  /** The project's Auto-start setting: a Ready card it leaves for the builder says so. */
+  readonly autoStart?: boolean | undefined;
 }
 
 /**
@@ -54,17 +53,18 @@ function noteState(note: StartNote): TaskState {
   return { line: note.line, color: NOTE_COLOR[note.kind] };
 }
 
-/**
- * The dependencies the task waits on before it can start, by the daemon's rule: one is finished once it
- * is done, even with its pull request still open, or once a run shipped anyway has merged (in Done).
- * The daemon holds the task's batch at cut time until the pull requests merge.
- */
-function waitsOn(task: TaskDto, peers: TaskCardProps['peers']): string[] {
-  return task.dependsOn.flatMap((id) => {
-    const peer = peers.get(id);
-    const finished = peer?.status === TaskStatus.Done || peer?.boardStatus === BoardStatus.Done;
-    return peer && !finished ? [peer.title] : [];
-  });
+/** What the Waits On mark adds after a dependency's title; one simply unfinished needs nothing. */
+const HOLD_NOTES: Record<DependencyHold, string> = {
+  [DependencyHold.Unfinished]: '',
+  [DependencyHold.Unlanded]: ' (not landed)',
+  [DependencyHold.Cancelled]: ' (cancelled)',
+  [DependencyHold.Failed]: ' (failed)',
+  [DependencyHold.Unmerged]: ' (not merged)',
+};
+
+/** The dependencies that are not done, as the daemon says them. */
+function waitsOn(task: TaskDto): string[] {
+  return (task.unmetDependencies ?? []).map(({ title, hold }) => `${title}${HOLD_NOTES[hold]}`);
 }
 
 /** What the card shows besides its title, as a sentence a screen reader can speak. */
@@ -72,7 +72,6 @@ export function cardSummary(
   task: TaskDto,
   projectAreas: readonly AreaDef[],
   workstream: RunWithSteps | undefined,
-  peers: TaskCardProps['peers'],
   batch?: BatchDto,
   gateCommand: string | null = null,
   landing: string | null = null,
@@ -81,8 +80,10 @@ export function cardSummary(
   batches?: readonly BatchDto[],
   placement: string | null = null,
   sharedWith = 1,
+  autoStart = false,
 ): string {
-  const waits = waitsOn(task, peers);
+  const waits = waitsOn(task);
+  const skipped = startNote === null ? autoStartLine(autoStart, task) : null;
   const criteria = task.criteriaCount ?? task.acceptanceCriteria.length;
   const state = startNote
     ? noteState(startNote)
@@ -101,6 +102,7 @@ export function cardSummary(
       : null,
     waits.length > 0 ? `Waits on ${waits.join(', ')}.` : null,
     workstream?.pulledAt ? AUTO_STARTED_LINE : null,
+    skipped ? `${skipped}.` : null,
     landing ? `${landing}.` : null,
     task.status === TaskStatus.Cancelled ? 'Cancelled.' : null,
     task.linearUnlinked === true ? 'Not linked to a Linear issue.' : null,
@@ -143,12 +145,11 @@ function shortGoalTitle(title: string): string {
 function indicatorsOf(
   task: TaskDto,
   workstream: RunWithSteps | undefined,
-  peers: TaskCardProps['peers'],
   batch: BatchDto | undefined,
   batches: readonly BatchDto[],
   goalTitle: string | undefined,
 ): Indicator[] {
-  const waits = waitsOn(task, peers);
+  const waits = waitsOn(task);
   const ci = ciResult(batch, batches);
   return [
     goalTitle
@@ -196,11 +197,11 @@ export function TaskCard({
   batch,
   batches = [],
   gateCommand = null,
-  peers,
   startNote = null,
   place,
   goalTitle,
   evalMarkers = [],
+  autoStart = false,
 }: TaskCardProps) {
   const state = startNote
     ? noteState(startNote)
@@ -216,7 +217,8 @@ export function TaskCard({
   const waiting = colored && state.color === 'yellow';
   const blocked = task.blocked !== undefined;
   const line = state !== null && (blocked || LINE_COLORS.has(state.color)) ? state : null;
-  const indicators = indicatorsOf(task, workstream, peers, batch, batches, goalTitle);
+  const indicators = indicatorsOf(task, workstream, batch, batches, goalTitle);
+  const skipped = startNote === null ? autoStartLine(autoStart, task) : null;
   const hasPreview = useHasPreview(task, batch);
   return (
     <Paper
@@ -281,6 +283,12 @@ export function TaskCard({
               </Text>
             </Tooltip>
           </Group>
+        ) : null}
+        {/* Dimmed, not a state color: it says why Auto-start leaves the task, not that it failed. */}
+        {skipped ? (
+          <Text size="xs" c="dimmed">
+            {skipped}
+          </Text>
         ) : null}
         <EvalMarkerLines markers={evalMarkers} />
         <IndicatorRow indicators={indicators} />
