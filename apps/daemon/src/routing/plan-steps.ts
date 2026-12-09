@@ -90,6 +90,7 @@ function routedStep(step: ResolvedStep, input: PlanInput, reviewRounds: number):
     reason: choice.reason,
     overBudget: choice.overBudget,
     pinned: choice.pinned,
+    chosenByBuilder: choice.fromTask,
   };
 }
 

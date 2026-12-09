@@ -1,4 +1,11 @@
-import { Effort, Rigor, StepRole, type ModelProfileDto } from '@10db/contracts';
+import {
+  Effort,
+  ModelTier,
+  Rigor,
+  StepRole,
+  type ModelProfileDto,
+  type ModelSetting,
+} from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CELLS, FALLBACK_RUNG } from './playbook-defaults';
 import { planSteps } from './plan-steps';
@@ -21,11 +28,15 @@ const fourTiers = () => unscoredCatalogue({}, ['small', 'mid', 'big', 'apex']);
 /** A maker with no Capable model, as Codex's are. */
 const noCapable = () => unscoredCatalogue({}, ['small', 'mid', 'apex']);
 
-const picks = (rigor: Rigor, profiles: readonly ModelProfileDto[]) =>
+const picks = (
+  rigor: Rigor,
+  profiles: readonly ModelProfileDto[],
+  modelSetting: ModelSetting | null = null,
+) =>
   Object.fromEntries(
     planSteps({
       rigor,
-      task: { modelSetting: null, effortPin: null },
+      task: { modelSetting, effortPin: null },
       taskKinds: [],
       kinds: [],
       playbook: none,
@@ -83,10 +94,11 @@ describe('the playbook’s default picks', () => {
   });
 
   it('climb Balanced high, then Capable medium, high and xhigh, then Frontier on a retry', () => {
-    const climb = (profiles: ModelProfileDto[]): string[] => {
+    const climb = (profiles: ModelProfileDto[], chosen: ModelSetting | null = null): string[] => {
       let step = picks(
         Rigor.Standard,
         scored(profiles, (i) => i),
+        chosen,
       )[StepRole.Implement];
       const seen: string[] = [];
       while (step) {
@@ -116,6 +128,11 @@ describe('the playbook’s default picks', () => {
       'apex@xhigh',
       'apex@max',
     ]);
+    // A model the task names is the builder's choice: a retry never leaves it. A tier the task names still climbs.
+    expect(climb(fourTiers(), { kind: 'model', model: 'mid' })).toHaveLength(1);
+    expect(climb(fourTiers(), { kind: 'tier', tier: ModelTier.Balanced }).length).toBeGreaterThan(
+      1,
+    );
   });
 });
 

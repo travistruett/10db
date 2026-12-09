@@ -504,5 +504,7 @@ export const AccountCardChoice = {
   RecordAgain: 'Record again',
   MoveBack: 'Move back',
   Stay: 'Stay',
+  /** On the card raised when the fallback cannot run a task's chosen model. */
+  ClearModelAndMove: 'Clear the model on those tasks and move',
 } as const;
 export type AccountCardChoice = ValueOf<typeof AccountCardChoice>;

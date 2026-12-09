@@ -108,6 +108,7 @@ import {
   migrateDatabase,
   openDatabase,
   patchAccount,
+  patchTask,
   queryCount,
   refuseGatewayAccounts,
   seedDefaultAccount,
@@ -2658,6 +2659,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       state.write((ctx) => patchAccount(ctx, id, { monthlyCapUsd: raised }));
       accounts.saved(id, answering);
       scheduler?.requestTick();
+    },
+    clearModels: (taskIds) => {
+      state.write((ctx) => {
+        for (const id of taskIds) patchTask(ctx, id, { modelSetting: null });
+      });
     },
   });
   // 10db's own work stops for the day at the project's ceiling; a Carry On Today wakes the scheduler.

@@ -2,6 +2,8 @@ import {
   Delivery,
   newTaskRefusal,
   TaskStatus,
+  type Effort,
+  type ModelSetting,
   type ProjectDto,
   type TaskDto,
 } from '@10db/contracts';
@@ -17,6 +19,8 @@ import { criteriaLines } from './areas-text';
 import { LabelWithHelp } from './field-help';
 import { draftFor, landingFromDraft, type LandingDraft } from './landing-draft';
 import { LandingField } from './landing-field';
+import { ModelSettingSelect } from '../settings/model-setting-select';
+import { EffortPinSelect } from './task-fields';
 import { TitleField, WhyField } from './task-words-fields';
 
 const CRITERIA_PLACEHOLDER =
@@ -53,6 +57,8 @@ export function NewTaskForm({
   const [areas, setAreas] = useState<string[]>([]);
   const [choosingAreas, setChoosingAreas] = useState(false);
   const [dependsOn, setDependsOn] = useState<string[]>([]);
+  const [modelSetting, setModelSetting] = useState<ModelSetting | null>(null);
+  const [effortPin, setEffortPin] = useState<Effort | null>(null);
   const [landing, setLanding] = useState<LandingDraft>(() => draftFor(project));
   const [landingError, setLandingError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -102,6 +108,8 @@ export function NewTaskForm({
         // Map back through the task list so the ids keep their branded type.
         dependsOn: tasks.filter((t) => dependsOn.includes(t.id)).map((t) => t.id),
         ...(pullRequests && where.ok ? { landing: where.landing } : {}),
+        ...(modelSetting === null ? {} : { modelSetting }),
+        ...(effortPin === null ? {} : { effortPin }),
       },
       {
         onSuccess: (task) => {
@@ -224,6 +232,20 @@ export function NewTaskForm({
           onChange={setDependsOn}
           searchable
           clearable
+        />
+        <ModelSettingSelect
+          label="Model"
+          description="Applies to every step of the task. A model the account does not offer stops the task from starting; it is never swapped for another."
+          accountIds={[project.accountId]}
+          value={modelSetting}
+          noneLabel="Let 10db choose"
+          onChange={setModelSetting}
+        />
+        <EffortPinSelect
+          label="Effort"
+          description="For every step. Automatic follows the playbook."
+          value={effortPin}
+          onChange={setEffortPin}
         />
         {pullRequests ? (
           <LandingField

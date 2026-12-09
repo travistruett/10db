@@ -2,7 +2,9 @@ import {
   isModelTier,
   isPickableModel,
   type AccountModelDto,
+  type Effort,
   type ModelProfileDto,
+  type ModelSetting,
   type ModelTier,
   type WorkstreamStep,
 } from '@10db/contracts';
@@ -24,18 +26,40 @@ export interface StepContext extends Pick<
   readonly plannedTier?: ModelTier | undefined;
 }
 
+/** Whether the account can run `model` now, at `effort` when one is given. */
+function modelOffered(
+  model: string,
+  effort: Effort | null,
+  profiles: readonly ModelProfileDto[],
+  accountModels: readonly AccountModelDto[],
+): boolean {
+  if (isModelTier(model)) return false;
+  const named = profiles.filter((p) => p.model === model);
+  if (named.length > 0)
+    return named.some((p) => (effort === null || p.effort === effort) && isPickableModel(p.status));
+  // A model the account lists that the catalogue has no profile for still launches.
+  return accountModels.some((m) => m.model === model && !m.unusable);
+}
+
 /** Whether the account can run the step's model at the step's effort now. */
 function offered(
   step: WorkstreamStep,
   profiles: readonly ModelProfileDto[],
   accountModels: readonly AccountModelDto[],
 ): boolean {
-  if (isModelTier(step.model)) return false;
-  const named = profiles.filter((p) => p.model === step.model);
-  if (named.length > 0)
-    return named.some((p) => p.effort === step.effort && isPickableModel(p.status));
-  // A model the account lists that the catalogue has no profile for still launches.
-  return accountModels.some((m) => m.model === step.model && !m.unusable);
+  return modelOffered(step.model, step.effort, profiles, accountModels);
+}
+
+/**
+ * Whether an account can run what a task's model setting names: a model is checked against what the account
+ * offers, at any effort. A tier or Automatic setting always resolves to something on offer, so it can run.
+ */
+export function accountCanRun(
+  setting: ModelSetting,
+  profiles: readonly ModelProfileDto[],
+  accountModels: readonly AccountModelDto[],
+): boolean {
+  return setting.kind !== 'model' || modelOffered(setting.model, null, profiles, accountModels);
 }
 
 /** Why a step cannot run as planned, for the reason it carries afterwards. */
@@ -45,7 +69,10 @@ function whyNot(
   profiles: readonly ModelProfileDto[],
   accountModels: readonly AccountModelDto[],
 ): string {
-  if (isModelTier(step.model)) return 'no model was chosen when this step was planned';
+  if (isModelTier(step.model))
+    return step.chosenByBuilder
+      ? `the model chosen for this task is not offered by ${account.label}`
+      : 'no model was chosen when this step was planned';
   if (accountModels.some((m) => m.model === step.model && m.unusable))
     return `${step.model} is marked unusable on ${account.label}`;
   if (profiles.some((p) => p.model === step.model))
@@ -98,6 +125,7 @@ export function resolveStep(
     setting: startOverTier === undefined ? choice.setting : step.setting,
     overBudget: choice.overBudget,
     pinned: choice.pinned,
+    chosenByBuilder: choice.fromTask,
     reason: `${whyNot(step, account, profiles, accountModels)}, so the step was resolved again: ${choice.reason}`,
   };
 }

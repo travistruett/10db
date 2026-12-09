@@ -602,6 +602,7 @@ export function TaskDrawer({
                   accountIds={[accountId]}
                   value={modelSetting}
                   noneLabel="No override"
+                  unofferedWarning="This project's account does not offer this model, so the task will not start on it. Choose another model, or No override."
                   onChange={setModelSetting}
                 />
               )}

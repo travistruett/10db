@@ -101,6 +101,95 @@
         }
       ]
     },
+    "modelSetting": {
+      "default": null,
+      "anyOf": [
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "automatic"
+                },
+                "minimum": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "tier"
+                },
+                "tier": {
+                  "type": "string",
+                  "enum": [
+                    "efficient",
+                    "balanced",
+                    "capable",
+                    "frontier"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "tier"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "top_of_tier"
+                },
+                "tier": {
+                  "type": "string",
+                  "enum": [
+                    "efficient",
+                    "balanced",
+                    "capable",
+                    "frontier"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "model"
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "kind",
+                "model"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "landing": {
       "oneOf": [
         {

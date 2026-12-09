@@ -4,6 +4,7 @@ import {
   BatchState,
   EvidenceKind,
   InvalidError,
+  isModelTier,
   lastRevertTold,
   LEFT_OUT_NOTICE_KEY,
   McpToolName,
@@ -128,6 +129,17 @@ export function planForStart(db: DbReader, taskId: TaskId): StepPlanDto {
     );
   }
   if (plan.steps.length === 0) throw new InvalidError('The plan resolved to no steps');
+  const chosen = task.modelSetting;
+  if (
+    chosen?.kind === 'model' &&
+    // A tier name is no model: nothing was chosen to run. A listed model with no profile still launches.
+    plan.steps.some((s) => s.chosenByBuilder && s.profileId === null && isModelTier(s.model))
+  ) {
+    const account = getAccountRow(db, getProject(db, task.projectId).accountId);
+    throw new InvalidError(
+      `${chosen.model} was chosen for this task and ${account.label} cannot run it. Choose another model, or leave routing to decide.`,
+    );
+  }
   return plan;
 }
 

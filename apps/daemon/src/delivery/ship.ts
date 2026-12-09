@@ -818,6 +818,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
               earlier: [],
               sentBack: 0,
               setting: null,
+              chosenByBuilder: false,
             },
           ],
         },

@@ -100,6 +100,7 @@ function profileStep(profile: ModelProfileDto, over: Partial<WorkstreamStep> = {
     earlier: [],
     sentBack: 0,
     setting: { kind: 'automatic' },
+    chosenByBuilder: false,
     ...over,
   };
 }

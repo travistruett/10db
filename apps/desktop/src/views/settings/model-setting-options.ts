@@ -12,6 +12,9 @@ import { TIER_LABEL } from './model-labels';
 /** The select value of "no setting": an inherited role or a task with no override. */
 export const NO_SETTING = 'none';
 
+/** The group a saved model the accounts do not offer is listed in. */
+export const CURRENT_SETTING_GROUP = 'Current Setting';
+
 const TIER_ORDER: readonly ModelTier[] = [
   ModelTier.Efficient,
   ModelTier.Balanced,
@@ -193,7 +196,7 @@ export function settingChoices(input: {
   if (current?.kind === 'model' && !settings.has(settingValue(current))) {
     const row = (input.models ?? []).find((m) => m.model === current.model);
     groups.push({
-      group: 'Current Setting',
+      group: CURRENT_SETTING_GROUP,
       items: [item(current, unlistedLabel(current.model, row, input.models === null))],
     });
   }

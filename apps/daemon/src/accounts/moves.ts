@@ -19,14 +19,24 @@ import {
   getProject,
   listAccounts,
   listActiveProjects,
+  listRunningTasksWithChosenModel,
   listWorkstreams,
   patchProject,
   setMoveBack,
   type DbReader,
+  type TaskWithChosenModel,
 } from '@10db/db';
 import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
-import { accountFoldKey, MOVE_BACK_CARD, MOVED_CARD, USAGE_HIGH_CARD } from './cards';
+import { accountCanRun } from '../routing';
+import { routingInputs } from '../team';
+import {
+  accountFoldKey,
+  CHOSEN_MODEL_CARD,
+  MOVE_BACK_CARD,
+  MOVED_CARD,
+  USAGE_HIGH_CARD,
+} from './cards';
 import type { MoveBack } from './move-back';
 import { usageLimitEnd, type AccountPauses } from './pauses';
 import { unready } from './readiness';
@@ -110,6 +120,24 @@ export function usableFallback(
   return getAccount(db, fallback.id);
 }
 
+/**
+ * The project's tasks in flight whose chosen model `fallback` cannot run. A task that names a model is never
+ * moved onto another, so a move there would hold those tasks; the builder is asked first. A task that has not
+ * started holds nothing: its start refuses on an account that cannot run its model.
+ */
+export function fallbackCannotRun(
+  db: DbReader,
+  project: ProjectDto,
+  fallback: AccountDto,
+): TaskWithChosenModel[] {
+  const harness = projectHarness(project, fallback);
+  if (harness === null) return [];
+  const { profiles, accountModels = [] } = routingInputs(db, { accountId: fallback.id, harness });
+  return listRunningTasksWithChosenModel(db, project.id).filter(
+    (t) => !accountCanRun({ kind: 'model', model: t.model }, profiles, accountModels),
+  );
+}
+
 export function createAccountMoves(opts: {
   readonly state: StateStore;
   readonly inbox: InboxService;
@@ -133,6 +161,7 @@ export function createAccountMoves(opts: {
     const keys = [
       accountFoldKey(from, AccountPauseReason.UsageLimit),
       accountFoldKey(from, USAGE_HIGH_CARD),
+      accountFoldKey(from, CHOSEN_MODEL_CARD),
       ...(project.movedFromAccountId === null
         ? []
         : [accountFoldKey(project.movedFromAccountId, MOVE_BACK_CARD)]),

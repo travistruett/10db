@@ -65,6 +65,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -544,6 +545,50 @@ export function iceboxColumnId(tx: DbReader, projectId: ProjectId): BoardColumnI
   return (columns.find((c) => columnNameKey(c.name) === iceboxKey) ?? columns[0])?.id ?? null;
 }
 
+/** A task of the project that names a model of its own: its id, title and that model. */
+export interface TaskWithChosenModel {
+  readonly id: TaskId;
+  readonly title: string;
+  readonly model: string;
+}
+
+/**
+ * The project's tasks with a run in flight that name a model, which only an account that offers it may run.
+ * A task that has not started is left out: nothing of it runs yet, and its start checks the account itself.
+ */
+export function listRunningTasksWithChosenModel(
+  db: DbReader,
+  projectId: ProjectId,
+): TaskWithChosenModel[] {
+  return db
+    .select({ id: schema.tasks.id, title: schema.tasks.title, setting: schema.tasks.modelSetting })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        eq(schema.tasks.status, TaskStatus.Open),
+        isNotNull(schema.tasks.modelSetting),
+        exists(
+          db
+            .select({ id: schema.workstreams.id })
+            .from(schema.workstreams)
+            .where(
+              and(
+                eq(schema.workstreams.taskId, schema.tasks.id),
+                inArray(schema.workstreams.state, [...ACTIVE_STATES]),
+              ),
+            ),
+        ),
+      ),
+    )
+    .all()
+    .flatMap((row) =>
+      row.setting?.kind === 'model'
+        ? [{ id: row.id, title: row.title, model: row.setting.model }]
+        : [],
+    );
+}
+
 /**
  * An open task of the project whose description is `line` or starts with it as its first line, or null.
  * Compared exactly, not with LIKE, so `_` and `%` in the line are literal.
@@ -888,8 +933,11 @@ export function dropTaskCriteria(ctx: WriteContext, id: TaskId, criteria: readon
 function writeTask(
   ctx: WriteContext,
   projectId: ProjectId,
-  config: Omit<TaskConfig, 'landing' | 'workspaceMode' | 'why' | 'rigor' | 'kinds' | 'effortPin'> &
-    Partial<Pick<TaskConfig, 'why' | 'rigor' | 'kinds' | 'effortPin'>> &
+  config: Omit<
+    TaskConfig,
+    'landing' | 'workspaceMode' | 'why' | 'rigor' | 'kinds' | 'effortPin' | 'modelSetting'
+  > &
+    Partial<Pick<TaskConfig, 'why' | 'rigor' | 'kinds' | 'effortPin' | 'modelSetting'>> &
     Placement & {
       readonly landing: TaskLanding;
       readonly proposalId: ProposalId | null;
@@ -919,6 +967,7 @@ function writeTask(
     rigorSource: config.rigor == null ? null : (config.rigorSource ?? RigorSource.Builder),
     kinds: config.kinds ?? [],
     effortPin: config.effortPin ?? null,
+    modelSetting: config.modelSetting ?? null,
     proposalId: config.proposalId,
     ...landingColumns(config.landing),
     status: TaskStatus.Open,
