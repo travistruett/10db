@@ -96,7 +96,8 @@ export interface ProjectAccessInput {
 }
 
 const NETWORK_TOOL = 'SandboxNetworkAccess';
-const UNWALKED_DIRECTORIES: ReadonlySet<string> = new Set(['node_modules', '.git']);
+/** Directory names the secret walk never enters: an env file under one is neither found nor openable. */
+export const UNWALKED_DIRECTORIES: ReadonlySet<string> = new Set(['node_modules', '.git']);
 /** Listing errors that mean the directory is gone, so it can hide no secret file. */
 const VANISHED: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR']);
 

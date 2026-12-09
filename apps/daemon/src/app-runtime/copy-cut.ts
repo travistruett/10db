@@ -14,7 +14,7 @@ import {
   type DeliveryContext,
 } from '../delivery';
 import { WORKTREE_LOCK_PREFIX } from '../git';
-import { forgetCopyStorageState } from '../pictures';
+import { forgetCopyStorageState, trackedEnvFilesAt } from '../pictures';
 import { CardTier } from '../inbox';
 import { copyAppPort, removeCopyStack } from '../sandbox';
 
@@ -186,6 +186,12 @@ export async function retireCut(
           copyId: journal.copyId,
           command: journal.teardownCommand,
           appPort: journal.port,
+          dotEnvReadable: await trackedEnvFilesAt(
+            deps.git,
+            journal.path,
+            journal.sha ?? 'HEAD',
+            journal.path,
+          ),
           ...(options.recorded === false ? { recorded: false } : {}),
           signal: options.signal,
         });

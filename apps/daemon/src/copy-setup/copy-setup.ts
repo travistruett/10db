@@ -1,5 +1,3 @@
-import { lstatSync } from 'node:fs';
-import { basename, join } from 'node:path';
 import {
   COPY_ID_VARIABLE,
   COPY_NAME_VARIABLE,
@@ -34,13 +32,13 @@ import type { Clock } from '../clock';
 import { projectAtCheckout, type CopyTeardown } from '../delivery';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
-import { isSecretFileName } from '../guard';
 import { CardTier, postNotice } from '../inbox';
 import type { Logger } from '../log';
 import {
   firstRoutedPage,
   forgetCopyStorageState,
   runCopyApp,
+  trackedEnvFilesAt,
   type SignedInLoadAt,
   type SignInDeps,
 } from '../pictures';
@@ -275,17 +273,8 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
   }
 
   /** The tracked `.env*` files of the copy that are still plain files there, which the app may read. */
-  async function envFilesOf(repoPath: string, startSha: string, folder: string): Promise<string[]> {
-    const files = await deps.git.filesAt(repoPath, startSha).catch(() => []);
-    return files.filter((file) => {
-      if (!isSecretFileName(basename(file))) return false;
-      try {
-        return lstatSync(join(folder, file)).isFile();
-      } catch {
-        return false;
-      }
-    });
-  }
+  const envFilesOf = (repoPath: string, startSha: string, folder: string): Promise<string[]> =>
+    trackedEnvFilesAt(deps.git, repoPath, startSha, folder);
 
   async function runTeardown(passId: PassId, command: string, signal: AbortSignal): Promise<void> {
     const pass = getPass(db, passId);

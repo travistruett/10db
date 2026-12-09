@@ -27,6 +27,8 @@ export interface CopyTeardown {
     readonly command: string;
     /** The port the copy's app had, set as `PORT` as it was for the app; null when the copy never had one. */
     readonly appPort?: number | null;
+    /** Checkout-relative env files the command may read: the copy's tracked ones. Honoured with `appPort` only. */
+    readonly dotEnvReadable?: readonly string[];
     /** False when the run is not the project's own teardown (a draft's): it is not kept as its last run. */
     readonly recorded?: boolean;
     readonly signal: AbortSignal;
@@ -63,6 +65,9 @@ export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
         command: input.command,
         copyId: input.copyId,
         ...(input.appPort == null ? {} : { appPort: input.appPort }),
+        ...(input.appPort == null || input.dotEnvReadable === undefined
+          ? {}
+          : { dotEnvReadable: input.dotEnvReadable }),
         logPath,
         timeoutMs: deps.timeoutMs,
         env: deps.sessionEnv(),
