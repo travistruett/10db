@@ -1,0 +1,27 @@
+/* The pass's card at the top of the rail: as tall as the shown page's row of actions beside it (`top-row.ts`),
+   so the two read as one band across the divider. */
+.card {
+  padding: 0 4px 0 12px;
+  margin-bottom: 8px;
+  border-radius: var(--mantine-radius-md);
+  border: 1px solid var(--mantine-color-default-border);
+  outline: none;
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+.dot {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--mantine-color-dimmed);
+}
+
+.dot[data-committed] {
+  border-color: var(--mantine-color-green-filled);
+  background: var(--mantine-color-green-filled);
+}

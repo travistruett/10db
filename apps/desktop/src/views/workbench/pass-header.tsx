@@ -14,7 +14,6 @@ import {
 import { ActionIcon, Menu, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { IconDots } from '@tabler/icons-react';
-import type { ReactNode } from 'react';
 import { useOpenInEditor } from '../../daemon/pass-queries';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { CloseProgress } from './close-progress';
@@ -68,8 +67,6 @@ export interface PassHeaderProps extends PassActions {
   readonly inbox: readonly InboxItemDto[];
   /** Now, in epoch milliseconds. */
   readonly now: number;
-  /** Open Pull Request, shown once a page is signed off; without it there is none. */
-  readonly pullRequest?: ReactNode;
   /** Checks the copy's app again, or answers the memory ask the header shows. */
   readonly onRetryCopy: (answer?: AppAnswer) => Promise<unknown>;
 }
@@ -177,16 +174,15 @@ export function PassMenu({
 }
 
 /**
- * The pass's line in the title row (the project, the pass and its counts) with its actions: Open Pull
- * Request once a page is signed off, and a menu with Merge to its branch (where it lands at its close) and Discard. Under the row, at the top
- * of the content: why Open Pull Request is missing, the close's progress, and the timing hint, dimmed,
- * when it has something to say. While the pass closes its page actions wait and Abandon stays. While the
- * frame draws the panel, the line, the pull request and the menu are the panel's head (the workspace draws
- * them) and the title row names the shown page, so only the close's progress and the hint remain here; a pass
- * with no page has none to name, so the row keeps the line.
+ * The pass's line in the title row (the project, the pass and its counts) with its menu (Merge to its branch
+ * where it lands at its close, and Discard). Under the row, at the top of the content: the close's progress
+ * and the timing hint, dimmed, when it has something to say. While the pass closes its page actions wait and
+ * Abandon stays. With pages, the pass card over the queue holds the menu and the pull request, and the title
+ * row names the shown page, so only the close's progress and the hint remain here; a pass with no page has
+ * none to name, so the row keeps the line.
  */
 export function PassHeader(props: PassHeaderProps) {
-  const { project, view, inbox, now, pullRequest } = props;
+  const { project, view, inbox, now } = props;
   const { panelShown } = useFrameSlots();
   const menuActions: PassActions = {
     ...(props.onClose === undefined ? {} : { onClose: props.onClose }),
@@ -203,7 +199,6 @@ export function PassHeader(props: PassHeaderProps) {
     asking: askingSince(view, inbox),
     now,
   });
-  const signedOff = statuses.includes(PageStatus.SignedOff);
   return (
     <Stack gap={4} className={classes['header']}>
       {panelShown && view.pages.length > 0 ? null : (
@@ -211,16 +206,11 @@ export function PassHeader(props: PassHeaderProps) {
           <TitleRow
             lines={2}
             title={headerLine(project.name, passTitle(view.pages, view.pass.name), statuses)}
-            // A pass with pages has its actions on the bar over its queue; one with none keeps them here.
+            // A pass with pages has its menu on the card over its queue; one with none keeps it here.
             {...(view.pages.length > 0
               ? {}
               : {
-                  actions: (
-                    <>
-                      {signedOff ? pullRequest : null}
-                      <PassMenu view={view} {...menuActions} />
-                    </>
-                  ),
+                  actions: <PassMenu view={view} {...menuActions} />,
                 })}
           />
         </>

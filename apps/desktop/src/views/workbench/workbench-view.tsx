@@ -49,7 +49,6 @@ import { copyBeforeReady } from './copy-state';
 import { HeaderNotices } from './header-notices';
 import { PassHeader } from './pass-header';
 import { PassWorkspace } from './pass-workspace';
-import { PrControl } from './pr-button';
 import { queueRows } from './queue-rows';
 import type { PassWorkspaceProps } from './pass-workspace-props';
 import { WorkbenchSetup } from './setup/workbench-setup';
@@ -328,7 +327,6 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
         view={live}
         inbox={inbox}
         now={now}
-        pullRequest={<PrControl view={live} now={now} />}
         onClose={() => {
           setDialog('close');
         }}

@@ -135,25 +135,9 @@ export function prName(url: string): string {
   return number === undefined ? 'Pull Request' : `PR #${number}`;
 }
 
-/** The gate on the pushed tip, in a word or two; null before anything was pushed. */
-export function gateWord(
-  view: PassViewDto,
-): { readonly text: string; readonly color: string } | null {
-  switch (view.checks.gate.state) {
-    case 'running':
-      return { text: 'Checks Running', color: 'blue' };
-    case 'passed':
-      return { text: 'Checks Passed', color: 'green' };
-    case 'failed':
-      return { text: 'Checks Failed', color: 'red' };
-    case 'not_run':
-      return null;
-  }
-}
-
 /**
- * The pass's pull request as every control reads it, and Open PR: a click is recorded for the pass
- * (`notePrRequest`), so the bar and the page's steps show the same review, opening and outcome.
+ * The pass's pull request as its card reads it, and Open PR: a click is recorded for the pass
+ * (`notePrRequest`), so every reader shows the same review, opening and outcome.
  */
 export function usePassPr(view: PassViewDto, now: number) {
   const { preview, why } = usePullRequestRefusal(view);
@@ -200,61 +184,83 @@ export function usePassPr(view: PassViewDto, now: number) {
   return { state, why, lands, open, send, opening, confirm };
 }
 
+/** What Open PR's tooltip says it takes: the committed pages, and that later commits join the same pull request. */
+function IncludesTip({ pages }: { readonly pages: readonly string[] }) {
+  return (
+    <Stack gap={2}>
+      <Text size="xs">Opens a pull request with {pages.join(', ')}.</Text>
+      <Text size="xs">Pages you commit later join the same pull request.</Text>
+    </Stack>
+  );
+}
+
+export interface PrActionProps {
+  readonly view: PassViewDto;
+  readonly now: number;
+  /** The pass's pull request, from `usePassPr`. */
+  readonly pr: ReturnType<typeof usePassPr>;
+  /** The committed pages' names, in the queue's order. */
+  readonly committed: readonly string[];
+  /** Every page is committed: Open PR is then the primary action. */
+  readonly allCommitted: boolean;
+}
+
 /**
- * The pass's pull request in its actions bar, the same size in every state so nothing moves: Open PR
- * (Open as Draft in its menu) once a page is committed, Reviewing… and Opening… while the daemon
- * works, Open PR Anyway after a review with findings, then the pull request itself as an outline
- * button with its draft and checks badges and a menu holding Mark Ready for Review and Push Now.
+ * The pass's pull request action, the same height in every state so nothing moves: Open PR (Open as Draft
+ * in its menu) once a page is committed, the default button while some pages are not and the filled one
+ * when all are, Reviewing and Opening while the daemon works, Open PR Anyway after a review with findings,
+ * then View PR with a draft badge and a menu holding Mark Ready for Review and Push Now. A pass that lands at
+ * its close has none.
  */
-export function PrControl({ view, now }: { readonly view: PassViewDto; readonly now: number }) {
-  const { state, why, lands, open, send, opening, confirm } = usePassPr(view, now);
-  // Merge to its branch, in the pass's menu, is how such a pass lands: no pull request control is drawn.
+export function PrAction({ view, now, pr, committed, allCommitted }: PrActionProps) {
+  const { state, why, lands, open, send, opening, confirm } = pr;
   if (lands === 'close' && state.phase === PrPhase.None) return null;
   const pushFailed = view.notices.some((notice) => notice.kind === PassNoticeKind.PrNotOpened);
   const offered = view.pass.state === PassState.Open;
-  const gate = state.url === null ? null : gateWord(view);
   const markReady = offered && state.draft === true;
   const pushNow = offered && state.url !== null && pushFailed;
-  const split = (label: string, filled: boolean) => (
-    <Group gap={0} wrap="nowrap">
-      <Button
-        size="xs"
-        variant={filled ? 'filled' : 'default'}
-        loading={opening.isPending}
-        style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
-        onClick={() => {
-          open(true);
-        }}
-      >
-        {label}
-      </Button>
-      <Menu position="bottom-start" withinPortal>
-        <Menu.Target>
-          <ActionIcon
-            variant={filled ? 'filled' : 'default'}
-            size={30}
-            disabled={opening.isPending}
-            aria-label="More ways to open the pull request"
-            style={{
-              borderTopLeftRadius: 0,
-              borderBottomLeftRadius: 0,
-              borderLeft: filled ? '1px solid var(--mantine-color-body)' : 0,
-            }}
-          >
-            <IconChevronDown size={14} stroke={1.5} />
-          </ActionIcon>
-        </Menu.Target>
-        <Menu.Dropdown>
-          <MenuAction
-            label="Open as Draft"
-            byline="Reviewers aren't asked until you mark it ready."
-            onClick={() => {
-              open(false);
-            }}
-          />
-        </Menu.Dropdown>
-      </Menu>
-    </Group>
+  const split = (label: string) => (
+    <Tooltip label={<IncludesTip pages={committed} />} multiline maw={280} withinPortal>
+      <Group gap={0} wrap="nowrap">
+        <Button
+          size="xs"
+          variant={allCommitted ? 'filled' : 'default'}
+          loading={opening.isPending}
+          style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
+          onClick={() => {
+            open(true);
+          }}
+        >
+          {label}
+        </Button>
+        <Menu position="bottom-start" withinPortal>
+          <Menu.Target>
+            <ActionIcon
+              variant={allCommitted ? 'filled' : 'default'}
+              size={30}
+              disabled={opening.isPending}
+              aria-label="More ways to open the pull request"
+              style={{
+                borderTopLeftRadius: 0,
+                borderBottomLeftRadius: 0,
+                borderLeft: allCommitted ? '1px solid var(--mantine-color-body)' : 0,
+              }}
+            >
+              <IconChevronDown size={14} stroke={1.5} />
+            </ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <MenuAction
+              label="Open as Draft"
+              byline="Reviewers aren't asked until you mark it ready."
+              onClick={() => {
+                open(false);
+              }}
+            />
+          </Menu.Dropdown>
+        </Menu>
+      </Group>
+    </Tooltip>
   );
   const control = (() => {
     switch (state.phase) {
@@ -270,9 +276,9 @@ export function PrControl({ view, now }: { readonly view: PassViewDto; readonly 
           </Tooltip>
         );
       case PrPhase.Ready:
-        return split('Open PR', true);
+        return split('Open PR');
       case PrPhase.Held:
-        return split('Open PR Anyway', false);
+        return split('Open PR Anyway');
       case PrPhase.Reviewing:
       case PrPhase.Opening:
         return (
@@ -284,22 +290,12 @@ export function PrControl({ view, now }: { readonly view: PassViewDto; readonly 
       case PrPhase.Open:
         return (
           <Group gap={6} wrap="nowrap">
-            <ExternalLink
-              url={state.url ?? ''}
-              label={prName(state.url ?? '')}
-              size="xs"
-              asButton
-            />
+            <ExternalLink url={state.url ?? ''} label="View PR" buttonSize="xs" asButton />
             {state.draft === true ? (
               <Badge size="sm" variant="light" color="gray">
                 Draft
               </Badge>
             ) : null}
-            {gate === null ? null : (
-              <Badge size="sm" variant="light" color={gate.color}>
-                {gate.text}
-              </Badge>
-            )}
             {markReady || pushNow ? (
               <Menu position="bottom-start" withinPortal>
                 <Menu.Target>
@@ -342,11 +338,6 @@ export function PrControl({ view, now }: { readonly view: PassViewDto; readonly 
   return (
     <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
       {control}
-      {opening.error === null ? null : (
-        <Text size="xs" c="red" role="alert" lineClamp={2}>
-          {opening.error.message}
-        </Text>
-      )}
       {confirm}
     </Group>
   );
