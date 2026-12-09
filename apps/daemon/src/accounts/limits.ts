@@ -6,6 +6,7 @@ import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
 import {
   accountFoldKey,
+  chosenModelCard,
   MOVED_CARD,
   movedCard,
   USAGE_HIGH_CARD,
@@ -13,6 +14,7 @@ import {
   type AccountCard,
 } from './cards';
 import {
+  fallbackCannotRun,
   MoveCause,
   moveTargets,
   projectsWithWork,
@@ -106,7 +108,14 @@ export function createAccountLimits(opts: {
           crossed.set(project.id, marks);
         }
         const fallback = usableFallback(db, project, isPaused);
-        if (fallback) {
+        const cannotRun = fallback ? fallbackCannotRun(db, project, fallback) : [];
+        if (fallback && cannotRun.length > 0) {
+          // A chosen model is never run on another: the builder says whether to move anyway.
+          raise(
+            project.id,
+            chosenModelCard(project, account, fallback, cannotRun, report, storedModelNames(db)),
+          );
+        } else if (fallback) {
           // At the threshold the lanes hand off first; at the limit itself nothing is left to do it with.
           opts.moves.move(project.id, fallback.id, {
             cause: MoveCause.UsageLimit,

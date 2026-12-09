@@ -39,6 +39,7 @@ import {
   insertTask,
   insertWorkstream,
   patchAccount,
+  patchTask,
   accountSecretRef,
   recordAccountSecret,
   seedAccount,
@@ -666,6 +667,11 @@ export async function createTestEngine(
     raiseCap: (id, toUsd, answering) => {
       state.write((ctx) => patchAccount(ctx, id, { monthlyCapUsd: toUsd }));
       accounts.saved(id, answering);
+    },
+    clearModels: (taskIds) => {
+      state.write((ctx) => {
+        for (const id of taskIds) patchTask(ctx, id, { modelSetting: null });
+      });
     },
   });
   const autoCeiling = createAutoCeiling({ state, clock });

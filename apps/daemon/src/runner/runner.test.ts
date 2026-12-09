@@ -3118,6 +3118,68 @@ describe('usage thresholds', () => {
     expect(engine.adapter.prompts[1]?.prompt).toContain('Next action: Write the second file');
     expect(engine.usageReports.map((r) => r.report.utilization)).toEqual([0.96, 0.97]);
   });
+
+  // Value: protects=a chosen model never quietly runs on another account's model; fails_when=a limit moves
+  // the project to a fallback that cannot run it; why_new=accounts' fallback move, a core area;
+  // no_claim=that the card's moves reach a live session.
+  it('asks instead of moving the project to a fallback that cannot run a task’s chosen model', async () => {
+    engine = await createTestEngine({
+      Alpha: [
+        [
+          {
+            do: 'rate_limit',
+            status: 'allowed_warning',
+            resetsInSeconds: 3600,
+            utilization: 0.96,
+            limitType: 'five_hour',
+          },
+          write('src/api/b.txt'),
+          commit('op-usage-0003', ['src/api/b.txt']),
+          turn,
+        ],
+      ],
+    });
+    const fallback = seedAccount(engine.store, {
+      kind: 'claude_subscription',
+      label: 'Second plan',
+    });
+    engine.state.write((ctx) => {
+      patchAccount(ctx, fallback.id, { expectedIdentity: 'second@example.com' });
+      patchProject(ctx, engine.project.id, { fallbackAccountId: fallback.id });
+      // The fallback lists one model, and not the one the task names.
+      replaceAccountModels(ctx, fallback.id, [
+        {
+          model: 'claude-haiku-5',
+          family: null,
+          launchId: 'claude-haiku-5',
+          efforts: [],
+          inputPrice: null,
+          outputPrice: null,
+        },
+      ]);
+    });
+    const { task, workstream } = engine.addTask('Alpha');
+    engine.state.write((ctx) =>
+      patchTask(ctx, task.id, { modelSetting: { kind: 'model', model: 'claude-sonnet-5-5' } }),
+    );
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    const ask = listInbox(engine.store.db, { states: ['OPEN'] }).find((c) =>
+      c.title.includes('cannot run claude-sonnet-5-5'),
+    );
+    expect(ask?.options.map((o) => o.label)).toEqual([
+      expect.stringMatching(/^Move to Second plan.* anyway$/),
+      'Clear the model on those tasks and move',
+      'Later',
+    ]);
+    expect(engine.state.db.select().from(schema.projects).get()?.accountId).toBe(
+      engine.project.accountId,
+    );
+    if (!ask) throw new Error('no card');
+    engine.inbox.answer(ask.id, { choice: 'Clear the model on those tasks and move' });
+    expect(getTask(engine.store.db, task.id).modelSetting).toBeNull();
+    expect(engine.state.db.select().from(schema.projects).get()?.accountId).toBe(fallback.id);
+  });
 });
 
 describe('flows', () => {

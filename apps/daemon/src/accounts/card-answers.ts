@@ -10,13 +10,17 @@ import {
   type InboxItemId,
   type InboxItemDto,
   type ProjectId,
+  TaskId,
 } from '@10db/contracts';
 import { z } from 'zod';
-import { CAP_RAISE_DETAIL } from './cards';
+import { CAP_RAISE_DETAIL, CLEAR_MODELS_DETAIL } from './cards';
 import { MoveCause, type MoveWhy } from './moves';
 
 /** What a cap card's detail holds for its Raise cap option (`CapRaise` in cards.ts). */
 const CapRaise = z.object({ accountId: AccountId, choice: z.string(), toUsd: z.number() });
+
+/** What the chosen-model card's detail holds for its Clear answer (`ClearModels` in cards.ts). */
+const ClearModels = z.object({ choice: z.string(), taskIds: z.array(TaskId) });
 
 /** Whether a card with this pause reason is the usage-limit card, raised after the pause stopped its lanes. */
 function raisedByUsageLimit(reason: AccountPauseReason | null): boolean {
@@ -56,6 +60,8 @@ export function createAccountCardAnswers(deps: {
   ): void;
   /** Sets the account's monthly cap to `toUsd` and lifts the cap pause; `answering` is the card being answered. */
   raiseCap(accountId: AccountId, toUsd: number, answering: InboxItemId): void;
+  /** Leaves the routing of these tasks' model to 10db: their chosen model is cleared. */
+  clearModels(taskIds: readonly TaskId[]): void;
 }): (item: InboxItemDto, answer: InboxAnswer) => void {
   return (item, answer) => {
     const raise = CapRaise.safeParse(item.detail?.[CAP_RAISE_DETAIL]);
@@ -101,6 +107,8 @@ export function createAccountCardAnswers(deps: {
     if (answer.choice === AccountCardChoice.Stay) deps.stay(item.projectId);
     const limitCard = raisedByUsageLimit(card.data.reason);
     const target = card.data.moves?.find((m) => m.choice === answer.choice);
+    const clear = ClearModels.safeParse(item.detail?.[CLEAR_MODELS_DETAIL]); // The tasks' models are cleared before the move, so no task is left holding a model it cannot run.
+    if (clear.success && answer.choice === clear.data.choice) deps.clearModels(clear.data.taskIds);
     if (target)
       deps.move(
         item.projectId,

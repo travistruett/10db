@@ -20,7 +20,7 @@ import {
   type ProjectDto,
   Urgency,
 } from '@10db/contracts';
-import type { AccountRow, Json } from '@10db/db';
+import type { AccountRow, Json, TaskWithChosenModel } from '@10db/db';
 import {
   BY_ANSWER,
   CardTier,
@@ -258,6 +258,70 @@ export function usageHighCard(
           ],
         }
       : {}),
+  };
+}
+
+/** The fold key part of the card that asks what to do when the fallback cannot run a task's chosen model. */
+export const CHOSEN_MODEL_CARD = 'chosen_model';
+
+/** The `detail` key of that card; it holds the answer that clears the tasks' models (`ClearModels`). */
+export const CLEAR_MODELS_DETAIL = 'clearModels';
+
+/** What the card's Clear answer does: the answer's label and the tasks whose chosen model it clears. */
+interface ClearModels {
+  readonly choice: string;
+  readonly taskIds: string[];
+}
+
+/**
+ * The project's fallback cannot run the model some open tasks were given, and 10db never runs a chosen
+ * model on another, so it did not move the project. The builder picks: move anyway (those tasks refuse to
+ * start there), clear their models and move, or stay.
+ */
+export function chosenModelCard(
+  project: ProjectDto,
+  account: AccountRow,
+  fallback: AccountDto,
+  tasks: readonly TaskWithChosenModel[],
+  report: UsageReport,
+  models: readonly NamedModel[] = [],
+): AccountCard {
+  const names = tasks.map((t) => `"${t.title}"`).join(', ');
+  const chosen = [...new Set(tasks.map((t) => t.model))].join(', ');
+  const moveAnyway = `Move to ${offered(fallback)} anyway`;
+  const clear = {
+    choice: AccountCardChoice.ClearModelAndMove,
+    taskIds: tasks.map((t) => t.id),
+  } satisfies ClearModels;
+  return {
+    tier: CardTier.Ask,
+    urgency: Urgency.High,
+    closesWhen: {
+      by: 'withdrawn',
+      when: 'the project moves or usage drops below the threshold (limits)',
+    },
+    decision: decidedByBuilder(BuilderOwns.Money),
+    title: `${fallback.label} cannot run ${chosen}: ${account.label} ${standing(report, models)}`,
+    body: `${project.name} names ${accountDisplayName(fallback)} as its fallback, but it cannot run the model chosen for ${names}, and 10db never runs a chosen model on another one, so it did not move ${project.name}. Move anyway and those tasks refuse to start on ${fallback.label} until you choose another model; clear their models and 10db picks one on ${fallback.label}; or stay on ${account.label}.`,
+    foldKey: accountFoldKey(account.id, CHOSEN_MODEL_CARD),
+    detail: {
+      ...detail(account, null, null, null, {
+        moves: [
+          { choice: moveAnyway, accountId: fallback.id },
+          { choice: clear.choice, accountId: fallback.id },
+        ],
+        ...usageDetail(report),
+      }),
+      [CLEAR_MODELS_DETAIL]: clear,
+    },
+    options: [
+      { label: moveAnyway, description: `Hand off and run ${project.name} there` },
+      {
+        label: clear.choice,
+        description: `Let 10db choose the model of ${names}, then run ${project.name} on ${fallback.label}`,
+      },
+      { label: AccountCardChoice.Later, description: `Stay on ${account.label} for now` },
+    ],
   };
 }
 

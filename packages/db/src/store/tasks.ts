@@ -544,6 +544,30 @@ export function iceboxColumnId(tx: DbReader, projectId: ProjectId): BoardColumnI
   return (columns.find((c) => columnNameKey(c.name) === iceboxKey) ?? columns[0])?.id ?? null;
 }
 
+/** An open task of the project that names a model of its own: its id, title and that model. */
+export interface TaskWithChosenModel {
+  readonly id: TaskId;
+  readonly title: string;
+  readonly model: string;
+}
+
+/** The project's open tasks that name a model, which only an account that offers it may run. */
+export function listOpenTasksWithChosenModel(
+  db: DbReader,
+  projectId: ProjectId,
+): TaskWithChosenModel[] {
+  return db
+    .select({ id: schema.tasks.id, title: schema.tasks.title, setting: schema.tasks.modelSetting })
+    .from(schema.tasks)
+    .where(and(eq(schema.tasks.projectId, projectId), eq(schema.tasks.status, TaskStatus.Open)))
+    .all()
+    .flatMap((row) =>
+      row.setting?.kind === 'model'
+        ? [{ id: row.id, title: row.title, model: row.setting.model }]
+        : [],
+    );
+}
+
 /**
  * An open task of the project whose description is `line` or starts with it as its first line, or null.
  * Compared exactly, not with LIKE, so `_` and `%` in the line are literal.
