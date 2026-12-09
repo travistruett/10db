@@ -77,6 +77,7 @@ import {
   type InboxTarget,
   type NextAction,
   type ProjectDto,
+  type BatchId,
   type ProjectId,
   type ReviewCardDetail,
   type SessionId,
@@ -535,7 +536,12 @@ import {
   programRunnable,
   recordStacks,
 } from '../sandbox';
-import { builderAppFor, type BuilderApp, type LaneBrowserSession } from '../lane-browser';
+import {
+  builderAppFor,
+  type BuilderApp,
+  type LaneBrowserSession,
+  type RuntimeApp,
+} from '../lane-browser';
 import {
   handoffLines,
   SETUP_LANE_LINES,
@@ -594,6 +600,8 @@ import {
   type HoldReason,
 } from '../verify';
 import { startHoldFor, waitOutHold } from './hold-wait';
+import type { AppRuntime } from '../app-runtime';
+import { holdQaApp, type QaAppHold } from './qa-app-hold';
 import type { LiveSessions } from './live-sessions';
 import { checkedCommits, raiseBuilderCheck, waitsForCheck } from './builder-check';
 import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverage';
@@ -913,6 +921,11 @@ export interface RunnerOptions {
    * are stopped; absent where lanes get no browser.
    */
   readonly endLaneBrowser?: (sessionId: SessionId) => Promise<void>;
+  /**
+   * The runtime that runs the app of a QA step's copy, read when the step starts; null while the daemon is
+   * still starting, and absent where lanes get no browser.
+   */
+  readonly appRuntime?: () => AppRuntime | null;
 }
 
 /** What has to happen after the write that changed a workstream has committed. */
@@ -1328,6 +1341,27 @@ async function endLaneBrowser(
   }
 }
 
+/** Whether a QA step's copy runs an app of its own: the step would otherwise start it. */
+function qaStartsApp(
+  db: DbReader,
+  row: { readonly projectId: ProjectId; readonly batchId: BatchId | null },
+): boolean {
+  try {
+    return (
+      qaAppCommandFor(db, {
+        role: StepRole.Qa,
+        projectId: row.projectId,
+        batchId: row.batchId,
+        runtimeHolds: false,
+      }) !== null
+    );
+  } catch (error) {
+    // A copy journal that does not read is refused where the session's copy is read.
+    if (error instanceof CopyJournalMissingError) return false;
+    throw error;
+  }
+}
+
 /** What the session's sandbox lends its browser. */
 function laneBrowserSession(
   laneSession: LaneSession,
@@ -1337,6 +1371,7 @@ function laneBrowserSession(
   workstreamId: WorkstreamId,
   projects: readonly ProjectDto[],
   builderApp: BuilderApp | null,
+  runtimeApp: RuntimeApp | null,
 ): LaneBrowserSession {
   return {
     sessionId,
@@ -1350,6 +1385,7 @@ function laneBrowserSession(
     loopback: project.sandboxLoopback,
     docker: project.sandboxDocker,
     builderApp,
+    runtimeApp,
     members: () => laneSession.processMembers(),
   };
 }
@@ -4236,7 +4272,25 @@ export function createRunner(opts: RunnerOptions): Runner {
     return 'stop';
   }
 
+  /**
+   * A QA step's lease on its copy's app outlives the throws between the hold and the session's own cleanup,
+   * so it is released here whatever the session does; releasing is idempotent.
+   */
   async function runSession(id: WorkstreamId, ctl: Control): Promise<Outcome> {
+    const qaLease = { release: (): void => undefined };
+    try {
+      return await runSessionBody(id, ctl, qaLease);
+    } catch (error) {
+      qaLease.release();
+      throw error;
+    }
+  }
+
+  async function runSessionBody(
+    id: WorkstreamId,
+    ctl: Control,
+    qaLease: { release: () => void },
+  ): Promise<Outcome> {
     const row = withFreshFixEscalated(id, ctl);
     const project = getProject(db, row.projectId);
     const checkout = checkoutOf(db, row);
@@ -4624,11 +4678,60 @@ export function createRunner(opts: RunnerOptions): Runner {
         );
       },
     });
+    // A QA step in a copy gets the copy's app from the runtime, started before the start gate so a start of
+    // minutes never holds other sessions' starts. Its lease lasts until the session ends or never starts.
+    let qaApp: QaAppHold | null = null;
+    const qaRuntime = opts.appRuntime?.() ?? null;
+    if (
+      qaRuntime !== null &&
+      step.role === StepRole.Qa &&
+      pass === null &&
+      setupPass === null &&
+      opts.laneSandbox &&
+      opts.endLaneBrowser !== undefined &&
+      qaStartsApp(db, row)
+    ) {
+      const holding = new AbortController();
+      ctl.holdAbort = holding;
+      try {
+        qaApp = await holdQaApp(qaRuntime, task.id, id, holding.signal);
+      } catch (error) {
+        // A stop that aborts the wait is answered below, not warned about.
+        if (!holding.signal.aborted) {
+          opts.logger.warn(
+            { workstreamId: id, err: error },
+            "the runtime could not hold the QA step's app",
+          );
+        }
+        qaApp = { kind: 'failed', problem: 'The app could not be started.' };
+      } finally {
+        ctl.holdAbort = null;
+      }
+    }
+    const releaseQaApp = (): void => {
+      if (qaApp?.kind === 'held') qaApp.lease.release();
+    };
+    qaLease.release = releaseQaApp;
+    const stoppedInHold = stopRequested(ctl);
+    if (stoppedInHold) {
+      releaseQaApp();
+      return { kind: 'stopped', reason: stoppedInHold, providerSessionId: savedResumeId };
+    }
+    if (pairMoved(ctl, row.projectId)) {
+      releaseQaApp();
+      return { kind: 'moved' };
+    }
     // A subscription's sessions start one at a time until the OAuth refresh race is ruled out.
-    const releaseStart =
-      account.kind === AccountKind.ClaudeSubscription
-        ? await opts.startGate.acquire(account.id)
-        : () => undefined;
+    let releaseStart: () => void;
+    try {
+      releaseStart =
+        account.kind === AccountKind.ClaudeSubscription
+          ? await opts.startGate.acquire(account.id)
+          : () => undefined;
+    } catch (error) {
+      releaseQaApp();
+      throw error;
+    }
     // Where Claude Code keeps this account's sessions, and with them each one's saved tool results.
     const configDir = sessionConfigDir(agent.harness, launch.env, homedir());
     let laneSession: LaneSession | null = null;
@@ -4637,6 +4740,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       sessionCopyId = copyIdForBatch(db, row.batchId);
     } catch (error) {
       releaseStart();
+      releaseQaApp();
       if (!(error instanceof CopyJournalMissingError)) throw error;
       return { kind: 'refused', message: error.message, providerSessionId: savedResumeId };
     }
@@ -4649,6 +4753,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       role: step.role,
       projectId: row.projectId,
       batchId: row.batchId,
+      runtimeHolds: qaApp !== null,
     });
     // The copy app command reads its port and address. A pass's setup session and a pass's QA step get
     // the port 10db picked for the pass's app, never another: a command run on a second port would
@@ -4706,6 +4811,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
       } catch (error) {
         releaseStart();
+        releaseQaApp();
         // A profile or temp dir the sandbox refuses would be refused the same way on a retry.
         if (error instanceof SandboxProfileError || error instanceof SandboxTempDirError) {
           return {
@@ -4926,6 +5032,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     /** Never rejects: a temp dir that stays is logged, and the next start's sweep takes it. */
     const dispose = async (): Promise<void> => {
       opts.laneTempDirs?.delete(id);
+      releaseQaApp();
       try {
         await laneSession?.dispose();
       } catch (error) {
@@ -5112,6 +5219,12 @@ export function createRunner(opts: RunnerOptions): Runner {
           afterMayFollowChange(project, task, taskInPicturedCopy(db, task.id))),
       browser: laneSession !== null && opts.endLaneBrowser !== undefined,
       ...(qaAppCommand === null ? {} : { qaAppCommand }),
+      ...(qaApp === null
+        ? {}
+        : {
+            qaRuntimeApp:
+              qaApp.kind === 'held' ? { appUrl: qaApp.lease.appUrl } : { problem: qaApp.problem },
+          }),
       ...(qaBuilderApp === null
         ? {}
         : {
@@ -5624,6 +5737,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               id,
               listProjects(db),
               qaBuilderApp,
+              qaApp?.kind === 'held' ? qaApp.app : null,
             ),
             readRequest: createReadRequest(
               { state: opts.state, inbox: opts.inbox },

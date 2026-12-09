@@ -3209,7 +3209,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     hold: startHold,
     drainHold: updateDrain,
     laneTempDirs,
-    ...(laneBrowsers === null ? {} : { endLaneBrowser: (id) => laneBrowsers.end(id) }),
+    ...(laneBrowsers === null
+      ? {}
+      : { endLaneBrowser: (id) => laneBrowsers.end(id), appRuntime: () => appRuntime }),
     state,
     adapter,
     inbox,

@@ -743,6 +743,20 @@ export function ledgerMemberKeys(root: string): Set<string> {
   return keys;
 }
 
+/**
+ * The processes one ledger file names, of any kind, as `${pid}:${startedAt}`; empty when it is not a plain
+ * ledger file of this user's or cannot be read.
+ */
+export function ledgerFileMemberKeys(file: string): Set<string> {
+  const keys = new Set<string>();
+  if (!LEDGER_NAME.test(basename(file))) return keys;
+  if (!ownFile(file, process.getuid?.())) return keys;
+  for (const member of readLedger(file)?.members ?? []) {
+    keys.add(`${String(member.pid)}:${member.startedAt}`);
+  }
+  return keys;
+}
+
 /** Whether `file` is a plain file of this user's (`uid`), never following a link. */
 function ownFile(file: string, uid: number | undefined): boolean {
   try {

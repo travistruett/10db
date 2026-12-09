@@ -1,1 +1,7 @@
-export { createAppRuntime, type AppHeld, type AppRuntime, type RetiredCopy } from './app-runtime';
+export {
+  createAppRuntime,
+  type AppHeld,
+  type AppLease,
+  type AppRuntime,
+  type RetiredCopy,
+} from './app-runtime';

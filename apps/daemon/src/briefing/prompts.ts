@@ -202,6 +202,11 @@ export interface PromptInput {
   /** For a QA step in the builder's folder: their running app, and whether 10db signs the browser in. */
   readonly qaBuilderApp?: { readonly appUrl: AppUrl; readonly devLogin: boolean };
   /**
+   * For a QA step in a copy whose app 10db's runtime runs: where it answers, or the sentence for why it
+   * could not be started. Absent where the step starts the app itself or the project has none.
+   */
+  readonly qaRuntimeApp?: { readonly appUrl: AppUrl } | { readonly problem: string };
+  /**
    * For a `feedback` action: the builder's message as the session reads it, and the thread's digest a
    * session with no conversation to resume starts from (null for one that resumes it).
    */
@@ -1327,10 +1332,12 @@ function qaBrowserSection(
   browser: boolean,
   appCommand: string | undefined,
   builderApp: { readonly appUrl: AppUrl; readonly devLogin: boolean } | undefined,
+  runtimeApp: PromptInput['qaRuntimeApp'],
 ): string {
   if (!browser)
     return 'Browser QA: this lane has no browser (no lane sandbox). Check each acceptance criterion by reading the code and its end-to-end flows, and list every criterion you could not exercise in an app under "Not verified here", with why. Do not reject because the app could not be driven.';
   if (builderApp !== undefined) return builderAppSection(builderApp);
+  if (runtimeApp !== undefined) return runtimeAppSection(runtimeApp);
   const start =
     appCommand === undefined
       ? 'The project has no command that starts the app in a copy (Settings › App Preview), and your read-only shell cannot start one, so drive the app only if a server this lane started already answers; otherwise check by reading and list the criteria you could not exercise under "Not verified here", with why, and do not reject for that.'
@@ -1340,6 +1347,31 @@ function qaBrowserSection(
     start,
     "Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, ending on the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, its last page first; a flow that only looked around or could not reach the change is not named.",
     'In your verdict list each criterion as met or not met with its evidence; reject for any not met, with numbered steps to reproduce it.',
+  ].join(' ');
+}
+
+/**
+ * A QA step in a copy whose app 10db started: the lane browser reaches it, the step starts nothing, and where
+ * the start failed it checks by reading and says what it could not drive.
+ */
+function runtimeAppSection(runtimeApp: NonNullable<PromptInput['qaRuntimeApp']>): string {
+  const head =
+    "Browser QA: this lane has 10db's browser, so check every acceptance criterion in the running app, as the persona the criterion names (the project's dev-login test user when it names none).";
+  const tail =
+    'In your verdict list each criterion as met or not met with its evidence; reject for any not met, with numbered steps to reproduce it.';
+  if ('problem' in runtimeApp) {
+    const reason = runtimeApp.problem.trim().replace(/[.\s]+$/, '');
+    const why = reason === '' ? 'no reason was given' : reason;
+    return [
+      head,
+      `10db could not start the app for this copy: ${why}. Your read-only shell cannot start one, so check each acceptance criterion by reading the code and its end-to-end flows, and list the criteria you could not exercise under "Not verified here", with why. Do not reject for that.`,
+    ].join(' ');
+  }
+  return [
+    head,
+    `10db has started this copy's app, and it answers at ${runtimeApp.appUrl}. Your browser reaches that address, and only that address, besides servers this lane started. Don't start or restart the app: your shell cannot, and 10db stops it when you finish.`,
+    "Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, ending on the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, its last page first; a flow that only looked around or could not reach the change is not named.",
+    tail,
   ].join(' ');
 }
 
@@ -1407,7 +1439,12 @@ function stepSection(input: PromptInput): string[] {
   if (step.role === StepRole.Qa)
     lines.push(
       '',
-      qaBrowserSection(input.browser === true, input.qaAppCommand, input.qaBuilderApp),
+      qaBrowserSection(
+        input.browser === true,
+        input.qaAppCommand,
+        input.qaBuilderApp,
+        input.qaRuntimeApp,
+      ),
     );
   lines.push(
     ...measurementSection(step.role, input.task.acceptanceCriteria, input.ownedScope ?? null),
