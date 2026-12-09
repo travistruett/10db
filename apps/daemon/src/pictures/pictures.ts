@@ -524,7 +524,6 @@ const errorText = (error: unknown): string =>
 /** The recorder of a run that is not the project's: a dev login not saved yet. */
 const noRecord: CommandRecorder = () => undefined;
 
-/** Builds the service and follows the bus; start-up's catch-up runs before it returns. */
 /** Whether a sign-in exists where pictures are taken: the copy's own, or the project's dev login in the folder. */
 function canSignIn(
   project: Pick<ProjectDto, 'devLoginCommand' | 'repoFile'>,
@@ -533,6 +532,7 @@ function canSignIn(
   return copy == null ? project.devLoginCommand !== null : hasCopySignIn(project);
 }
 
+/** Builds the service and follows the bus; start-up's catch-up runs before it returns. */
 export function startPictures(deps: PicturesDeps): Pictures {
   const db = deps.state.db;
   const log = deps.logger;
