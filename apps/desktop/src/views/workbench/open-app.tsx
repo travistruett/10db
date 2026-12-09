@@ -13,9 +13,9 @@ import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useDaemon } from '../../daemon/provider';
 import { useOpenProjectApp, useProjectApp } from '../../daemon/project-app-queries';
-import { openPreview, previewAvailable } from '../../desktop/preview';
+import { dropPreviewPicks, openPreview, previewAvailable } from '../../desktop/preview';
 import { AppBudgetAskView } from '../../shell/app-budget-ask';
-import { scratchApps, useHeldNote } from './scratch-app';
+import { scratchApps, useHeldNotes } from './scratch-app';
 import { placeScratchNote } from './scratch-note';
 
 /**
@@ -101,12 +101,12 @@ export function OpenTheApp({ project }: { readonly project: ProjectViewDto }) {
 
 /** A note made in Open the App whose route matches no page: it asks which page the note is for. */
 export function HeldNoteAsk({ project }: { readonly project: ProjectViewDto }) {
-  const held = useHeldNote();
+  const held = useHeldNotes().find((note) => note.projectId === project.id);
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
-  if (held === null || held.projectId !== project.id) return null;
+  if (held === undefined) return null;
   const pages = project.areas.filter((area) => area.role === AreaRole.Page);
   return (
     <Stack gap={4} role="status">
@@ -128,7 +128,7 @@ export function HeldNoteAsk({ project }: { readonly project: ProjectViewDto }) {
                   setError(result.reason);
                   return;
                 }
-                scratchApps.hold(null);
+                scratchApps.release(held.arrived.pick.id);
                 await navigate({ to: '/workbench', search: { task: result.taskId } });
               })
               .catch((failure: unknown) => {
@@ -140,7 +140,8 @@ export function HeldNoteAsk({ project }: { readonly project: ProjectViewDto }) {
           size="compact-xs"
           variant="subtle"
           onClick={() => {
-            scratchApps.hold(null);
+            scratchApps.release(held.arrived.pick.id);
+            void dropPreviewPicks(project.id, [held.arrived.pick.id], null);
           }}
         >
           Drop the Note

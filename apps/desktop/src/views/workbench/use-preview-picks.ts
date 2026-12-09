@@ -41,28 +41,20 @@ export function usePreviewPicks(): void {
           const project = scratch.current.projects?.find((one) => one.id === projectId);
           if (project === undefined) return;
           const here = { ...scratch.current, project };
-          placeScratchNote(here, arrived)
-            .then(async (result) => {
-              if (result.placed) {
-                await go.current({ to: '/workbench', search: { task: result.taskId } });
-              } else {
-                // No page to put it on yet: the start page asks which page the note is for.
-                scratchApps.hold({ projectId, arrived });
-                notifications.show({
-                  title: 'Which page is this note for?',
-                  message: result.reason,
-                });
-                await go.current({ to: '/workbench' });
-              }
-              await bringWindowForward();
-            })
-            .catch((failure: unknown) => {
-              void dropPreviewPicks(
-                projectId,
-                [arrived.pick.id],
-                failure instanceof Error ? failure.message : String(failure),
-              );
-            });
+          void placeScratchNote(here, arrived).then(async (result) => {
+            if (result.placed) {
+              await go.current({ to: '/workbench', search: { task: result.taskId } });
+            } else {
+              // The note waits on the start page, which asks which page it is for.
+              scratchApps.hold({ projectId, arrived });
+              notifications.show({
+                title: 'Your note is waiting',
+                message: result.reason,
+              });
+              await go.current({ to: '/workbench' });
+            }
+            await bringWindowForward();
+          });
           return;
         }
         const key = draftKey.task(arrived.taskId);
@@ -73,8 +65,12 @@ export function usePreviewPicks(): void {
         }
         sessionDrafts.set(key, draft);
       },
-      removed: ({ taskId, pickId }) => {
-        if (taskId === null) return;
+      removed: ({ taskId: named, pickId }) => {
+        const taskId = named ?? scratchApps.taskOf(pickId);
+        if (taskId === undefined) {
+          scratchApps.release(pickId);
+          return;
+        }
         const key = draftKey.task(taskId);
         sessionDrafts.set(key, withoutPick(sessionDrafts.get(key), pickId));
       },
