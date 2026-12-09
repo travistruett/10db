@@ -43,6 +43,7 @@ function start(camera: FakeCamera, changedFiles?: PicturesDeps['changedFiles']):
     clock: new ManualClock(),
     logger: silentLogger,
     devUi: null,
+    picturesNeed: () => null,
     ...(changedFiles === undefined ? {} : { changedFiles }),
   });
 }

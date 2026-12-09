@@ -46,7 +46,7 @@ export function sizingState(text: SizingText, goalTitle: string | null): string 
   ].join('\n\n');
 }
 
-interface Asked {
+export interface Asked {
   readonly state: string;
   readonly taskId: TaskId;
   readonly signal?: AbortSignal;

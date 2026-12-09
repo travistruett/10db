@@ -182,6 +182,16 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     fellBack: 'the rules decided',
     mode: DecisionMode.Acting,
   },
+  [JudgeDecision.TaskPictures]: {
+    group: DecisionGroup.Sizing,
+    label: 'Does a task need pictures?',
+    asks: 'Does this task need no pictures, a before and an after, or those and a recording?',
+    onAnswer:
+      'Only the recording of a reported flow waits on this: it is made when the answer asks for one.',
+    whenUnsure: 'The page rules decide, and a recording is made as before.',
+    fellBack: 'the page rules decided',
+    mode: DecisionMode.Acting,
+  },
   [JudgeDecision.TaskArea]: {
     group: DecisionGroup.Sizing,
     label: 'Which Area a New Task Works In',
