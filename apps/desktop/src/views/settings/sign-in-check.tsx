@@ -52,7 +52,9 @@ export function SignInCheck({
   readonly unsaved: boolean;
 }) {
   const check = useCheckSignIn();
-  const ready = project.appUrl !== null && project.devLoginCommand !== null;
+  const ready =
+    project.appUrl !== null &&
+    (project.devLoginCommand !== null || project.repoFile?.copy?.signIn !== undefined);
   const why = !ready
     ? 'Set an app address and a dev login command first'
     : unsaved

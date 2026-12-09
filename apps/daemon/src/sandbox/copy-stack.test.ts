@@ -17,7 +17,7 @@ const container = (change: Partial<StackContainer> = {}): StackContainer => ({
   service: 'proxy',
   workingDir: FOLDER,
   running: true,
-  ports: [{ ip: '127.0.0.1', privatePort: 80, publicPort: 41_234 }],
+  ports: [{ ip: '127.0.0.1', privatePort: 80, publicPort: 41_234, protocol: 'tcp' }],
   ...change,
 });
 
@@ -42,14 +42,32 @@ describe('the copy stack web binding', () => {
     expect(no([container({ workingDir: null })])).toBe(
       'proxy runs from another folder, not the copy',
     );
-    expect(no([container({ ports: [{ ip: '', privatePort: 80, publicPort: null }] })])).toBe(
+    expect(
+      no([container({ ports: [{ ip: '', privatePort: 80, publicPort: null, protocol: 'tcp' }] })]),
+    ).toBe("proxy doesn't publish port 80; the compose file publishes it on 127.0.0.1:${PORT}");
+    expect(
+      no([
+        container({
+          ports: [{ ip: '0.0.0.0', privatePort: 80, publicPort: 41_234, protocol: 'tcp' }],
+        }),
+      ]),
+    ).toBe('proxy publishes 80 on 0.0.0.0:41234, not 127.0.0.1:41234');
+    expect(
+      no([
+        container({
+          ports: [{ ip: '127.0.0.1', privatePort: 80, publicPort: 8800, protocol: 'tcp' }],
+        }),
+      ]),
+    ).toBe('proxy publishes 80 on 127.0.0.1:8800, not 127.0.0.1:41234');
+    // An extra publish off loopback, and a host port published for udp only, are not the web binding.
+    const web = { ip: '127.0.0.1', privatePort: 80, publicPort: 41_234, protocol: 'tcp' };
+    expect(
+      no([
+        container({ ports: [web, { ...web, ip: '0.0.0.0', privatePort: 8080, publicPort: 8080 }] }),
+      ]),
+    ).toBe('proxy publishes 8080 on 0.0.0.0:8080, not 127.0.0.1:41234');
+    expect(no([container({ ports: [{ ...web, protocol: 'udp' }] })])).toBe(
       "proxy doesn't publish port 80; the compose file publishes it on 127.0.0.1:${PORT}",
     );
-    expect(
-      no([container({ ports: [{ ip: '0.0.0.0', privatePort: 80, publicPort: 41_234 }] })]),
-    ).toBe('proxy publishes 80 on 0.0.0.0:41234, not 127.0.0.1:${PORT}');
-    expect(
-      no([container({ ports: [{ ip: '127.0.0.1', privatePort: 80, publicPort: 8800 }] })]),
-    ).toBe('proxy publishes 80 on 127.0.0.1:8800, not 127.0.0.1:${PORT}');
   });
 });

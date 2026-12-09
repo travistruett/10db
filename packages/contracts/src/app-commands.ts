@@ -142,6 +142,14 @@ export function copySignInCommand(project: {
   return (profile === null ? null : profileSignInCommand(profile)) ?? project.devLoginCommand;
 }
 
+/** Whether a copy has a way to sign in: the profile's, or the project's own dev login. */
+export function hasCopySignIn(project: {
+  readonly devLoginCommand: string | null;
+  readonly repoFile?: { readonly copy: CopyProfile | null } | undefined;
+}): boolean {
+  return copySignInCommand(project) !== null;
+}
+
 /** The first line of a command that does something only in a copy: nothing runs it in the folder. */
 export const COPY_ONLY_HEADER = '# 10db: only a copy runs this';
 

@@ -329,7 +329,10 @@ export function createProver(deps: ProverDeps): Prover {
       } else {
         const { verdict, shot, signedIn } = held.lease;
         route = verdict.route;
-        const noLogin = input.file.signIn === undefined && input.project.devLoginCommand === null;
+        const noLogin =
+          input.file.signIn === undefined &&
+          input.profile?.signIn === undefined &&
+          input.project.devLoginCommand === null;
         // A page that sends an unsigned browser to sign in, or lands on a login route, needs a dev login.
         const asksToSignIn =
           verdict.failed === VerifyStep.SignInRedirect ||
@@ -350,7 +353,9 @@ export function createProver(deps: ProverDeps): Prover {
           );
         } else if (
           !signedIn &&
-          (input.file.signIn !== undefined || input.project.devLoginCommand !== null)
+          (input.file.signIn !== undefined ||
+            input.profile?.signIn !== undefined ||
+            input.project.devLoginCommand !== null)
         ) {
           failAt(OnboardingStep.SignIn);
           result = failed(OnboardingStep.SignIn, DEV_LOGIN_DID_NOT_RUN, '', verdict);

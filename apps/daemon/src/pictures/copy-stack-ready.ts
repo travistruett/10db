@@ -37,13 +37,21 @@ export async function copyStackProblem(
     hostPort: port,
   });
   if (!bound.ok) return bound.problem;
-  for (const path of profile.compose.health) {
+  // With no health path, the app answering at all is what ready means.
+  const probes: readonly string[] =
+    profile.compose.health.length === 0 ? [''] : profile.compose.health;
+  for (const path of probes) {
     for (;;) {
       if (signal.aborted) return 'The start was stopped';
-      const last = await deps.statusAt(appUrl, path);
+      const last =
+        path === ''
+          ? (await deps.answers(appUrl))
+            ? 200
+            : null
+          : await deps.statusAt(appUrl, path, signal);
       if (last !== null && last < FIRST_FAILING_STATUS) break;
       if (deps.now() >= deadline)
-        return `${path} did not answer below ${String(FIRST_FAILING_STATUS)} before the start's time ran out${last === null ? '' : ` (it answered ${String(last)})`}`;
+        return `${path === '' ? 'The app' : path} did not answer below ${String(FIRST_FAILING_STATUS)} before the start's time ran out${last === null ? '' : ` (it answered ${String(last)})`}`;
       await delay(PROBE_EVERY_MS, undefined, { signal }).catch(() => undefined);
     }
   }

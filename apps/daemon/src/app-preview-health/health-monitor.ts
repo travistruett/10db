@@ -1,4 +1,11 @@
-import { AppCommandIntent, EventType, type AppPreviewHealthDto, ProjectId } from '@10db/contracts';
+import {
+  AppCommandIntent,
+  copySignInCommand,
+  copyStartCommand,
+  EventType,
+  type AppPreviewHealthDto,
+  ProjectId,
+} from '@10db/contracts';
 import { getProject, type TendbDatabase } from '@10db/db';
 import type { EventBus, StateStore } from '../events';
 import type { Logger } from '../log';
@@ -30,8 +37,8 @@ export function readAppPreviewHealth(db: TendbDatabase, projectId: ProjectId): A
     appUrl: project.appUrl,
     commands: {
       [AppCommandIntent.Setup]: project.repoFile?.actions.setup?.command ?? null,
-      [AppCommandIntent.Start]: project.appStartCommand,
-      [AppCommandIntent.SignIn]: project.devLoginCommand,
+      [AppCommandIntent.Start]: project.appStartCommand ?? copyStartCommand(project),
+      [AppCommandIntent.SignIn]: project.devLoginCommand ?? copySignInCommand(project),
       [AppCommandIntent.Teardown]: project.copyTeardownCommand,
     },
     runs: lastCommandRuns(db, project),

@@ -117,7 +117,11 @@ export interface SignInDeps {
   /** A copy's readable name, which its compose project takes. */
   readonly copyName: CopyNameOf;
   /** The status a page answers with; null when nothing answers. `preview/`'s probe, given in so the modules form no cycle. */
-  readonly statusAt: (appUrl: string, route: string) => Promise<number | null>;
+  readonly statusAt: (
+    appUrl: string,
+    route: string,
+    signal?: AbortSignal,
+  ) => Promise<number | null>;
 }
 
 /**

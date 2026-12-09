@@ -24,6 +24,7 @@ export interface StackContainer {
     readonly ip: string;
     readonly privatePort: number;
     readonly publicPort: number | null;
+    readonly protocol: string;
   }[];
 }
 
@@ -46,6 +47,7 @@ const StackListSchema = z.array(
           IP: z.string().nullish(),
           PrivatePort: z.number(),
           PublicPort: z.number().nullish(),
+          Type: z.string().nullish(),
         }),
       )
       .nullish(),
@@ -66,6 +68,7 @@ function parseStackList(body: unknown, socket: string): StackContainer[] {
       ip: port.IP ?? '',
       privatePort: port.PrivatePort,
       publicPort: port.PublicPort ?? null,
+      protocol: port.Type ?? 'tcp',
     })),
   }));
 }
@@ -81,6 +84,7 @@ export function socketCopyStacks(sockets: () => readonly string[]): CopyStacks {
     const containers: StackContainer[] = [];
     let answered = 0;
     let tried = 0;
+    let failure: Error | null = null;
     for (const socket of distinctSockets(sockets())) {
       tried += 1;
       try {
@@ -90,9 +94,12 @@ export function socketCopyStacks(sockets: () => readonly string[]): CopyStacks {
         containers.push(...parseStackList(JSON.parse(bytes.toString('utf8')) as unknown, socket));
         answered += 1;
       } catch (error) {
-        if (!isNoEngine(error)) throw error;
+        if (!isNoEngine(error))
+          failure ??= error instanceof Error ? error : new ContainerEngineError('listing failed');
       }
     }
+    // A socket that fails matters only when no other socket listed anything.
+    if (failure !== null && containers.length === 0) throw failure;
     return { containers, engineDown: tried === 0 || answered === 0 };
   };
   return {
@@ -130,18 +137,20 @@ export function webBinding(
   );
   if (own.length === 0)
     return { ok: false, problem: `${service} runs from another folder, not the copy` };
-  const published = own.flatMap((c) =>
-    c.ports.filter((p) => p.privatePort === port && p.publicPort !== null),
-  );
-  if (published.length === 0)
+  const published = own.flatMap((c) => c.ports.filter((p) => p.publicPort !== null));
+  const web = published.filter((p) => p.privatePort === port && p.protocol === 'tcp');
+  if (web.length === 0)
     return {
       ok: false,
       problem: `${service} doesn't publish port ${String(port)}; the compose file publishes it on ${LOOPBACK}:\${PORT}`,
     };
-  if (published.some((p) => p.ip === LOOPBACK && p.publicPort === hostPort)) return { ok: true };
-  const first = published[0];
+  const expected = `${LOOPBACK}:${String(hostPort)}`;
+  // Every publish of the service must stay on loopback, and the web port must be the one 10db picked.
+  const stray =
+    published.find((p) => p.ip !== LOOPBACK) ?? web.find((p) => p.publicPort !== hostPort);
+  if (stray === undefined) return { ok: true };
   return {
     ok: false,
-    problem: `${service} publishes ${String(port)} on ${first?.ip ?? ''}:${String(first?.publicPort ?? '')}, not ${LOOPBACK}:\${PORT}`,
+    problem: `${service} publishes ${String(stray.privatePort)} on ${stray.ip}:${String(stray.publicPort ?? '')}, not ${expected}`,
   };
 }

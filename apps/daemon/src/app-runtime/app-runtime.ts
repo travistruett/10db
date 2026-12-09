@@ -6,6 +6,7 @@ import {
   AppTargetKind,
   HoldFor,
   copyStartCommand,
+  hasCopySignIn,
   overlayProjectFile,
   ScreenTheme,
   VerifyThrough,
@@ -1462,7 +1463,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const project = runProject(entry);
       const plain = new URL('/', appUrl).href;
       const base = { copyId: entry.copyId, notesTo: null } as const;
-      if (project.devLoginCommand === null)
+      if (!hasCopySignIn(project))
         return { ok: true, url: plain, signedIn: false, signedOutBecause: null, ...base };
       // A dev login that fails still leaves the app to open, as the builder's own sign-in.
       const login = await runDevLogin(commandDeps(entry, true), project, signal, {
