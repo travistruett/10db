@@ -383,7 +383,7 @@ export function TaskDrawer({
           ) : null}
         </Stack>
         <RunningApps />
-        <TryItNotes task={task} />
+        {batch?.passId == null ? <TryItNotes task={task} /> : null}
         <TaskNotices
           taskId={task.id}
           notices={[...taskNotices(workstream, batch), ...taskHistory(workstream, batch)]}

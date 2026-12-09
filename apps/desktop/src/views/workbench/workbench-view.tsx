@@ -18,7 +18,8 @@ import { ActionIcon, Button, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { closePreview } from '../../desktop/preview';
+import { closePreview, previewShownFor } from '../../desktop/preview';
+import { tryItTasks } from '../board/try-it-tasks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   setupKeys,
@@ -411,7 +412,11 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
     if (heldPass === undefined) return;
     const was = shownPass.current;
     shownPass.current = heldPass;
-    if (was !== null && was !== heldPass) void closePreview(project.id).catch(() => undefined);
+    if (was === null || was === heldPass) return;
+    // Only a window the pass opened goes with it, not one showing a Board task's Try It or the scratch app.
+    const shown = previewShownFor(project.id);
+    if (shown !== undefined && shown !== null && !tryItTasks.has(shown))
+      void closePreview(project.id).catch(() => undefined);
   }, [heldPass, project.id]);
   const adding = useAddPages();
   const abandoning = useAbandonPass();
