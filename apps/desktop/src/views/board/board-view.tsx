@@ -47,7 +47,6 @@ import { BatchSheet } from './batch/batch-sheet';
 import { closeNote } from './batch/close-note';
 import { batchTaskCount } from './batch/batch-task-count';
 import { TaskExternalLink } from './task-external-link';
-import { TaskPreviewLink } from './task-preview-link';
 import { BoardColumn } from './board-column';
 import { BoardScroll, COLUMNS_MIN_HEIGHT } from './board-scroll';
 import { BoardSkeleton } from './board-skeleton';
@@ -448,7 +447,6 @@ function BoardColumns({
               <Group gap="sm">
                 <TaskExternalLink task={task} />
                 {noteOf(task)?.inbox ? <InboxLink /> : null}
-                <TaskPreviewLink task={task} batch={runOf(task).batch} />
               </Group>
             )}
             summary={(task) => {
@@ -479,6 +477,7 @@ function BoardColumns({
               return (
                 <TaskCardMenu
                   task={task}
+                  batch={batch}
                   latest={ws?.state}
                   onItsCard={heldOnCard(ws)}
                   shippedAnywayClosed={shippedAnywayAndClosed(ws, batch)}

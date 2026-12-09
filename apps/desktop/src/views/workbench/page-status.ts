@@ -13,7 +13,8 @@ import { passTurnFailureLine } from '../board/task-state';
 
 // Workbench spec §4.3: a page's state in the queue, as one dot, one short line and whether it waits on
 // the builder. The colors are DESIGN.md's: yellow waits on the builder, blue works, orange is paused,
-// red failed or broke the preview, green signed off. A page not spoken to yet, or stopped, is gray, as
+// red failed or broke the preview, green signed off. A page not spoken to yet waits for the builder's first
+// note: blue, counted, so a pass that just opened never looks stuck. A page stopped by the builder is gray, as
 // DESIGN.md's not started: nothing is wrong and nothing waits, so it is not counted either.
 
 /** Where a page is, as the queue orders and draws it. */
@@ -30,7 +31,9 @@ export const PageStatus = {
   Waiting: 'waiting',
   Paused: 'paused',
   Working: 'working',
-  /** Not spoken to yet, or stopped by the builder and waiting for the next message. */
+  /** Not spoken to yet: it waits for the builder's first note. */
+  AwaitingNote: 'awaiting_note',
+  /** Stopped by the builder after a turn, waiting for the next message. */
   NotStarted: 'not_started',
   SignedOff: 'signed_off',
 } as const;
@@ -56,6 +59,7 @@ export const PAGE_LOOK: Readonly<
   [PageStatus.Waiting]: { color: 'blue', needsYou: false },
   [PageStatus.Paused]: { color: 'orange', needsYou: false },
   [PageStatus.Working]: { color: 'blue', needsYou: false },
+  [PageStatus.AwaitingNote]: { color: 'blue', needsYou: true },
   [PageStatus.NotStarted]: { color: 'gray', needsYou: false },
   [PageStatus.SignedOff]: { color: 'green', needsYou: false },
 };
@@ -155,7 +159,9 @@ function unsignedState(
     return state(PageStatus.Ready, waited === 0 ? 'Ready' : `Ready · ${String(waited)} min`);
   }
   if (working(page)) return state(PageStatus.Working, workingLine(page, clock, pass));
-  return state(PageStatus.NotStarted, page.turn === null ? 'Not started' : 'Stopped');
+  return page.turn === null
+    ? state(PageStatus.AwaitingNote, 'Waiting for your note')
+    : state(PageStatus.NotStarted, 'Stopped');
 }
 
 /**

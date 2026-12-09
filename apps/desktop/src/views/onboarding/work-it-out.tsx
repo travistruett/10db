@@ -1,8 +1,10 @@
 import { OnboardingState, type ProjectId } from '@10db/contracts';
-import { Button, Group, Loader, Stack, Text } from '@mantine/core';
+import { Button, CloseButton, Group, Loader, Stack, Text } from '@mantine/core';
+import { IconCircleCheckFilled } from '@tabler/icons-react';
 import { useEffect } from 'react';
 import { showChecklist } from '../../desktop/notify-onboarding';
 import { isRunning, useOnboarding, useOnboardingActions } from '../../daemon/onboarding-queries';
+import { elapsedWords } from './elapsed-words';
 import { Failure } from './failure';
 import { NoApp } from './no-app';
 import { Proof } from './proof';
@@ -14,6 +16,8 @@ export interface WorkItOutProps {
   readonly place: 'add_project' | 'workbench' | 'settings';
   /** Told when the builder presses Keep Going in the Background, so a dialog can close. */
   readonly onBackground?: () => void;
+  /** Puts the checklist away; given where it is drawn inline, so the card closes itself. */
+  readonly onHide?: () => void;
 }
 
 const HEADINGS: Readonly<Record<OnboardingState, string>> = {
@@ -31,7 +35,7 @@ const HEADINGS: Readonly<Record<OnboardingState, string>> = {
  * line, then the proof or why it failed. It never blocks: Keep Going in the Background leaves the run to the
  * sidebar, the Inbox and a notification.
  */
-export function WorkItOut({ projectId, place, onBackground }: WorkItOutProps) {
+export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutProps) {
   const run = useOnboarding(projectId);
   const actions = useOnboardingActions(projectId);
   // While this checklist is drawn, the run's end is not also told by a toast.
@@ -63,17 +67,39 @@ export function WorkItOut({ projectId, place, onBackground }: WorkItOutProps) {
     );
   const running = isRunning(current.state);
   const ask = current.wait?.ask ?? null;
+  const proved =
+    current.state === OnboardingState.Proved || current.state === OnboardingState.Committed;
   return (
     <Stack gap="md" data-place={place} data-onboarding-state={current.state}>
-      <Text fw={600} component="h3" m={0} size="md">
-        {HEADINGS[current.state]}
-      </Text>
+      <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
+        <Group gap="xs" align="center" wrap="nowrap" style={{ minWidth: 0 }}>
+          {proved ? (
+            <IconCircleCheckFilled
+              size={20}
+              color="var(--mantine-color-green-6)"
+              style={{ flexShrink: 0 }}
+              aria-hidden
+            />
+          ) : null}
+          <Text fw={600} component="h3" m={0} size="md">
+            {HEADINGS[current.state]}
+          </Text>
+          {proved && current.proof !== null ? (
+            <Text size="sm" c="dimmed">
+              {`Proved in ${elapsedWords(current.proof.elapsedMs)}`}
+            </Text>
+          ) : null}
+        </Group>
+        {onHide === undefined ? null : (
+          <CloseButton size="sm" aria-label="Hide Checklist" onClick={onHide} />
+        )}
+      </Group>
       {running ? (
         <Text size="sm" c="dimmed">
           You can close this. 10db keeps going and shows the result on the project.
         </Text>
       ) : null}
-      {current.state === OnboardingState.Proved || current.state === OnboardingState.Committed ? (
+      {proved ? (
         <Proof run={current} />
       ) : current.state === OnboardingState.NoApp ? (
         <NoApp run={current} />

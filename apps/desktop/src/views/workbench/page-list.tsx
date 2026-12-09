@@ -1,11 +1,14 @@
 import type { AreaDef, PassStartPageDto } from '@10db/contracts';
 import type { TaskId } from '@10db/contracts';
-import { ActionIcon, Group, Menu, Stack, Text, Title } from '@mantine/core';
-import { IconDots } from '@tabler/icons-react';
+import { ActionIcon, Button, Group, Menu, Stack, Text, TextInput, Title } from '@mantine/core';
+import { IconDots, IconSearch } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
+import { DataTable, type DataTableColumn, type DataTableSortStatus } from 'mantine-datatable';
 import { useState, type ReactNode } from 'react';
 import { useRemoveTask } from '../../daemon/queries';
-import { TickCard, TickRow } from './tick-list';
+import { withColumnHeader } from '../../shell/column-header';
+import { RaisedPanel } from '../../shell/raised-panel';
+import { pagerProps, TABLE_PAGE_SIZES, usePaging } from '../../shell/table-pager';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import {
   blockedReason,
@@ -24,37 +27,112 @@ export interface PageListProps {
   readonly onTicks: (ticks: PickTicks) => void;
   /** Now, in epoch milliseconds: when each page's files last changed is said from here. */
   readonly now: number;
+  /** Reads the repository again and opens the setup to review what it found. */
+  readonly onScan?: () => void;
+  /** What sits between the Pages heading and its table: the pages found in the code. */
+  readonly found?: ReactNode;
 }
 
-/** A titled list on the start page: a heading with its count and one dimmed line, then the rows in a card. */
-function TickSection({
+/** Past this many pages the list offers a search. */
+const SEARCH_FROM = 8;
+
+const SortColumn = { Page: 'label', Route: 'route', Changed: 'lastChangedAt' } as const;
+type SortColumn = (typeof SortColumn)[keyof typeof SortColumn];
+
+const isSortColumn = (value: unknown): value is SortColumn =>
+  Object.values(SortColumn).some((c) => c === value);
+
+/** The pages in `sort`'s order; a page with nothing to sort by (no route, no change yet) sits last either way. */
+function sortedPages(
+  pages: readonly PassStartPageDto[],
+  sort: DataTableSortStatus<PassStartPageDto>,
+): PassStartPageDto[] {
+  const column = isSortColumn(sort.columnAccessor) ? sort.columnAccessor : SortColumn.Changed;
+  const key = (page: PassStartPageDto): string | null =>
+    column === SortColumn.Page
+      ? page.label.toLowerCase()
+      : column === SortColumn.Route
+        ? page.route
+        : page.lastChangedAt;
+  const sign = sort.direction === 'asc' ? 1 : -1;
+  return [...pages].sort((a, b) => {
+    const x = key(a);
+    const y = key(b);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return sign * x.localeCompare(y);
+  });
+}
+
+/**
+ * The ticks after DataTable's selection changed to `next`: each newly ticked row joins only while nothing ticked
+ * before it blocks it (`blockedReason`), so a page-wide tick never holds two pages that share a file.
+ */
+function ticksAfter<T>(
+  next: readonly T[],
+  current: readonly T[],
+  same: (a: T, b: T) => boolean,
+  rowOf: (record: T) => { readonly pages: readonly string[] },
+  withRecords: (records: readonly T[]) => PickTicks,
+  areas: readonly AreaDef[],
+): PickTicks {
+  let kept = next.filter((record) => current.some((c) => same(c, record)));
+  for (const record of next) {
+    if (kept.some((k) => same(k, record))) continue;
+    if (blockedReason(rowOf(record), withRecords(kept), areas) === null) kept = [...kept, record];
+  }
+  return withRecords(kept);
+}
+
+/** A table's heading: its title and count, then its controls at the right. */
+function SectionHead({
   title,
-  line,
   count,
   children,
 }: {
   readonly title: string;
-  readonly line: string;
   readonly count: number;
-  readonly children: readonly ReactNode[];
+  readonly children?: ReactNode;
 }) {
   return (
-    <Stack gap="xs" role="group" aria-label={title}>
-      <Stack gap={2}>
-        <Group gap="xs" align="baseline">
-          <Title order={4}>{title}</Title>
-          <Text size="sm" c="dimmed">
-            {count}
-          </Text>
-        </Group>
+    <Group justify="space-between" align="center" gap="sm" wrap="nowrap">
+      <Group gap="xs" align="baseline" wrap="nowrap">
+        <Title order={4}>{title}</Title>
         <Text size="sm" c="dimmed">
-          {line}
+          {count}
         </Text>
-      </Stack>
-      <TickCard>{children}</TickCard>
+      </Group>
+      {children === undefined ? null : (
+        <Group gap="xs" wrap="nowrap">
+          {children}
+        </Group>
+      )}
+    </Group>
+  );
+}
+
+/** A row's name, with the lines that say what holds it or why it can't be ticked under it. */
+function NameCell({ label, notes }: { readonly label: string; readonly notes: readonly string[] }) {
+  return (
+    <Stack gap={0}>
+      <Text size="sm" fw={500}>
+        {label}
+      </Text>
+      {notes.map((note) => (
+        <Text key={note} size="xs" c="dimmed">
+          {note}
+        </Text>
+      ))}
     </Stack>
   );
 }
+
+/** The table's look on the start page: compact rows, flush on a raised panel. */
+const TABLE_LOOK = {
+  backgroundColor: 'transparent',
+  verticalSpacing: 6,
+  horizontalSpacing: 'md',
+  highlightOnHover: true,
+} as const;
 
 /** An open UI task's menu: open it on the Board, or remove it (it has not run). */
 function TaskMenu({
@@ -123,74 +201,221 @@ function TaskMenu({
 }
 
 /**
- * The project's pages as rows to tick, then the open UI tasks that can join (Workbench spec §4.2). A
- * row that would hold a file a ticked row holds is disabled and says why, by the same rule the search
- * picker uses (`blockedReason`).
+ * The project's pages as a table to tick, the pages found in the code above it, then the open UI tasks that can join
+ * (Workbench spec §4.2). Ticks are the table's selection, so they hold across its pages; a row that would hold a file
+ * a ticked row holds can't be ticked and says why, by the same rule the search picker uses (`blockedReason`).
  */
-export function PageList({ pages, tasks, areas, ticks, onTicks, now }: PageListProps) {
-  return (
-    <Stack gap="xl">
-      <TickSection title="Pages" line="Tick the pages to work through." count={pages.length}>
-        {pages.map((page) => {
-          const checked = ticks.pages.includes(page.area);
-          const blocked = checked ? null : blockedReason({ pages: [page.area] }, ticks, areas);
+export function PageList({
+  pages,
+  tasks,
+  areas,
+  ticks,
+  onTicks,
+  now,
+  onScan,
+  found,
+}: PageListProps) {
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<DataTableSortStatus<PassStartPageDto>>({
+    columnAccessor: SortColumn.Changed,
+    direction: 'desc',
+  });
+  const words = query.trim().toLowerCase();
+  const listed = sortedPages(
+    words === ''
+      ? pages
+      : pages.filter(
+          (page) =>
+            page.label.toLowerCase().includes(words) ||
+            (page.route ?? '').toLowerCase().includes(words),
+        ),
+    sort,
+  );
+  const paging = usePaging(JSON.stringify([words, sort]), TABLE_PAGE_SIZES[0]);
+  const lastPage = Math.max(1, Math.ceil(listed.length / paging.pageSize));
+  const page = Math.min(paging.page, lastPage);
+  const shown = listed.slice((page - 1) * paging.pageSize, page * paging.pageSize);
+  const blockedPage = (row: PassStartPageDto): string | null =>
+    ticks.pages.includes(row.area) ? null : blockedReason({ pages: [row.area] }, ticks, areas);
+  const onSort = (next: DataTableSortStatus<PassStartPageDto>): void => {
+    if (isSortColumn(next.columnAccessor)) setSort(next);
+  };
+  const columns: DataTableColumn<PassStartPageDto>[] = [
+    withColumnHeader(
+      {
+        accessor: SortColumn.Page,
+        title: 'Page',
+        sortable: true,
+        render: (row) => {
+          const blocked = blockedPage(row);
           return (
-            <TickRow
-              key={page.area}
-              label={page.label}
-              checked={checked}
-              disabled={blocked !== null}
-              detail={page.route}
-              aside={changedLine(page, now)}
+            <NameCell
+              label={row.label}
               notes={[
-                ...(page.noRouteReason === undefined ? [] : [page.noRouteReason]),
-                ...(page.heldBy === null ? [] : [`Waits for ${page.heldBy.title}`]),
+                ...(row.noRouteReason === undefined ? [] : [row.noRouteReason]),
+                ...(row.heldBy === null ? [] : [`Waits for ${row.heldBy.title}`]),
                 ...(blocked === null ? [] : [blocked]),
               ]}
-              onChange={(on) => {
-                onTicks({
-                  ...ticks,
-                  pages: on
-                    ? [...ticks.pages, page.area]
-                    : ticks.pages.filter((name) => name !== page.area),
-                });
-              }}
             />
           );
-        })}
-      </TickSection>
+        },
+      },
+      sort,
+      onSort,
+    ),
+    withColumnHeader(
+      {
+        accessor: SortColumn.Route,
+        title: 'Route',
+        sortable: true,
+        width: '30%',
+        render: (row) => (
+          <Text size="xs" c="dimmed" ff="monospace" truncate>
+            {row.route ?? 'No route'}
+          </Text>
+        ),
+      },
+      sort,
+      onSort,
+    ),
+    withColumnHeader(
+      {
+        accessor: SortColumn.Changed,
+        title: 'Changed',
+        sortable: true,
+        textAlign: 'right',
+        noWrap: true,
+        width: 150,
+        render: (row) => (
+          <Text size="xs" c="dimmed">
+            {changedLine(row, now)}
+          </Text>
+        ),
+      },
+      sort,
+      onSort,
+    ),
+  ];
+  const tickedPages = pages.filter((row) => ticks.pages.includes(row.area));
+  return (
+    <Stack gap="xl">
+      {found}
+      <Stack gap="xs" role="group" aria-label="Pages">
+        <SectionHead title="Pages" count={pages.length}>
+          {pages.length > SEARCH_FROM ? (
+            <TextInput
+              size="xs"
+              w={220}
+              placeholder="Search pages"
+              aria-label="Search pages"
+              leftSection={<IconSearch size={14} />}
+              value={query}
+              onChange={(event) => {
+                setQuery(event.currentTarget.value);
+              }}
+            />
+          ) : null}
+          {onScan === undefined ? null : (
+            <Button variant="default" size="xs" onClick={onScan}>
+              Scan for Pages
+            </Button>
+          )}
+        </SectionHead>
+        <RaisedPanel>
+          <DataTable<PassStartPageDto>
+            aria-label="Pages"
+            records={shown}
+            columns={columns}
+            idAccessor="area"
+            {...TABLE_LOOK}
+            noRecordsText="No page matches the search."
+            {...(shown.length === 0 ? { minHeight: 120 } : {})}
+            selectedRecords={tickedPages}
+            onSelectedRecordsChange={(next) => {
+              onTicks(
+                ticksAfter(
+                  next,
+                  tickedPages,
+                  (a, b) => a.area === b.area,
+                  (row) => ({ pages: [row.area] }),
+                  (records) => ({ ...ticks, pages: records.map((row) => row.area) }),
+                  areas,
+                ),
+              );
+            }}
+            isRecordSelectable={(row) => blockedPage(row) === null}
+            getRecordSelectionCheckboxProps={(row) => ({ 'aria-label': row.label })}
+            allRecordsSelectionCheckboxProps={{ 'aria-label': 'Tick every page shown' }}
+            {...(listed.length > TABLE_PAGE_SIZES[0]
+              ? pagerProps({ ...paging, page, total: listed.length }, TABLE_PAGE_SIZES)
+              : {})}
+          />
+        </RaisedPanel>
+      </Stack>
       {tasks.length === 0 ? null : (
-        <TickSection
-          title="Open UI Tasks"
-          line="Board tasks that change a page. Tick one to work on it here."
-          count={tasks.length}
-        >
-          {tasks.map((task) => {
-            const checked = ticks.tasks.some((t) => t.taskId === task.taskId);
-            const blocked = checked
-              ? null
-              : blockedReason(task, othersOf(ticks, { taskId: task.taskId }), areas);
-            return (
-              <TickRow
-                key={task.taskId}
-                label={task.title}
-                checked={checked}
-                disabled={blocked !== null}
-                aside={task.pages.map((name) => pageLabelIn(areas, name)).join(', ')}
-                notes={blocked === null ? [] : [blocked]}
-                menu={<TaskMenu taskId={task.taskId} title={task.title} ran={task.ran === true} />}
-                onChange={(on) => {
-                  onTicks({
-                    ...ticks,
-                    tasks: on
-                      ? [...ticks.tasks, task]
-                      : ticks.tasks.filter((t) => t.taskId !== task.taskId),
-                  });
-                }}
-              />
-            );
-          })}
-        </TickSection>
+        <Stack gap="xs" role="group" aria-label="Open UI Tasks">
+          <SectionHead title="Open UI Tasks" count={tasks.length} />
+          <RaisedPanel>
+            <DataTable<JoinableTask>
+              aria-label="Open UI Tasks"
+              records={[...tasks]}
+              idAccessor="taskId"
+              {...TABLE_LOOK}
+              selectedRecords={ticks.tasks.filter((t) => tasks.some((u) => u.taskId === t.taskId))}
+              onSelectedRecordsChange={(next) => {
+                onTicks(
+                  ticksAfter(
+                    next,
+                    ticks.tasks,
+                    (a, b) => a.taskId === b.taskId,
+                    (task) => task,
+                    (records) => ({ ...ticks, tasks: [...records] }),
+                    areas,
+                  ),
+                );
+              }}
+              isRecordSelectable={(task) =>
+                ticks.tasks.some((t) => t.taskId === task.taskId) ||
+                blockedReason(task, othersOf(ticks, { taskId: task.taskId }), areas) === null
+              }
+              getRecordSelectionCheckboxProps={(task) => ({ 'aria-label': task.title })}
+              allRecordsSelectionCheckboxProps={{ 'aria-label': 'Tick every task' }}
+              columns={[
+                {
+                  accessor: 'title',
+                  title: 'Task',
+                  render: (task) => {
+                    const blocked = ticks.tasks.some((t) => t.taskId === task.taskId)
+                      ? null
+                      : blockedReason(task, othersOf(ticks, { taskId: task.taskId }), areas);
+                    return (
+                      <NameCell label={task.title} notes={blocked === null ? [] : [blocked]} />
+                    );
+                  },
+                },
+                {
+                  accessor: 'pages',
+                  title: 'Pages',
+                  width: '30%',
+                  render: (task) => (
+                    <Text size="xs" c="dimmed" truncate>
+                      {task.pages.map((name) => pageLabelIn(areas, name)).join(', ')}
+                    </Text>
+                  ),
+                },
+                {
+                  accessor: 'menu',
+                  title: '',
+                  textAlign: 'right',
+                  width: 48,
+                  render: (task) => (
+                    <TaskMenu taskId={task.taskId} title={task.title} ran={task.ran === true} />
+                  ),
+                },
+              ]}
+            />
+          </RaisedPanel>
+        </Stack>
       )}
     </Stack>
   );

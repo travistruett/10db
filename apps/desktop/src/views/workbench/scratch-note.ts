@@ -16,7 +16,7 @@ import { draftKey, sessionDrafts } from '../sessions/session-drafts';
 import { withArrivedPick } from './pick-message';
 import { scratchApps } from './scratch-app';
 
-// A note made in Open the App's Preview names no task. Its route says which page it is on; that page's task
+// A note made in Preview the App's Preview names no task. Its route says which page it is on; that page's task
 // takes the note as a chip: in a new pass, in the open pass (Add Page), or already there. The Preview stays
 // as it is (no task, no reload), so each later note is routed by its own page.
 

@@ -1,5 +1,6 @@
 import { StopRefusal, type RunningApp } from '@10db/contracts';
-import { Anchor, Button, Group, Popover, Stack, Text } from '@mantine/core';
+import { Box, Button, Divider, Group, Popover, Stack, Text } from '@mantine/core';
+import { Fragment } from 'react';
 import { notifications } from '@mantine/notifications';
 import { useNavigate } from '@tanstack/react-router';
 import { useRunningApps, useStopApp } from '../daemon/app-runtime-queries';
@@ -72,8 +73,9 @@ function AppRow({ app }: { readonly app: RunningApp }) {
 }
 
 /**
- * What the running copy apps cost, in one line ("3 apps · 5.8 GB of 8"), opening a list of each with Open and
- * Stop. "Of 8" is the copy budget, not the Mac's memory. Nothing when no app runs.
+ * The running copy apps as one button ("2 Apps Running", a green dot before it), opening a list under it: what
+ * they use of the copy budget ("5.8 GB of 8 GB"; the budget, not the Mac's memory), then each app with Open and
+ * Stop. Nothing when no app runs.
  */
 export function RunningApps() {
   const apps = useRunningApps();
@@ -81,16 +83,34 @@ export function RunningApps() {
   if (data === undefined || data.apps.length === 0) return null;
   const count = data.apps.length;
   return (
-    <Popover width={420} position="bottom-start" withArrow shadow="md">
+    <Popover width={360} position="bottom-end" withArrow shadow="md">
       <Popover.Target>
-        <Anchor component="button" type="button" size="xs" data-testid="running-apps-line">
-          {`${String(count)} ${count === 1 ? 'app' : 'apps'} · ${gigabytes(data.inUseBytes)} GB of ${gigabytes(data.budgetBytes)}`}
-        </Anchor>
+        <Button
+          variant="default"
+          size="xs"
+          data-testid="running-apps-line"
+          leftSection={
+            <Box
+              aria-hidden
+              w={8}
+              h={8}
+              style={{ borderRadius: '50%', background: 'var(--mantine-color-green-6)' }}
+            />
+          }
+        >
+          {count === 1 ? '1 App Running' : `${String(count)} Apps Running`}
+        </Button>
       </Popover.Target>
       <Popover.Dropdown>
         <Stack gap="xs" aria-label="Running apps" role="group">
-          {data.apps.map((app) => (
-            <AppRow key={app.copyId} app={app} />
+          <Text size="xs" c="dimmed">
+            {`${gigabytes(data.inUseBytes)} GB of ${gigabytes(data.budgetBytes)} GB`}
+          </Text>
+          {data.apps.map((app, i) => (
+            <Fragment key={app.copyId}>
+              {i === 0 ? null : <Divider />}
+              <AppRow app={app} />
+            </Fragment>
           ))}
         </Stack>
       </Popover.Dropdown>

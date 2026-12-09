@@ -36,7 +36,7 @@ async function inLivePass(
  * Pick on Page spec §4, §5: what the Previews hand the main window, for as long as the window is open,
  * whichever view shows. A pick only ever lands in its page's draft as a chip, or is refused there; the
  * Preview's "Back to 10db ›" selects that page and brings the window forward on its picks. A pick made in an
- * app opened with no task (Open the App) finds its page by its route first (`scratch-note.ts`).
+ * app opened with no task (Preview the App) finds its page by its route first (`scratch-note.ts`).
  */
 export function usePreviewPicks(): void {
   const navigate = useNavigate();

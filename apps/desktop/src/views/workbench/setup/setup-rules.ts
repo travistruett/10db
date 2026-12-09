@@ -153,3 +153,26 @@ export function areasSummary(current: readonly AreaDef[], next: readonly AreaDef
       : `${staying.slice(0, 3).join(', ')} and ${String(staying.length - 3)} more`;
   return `${head}; ${named} ${staying.length === 1 ? 'keeps its name' : 'keep their names'}${labels}`;
 }
+
+/**
+ * The `PATCH` that adds the named new pages straight from the start page: the setup's rebuild, as Apply sends it
+ * with every other new page and every split unticked, so only these pages join. The left-out list is kept as it
+ * is. Null when the areas would not change.
+ */
+export function addPagesPatch(
+  setup: WorkbenchSetupDto,
+  current: readonly AreaDef[],
+  names: readonly string[],
+): ProjectPatch | null {
+  const unticked = [
+    ...setup.areas.pages.map((page) => page.name).filter((name) => !names.includes(name)),
+    ...setup.areas.splits.map((row) => row.from),
+  ];
+  const areas = areasAfter(setup, current, unticked, true);
+  return areasChanged(areas, current) ? { areas } : null;
+}
+
+/** The `PATCH` that leaves a new page out, so the start page and the setup stop offering it. */
+export function dismissPagePatch(leftOut: readonly string[], name: string): ProjectPatch {
+  return { leftOutPages: leftOut.includes(name) ? [...leftOut] : [...leftOut, name] };
+}

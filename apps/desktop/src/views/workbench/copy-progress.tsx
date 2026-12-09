@@ -59,6 +59,8 @@ export function CopyProgress(props: CopyProgressProps) {
   const memory = copy.wait?.kind === PassCopyWaitKind.Memory ? copy.wait : null;
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const logged = copy.state === PassCopyState.Starting || copy.state === PassCopyState.SettingUp;
   const run = async (job: () => Promise<unknown>) => {
     setBusy(true);
     setRefusal(null);
@@ -203,7 +205,7 @@ export function CopyProgress(props: CopyProgressProps) {
     <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
       <Stack gap="sm">
         <StepsBar steps={steps} label="Starting the pass" />
-        <Text size="sm" role="status">
+        <Text size="sm" role="status" style={{ overflowWrap: 'anywhere' }}>
           {inSetup !== null
             ? SETUP_ACTION_STEP.words(inSetup)
             : memory !== null
@@ -241,10 +243,25 @@ export function CopyProgress(props: CopyProgressProps) {
             {usual}
           </Text>
         )}
-        {copy.state === PassCopyState.Starting || copy.state === PassCopyState.SettingUp ? (
-          <LiveLog pass={pass} />
-        ) : null}
-        <Group gap="sm">{discard}</Group>
+        <Group justify="space-between" align="center" gap="sm" mt="md" wrap="nowrap">
+          {logged ? (
+            <Button
+              variant="subtle"
+              size="xs"
+              px={0}
+              aria-expanded={logOpen}
+              onClick={() => {
+                setLogOpen((was) => !was);
+              }}
+            >
+              {logOpen ? "Hide what it's doing" : "Show what it's doing"}
+            </Button>
+          ) : (
+            <span />
+          )}
+          {discard}
+        </Group>
+        {logged ? <LiveLog pass={pass} open={logOpen} /> : null}
       </Stack>
     </Paper>
   );
@@ -252,37 +269,22 @@ export function CopyProgress(props: CopyProgressProps) {
 
 /**
  * What the copy's setup action or app command prints while the copy starts, or the setup agent's steps while
- * it works and nothing prints, masked by the daemon; read only while it is open.
+ * it works and nothing prints, masked by the daemon; read only while it is open. Its toggle is on the card's footer.
  */
-function LiveLog({ pass }: { readonly pass: PassDto }) {
-  const [open, setOpen] = useState(false);
+function LiveLog({ pass, open }: { readonly pass: PassDto; readonly open: boolean }) {
   const log = usePassCopyLog(pass.id, open);
   const tail = log.data?.tail ?? '';
   return (
-    <Stack gap={4}>
-      <Group>
-        <Button
-          variant="subtle"
-          size="xs"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen((was) => !was);
-          }}
-        >
-          {open ? "Hide what it's doing" : "Show what it's doing"}
-        </Button>
-      </Group>
-      <Collapse expanded={open}>
-        <Code
-          block
-          tabIndex={0}
-          aria-label="What the copy's setup is doing"
-          style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}
-        >
-          {tail.trim() === '' ? 'Nothing to show yet.' : tail}
-        </Code>
-      </Collapse>
-    </Stack>
+    <Collapse expanded={open}>
+      <Code
+        block
+        tabIndex={0}
+        aria-label="What the copy's setup is doing"
+        style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}
+      >
+        {tail.trim() === '' ? 'Nothing to show yet.' : tail}
+      </Code>
+    </Collapse>
   );
 }
 

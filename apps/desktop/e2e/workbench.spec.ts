@@ -360,9 +360,9 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   ).toEqual(['server-shared', 'auth', 'orders', 'search']);
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  // Find Pages reads the repository again and shows what it found before anything is saved: Billing,
+  // Scan for Pages reads the repository again and shows what it found before anything is saved: Billing,
   // left out above, is offered unticked.
-  const findPages = page.getByRole('button', { name: 'Find Pages', exact: true });
+  const findPages = page.getByRole('button', { name: 'Scan for Pages', exact: true });
   await findPages.click();
   const found = page.getByRole('dialog', { name: 'Suggestions for workbench' });
   await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).not.toBeChecked();
@@ -383,7 +383,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // its pictures wait.
   const copyCard = page.getByRole('region', { name: "The pass's copy" });
   await expect(copyCard).toBeVisible();
-  await expect(row(page, 'Settings')).toContainText('Not started');
+  await expect(row(page, 'Settings')).toContainText('Waiting for your note');
   await expect(copyCard).toHaveCount(0);
   const waitLine = page.getByText(/^Pictures wait for 10db\.json/);
   await expect(waitLine).toBeVisible();
@@ -439,7 +439,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
 
   // The pages open waiting on the builder; each is sent its first message on its own page.
   for (const area of ['Settings', 'People']) {
-    await expect(row(page, area)).toContainText('Not started');
+    await expect(row(page, area)).toContainText('Waiting for your note');
     await row(page, area)
       .getByRole('button', { name: new RegExp(`^${area}`) })
       .click();
@@ -770,10 +770,12 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   }, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/workbench');
-  // Open the App runs the project at its base branch in a scratch copy and shows it in the Preview: the cost is
+  // Preview <base branch> runs the project at its base branch in a scratch copy and shows it in the Preview: the cost is
   // said first, the shell is asked to open the window with no task, and the running apps count it.
-  await expect(page.getByTestId('open-app-cost')).toContainText(/About \d+\.\d GB/);
-  await page.getByRole('button', { name: 'Open the App' }).click();
+  const previewApp = page.getByRole('button', { name: /^Preview\s/ });
+  await previewApp.hover();
+  await expect(page.getByTestId('open-app-cost')).toContainText(/fresh copy \(about \d+\.\d GB/);
+  await previewApp.click();
   const shellCalls = () =>
     page.evaluate(() => (window as unknown as { tauriCalls: TauriCall[] }).tauriCalls);
   await expect
@@ -782,7 +784,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     })
     .toMatchObject({ projectId, taskId: null, copyId: expect.stringMatching(/^[0-9a-f]{12}$/) });
   const runningLine = page.getByTestId('running-apps-line');
-  await expect(runningLine).toContainText('1 app');
+  await expect(runningLine).toContainText('1 App Running');
   await runningLine.click();
   const scratchRow = page.getByTestId('running-app').filter({ hasText: ' at ' });
   await expect(scratchRow).toBeVisible();

@@ -1,10 +1,18 @@
-import { BoardStatus, TaskStatus, WorkstreamState, type TaskDto } from '@10db/contracts';
-import { ActionIcon, Menu } from '@mantine/core';
+import {
+  BoardStatus,
+  TaskStatus,
+  WorkstreamState,
+  type BatchDto,
+  type TaskDto,
+} from '@10db/contracts';
+import { ActionIcon, Menu, Modal } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import { useRef, useState } from 'react';
 import { IconDots } from '@tabler/icons-react';
 import type { DropTarget, MenuMove } from './drop-rules';
 import type { HoldOption } from './task-hold';
+import { AppBudgetAskView } from '../../shell/app-budget-ask';
+import { useTryIt } from './task-preview-link';
 
 const STARTABLE: readonly BoardStatus[] = [BoardStatus.Ready, BoardStatus.Backlog];
 /**
@@ -36,6 +44,8 @@ export function canStart(
 
 export interface TaskCardMenuProps {
   readonly task: TaskDto;
+  /** The task's batch: a task in one and in no pass offers Try It when it holds a page. */
+  readonly batch?: Pick<BatchDto, 'passId'> | undefined;
   readonly latest: WorkstreamState | undefined;
   /** The latest run failed, shipped anyway, and its pull request closed without merging. */
   readonly shippedAnywayClosed?: boolean;
@@ -96,6 +106,7 @@ export function TaskCardMenu(props: TaskCardMenuProps) {
 
 function OpenableTaskCardMenu({
   task,
+  batch,
   latest,
   shippedAnywayClosed = false,
   onItsCard = false,
@@ -120,101 +131,131 @@ function OpenableTaskCardMenu({
   const clipboard = useClipboard({ timeout: 1500 });
   // Mounted already open, the menu has no opener on record to give focus back to; this button is it.
   const opener = useRef<HTMLButtonElement>(null);
+  // Held here, not in the dropdown, so a memory ask outlives the menu closing.
+  const tryIt = useTryIt(task, batch);
   return (
-    <Menu
-      position="bottom-end"
-      withinPortal
-      defaultOpened
-      onClose={() => {
-        opener.current?.focus();
-      }}
-    >
-      <Menu.Target>
-        <ActionIcon
-          ref={opener}
-          variant="subtle"
-          color="gray"
-          size="sm"
-          aria-label={`Actions for ${task.title}`}
-        >
-          <IconDots size={16} stroke={1.5} />
-        </ActionIcon>
-      </Menu.Target>
-      <Menu.Dropdown>
-        {moves.map((m) => (
-          <Menu.Item
-            key={m.label}
-            disabled={m.target === null || m.refusal !== null}
-            onClick={() => {
-              if (m.target && m.refusal === null) onMove(m.target);
-            }}
+    <>
+      <Modal opened={tryIt.ask !== null} onClose={tryIt.dismissAsk} title="Try It" size="sm">
+        {tryIt.ask === null ? null : (
+          <AppBudgetAskView
+            ask={tryIt.ask}
+            busy={tryIt.busy}
+            onAnswer={tryIt.run}
+            onCancel={tryIt.dismissAsk}
+          />
+        )}
+      </Modal>
+      <Menu
+        position="bottom-end"
+        withinPortal
+        defaultOpened
+        onClose={() => {
+          opener.current?.focus();
+        }}
+      >
+        <Menu.Target>
+          <ActionIcon
+            ref={opener}
+            variant="subtle"
+            color="gray"
+            size="sm"
+            aria-label={`Actions for ${task.title}`}
           >
-            {m.refusal === null ? m.label : `${m.label} (${m.refusal})`}
-          </Menu.Item>
-        ))}
-        {moves.length > 0 && startable ? <Menu.Divider /> : null}
-        {startable ? (
-          <Menu.Item disabled={starting || parkedDependency !== null} onClick={onStart}>
-            {starting
-              ? 'Starting…'
-              : parkedDependency === null
-                ? 'Start'
-                : `Start (${parkedDependency} is parked; move it to Backlog or Ready first)`}
-          </Menu.Item>
-        ) : null}
-        {onRunNext ? (
-          <>
-            {moves.length > 0 ? <Menu.Divider /> : null}
-            <Menu.Item onClick={onRunNext}>Run Next</Menu.Item>
-          </>
-        ) : null}
-        {hold ? (
-          <Menu.Item
-            disabled={hold.kind === 'refused'}
-            onClick={() => {
-              if (hold.kind === 'hold') onHold?.();
-            }}
-          >
-            {hold.kind === 'hold' ? 'Hold' : `Hold (${hold.reason.replace(/\.$/, '')})`}
-          </Menu.Item>
-        ) : null}
-        {onRemove ? (
-          <Menu.Item color="red" onClick={onRemove}>
-            Remove
-          </Menu.Item>
-        ) : null}
-        {onCancelRun || onRetry || onAbandon || onCloseTask || onReopenTask ? (
+            <IconDots size={16} stroke={1.5} />
+          </ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {tryIt.offered ? (
+            <>
+              <Menu.Item
+                disabled={tryIt.disabled}
+                onClick={() => {
+                  tryIt.run();
+                }}
+              >
+                {tryIt.label}
+              </Menu.Item>
+              {tryIt.cost === null ? null : <Menu.Label tt="none">{tryIt.cost}</Menu.Label>}
+              {moves.length > 0 || startable ? <Menu.Divider /> : null}
+            </>
+          ) : null}
+          {moves.map((m) => (
+            <Menu.Item
+              key={m.label}
+              disabled={m.target === null || m.refusal !== null}
+              onClick={() => {
+                if (m.target && m.refusal === null) onMove(m.target);
+              }}
+            >
+              {m.refusal === null ? m.label : `${m.label} (${m.refusal})`}
+            </Menu.Item>
+          ))}
+          {moves.length > 0 && startable ? <Menu.Divider /> : null}
+          {startable ? (
+            <Menu.Item disabled={starting || parkedDependency !== null} onClick={onStart}>
+              {starting
+                ? 'Starting…'
+                : parkedDependency === null
+                  ? 'Start'
+                  : `Start (${parkedDependency} is parked; move it to Backlog or Ready first)`}
+            </Menu.Item>
+          ) : null}
+          {onRunNext ? (
+            <>
+              {moves.length > 0 ? <Menu.Divider /> : null}
+              <Menu.Item onClick={onRunNext}>Run Next</Menu.Item>
+            </>
+          ) : null}
+          {hold ? (
+            <Menu.Item
+              disabled={hold.kind === 'refused'}
+              onClick={() => {
+                if (hold.kind === 'hold') onHold?.();
+              }}
+            >
+              {hold.kind === 'hold' ? 'Hold' : `Hold (${hold.reason.replace(/\.$/, '')})`}
+            </Menu.Item>
+          ) : null}
+          {onRemove ? (
+            <Menu.Item color="red" onClick={onRemove}>
+              Remove
+            </Menu.Item>
+          ) : null}
+          {onCancelRun || onRetry || onAbandon || onCloseTask || onReopenTask ? (
+            <Menu.Divider />
+          ) : null}
+          {onCancelRun ? (
+            <Menu.Item color="red" onClick={onCancelRun}>
+              Cancel Run
+            </Menu.Item>
+          ) : null}
+          {onRetry ? <Menu.Item onClick={onRetry}>Retry</Menu.Item> : null}
+          {onReopenTask ? <Menu.Item onClick={onReopenTask}>Reopen</Menu.Item> : null}
+          {onCloseTask ? (
+            <>
+              <Menu.Item onClick={onCloseTask}>Close Task</Menu.Item>
+              {closeLine ? <Menu.Label tt="none">{closeLine}</Menu.Label> : null}
+            </>
+          ) : null}
+          {onAbandon ? (
+            <Menu.Item color="red" disabled={abandonRefusal !== null} onClick={onAbandon}>
+              {abandonRefusal === null
+                ? 'Abandon'
+                : `Abandon (${abandonRefusal.replace(/\.$/, '')})`}
+            </Menu.Item>
+          ) : null}
           <Menu.Divider />
-        ) : null}
-        {onCancelRun ? (
-          <Menu.Item color="red" onClick={onCancelRun}>
-            Cancel Run
+          {/* The menu stays open so the item can say it copied. */}
+          <Menu.Item
+            closeMenuOnClick={false}
+            onClick={() => {
+              clipboard.copy(task.id);
+            }}
+          >
+            {clipboard.copied ? 'Copied' : 'Copy ID'}
           </Menu.Item>
-        ) : null}
-        {onRetry ? <Menu.Item onClick={onRetry}>Retry</Menu.Item> : null}
-        {onReopenTask ? <Menu.Item onClick={onReopenTask}>Reopen</Menu.Item> : null}
-        {onCloseTask ? (
-          <>
-            <Menu.Item onClick={onCloseTask}>Close Task</Menu.Item>
-            {closeLine ? <Menu.Label tt="none">{closeLine}</Menu.Label> : null}
-          </>
-        ) : null}
-        {onAbandon ? (
-          <Menu.Item color="red" disabled={abandonRefusal !== null} onClick={onAbandon}>
-            {abandonRefusal === null ? 'Abandon' : `Abandon (${abandonRefusal.replace(/\.$/, '')})`}
-          </Menu.Item>
-        ) : null}
-        <Menu.Divider />
-        {/* The menu stays open so the item can say it copied. */}
-        <Menu.Item
-          closeMenuOnClick={false}
-          onClick={() => {
-            clipboard.copy(task.id);
-          }}
-        >
-          {clipboard.copied ? 'Copied' : 'Copy ID'}
-        </Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
+        </Menu.Dropdown>
+      </Menu>
+    </>
   );
 }

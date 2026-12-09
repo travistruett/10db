@@ -10,8 +10,12 @@ buttons.
   is its line: Work It Out, Review, Show Checklist; `?workItOut=true` opens it), and the top of Settings › App Preview.
 - **Rows** (`rows.tsx`) draw each step with its live last line and time. Show What It's Doing reads `…/log` every 2 s
   only while open. A `fixing` row lists the setup session's recent steps. Facts sit under Read the repository.
-- **Proof** (`proof.tsx`): the picture, the five worked-out lines, See the File and Not Now (a proved run only).
-  Commit joins them when the draft can be committed. **Failure** (`failure.tsx`): the step, a sentence, the masked tail
+- **Proof** (`proof.tsx`): the heading row has a green check, the heading and "Proved in 9 s"; under it the five
+  worked-out lines as a bordered vertical table, beside the picture in a bordered 16:10 frame (a skeleton while it
+  loads) with its caption ("Home page · copy amber-fox at 843f148"); then a footer with the commit state on the left and
+  Not Now, See the File and Commit 10db.json on the right (Not Now and Commit on a proved run only). Inline on the
+  Workbench the card closes itself (`onHide`, the ✕ named Hide Checklist), so the start bar's line shows only while
+  it is closed. **Failure** (`failure.tsx`): the step, a sentence, the masked tail
   and Try Again. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
 - **Never blocking.** Keep Going in the Background posts `background`; the end reaches the sidebar mark
   (`shell/app-status-mark.tsx`, from `GET /app-status`), one Inbox item (`opens.to === 'onboarding'` opens the start

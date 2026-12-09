@@ -1,7 +1,8 @@
 import { AppPreviewHealthState, OnboardingState, type ProjectId } from '@10db/contracts';
-import { Button, Group, Text } from '@mantine/core';
+import { Button, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { isRunning, useAppStatuses } from '../../daemon/onboarding-queries';
+import { GridLine } from '../../shell/line-grid';
 
 /** What the start page's line says about the project's app, or null when there is nothing to say. */
 export function workItOutLine(
@@ -21,7 +22,8 @@ export function workItOutLine(
 
 /**
  * The Workbench start page's line for the app: Work It Out when it isn't worked out, is failing or is
- * unchecked, Review for a proof not yet committed. The checklist opens inline.
+ * unchecked, Review for a proof not yet committed. The checklist opens inline, and closes from its own card. One
+ * line of the start bar's `LineGrid`.
  */
 export function WorkItOutLine({
   projectId,
@@ -34,30 +36,32 @@ export function WorkItOutLine({
   const navigate = useNavigate();
   const status = useAppStatuses().data?.find((s) => s.projectId === projectId);
   const found = status === undefined ? null : workItOutLine(status.state, status.health);
-  // An open checklist can always be closed, whatever the line would say.
-  const line = found ?? (open ? { words: '', action: '' } : null);
-  if (line === null) return null;
+  // While the checklist is open its card says it all, and closes itself.
+  if (found === null || open) return null;
+  const line = found;
   return (
-    <Group gap="xs" wrap="nowrap" data-work-it-out-line>
-      <Text size="sm" c="dimmed">
-        {line.words}
-      </Text>
-      <Button
-        variant="subtle"
-        size="compact-xs"
-        onClick={() => {
-          void navigate({
-            to: '/workbench',
-            // Keeps the Workbench's other params (task, tasks, goal) and toggles only the checklist.
-            search: (prev) => {
-              const { workItOut: _shown, ...rest } = prev;
-              return open ? rest : { ...rest, workItOut: true as const };
-            },
-          });
-        }}
-      >
-        {open ? 'Hide Checklist' : line.action}
-      </Button>
-    </Group>
+    <GridLine
+      data-work-it-out-line=""
+      text={
+        <Text size="sm" c="dimmed">
+          {line.words}
+        </Text>
+      }
+      link={
+        <Button
+          variant="subtle"
+          size="compact-xs"
+          onClick={() => {
+            void navigate({
+              to: '/workbench',
+              // Keeps the Workbench's other params (task, tasks, goal) and opens the checklist.
+              search: (prev) => ({ ...prev, workItOut: true as const }),
+            });
+          }}
+        >
+          {line.action}
+        </Button>
+      }
+    />
   );
 }

@@ -15,7 +15,6 @@ import { ciResult } from './ci-line';
 import { EvalMarkerLines } from './eval-marker';
 import { IndicatorRow, type Indicator } from './indicator-row';
 import type { StartNote } from './start-note';
-import { useHasPreview } from './task-preview-link';
 import { reviewSentBackLine, shippedAtLimitLine, taskState, type TaskState } from './task-state';
 
 export interface TaskCardProps {
@@ -219,7 +218,6 @@ export function TaskCard({
   const line = state !== null && (blocked || LINE_COLORS.has(state.color)) ? state : null;
   const indicators = indicatorsOf(task, workstream, batch, batches, goalTitle);
   const skipped = startNote === null ? autoStartLine(autoStart, task) : null;
-  const hasPreview = useHasPreview(task, batch);
   return (
     <Paper
       withBorder
@@ -300,9 +298,7 @@ export function TaskCard({
           </Group>
         )}
         {/* The Inbox link and the tracker link are laid over this space by the board, outside the card's button. */}
-        {startNote?.inbox || task.external != null || hasPreview ? (
-          <div style={{ height: 20 }} />
-        ) : null}
+        {startNote?.inbox || task.external != null ? <div style={{ height: 20 }} /> : null}
       </Stack>
     </Paper>
   );
