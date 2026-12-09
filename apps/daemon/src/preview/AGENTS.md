@@ -15,6 +15,8 @@
   `preview-server` notice says "The preview stopped" with the output's tail and Restart Preview. Once the copy was
   ready nothing here writes a copy state. Words carry no command. It stops at a retry, a restart, `retiring` and
   shutdown; a started daemon runs `ensure` again for each ready pass. Shutdown calls `stopAll`, which ends every app and start it holds, not only a live pass's: an abandoned pass's app is not stopped by its row.
+- `useDraft(passId, file)` lays a proved draft `10db.json` over the project for one pass (`project-file`'s
+  `withDraftFile`): its start, launch and check read it before `project.repoFile`, until the pass's copy goes.
 - A `10db.json` in a pass app's start (`../project-file/AGENTS.md`): the port is picked and written before the
   file's `setup` action, which runs once per command in a daemon run with the port the app then gets.
   `setupAction(passId)` names the action running now, and `PassChanged` is emitted when it begins and ends.
