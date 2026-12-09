@@ -253,7 +253,8 @@
                           "enum": [
                             "cut_queue",
                             "localhost",
-                            "memory"
+                            "memory",
+                            "work_it_out"
                           ]
                         },
                         "since": {
