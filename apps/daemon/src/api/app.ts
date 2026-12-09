@@ -115,6 +115,8 @@ import {
   EvalSuiteQuery,
   PersonInput,
   PickSize,
+  BrowserSignInBody,
+  BrowserSignInDto,
   PreviewSignInDto,
   AppAnswerBody,
   AppResourcesDto,
@@ -3449,6 +3451,14 @@ export function createApp(deps: ApiDeps) {
         ),
       ),
     )
+    .post('/projects/:projectId/browser-sign-in', async (c) => {
+      const body = BrowserSignInBody.parse(await c.req.json().catch(() => ({})));
+      return c.json(
+        BrowserSignInDto.parse(
+          await deps.services.browserSignIn(ProjectId.parse(c.req.param('projectId')), body.route),
+        ),
+      );
+    })
     .get('/tasks/:taskId/preview', async (c) =>
       c.json(
         TaskPreviewDto.parse(await deps.services.taskPreview(TaskId.parse(c.req.param('taskId')))),

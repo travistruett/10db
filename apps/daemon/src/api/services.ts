@@ -320,6 +320,7 @@ import type {
   DesignCheckId,
   PicturesStatusDto,
   SignInCheckDto,
+  BrowserSignInDto,
   PreviewSignInDto,
   TaskPreviewDto,
   TaskPreviewOpenDto,
@@ -877,6 +878,8 @@ export interface ApiServices extends PlanRecordServices {
   testProjectCommands(projectId: ProjectId, answer?: AppAnswer): void;
   /** Pick on Page spec §2: the project signed in for its Preview window; never a credential. */
   previewSignIn(projectId: ProjectId): Promise<PreviewSignInDto>;
+  /** Open in Browser's one-use sign-in link for a page; holds a token, never logged. */
+  browserSignIn(projectId: ProjectId, route: string): Promise<BrowserSignInDto>;
   /** Whether the task's own copy app runs, for Open Preview on its card and drawer; starts nothing. */
   taskPreview(taskId: TaskId): Promise<TaskPreviewDto>;
   /** Open Preview: the address that opens the task's own copy app, started first when it was not running. */

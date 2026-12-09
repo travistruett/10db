@@ -1,4 +1,5 @@
 import {
+  BrowserSignInDto,
   DevUiConnectionDto,
   handOffTo,
   PreviewSignInDto,
@@ -203,6 +204,29 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
   };
   const copy = ({ appUrl, route }: Address) =>
     navigator.clipboard.writeText(appPageUrl(appUrl, route));
+  const about = target.preview;
+  /**
+   * A fresh sign-in link for the page from the project's dev login, or why there is none. The link
+   * holds a token: it is opened and dropped, never copied or kept.
+   */
+  const signedInLink = async (
+    route: string,
+  ): Promise<{ readonly url: string } | { readonly problem: string }> => {
+    if (about === undefined) return { problem: "the page's project isn't known" };
+    try {
+      const answer = await readJson(
+        // The route reads its body itself, so the typed client has no `json` for it.
+        await client.projects[':projectId']['browser-sign-in'].$post(
+          { param: { projectId: about.projectId } },
+          { init: { body: JSON.stringify({ route }) } },
+        ),
+        BrowserSignInDto,
+      );
+      return answer.ok ? { url: answer.url } : { problem: answer.problem };
+    } catch (error) {
+      return { problem: error instanceof Error ? error.message : String(error) };
+    }
+  };
   const launch = () =>
     attempt(OpenAction.Launch, "Couldn't open the page in your browser", async (address) => {
       // 10db's own dev UI gets the daemon's read-only dev UI token in the fragment, never the app's
@@ -210,15 +234,22 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
       const handed = devUi
         ? await readJson(await client['dev-ui'].connection.$get(), DevUiConnectionDto)
         : null;
-      await openAppPage(address.appUrl, address.route, (url) =>
-        handed === null
-          ? url
-          : handOffTo(url, appOrigin, { url: connection.url, token: handed.token }),
-      );
+      // Any other app signs the builder in with its dev login, so the page opens signed in; the bare
+      // address opens, with the reason said, when there is none or it fails.
+      const link = devUi ? null : await signedInLink(address.route);
+      if (link !== null && 'url' in link) {
+        const page = new URL(link.url);
+        await openAppPage(page.origin, `${page.pathname}${page.search}${page.hash}`);
+      } else
+        await openAppPage(address.appUrl, address.route, (url) =>
+          handed === null
+            ? url
+            : handOffTo(url, appOrigin, { url: connection.url, token: handed.token }),
+        );
       rememberOpened(target.passId, target.taskId);
       setOpenedHere((held) => new Set(held).add(key));
+      if (link !== null && 'problem' in link) throw new SignedOutError(link.problem);
     });
-  const about = target.preview;
   const copyReviewLink = async (shown: HostRef): Promise<void> => {
     if (about === undefined) {
       setRefused({
