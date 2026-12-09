@@ -126,8 +126,6 @@ export const SEALED_NO_PLAN = 'This session’s work moved to a task, so it has 
 export const HANDED_TASK_RUNNING = 'The task this session was handed to is still running';
 /** What a model change while a turn runs is refused with. */
 export const CHANGE_MODEL_BETWEEN_TURNS = 'Change the model between turns.';
-/** What a Full access change while a turn runs is refused with. */
-export const CHANGE_FULL_ACCESS_BETWEEN_TURNS = 'Waits for the turn to end.';
 /** What a model the account doesn't offer is refused with. */
 export const MODEL_NOT_OFFERED = 'Not available on this account';
 
@@ -307,6 +305,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       planId,
       planWaiting: planWaitingOfChat(state.db, id),
       planning: planId !== null && !planningSwitch.isOff(id),
+      fullAccessPending: accessPending(getChat(state.db, id)),
     };
   };
 
@@ -358,12 +357,23 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       deps.log.warn({ err: error, chatId }, 'a reopened session’s worktree could not be remade');
     });
   };
-  // Full access applies from the next turn: stored, then the warm session closes so the next start reads it.
-  // Turning it on while the session only reads records Here first, as Open in Terminal does.
+  // Full access applies from the next turn. Outside a turn it is stored and the warm session closes so the next
+  // start reads it; during a turn it is only stored, and the engine closes the session that ran the turn before the
+  // next one starts. Turning it on while the session only reads records Here first, as Open in Terminal does.
+  const isBusy = (conversationId: ConversationId): boolean => {
+    const conv = getConversation(state.db, conversationId);
+    return conv.state !== null && BUSY.has(conv.state);
+  };
+  // A change is pending while the session that runs the turn was opened with other access than the stored choice.
+  const accessPending = (chat: ChatRow): boolean => {
+    // The open session says what the turn runs with; before one opens, what the turn was given as it started.
+    const launch = engine.openLaunch(chat.conversationId);
+    const running =
+      launch === null ? engine.turnAccess(chat.conversationId) : (launch.fullAccess ?? false);
+    return running !== null && running !== chat.fullAccess;
+  };
   const refuseFullAccessChange = (chat: ReturnType<typeof getChat>, on: boolean): void => {
     const conv = getConversation(state.db, chat.conversationId);
-    if (conv.state !== null && BUSY.has(conv.state))
-      throw new ConflictError(CHANGE_FULL_ACCESS_BETWEEN_TURNS);
     if (chat.workPlace === WorkPlace.Moving) throw new ConflictError(MOVING_WORDS);
     if (
       on &&
@@ -374,6 +384,14 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       );
   };
   const changeFullAccess = async (chat: ReturnType<typeof getChat>, on: boolean): Promise<void> => {
+    if (isBusy(chat.conversationId)) {
+      // The running turn keeps its access: its session is neither relocated nor its place changed (the session
+      // reads the place live); the next turn's start records Here and opens a session with the stored choice.
+      state.write((ctx) => {
+        setChatFullAccess(ctx, chat.id, on);
+      });
+      return;
+    }
     if (on) deps.work?.().enterHere(chat.id);
     state.write((ctx) => {
       setChatFullAccess(ctx, chat.id, on);
