@@ -263,11 +263,17 @@ export async function commitOnboarding(
       : commitToFolder(deps, project, record, record.tip, signal));
   } catch (error) {
     // Only an interruption leaves a commit pending for a restart to finish; a refusal or a failure waits for the
-    // builder's next click.
+    // builder's next click. A branch push that may have reached origin stays known as 10db's, so that click
+    // leases it rather than refusing it as someone else's.
     const current = readRecord(deps.state.db, record.projectId);
-    if (!signal.aborted && current?.pending != null)
+    const pending = current?.pending;
+    if (!signal.aborted && current != null && pending != null)
       deps.state.write((ctx) => {
-        writeRecord(ctx, { ...current, pending: null });
+        writeRecord(ctx, {
+          ...current,
+          pending: null,
+          closedSha: pending.branch === null ? current.closedSha : pending.sha,
+        });
       });
     throw error;
   }

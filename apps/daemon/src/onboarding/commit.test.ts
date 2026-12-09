@@ -8,7 +8,7 @@ import { getProject } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { createFolderHold } from '../folder-hold';
-import { PrState } from '../github';
+import { GhError, PrState } from '../github';
 import { silentLogger } from '../log';
 import { refreshProjectFile } from '../project-file';
 import { makeDraftCommit } from './branch';
@@ -197,6 +197,21 @@ describe('Commit 10db.json through real git', () => {
     expect(resumed.kind).toBe('pull_request');
     expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(resumed.sha);
     expect(h.gh.prCreates()).toHaveLength(1);
+
+    // The push reaches origin and the pull request's create fails: the next click leases that push as 10db's own.
+    if (resumed.url === null) throw new Error('the resumed Commit opened no pull request');
+    h.gh.setState(resumed.url, PrState.Closed);
+    h.origin$('update-ref', '-d', `refs/heads/${branch}`);
+    await provedRun(base);
+    h.gh.failNext.set('prCreate', new GhError('failed', 'gh pr create failed (exit 1): network'));
+    await expect(commitOnboarding(deps(), project(), runOf(), abort.signal)).rejects.toBeInstanceOf(
+      GhError,
+    );
+    const stranded = h.origin$('rev-parse', `refs/heads/${branch}`);
+    expect(readRecord(h.state.db, h.project.id)?.closedSha).toBe(stranded);
+    const retried = await commitOnboarding(deps(), project(), runOf(), abort.signal);
+    expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(retried.sha);
+    expect(h.gh.prCreates()).toHaveLength(2);
   });
 
   it('lays the commit over a base with no file until the base holds one, and reads a local base with no origin', async () => {

@@ -117,8 +117,10 @@ export function clearOnboardingCard(
   projectId: ProjectId,
   resolved: string,
 ): void {
-  const card = findOpenByFoldKey(deps.state.db, projectId, foldKey(projectId));
-  if (card !== undefined) deps.inbox.resolve(card.id, resolved);
+  for (const key of [foldKey(projectId), `${foldKey(projectId)}:file-changed`]) {
+    const card = findOpenByFoldKey(deps.state.db, projectId, key);
+    if (card !== undefined) deps.inbox.resolve(card.id, resolved);
+  }
 }
 
 /** The card for a project with no origin whose local base holds a 10db.json that 10db did not commit. */
