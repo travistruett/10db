@@ -21,6 +21,8 @@ export interface PreviewLedgers {
  * and a daemon that dies leaves it for the next start to reap.
  */
 export interface PreviewLedger {
+  /** The ledger file's path, which names what the preview left running. */
+  readonly file: string;
   /** Watches the preview's process group from its leader. */
   track(pid: number): Promise<void>;
   /** Stops whatever of the preview still runs and lets the ledger go. */
@@ -50,6 +52,7 @@ export function openPreviewLedger(
   });
   let ended = false;
   return {
+    file,
     async track(pid) {
       // With no start time the watch reads the process itself.
       await watch.track({ pid, startedAt: null });

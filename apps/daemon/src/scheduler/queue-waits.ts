@@ -84,6 +84,10 @@ export interface QueueWaits {
   held(id: WorkstreamId, hold: HoldReason): void;
   /** The run is no longer held: the hold cleared, or the wait was stopped. */
   endHeld(id: WorkstreamId): void;
+  /** The run's first session waits for its before picture, kept as `gateSlot`'s wait is. */
+  pictureBefore(id: WorkstreamId): void;
+  /** The run no longer waits for its before picture. */
+  endPictureBefore(id: WorkstreamId): void;
   /** Emits one `workstream.wait_changed` per run whose wait said something new since the last flush. */
   flush(): void;
 }
@@ -170,6 +174,15 @@ export function createQueueWaits(deps: {
     endHeld(id) {
       const before = gates.get(id);
       if (before?.kind !== QueueWaitKind.Machine && before?.kind !== QueueWaitKind.Update) return;
+      gates.delete(id);
+      if (gateShown.has(id)) gateChanged.add(id);
+      else gateChanged.delete(id);
+    },
+    pictureBefore(id) {
+      recordGate(id, queueWait.pictureBefore());
+    },
+    endPictureBefore(id) {
+      if (gates.get(id)?.kind !== QueueWaitKind.Before) return;
       gates.delete(id);
       if (gateShown.has(id)) gateChanged.add(id);
       else gateChanged.delete(id);
@@ -453,6 +466,13 @@ export const queueWait = {
   ceiling: (): FoundWait => ({
     kind: QueueWaitKind.Ceiling,
     line: 'for tomorrow: 10db reached its daily limit in this project',
+    endless: false,
+    on: null,
+  }),
+  /** Its first session waits while 10db takes the before picture of the page it will change. */
+  pictureBefore: (): FoundWait => ({
+    kind: QueueWaitKind.Before,
+    line: 'for its before picture to be taken before its first session starts',
     endless: false,
     on: null,
   }),

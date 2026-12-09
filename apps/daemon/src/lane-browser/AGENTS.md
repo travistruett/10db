@@ -11,6 +11,14 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   listener's process chain (from one process-table reading, by pid and start time) reaches a member of the
   session's ledger and none of the chain is a lane browser's pid, and the listener addresses include a loopback
   one (`127.0.0.1`, `*` or `0.0.0.0` connects to `127.0.0.1`, else `[::1]`, `::` to `::1`).
+- **The runtime app rule** (`runtime-app.ts`, `runtimeAppFor`): a QA step in a copy whose app 10db's runtime holds
+  (`runner/qa-app-hold.ts`) reaches that app's port (`PortSession.runtimeApp`, fixed at session start from the
+  lease's address and the ledger the runtime kept for it). It sits after the ledger rule and before the builder
+  app rule: the port is owned when every `lsof` listener's chain reaches a member of that ledger file (read at
+  each judgement, `runtimeMembers`) and none of the chain is a lane browser's pid, the listeners include a
+  loopback address, and the probe's acceptors pass the same test. It needs neither the localhost switch nor a
+  process of the lane's own ledger, since the lane starts nothing
+  (`decisions/2026-12-08-a-qa-lane-reaches-the-runtimes-app.md`).
 - **The probe** (`PortReaders.acceptors`), only after a rule passes: the daemon makes a byteless connection to
   exactly the address the proxy would use and holds it. The acceptor exists only once the server calls accept,
   so `lsof -nP -iTCP:<the probe's local port> -F pn` is polled up to about a second, and only a socket named

@@ -37,6 +37,8 @@ import {
   placementRuleMoves,
   readTaskSizing,
   recordJudgeOutcome,
+  deleteAppSetting,
+  setAppSetting,
   setCriterionMarks,
   type DbReader,
   type Placement,
@@ -57,6 +59,7 @@ import {
   type CriteriaClassifier,
   type CriteriaTask,
 } from './judge-criteria';
+import { picturesNeedKey, picturesRequest, readPicturesNeed } from './judge-pictures';
 import { kindRequest, readKind, readRigor, rigorRequest, sizingState } from './judge-sizing';
 import { sizeByRules } from './rules';
 
@@ -219,6 +222,8 @@ export function createSizingService(deps: SizingDeps): SizingService {
       ? task.kinds.filter((k) => k.source === TaskKindSource.Judge)
       : [];
     const applied = deps.state.write((ctx) => {
+      // The judge's answer about the old text no longer holds.
+      deleteAppSetting(ctx, picturesNeedKey(taskId));
       const sizing = sizeByRules({
         task,
         kinds: listKinds(ctx.tx),
@@ -298,7 +303,8 @@ export function createSizingService(deps: SizingDeps): SizingService {
           (k) => !held.has(k.key) && !asked.kindsOff.includes(k.key) && !implied.has(k.key),
         )
       : [];
-    if (!askRigor && askKinds.length === 0) {
+    const askPictures = config.decisions[JudgeDecision.TaskPictures].enabled;
+    if (!askRigor && askKinds.length === 0 && !askPictures) {
       forgiveDebt(job);
       return;
     }
@@ -309,16 +315,19 @@ export function createSizingService(deps: SizingDeps): SizingService {
       taskId: job.taskId,
       signal: job.controller.signal,
     };
-    const [rigorAnswer, ...kindAnswers] = await Promise.all([
+    const [rigorAnswer, picturesAnswer, ...kindAnswers] = await Promise.all([
       askRigor
         ? limited(job.controller.signal, () => deps.judge.choose(rigorRequest(text)))
+        : Promise.resolve(null),
+      askPictures
+        ? limited(job.controller.signal, () => deps.judge.choose(picturesRequest(text)))
         : Promise.resolve(null),
       ...askKinds.map((kind) =>
         limited(job.controller.signal, () => deps.judge.choose(kindRequest(kind, text))),
       ),
     ]);
 
-    const answers = [rigorAnswer, ...kindAnswers];
+    const answers = [rigorAnswer, picturesAnswer, ...kindAnswers];
     /** Answers that came back but that nothing applied: their calls end as stopped, not as acts. */
     const unapplied = (ctx: WriteContext): void => {
       for (const answer of answers)
@@ -351,6 +360,23 @@ export function createSizingService(deps: SizingDeps): SizingService {
         rigorAnswer === null
           ? null
           : readRigor(rigorAnswer, config.decisions[JudgeDecision.TaskRigor].floor);
+      if (picturesAnswer?.kind === 'answered') {
+        const need = readPicturesNeed(
+          picturesAnswer,
+          config.decisions[JudgeDecision.TaskPictures].floor,
+        );
+        if (need !== null)
+          setAppSetting(ctx, picturesNeedKey(job.taskId), {
+            need,
+            callId: picturesAnswer.callId,
+            at: ctx.now,
+          });
+      }
+      // Only pictures were asked: the kinds the judge added earlier stay.
+      if (!askRigor && askKinds.length === 0) {
+        clearSizingOwed(ctx, job.taskId, job.fingerprint);
+        return;
+      }
       const judged: TaskKind[] = [];
       const calls: Record<string, JudgeCallId> = {};
       askKinds.forEach((kind, i) => {

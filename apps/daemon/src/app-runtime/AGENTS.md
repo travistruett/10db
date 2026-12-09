@@ -42,3 +42,6 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass's own app is Task
   the one notice a stop leaves. A Preview window is reported through `seen` each minute; `refusesStop` names why an
   app is not stopped (lease, Preview, a live run of its batch).
 - `admitPass` / `releasePass` are the budget's door for a pass's own app, which the pass runs but the runtime counts: an admitted start reserves its expected bytes in `inUseBytes` until the pass's app stops. A task of a pass is shown in the pass's app wherever it answers now (an entry follows the pass's `app_url`) and never starts a second one.
+- A QA lane's hold carries `ledgerPath` (the ledger the runtime kept for the app's processes) so the lane browser can
+  tell the copy's own app from any other server on its port (`lane-browser/AGENTS.md`); a lease on an app another
+  service runs (a pass's) has none and cannot be reached that way.

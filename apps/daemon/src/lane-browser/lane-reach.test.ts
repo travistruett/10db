@@ -79,6 +79,8 @@ const session = (over: Partial<PortSession> = {}): PortSession => ({
   loopback: true,
   builderAppPort: null,
   laneMembers: new Set(),
+  runtimeApp: null,
+  runtimeMembers: new Set(),
   ...over,
 });
 const chain = (...pids: [number, string][]) => pids.map(([pid, startedAt]) => ({ pid, startedAt }));
@@ -451,6 +453,7 @@ describe('createPortOwner', () => {
       registeredCheckouts: [],
       loopback: true,
       docker: false,
+      runtimeApp: null,
       members: () => members,
     } as unknown as LaneBrowserSession;
   };
@@ -549,6 +552,7 @@ describe.skipIf(process.platform !== 'darwin')(
         registeredCheckouts: [],
         loopback: true,
         docker: false,
+        runtimeApp: null,
         members,
       } as unknown as LaneBrowserSession;
       return createPortOwner(
@@ -581,3 +585,60 @@ describe.skipIf(process.platform !== 'darwin')(
     });
   },
 );
+
+describe('portVerdict: the runtime app rule', () => {
+  const runtime = { port: 8800, ledgerPath: '/files/10db-proc-1-aaaaaaaaaaaa.json' };
+  const copyApp = chain([400, 't5'], [1, 'x']);
+  const listener = (address: string, c = copyApp) => ({ address, chain: c });
+  const withRuntime = (over: Partial<PortSession> = {}) =>
+    session({ runtimeApp: runtime, runtimeMembers: new Set(['400:t5']), ...over });
+  it.each<[string, Readings, PortSession, number, object]>([
+    [
+      "a listener the runtime's ledger names",
+      { listeners: [listener('127.0.0.1')], compose: null },
+      withRuntime(),
+      8800,
+      owned('127.0.0.1'),
+    ],
+    [
+      'the same with the localhost switch off',
+      { listeners: [listener('*')], compose: null },
+      withRuntime({ loopback: false }),
+      8800,
+      owned('127.0.0.1'),
+    ],
+    [
+      'a chain through a lane browser',
+      {
+        listeners: [listener('127.0.0.1', chain([910, 't8'], [400, 't5'], [1, 'x']))],
+        compose: null,
+      },
+      withRuntime({ browserPids: new Set([910]) }),
+      8800,
+      refused,
+    ],
+    [
+      'a listener outside the runtime ledger',
+      { listeners: [listener('127.0.0.1', others)], compose: null },
+      withRuntime(),
+      8800,
+      refused,
+    ],
+    [
+      'another port',
+      { listeners: [listener('127.0.0.1')], compose: null },
+      withRuntime(),
+      9000,
+      refused,
+    ],
+    [
+      'a ledger member with no runtime app',
+      { listeners: [listener('127.0.0.1')], compose: null },
+      session({ runtimeMembers: new Set(['400:t5']) }),
+      8800,
+      refused,
+    ],
+  ])('%s', (_name, readings, s, p, expected) => {
+    expect(judge(readings, s, p)).toMatchObject(expected);
+  });
+});

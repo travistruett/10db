@@ -5,6 +5,7 @@ import {
   NotFoundError,
   ScreenKind,
   TaskStatus,
+  type BatchId,
   type GoalId,
   type LiveBox,
   type PassTurnId,
@@ -310,23 +311,38 @@ export function hasTaskScreen(db: DbReader, taskId: TaskId, kind: ScreenKind): b
   );
 }
 
-/** What the before rule reads of a task: its pass turns and sessions on every run, and its kept work. */
+/**
+ * What the before rule reads of a task: its pass turns and sessions on every run, or only on the runs of
+ * `inBatch` when given, and its kept work.
+ */
 export function taskStartFacts(
   db: DbReader,
   taskId: TaskId,
+  inBatch?: BatchId,
 ): { readonly turns: number; readonly sessions: number; readonly keptWorkSha: string | null } {
   const turns =
     db
       .select({ n: count() })
       .from(schema.passTurns)
-      .where(eq(schema.passTurns.taskId, taskId))
+      .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.passTurns.workstreamId))
+      .where(
+        and(
+          eq(schema.passTurns.taskId, taskId),
+          inBatch === undefined ? undefined : eq(schema.workstreams.batchId, inBatch),
+        ),
+      )
       .get()?.n ?? 0;
   const sessions =
     db
       .select({ n: count() })
       .from(schema.sessions)
       .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.sessions.workstreamId))
-      .where(eq(schema.workstreams.taskId, taskId))
+      .where(
+        and(
+          eq(schema.workstreams.taskId, taskId),
+          inBatch === undefined ? undefined : eq(schema.workstreams.batchId, inBatch),
+        ),
+      )
       .get()?.n ?? 0;
   const task = getTask(db, taskId);
   const keptWorkSha =
@@ -338,17 +354,23 @@ export function taskStartFacts(
   return { turns, sessions, keptWorkSha };
 }
 
-/** The tool calls the task's sessions reported up to `until`, on every run, oldest first. */
+/** The tool calls the task's sessions reported up to `until`, on every run or only `inBatch`'s, oldest first. */
 export function listTaskToolCalls(
   db: DbReader,
   taskId: TaskId,
   until: string,
+  inBatch?: BatchId,
 ): { readonly tool: string; readonly at: string }[] {
   const sessions = db
     .select({ id: schema.sessions.id })
     .from(schema.sessions)
     .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.sessions.workstreamId))
-    .where(eq(schema.workstreams.taskId, taskId))
+    .where(
+      and(
+        eq(schema.workstreams.taskId, taskId),
+        inBatch === undefined ? undefined : eq(schema.workstreams.batchId, inBatch),
+      ),
+    )
     .all()
     .map((s) => s.id);
   if (sessions.length === 0) return [];
@@ -428,11 +450,12 @@ export function markScreensPruned(ctx: WriteContext, ids: readonly TaskScreenId[
     });
 }
 
-/** When each of the task's sessions on one of `providers` started, on every run, oldest first. */
+/** When each of the task's sessions on one of `providers` started, on every run or only `inBatch`'s, oldest first. */
 export function listTaskSessionStarts(
   db: DbReader,
   taskId: TaskId,
   providers: readonly Provider[],
+  inBatch?: BatchId,
 ): string[] {
   if (providers.length === 0) return [];
   return db
@@ -440,7 +463,11 @@ export function listTaskSessionStarts(
     .from(schema.sessions)
     .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.sessions.workstreamId))
     .where(
-      and(eq(schema.workstreams.taskId, taskId), inArray(schema.sessions.provider, [...providers])),
+      and(
+        eq(schema.workstreams.taskId, taskId),
+        inArray(schema.sessions.provider, [...providers]),
+        inBatch === undefined ? undefined : eq(schema.workstreams.batchId, inBatch),
+      ),
     )
     .orderBy(asc(schema.sessions.startedAt))
     .all()

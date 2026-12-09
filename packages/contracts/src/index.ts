@@ -79,6 +79,7 @@ export * from './gate-verdicts';
 export * from './landing-record';
 export * from './github';
 export * from './judge';
+export * from './pictures-need';
 export * from './model-sources';
 export * from './knowledge';
 export * from './knowledge-api';

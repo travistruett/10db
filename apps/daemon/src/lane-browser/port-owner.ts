@@ -15,7 +15,7 @@ import {
   PartialOutput,
   runLsof,
 } from '../lsof';
-import { dockerEnvNames, type ProcessTable } from '../sandbox';
+import { dockerEnvNames, ledgerFileMemberKeys, type ProcessTable } from '../sandbox';
 import {
   fixedPortRefusal,
   PORT_CACHE_MS,
@@ -248,6 +248,11 @@ export function createPortOwner(
       loopback: session.loopback,
       builderAppPort: session.builderApp?.port ?? null,
       laneMembers: port === session.builderApp?.port ? deps.laneMembers() : new Set<string>(),
+      runtimeApp: session.runtimeApp,
+      runtimeMembers:
+        session.runtimeApp !== null && port === session.runtimeApp.port
+          ? ledgerFileMemberKeys(session.runtimeApp.ledgerPath)
+          : new Set<string>(),
     };
     const judge = (readings: PortReadings): PortJudgement =>
       portVerdict({

@@ -14,6 +14,7 @@ const BLOCKED_NAMES: Record<string, string> = {
   [QueueWaitKind.Checkout]: "a task's checkout or worktree",
   [QueueWaitKind.Parked]: 'tasks the builder parked',
   [QueueWaitKind.Turn]: 'another task going first',
+  [QueueWaitKind.Before]: 'a before picture being taken before a first session',
 };
 const ELIGIBLE_NAMES: Record<string, string> = {
   [QueueWaitKind.Machine]: 'memory and load (the Mac was too loaded to start work)',
