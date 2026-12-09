@@ -34,7 +34,13 @@ export {
 export { DeadlineError, withDeadline } from './deadline';
 export { launchChromium } from './playwright';
 export { createPlaywrightCamera } from './playwright-camera';
-export { copyOfTask, passOfTask, taskInLocalCopy, taskInPicturedCopy } from './copy-task';
+export {
+  copyOfPass,
+  copyOfTask,
+  passOfTask,
+  taskInLocalCopy,
+  taskInPicturedCopy,
+} from './copy-task';
 export { afterMayFollowChange, pageRouteLoads, takesPictures } from './picture-routes';
 export { isUnshownFile } from './unshown-file';
 export { startPruning } from './prune';

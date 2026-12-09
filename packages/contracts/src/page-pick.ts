@@ -83,7 +83,8 @@ export type PagePickInput = z.input<typeof PagePick>;
 /** What the shell emits to the main window as a pick arrives (`preview-pick`). */
 export const PickArrived = z.strictObject({
   projectId: ProjectId,
-  taskId: TaskId,
+  /** The page the pick goes to; null when the Preview was opened with no task, so its first note picks one. */
+  taskId: TaskId.nullable(),
   pick: PagePick,
   /** The crop, base64 PNG; null when WebKit gave none. */
   crop: z
@@ -94,11 +95,14 @@ export const PickArrived = z.strictObject({
 export type PickArrived = z.infer<typeof PickArrived>;
 
 /** What the shell emits as the page drops a pick (`preview-pick-removed`). */
-export const PickRemoved = z.strictObject({ taskId: TaskId, pickId: z.string().max(64) });
+export const PickRemoved = z.strictObject({
+  taskId: TaskId.nullable(),
+  pickId: z.string().max(64),
+});
 export type PickRemoved = z.infer<typeof PickRemoved>;
 
 /** What the shell emits as the page asks for 10db (`preview-show-composer`). */
-export const PreviewShowComposer = z.strictObject({ taskId: TaskId });
+export const PreviewShowComposer = z.strictObject({ taskId: TaskId.nullable() });
 export type PreviewShowComposer = z.infer<typeof PreviewShowComposer>;
 
 /**

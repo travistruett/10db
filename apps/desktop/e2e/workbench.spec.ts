@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createServer as httpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -741,9 +742,27 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     [
       { name: 'repo', globs: ['**'], catchAll: true },
       { name: 'settings', globs: ['src/views/settings/**'], role: 'page', route: '/settings' },
+      { name: 'profile', globs: ['src/views/profile/**'], role: 'page', route: '/profile' },
     ],
     APP,
   );
+  // The project's copies run an app of their own: a stand-in server on this machine, whose address the start
+  // command, run in a copy, prints. The project has no app address, so no picture asks for it.
+  const copyApp = httpServer((_request, response) => {
+    response.end('the copy app');
+  });
+  await new Promise<void>((done) => copyApp.listen(0, '127.0.0.1', done));
+  const copyAppAddress = copyApp.address();
+  if (copyAppAddress === null || typeof copyAppAddress === 'string')
+    throw new Error('the copy app has no port');
+  const patched = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+    headers: auth,
+    data: {
+      appStartCommand: `echo http://127.0.0.1:${String(copyAppAddress.port)}`,
+      copiesRunApp: true,
+    },
+  });
+  expect(patched.ok()).toBe(true);
   await claudeIsInstalled(page);
   await page.addInitScript(fakeTauriWindow, { url: daemonUrl, token: E2E_TOKEN });
   await page.addInitScript((id) => {
@@ -751,32 +770,27 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   }, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/workbench');
-  await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
-  await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
-  await expect(row(page, 'Settings')).toContainText('Not started');
-  await row(page, 'Settings')
-    .getByRole('button', { name: /^Settings/ })
-    .click();
-  const settings = page.getByRole('region', { name: 'Settings' });
-  // The desktop app opens a page in its Preview first; the browser and the link are in the menu. The
-  // page's actions are on the pane's own bar: the window's title row holds only the title and state.
-  const titleRow = page.locator('[data-title-row]');
-  await expect(titleRow.getByRole('button', { name: 'More ways to open' })).toHaveCount(0);
-  await expect(settings.getByRole('button', { name: 'Mark Up Page' })).toBeVisible();
-  await settings.getByRole('button', { name: 'More ways to open' }).click();
-  await expect(page.getByRole('menuitem', { name: /^Mark Up Page/ })).toContainText(
-    'Click anything on the page',
-  );
-  // The two ways to say what should change lead; the ways only to look follow a divider.
-  const items = page.getByRole('menuitem');
-  await expect(items.nth(1)).toHaveAccessibleName('Share for Review');
-  await expect(items.last()).toHaveAccessibleName('Copy Link');
-  await page.keyboard.press('Escape');
-
-  const live = await request.get(`${daemonUrl}/passes?live=true`, { headers: auth, maxRetries: 2 });
-  const taskId = Live.parse(await live.json())
-    .find((view) => view.pass.projectId === projectId)
-    ?.pages.find((p) => p.label === 'Settings')?.taskId;
+  // Open the App runs the project at its base branch in a scratch copy and shows it in the Preview: the cost is
+  // said first, the shell is asked to open the window with no task, and the running apps count it.
+  await expect(page.getByTestId('open-app-cost')).toContainText(/About \d+\.\d GB/);
+  await page.getByRole('button', { name: 'Open the App' }).click();
+  const shellCalls = () =>
+    page.evaluate(() => (window as unknown as { tauriCalls: TauriCall[] }).tauriCalls);
+  await expect
+    .poll(async () => (await shellCalls()).find((call) => call.cmd === 'open_preview')?.args, {
+      timeout: 60_000,
+    })
+    .toMatchObject({ projectId, taskId: null, copyId: expect.stringMatching(/^[0-9a-f]{12}$/) });
+  const runningLine = page.getByTestId('running-apps-line');
+  await expect(runningLine).toContainText('1 app');
+  await runningLine.click();
+  const scratchRow = page.getByTestId('running-app').filter({ hasText: ' at ' });
+  await expect(scratchRow).toBeVisible();
+  // The Preview window shows it from the moment it opens, so Stop is off and says why.
+  await expect(scratchRow).toContainText('A Preview is showing it');
+  await expect(scratchRow.getByRole('button', { name: 'Stop' })).toBeDisabled();
+  await runningLine.click();
+  // Its first note finds the page by its route: a pass opens on Settings, with the note waiting as a chip.
   const pick = {
     id: 'pk_e2e',
     kind: 'element',
@@ -803,8 +817,58 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
         payload,
       );
     },
-    { projectId, taskId, pick, crop: PICTURE.toString('base64') },
+    { projectId, taskId: null, pick, crop: PICTURE.toString('base64') },
   );
+  const settings = page.getByRole('region', { name: 'Settings' });
+  // The desktop app opens a page in its Preview first; the browser and the link are in the menu. The
+  // page's actions are on the pane's own bar: the window's title row holds only the title and state.
+  const titleRow = page.locator('[data-title-row]');
+  await expect(titleRow.getByRole('button', { name: 'More ways to open' })).toHaveCount(0);
+  await expect(settings.getByRole('button', { name: 'Mark Up Page' })).toBeVisible();
+  await settings.getByRole('button', { name: 'More ways to open' }).click();
+  await expect(page.getByRole('menuitem', { name: /^Mark Up Page/ })).toContainText(
+    'Click anything on the page',
+  );
+  // The two ways to say what should change lead; the ways only to look follow a divider.
+  const items = page.getByRole('menuitem');
+  await expect(items.nth(1)).toHaveAccessibleName('Share for Review');
+  await expect(items.last()).toHaveAccessibleName('Copy Link');
+  await page.keyboard.press('Escape');
+
+  const live = await request.get(`${daemonUrl}/passes?live=true`, { headers: auth, maxRetries: 2 });
+  const taskId = Live.parse(await live.json())
+    .find((view) => view.pass.projectId === projectId)
+    ?.pages.find((p) => p.label === 'Settings')?.taskId;
+  // A note on a route no page has waits on the page, asking which page it is for; dropping it takes its pick
+  // out of the Preview too.
+  const emitPick = (route: string, id: string) =>
+    page.evaluate(
+      (payload) => {
+        (window as unknown as { emitTauri: (e: string, p: unknown) => void }).emitTauri(
+          'preview-pick',
+          payload,
+        );
+      },
+      { projectId, taskId: null, pick: { ...pick, id, route }, crop: PICTURE.toString('base64') },
+    );
+  await emitPick('/nowhere', 'pk_held');
+  await expect(page.getByText(/Which page is it for/)).toBeVisible();
+  await page.getByRole('button', { name: 'Drop the Note' }).click();
+  await expect(page.getByText(/Which page is it for/)).toHaveCount(0);
+  // A second note, on another page, goes to that page's task: the window names no task, so each note is
+  // placed by its own route.
+  await emitPick('/profile', 'pk_profile');
+  await row(page, 'Profile')
+    .getByRole('button', { name: /^Profile/ })
+    .click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Profile' })
+      .getByRole('region', { name: 'Picks from the page' }),
+  ).toContainText('make it the secondary style');
+  await row(page, 'Settings')
+    .getByRole('button', { name: /^Settings/ })
+    .click();
   const picks = settings.getByRole('region', { name: 'Picks from the page' });
   await expect(picks).toContainText('button “Save changes”');
   await expect(picks).toContainText('src/views/settings/settings-view.tsx:1');
@@ -828,6 +892,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
       ).filter((call) => call.cmd === 'drop_preview_picks'),
     )
     .toEqual([
+      { cmd: 'drop_preview_picks', args: { projectId, pickIds: ['pk_held'], notice: null } },
       { cmd: 'drop_preview_picks', args: { projectId, pickIds: ['pk_e2e'], notice: null } },
     ]);
 

@@ -323,6 +323,8 @@ import type {
   PreviewSignInDto,
   TaskPreviewDto,
   TaskPreviewOpenDto,
+  ProjectAppDto,
+  AppOpenHow,
   NewTaskInput,
   OpenTaskMove,
   PlacementMoveRequest,
@@ -876,9 +878,22 @@ export interface ApiServices extends PlanRecordServices {
   /** Whether the task's own copy app runs, for Open Preview on its card and drawer; starts nothing. */
   taskPreview(taskId: TaskId): Promise<TaskPreviewDto>;
   /** Open Preview: the address that opens the task's own copy app, started first when it was not running. */
-  openTaskPreview(taskId: TaskId, answer?: AppAnswer): Promise<TaskPreviewOpenDto>;
+  openTaskPreview(
+    taskId: TaskId,
+    answer?: AppAnswer,
+    how?: AppOpenHow,
+  ): Promise<TaskPreviewOpenDto>;
   /** The running copy apps, what they use and the budget they share. */
   appRuntimeResources(): AppResourcesDto;
+  /** Stops a running app the builder chose; a refusal (a pass's app, one in use) is a `ConflictError` in words. */
+  stopApp(target: AppTarget): Promise<AppResourcesDto>;
+  /** Where the project's scratch app (Open the App) stands. */
+  projectApp(projectId: ProjectId): ProjectAppDto;
+  openProjectApp(
+    projectId: ProjectId,
+    answer?: AppAnswer,
+    how?: AppOpenHow,
+  ): Promise<TaskPreviewOpenDto>;
   /** The copies whose apps a Preview window shows now. */
   appRuntimeSeen(copyIds: readonly CopyId[]): void;
   /** Restart Preview: runs the project's preview command again, its restarts forgotten. */

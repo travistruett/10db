@@ -20,7 +20,8 @@ export interface PreviewTarget {
   readonly projectId: ProjectId;
   readonly appUrl: string;
   readonly route: string;
-  readonly taskId: TaskId;
+  /** The page its notes go to; null for an app opened with no task, whose first note names a page. */
+  readonly taskId: TaskId | null;
   readonly pageLabel: string;
   readonly repoPath: string;
   /** The pass copy the page runs in, whose own sign-in and cookie store the window uses; null for the project's app. */
@@ -30,11 +31,19 @@ export interface PreviewTarget {
 /** Whether this window can open a Preview: only the desktop app has one, and only on This Mac, where the app runs. */
 export const previewAvailable = (): boolean => isTauri() && remoteHost() === null;
 
+// The task each project's Preview window was last opened for, as this window knows it.
+const shownFor = new Map<ProjectId, TaskId | null>();
+
+/** The task the project's Preview was last opened for (null: none); undefined when this window opened none. */
+export const previewShownFor = (projectId: ProjectId): TaskId | null | undefined =>
+  shownFor.get(projectId);
+
 /** Opens, or reuses, the project's Preview on the page's route; its picks go to that page's draft. */
 export async function openPreview(target: PreviewTarget): Promise<void> {
   // Bundled on first use, so a window that never opens a preview never builds it.
   const { default: picker } = await import('virtual:picker-source');
   await invoke('open_preview', { ...target, picker });
+  shownFor.set(target.projectId, target.taskId);
 }
 
 /** Drops picks from the project's Preview, saying `notice` there when there is one. */
@@ -57,6 +66,7 @@ export async function flashPreviewPick(projectId: ProjectId, pickId: string): Pr
 export async function closePreview(projectId: ProjectId): Promise<void> {
   if (!isTauri()) return;
   await invoke('close_preview', { projectId });
+  shownFor.delete(projectId);
 }
 
 /** The copies whose apps the open Preview windows show. */

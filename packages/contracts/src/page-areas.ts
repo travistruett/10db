@@ -200,3 +200,21 @@ export function areaLabel(name: string, areas: readonly LabelledArea[]): string 
   const area = areas.find((a) => a.name === name);
   return area === undefined ? name : pageLabel(area);
 }
+
+/**
+ * The page area that shows `route`: the one whose route is the longest prefix of it, on whole path
+ * segments (`/settings` shows `/settings/billing`, not `/settingsx`). A query or fragment is not part of the
+ * path. Null when no page area's route is a prefix.
+ */
+export function pageAreaOfRoute(route: string, areas: readonly RoledArea[]): string | null {
+  const path = route.split(/[?#]/, 1)[0] ?? '';
+  let best: { readonly name: string; readonly length: number } | null = null;
+  for (const area of areas) {
+    if (area.role !== AreaRole.Page || area.route === undefined) continue;
+    const prefix = area.route.replace(/\/+$/, '');
+    const shows = path === prefix || path.startsWith(`${prefix}/`);
+    if (shows && (best === null || prefix.length > best.length))
+      best = { name: area.name, length: prefix.length };
+  }
+  return best?.name ?? null;
+}

@@ -1,0 +1,58 @@
+import type { CopyId, PickArrived, ProjectId, TaskId } from '@10db/contracts';
+import { useSyncExternalStore } from 'react';
+
+// Open the App's Preview belongs to no task: what it shows, and the first note made in it, wait here until a
+// page is known for the note.
+
+export interface ScratchApp {
+  readonly appUrl: string;
+  readonly copyId: CopyId;
+  readonly repoPath: string;
+}
+
+/** A note made with no task whose route matched no page: held until the builder says which page it is for. */
+export interface HeldNote {
+  readonly projectId: ProjectId;
+  readonly arrived: PickArrived;
+}
+
+const apps = new Map<ProjectId, ScratchApp>();
+let held: readonly HeldNote[] = [];
+const placed = new Map<string, TaskId>();
+const listeners = new Set<() => void>();
+
+const changed = (): void => {
+  for (const listener of listeners) listener();
+};
+
+export const scratchApps = {
+  set: (projectId: ProjectId, app: ScratchApp): void => {
+    apps.set(projectId, app);
+  },
+  get: (projectId: ProjectId): ScratchApp | undefined => apps.get(projectId),
+  hold: (note: HeldNote): void => {
+    held = [...held, note];
+    changed();
+  },
+  /** Lets go of a held note, whether it was placed or dropped. */
+  release: (pickId: string): void => {
+    held = held.filter((note) => note.arrived.pick.id !== pickId);
+    changed();
+  },
+  /** Remembers which task took a note, so removing its pick in the Preview finds the chip. */
+  placed: (pickId: string, taskId: TaskId): void => {
+    placed.set(pickId, taskId);
+  },
+  taskOf: (pickId: string): TaskId | undefined => placed.get(pickId),
+} as const;
+
+/** The notes being held for a page, oldest first, re-read as they change. */
+export function useHeldNotes(): readonly HeldNote[] {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => held,
+  );
+}

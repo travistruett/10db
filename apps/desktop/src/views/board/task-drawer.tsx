@@ -93,6 +93,8 @@ import { PlacementBadge } from './placement-badge';
 import { PlacementChoice } from './placement-choice';
 import { ExternalLink, PullRequestLink } from './pull-request-link';
 import { TaskPreviewLink } from './task-preview-link';
+import { RunningApps } from '../../shell/running-apps';
+import { TryItNotes } from './try-it-notes';
 import { IconExternalLink, IconLayoutKanban, IconListCheck } from '@tabler/icons-react';
 import { ordinal, runNextNote } from './queue-place';
 import { canRunNext } from './run-next';
@@ -380,6 +382,8 @@ export function TaskDrawer({
             </Text>
           ) : null}
         </Stack>
+        <RunningApps />
+        {batch?.passId == null ? <TryItNotes task={task} /> : null}
         <TaskNotices
           taskId={task.id}
           notices={[...taskNotices(workstream, batch), ...taskHistory(workstream, batch)]}

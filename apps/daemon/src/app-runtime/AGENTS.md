@@ -1,6 +1,6 @@
 # app-runtime
 
-One daemon service runs the app of every copy that is not a pass's: a task's (Open Preview, a lane's pictures), a
+One daemon service runs the app of every copy that is not a pass's: a task's (Try It, a lane's pictures), a
 scratch copy's, an onboarding proof's (Test in a Copy). A pass's own app is Task 3's.
 
 - `app-runtime.ts` holds the registry (one entry per copy), the leases and the times, all in memory. Its only
@@ -45,3 +45,14 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass's own app is Task
 - A QA lane's hold carries `ledgerPath` (the ledger the runtime kept for the app's processes) so the lane browser can
   tell the copy's own app from any other server on its port (`lane-browser/AGENTS.md`); a lease on an app another
   service runs (a pass's) has none and cannot be reached that way.
+- `expect(target)` is `admit`'s rule run dry: the bytes a start is expected to take (`expectedBytes`), the measured time
+  (`coldMs`/`warmMs`), whether the figure was measured, and whether `admitStart` would let it in now. Try It and Open the
+  App say it under their buttons.
+- `open(..., how)`: for `preview` the runtime runs `signIn` with the copy as the site (the Preview window reads that
+  copy's cookie file) and answers the plain address; for `browser` it answers the dev login's address.
+- A task with no standing copy is cut at its branch's tip, else `refs/remotes/origin/<branch>`, else the commit it
+  landed as, else its base. A scratch copy (`project-app.ts`, Open the App; `GET`/`POST /projects/:projectId/app`) is
+  cut at the base branch's tip, falling back to HEAD; the pass that its first note opens does not take it over, so it
+  stops by idleness or Stop.
+- `resources()` lists a pass's app too (`refusesStop: pass`, its reserved bytes). `POST /app-runtime/stop` stops one
+  app, or is a 409 with the refusal in words.

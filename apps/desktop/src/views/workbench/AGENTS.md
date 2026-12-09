@@ -20,3 +20,10 @@
 - Once the pass a project's Preview showed ends (discarded or closed), `ProjectWorkbench` closes that Preview
   (`closePreview`, the shell's `close_preview`), so no window is left on pages that are gone.
 - A ready pass's header says what the daemon's check of the app found (`pictures-line.tsx`, `PassCopyDto.verdict`): "Checking pictures…" while none is written, "Pictures blocked: <sentence>" with Try Again (`POST /passes/:passId/copy/retry`) when a step failed, and, while the app waits for memory, the ask with its options (the answer goes in the same retry). The copy's progress clock reads `copy.phaseAt`, so it never restarts when the Workbench is reopened.
+- Open the App (`open-app.tsx`, `daemon/project-app-queries.ts`): the start page's header runs the project's scratch app
+  at its base branch (`POST /projects/:projectId/app`) and opens the Preview with `taskId: null`, saying its cost first.
+  A note made there (`taskId: null` in `PickArrived`) goes through `scratch-note.ts`: `pageAreaOfRoute` finds the page,
+  then a pass opens on it, Add Page joins it, or the pass already holding it is used; the chip is put in that page's
+  draft, the Preview opens again on that task and the window goes to `/workbench?task=`. A route that matches no page
+  is held (`scratch-app.ts`) and the start page asks which page it is for. The running-apps line
+  (`shell/running-apps.tsx`) is on the start page and in the Board's task drawer.

@@ -119,6 +119,8 @@ export const DEV_UI_READS: readonly string[] = [
 
 /** The GETs the dev UI may not make, with why: each writes, runs a command, or hands out a token. */
 export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
+  '/projects/:projectId/app':
+    "Whether the project's scratch app runs is asked of the app over HTTP, which only the 10db app's Open the App does.",
   '/tasks/:taskId/preview':
     "Whether a task's copy app runs is asked of the app over HTTP, which only the 10db app's Open Preview does.",
   '/projects/:projectId/live-systems/proposals':

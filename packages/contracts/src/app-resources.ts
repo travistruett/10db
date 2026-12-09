@@ -70,6 +70,10 @@ export type AppAnswer = z.infer<typeof AppAnswer>;
 export const AppAnswerBody = z.strictObject({ answer: AppAnswer.optional() });
 export type AppAnswerBody = z.infer<typeof AppAnswerBody>;
 
+/** `POST /app-runtime/stop`: the running app the builder stops. */
+export const AppStopBody = z.strictObject({ target: AppTarget });
+export type AppStopBody = z.infer<typeof AppStopBody>;
+
 /** The copies whose apps a Preview window shows now (`POST /app-runtime/seen`). */
 export const AppSeenBody = z.object({ copyIds: z.array(CopyId).max(100) });
 export type AppSeenBody = z.infer<typeof AppSeenBody>;

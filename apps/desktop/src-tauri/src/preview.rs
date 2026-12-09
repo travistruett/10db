@@ -41,12 +41,12 @@ struct Preview {
     origin: Url,
     /// The pass copy the window shows, whose own sign-in and cookie store it uses; none for the project's app.
     copy_id: Option<String>,
-    /// The page picks made from now on go to.
-    task_id: String,
+    /// The page picks made from now on go to; none for an app opened with no task, whose first note picks one.
+    task_id: Option<String>,
     page_label: String,
     rate: PickRate,
     /// Each pick's page, fixed when the pick is first made, so an edit never moves it to another page.
-    targets: HashMap<String, String>,
+    targets: HashMap<String, Option<String>>,
     made: VecDeque<String>,
     last_show: Option<Instant>,
     last_dictation: Option<Instant>,
@@ -54,7 +54,7 @@ struct Preview {
 
 impl Preview {
     /// The page a pick goes to: the one it was first made for, or the window's target now.
-    fn target_of(&mut self, pick_id: &str) -> String {
+    fn target_of(&mut self, pick_id: &str) -> Option<String> {
         if let Some(task) = self.targets.get(pick_id) {
             return task.clone();
         }
@@ -168,7 +168,8 @@ fn init_script(origin: &Url, repo_path: &str, picker: &str) -> String {
     )
 }
 
-/// Opens, or reuses, the project's preview on `route`, making `task_id`'s page the window's target.
+/// Opens, or reuses, the project's preview on `route`, making `task_id`'s page the window's target (none
+/// for an app opened with no task).
 /// Called by the main window, which passes the picker script it bundles.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 #[tauri::command]
@@ -178,13 +179,13 @@ pub async fn open_preview(
     project_id: String,
     app_url: String,
     route: String,
-    task_id: String,
+    task_id: Option<String>,
     page_label: String,
     repo_path: String,
     picker: String,
     copy_id: Option<String>,
 ) -> Result<(), String> {
-    if !valid_id(&project_id, "prj") || !valid_id(&task_id, "tsk") {
+    if !valid_id(&project_id, "prj") || task_id.as_deref().is_some_and(|id| !valid_id(id, "tsk")) {
         return Err("not a project and page of 10db".into());
     }
     if copy_id.as_deref().is_some_and(|id| !valid_copy_id(id)) {
@@ -366,7 +367,7 @@ pub fn preview_copies(previews: State<'_, Previews>) -> Result<Vec<String>, Stri
 #[serde(rename_all = "camelCase")]
 struct PickArrived {
     project_id: String,
-    task_id: String,
+    task_id: Option<String>,
     pick: Pick,
     /// The crop as base64 PNG; none when `WebKit` gave none.
     crop: Option<String>,
@@ -375,14 +376,14 @@ struct PickArrived {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct PickRemoved {
-    task_id: String,
+    task_id: Option<String>,
     pick_id: String,
 }
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct ShowComposer {
-    task_id: String,
+    task_id: Option<String>,
 }
 
 /// What the page is told: the page its picks go to.

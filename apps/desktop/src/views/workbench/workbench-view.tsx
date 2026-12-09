@@ -18,7 +18,8 @@ import { ActionIcon, Button, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { closePreview } from '../../desktop/preview';
+import { closePreview, previewShownFor } from '../../desktop/preview';
+import { tryItTasks } from '../board/try-it-tasks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   setupKeys,
@@ -56,6 +57,8 @@ import { WorkbenchSetupModal } from './setup/setup-modal';
 import { newPagesOf } from './setup/setup-rules';
 import { WorkItOut } from '../onboarding/work-it-out';
 import { WorkItOutLine } from '../onboarding/work-it-out-line';
+import { HeldNoteAsk, OpenTheApp } from './open-app';
+import { RunningApps } from '../../shell/running-apps';
 import { StartPass } from './start-pass';
 import type { WorkbenchSearch } from './workbench-search';
 
@@ -66,10 +69,13 @@ import type { WorkbenchSearch } from './workbench-search';
 function StartPageHeader({
   project,
   onFindPages,
+  app,
 }: {
   /** The project's name, which the icons-only rail does not show. */ readonly project?: string;
   /** Draws Find Pages; given only where the project's pages are listed. */
   readonly onFindPages?: () => void;
+  /** Draws Open the App; given only where the project's start page is. */
+  readonly app?: ProjectViewDto;
 }) {
   return (
     <>
@@ -81,6 +87,7 @@ function StartPageHeader({
         description="Work through pages with the agents, live."
         actions={
           <>
+            {app === undefined ? null : <OpenTheApp project={app} />}
             {onFindPages === undefined ? null : (
               <Button variant="default" size="xs" onClick={onFindPages}>
                 Find Pages
@@ -254,11 +261,14 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
       <Stack gap="md">
         <StartPageHeader
           project={project.name}
+          app={project}
           onFindPages={() => {
             void actions.findPages();
             setDialog('setup');
           }}
         />
+        <RunningApps />
+        <HeldNoteAsk project={project} />
         <WorkbenchSetupModal
           project={project}
           opened={dialog === 'setup'}
@@ -322,6 +332,7 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
         onRetryCopy={actions.retryCopy}
       />
       <HeaderNotices view={live} inbox={inbox} />
+      <HeldNoteAsk project={project} />
       {renderWorkspace({
         view: live,
         inbox,
@@ -402,7 +413,11 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
     if (heldPass === undefined) return;
     const was = shownPass.current;
     shownPass.current = heldPass;
-    if (was !== null && was !== heldPass) void closePreview(project.id).catch(() => undefined);
+    if (was === null || was === heldPass) return;
+    // Only a window the pass opened goes with it, not one showing a Board task's Try It or the scratch app.
+    const shown = previewShownFor(project.id);
+    if (shown !== undefined && shown !== null && !tryItTasks.has(shown))
+      void closePreview(project.id).catch(() => undefined);
   }, [heldPass, project.id]);
   const adding = useAddPages();
   const abandoning = useAbandonPass();

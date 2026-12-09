@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import {
   ACTIVE_STATES,
   type AppAnswer,
+  AppTargetKind,
   AreaRole,
   endedOnBranch,
   JudgeDecision,
@@ -80,6 +81,8 @@ import {
   harnessesOf,
   signInHarnessOf,
   OnboardingWhy,
+  StopRefusal,
+  type AppTarget,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -230,7 +233,7 @@ import {
   type TryCopies,
   watchpointHitsOf,
 } from '../delivery';
-import type { AppRuntime } from '../app-runtime';
+import type { AppRuntime, ProjectApp } from '../app-runtime';
 import {
   agentUpdateSetting,
   HARNESS_TRAITS,
@@ -425,6 +428,28 @@ function recordOverrides(
 /** How many of a card's conversation's last messages the Inbox shows beside a question. */
 const CARD_CONTEXT_MESSAGES = 3;
 
+/** Why a running app is not stopped now, in the words the builder reads. */
+const STOP_REFUSAL = {
+  [StopRefusal.Pass]: "This is a pass's app: end the pass to stop it.",
+  [StopRefusal.Preview]: 'A Preview window is showing it now. Close the Preview first.',
+  [StopRefusal.LiveRun]: "A task's run is using this copy. Stop the run first.",
+  [StopRefusal.Leased]: 'Something is using it right now. Try again in a moment.',
+} as const;
+
+/** Whether two targets name the same work. */
+function sameTarget(a: AppTarget, b: AppTarget): boolean {
+  switch (a.kind) {
+    case AppTargetKind.Pass:
+      return b.kind === AppTargetKind.Pass && a.passId === b.passId;
+    case AppTargetKind.Task:
+      return b.kind === AppTargetKind.Task && a.taskId === b.taskId;
+    case AppTargetKind.Scratch:
+      return b.kind === AppTargetKind.Scratch && a.projectId === b.projectId;
+    case AppTargetKind.Onboarding:
+      return b.kind === AppTargetKind.Onboarding && a.projectId === b.projectId;
+  }
+}
+
 /** The HTTP layer's view of the daemon: reads go to the database, writes go through the state store. */
 export function createServices(deps: {
   readonly state: StateStore;
@@ -500,7 +525,12 @@ export function createServices(deps: {
   /** Runs a project's app commands in a copy made for the test, and the picture it keeps. */
   readonly commandTests: Pick<TryCopies, 'run' | 'stepOf' | 'problemOf' | 'askOf'>;
   /** The copy apps one daemon service runs. */
-  readonly appRuntime: Pick<AppRuntime, 'resources' | 'seen'>;
+  readonly appRuntime: Pick<
+    AppRuntime,
+    'resources' | 'seen' | 'open' | 'expect' | 'waiting' | 'stop'
+  >;
+  /** Open the App: the project's scratch app. */
+  readonly projectApp: ProjectApp;
   /** A project's App Preview health line. */
   readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
   /** What 10db works out of a project's app: its run, started when a project is added. */
@@ -602,6 +632,7 @@ export function createServices(deps: {
   readonly figmaSignIns: { list(): Promise<FigmaSignInsDto> };
 }): ApiServices & TaskRemovalServices & TaskLookupServices {
   const db = deps.state.db;
+  const { projectApp } = deps;
   const projectFiles = { state: deps.state, git: deps.git, logger: deps.log };
   const waitOf = (id: WorkstreamId): QueueWait | undefined => deps.waits.get(id);
   const setupActionOf = (passId: PassId): string | null => deps.passApps.setupAction(passId);
@@ -1701,11 +1732,20 @@ export function createServices(deps: {
       getTask(db, taskId);
       return deps.pictures.previewOfTask(taskId);
     },
-    openTaskPreview: (taskId, answer) => {
+    openTaskPreview: (taskId, answer, how) => {
       getTask(db, taskId);
-      return deps.pictures.openTaskPreview(taskId, answer);
+      return deps.pictures.openTaskPreview(taskId, answer, how);
     },
     appRuntimeResources: () => deps.appRuntime.resources(),
+    stopApp: async (target) => {
+      const row = deps.appRuntime.resources().apps.find((app) => sameTarget(app.target, target));
+      const refusal = row?.refusesStop ?? null;
+      if (refusal !== null) throw new ConflictError(STOP_REFUSAL[refusal]);
+      await deps.appRuntime.stop(target);
+      return deps.appRuntime.resources();
+    },
+    projectApp: (projectId) => projectApp.stateOf(projectId),
+    openProjectApp: (projectId, answer, how) => projectApp.open(projectId, answer, how),
     appRuntimeSeen: (copyIds) => {
       for (const copyId of copyIds) deps.appRuntime.seen(copyId);
     },
