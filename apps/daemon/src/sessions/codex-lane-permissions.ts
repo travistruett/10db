@@ -4,6 +4,7 @@ import {
   expandReadPattern,
   isEqualOrUnder,
   listingDir,
+  OpenReadsScope,
   parseReadPattern,
   realOrSelf,
   type LaneSandboxSpec,
@@ -18,6 +19,15 @@ const STRICTNESS: Readonly<Record<Access, number>> = { read: 0, write: 1, deny: 
 
 /** Codex's own base grant, which `denyRead: ['/']` becomes: what a command needs to start. */
 const MINIMAL = ':minimal';
+
+/** Codex's grant of the whole file system, which an open chat's `machine` scope holds the name denies over. */
+const ROOT = ':root';
+
+/**
+ * Whether a read names an `.env*` or `.dev.vars*` file. Codex's deny glob beats a more specific `read`
+ * (live-checked), so such a read, a template's, would open nothing and is left out.
+ */
+const isNameDenied = (path: string): boolean => /^\.(env|dev\.vars)/i.test(basename(path));
 
 /** A pattern the profile holds for Claude Code's sandbox, such as a listing grant; Codex has no match. */
 const isPattern = (path: string): boolean => path.includes('*') || path.includes('[');
@@ -68,7 +78,7 @@ function listedDirEntries(
  */
 function caseFoldedGlob(entry: string): string {
   const segments = entry.split('/');
-  const last = segments.lastIndexOf('*');
+  const last = segments.findLastIndex((segment) => segment === '*' || segment === '**');
   return segments
     .map((segment, at) =>
       at <= last
@@ -132,7 +142,12 @@ function opensMoreThanItself(path: string, grants: readonly string[]): boolean {
  * may already read its target, else `deny`.
  */
 function filesystemOf(sandbox: LaneSandboxSpec): Record<string, Access> {
-  const { allowRead, allowWrite, denyRead, denyWrite } = sandbox.settings.filesystem;
+  const { allowWrite, denyRead, denyWrite } = sandbox.settings.filesystem;
+  // An open chat in `machine` scope has no `/` deny: the whole Mac reads but what the denies name.
+  const machine = sandbox.openReads?.scope === OpenReadsScope.Machine;
+  const allowRead = machine
+    ? sandbox.settings.filesystem.allowRead.filter((path) => !isNameDenied(path))
+    : sandbox.settings.filesystem.allowRead;
   const entries = new Map<string, Access>();
   const put = (key: string, access: Access): void => {
     const held = entries.get(key);
@@ -176,7 +191,12 @@ function filesystemOf(sandbox: LaneSandboxSpec): Record<string, Access> {
     )
   )
     grant(agentsDir, 'write');
-  for (const path of denyRead) if (path !== '/') grant(path, 'deny');
+  for (const path of denyRead) {
+    if (path === '/') continue;
+    // A name glob (`ENV_NAME_DENIES`) is no path: it goes out as the deny globs.
+    if (machine && isPattern(path)) for (const glob of secretGlobs(path)) put(glob, 'deny');
+    else grant(path, 'deny');
+  }
   // A toolchain version installed after the session starts lies under a listed dir's `read`; these
   // keep its npmrcs closed (live-checked) and its `etc` with what lies in it, by `<glob>/*`.
   for (const entry of sandbox.secretPatterns)
@@ -226,7 +246,11 @@ function filesystemOf(sandbox: LaneSandboxSpec): Record<string, Access> {
     } else narrow(path, writable, denyRoots);
     narrow(real, realWritable, realDenyRoots);
   }
-  return { [MINIMAL]: 'read', ...Object.fromEntries(entries) };
+  return {
+    [MINIMAL]: 'read',
+    ...(machine ? { [ROOT]: 'read' as const } : {}),
+    ...Object.fromEntries(entries),
+  };
 }
 
 /**

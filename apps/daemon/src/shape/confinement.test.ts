@@ -956,3 +956,108 @@ describe('judgeShapeCall by the session’s judge', () => {
     }
   });
 });
+
+describe('judgeShapeCall on the open read base', () => {
+  let open: ShapeAccess;
+  beforeEach(() => {
+    const home = access.home;
+    const sibling = join(root, 'sibling');
+    mkdirSync(join(home, 'Library', 'Application Support'), { recursive: true });
+    mkdirSync(sibling, { recursive: true });
+    writeFileSync(join(sibling, '.env'), 'TOKEN=1');
+    writeFileSync(join(sibling, 'readme.md'), 'hi');
+    writeFileSync(join(sibling, '.dev.vars'), 'TOKEN=1');
+    writeFileSync(join(root, 'outside', 'prod.txt'), 'TOKEN=1');
+    writeFileSync(join(access.checkout, '.env.example'), 'TOKEN=');
+    mkdirSync(join(root, 'outside', 'deep'), { recursive: true });
+    symlinkSync(join(root, 'outside', 'deep'), join(access.filesDir, 'hop'));
+    writeFileSync(join(home, '.zsh_history'), 'ls');
+    writeFileSync(join(home, 'Library', 'Application Support', 'x'), 'x');
+    symlinkSync(join(sibling, '.env'), join(root, 'outside', 'notes'));
+    symlinkSync(join(root, 'outside', 'prod.txt'), join(root, 'outside', '.env'));
+    open = {
+      ...access,
+      protectedReads: [access.protectedReads[0] ?? '', join(home, '.ssh')],
+      secretPatterns: [join(home, 'tools', '*', 'etc')],
+      openReads: {
+        scope: 'machine',
+        projects: [access.checkout, sibling],
+        secretFiles: [join(sibling, '.env'), join(sibling, '.dev.vars')],
+        credentialStores: [join(home, '.ssh'), join(home, '.zsh_history')],
+        closedRegions: [join(home, 'Library'), '/Volumes'],
+        templates: [],
+      },
+    };
+  });
+
+  const refusal = (verdict: ReturnType<typeof judgeShapeCall>): string =>
+    verdict.decision === 'deny' ? verdict.reason : '';
+
+  it.each<[string, string, Record<string, string>, 'allow' | RegExp]>([
+    ['an outside plain file', 'Read', { file_path: 'sibling/readme.md' }, 'allow'],
+    ['a sibling .env', 'Read', { file_path: 'sibling/.env' }, /sibling\/\.env.*secret/],
+    ['a secret by its own path', 'Read', { file_path: 'outside/prod.txt' }, 'allow'],
+    ['a link named .env', 'Read', { file_path: 'outside/.env' }, /secret/],
+    ['a link named notes to a .env', 'Read', { file_path: 'outside/notes' }, /secret/],
+    ['an ssh key', 'Read', { file_path: 'home/.ssh/id_ed25519' }, /secret/],
+    ['the shell history', 'Read', { file_path: 'home/.zsh_history' }, /secret/],
+    [
+      'a closed region',
+      'Read',
+      { file_path: 'home/Library/Application Support/x' },
+      /request_read/,
+    ],
+    ['a glob of home', 'Glob', { path: 'home', pattern: '*' }, 'allow'],
+    [
+      'a glob of a closed region',
+      'Glob',
+      { path: 'home/Library/Application Support', pattern: '*' },
+      /request_read/,
+    ],
+    ['a grep outside the checkout', 'Grep', { path: 'sibling', pattern: 'x' }, /rg in a command/],
+    ['a grep of the checkout', 'Grep', { path: 'checkout/src', pattern: 'a' }, 'allow'],
+    ['the checkout template', 'Read', { file_path: 'checkout/.env.example' }, 'allow'],
+    ['an outside .dev.vars', 'Read', { file_path: 'sibling/.dev.vars' }, /secret/],
+    ['a toolchain secret pattern', 'Read', { file_path: 'home/tools/v1/etc/npmrc' }, /secret/],
+    [
+      'a grep through a link and ..',
+      'Grep',
+      { path: 'shapes/shp_own/files/hop/..', pattern: 'x' },
+      /rg in a command/,
+    ],
+  ])('%s', (_name, tool, input, want) => {
+    const resolved = Object.fromEntries(
+      Object.entries(input).map(([key, value]) => [
+        key,
+        key === 'file_path' || key === 'path' ? `${root}/${value}` : value,
+      ]),
+    );
+    const verdict = judgeShapeCall(call(tool, resolved), open);
+    if (want === 'allow') expect(verdict.decision).toBe('allow');
+    else expect(refusal(verdict)).toMatch(want);
+  });
+
+  it('still asks about a checkout secret a card may open, which the open base would otherwise allow', () => {
+    const secret = join(access.checkout, 'config', 'token.json');
+    mkdirSync(join(access.checkout, 'config'), { recursive: true });
+    writeFileSync(secret, 'x');
+    const judge = fileAccessJudge({
+      checkout: access.checkout,
+      home: access.home,
+      protectedReads: access.protectedReads,
+      secretFiles: [secret],
+      secretsOnCard: [secret],
+      readList: [],
+      ...(open.openReads === undefined ? {} : { openReads: open.openReads }),
+      configDir: join(root, 'tmp', 'no-claude-config'),
+      providerSessionId: null,
+      sandboxTemp: { roots: access.sandboxRoots, own: join(root, 'tmp', '10db-ownabc') },
+    });
+    expect(judge.readAsk('Read', { file_path: secret })).not.toBeNull();
+  });
+
+  it('keeps today’s refusal without the open read set', () => {
+    const verdict = judgeShapeCall(call('Read', { file_path: path('sibling/readme.md') }), access);
+    expect(refusal(verdict)).toContain('a Shape session reads only those');
+  });
+});

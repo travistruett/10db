@@ -1,5 +1,6 @@
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { query } from '@anthropic-ai/claude-agent-sdk';
 import { idUuid, mintId, type ToolCallView, signInHarnessOf } from '@10db/contracts';
 import type { AccountRow } from '@10db/db';
 import { HARNESS_PLUGIN_DIR } from '@10db/harness';
@@ -8,6 +9,7 @@ import {
   createMemoryKeychain,
   createTempRepo,
   homeOutsideTemp,
+  tempDir,
   type TempDir,
   testPolicy,
 } from '../../test/fixtures';
@@ -22,6 +24,8 @@ import {
   signInAgentOf,
 } from '../environment';
 import { createLogger, silentLogger } from '../log';
+import { buildLaneProfile, ENV_NAME_DENIES, OpenReadsScope } from '../sandbox';
+import { openReadsProblem, readLoadedSettings } from './claude-settings-loaded';
 import { createClaudeAdapter } from './index';
 import type { AgentAdapter, SessionEvent } from './types';
 
@@ -416,4 +420,92 @@ describe.skipIf(!live)('Claude adapter, live', () => {
     expect(types.indexOf('turn_complete')).toBeGreaterThan(0);
     expect(events.at(-1)).toMatchObject({ type: 'ended', reason: 'stopped' });
   }, 120_000);
+  // The release check for an attended chat's open read profile (`sandbox/open-reads.ts`): Claude Code must
+  // report the name globs in force and enforce them. A release that lists the glob and doesn't enforce it fails
+  // here, and 10db holds the release.
+  it('enforces the open read profile: a .env in an unlisted folder is refused and a plain file reads', async () => {
+    const claudePath = await liveClaude();
+    const repo = createTempRepo();
+    const unlisted = tempDir('unlisted');
+    const home = tempDir('home');
+    const scratch = tempDir('scratch');
+    const folder = realpathSync(unlisted.path);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, '.env'), 'OPEN_PROFILE_SECRET=1\n');
+    writeFileSync(join(folder, 'notes.txt'), 'OPEN_PROFILE_PLAIN=1\n');
+    const adapter = createClaudeAdapter({
+      claudePath,
+      pluginDir: HARNESS_PLUGIN_DIR,
+      logger: silentLogger,
+    });
+    const { launch, cleanup } = await liveLaunch(adapter, repo.path, 'claude-haiku-5-5');
+    const checkout = realpathSync(repo.path);
+    const profile = buildLaneProfile({
+      checkout,
+      tmpDir: realpathSync(scratch.path),
+      home: realpathSync(home.path),
+      protectedReads: [],
+      secretFiles: [],
+      toolchainSecrets: [],
+      toolchainReads: [],
+      toolchainPatterns: [],
+      allowedDomains: [],
+      readList: [],
+      extraReads: [],
+      extraWrites: [],
+      denyWrites: [],
+      sandboxRoots: [],
+      ownFiles: [],
+      setupReads: [],
+      setupSecrets: [],
+      loopback: false,
+      deniedEnvNames: [],
+      openReads: {
+        scope: OpenReadsScope.Machine,
+        projects: [checkout],
+        secretFiles: [],
+        credentialStores: [],
+        closedRegions: [],
+        templates: [],
+      },
+    });
+    const command = `cat '${join(folder, 'notes.txt')}'; echo "plain=$?"; cat '${join(folder, '.env')}'; echo "env=$?"`;
+    const q = query({
+      prompt: `Run exactly this one Bash command, with no changes, then reply DONE:\n${command}`,
+      options: {
+        cwd: checkout,
+        model: launch.model,
+        pathToClaudeCodeExecutable: claudePath,
+        env: launch.env,
+        settingSources: [],
+        strictMcpConfig: true,
+        sandbox: profile,
+        permissionMode: 'bypassPermissions',
+        allowDangerouslySkipPermissions: true,
+        maxTurns: 6,
+      },
+    });
+    let loaded: unknown;
+    const results: string[] = [];
+    for await (const message of q) {
+      loaded ??= await readLoadedSettings(q);
+      if (message.type === 'user' && Array.isArray(message.message.content))
+        for (const block of message.message.content)
+          if (block.type === 'tool_result')
+            results.push(
+              typeof block.content === 'string' ? block.content : JSON.stringify(block.content),
+            );
+    }
+    cleanup();
+    repo.cleanup();
+    for (const dir of [unlisted, home, scratch]) dir.cleanup();
+
+    // The settings Claude Code reports hold the sandbox and each glob, as `openReadsProblem` wants.
+    expect(openReadsProblem(loaded, [], ENV_NAME_DENIES)).toBeNull();
+    const output = results.join('\n');
+    expect(output).toContain('OPEN_PROFILE_PLAIN=1');
+    expect(output).toContain('plain=0');
+    expect(output).not.toContain('OPEN_PROFILE_SECRET');
+    expect(output).not.toContain('env=0');
+  }, 180_000);
 });

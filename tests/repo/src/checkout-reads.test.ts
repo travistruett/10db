@@ -135,6 +135,7 @@ const BY_PATH: Record<string, string> = {
   'self-update/build-info.ts': BUNDLE,
   'self-update/script-installer.ts': DATA_DIR,
   'session-setup/installed-plugins.ts': BUILDER_HOME,
+  'session-setup/imports.ts': `${BUILDER_HOME}; a target inside a lane-writable root opens by openInRoot`,
   'session-setup/instructions.ts': `${BUILDER_HOME}; checkout files open by openInRoot`,
   'session-setup/skill-listing.ts': BUILDER_HOME,
   'session-setup/your-mcp-config.ts': BUILDER_HOME,

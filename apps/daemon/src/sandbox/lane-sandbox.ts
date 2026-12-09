@@ -39,10 +39,13 @@ import {
   type SandboxedMcpServer,
   type StdioMcpServer,
 } from './mcp-sandbox';
+import { openReadsFor, OpenReadsScope, withGrantedSecrets, type OpenReads } from './open-reads';
 import {
   buildLaneProfile,
   readListOverSandboxRoots,
   SandboxProfileError,
+  SYSTEM_READS,
+  type LaneProfileInput,
   type LaneSandboxSettings,
 } from './profile';
 import {
@@ -136,10 +139,19 @@ export interface LaneSandboxSpec {
   readonly disallowedTools: readonly string[];
   /**
    * The toolchain's secret patterns (`ToolchainAccess.secretPatterns`), for a runtime that opens by
-   * path, such as Codex's. Kept out of `settings`: srt's `denyRead` takes no glob, and the kernel
-   * already keeps what they name closed, since no read pattern matches it.
+   * path, such as Codex's. A closed profile keeps them out of `settings`: srt's `denyRead` takes no glob,
+   * and the kernel already keeps what they name closed, since no read pattern matches it. An open base
+   * (`openReads`) has no `/` deny to do that, so its `settings` carry them as the globs proven on the
+   * pinned binary.
    */
   readonly secretPatterns: readonly string[];
+  /** The read set an attended chat's `settings` opens; null for every other session. */
+  readonly openReads: OpenReads | null;
+  /**
+   * Today's closed profile for the same session, which the start check falls back to when Claude Code
+   * doesn't report the open one in force; null without `openReads`.
+   */
+  readonly closedSettings: LaneSandboxSettings | null;
   /** Permission rules that make Claude Code ask before the call, whatever the allow rules say. */
   readonly askRules: readonly string[];
 }
@@ -149,6 +161,10 @@ export interface LaneSession {
   readonly spec: LaneSandboxSpec;
   /** A live view: `providerSessionId` follows `setProviderSession`. */
   readonly fileAccess: FileAccessContext;
+  /** The read set the session's commands open, or null: a closed profile. */
+  readonly openReads: OpenReads | null;
+  /** Why an attended chat got the closed profile (a folder that can't be listed, a link), for its note. */
+  readonly openReadsClosed?: string;
   readonly tmpDir: string;
   /** Every variable the sandboxed shell has: the session env's, and those it leaves out. */
   readonly commandEnv: Readonly<Record<string, string>>;
@@ -246,6 +262,14 @@ export interface LaneSessionInput {
   readonly repository?: false;
   /** A chat's session may run a command outside its sandbox when the hook and the builder allow it. */
   readonly allowUnsandboxedCommands?: boolean;
+  /**
+   * An attended chat's commands read the Mac but secrets (`machine`), or the registered projects (`projects`).
+   * `projects` are the registered projects' checkouts, never worktrees. Absent: the closed base.
+   */
+  readonly openReads?: {
+    readonly scope: OpenReadsScope;
+    readonly projects: readonly string[];
+  };
   /**
    * A person is in the session (a pass): a Read of one of the checkout's `.env*` files asks the
    * builder on a card instead of being refused, as in Claude Code. The kernel still denies them to
@@ -740,7 +764,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1',
           CLAUDE_ENV_FILE: envFile,
         };
-        const settings = buildLaneProfile({
+        const profile: LaneProfileInput = {
           ...(input.allowUnsandboxedCommands === true ? { allowUnsandboxedCommands: true } : {}),
           checkout,
           tmpDir,
@@ -778,7 +802,59 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             { ...input.env, ...env },
             new Set([...(dockerNames ?? []), ...Object.keys(budget)]),
           ),
-        });
+        };
+        const closedSettings = buildLaneProfile(profile);
+        let openReads: OpenReads | null = null;
+        let openReadsClosed: string | undefined;
+        let settings = closedSettings;
+        if (input.openReads !== undefined) {
+          // A link target may hold none of what a session reads.
+          const needed = [
+            deps.home,
+            ...input.checkouts,
+            tmpDir,
+            ...SYSTEM_READS,
+            ...profile.extraReads,
+            ...toolchain.reads,
+            ...readList,
+          ];
+          const found = await openReadsFor({
+            checkout,
+            projects: input.openReads.projects,
+            home: deps.home,
+            scope: input.openReads.scope,
+            needed,
+          });
+          if (found.kind === 'closed') openReadsClosed = found.why;
+          else {
+            try {
+              const reads = await withGrantedSecrets(found.reads, {
+                grants: [
+                  ...readList,
+                  ...planReads,
+                  ...(found.reads.scope === OpenReadsScope.Machine ? toolchain.reads : []),
+                ],
+                regions: [...protectedList, ...sandboxRoots, ...found.reads.closedRegions],
+                // A store the session's own reads name stays open: Docker's client reads its config.
+                reads: docker?.reads ?? [],
+              });
+              settings = buildLaneProfile({
+                ...profile,
+                openReads: reads,
+                secretPatterns: toolchain.secretPatterns,
+              });
+              openReads = reads;
+            } catch (error) {
+              if (!(error instanceof SandboxProfileError)) throw error;
+              openReadsClosed = error.message;
+            }
+          }
+          if (openReads === null)
+            deps.log?.warn(
+              { projectId: input.project.id, why: openReadsClosed },
+              "an attended chat's open read profile could not be built, so it runs on the closed profile",
+            );
+        }
         // The config dir and its ancestors stay readable to the file tools, which open the
         // session's own saved tool results there; the guard, the broker and the kernel hold them.
         // A task with pictures, and the setup's reads, keep the way down to them open, and Claude
@@ -787,10 +863,25 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
         const pictures =
           input.taskFiles !== undefined && existsSync(input.taskFiles) ? input.taskFiles : null;
         const openInside = [...(pictures === null ? [] : [pictures]), ...setupReads, ...planReads];
-        const deniedToFileTools = protectedList
+        // An open chat's file tools keep its closed regions, credential stores and secret files closed
+        // too, for the Grep inside a checkout; a stored Read rule's folder opens in a region as a setup read
+        // does. No name glob rule is added: it would close `.env.example` to the Read tool.
+        // A checkout under a closed region (an external disk, iCloud Drive) keeps the way down to it open.
+        const reopened = [
+          ...openInside,
+          ...(openReads === null
+            ? []
+            : [...readList, checkout, input.project.repoPath, ...input.checkouts]),
+        ];
+        const deniedToFileTools = [
+          ...protectedList,
+          ...(openReads === null
+            ? []
+            : [...openReads.credentialStores, ...openReads.closedRegions]),
+        ]
           .filter((path) => !isEqualOrUnder(input.configDir, path))
           .flatMap((path) => {
-            const open = openInside.filter((target) => isEqualOrUnder(target, path));
+            const open = reopened.filter((target) => isEqualOrUnder(target, path));
             return open.length === 0 ? [path] : besideTheWays(path, open);
           });
         mcp = sandboxMcpServers({
@@ -845,7 +936,9 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             ]),
             // Every secret stays denied to the file tools, Grep and Glob among them, even where a
             // person may allow a Read: that Read is served from a copy (`secretReadsDir`).
-            ...[...secretFiles, ...setupSecrets].flatMap(secretReadRules),
+            ...[...secretFiles, ...setupSecrets, ...(openReads?.secretFiles ?? [])].flatMap(
+              secretReadRules,
+            ),
             // A toolchain version installed later keeps its `etc` and npmrcs closed too.
             ...toolchain.secretPatterns.flatMap((entry) => [
               `Read(${ruleScope(entry)})`,
@@ -853,6 +946,8 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             ]),
           ],
           secretPatterns: toolchain.secretPatterns,
+          openReads,
+          closedSettings: openReads === null ? null : closedSettings,
           // A lane nobody watches writes the checkout's agent config without a card:
           // none of it runs before the builder approves it. Editor config runs when the builder
           // opens the folder, so it still asks.
@@ -875,6 +970,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           secretPatterns: toolchain.secretPatterns,
           ...(secretsOnCard.length === 0 ? {} : { secretsOnCard }),
           readList,
+          ...(openReads === null ? {} : { openReads }),
           systemDocRoots: SYSTEM_DOC_ROOTS,
           ...(input.taskFiles === undefined ? {} : { filesDir: input.taskFiles }),
           configDir: input.configDir,
@@ -900,6 +996,8 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
         return {
           spec,
           fileAccess,
+          openReads,
+          ...(openReadsClosed === undefined ? {} : { openReadsClosed }),
           tmpDir,
           commandEnv,
           ...(deps.coreBudget === undefined
