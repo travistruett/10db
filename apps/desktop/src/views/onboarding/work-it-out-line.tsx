@@ -1,5 +1,6 @@
 import { AppPreviewHealthState, OnboardingState, type ProjectId } from '@10db/contracts';
 import { Button, Group, Text } from '@mantine/core';
+import { useNavigate } from '@tanstack/react-router';
 import { isRunning, useAppStatuses } from '../../daemon/onboarding-queries';
 
 /** What the start page's line says about the project's app, or null when there is nothing to say. */
@@ -25,21 +26,32 @@ export function workItOutLine(
 export function WorkItOutLine({
   projectId,
   open,
-  onToggle,
 }: {
   readonly projectId: ProjectId;
+  /** Whether the checklist is open; the address holds it (`?workItOut`), so a notification can open it too. */
   readonly open: boolean;
-  readonly onToggle: () => void;
 }) {
+  const navigate = useNavigate();
   const status = useAppStatuses().data?.find((s) => s.projectId === projectId);
-  const line = status === undefined ? null : workItOutLine(status.state, status.health);
+  const found = status === undefined ? null : workItOutLine(status.state, status.health);
+  // An open checklist can always be closed, whatever the line would say.
+  const line = found ?? (open ? { words: '', action: '' } : null);
   if (line === null) return null;
   return (
     <Group gap="xs" wrap="nowrap" data-work-it-out-line>
       <Text size="sm" c="dimmed">
         {line.words}
       </Text>
-      <Button variant="subtle" size="compact-xs" onClick={onToggle}>
+      <Button
+        variant="subtle"
+        size="compact-xs"
+        onClick={() => {
+          void navigate({
+            to: '/workbench',
+            search: open ? {} : { workItOut: true },
+          });
+        }}
+      >
         {open ? 'Hide Checklist' : line.action}
       </Button>
     </Group>

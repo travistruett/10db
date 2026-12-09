@@ -785,7 +785,13 @@ import {
 } from '../evals';
 import { droppingEdgeWrite, droppingWrite } from './release-dependents';
 import { runLsof } from '../lsof';
-import { createOnboarding, createProver, leftoversOf, watchStacks } from '../onboarding';
+import {
+  createOnboarding,
+  createProver,
+  leftoversOf,
+  STOPPED_SENTENCE,
+  watchStacks,
+} from '../onboarding';
 import { createServices } from './services';
 import {
   allSandboxRootsOf,
@@ -4597,9 +4603,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         clearOnboardingCard(cards, projectId, 'The project was removed');
         return;
       }
-      if (run.state === OnboardingState.Proved || run.state === OnboardingState.Failed)
+      // A run the builder stopped leaves no card: it only closes an earlier outcome's.
+      const stopped = run.failure?.sentence === STOPPED_SENTENCE;
+      if (
+        run.state === OnboardingState.Proved ||
+        (run.state === OnboardingState.Failed && !stopped)
+      )
         raiseOnboardingCard(cards, run, getProject(db, projectId).name);
-      else clearOnboardingCard(cards, projectId, "The project's app is worked out and committed");
+      else clearOnboardingCard(cards, projectId, 'A newer run has ended');
     },
     prover: createProver({
       runtime: copyAppRuntime,

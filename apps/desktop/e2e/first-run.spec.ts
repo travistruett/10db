@@ -76,6 +76,19 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(create).toBeEnabled();
   await create.click();
 
+  // Create returned at once and the step turned into the checklist: what 10db read shows while the app is
+  // being proved. Keep Going in the Background (still there, so the run has not ended) leaves the first run.
+  const firstChecklist = page.locator('[data-onboarding-state]');
+  await expect(firstChecklist.getByText('Read the repository')).toBeVisible();
+  await expect(firstChecklist.getByText(/Makefile has/)).toBeVisible();
+  const keepGoing = firstChecklist.getByRole('button', { name: 'Keep Going in the Background' });
+  await expect(keepGoing).toBeVisible();
+  const posted = page.waitForResponse(
+    (res) => res.request().method() === 'POST' && res.url().endsWith('/onboarding/background'),
+  );
+  await keepGoing.click();
+  expect((await posted).status()).toBe(204);
+
   // The first run gives way to the app: the Board opens on the new project, and a reload keeps it.
   await expect(page.getByRole('heading', { name: 'Welcome to 10db' })).toBeHidden();
   await expect(page.getByRole('link', { name: 'Board', exact: true })).toHaveAttribute(
@@ -89,18 +102,14 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   );
   await expect(page.getByRole('heading', { name: 'Welcome to 10db' })).toBeHidden();
 
-  // Create returned at once: the project is usable while 10db works its app out behind it. Settings shows
-  // what it read, and Keep Going leaves a ring in the sidebar.
+  // The run goes on behind the Board: the sidebar's ring shows it, then the red ring of its failure.
+  await expect(page.getByRole('img', { name: 'Working out the app' })).toBeVisible();
+  await expect(page.getByRole('img', { name: "The app doesn't work" })).toBeVisible({
+    timeout: 120_000,
+  });
+  await page.screenshot({ path: `${process.env['E2E_SHOTS'] ?? '/dev/null'}/running.png` });
   await page.goto('/settings/pages-and-pictures');
   const checklist = page.locator('[data-onboarding-state]');
-  await expect(checklist.getByText('Read the repository')).toBeVisible();
-  await expect(checklist.getByText(/Makefile has/)).toBeVisible();
-  await page.screenshot({ path: `${process.env['E2E_SHOTS'] ?? '/dev/null'}/running.png` });
-  await checklist.getByRole('button', { name: 'Keep Going in the Background' }).click();
-  await expect(page.getByRole('img', { name: 'Working out the app' })).toBeVisible();
-  await expect(
-    page.getByRole('img', { name: /^(The app doesn't work|The app works)$/ }),
-  ).toBeVisible({ timeout: 120_000 });
   // The e2e daemon runs no browser, so the run ends at its start with a sentence and one Inbox item.
   await expect(checklist.getByText(/pictures need the sandbox's roots/)).toBeVisible();
   await page.screenshot({ path: `${process.env['E2E_SHOTS'] ?? '/dev/null'}/failed.png` });
@@ -131,6 +140,14 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(page.getByRole('button', { name: /e2e-first-run's app is worked out/ })).toHaveCount(
     1,
   );
+  // The start page is mounted with the checklist closed; its line opens the checklist through the address.
+  await page.goto('/workbench');
+  await expect(page.locator('[data-onboarding-state]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Review' }).click();
+  await expect(page.locator('[data-onboarding-state]')).toBeVisible();
+  await page.screenshot({ path: `${process.env['E2E_SHOTS'] ?? '/dev/null'}/mounted.png` });
+  // The Inbox item's See the Proof opens the same checklist from another view.
+  await page.goto('/inbox');
   await page.getByRole('button', { name: 'See the Proof' }).click();
   const proof = page.locator('[data-onboarding-proof]');
   await expect(proof.getByRole('img', { name: "The app's first page, signed in" })).toBeVisible();

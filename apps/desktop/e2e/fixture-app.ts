@@ -10,7 +10,7 @@ const STOP = "try{process.kill(Number(require('fs').readFileSync('.server.pid','
 export const FIXTURE_APP_FILES: Readonly<Record<string, string>> = {
   Makefile: [
     'up:',
-    '\t@sleep 3',
+    '\t@sleep 8',
     `\t@node -e "${SPAWN}"`,
     '\t@echo http://127.0.0.1:$${PORT}',
     '',

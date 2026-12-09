@@ -54,6 +54,7 @@ import { WorkbenchSetup } from './setup/workbench-setup';
 import { WorkbenchSetupModal } from './setup/setup-modal';
 import { newPagesOf } from './setup/setup-rules';
 import { WorkItOut } from '../onboarding/work-it-out';
+import { WorkItOutLine } from '../onboarding/work-it-out-line';
 import { StartPass } from './start-pass';
 import type { WorkbenchSearch } from './workbench-search';
 
@@ -167,6 +168,21 @@ function closeFinished(before: PassDto | null, after: PassDto | null): PassDto |
  * while no pass is open, else the pass's header over its workspace.
  */
 export function WorkbenchScreen(props: WorkbenchScreenProps) {
+  // The checklist follows the address, above whichever state the Workbench is in: a notification, a card or the
+  // start page's line opens it, whether or not a pass is open.
+  return (
+    <>
+      {props.search.workItOut === true ? (
+        <Paper withBorder radius="md" px="md" py="sm" mb="md" aria-label="Work It Out">
+          <WorkItOut projectId={props.project.id} place="workbench" />
+        </Paper>
+      ) : null}
+      <WorkbenchBody {...props} />
+    </>
+  );
+}
+
+function WorkbenchBody(props: WorkbenchScreenProps) {
   const { project, live, start, tasks, inbox, search, goalPages, now, newPages } = props;
   const { onSelect, renderWorkspace, actions } = props;
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -192,11 +208,7 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
   if (!hasPages && !holding)
     return (
       <Stack gap="md">
-        {search.workItOut === true ? (
-          <Paper withBorder radius="md" px="md" py="sm" aria-label="Work It Out">
-            <WorkItOut projectId={project.id} place="workbench" />
-          </Paper>
-        ) : null}
+        <WorkItOutLine projectId={project.id} open={search.workItOut === true} />
         <WorkbenchSetup project={project} />
       </Stack>
     );

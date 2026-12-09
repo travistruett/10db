@@ -1,5 +1,6 @@
 import {
   AppPreviewHealthState,
+  OnboardingRowState,
   OnboardingState,
   type ProjectAppStatusDto,
   type ProjectId,
@@ -41,7 +42,9 @@ const WORDS: Readonly<Record<AppStatusKind, string>> = {
 function Ring({ projectId }: { readonly projectId: ProjectId }) {
   const run = useOnboarding(projectId);
   const rows = run.data?.rows ?? [];
-  const done = rows.filter((row) => row.state === 'passed' || row.state === 'skipped').length;
+  const done = rows.filter(
+    (row) => row.state === OnboardingRowState.Passed || row.state === OnboardingRowState.Skipped,
+  ).length;
   const value = rows.length === 0 ? 10 : Math.max(10, (done / rows.length) * 100);
   return (
     <RingProgress

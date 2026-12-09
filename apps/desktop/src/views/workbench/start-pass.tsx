@@ -12,7 +12,6 @@ import { Button, Code, Divider, Group, Paper, Stack, Text } from '@mantine/core'
 import { IconSparkles } from '@tabler/icons-react';
 import { Fragment, useState, type ReactNode } from 'react';
 import { AppPreviewHealthLine } from '../settings/app-preview-health-line';
-import { WorkItOut } from '../onboarding/work-it-out';
 import { WorkItOutLine } from '../onboarding/work-it-out-line';
 import { PageList } from './page-list';
 import { StartLines } from './start-lines';
@@ -30,11 +29,11 @@ export interface StartPassProps {
   /** Now, in epoch milliseconds. */
   readonly now: number;
   readonly onStart: (request: PassOpenRequest) => void;
+  /** Whether the Work It Out checklist is open above the page (the address says so). */
+  readonly workItOut: boolean;
   readonly starting: boolean;
   /** Why the daemon refused the last Start Pass; said beside the button. */
   readonly error: string | null;
-  /** Opens with the Work It Out checklist showing: a notification or an Inbox card named it. */
-  readonly workItOut?: boolean;
   /** What the setup found, and how to open it; null when there is no setup to open. */
   readonly setUp?: {
     /** The pages the repository has that the project lacks and the builder has not left out. */
@@ -75,7 +74,7 @@ function foundPagesLine(pages: readonly PageRow[]): ReactNode {
  */
 export function StartPass(props: StartPassProps) {
   const { project, start, tasks, initial, goalId, now, onStart, starting, error, setUp } = props;
-  const [checklist, setChecklist] = useState(props.workItOut === true);
+  const open = props.workItOut;
   const joinable = joinableTasks(tasks, project.areas);
   const [ticks, setTicks] = useState<PickTicks>(() => ({
     pages: initial.pages.filter((page) => start.pages.some((p) => p.area === page)),
@@ -106,11 +105,6 @@ export function StartPass(props: StartPassProps) {
           </Group>
         </Paper>
       )}
-      {checklist ? (
-        <Paper withBorder radius="md" px="md" py="sm" aria-label="Work It Out">
-          <WorkItOut projectId={project.id} place="workbench" />
-        </Paper>
-      ) : null}
       <Stack
         gap="lg"
         // The bar stays at the panel's foot while the lists scroll under it, so Start Pass is always in view.
@@ -127,13 +121,7 @@ export function StartPass(props: StartPassProps) {
         <Group justify="space-between" align="center" gap="lg" wrap="nowrap" data-start-bar>
           <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
             <AppPreviewHealthLine projectId={project.id} linkToSettings hideWhenOff />
-            <WorkItOutLine
-              projectId={project.id}
-              open={checklist}
-              onToggle={() => {
-                setChecklist(!checklist);
-              }}
-            />
+            <WorkItOutLine projectId={project.id} open={open} />
             <StartLines start={start} />
             {refusal === null ? null : (
               <Text size="sm" c="red" role="alert">

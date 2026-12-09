@@ -224,6 +224,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
           row.step === OnboardingStep.Read ? row : { ...row, state: OnboardingRowState.Skipped },
         ),
       });
+      const settled = readRecord(deps.state.db, projectId);
+      if (settled !== null) deps.ended?.(projectId, runDto(settled, deps.clock.now()));
       return;
     }
     // The proof follows at once: the Copy row is the one running.
@@ -523,7 +525,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         ),
         failure: { step, sentence: STOPPED_SENTENCE, tail: '', repairBlocked: null },
       });
-      return runDto(readRecord(deps.state.db, projectId) ?? stopped, deps.clock.now());
+      const ended = runDto(readRecord(deps.state.db, projectId) ?? stopped, deps.clock.now());
+      deps.ended?.(projectId, ended);
+      return ended;
     },
     async speedUp(projectId, stops) {
       const found = readRecord(deps.state.db, projectId);
