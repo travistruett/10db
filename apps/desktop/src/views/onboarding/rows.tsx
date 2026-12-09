@@ -27,7 +27,7 @@ import { stepSentence, foldedSteps } from './repair-words';
 const MARK = 18;
 
 /** One row's mark: done, working, waiting, failed, being fixed or skipped. */
-function Mark({ state }: { readonly state: OnboardingRowState }) {
+export function Mark({ state }: { readonly state: OnboardingRowState }) {
   switch (state) {
     case OnboardingRowState.Passed:
       return (
@@ -91,7 +91,7 @@ function Log({ projectId }: { readonly projectId: ProjectId }) {
 }
 
 /** What shows in the step's one line under its name: the fact it found, what it does now, or what failed. */
-function summaryOf(row: OnboardingRow, run: OnboardingRunDto): string {
+export function summaryOf(row: OnboardingRow, run: OnboardingRunDto): string {
   if (row.state === OnboardingRowState.Fixing) {
     const last = foldedSteps(row.repairSteps).at(-1);
     const count = `${String(row.repairSteps.length)} ${row.repairSteps.length === 1 ? 'step' : 'steps'}`;

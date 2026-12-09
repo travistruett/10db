@@ -14,6 +14,7 @@ import { AppPreviewHealthLine } from '../settings/app-preview-health-line';
 import { WorkItOutLine } from '../onboarding/work-it-out-line';
 import { FoundPages } from './found-pages';
 import { PageList } from './page-list';
+import { SetupCard, useAppNeedsSetup } from './setup-card';
 import { StartLines } from './start-lines';
 import { joinableTasks, openRequest, tickedWords, type PickTicks } from './start-pass-rules';
 
@@ -29,7 +30,7 @@ export interface StartPassProps {
   /** Now, in epoch milliseconds. */
   readonly now: number;
   readonly onStart: (request: PassOpenRequest) => void;
-  /** Whether the Work It Out checklist is open above the page (the address says so). */
+  /** Whether the app-setup checklist is open above the page (the address says so). */
   readonly workItOut: boolean;
   readonly starting: boolean;
   /** Why the daemon refused the last Start Pass; said beside the button. */
@@ -57,8 +58,11 @@ export function StartPass(props: StartPassProps) {
   }));
   const count = ticks.pages.length + ticks.tasks.length;
   const refusal = error ?? start.refusal?.message ?? null;
+  // Getting the app ready belongs to its setup, not to a pass: Start Pass waits for it.
+  const needsSetup = useAppNeedsSetup(project);
   return (
     <Stack gap="lg">
+      <SetupCard project={project} open={open} />
       <PageList
         pages={start.pages}
         tasks={joinable}
@@ -90,7 +94,7 @@ export function StartPass(props: StartPassProps) {
           <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
             <LineGrid>
               <AppPreviewHealthLine projectId={project.id} linkToSettings hideWhenOff inGrid />
-              <WorkItOutLine projectId={project.id} open={open} />
+              <WorkItOutLine projectId={project.id} open={open} card />
               <StartLines start={start} />
             </LineGrid>
             {refusal === null ? null : (
@@ -101,11 +105,11 @@ export function StartPass(props: StartPassProps) {
           </Stack>
           <Group gap="md" wrap="nowrap" style={{ flexShrink: 0 }}>
             <Text size="sm" c="dimmed">
-              {tickedWords(ticks)}
+              {needsSetup ? 'Set up the app first.' : tickedWords(ticks)}
             </Text>
             <Button
               // The daemon would refuse to open now, for the reason beside the button.
-              disabled={count === 0 || start.refusal !== null}
+              disabled={count === 0 || start.refusal !== null || needsSetup}
               loading={starting}
               onClick={() => {
                 onStart(openRequest(ticks, goalId, project.areas));
