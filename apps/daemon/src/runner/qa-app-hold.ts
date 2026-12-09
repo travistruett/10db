@@ -6,6 +6,7 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import type { AppLease, AppRuntime } from '../app-runtime';
+import { maskedProse } from '../pictures';
 import { runtimeAppFor, type RuntimeApp } from '../lane-browser';
 
 /** What a QA step's request to the app runtime came to. */
@@ -37,7 +38,7 @@ export async function holdQaApp(
     { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: runId },
     signal,
   );
-  if (!held.ok) return { kind: 'failed', problem: held.problem };
+  if (!held.ok) return { kind: 'failed', problem: maskedProse(held.problem) };
   const app = runtimeAppFor(held.lease);
   if (app === null) {
     held.lease.release();

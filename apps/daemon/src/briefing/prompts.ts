@@ -1360,9 +1360,11 @@ function runtimeAppSection(runtimeApp: NonNullable<PromptInput['qaRuntimeApp']>)
   const tail =
     'In your verdict list each criterion as met or not met with its evidence; reject for any not met, with numbered steps to reproduce it.';
   if ('problem' in runtimeApp) {
+    const reason = runtimeApp.problem.trim().replace(/[.\s]+$/, '');
+    const why = reason === '' ? 'no reason was given' : reason;
     return [
       head,
-      `10db could not start the app for this copy: ${runtimeApp.problem} Your read-only shell cannot start one, so check each acceptance criterion by reading the code and its end-to-end flows, and list the criteria you could not exercise under "Not verified here", with why. Do not reject for that.`,
+      `10db could not start the app for this copy: ${why}. Your read-only shell cannot start one, so check each acceptance criterion by reading the code and its end-to-end flows, and list the criteria you could not exercise under "Not verified here", with why. Do not reject for that.`,
     ].join(' ');
   }
   return [

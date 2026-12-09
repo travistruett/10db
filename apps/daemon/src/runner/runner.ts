@@ -4269,7 +4269,25 @@ export function createRunner(opts: RunnerOptions): Runner {
     return 'stop';
   }
 
+  /**
+   * A QA step's lease on its copy's app outlives the throws between the hold and the session's own cleanup,
+   * so it is released here whatever the session does; releasing is idempotent.
+   */
   async function runSession(id: WorkstreamId, ctl: Control): Promise<Outcome> {
+    const qaLease = { release: (): void => undefined };
+    try {
+      return await runSessionBody(id, ctl, qaLease);
+    } catch (error) {
+      qaLease.release();
+      throw error;
+    }
+  }
+
+  async function runSessionBody(
+    id: WorkstreamId,
+    ctl: Control,
+    qaLease: { release: () => void },
+  ): Promise<Outcome> {
     const row = withFreshFixEscalated(id, ctl);
     const project = getProject(db, row.projectId);
     const checkout = checkoutOf(db, row);
@@ -4673,10 +4691,13 @@ export function createRunner(opts: RunnerOptions): Runner {
       try {
         qaApp = await holdQaApp(qaRuntime, task.id, id, holding.signal);
       } catch (error) {
-        opts.logger.warn(
-          { workstreamId: id, err: error },
-          "the runtime could not hold the QA step's app",
-        );
+        // A stop that aborts the wait is answered below, not warned about.
+        if (!holding.signal.aborted) {
+          opts.logger.warn(
+            { workstreamId: id, err: error },
+            "the runtime could not hold the QA step's app",
+          );
+        }
         qaApp = { kind: 'failed', problem: 'The app could not be started.' };
       } finally {
         ctl.holdAbort = null;
@@ -4685,6 +4706,16 @@ export function createRunner(opts: RunnerOptions): Runner {
     const releaseQaApp = (): void => {
       if (qaApp?.kind === 'held') qaApp.lease.release();
     };
+    qaLease.release = releaseQaApp;
+    const stoppedInHold = stopRequested(ctl);
+    if (stoppedInHold) {
+      releaseQaApp();
+      return { kind: 'stopped', reason: stoppedInHold, providerSessionId: savedResumeId };
+    }
+    if (pairMoved(ctl, row.projectId)) {
+      releaseQaApp();
+      return { kind: 'moved' };
+    }
     // A subscription's sessions start one at a time until the OAuth refresh race is ruled out.
     let releaseStart: () => void;
     try {
