@@ -40,7 +40,9 @@ export type WorkItOutGate =
  * pull request is not merged) waits on the commit; a project that isn't worked out waits on a run.
  */
 export function workItOutGate(
-  onboarding: Pick<PassOnboarding, 'get' | 'isWorkedOut' | 'passDraft'>,
+  onboarding: Pick<PassOnboarding, 'isWorkedOut' | 'passDraft'> & {
+    get(projectId: ProjectId): Pick<OnboardingRunDto, 'state'> | null;
+  },
   project: Pick<ProjectDto, 'id' | 'repoFile'>,
 ): WorkItOutGate {
   const run = onboarding.get(project.id);
