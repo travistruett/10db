@@ -160,7 +160,7 @@ function climbDefaultLadder(
 }
 
 /**
- * One profile up in intelligence (spec §5.2.5); a pinned step, the top, or the ceiling keeps it. A step
+ * One profile up in intelligence (spec §5.2.5); a pinned step, a model the task names, the top, or the ceiling keeps it. A step
  * that runs the playbook's default pick climbs the default ladder, and one whose profile has no score or cost
  * to compare on climbs the role defaults.
  */
@@ -172,6 +172,12 @@ export function escalateStep(
   if (step.pinned)
     return {
       step: { ...step, reason: `kept ${current} after ${input.why}: pinned` },
+      escalated: false,
+    };
+  // A model the builder named for the task is never left for another; a tier they named still climbs.
+  if (step.chosenByBuilder && step.setting?.kind === 'model')
+    return {
+      step: { ...step, reason: `kept ${current} after ${input.why}: chosen for this task` },
       escalated: false,
     };
   const here = input.profiles.find((p) => p.id === step.profileId);
