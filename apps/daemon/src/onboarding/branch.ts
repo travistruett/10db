@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, parseProjectFile } from '@10db/contracts';
 import type { ProjectFileActions, ProjectId } from '@10db/contracts';
+import { z } from 'zod';
 import type { Git } from '../git';
 
 // The onboarding commit: the draft 10db.json as one commit on the base, kept under `refs/10db/onboarding/<id>`.
@@ -21,10 +22,9 @@ export function draftFileText(draft: ProjectFileActions, over?: string): string 
   let kept: Record<string, unknown> = {};
   if (over !== undefined) {
     try {
-      const parsed: unknown = JSON.parse(over);
-      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed))
-        // The base's file is JSON read from disk, and only its own keys are carried over.
-        kept = { ...(parsed as Record<string, unknown>) };
+      // The base's file is read from git: only an object's own keys are carried over.
+      const parsed = z.record(z.string(), z.unknown()).safeParse(JSON.parse(over));
+      if (parsed.success) kept = parsed.data;
     } catch {
       kept = {};
     }

@@ -126,6 +126,8 @@ export interface Onboarding {
   commit(projectId: ProjectId, signal: AbortSignal): Promise<OnboardingRunDto>;
   /** The file the builder's commit proposes while the base has none; null when no commit is waiting on the base. */
   proposal(projectId: ProjectId): CommittedProposal | null;
+  /** The commit 10db landed in the folder for the builder's Commit; null when there is none. */
+  landedCommit(projectId: ProjectId): string | null;
   /** Called by the 10db.json refresh: the base's file changed, or base moved over these paths. */
   baseRead(
     projectId: ProjectId,
@@ -520,7 +522,13 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     fileChanged: boolean,
   ): Promise<void> {
     const record = readRecord(deps.state.db, projectId);
-    if (record === null || live.has(projectId) || IN_FLIGHT.includes(record.state)) return;
+    if (
+      record === null ||
+      live.has(projectId) ||
+      committing.has(projectId) ||
+      IN_FLIGHT.includes(record.state)
+    )
+      return;
     if (fileChanged) {
       const base = await baseFile(projectId);
       if (base.text === null) return;
@@ -562,6 +570,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
 
   const api: Onboarding = {
     start(projectId, why, options) {
+      if (committing.has(projectId)) throw new ConflictError('10db.json is being committed.');
       const found = readRecord(deps.state.db, projectId);
       if (found !== null && live.has(projectId) && IN_FLIGHT.includes(found.state)) {
         if (options.repair && !found.repairAllowed) save({ ...found, repairAllowed: true });
@@ -596,7 +605,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         tookOver: false,
         notNow: false,
         pending: null,
-        closedSha: null,
+        // A branch an earlier commit left on origin is still 10db's: the next push leases its tip.
+        closedSha: found?.commit?.sha ?? found?.closedSha ?? null,
       };
       // The last proof's picture is not this run's.
       rmSync(picturePath(projectId), { force: true });
@@ -706,7 +716,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         record.branchChanges.length === 1 && record.branchChanges[0] === PROJECT_FILE_NAME;
       return onlyFile ? record.draft : null;
     },
-    commit(projectId, signal) {
+    // The work runs on the daemon's own signal: a window that closes mid-push does not cut it off.
+    commit(projectId) {
       const joined = committing.get(projectId);
       if (joined !== undefined) return joined;
       const found = readRecord(deps.state.db, projectId);
@@ -719,7 +730,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
           commitDeps,
           project,
           runDto(found, deps.clock.now()),
-          signal,
+          stopping.signal,
         );
         return recordCommit(projectId, commit);
       })().finally(() => {
@@ -741,6 +752,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         onlyFile,
         usable: onlyFile || record.commit.kind === OnboardingCommitKind.Folder,
       };
+    },
+    landedCommit(projectId) {
+      const commit = readRecord(deps.state.db, projectId)?.commit;
+      return commit?.kind === OnboardingCommitKind.Folder ? commit.sha : null;
     },
     baseRead(projectId, change) {
       readBase(projectId, change.paths, change.fileChanged).catch((error: unknown) => {
@@ -769,7 +784,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       const current = readRecord(deps.state.db, projectId);
       if (current?.commit === null || current?.commit.url !== record.commit.url) return;
       if (pr.state === PrState.Merged) {
-        save({ ...current, commit: { ...current.commit, merged: true } });
+        // The proposal stays laid over until the base read holds the file: the base is fetched, then read.
+        await deps.git.fetch(project.repoPath, project.baseBranch, net);
+        await readBase(projectId, [], true);
         return;
       }
       // Closed unmerged: the proposal is dropped, the run goes back to proved, and the branch's tip is kept so the
@@ -879,8 +896,12 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
                   await keepDraftRef(deps.git, project.repoPath, project.id, record.tip);
               }
               break;
-            case OnboardingState.Failed:
             case OnboardingState.Committed:
+              // A commit that merged while the daemon was down is found by reading the base once.
+              if (record.commit !== null && !record.commit.merged)
+                await readBase(project.id, [], true);
+              break;
+            case OnboardingState.Failed:
             case OnboardingState.NoApp:
               break;
           }

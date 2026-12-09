@@ -38,6 +38,8 @@ export interface CommitDeps {
     | 'pushCommitTo'
     | 'originBranchTips'
     | 'parentOf'
+    | 'authorNameOf'
+    | 'isAncestor'
     | 'filesChangedBetween'
     | 'commitMessagesSince'
     | 'lastChangeTrailer'
@@ -65,15 +67,27 @@ function onlyTheFile(record: OnboardingRecord): boolean {
   return record.branchChanges.length === 1 && record.branchChanges[0] === PROJECT_FILE_NAME;
 }
 
+/** The name 10db commits under. */
+const AUTHOR_NAME = '10db';
+
 /**
- * Whether a commit found at the proposal's branch is 10db's own proposal: one commit on its parent that changes
- * `10db.json` alone and carries one of the two messages 10db gives it. Git keeps the author out of reach of a
- * cheap read, so the message and the single path stand for it.
+ * Whether a commit found at the proposal's branch is 10db's own proposal: one commit by 10db, on a commit of
+ * origin's base branch, that changes `10db.json` alone and carries one of the two messages 10db gives it. A
+ * branch with anyone's work under the tip is never adopted, so a leased push never drops it.
  */
-async function isOwnProposal(deps: CommitDeps, repo: string, tip: string, net: NetworkCall) {
+async function isOwnProposal(
+  deps: CommitDeps,
+  repo: string,
+  base: string,
+  tip: string,
+  net: NetworkCall,
+) {
   if (!(await deps.git.hasCommit(repo, tip))) await deps.git.fetchCommit(repo, tip, net);
   const parent = await deps.git.parentOf(repo, tip);
-  if (parent === null) return false;
+  const onBase = await deps.git.remoteTrackingCommit(repo, base);
+  if (parent === null || onBase === null || !(await deps.git.isAncestor(repo, parent, onBase)))
+    return false;
+  if ((await deps.git.authorNameOf(repo, tip)) !== AUTHOR_NAME) return false;
   const commits = await deps.git.commitMessagesSince(repo, parent, tip);
   const [only] = commits;
   if (commits.length !== 1 || only === undefined || only.parents.length !== 1) return false;
@@ -82,9 +96,15 @@ async function isOwnProposal(deps: CommitDeps, repo: string, tip: string, net: N
   return changed.length === 1 && changed[0] === PROJECT_FILE_NAME;
 }
 
-function savePending(deps: CommitDeps, record: OnboardingRecord): void {
+/** Notes what a commit is about to do, on the record as it is now. */
+function savePending(
+  deps: CommitDeps,
+  record: OnboardingRecord,
+  pending: NonNullable<OnboardingRecord['pending']>,
+): void {
+  const now = readRecord(deps.state.db, record.projectId) ?? record;
   deps.state.write((ctx) => {
-    writeRecord(ctx, record);
+    writeRecord(ctx, { ...now, pending });
   });
 }
 
@@ -136,10 +156,10 @@ async function commitByPullRequest(
   // or an old proposal of its own is leased as it is; anything else is someone's.
   const known = [record.commit?.sha, record.pending?.sha, record.pending?.expect, record.closedSha];
   if (originTip !== null && originTip !== sha && !known.includes(originTip)) {
-    if (pr?.state !== PrState.Open || !(await isOwnProposal(deps, repo, originTip, ghNet)))
+    if (pr?.state !== PrState.Open || !(await isOwnProposal(deps, repo, base, originTip, ghNet)))
       throw new ConflictError(FOREIGN_BRANCH_SENTENCE);
   }
-  savePending(deps, { ...record, pending: { sha, branch: PROPOSAL_BRANCH, expect: originTip } });
+  savePending(deps, record, { sha, branch: PROPOSAL_BRANCH, expect: originTip });
   const open = pr?.state === PrState.Open ? pr.url : null;
   try {
     if (originTip === sha && open !== null)
@@ -190,7 +210,7 @@ async function commitToFolder(
     signal,
   });
   try {
-    savePending(deps, { ...record, pending: { sha: tip, branch: null, expect: null } });
+    savePending(deps, record, { sha: tip, branch: null, expect: null });
     const landing = await landBranchRange(deps, {
       checkout: project.repoPath,
       lane: { base: project.baseBranch, lane: 'the onboarding commit' },
@@ -237,7 +257,18 @@ export async function commitOnboarding(
     )
   )
     throw new ConflictError('There is no proved setup to commit.');
-  return project.delivery === Delivery.PullRequest
-    ? commitByPullRequest(deps, project, record, record.tip, signal)
-    : commitToFolder(deps, project, record, record.tip, signal);
+  try {
+    return await (project.delivery === Delivery.PullRequest
+      ? commitByPullRequest(deps, project, record, record.tip, signal)
+      : commitToFolder(deps, project, record, record.tip, signal));
+  } catch (error) {
+    // Only an interruption leaves a commit pending for a restart to finish; a refusal or a failure waits for the
+    // builder's next click.
+    const current = readRecord(deps.state.db, record.projectId);
+    if (!signal.aborted && current?.pending != null)
+      deps.state.write((ctx) => {
+        writeRecord(ctx, { ...current, pending: null });
+      });
+    throw error;
+  }
 }

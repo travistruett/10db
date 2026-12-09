@@ -47,6 +47,13 @@ interface ProjectFileDeps {
     projectId: ProjectId,
     change: { readonly fileChanged: boolean; readonly paths: readonly string[] },
   ) => void;
+  /**
+   * The commit 10db landed in the folder for the builder's Commit. A project with no origin has no push to
+   * check its base by, so a file on its local base is used only when it is the file of that commit.
+   */
+  readonly landed?: (projectId: ProjectId) => string | null;
+  /** Told once per base commit that a no-origin project's local base holds a file that is not 10db's own. */
+  readonly baseChanged?: (projectId: ProjectId, branch: string) => void;
   readonly seen?: Map<ProjectId, string | null>;
   /** The text of each project's base file at the last read; null for none. */
   readonly seenFile?: Map<ProjectId, string | null>;
@@ -87,13 +94,33 @@ export async function refreshProjectFile(
     // A project with no origin has no base on one: its own branch is the base, and the file the builder's
     // commit landed there is read back.
     let commit = await deps.git.remoteTrackingCommit(repoPath, baseBranch);
-    if (commit === null && (await deps.git.remoteUrl(repoPath, 'origin')) === null)
+    let local = false;
+    if (commit === null && (await deps.git.remoteUrl(repoPath, 'origin')) === null) {
       commit = await deps.git.branchTip(repoPath, baseBranch);
+      local = true;
+    }
     seenCommit = commit;
     found =
       commit === null
         ? { kind: 'missing' }
         : await deps.git.fileAt(repoPath, commit, PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES);
+    // Lanes write the local base, and the file names commands that run in the builder's folder: only the file
+    // of 10db's own landed commit is taken from it. Any other keeps the last snapshot and tells the builder.
+    if (local && found.kind !== 'missing') {
+      const own = deps.landed?.(projectId) ?? null;
+      const ownFile =
+        own === null
+          ? null
+          : await deps.git.fileAt(repoPath, own, PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES);
+      const same = ownFile?.kind === 'file' && found.kind === 'file' && ownFile.text === found.text;
+      if (!same) {
+        if (deps.seen?.get(projectId) !== seenCommit) {
+          deps.seen?.set(projectId, seenCommit);
+          deps.baseChanged?.(projectId, baseBranch);
+        }
+        return false;
+      }
+    }
   } catch (error) {
     deps.logger.debug({ projectId, err: error }, `${PROJECT_FILE_NAME} not read`);
     return false;
@@ -131,8 +158,8 @@ export async function refreshProjectFile(
     const text = found.kind === 'file' ? found.text : null;
     const seenFile = deps.seenFile ?? new Map<ProjectId, string | null>();
     const knew = seenFile.has(projectId);
-    // The first look at a base that holds a file counts as a change: a commit waiting on it may be merged.
-    const fileChanged = knew ? seenFile.get(projectId) !== text : text !== null;
+    // The first look after a start is no change: it only says what the base holds.
+    const fileChanged = knew && seenFile.get(projectId) !== text;
     seenFile.set(projectId, text);
     let paths: string[] = [];
     if (moved && previous !== null && previous !== undefined && seenCommit !== null) {

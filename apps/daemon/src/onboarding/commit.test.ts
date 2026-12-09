@@ -8,6 +8,7 @@ import { getProject } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { createFolderHold } from '../folder-hold';
+import { PrState } from '../github';
 import { silentLogger } from '../log';
 import { refreshProjectFile } from '../project-file';
 import { makeDraftCommit } from './branch';
@@ -112,6 +113,8 @@ describe('Commit 10db.json through real git', () => {
     expect(refused).toBeInstanceOf(ConflictError);
     expect((refused as Error).message).toContain('10db.json');
     expect(h.git$('rev-parse', 'main')).toBe(moved);
+    // A refusal is not an interruption: nothing is left pending for a restart to finish without a click.
+    expect(readRecord(h.state.db, h.project.id)?.pending).toBeNull();
   });
 
   it('pushes the pull request branch with a lease, refuses a foreign tip, and finds a push a restart cut off', async () => {
@@ -143,6 +146,46 @@ describe('Commit 10db.json through real git', () => {
     expect((refused as Error).message).toBe(FOREIGN_BRANCH_SENTENCE);
     expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(theirs);
     expect(h.gh.prCreates()).toHaveLength(0);
+
+    // A tip that looks like 10db's is adopted only when it is 10db's: on origin's base, by 10db. One on someone's
+    // commit, or by someone else, is left alone; one of 10db's own is leased and its pull request edited.
+    const own = { name: '10db', email: '10db@users.noreply.github.com' };
+    const looksLike = (parent: string, author: { name: string; email: string }) =>
+      h.git.fileCommit(h.repo, {
+        parent,
+        path: '10db.json',
+        text: '{"actions":{}}\n',
+        author,
+        message: 'chore: add 10db.json',
+      });
+    const pull = h.gh.openPr(branch);
+    await h.git.fetchCommit(h.repo, theirs, {
+      env: h.ctx.networkEnv(),
+      timeoutMs: h.ctx.limits.networkTimeoutMs,
+      signal: abort.signal,
+    });
+    for (const impostor of [
+      await looksLike(theirs, own),
+      await looksLike(base, { name: 'Someone', email: 'someone@example.com' }),
+    ]) {
+      h.git$('push', '-f', 'origin', `${impostor}:refs/heads/${branch}`);
+      const turned: unknown = await commitOnboarding(
+        deps(),
+        project(),
+        runOf(),
+        abort.signal,
+      ).catch((error: unknown) => error);
+      expect((turned as Error).message).toBe(FOREIGN_BRANCH_SENTENCE);
+      expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(impostor);
+    }
+    const old = await looksLike(base, own);
+    h.git$('push', '-f', 'origin', `${old}:refs/heads/${branch}`);
+    const adopted = await commitOnboarding(deps(), project(), runOf(), abort.signal);
+    expect(adopted.url).toBe(pull);
+    expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(adopted.sha);
+    expect(h.gh.prCreates()).toHaveLength(0);
+    // The pull request is closed unmerged: the next Commit leases the branch as it is and opens another.
+    h.gh.setState(pull, PrState.Closed);
 
     // A restart between a push and its pull request: the record says what was pending, the branch holds it, and no
     // pull request exists. The next Commit takes the branch as its own and opens the pull request.
@@ -190,13 +233,31 @@ describe('Commit 10db.json through real git', () => {
     expect(project().repoFile).toMatchObject({ from: 'base', proposal: null });
     expect(changes.at(-1)?.fileChanged).toBe(true);
 
-    // A project with no origin reads its own base branch.
+    // A project with no origin has no push to check a file by: one that landed on its local base from a lane is
+    // not used, the project keeps its snapshot and the builder is told once. 10db's own landed Commit is used.
     h.git$('remote', 'remove', 'origin');
     h.commit(
       '10db.json',
       JSON.stringify({ actions: { app: { name: 'Local', command: 'make local' } } }),
     );
-    await refreshProjectFile({ state: h.state, git: h.git, logger: silentLogger }, h.project.id);
+    const asked: string[] = [];
+    let landed: string | null = null;
+    const local = {
+      state: h.state,
+      git: h.git,
+      logger: silentLogger,
+      landed: () => landed,
+      baseChanged: (_id: unknown, branch: string) => {
+        asked.push(branch);
+      },
+      seen: new Map<never, string | null>(),
+    };
+    await refreshProjectFile(local, h.project.id);
+    await refreshProjectFile(local, h.project.id);
+    expect(project().repoFile?.actions.app?.command).toBe('make up');
+    expect(asked).toEqual(['main']);
+    landed = h.git$('rev-parse', 'HEAD');
+    await refreshProjectFile(local, h.project.id);
     expect(project().repoFile?.actions.app?.command).toBe('make local');
   });
 });

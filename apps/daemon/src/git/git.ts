@@ -698,6 +698,8 @@ export interface Git extends ChatGit {
   head(repo: string): Promise<string>;
   /** The first parent of commit `rev`; null for a root commit or a rev that names no commit. */
   parentOf(repo: string, rev: string): Promise<string | null>;
+  /** The author name of commit `rev`; null for a rev that names no commit. */
+  authorNameOf(repo: string, rev: string): Promise<string | null>;
   /** The tree object `rev` names; throws when `rev` names no commit. */
   treeOf(repo: string, rev: string): Promise<string>;
   /**
@@ -5531,6 +5533,14 @@ export function createGit(opts: GitOptions = {}): Git {
     },
     async parentOf(repo, rev) {
       return rev.startsWith('-') ? null : revParse(await pinned(repo), `${rev}^1^{commit}`);
+    },
+    async authorNameOf(repo, rev) {
+      const c = await pinned(repo);
+      const commit = rev.startsWith('-') ? null : await revParse(c, `${rev}^{commit}`);
+      if (commit === null) return null;
+      return (
+        await git(c, ['log', '-1', '--no-show-signature', '--no-mailmap', '--format=%an', commit])
+      ).trim();
     },
     async treeOf(repo, rev) {
       // A rev that starts with a dash would be read as an option by rev-parse.

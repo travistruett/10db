@@ -120,3 +120,38 @@ export function clearOnboardingCard(
   const card = findOpenByFoldKey(deps.state.db, projectId, foldKey(projectId));
   if (card !== undefined) deps.inbox.resolve(card.id, resolved);
 }
+
+/** The card for a project with no origin whose local base holds a 10db.json that 10db did not commit. */
+export function projectFileChangedCardInput(
+  projectId: ProjectId,
+  projectName: string,
+  base: string,
+): FlagInput {
+  return {
+    projectId,
+    workstreamId: null,
+    tier: CardTier.Ask,
+    urgency: Urgency.Normal,
+    closesWhen: {
+      by: 'withdrawn',
+      when: 'the onboarding run is committed, run again or removed (onboarding)',
+    },
+    decision: decidedByBuilder(BuilderOwns.YourHands),
+    title: `10db.json changed on ${base}: Work It Out again to use it`,
+    body: `${projectName}'s ${base} branch holds a 10db.json that 10db did not commit. Its commands would run in your folder, so 10db keeps using the last one until you work the app out again.`,
+    brief: {
+      happened: `${projectName}'s ${base} branch has a 10db.json that 10db did not commit.`.slice(
+        0,
+        200,
+      ),
+      yours: 'Whether the commands that file names may run in your folder is yours.',
+      did: ['Kept the last 10db.json it used.'],
+      ifLeft: 'Nothing changes; the last 10db.json stays in use.',
+    },
+    detail: {
+      [CARD_OPENS]: { to: 'onboarding', projectId, label: 'Work It Out' },
+    },
+    foldKey: `${foldKey(projectId)}:file-changed`,
+    refresh: true,
+  };
+}

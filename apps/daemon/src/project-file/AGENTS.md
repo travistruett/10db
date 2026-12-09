@@ -7,8 +7,10 @@ the file and records it on the project
 - Only origin's base branch is read, at the commit `Git.remoteTrackingCommit` gives for
   `refs/remotes/origin/<base>`, never the folder's HEAD, its working tree or a copy's branch: lanes commit
   there, and what the file names is run. With no such ref nothing is read and Settings rules, except for a
-  project with no `origin` remote, whose own `refs/heads/<base>` is the base: a file the builder's Commit
-  landed in the folder is read back.
+  project with no `origin` remote, whose own `refs/heads/<base>` is the base. Lanes write that branch and the
+  file names commands that run in the builder's folder, so only the file of 10db's own landed Commit
+  (`onboarding.landedCommit`) is taken from it; any other file keeps the last snapshot and raises one Inbox item
+  (`projectFileChangedCardInput`).
 - `toProjectDto` lays the file over Settings, so `appStartCommand`, `devLoginCommand` and
   `copyTeardownCommand` are what runs. What Settings itself holds is `repoFile.settings`.
 - Never write a project's command column from a `ProjectDto` field the file names: that copies the

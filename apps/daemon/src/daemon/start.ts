@@ -450,6 +450,7 @@ import {
   clearOnboardingCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
+  projectFileChangedCardInput,
   raiseOnboardingCard,
   signInNotNowFor,
   settleEndedSignInSetup,
@@ -4129,6 +4130,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     proposal: (projectId) => onboardingOfFiles?.proposal(projectId) ?? null,
     baseRead: (projectId, change) => {
       onboardingOfFiles?.baseRead(projectId, change);
+    },
+    landed: (projectId) => onboardingOfFiles?.landedCommit(projectId) ?? null,
+    baseChanged: (projectId, branch) => {
+      inbox.flag(projectFileChangedCardInput(projectId, getProject(db, projectId).name, branch));
     },
     logger: projectFileLogger,
     // A project the onboarding has a run for is never proposed a file again: the builder's commit is the
