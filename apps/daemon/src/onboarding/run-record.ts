@@ -39,6 +39,18 @@ export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
   tookOver: z.boolean().default(false),
   /** The builder closed the proof's Inbox item without committing; the start page still offers Review. */
   notNow: z.boolean().default(false),
+  /** A commit the builder asked for and that has not finished: what a restart looks for. */
+  pending: z
+    .strictObject({
+      sha: z.string(),
+      branch: z.string().nullable(),
+      /** What the branch held on origin when the push began; the lease the push is made against. */
+      expect: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
+  /** The tip the proposal's branch held when its pull request was closed unmerged; the next push leases it. */
+  closedSha: z.string().nullable().default(null),
 });
 export type OnboardingRecord = z.infer<typeof OnboardingRecord>;
 
@@ -116,6 +128,8 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
     tip: _tip,
     tookOver: _tookOver,
     notNow: _notNow,
+    pending: _pending,
+    closedSha: _closedSha,
     ...run
   } = record;
   const rows = record.rows.map((row, at) => {

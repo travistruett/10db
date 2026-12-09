@@ -13,7 +13,7 @@ export {
 } from './lane-branch';
 export { otherTasksRuns, pathsLanesCommitted } from './lane-committed';
 export { folderOwners } from './folder-owners';
-export { landedRunOf, landLaneWork } from './lane-landing';
+export { landBranchRange, landedRunOf, landLaneWork } from './lane-landing';
 export { laneLandingDetail, recordLanding } from './landing-record';
 export {
   createBaseUpdates,
@@ -45,6 +45,7 @@ export {
   type PassCopyDeps,
   type PassCopyRuns,
 } from './pass-copy';
+export type { PassOnboarding } from './work-it-out-gate';
 export { keptRoot } from './kept-files';
 export { chatWorktreeLosses } from './chat-worktree-losses';
 export { madeWorktreeRoot, worktreePathFor } from './worktree-path';

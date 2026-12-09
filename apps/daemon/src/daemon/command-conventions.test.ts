@@ -79,6 +79,8 @@ describe('projectFileFor', () => {
       },
       copy: null,
       problem: null,
+      from: 'base',
+      proposal: null,
     });
   });
 

@@ -3375,6 +3375,16 @@ export function createApp(deps: ApiDeps) {
         ),
       ),
     )
+    .post('/projects/:projectId/onboarding/commit', async (c) =>
+      c.json(
+        OnboardingRunDto.parse(
+          await deps.services.commitOnboarding(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.raw.signal,
+          ),
+        ),
+      ),
+    )
     .post('/projects/:projectId/onboarding/not-now', (c) => {
       deps.services.notNowOnboarding(ProjectId.parse(c.req.param('projectId')));
       return c.body(null, 204);

@@ -79,6 +79,8 @@ export const PassCopyWaitKind = {
   CutQueue: 'cut_queue',
   Localhost: 'localhost',
   Memory: 'memory',
+  /** The pass's app waits for 10db to work out the project's app (a proof, a commit, or a repair). */
+  WorkItOut: 'work_it_out',
 } as const;
 export type PassCopyWaitKind = ValueOf<typeof PassCopyWaitKind>;
 

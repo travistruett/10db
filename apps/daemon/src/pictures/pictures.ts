@@ -366,6 +366,11 @@ export interface PicturesDeps {
    * repair starts. The app address is probed with `appAnswers`.
    */
   readonly signInRepair?: {
+    /**
+     * Whether 10db is working out the project's app now (noticing, proving or repairing): its setup session may be
+     * editing the sign-in, so no second repair starts beside it.
+     */
+    readonly onboardingRunning?: (projectId: ProjectId) => boolean;
     /** Whether the project's Docker engine answers; null when the project's Docker switch is off. */
     readonly dockerAnswers: (project: ProjectDto) => Promise<boolean | null>;
     /** Starts the repair task inserted in the check's write, once that write has committed. */
@@ -502,6 +507,8 @@ export interface Pictures {
    * most `DROP_WAIT_MS`), so a pass copy's retire never removes the copy from under a picture.
    */
   dropPass(passId: PassId): Promise<void>;
+  /** Asks again the before and the last Ready turn of each of the open pass's pages, as a new app address does. */
+  askAgain(passId: PassId): void;
   /**
    * Called before a pull-request copy is torn down. A shipped batch's pictures are waited for (at most
    * `COPY_AFTER_WAIT_MS`); what is left is dropped, and until the returned release nothing starts the
@@ -2970,7 +2977,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         exitCode: check.exitCode,
         output: check.output,
       });
-      if (repair === undefined) return { task: null, line: null };
+      if (repair === undefined || repair.onboardingRunning?.(projectId) === true)
+        return { task: null, line: null };
       const ledger = signInRepairLedgerOf(ctx.tx, projectId);
       const ruleAsking = isRuleAsking(ctx.tx, projectId, DecisionRule.SignInRepair);
       const inputs = {
@@ -3576,6 +3584,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       storyNotes.delete(workstreamId);
       return lines;
     },
+    askAgain,
     async dropPass(passId) {
       const running = current !== null && current.request.passId === passId ? current.done : null;
       apply({ kind: 'pass_dropped', passId });

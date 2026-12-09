@@ -75,7 +75,18 @@ function passAppsOver(camera: Pick<PageCamera, 'shoot'>, admitted: PassStart[]):
 function copyRuns(apps: RunningPassApps): PassCopyRuns {
   return createPassCopyRuns(h.ctx, {
     apps,
-    setup: { run: () => Promise.resolve({ kind: 'stopped' }) },
+    setup: { abandon: () => Promise.resolve() },
+    onboarding: {
+      get: () => null,
+      start: () => {
+        throw new Error('not worked out here');
+      },
+      retry: () => {
+        throw new Error('not worked out here');
+      },
+      isWorkedOut: () => true,
+      passDraft: () => null,
+    },
   });
 }
 

@@ -10,7 +10,9 @@ import {
   WorkstreamState,
   type CannotSetUpCopyInput,
   type AppUrl,
+  type PassDto,
   type PassId,
+  type ProjectDto,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -80,6 +82,12 @@ export type CopySetupOutcome =
 
 export interface CopySetup {
   run(passId: PassId, start: CopySetupStart, signal: AbortSignal): Promise<CopySetupOutcome>;
+  /**
+   * Drops what an earlier setup session left in the pass's copy, as `run` does first: the session ends, the last
+   * clean teardown it ran is run, and the copy goes back to its start. Safe to repeat; a copy with no session
+   * left only has its files restored.
+   */
+  abandon(passId: PassId): Promise<void>;
 }
 
 export interface CopySetupDeps {
@@ -326,6 +334,56 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     });
   }
 
+  /**
+   * Puts a pass's copy back to its start. What the cut makes is worked out from the project's checkout and the
+   * start commit, never from the copy a session wrote in: the only directories a restore keeps.
+   */
+  async function restorerOf(
+    pass: PassDto,
+    project: ProjectDto,
+    folder: string,
+    branch: string,
+  ): Promise<() => Promise<void>> {
+    const seeded = await seededByTheCut(deps.git, {
+      main: project.repoPath,
+      startSha: pass.startSha,
+      seedNames: project.worktreeSeed,
+    });
+    return () =>
+      restoreCopyToStart(deps.git, { copy: folder, branch, start: pass.startSha, seeded });
+  }
+
+  /**
+   * A session an earlier run left (a restart, a stop) is not resumed: its lane and task go, what its tries
+   * started is taken down. Answers whether there was one, so the copy is put back.
+   */
+  async function dropEarlier(passId: PassId, signal: AbortSignal): Promise<boolean> {
+    const earlier = openCopySetupTasks(db, passId);
+    if (earlier.length === 0) return false;
+    const startSha = getPass(db, passId).startSha;
+    for (const taskId of earlier) {
+      end(taskId, { kind: 'stopped' });
+      await dropTask(taskId);
+      const left = lastCleanTeardown(ranCommands(db, taskId));
+      if (left !== null) {
+        pinTeardown(passId, left, startSha);
+        await runTeardown(passId, left, signal);
+      }
+    }
+    return true;
+  }
+
+  async function abandon(passId: PassId): Promise<void> {
+    const pass = getPass(db, passId);
+    const project = getProject(db, pass.projectId);
+    const folder = pass.copy.folder;
+    const branch = getBatch(db, pass.batchId).branch;
+    if (folder === null || branch === null || passCopyFacts(db, passId).copyId === null) return;
+    const restore = await restorerOf(pass, project, folder, branch);
+    await dropEarlier(passId, new AbortController().signal);
+    await restore();
+  }
+
   async function run(
     passId: PassId,
     start: CopySetupStart,
@@ -344,30 +402,8 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       return cannot(`${project.name}'s copy has no folder to set up`);
     const branch = getBatch(db, pass.batchId).branch;
     if (branch === null) return cannot(`${project.name}'s copy has no branch to set up`);
-    // What the cut makes, worked out from the project's checkout and the start commit, never from the copy a
-    // session wrote in: the only directories a restore keeps.
-    const seeded = await seededByTheCut(deps.git, {
-      main: project.repoPath,
-      startSha: pass.startSha,
-      seedNames: project.worktreeSeed,
-    });
-    const restore = (): Promise<void> =>
-      restoreCopyToStart(deps.git, { copy: folder, branch, start: pass.startSha, seeded });
-
-    // A session an earlier run left (a restart, a stop) is not resumed: the copy goes back to its start.
-    const earlier = openCopySetupTasks(db, passId);
-    if (earlier.length > 0) {
-      for (const taskId of earlier) {
-        await dropTask(taskId);
-        // What its tries started is taken down before the copy is put back.
-        const left = lastCleanTeardown(ranCommands(db, taskId));
-        if (left !== null) {
-          pinTeardown(passId, left, pass.startSha);
-          await runTeardown(passId, left, signal);
-        }
-      }
-      await restore();
-    }
+    const restore = await restorerOf(pass, project, folder, branch);
+    if (await dropEarlier(passId, signal)) await restore();
     if (signal.aborted) return { kind: 'stopped' };
 
     const port = await pick(facts.appPort);
@@ -612,6 +648,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
 
   return {
     run,
+    abandon,
     commands: (taskId) => ranCommands(db, taskId),
     current: (taskId) => getProject(db, getTask(db, taskId).projectId),
     save: (taskId, handed) => end(taskId, { kind: 'saved', input: handed }),

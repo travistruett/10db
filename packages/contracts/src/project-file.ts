@@ -52,6 +52,20 @@ const ProjectFile = z.strictObject({
   copy: CopyProfile.optional(),
 });
 
+/** Where the actions a snapshot holds come from: origin's base branch, or the builder's own pull request or commit. */
+export const ProjectFileFrom = { Base: 'base', Proposed: 'proposed' } as const;
+export type ProjectFileFrom = (typeof ProjectFileFrom)[keyof typeof ProjectFileFrom];
+
+/** The commit that adds the file, while the base branch has none. */
+export const ProjectFileProposal = z.object({
+  sha: z.string(),
+  /** The pull request that proposes it; null for a commit landed in the folder. */
+  url: z.string().nullable(),
+  /** The commit changes `10db.json` alone, so copies cut at the base may run it before it merges. */
+  onlyFile: z.boolean(),
+});
+export type ProjectFileProposal = z.infer<typeof ProjectFileProposal>;
+
 /** The committed file as last read: its actions, or why none of it can be used. */
 export const ProjectFileSnapshot = z.object({
   actions: ProjectFileActions,
@@ -59,12 +73,14 @@ export const ProjectFileSnapshot = z.object({
   copy: CopyProfile.nullable().default(null),
   /** A sentence saying why the file is not used; null when it is. */
   problem: z.string().nullable(),
+  from: z.enum(ProjectFileFrom).default(ProjectFileFrom.Base),
+  proposal: ProjectFileProposal.nullable().default(null),
 });
 export type ProjectFileSnapshot = z.infer<typeof ProjectFileSnapshot>;
 
 /** A snapshot of a file 10db cannot use: Settings stays in charge of every action. */
 export function unusableProjectFile(problem: string): ProjectFileSnapshot {
-  return { actions: {}, copy: null, problem };
+  return { actions: {}, copy: null, problem, from: ProjectFileFrom.Base, proposal: null };
 }
 
 export function parseProjectFile(text: string): ProjectFileSnapshot {
@@ -76,7 +92,13 @@ export function parseProjectFile(text: string): ProjectFileSnapshot {
   }
   const parsed = ProjectFile.safeParse(json);
   if (parsed.success)
-    return { actions: parsed.data.actions, copy: parsed.data.copy ?? null, problem: null };
+    return {
+      actions: parsed.data.actions,
+      copy: parsed.data.copy ?? null,
+      problem: null,
+      from: ProjectFileFrom.Base,
+      proposal: null,
+    };
   const issue = parsed.error.issues[0];
   const at = issue === undefined || issue.path.length === 0 ? 'the top' : issue.path.join('.');
   return unusableProjectFile(`At ${at}: ${issue?.message ?? 'it is not what 10db reads'}.`);
