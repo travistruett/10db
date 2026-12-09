@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AppPreviewHealthState } from './app-commands';
 import { AppBudgetAsk } from './app-resources';
 import { AppTarget } from './app-target';
+import { CopyProfile } from './copy-profile';
 import { ProjectId, TaskId } from './ids';
 import { ProjectFileActions } from './project-file';
 
@@ -126,6 +127,8 @@ export const OnboardingRunDto = z.strictObject({
   facts: z.array(OnboardingFact),
   rows: z.array(OnboardingRow),
   draft: ProjectFileActions,
+  /** The base file's compose profile the draft keeps; null when it names none. */
+  profile: CopyProfile.nullable().default(null),
   branchChanges: z.array(z.string()),
   variant: StartVariant.nullable(),
   proof: OnboardingProof.nullable(),

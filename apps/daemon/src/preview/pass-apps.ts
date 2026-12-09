@@ -19,6 +19,7 @@ import {
   type PassCopyWait,
   type PassId,
   type ProjectDto,
+  type ProjectFileActions,
   type ProjectId,
 } from '@10db/contracts';
 import {
@@ -40,6 +41,7 @@ import {
   type AppVerifier,
 } from '../app-verify';
 import type { Clock } from '../clock';
+import { withDraftFile } from '../project-file';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { areaMatches, isSecretFileName } from '../guard';
@@ -149,6 +151,11 @@ export interface PassApps {
   verify(passId: PassId, signal: AbortSignal): Promise<AppVerdict | null>;
   restart(passId: PassId): Promise<void>;
   stop(passId: PassId): Promise<void>;
+  /**
+   * A proved draft this pass runs in place of the project's file until the pass ends; null clears it. Every
+   * later start and check of the pass's app reads it before `project.repoFile`.
+   */
+  useDraft(passId: PassId, file: ProjectFileActions | null): void;
   /** The pass's app address while it answers. */
   address(passId: PassId): AppUrl | null;
   /**
@@ -306,6 +313,14 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const setupsDone = new Set<string>();
   /** The name of the 10db.json setup action each pass's copy is running now. */
   const setupsRunning = new Map<PassId, string>();
+  /** The draft `10db.json` each pass runs in place of the project's file, until the pass's copy goes. */
+  const drafts = new Map<PassId, ProjectFileActions>();
+  /** The project as the pass runs it: its draft file, when it has one, laid over the project's. */
+  const projectOf = (passId: PassId, projectId: ProjectId): ProjectDto => {
+    const project = getProject(db, projectId);
+    const draft = drafts.get(passId);
+    return draft === undefined ? project : withDraftFile(project, draft);
+  };
   /** One start, restart or stop of a pass at a time. */
   const chains = new Map<PassId, Promise<unknown>>();
   /** What each pass's starts in the chain run under, so a stop ends them before it waits its turn. */
@@ -317,7 +332,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const unrecorded: SignInDeps = { ...deps.signIn, ran: () => undefined };
   const verifierFor = (project: ProjectDto): AppVerifier =>
     createAppVerifier({
-      project: (projectId) => getProject(db, projectId),
+      project: (projectId) => (projectId === project.id ? project : getProject(db, projectId)),
       signIn: (signInProject, signal, site) => signIn(unrecorded, signInProject, signal, site),
       shoot: ({ appUrl, route, storageState, signal }) =>
         deps.camera.shoot({
@@ -585,7 +600,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   /** Runs `command` in the entry's copy under the gate's sandbox, on the entry's port. */
   function launch(entry: Entry, command: string): Served {
     // Read now, so a relaunch runs under the switches as they stand.
-    const project = getProject(db, entry.projectId);
+    const project = projectOf(entry.passId, entry.projectId);
     const abort = new AbortController();
     const ledger = openLedger(entry.passId);
     let settle: () => void = () => undefined;
@@ -822,7 +837,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     answer: AppAnswer | undefined,
   ): Promise<PassAppUp> {
     const pass = getPass(db, passId);
-    const project = getProject(db, pass.projectId);
+    const project = projectOf(passId, pass.projectId);
     const facts = passCopyFacts(db, passId);
     const folder = pass.copy.folder;
     if (folder === null || facts.copyId === null)
@@ -880,8 +895,10 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     const refused = await admitted(passId, project, folder, signal, answer);
     if (refused !== null) return refused;
     // What 10db.json names is the repository's to change: a setup session can't hand another command for
-    // it, so a failure of the file's own app fails the pass here, with what it printed.
-    const fileApp = plan.kind === 'started' && project.repoFile?.actions.app !== undefined;
+    // it, so a failure of the file's own app (or its copy profile) fails the pass here, with what it printed.
+    const fileApp =
+      plan.kind === 'started' &&
+      (project.repoFile?.actions.app !== undefined || project.repoFile?.copy != null);
     const entry: Entry = {
       passId,
       projectId: project.id,
@@ -1087,7 +1104,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     const current = (): boolean => verifies.get(passId) === mine;
     const began = now();
     const pass = getPass(db, passId);
-    const project = getProject(db, pass.projectId);
+    const project = projectOf(passId, pass.projectId);
     const folder = pass.copy.folder;
     const route = firstRoutedPage({ areas: passAreas(passId, project) });
     /** A verdict for an exit the verifier did not reach: `picture`, with the words the builder reads. */
@@ -1178,8 +1195,10 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       if (
         copyId !== null &&
         (pass.copy.state === PassCopyState.Retiring || pass.copy.state === PassCopyState.Gone)
-      )
+      ) {
         forgetCopyStorageState(deps.dataDir, pass.projectId, copyId);
+        drafts.delete(passId);
+      }
     });
   }
 
@@ -1199,6 +1218,10 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       }
     },
     stop,
+    useDraft(passId, file) {
+      if (file === null) drafts.delete(passId);
+      else drafts.set(passId, file);
+    },
     async stopAll() {
       const held = new Set([...entries.keys(), ...wanted.keys(), ...chains.keys()]);
       await Promise.all([...held].map((passId) => stop(passId)));

@@ -7,6 +7,7 @@ import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
 import { tempDir } from '../../test/fixtures';
+import { createFolderHold } from '../folder-hold';
 import { silentLogger } from '../log';
 import { createOnboarding, createProver, leftoversOf } from './index';
 import { onboardingRef } from './branch';
@@ -68,6 +69,12 @@ function daemon(camera: FakeCamera, takenOver: string | null = null) {
     clock: h.ctx.clock,
     logger: silentLogger,
     dataDir: h.dataDir,
+    delivery: {
+      gh: h.gh,
+      folderHold: createFolderHold({ state: h.state, bus: h.bus }),
+      networkEnv: () => h.ctx.networkEnv(),
+      limits: h.ctx.limits,
+    },
     ended: (_projectId, run) => {
       if (run !== null) ended.push(run.state);
     },

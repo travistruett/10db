@@ -13,6 +13,7 @@ import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
 import { E2E_DATA, E2E_TOKEN } from './paths';
 import { resizePage } from './resize-page';
+import { seedProof } from './seed-proof';
 import { auth, createProject } from './shape-project';
 import { fakeTauriWindow, type TauriCall } from './tauri-window';
 
@@ -370,19 +371,36 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(findPages).toBeFocused();
   await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
   await page.getByRole('checkbox', { name: 'People', exact: true }).check();
-  // The dev login exits 2: the copy's app answers, so the pass opens, and its pictures are blocked.
   const login = (command: string | null) =>
     request.patch(`${daemonUrl}/projects/${projectId}`, {
       headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
       data: { devLoginCommand: command },
     });
-  expect((await login('exit 2')).ok()).toBe(true);
+  // The project's run proved a file but changed more than it: the app isn't worked out until the commit.
+  await seedProof(request, projectId, ['10db.json', 'server/start.sh']);
   await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
-  // The start page shows the copy's progress, and the workspace opens once the app answers.
+  // The start page shows the copy's progress, and the workspace opens at once: the pass opens for page edits and
+  // its pictures wait.
   const copyCard = page.getByRole('region', { name: "The pass's copy" });
   await expect(copyCard).toBeVisible();
   await expect(row(page, 'Settings')).toContainText('Not started');
   await expect(copyCard).toHaveCount(0);
+  const waitLine = page.getByText(/^Pictures wait for 10db\.json/);
+  await expect(waitLine).toBeVisible();
+  // A page takes an edit meanwhile.
+  await row(page, 'Settings')
+    .getByRole('button', { name: /^Settings/ })
+    .click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Settings' })
+      .getByRole('textbox', { name: 'Message to Settings' }),
+  ).toBeEnabled();
+  // The run's proof comes in (the dev login exits 2): the pass picks its app up, the wait goes, and the app's
+  // check says why its pictures are blocked.
+  await seedProof(request, projectId);
+  expect((await login('exit 2')).ok()).toBe(true);
+  await expect(waitLine).toHaveCount(0);
   const blocked = page.getByText('Pictures blocked: The dev login command failed (exit 2)');
   await expect(blocked).toBeVisible();
   // The copy's clock is the daemon's, so a reopened Workbench keeps it.
@@ -650,6 +668,8 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
     data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}` },
   });
   expect(failingPatch.ok()).toBe(true);
+  // Its app counts as worked out, so its pass starts the app and shows what went wrong.
+  await seedProof(request, failingId);
   await page.evaluate((id) => {
     window.localStorage.setItem('tendb.project', JSON.stringify(id));
   }, failingId);

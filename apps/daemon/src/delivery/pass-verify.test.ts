@@ -39,6 +39,12 @@ function passAppsDeps(
     rules: () => [],
     checkouts: () => [h.repo],
     answers: () => Promise.resolve(true),
+    stacks: {
+      containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
+      stackOnPort: () => Promise.resolve([]),
+    },
+    copyName: () => null,
+    statusAt: () => Promise.resolve(200),
   };
   return {
     gate,
@@ -69,7 +75,18 @@ function passAppsOver(camera: Pick<PageCamera, 'shoot'>, admitted: PassStart[]):
 function copyRuns(apps: RunningPassApps): PassCopyRuns {
   return createPassCopyRuns(h.ctx, {
     apps,
-    setup: { run: () => Promise.resolve({ kind: 'stopped' }) },
+    setup: { abandon: () => Promise.resolve() },
+    onboarding: {
+      get: () => null,
+      start: () => {
+        throw new Error('not worked out here');
+      },
+      retry: () => {
+        throw new Error('not worked out here');
+      },
+      isWorkedOut: () => true,
+      passDraft: () => null,
+    },
   });
 }
 

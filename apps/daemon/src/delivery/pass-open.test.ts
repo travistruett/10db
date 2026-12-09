@@ -321,9 +321,19 @@ describe('a pass opens in its own copy', () => {
       address: () => null,
       verify: () => Promise.resolve(null),
       copyLog: () => Promise.resolve(''),
+      useDraft: () => undefined,
     },
-    setup: {
-      run: () => Promise.resolve({ kind: 'cannot', problem: 'no setup here', tried: [] }),
+    setup: { abandon: () => Promise.resolve() },
+    onboarding: {
+      get: () => null,
+      start: () => {
+        throw new Error('not worked out here');
+      },
+      retry: () => {
+        throw new Error('not worked out here');
+      },
+      isWorkedOut: () => true,
+      passDraft: () => null,
     },
   };
   const taskDeps = (): TakeOutDeps & SignOffDeps => ({
@@ -469,8 +479,8 @@ describe('a pass opens in its own copy', () => {
     harness();
     const people = page('People: UI work', ['people']);
     let starts = 0;
-    let sessions = 0;
     const runs = createPassCopyRuns(h.ctx, {
+      ...copyDeps,
       apps: {
         ...copyDeps.apps,
         ensure: () => {
@@ -487,12 +497,6 @@ describe('a pass opens in its own copy', () => {
                 }
               : { up: true, appUrl: null },
           );
-        },
-      },
-      setup: {
-        run: () => {
-          sessions += 1;
-          return Promise.resolve({ kind: 'cannot', problem: 'no setup here', tried: [] });
         },
       },
     });
@@ -515,7 +519,6 @@ describe('a pass opens in its own copy', () => {
     await waitFor(() => copyOf(opened.pass.id).state === 'ready');
 
     expect(starts).toBe(2);
-    expect(sessions).toBe(0);
     expect(failedCards()).toHaveLength(0);
   });
 });

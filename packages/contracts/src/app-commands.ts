@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { VerifyStep } from './app-verdict';
 import { AppBudgetAsk } from './app-resources';
+import { profileSignInCommand, profileStartCommand, type CopyProfile } from './copy-profile';
 import { COPY_ID_VARIABLE } from './local-copy';
+import { inOwnShell } from './own-shell';
 
 // A project has one command to start its app, one to sign in and one to tear a copy down. Each is told
 // which copy it runs for (`TENDB_COPY_ID`, unset in the builder's own folder), where the app answers
@@ -118,13 +120,34 @@ export type ProjectCommandsDto = z.infer<typeof ProjectCommandsDto>;
 
 /**
  * The start command a copy runs for its own app, or null when copies run none: their pictures are then
- * taken at the project's app, once the work is there.
+ * taken at the project's app, once the work is there. A copy profile's stack is started by the command
+ * 10db builds from it; only copies read the profile.
  */
 export function copyStartCommand(project: {
   readonly copiesRunApp: boolean;
   readonly appStartCommand: string | null;
+  readonly repoFile?: { readonly copy: CopyProfile | null } | undefined;
 }): string | null {
+  const profile = project.repoFile?.copy ?? null;
+  if (profile !== null) return profileStartCommand(profile);
   return project.copiesRunApp ? project.appStartCommand : null;
+}
+
+/** The sign-in command a copy runs: the profile's, inside its service, else the project's own. */
+export function copySignInCommand(project: {
+  readonly devLoginCommand: string | null;
+  readonly repoFile?: { readonly copy: CopyProfile | null } | undefined;
+}): string | null {
+  const profile = project.repoFile?.copy ?? null;
+  return (profile === null ? null : profileSignInCommand(profile)) ?? project.devLoginCommand;
+}
+
+/** Whether a copy has a way to sign in: the profile's, or the project's own dev login. */
+export function hasCopySignIn(project: {
+  readonly devLoginCommand: string | null;
+  readonly repoFile?: { readonly copy: CopyProfile | null } | undefined;
+}): boolean {
+  return copySignInCommand(project) !== null;
 }
 
 /** The first line of a command that does something only in a copy: nothing runs it in the folder. */
@@ -145,7 +168,7 @@ export function folderCommand(command: string | null): string | null {
 const IN_COPY = `if [ -n "\${${COPY_ID_VARIABLE}:-}" ]; then`;
 
 /** `command` as one shell word run by its own shell, so nothing in it ends the branch around it. */
-const inOwnShell = (command: string): string => `  sh -c '${command.replaceAll("'", "'\\''")}'`;
+const inBranch = (command: string): string => `  ${inOwnShell(command)}`;
 
 /**
  * One command that runs `copy` in a copy and `folder` anywhere else. With no copy variant, or one that
@@ -154,11 +177,11 @@ const inOwnShell = (command: string): string => `  sh -c '${command.replaceAll("
  */
 export function foldCommands(folder: string | null, copy: string | null): string | null {
   if (copy === null || copy === folder) return folder;
-  if (folder === null) return [COPY_ONLY_HEADER, IN_COPY, inOwnShell(copy), 'fi'].join('\n');
-  return [IN_COPY, inOwnShell(copy), 'else', inOwnShell(folder), 'fi'].join('\n');
+  if (folder === null) return [COPY_ONLY_HEADER, IN_COPY, inBranch(copy), 'fi'].join('\n');
+  return [IN_COPY, inBranch(copy), 'else', inBranch(folder), 'fi'].join('\n');
 }
 
-/** One branch's line as `inOwnShell` writes it, and the newline after it. */
+/** One branch's line as `inBranch` writes it, and the newline after it. */
 const BRANCH = /^ {2}sh -c '((?:[^']|'\\'')*)'\n/;
 
 /** What a command `foldCommands` wrote runs in each place; null for a command it did not write. */

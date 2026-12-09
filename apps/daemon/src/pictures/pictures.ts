@@ -13,6 +13,7 @@ import {
   CommandRunPlace,
   copyStartCommand,
   folderCommand,
+  hasCopySignIn,
   isDaemonAddress,
   EventType,
   NotFoundError,
@@ -366,6 +367,11 @@ export interface PicturesDeps {
    * repair starts. The app address is probed with `appAnswers`.
    */
   readonly signInRepair?: {
+    /**
+     * Whether 10db is working out the project's app now (noticing, proving or repairing): its setup session may be
+     * editing the sign-in, so no second repair starts beside it.
+     */
+    readonly onboardingRunning?: (projectId: ProjectId) => boolean;
     /** Whether the project's Docker engine answers; null when the project's Docker switch is off. */
     readonly dockerAnswers: (project: ProjectDto) => Promise<boolean | null>;
     /** Starts the repair task inserted in the check's write, once that write has committed. */
@@ -506,6 +512,8 @@ export interface Pictures {
    * most `DROP_WAIT_MS`), so a pass copy's retire never removes the copy from under a picture.
    */
   dropPass(passId: PassId): Promise<void>;
+  /** Asks again the before and the last Ready turn of each of the open pass's pages, as a new app address does. */
+  askAgain(passId: PassId): void;
   /**
    * Called before a pull-request copy is torn down. A shipped batch's pictures are waited for (at most
    * `COPY_AFTER_WAIT_MS`); what is left is dropped, and until the returned release nothing starts the
@@ -545,6 +553,14 @@ const errorText = (error: unknown): string =>
 
 /** The recorder of a run that is not the project's: a dev login not saved yet. */
 const noRecord: CommandRecorder = () => undefined;
+
+/** Whether a sign-in exists where pictures are taken: the copy's own, or the project's dev login in the folder. */
+function canSignIn(
+  project: Pick<ProjectDto, 'devLoginCommand' | 'repoFile'>,
+  copy: unknown,
+): boolean {
+  return copy == null ? project.devLoginCommand !== null : hasCopySignIn(project);
+}
 
 /** Builds the service and follows the bus; start-up's catch-up runs before it returns. */
 export function startPictures(deps: PicturesDeps): Pictures {
@@ -867,7 +883,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           })
         : Promise.reject(new Error("The app address changed or names 10db's own port"));
     let played = await play(storageState);
-    if (played.elsewhere && project.devLoginCommand !== null) {
+    if (played.elsewhere && canSignIn(project, site.copy)) {
       if (!siteStands(site, project.id, port, task.id, request.passId)) {
         fail("the app's address changed");
         return;
@@ -954,7 +970,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
             })
           : Promise.reject(new Error("The app address changed or names 10db's own port"));
       let result = await play(storageState);
-      if (result.elsewhere && project.devLoginCommand !== null && !signedInAgain) {
+      if (result.elsewhere && canSignIn(project, site.copy) && !signedInAgain) {
         signedInAgain = true;
         storageState = await runSignIn(project, signal, site);
         if (aborted()) return;
@@ -1987,7 +2003,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const redirects = `${task.id} ${target.route}`;
       if (
         shot.outcome === 'elsewhere' &&
-        project.devLoginCommand !== null &&
+        canSignIn(project, site.copy) &&
         !signedInAgain &&
         !redirectingRoutes.has(redirects)
       ) {
@@ -2030,7 +2046,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
             at: deps.clock.now().toISOString(),
           });
         }
-        noticeElsewhere(task.id, target.route, project.devLoginCommand !== null);
+        noticeElsewhere(task.id, target.route, canSignIn(project, site.copy));
         continue;
       }
       if (shot.png === null || shot.outcome === 'failed') continue;
@@ -2877,7 +2893,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       }
       const devUi = devUiFor(appUrl, port);
       let storageState = readStorageState(deps.dataDir, project.id, site.copy?.copyId ?? null);
-      if (storageState === null && project.devLoginCommand !== null)
+      if (storageState === null && canSignIn(project, site.copy))
         storageState = await runSignIn(project, abort.signal, site);
       let signedInAgain = false;
       const shots: NowShot[] = [];
@@ -2903,7 +2919,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           });
         const startedAt = deps.clock.now().getTime();
         let shot = await shoot(storageState);
-        if (shot.outcome === 'elsewhere' && project.devLoginCommand !== null && !signedInAgain) {
+        if (shot.outcome === 'elsewhere' && canSignIn(project, site.copy) && !signedInAgain) {
           signedInAgain = true;
           storageState = await runSignIn(project, abort.signal, site);
           if (storageState !== null) shot = await shoot(storageState);
@@ -2966,7 +2982,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         exitCode: check.exitCode,
         output: check.output,
       });
-      if (repair === undefined) return { task: null, line: null };
+      if (repair === undefined || repair.onboardingRunning?.(projectId) === true)
+        return { task: null, line: null };
       const ledger = signInRepairLedgerOf(ctx.tx, projectId);
       const ruleAsking = isRuleAsking(ctx.tx, projectId, DecisionRule.SignInRepair);
       const inputs = {
@@ -3284,7 +3301,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     } else if (onDaemon(copy.appUrl, port)) return { ok: false, problem: APP_URL_IS_DAEMON };
     const copyId = copy?.copyId ?? null;
     const site = copy?.appUrl == null ? undefined : { appUrl: copy.appUrl, copy };
-    if (project.devLoginCommand === null)
+    if (!canSignIn(project, copy))
       return { ok: true, signedIn: false, copyId, signedOutBecause: null };
     if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
       return { ok: true, signedIn: true, copyId, signedOutBecause: null };
@@ -3576,6 +3593,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       storyNotes.delete(workstreamId);
       return lines;
     },
+    askAgain,
     async dropPass(passId) {
       const running = current !== null && current.request.passId === passId ? current.done : null;
       apply({ kind: 'pass_dropped', passId });

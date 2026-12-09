@@ -160,6 +160,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /projects/:projectId/onboarding',
   'POST /projects/:projectId/onboarding/background',
   'POST /projects/:projectId/onboarding/retry',
+  'POST /projects/:projectId/onboarding/commit',
   'POST /projects/:projectId/onboarding/not-now',
   'POST /projects/:projectId/onboarding/stop',
   'POST /projects/:projectId/onboarding/speed-up',
@@ -471,4 +472,8 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   // The copy apps' memory, and the window reporting which copies its Preview windows show.
   'GET /app-runtime',
   'POST /app-runtime/seen',
+  // Open the App runs a scratch copy for the builder to look at, and Stop ends a running app: the builder's.
+  'GET /projects/:projectId/app',
+  'POST /projects/:projectId/app',
+  'POST /app-runtime/stop',
 ];

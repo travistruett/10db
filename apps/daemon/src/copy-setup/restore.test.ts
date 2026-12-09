@@ -43,8 +43,20 @@ it("puts the pass's copy back to its start, keeps its seeded packages and leaves
       address: () => null,
       verify: () => Promise.resolve(null),
       copyLog: () => Promise.resolve(''),
+      useDraft: () => undefined,
     },
-    setup: { run: () => Promise.resolve({ kind: 'stopped' }) },
+    setup: { abandon: () => Promise.resolve() },
+    onboarding: {
+      get: () => null,
+      start: () => {
+        throw new Error('not worked out here');
+      },
+      retry: () => {
+        throw new Error('not worked out here');
+      },
+      isWorkedOut: () => true,
+      passDraft: () => null,
+    },
   };
   const opened = await openPass(
     h.ctx,

@@ -9,6 +9,7 @@ import {
 import { Button, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { AppBudgetAskView } from '../../shell/app-budget-ask';
+import { WorkItOutWait } from './work-it-out-wait';
 
 /**
  * What the pass header says of a ready copy's app after it answers: that its sign-in and first page are being
@@ -38,6 +39,8 @@ export function PicturesLine({
       setBusy(false);
     }
   };
+  if (copy.wait?.kind === PassCopyWaitKind.WorkItOut)
+    return <WorkItOutWait pass={pass} onRetry={onRetry} />;
   const memory = copy.wait?.kind === PassCopyWaitKind.Memory ? copy.wait : null;
   if (memory !== null)
     return (

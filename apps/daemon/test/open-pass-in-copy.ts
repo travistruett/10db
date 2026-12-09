@@ -12,9 +12,9 @@ import {
 import { waitFor } from './fixtures';
 
 // A pass opened as production opens one: `openPass` writes it and a run of `createPassCopyRuns` cuts its
-// copy of the repository, which these tests wait for. The copy's app and setup are fakes that answer at once.
+// copy of the repository, which these tests wait for. The copy's app and the project's onboarding are fakes that answer at once.
 
-/** A copy whose app is up at no address and whose setup, if a stack project asks for one, can't run. */
+/** A copy whose app is up at no address, whose project's app counts as worked out and which has no setup to drop. */
 export const QUIET_COPY_DEPS: PassCopyDeps = {
   apps: {
     ensure: () => Promise.resolve({ up: true, appUrl: null }),
@@ -23,9 +23,19 @@ export const QUIET_COPY_DEPS: PassCopyDeps = {
     address: () => null,
     verify: () => Promise.resolve(null),
     copyLog: () => Promise.resolve(''),
+    useDraft: () => undefined,
   },
-  setup: {
-    run: () => Promise.resolve({ kind: 'cannot', problem: 'no setup here', tried: [] }),
+  setup: { abandon: () => Promise.resolve() },
+  onboarding: {
+    get: () => null,
+    start: () => {
+      throw new Error('not worked out here');
+    },
+    retry: () => {
+      throw new Error('not worked out here');
+    },
+    isWorkedOut: () => true,
+    passDraft: () => null,
   },
 };
 

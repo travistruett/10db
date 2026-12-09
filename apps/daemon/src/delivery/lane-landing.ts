@@ -12,6 +12,12 @@ import { checkoutOf } from './checkout';
 import { laneBranchOf, type LaneBranch } from './lane-branch';
 import { runCommits } from './run-commits';
 
+/** What a landing reads and writes of git. */
+type LandingGit = Pick<
+  Git,
+  'filesChangedBetween' | 'lastChangeTrailer' | 'branchTip' | 'changesMissing' | 'landPaths'
+>;
+
 /** What landing a run's lane branch came to. */
 export type LaneLanding =
   | { readonly kind: 'not_a_lane' | 'nothing' }
@@ -54,7 +60,7 @@ const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
  * it). The lane's start for a commit that names none. Grouped by that commit.
  */
 async function baseSeenPerPath(
-  git: Git,
+  git: LandingGit,
   checkout: string,
   range: { readonly base: string; readonly head: string },
   paths: readonly string[],
@@ -74,28 +80,41 @@ async function baseSeenPerPath(
   return grouped;
 }
 
+/** What a landing names of itself in its refusals: the branch it lands on and the one it lands from. */
+type LandingBranches = Pick<LaneBranch, 'base' | 'lane'>;
+
+/** The refusal for an error a landing met, with what to do about it. */
+function refusedFor(lane: LandingBranches, error: unknown): LaneLanding {
+  const why = error instanceof Error ? error.message : String(error);
+  const next =
+    error instanceof PassFolderOffBranchError
+      ? `Put Your folder back on ${lane.base} and Retry to land it`
+      : 'Retry to land it';
+  return refused(lane, `${why}. ${next}`);
+}
+
 /**
- * Lands a Your-folder run's lane branch on its base as one commit, once its checks have passed: the
- * files its commits changed, taken from the lane's tip onto the base's tip (`Git.landPaths`). A run
- * on no lane branch, or one that committed nothing, lands nothing.
+ * Lands the files a branch's commits changed (`range`: the commit it started from, and its tip) on `lane.base` as
+ * one commit, taken from the tip onto the base's tip (`Git.landPaths`). Nothing changed lands nothing.
  *
- * A file the base changed since the lane's newest commit of it, in a way the lane's tip does not
- * hold, is never taken from the lane: that would undo the base's change, so the landing is refused instead. A base
- * that moves between that check and the landing is checked once more from its new tip. A refusal
- * (Your folder on another branch, the base moved again, a filter) writes nothing and says why; the
- * lane branch stays.
+ * A file the base changed since the branch's newest commit of it, in a way the tip does not hold, is never taken
+ * from the branch: that would undo the base's change, so the landing is refused instead. A base that moves between
+ * that check and the landing is checked once more from its new tip. A refusal (Your folder on another branch, the
+ * base moved again, a filter) writes nothing and says why; the branch stays. `opId` makes a rerun after a crash
+ * find the commit it made.
  */
-export async function landLaneWork(
-  deps: { readonly db: DbReader; readonly git: Git },
-  row: WorkstreamRow,
+export async function landBranchRange(
+  deps: { readonly git: LandingGit },
+  input: {
+    readonly checkout: string;
+    readonly lane: LandingBranches;
+    readonly range: { readonly base: string; readonly head: string };
+    readonly message: string;
+    readonly opId: string;
+  },
 ): Promise<LaneLanding> {
-  const lane = laneBranchOf(row);
-  if (lane === null) return { kind: 'not_a_lane' };
-  const checkout = checkoutOf(deps.db, row);
+  const { checkout, lane, range } = input;
   try {
-    const { ranges } = await runCommits(deps, row, checkout, lane.base, lane.base);
-    const [range] = ranges;
-    if (range === undefined) return { kind: 'nothing' };
     const paths = await deps.git.filesChangedBetween(checkout, range.base, range.head);
     if (paths.length === 0) return { kind: 'nothing' };
     const fromOf = await baseSeenPerPath(deps.git, checkout, range, paths);
@@ -125,10 +144,10 @@ export async function landLaneWork(
           branch: lane.base,
           from: range.head,
           paths,
-          message: getTask(deps.db, row.taskId).title,
-          opId: landingOp(row),
+          message: input.message,
+          opId: input.opId,
           expect: tip,
-          // The run's failed card says why it did not land; git raises no card of its own.
+          // The caller's failed card says why it did not land; git raises no card of its own.
           willRetry: true,
         });
         return landed.sha === null ? { kind: 'nothing' } : { kind: 'landed', sha: landed.sha };
@@ -138,11 +157,33 @@ export async function landLaneWork(
       }
     }
   } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
-    const next =
-      error instanceof PassFolderOffBranchError
-        ? `Put Your folder back on ${lane.base} and Retry to land it`
-        : 'Retry to land it';
-    return refused(lane, `${why}. ${next}`);
+    return refusedFor(lane, error);
   }
+}
+
+/**
+ * Lands a Your-folder run's lane branch on its base as one commit, once its checks have passed (`landBranchRange`
+ * over the run's commits). A run on no lane branch, or one that committed nothing, lands nothing.
+ */
+export async function landLaneWork(
+  deps: { readonly db: DbReader; readonly git: Git },
+  row: WorkstreamRow,
+): Promise<LaneLanding> {
+  const lane = laneBranchOf(row);
+  if (lane === null) return { kind: 'not_a_lane' };
+  const checkout = checkoutOf(deps.db, row);
+  let range: { readonly base: string; readonly head: string } | undefined;
+  try {
+    [range] = (await runCommits(deps, row, checkout, lane.base, lane.base)).ranges;
+  } catch (error) {
+    return refusedFor(lane, error);
+  }
+  if (range === undefined) return { kind: 'nothing' };
+  return landBranchRange(deps, {
+    checkout,
+    lane,
+    range,
+    message: getTask(deps.db, row.taskId).title,
+    opId: landingOp(row),
+  });
 }

@@ -54,7 +54,11 @@ export function answers(appUrl: string): Promise<boolean> {
  * The status the app address answers a GET of `route` with, as the probe looks at it; null when nothing
  * answers (refused, silent, or an untrusted certificate with no page).
  */
-export function statusAt(appUrl: string, route: string): Promise<number | null> {
+export function statusAt(
+  appUrl: string,
+  route: string,
+  signal?: AbortSignal,
+): Promise<number | null> {
   return new Promise((resolve) => {
     let url: URL;
     try {
@@ -63,7 +67,11 @@ export function statusAt(appUrl: string, route: string): Promise<number | null> 
       resolve(null);
       return;
     }
-    const options = { method: 'GET', timeout: STATUS_TIMEOUT_MS };
+    const options = {
+      method: 'GET',
+      timeout: STATUS_TIMEOUT_MS,
+      ...(signal === undefined ? {} : { signal }),
+    };
     const req = url.protocol === 'https:' ? httpsRequest(url, options) : httpRequest(url, options);
     req.on('response', (res) => {
       res.resume();

@@ -1,4 +1,9 @@
-import type { OnboardingFact, ProjectFileActions, StartVariant } from '@10db/contracts';
+import type {
+  CopyProfile,
+  OnboardingFact,
+  ProjectFileActions,
+  StartVariant,
+} from '@10db/contracts';
 import { CONVENTIONAL_NAMES } from '../folders';
 import { maskedProse } from '../pictures';
 import { Framework } from '../preview';
@@ -8,6 +13,8 @@ import type { RepoFacts } from './repo-facts';
 
 export interface Draft {
   readonly actions: ProjectFileActions;
+  /** The base file's compose profile, kept as it is: Notice drafts none. */
+  readonly profile: CopyProfile | null;
   readonly facts: readonly OnboardingFact[];
   readonly variant: StartVariant | null;
   readonly fixedComposeName: string | null;
@@ -118,9 +125,10 @@ export function draftProjectFile(facts: RepoFacts): Draft {
   const app = own.app ?? (stackOnly ? undefined : served(facts));
   const actions: ProjectFileActions = { ...own, ...(app === undefined ? {} : { app }) };
   // The base's own file is the draft only when nothing from Settings or the repository was added to it.
+  const profile = file?.copy ?? null;
   const fromFile =
     file !== null &&
-    Object.keys(file.actions).length > 0 &&
+    (Object.keys(file.actions).length > 0 || profile !== null) &&
     Object.keys(actions).every((key) => key in file.actions);
 
   const start = actions.app?.command ?? null;
@@ -129,20 +137,23 @@ export function draftProjectFile(facts: RepoFacts): Draft {
   // Fails closed. A name the start pins (`-p shop`, COMPOSE_PROJECT_NAME) fixes the stack whatever the recipe
   // branches on. Otherwise a stack name is fixed unless the start was read and branches on a copy's variable; a
   // start read whole that never mentions compose can't be starting the stack, and nor can a framework's serve.
+  // A profile gives each copy its own stack name, whatever the compose file names.
   const fixedComposeName =
-    guard !== null &&
-    guard.names.length > 0 &&
-    (names.length > 0 || guard.mentionsCompose || guard.unread)
-      ? (names[0] ?? guard.names[0] ?? null)
-      : names.length === 0
-        ? null
-        : stackOnly
-          ? (names[0] ?? null)
-          : guard === null || framework !== undefined
-            ? null
-            : !guard.copyAware && (guard.unread || guard.mentionsCompose)
-              ? (names[0] ?? null)
-              : null;
+    profile !== null
+      ? null
+      : guard !== null &&
+          guard.names.length > 0 &&
+          (names.length > 0 || guard.mentionsCompose || guard.unread)
+        ? (names[0] ?? guard.names[0] ?? null)
+        : names.length === 0
+          ? null
+          : stackOnly
+            ? (names[0] ?? null)
+            : guard === null || framework !== undefined
+              ? null
+              : !guard.copyAware && (guard.unread || guard.mentionsCompose)
+                ? (names[0] ?? null)
+                : null;
 
   const makeTarget = start === null ? null : /^make\s+(\S+)/.exec(start)?.[1];
   const found = facts.makeVariants.find((v) => v.target === makeTarget);
@@ -155,9 +166,10 @@ export function draftProjectFile(facts: RepoFacts): Draft {
           adds: [...found.adds],
         };
 
-  const noApp = actions.app === undefined && !stackOnly;
+  const noApp = actions.app === undefined && !stackOnly && profile === null;
   return {
     actions,
+    profile,
     facts: factLines(facts, {
       actions,
       fromFile,

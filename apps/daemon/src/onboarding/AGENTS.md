@@ -42,3 +42,16 @@ What 10db works out of a project's app when it is added: one run per project, ke
   `refresh`) from the service's `ended` for `proved` and `failed` only, and closes it for any other end or a forgotten
   project. Its `detail.opens` (`to: 'onboarding'`) opens the Workbench start page's checklist. `POST …/not-now` records
   `notNow` on a proved run and closes the item; the run stays proved.
+- **Commit** (`commit.ts`) runs only on the builder's click (`POST …/onboarding/commit`; a second click joins the
+  first). A pull-request project pushes `10db/add-10db-json` through `pushCommitTo` with `expect` (the branch's tip
+  as 10db read it from origin, `null` when it has none) and opens or edits the pull request (`project-file/propose-pr.ts`);
+  a local-delivery project lands the file in the folder with `landBranchRange`, under a reservation of the
+  folder, with an operation id so a rerun finds its commit. A file-only branch is made again on the base as it is
+  at the click (a pull request) or lands from the proved tip, which refuses a base that changed `10db.json` since
+  the proof. A branch with other edits commits its tip. Keys of the base's file other than `actions` (a `copy`
+  section) are kept. A branch on origin that holds anything but 10db's own commits is refused with a sentence and
+  left alone; an open pull request whose head is one 10db commit changing only the file is adopted.
+- The record keeps `pending` (what a restart looks for) and `closedSha` (the tip of a closed pull request's branch,
+  which the next push leases). The minute sweep (`watchCommit`) reads the pull request: merged marks the commit
+  merged, closed unmerged takes the run back to proved with an Inbox item saying so.
+- **A base file's `copy` profile is the draft's `profile`**, kept as it is (Notice drafts none): it makes `fromFile` true and `noApp` false, `fixedComposeName` null, and rides the proof through `AppTarget`'s `profile`, which `runProject` lays on `repoFile.copy`. A start or sign-in command a repair hands over drops the profile's own.

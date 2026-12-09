@@ -19,10 +19,12 @@
 - A pass copy that becomes `failed` raises one Ask card (`pass-copy-write.ts`, fold key
   `pass-copy-failed:<pass id>`) naming the step and its output tail; `writeCopy` withdraws it on any other
   state, so every failure path and every move on goes through that one write.
-- A pass copy's failed step decides where Try Again goes (`retryPassCopy`): `app` and `setup_action` start
-  the app again, `setup` goes on in the setup session, anything else makes the copy again. `setup_action`
-  is the `10db.json` setup action that runs before the app (`failStart`, from `PassAppUp.setupAction`); it
-  never maps to the setup session, which may not change what the file names.
+- A pass copy's failed step decides where Try Again goes (`retryPassCopy`): `app`, `setup_action` and `setup`
+  start the app again, anything else makes the copy again; no setup session runs for a copy. `setup_action`
+  is the `10db.json` setup action that runs before the app (`failStart`, from `PassAppUp.setupAction`).
+- **A pass whose app isn't worked out waits on Work It Out** (`work-it-out-gate.ts`, before `apps.ensure`; the
+  rule order is in its doc and test). A waiting copy is `ready` with wait `work_it_out` and picks its app up
+  (`pickUp`, on `onboarding.changed`, `project.changed` and at start-up).
 - `stalled-auto-merge.ts` merges what auto-merge left: `decisions/2026-12-03-10db-merges-a-pull-request-auto-merge-left-open.md`.
 - Read a lane tip with `laneTip`, not `branchTip`:
   `decisions/2026-12-04-a-done-lane-runs-branch-is-deleted-and-its-tip-kept-under-refs-10db.md`.
@@ -98,3 +100,4 @@
   `sweepWorktrees`, which on a running daemon could take a scratch worktree in use for an orphan
   (`decisions/2026-12-07-a-batch-whose-tasks-are-all-closed-is-abandoned.md`).
 - The landing line (`landing-line.ts`, `landing-line-round.ts`, `decisions/2026-12-08-a-pull-request-lands-only-after-ci-ran-on-the-base-it-lands-on.md`): on a base whose stored protection (`landing-protection.ts`, app setting `landing_protection.<hash of repo and branch>`) is `up_to_date`, the watch moves one of 10db's own root pull requests per base onto the latest base through `gh.prUpdateBranch`, the lowest number first, and none while a head is in flight, an update is outstanding or a pull request is unplaced. `chooseLandingHead` is pure; `landing-line-round.ts` turns each round's reads into `LineCandidate`s (behind is `behindBy` from the watch query, not `mergeStateStatus`), keeps `LineMemory` per base in memory, and acts only on a round that read every pull request (`partial_round` otherwise). `lineBusyNow`/`lineBusy` on `PullRequestLanding` (`ship.ts`) say a catch-up, retry, CI fix, resolve step, unpushed merge or a local branch ahead of GitHub's head leaves a pull request alone. On such a base `askNewHead` queues nothing for a pull request that lands itself and `followBase` never lets its wait outlive `BASE_WAIT_MS`, so the line updates it in turn. A base with a merge queue or no up-to-date rule is left to today's behaviour; 10db never writes a repository setting.
+- A profile project's retirement removes the copy's compose stack by its labels (`removeCopyStack`) inside the teardown lock, before the pinned command: a failure raises the teardown card, Docker not running leaves one notice, and Remove anyway leaves a notice that the stack was left running. A made copy (`retireCut`) keeps its journal when removal fails.

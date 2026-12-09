@@ -1673,6 +1673,10 @@ export function createServices(deps: {
       getProject(db, projectId);
       return deps.onboarding.retry(projectId);
     },
+    commitOnboarding: (projectId, signal) => {
+      getProject(db, projectId);
+      return deps.onboarding.commit(projectId, signal);
+    },
     notNowOnboarding: (projectId) => {
       getProject(db, projectId);
       deps.onboarding.notNow(projectId);

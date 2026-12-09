@@ -136,7 +136,13 @@ describe('draftProjectFile', () => {
   it('uses the repository file and fills what it leaves out from Settings', () => {
     const draft = draftProjectFile(
       facts({
-        file: { actions: { app: { name: 'Run it', command: 'make serve' } }, problem: null },
+        file: {
+          actions: { app: { name: 'Run it', command: 'make serve' } },
+          copy: null,
+          problem: null,
+          from: 'base',
+          proposal: null,
+        },
         makeTargets: ['up'],
         settings: {
           appStartCommand: null,
@@ -151,7 +157,13 @@ describe('draftProjectFile', () => {
     expect(
       draftProjectFile(
         facts({
-          file: { actions: { app: { name: 'Run it', command: 'make serve' } }, problem: null },
+          file: {
+            actions: { app: { name: 'Run it', command: 'make serve' } },
+            copy: null,
+            problem: null,
+            from: 'base',
+            proposal: null,
+          },
         }),
       ).fromFile,
     ).toBe(true);
@@ -161,7 +173,13 @@ describe('draftProjectFile', () => {
     // A file 10db can't read falls back to Settings, and the problem is a fact.
     const unusable = draftProjectFile(
       facts({
-        file: { actions: {}, problem: 'It is not valid JSON.' },
+        file: {
+          actions: {},
+          copy: null,
+          problem: 'It is not valid JSON.',
+          from: 'base',
+          proposal: null,
+        },
         settings: {
           appStartCommand: 'make dev',
           devLoginCommand: null,

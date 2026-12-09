@@ -1,21 +1,35 @@
 import { isDeepStrictEqual } from 'node:util';
 import { PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, parseProjectFile } from '@10db/contracts';
 import type { ProjectFileActions, ProjectId } from '@10db/contracts';
+import { z } from 'zod';
 import type { Git } from '../git';
 
 // The onboarding commit: the draft 10db.json as one commit on the base, kept under `refs/10db/onboarding/<id>`.
 // It is a ref only: nothing is pushed or landed in the folder until the builder clicks Commit.
 
 const AUTHOR = { name: '10db', email: '10db@users.noreply.github.com' } as const;
-const MESSAGE = 'chore: add 10db.json';
+export const DRAFT_COMMIT_MESSAGE = 'chore: add 10db.json';
 
 export const onboardingRef = (projectId: ProjectId): string => `refs/10db/onboarding/${projectId}`;
 export const abandonedRef = (projectId: ProjectId, attempt: number): string =>
   `refs/10db/abandoned/onboarding-${projectId}-${String(attempt)}`;
 
-/** The text of the draft as a `10db.json`. */
-export function draftFileText(draft: ProjectFileActions): string {
-  return `${JSON.stringify({ actions: draft }, null, 2)}\n`;
+/**
+ * The text of the draft as a `10db.json`. Written over the base's own file (`over`), it keeps every key of it
+ * but `actions`, such as a `copy` section: Commit changes what the draft names and nothing else.
+ */
+export function draftFileText(draft: ProjectFileActions, over?: string): string {
+  let kept: Record<string, unknown> = {};
+  if (over !== undefined) {
+    try {
+      // The base's file is read from git: only an object's own keys are carried over.
+      const parsed = z.record(z.string(), z.unknown()).safeParse(JSON.parse(over));
+      if (parsed.success) kept = parsed.data;
+    } catch {
+      kept = {};
+    }
+  }
+  return `${JSON.stringify({ ...kept, actions: draft }, null, 2)}\n`;
 }
 
 /**
@@ -37,9 +51,9 @@ export async function makeDraftCommit(
   const tip = await git.fileCommit(repo, {
     parent: baseSha,
     path: PROJECT_FILE_NAME,
-    text: draftFileText(draft),
+    text: draftFileText(draft, base.kind === 'file' ? base.text : undefined),
     author: AUTHOR,
-    message: MESSAGE,
+    message: DRAFT_COMMIT_MESSAGE,
   });
   return { tip, changed: true };
 }
