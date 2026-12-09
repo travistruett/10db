@@ -199,7 +199,8 @@ export function passTurnFailureLine(failureKind: string | null): string {
 
 /**
  * What a run under way is held for: its next session or gate waits for an overloaded Mac or a waiting
- * update, which the run's wait names with the time it first waited. Null when it is held by neither.
+ * update, or its first session for its before picture, which the run's wait names with the time it first
+ * waited. Null when it is held by none.
  */
 export function heldWords(
   wait: Pick<QueueWait, 'kind' | 'since'> | null | undefined,
@@ -208,6 +209,7 @@ export function heldWords(
   if (wait === null || wait === undefined) return null;
   const since = elapsedWords(wait.since, now);
   if (wait.kind === QueueWaitKind.Machine) return `Held: the Mac is overloaded · ${since}`;
+  if (wait.kind === QueueWaitKind.Copy) return `Taking the before picture · ${since}`;
   if (wait.kind === QueueWaitKind.Update)
     return `Held: an update is waiting to install · ${since} · Install Now ends it`;
   return null;

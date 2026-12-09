@@ -63,6 +63,8 @@ export type CaptureEvent =
   | { readonly kind: 'turn_started'; readonly taskId: TaskId }
   | { readonly kind: 'signing_off'; readonly taskId: TaskId }
   | { readonly kind: 'taken_out'; readonly taskId: TaskId }
+  /** A stop ended the task's first launch, which waited for its before: the before is not wanted. */
+  | { readonly kind: 'before_stopped'; readonly taskId: TaskId }
   /** The task's pull-request copy is being torn down: nothing of it waits or loads any more. */
   | { readonly kind: 'copy_dropped'; readonly taskId: TaskId }
   /** The pass entered ABANDONING. */
@@ -208,6 +210,8 @@ export function captureStep(queue: CaptureQueue, event: CaptureEvent): CaptureSt
         (r) => (isTurn(r) || isRehearsal(r)) && r.taskId === event.taskId,
         (r) => isRehearsal(r) && r.taskId === event.taskId,
       );
+    case 'before_stopped':
+      return removing(queue, (r) => isBefore(r) && r.taskId === event.taskId);
     case 'taken_out':
     case 'copy_dropped':
       return removing(queue, (r) => r.taskId === event.taskId, undefined, {

@@ -4,7 +4,8 @@
 //   always take pictures, whatever the judge said;
 // - a copy task: no session, and the judge's answer (`need`) is pictures, or there is none yet (no answer, or
 //   the judge off) and today's rule (`ruleSaysPictures`) says so; it is shot in its own copy's app, and its
-//   first session waits for the shot;
+//   first session waits for the shot, without the launch's 20 s cap when the copy runs its own app (a copy
+//   that runs none is shot from the shared app, under the cap);
 // - a task in Your folder: no session, today's rule, unless the judge said `none`.
 // A finished before is kept only when
 // the task recorded no call that may write at or before the shot's end. A harness that reports a call only
@@ -30,6 +31,8 @@ export interface BeforeFacts {
   readonly passKeptWork: boolean;
   /** The judge's answer for the task; null until it has one, and with the judge off. */
   readonly need: PicturesNeed | null;
+  /** Whether its project's copies run an app of their own. */
+  readonly copyRunsApp: boolean;
   /** Whether `takesPictures` says the task takes pictures. */
   readonly ruleSaysPictures: boolean;
 }
@@ -70,9 +73,9 @@ export function beforeAllowed(facts: BeforeFacts): boolean {
   return facts.ruleSaysPictures;
 }
 
-/** Whether the task's first session waits for its before: a copy task's, which is shot in its own copy. */
+/** Whether the task's first session waits for its before with no cap: a copy task's, shot in its own copy's app. */
 export function beforeHoldsSession(facts: BeforeFacts): boolean {
-  return facts.inCopy && !facts.inPass && beforeAllowed(facts);
+  return facts.inCopy && facts.copyRunsApp && !facts.inPass && beforeAllowed(facts);
 }
 
 /** Whether the task may have written before a shot that ended at `shotEnd`: its before is then dropped. */
