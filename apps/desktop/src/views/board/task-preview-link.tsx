@@ -1,30 +1,32 @@
 import {
+  AppOpenHow,
   TaskPreviewState,
   type AppAnswer,
   type AppBudgetAsk,
   type BatchDto,
   type TaskDto,
   type TaskId,
+  type TaskPreviewOpenDto,
 } from '@10db/contracts';
 import { Anchor, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { notifications } from '@mantine/notifications';
+import { openPreview, previewAvailable } from '../../desktop/preview';
 import { openAppPageLater } from '../../desktop/tauri';
+import { useProjects } from '../../daemon/queries';
 import { AppBudgetAskView } from '../../shell/app-budget-ask';
 import { useOpenTaskPreview, useTaskPreview } from '../../daemon/task-preview-queries';
+import { tryItTasks } from './try-it-tasks';
 
 /**
- * The task whose own copy app may be shown: one whose batch is a separate copy. Every other task (Your
- * Folder, a pass's page) asks the daemon nothing and shows no preview; the daemon says when a copy that
- * has landed or is going no longer has an app.
+ * The task whose app Try It may show: one in a batch and in no pass. A pass's page has its pass's app; the
+ * daemon says when the task holds no page or has no work to run.
  */
 function previewTaskOf(
   task: Pick<TaskDto, 'id'>,
-  batch: Pick<BatchDto, 'worktreePath' | 'passId'> | undefined,
+  batch: Pick<BatchDto, 'passId'> | undefined,
 ): TaskId | null {
-  return batch !== undefined && batch.worktreePath !== null && batch.passId == null
-    ? task.id
-    : null;
+  return batch !== undefined && batch.passId == null ? task.id : null;
 }
 
 /** A refusal the builder is asked about on the card: not a failure to report. */
@@ -32,46 +34,45 @@ class AskedError extends Error {
   override readonly name = 'AskedError';
 }
 
-/** Whether the task's card has a preview link to leave room for: its copy stands and 10db can show its app. */
+/** Whether the task's card has a Try It to leave room for: it holds a page and 10db can run its app. */
 export function useHasPreview(
   task: Pick<TaskDto, 'id'>,
-  batch: Pick<BatchDto, 'worktreePath' | 'passId'> | undefined,
+  batch: Pick<BatchDto, 'passId'> | undefined,
 ): boolean {
   const preview = useTaskPreview(previewTaskOf(task, batch));
   return preview.data !== undefined && preview.data.state !== TaskPreviewState.None;
 }
 
-const LABELS = {
-  [TaskPreviewState.Running]: 'Open Preview',
-  [TaskPreviewState.Stopped]: 'Start Preview',
-  [TaskPreviewState.Waiting]: 'Waiting for memory…',
-} as const;
-
 /**
- * Open Preview on a copy task's card and drawer: the task's own app in the builder's browser, signed in
- * when the project's copy has a dev login. Where the copy's app is not running and the project can start
- * it, it says Start Preview and starts it first. Nothing for a task with no copy app to show.
+ * Try It on a task's card and drawer: the task's own app, at its work, in the Preview on the task's page
+ * (in the browser where there is no Preview). It runs the task's standing copy, or cuts one at its branch.
+ * The line under it says what that costs before the builder starts it.
  */
 export function TaskPreviewLink({
   task,
   batch,
   size = 'xs',
 }: {
-  readonly task: Pick<TaskDto, 'id'>;
-  readonly batch: Pick<BatchDto, 'worktreePath' | 'passId'> | undefined;
+  readonly task: Pick<TaskDto, 'id' | 'projectId'>;
+  readonly batch: Pick<BatchDto, 'passId'> | undefined;
   readonly size?: 'xs' | 'sm';
 }) {
   const taskId = previewTaskOf(task, batch);
   const preview = useTaskPreview(taskId);
   const open = useOpenTaskPreview();
+  const projects = useProjects();
   const [ask, setAsk] = useState<AppBudgetAsk | null>(null);
   const state = preview.data?.state;
   if (taskId === null || state === undefined || state === TaskPreviewState.None) return null;
+  const page = preview.data?.page ?? null;
+  const repoPath = projects.data?.find((one) => one.id === task.projectId)?.repoPath ?? null;
+  const inPreview = previewAvailable() && page !== null && repoPath !== null;
   const act = (answer?: AppAnswer): void => {
     setAsk(null);
-    openAppPageLater(async () => {
+    const start = async (): Promise<Extract<TaskPreviewOpenDto, { ok: true }>> => {
       const opened = await open.mutateAsync({
         taskId,
+        how: inPreview ? AppOpenHow.Preview : AppOpenHow.Browser,
         ...(answer === undefined ? {} : { answer }),
       });
       if (!opened.ok) {
@@ -82,19 +83,44 @@ export function TaskPreviewLink({
         }
         throw new Error(opened.problem);
       }
-      return opened.url;
-    }).catch((failure: unknown) => {
+      return opened;
+    };
+    const failed = (failure: unknown): void => {
       if (failure instanceof AskedError) return;
       notifications.show({
         color: 'red',
-        title: "Couldn't open the preview",
+        title: "Couldn't try it",
         message: failure instanceof Error ? failure.message : String(failure),
       });
-    });
+    };
+    if (!inPreview) {
+      openAppPageLater(async () => (await start()).url).catch(failed);
+      return;
+    }
+    void (async () => {
+      const { url, copyId, signedOutBecause } = await start();
+      tryItTasks.add(taskId);
+      await openPreview({
+        projectId: task.projectId,
+        appUrl: new URL(url).origin,
+        route: page.route,
+        taskId,
+        pageLabel: page.label,
+        repoPath,
+        copyId,
+      });
+      if (signedOutBecause !== null)
+        notifications.show({
+          color: 'yellow',
+          title: 'Opened signed out',
+          message: signedOutBecause,
+        });
+    })().catch(failed);
   };
   const waiting = state === TaskPreviewState.Waiting;
+  const expect = preview.data?.expect ?? null;
   return (
-    <Stack gap={4} align="flex-start">
+    <Stack gap={2} align="flex-start">
       <Anchor
         component="button"
         type="button"
@@ -105,8 +131,14 @@ export function TaskPreviewLink({
           act();
         }}
       >
-        {open.isPending && !waiting ? 'Opening Preview…' : LABELS[state]}
+        {open.isPending && !waiting ? 'Trying It…' : waiting ? 'Waiting for memory…' : 'Try It'}
       </Anchor>
+      {ask === null && !waiting && state === TaskPreviewState.Stopped && expect !== null ? (
+        <Text size="xs" c="dimmed">
+          {expect.sentence}
+          {preview.data?.committedOnly === true ? ' · committed work only' : ''}
+        </Text>
+      ) : null}
       {ask === null ? null : (
         <AppBudgetAskView
           ask={ask}

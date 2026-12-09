@@ -9,8 +9,9 @@ import {
   overlayProjectFile,
   ScreenTheme,
   VerifyThrough,
+  AppOpenHow,
+  type AppExpect,
   type AppOpenDto,
-  type AppOpenHow,
   type AppResourcesDto,
   type AppTarget,
   type AppUrl,
@@ -31,7 +32,7 @@ import { copyAppPort, copyContainers, realOrSelf } from '../sandbox';
 import type { Timer } from '../clock';
 import type { MemoryReading, ProcessSnapshot } from '../load';
 import { postNotice } from '../inbox';
-import { getBatch, getLocalCopy, getProject, getTask, latestWorkstreamOf } from '@10db/db';
+import { getBatch, getLocalCopy, getPass, getProject, getTask, latestWorkstreamOf } from '@10db/db';
 import {
   AppStartWhy,
   blocksStart,
@@ -49,6 +50,7 @@ import {
 } from '../delivery';
 import type { PassAdmitted, PassStart, PreviewLedger } from '../preview';
 import {
+  copyOfPass,
   copyOfTask,
   passOfTask,
   firstRoutedPage,
@@ -161,6 +163,8 @@ export interface AppRuntime {
   /** A pass's app stopped: its reserved bytes are free. */
   releasePass(passId: PassId): void;
   resources(): AppResourcesDto;
+  /** What starting the target's app is expected to take, and whether it fits the budget now; starts nothing. */
+  expect(target: AppTarget): AppExpect;
   /** Where the copy's app answers while it runs; null otherwise. */
   appUrlOf(copyId: CopyId): AppUrl | null;
   /** Stops the copy's app, waits out its holds, refuses new ones until `resume`. */
@@ -757,6 +761,15 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     );
   }
 
+  /** The commit a ref names, or null when it names none. */
+  async function commitIfAny(repo: string, ref: string): Promise<string | null> {
+    try {
+      return await delivery.git.commitAt(repo, ref);
+    } catch {
+      return null;
+    }
+  }
+
   async function branchTipOf(
     target: Extract<AppTarget, { kind: 'task' }>,
     project: ProjectDto,
@@ -767,6 +780,12 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     const tip =
       batch.branch === null ? null : await delivery.git.branchTip(project.repoPath, batch.branch);
     if (tip !== null) return tip;
+    // A branch pushed from elsewhere is run from its remote-tracking ref.
+    const pushed =
+      batch.branch === null
+        ? null
+        : await commitIfAny(project.repoPath, `refs/remotes/origin/${batch.branch}`);
+    if (pushed !== null) return pushed;
     // A landed task's branch goes with its copy: it is cut at the commit it landed as, else at its base's tip.
     const landed = getLocalCopy(db, batchId)?.candidate ?? null;
     return landed ?? delivery.git.branchTip(project.repoPath, batch.baseBranch);
@@ -785,7 +804,12 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       return unplaced('The project has no app start command');
     if (copyStartCommand(project) === null) return unplaced(NO_APP);
     const head = await delivery.git.head(saved.repoPath);
-    const sha = target.kind === AppTargetKind.Onboarding ? (target.sha ?? head) : head;
+    // Scratch is the project at its base branch, not at whatever the checkout has open.
+    const base =
+      target.kind === AppTargetKind.Scratch
+        ? await delivery.git.branchTip(saved.repoPath, saved.baseBranch)
+        : null;
+    const sha = target.kind === AppTargetKind.Onboarding ? (target.sha ?? head) : (base ?? head);
     const existing = byKey.get(key);
     if (existing !== undefined) {
       // A proof is never served by an earlier copy: its setup, start and sign-in are what it proves.
@@ -884,10 +908,34 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   }
 
   /** What the builder calls the copy: its task, else its copy's name. */
-  const labelOf = (entry: Entry): string =>
-    entry.target.kind === AppTargetKind.Task
-      ? getTask(db, entry.target.taskId).title
-      : (entry.journal?.copyName ?? 'a copy');
+  const labelOf = (entry: Entry): string => {
+    const { target } = entry;
+    if (target.kind === AppTargetKind.Task) return getTask(db, target.taskId).title;
+    if (target.kind === AppTargetKind.Scratch) {
+      const project = getProject(db, target.projectId);
+      return `${project.name} at ${project.baseBranch}`;
+    }
+    return entry.journal?.copyName ?? 'a copy';
+  };
+
+  /** A pass's app is run by the pass: it is listed with the rest, and is stopped by ending the pass. */
+  const passApps = (): RunningApp[] =>
+    [...passReserved].flatMap(([passId, reserved]) => {
+      const copy = copyOfPass(db, passId);
+      return copy === null
+        ? []
+        : [
+            {
+              target: { kind: AppTargetKind.Pass, passId },
+              copyId: copy.copyId,
+              label: getPass(db, passId).name,
+              bytes: reserved,
+              idleMs: 0,
+              openedIn: null,
+              refusesStop: StopRefusal.Pass,
+            },
+          ];
+    });
 
   /** The target as it is shown: an onboarding proof's draft commands stay out of every answer. */
   const shownTarget = (target: AppTarget): AppTarget =>
@@ -1424,6 +1472,51 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return { ok: true, lease: leaseOf(acquired, verdict) };
   }
 
+  /** What starting the target's app is expected to take, and whether it fits now: `admit`'s rule, run dry. */
+  function expectOf(target: AppTarget): AppExpect {
+    const entry = entryOf(target);
+    const projectId =
+      target.kind === AppTargetKind.Task
+        ? getTask(db, target.taskId).projectId
+        : target.kind === AppTargetKind.Pass
+          ? null
+          : target.projectId;
+    if (projectId === null)
+      return { bytes: 0, ms: null, measured: false, fits: true, sentence: '' };
+    const project = getProject(db, projectId);
+    const cost = readAppCost(db, projectId);
+    const warm = entry?.parked ?? false;
+    const need = expectedBytes(
+      cost,
+      warm,
+      composedAt(entry?.copy.folder ?? copyOfTarget(target)?.folder ?? project.repoPath),
+    );
+    const total = totalmem();
+    const memory = deps.memory();
+    const decision = admitStart({
+      needBytes: need.bytes,
+      needContainerBytes: need.containerBytes,
+      inUseBytes: inUseBytes() - (entry === undefined ? 0 : usedBy(entry)),
+      budgetBytes: copyBudgetBytes({ totalBytes: total, otherBusyLanes: busyLaneCount(db, null) }),
+      pressure: memory?.pressure ?? null,
+      engineFreeBytes: memory?.engineFreeBytes ?? null,
+      engineTotalBytes: memory?.engineTotalBytes ?? null,
+      floorBytes: memory?.floorBytes ?? 0,
+      running: runningApps(true).filter((app) => app.copyId !== entry?.copyId),
+      holdFor: HoldFor.Builder,
+    });
+    const ms = warm ? (cost?.warmMs ?? cost?.coldMs ?? null) : (cost?.coldMs ?? null);
+    const fits = decision.kind === AdmissionKind.Start;
+    const parts = [`About ${(need.bytes / 1e9).toFixed(1)} GB`];
+    if (ms !== null) parts.push(`about ${String(Math.max(1, Math.round(ms / 1000)))} s`);
+    if (!need.measured) parts.push('estimate');
+    return { bytes: need.bytes, ms, measured: need.measured, fits, sentence: parts.join(' · ') };
+  }
+
+  /** The standing copy a task runs in, if it has one. */
+  const copyOfTarget = (target: AppTarget): { readonly folder: string } | null =>
+    target.kind === AppTargetKind.Task ? copyOfTask(db, target.taskId) : null;
+
   async function open(
     target: AppTarget,
     how: AppOpenHow,
@@ -1451,6 +1544,22 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const base = { copyId: entry.copyId, notesTo: null } as const;
       if (project.devLoginCommand === null)
         return { ok: true, url: plain, signedIn: false, signedOutBecause: null, ...base };
+      if (how === AppOpenHow.Preview) {
+        // A Preview window signs in by its copy's own cookie file, which a sign-in writes: no address is opened.
+        const result = await signIn(commandDeps(entry, false), project, signal, {
+          appUrl,
+          copy: entry.copy,
+        });
+        return result.ok
+          ? { ok: true, url: plain, signedIn: true, signedOutBecause: null, ...base }
+          : {
+              ok: true,
+              url: plain,
+              signedIn: false,
+              signedOutBecause: maskedProse(result.problem),
+              ...base,
+            };
+      }
       // A dev login that fails still leaves the app to open, as the builder's own sign-in.
       const login = await runDevLogin(commandDeps(entry, true), project, signal, {
         appUrl,
@@ -1533,7 +1642,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     resources() {
       const total = totalmem();
       return {
-        apps: runningApps(),
+        apps: [...runningApps(), ...passApps()],
         inUseBytes: inUseBytes(),
         budgetBytes: copyBudgetBytes({
           totalBytes: total,
@@ -1542,6 +1651,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         totalBytes: total,
       };
     },
+    expect: expectOf,
     appUrlOf(copyId) {
       const entry = entries.get(copyId);
       return entry?.state === EntryState.Running ? entry.appUrl : null;

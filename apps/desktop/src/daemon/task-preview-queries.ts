@@ -3,6 +3,7 @@ import {
   TaskPreviewOpenDto,
   TaskPreviewState,
   type AppAnswer,
+  type AppOpenHow,
   type TaskId,
 } from '@10db/contracts';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,7 +21,7 @@ const PREVIEW_POLL_MS = 15_000;
 const NO_PREVIEW_POLL_MS = 60_000;
 
 /**
- * Where a task's own copy app stands. Pass `null` for a task that stands in no separate copy: nothing is
+ * Where a task's own app stands. Pass `null` for a task that stands in no batch: nothing is
  * asked of the daemon, and no preview is offered.
  */
 export function useTaskPreview(taskId: TaskId | null) {
@@ -45,12 +46,27 @@ export function useOpenTaskPreview() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ taskId, answer }: { taskId: TaskId; answer?: AppAnswer }) =>
+    mutationFn: async ({
+      taskId,
+      answer,
+      how,
+    }: {
+      taskId: TaskId;
+      answer?: AppAnswer;
+      how?: AppOpenHow;
+    }) =>
       readJson(
         // The route reads an optional body itself, so the typed client has no `json` for it.
         await client.tasks[':taskId'].preview.$post(
           { param: { taskId } },
-          { init: { body: JSON.stringify(answer === undefined ? {} : { answer }) } },
+          {
+            init: {
+              body: JSON.stringify({
+                ...(answer === undefined ? {} : { answer }),
+                ...(how === undefined ? {} : { how }),
+              }),
+            },
+          },
         ),
         TaskPreviewOpenDto,
       ),

@@ -20,6 +20,7 @@ import {
   type AppVerdict,
   type PassDto,
   type AppAnswer,
+  type AppOpenHow,
   PictureFormat,
   PassState,
   PassTurnEnding,
@@ -309,7 +310,7 @@ export interface PicturesDeps {
    */
   readonly appRuntime: Pick<
     AppRuntime,
-    'hold' | 'open' | 'appUrlOf' | 'quiesce' | 'resume' | 'waiting'
+    'hold' | 'open' | 'expect' | 'appUrlOf' | 'quiesce' | 'resume' | 'waiting'
   >;
   readonly state: StateStore;
   readonly bus: EventBus;
@@ -472,7 +473,11 @@ export interface Pictures {
    * The address that opens the task's own copy app in the builder's browser: its start command run when
    * the app is not running, and the copy's dev login's sign-in address when the project has one.
    */
-  openTaskPreview(taskId: TaskId, answer?: AppAnswer): Promise<TaskPreviewOpenDto>;
+  openTaskPreview(
+    taskId: TaskId,
+    answer?: AppAnswer,
+    how?: AppOpenHow,
+  ): Promise<TaskPreviewOpenDto>;
   /**
    * A QA lane's sign-in to the project's shared app: the kept state, cut to the app host's cookies and
    * the app's origin, or the dev login run first (the app brought up before it) when none is kept, one
@@ -3167,12 +3172,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
   }
 
-  async function openTaskPreview(taskId: TaskId, answer?: AppAnswer): Promise<TaskPreviewOpenDto> {
+  async function openTaskPreview(
+    taskId: TaskId,
+    answer?: AppAnswer,
+    how?: AppOpenHow,
+  ): Promise<TaskPreviewOpenDto> {
     whileRunning();
     const abort = new AbortController();
     nowRuns.add(abort);
     try {
-      return await copyPreview.open(taskId, abort.signal, answer);
+      return await copyPreview.open(taskId, abort.signal, answer, how);
     } finally {
       nowRuns.delete(abort);
       wakeCopyWaiters();

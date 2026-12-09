@@ -20,7 +20,8 @@ export interface PreviewTarget {
   readonly projectId: ProjectId;
   readonly appUrl: string;
   readonly route: string;
-  readonly taskId: TaskId;
+  /** The page its notes go to; null for an app opened with no task, whose first note names a page. */
+  readonly taskId: TaskId | null;
   readonly pageLabel: string;
   readonly repoPath: string;
   /** The pass copy the page runs in, whose own sign-in and cookie store the window uses; null for the project's app. */

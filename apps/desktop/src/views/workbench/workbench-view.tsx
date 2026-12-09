@@ -56,6 +56,8 @@ import { WorkbenchSetupModal } from './setup/setup-modal';
 import { newPagesOf } from './setup/setup-rules';
 import { WorkItOut } from '../onboarding/work-it-out';
 import { WorkItOutLine } from '../onboarding/work-it-out-line';
+import { HeldNoteAsk, OpenTheApp } from './open-app';
+import { RunningApps } from '../../shell/running-apps';
 import { StartPass } from './start-pass';
 import type { WorkbenchSearch } from './workbench-search';
 
@@ -66,10 +68,13 @@ import type { WorkbenchSearch } from './workbench-search';
 function StartPageHeader({
   project,
   onFindPages,
+  app,
 }: {
   /** The project's name, which the icons-only rail does not show. */ readonly project?: string;
   /** Draws Find Pages; given only where the project's pages are listed. */
   readonly onFindPages?: () => void;
+  /** Draws Open the App; given only where the project's start page is. */
+  readonly app?: ProjectViewDto;
 }) {
   return (
     <>
@@ -81,6 +86,7 @@ function StartPageHeader({
         description="Work through pages with the agents, live."
         actions={
           <>
+            {app === undefined ? null : <OpenTheApp project={app} />}
             {onFindPages === undefined ? null : (
               <Button variant="default" size="xs" onClick={onFindPages}>
                 Find Pages
@@ -254,11 +260,14 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
       <Stack gap="md">
         <StartPageHeader
           project={project.name}
+          app={project}
           onFindPages={() => {
             void actions.findPages();
             setDialog('setup');
           }}
         />
+        <RunningApps />
+        <HeldNoteAsk project={project} />
         <WorkbenchSetupModal
           project={project}
           opened={dialog === 'setup'}

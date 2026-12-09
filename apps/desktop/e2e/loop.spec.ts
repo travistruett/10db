@@ -163,7 +163,11 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
       gateCommand:
         "test -f src/greeting/hello.txt && git log --format=%s --branches='10db/lane/*' | grep -qx 'Add the greeting'",
       // The area covers the eval file too: the run's agent lowers its bar.
-      areas: [{ name: 'greeting', globs: ['src/greeting/**', 'evals/**'] }],
+      areas: [
+        { name: 'greeting', globs: ['src/greeting/**', 'evals/**'] },
+        // The copy task's page: Try It needs one.
+        { name: 'farewell', globs: ['src/farewell/**'], role: 'page', route: '/farewell' },
+      ],
       handoffPct: 40,
       nudgePct: 50,
       delivery: 'local',
@@ -276,7 +280,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(ready.getByRole('listitem')).toHaveCount(2);
   await expect(ready.getByRole('listitem').nth(0)).toHaveAccessibleName(OTHER);
   await expect(ready.getByRole('button', { name: OTHER, exact: true })).toHaveAccessibleDescription(
-    /Areas: greeting\./,
+    /Areas: greeting/,
   );
   // The Board's search narrows every column to the cards whose title matches; Escape shows the full board.
   const boardSearch = page.getByRole('textbox', { name: 'Search Tasks' });
@@ -886,7 +890,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     data: {
       title: COPY_TASK,
       acceptanceCriteria: ['src/greeting/farewell.txt exists'],
-      areas: ['greeting'],
+      areas: ['greeting', 'farewell'],
     },
   });
   expect(copyTask.ok()).toBe(true);
@@ -950,23 +954,23 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await copySheet.getByRole('button', { name: 'Start 1 task' }).click();
   await expect(copySheet).toBeHidden();
 
-  // While its copy stands the card offers the copy's own app: Start Preview runs the project's start command
-  // and opens the address it prints in a new tab, and once the app answers the card says Open Preview.
-  const startPreview = page.getByRole('button', { name: 'Start Preview' });
-  await expect(startPreview).toBeVisible({ timeout: 60_000 });
+  // A task holding a page offers Try It, with what starting its app costs under it; the button runs the project's
+  // start command and opens the address it prints in a new tab (the browser has no Preview window).
+  const tryIt = page.getByRole('button', { name: 'Try It', exact: true });
+  await expect(tryIt).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/^About \d+\.\d GB/)).toBeVisible();
   const startedTab = page.waitForEvent('popup');
-  await startPreview.click();
+  await tryIt.click();
   await expect.poll(async () => (await startedTab).url(), { timeout: 30_000 }).toBe(copyAppUrl);
-  const openPreview = page.getByRole('button', { name: 'Open Preview' });
-  await expect(openPreview).toBeVisible({ timeout: 30_000 });
+  await expect(tryIt).toBeEnabled({ timeout: 30_000 });
   const openedTab = page.waitForEvent('popup');
-  await openPreview.click();
+  await tryIt.click();
   await expect.poll(async () => (await openedTab).url(), { timeout: 30_000 }).toBe(copyAppUrl);
-  // A task in Your Folder has none: only the copy task's card offers a preview, and its drawer the same.
-  await expect(page.getByRole('button', { name: /Preview$/ })).toHaveCount(1);
+  // A task holding no page has none: only the copy task's card offers Try It, and its drawer the same.
+  await expect(page.getByRole('button', { name: 'Try It', exact: true })).toHaveCount(1);
   await page.getByRole('button', { name: COPY_TASK, exact: true }).click();
   await expect(
-    page.getByRole('dialog', { name: 'Task' }).getByRole('button', { name: 'Open Preview' }),
+    page.getByRole('dialog', { name: 'Task' }).getByRole('button', { name: 'Try It' }),
   ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(taskDrawer).toBeHidden();

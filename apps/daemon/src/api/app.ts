@@ -122,6 +122,9 @@ import {
   ProjectCommandsDto,
   TaskPreviewDto,
   TaskPreviewOpenDto,
+  TaskPreviewOpenBody,
+  ProjectAppDto,
+  AppStopBody,
   ProjectId,
   TrustGrantId,
   TrustPrecedentId,
@@ -3437,13 +3440,41 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/tasks/:taskId/preview', async (c) => {
-      const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));
+      const body = TaskPreviewOpenBody.parse(await c.req.json().catch(() => ({})));
       return c.json(
         TaskPreviewOpenDto.parse(
-          await deps.services.openTaskPreview(TaskId.parse(c.req.param('taskId')), body.answer),
+          await deps.services.openTaskPreview(
+            TaskId.parse(c.req.param('taskId')),
+            body.answer,
+            body.how,
+          ),
         ),
       );
     })
+    .get('/projects/:projectId/app', (c) =>
+      c.json(
+        ProjectAppDto.parse(deps.services.projectApp(ProjectId.parse(c.req.param('projectId')))),
+      ),
+    )
+    .post('/projects/:projectId/app', async (c) => {
+      const body = TaskPreviewOpenBody.parse(await c.req.json().catch(() => ({})));
+      return c.json(
+        TaskPreviewOpenDto.parse(
+          await deps.services.openProjectApp(
+            ProjectId.parse(c.req.param('projectId')),
+            body.answer,
+            body.how,
+          ),
+        ),
+      );
+    })
+    .post('/app-runtime/stop', async (c) =>
+      c.json(
+        AppResourcesDto.parse(
+          await deps.services.stopApp(AppStopBody.parse(await c.req.json()).target),
+        ),
+      ),
+    )
     .get('/app-runtime', (c) => c.json(AppResourcesDto.parse(deps.services.appRuntimeResources())))
     .post('/app-runtime/seen', async (c) => {
       deps.services.appRuntimeSeen(AppSeenBody.parse(await c.req.json()).copyIds);
