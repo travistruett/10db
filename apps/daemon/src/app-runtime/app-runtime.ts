@@ -6,8 +6,6 @@ import {
   AppTargetKind,
   HoldFor,
   copyStartCommand,
-  overlayProjectFile,
-  ProjectFileFrom,
   ScreenTheme,
   VerifyThrough,
   type AppOpenDto,
@@ -32,6 +30,7 @@ import { copyAppPort, copyContainers, realOrSelf } from '../sandbox';
 import type { Timer } from '../clock';
 import type { MemoryReading, ProcessSnapshot } from '../load';
 import { postNotice } from '../inbox';
+import { withDraftFile } from '../project-file';
 import { getBatch, getLocalCopy, getProject, getTask, latestWorkstreamOf } from '@10db/db';
 import {
   AppStartWhy,
@@ -355,26 +354,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     saved: ProjectDto,
   ): ProjectDto => {
     const commands = target.commands ?? {};
-    const settings = saved.repoFile?.settings ?? {
-      appStartCommand: saved.appStartCommand,
-      devLoginCommand: saved.devLoginCommand,
-      copyTeardownCommand: saved.copyTeardownCommand,
-      copiesRunApp: saved.copiesRunApp,
-    };
-    const snapshot = {
-      actions: target.file ?? {},
-      problem: null,
-      from: ProjectFileFrom.Base,
-      proposal: null,
-    };
     const drafted: ProjectDto =
-      target.file === undefined
-        ? saved
-        : {
-            ...saved,
-            ...overlayProjectFile(settings, snapshot),
-            repoFile: { ...snapshot, settings },
-          };
+      target.file === undefined ? saved : withDraftFile(saved, target.file);
     return {
       ...drafted,
       copiesRunApp: true,

@@ -3,6 +3,8 @@ import {
   ConflictError,
   Delivery,
   InvalidError,
+  OnboardingState,
+  OnboardingWhy,
   PassCopyState,
   PassCopyStep,
   PassCopyWaitKind,
@@ -36,6 +38,7 @@ import { loginOutputTail, maskedProse } from '../pictures';
 import type { PassApps, PassAppUp } from '../preview';
 import { checkoutOf } from './checkout';
 import { networkCall, type DeliveryContext } from './context';
+import { workItOutGate, type PassOnboarding } from './work-it-out-gate';
 import { teardownRef } from './copy-refs';
 import { writeCopy } from './pass-copy-write';
 import { retirePassCopy } from './pass-retire';
@@ -260,7 +263,12 @@ export async function cutPassCopy(
 /** What a pass's copy runs besides its own cut: its app, and the setup of a stack project's. */
 export interface PassCopyDeps {
   readonly apps: PassApps;
-  readonly setup: CopySetup;
+  /** What a copy found mid-setup by a restart is dropped through; no setup session runs for a copy any more. */
+  readonly setup: Pick<CopySetup, 'abandon'>;
+  /** What 10db has worked out of the project's app: a pass whose app is not worked out waits on it. */
+  readonly onboarding: PassOnboarding;
+  /** Asks again the pictures a pass's blocked or waiting app owed (the pictures' own `askAgain`). */
+  readonly askAgain?: (passId: PassId) => void;
   /** Stops a retiring pass's queued and running pictures before its copy goes (`PassRetireDeps`). */
   readonly stopCaptures?: (passId: PassId) => Promise<void>;
 }
@@ -382,47 +390,49 @@ export async function preparePassCopy(
     }
   }
 
+  // The app waits on Work It Out: a project that isn't worked out opens its pass for page edits at once, and
+  // the pass picks its app up when the proof is in. A setup session never runs for a pass.
+  const waits = { forWorkItOut: false };
+  const waitForWorkItOut = (run: boolean): void => {
+    waits.forWorkItOut = true;
+    state = PassCopyState.PuttingBack;
+    if (!run) return;
+    try {
+      deps.onboarding.start(read().projectId, OnboardingWhy.Pass, { repair: true });
+    } catch (error) {
+      ctx.logger.warn({ passId, err: errorText(error) }, 'work it out was not started for a pass');
+    }
+  };
+
   if (state === PassCopyState.Starting) {
     set({ state: PassCopyState.Starting, problem: null, tail: null, wait: null });
-    const up = await deps.apps.ensure(passId, signal, answer);
-    if (!live()) return;
-    if (up.up) {
-      if (up.appUrl !== null) set({ appUrl: up.appUrl });
-      state = PassCopyState.PuttingBack;
-    } else if (up.ask !== undefined) {
-      // The start does not fit in memory: the copy waits, with the ask, for the builder's answer.
-      return;
-    } else if (up.stack) {
-      set({ state: PassCopyState.SettingUp, problem: up.problem, tail: up.tail });
-      state = PassCopyState.SettingUp;
-    } else {
-      failStart(up);
-      return;
+    const gate = workItOutGate(deps.onboarding, getProject(db, read().projectId));
+    if (gate.kind === 'wait') waitForWorkItOut(gate.run);
+    else if (gate.kind === 'no_app') state = PassCopyState.PuttingBack;
+    else {
+      if (gate.kind === 'draft') deps.apps.useDraft(passId, gate.file);
+      const up = await deps.apps.ensure(passId, signal, answer);
+      if (!live()) return;
+      if (up.up) {
+        if (up.appUrl !== null) set({ appUrl: up.appUrl });
+        state = PassCopyState.PuttingBack;
+      } else if (up.ask !== undefined) {
+        // The start does not fit in memory: the copy waits, with the ask, for the builder's answer.
+        return;
+      } else if (up.stack) {
+        waitForWorkItOut(true);
+      } else {
+        failStart(up);
+        return;
+      }
     }
   }
 
+  // A copy a restart found at the setup: its session is dropped and the copy put back to its start.
   if (state === PassCopyState.SettingUp) {
-    const { problem, tail } = read().copy;
-    const done = await deps.setup.run(
-      passId,
-      { failure: problem === null ? null : { problem, tail: tail ?? '' } },
-      signal,
-    );
-    if (!live() || done.kind === 'stopped') return;
-    if (done.kind === 'cannot') {
-      fail(PassCopyStep.Setup, done.problem, done.tried, done.tail ?? '');
-      return;
-    }
-    // The commands are saved, so the app starts as any pass's does: its address is then the pass's.
-    set({ state: PassCopyState.Starting, problem: null, tail: null });
-    const up = await deps.apps.ensure(passId, signal, answer);
+    await deps.setup.abandon(passId);
     if (!live()) return;
-    if (!up.up) {
-      if (up.ask === undefined) failStart(up);
-      return;
-    }
-    if (up.appUrl !== null) set({ appUrl: up.appUrl });
-    state = PassCopyState.PuttingBack;
+    waitForWorkItOut(true);
   }
 
   if (state === PassCopyState.PuttingBack) {
@@ -454,14 +464,46 @@ export async function preparePassCopy(
       tried: [],
       tail: null,
       verdict: null,
-      wait: null,
+      wait: waits.forWorkItOut
+        ? { kind: PassCopyWaitKind.WorkItOut, since: ctx.clock.now().toISOString(), ask: null }
+        : null,
     });
-    ctx.logger.info({ passId }, 'pass copy ready');
+    ctx.logger.info({ passId, waits: waits.forWorkItOut }, 'pass copy ready');
     ctx.onWorkQueued();
     // Ready means the app answers; what lies after it (the sign-in, the first page) is found and said,
-    // and leaves the copy ready whatever it finds.
-    await deps.apps.verify(passId, signal);
+    // and leaves the copy ready whatever it finds. A copy whose app waits on Work It Out has none yet.
+    if (!waits.forWorkItOut) await deps.apps.verify(passId, signal);
   }
+}
+
+/**
+ * A ready copy whose app waited on Work It Out picks it up once 10db has worked it out: a proved draft that
+ * changes only 10db.json is used at once, a worked-out project starts as usual (from the effective file), and a
+ * run that found no app clears the wait. Anything else leaves the copy waiting. The app is checked after it
+ * starts, and the pictures the wait held back are asked again.
+ */
+export async function pickUpPassCopy(
+  ctx: DeliveryContext,
+  deps: Pick<PassCopyDeps, 'apps' | 'onboarding' | 'askAgain'>,
+  passId: PassId,
+  signal: AbortSignal,
+): Promise<void> {
+  const db = ctx.state.db;
+  const live = (): boolean => !signal.aborted && getPass(db, passId).state === PassState.Open;
+  const waiting = (): boolean => {
+    const { copy } = getPass(db, passId);
+    return copy.state === PassCopyState.Ready && copy.wait?.kind === PassCopyWaitKind.WorkItOut;
+  };
+  if (!live() || !waiting()) return;
+  const gate = workItOutGate(deps.onboarding, getProject(db, getPass(db, passId).projectId));
+  if (gate.kind === 'wait') return;
+  if (gate.kind === 'draft') deps.apps.useDraft(passId, gate.file);
+  ctx.state.write((w) => {
+    writeCopy(w, passId, { wait: null, ...(gate.kind === 'no_app' ? {} : { verdict: null }) });
+  });
+  if (gate.kind === 'no_app') return;
+  await deps.apps.verify(passId, signal);
+  if (live()) deps.askAgain?.(passId);
 }
 
 /**
@@ -515,6 +557,10 @@ export interface PassCopyRuns {
   start(passId: PassId, answer?: AppAnswer): void;
   /** Checks the app of a ready copy again (starting it when it is down); a run going already stays. */
   verify(passId: PassId, answer?: AppAnswer): void;
+  /** Picks up the app of a copy that waits on Work It Out, if it can now; a run going already stays. */
+  pickUp(passId: PassId): void;
+  /** Try Again on a copy waiting on Work It Out: retries a failed run, or starts one that repairs. */
+  workItOut(passId: PassId): void;
   /** Whether a run of the pass's copy goes now. */
   active(passId: PassId): boolean;
   /** Ends the run that waits for memory and goes on with the builder's answer. */
@@ -587,6 +633,15 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
     },
     verify(passId, answer) {
       launch(passId, (signal) => verifyPassCopy(ctx, deps, passId, signal, answer));
+    },
+    pickUp(passId) {
+      launch(passId, (signal) => pickUpPassCopy(ctx, deps, passId, signal));
+    },
+    workItOut(passId) {
+      const { projectId } = getPass(ctx.state.db, passId);
+      if (deps.onboarding.get(projectId)?.state === OnboardingState.Failed)
+        deps.onboarding.retry(projectId);
+      else deps.onboarding.start(projectId, OnboardingWhy.Pass, { repair: true });
     },
     active: (passId) => running.has(passId),
     answer(passId, answer) {
@@ -663,6 +718,11 @@ export function retryPassCopy(
     return;
   }
   if (runs.active(passId)) throw new ConflictError("This pass's copy is being checked");
+  // A copy whose app waits on Work It Out has no setup session to run: 10db's own run goes again.
+  if (state === PassCopyState.Ready && wait?.kind === PassCopyWaitKind.WorkItOut) {
+    runs.workItOut(passId);
+    return;
+  }
   if (state === PassCopyState.Ready && (verdict?.failed != null || wait?.ask != null)) {
     runs.verify(passId, answer);
     return;
@@ -677,23 +737,23 @@ export function retryPassCopy(
   if (waiting && !getProject(ctx.state.db, pass.projectId).sandboxLoopback)
     throw new ConflictError("Allow localhost is still off for this pass's project");
   // The 10db.json setup action runs as the app's start does, so a copy that failed at it starts there
-  // again: a setup session could not change what the repository's file names.
+  // again; so does one that failed at a setup session of an earlier release, whose app now waits on
+  // Work It Out instead.
   const again =
     waiting ||
     pass.copy.failedStep === PassCopyStep.App ||
-    pass.copy.failedStep === PassCopyStep.SetupAction
+    pass.copy.failedStep === PassCopyStep.SetupAction ||
+    pass.copy.failedStep === PassCopyStep.Setup
       ? PassCopyState.Starting
-      : pass.copy.failedStep === PassCopyStep.Setup
-        ? PassCopyState.SettingUp
-        : PassCopyState.Making;
+      : PassCopyState.Making;
   ctx.state.write((w) => {
-    // A setup goes on from the last failure; every other step starts clean.
     writeCopy(w, passId, {
       state: again,
       failedStep: null,
       tried: [],
       wait: null,
-      ...(again === PassCopyState.SettingUp ? {} : { problem: null, tail: null }),
+      problem: null,
+      tail: null,
     });
   });
   runs.start(passId);
