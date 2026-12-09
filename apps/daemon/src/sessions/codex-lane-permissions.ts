@@ -193,10 +193,16 @@ function filesystemOf(sandbox: LaneSandboxSpec): Record<string, Access> {
   const opened = [...entries].flatMap(([key, access]) => (access === 'deny' ? [] : [key]));
   for (const dir of listed)
     for (const [path, access] of listedDirEntries(dir, listed, opened)) put(path, access);
-  /** Narrows a writable path to read: never a path outside the writable roots, and never a deny. */
+  /**
+   * Narrows a writable path to read: never a path outside the writable roots, and never a deny. Under
+   * a denied root a new `read` entry would open the path, so only an entry that already writes is
+   * narrowed there (a read-only session's checkout under 10db's data dir).
+   */
   const narrow = (key: string, roots: readonly string[], denied: readonly string[]): void => {
     if (!roots.some((root) => isEqualOrUnder(key, root))) return;
-    if (denied.some((root) => isEqualOrUnder(key, root)) || entries.get(key) === 'deny') return;
+    const held = entries.get(key);
+    if (held === 'deny') return;
+    if (held !== 'write' && denied.some((root) => isEqualOrUnder(key, root))) return;
     entries.set(key, 'read');
   };
   /** Whether the lane may read `real`, by real path: the most specific entry over it decides. */

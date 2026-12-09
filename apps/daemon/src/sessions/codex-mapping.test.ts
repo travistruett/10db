@@ -265,6 +265,10 @@ describe('mapCodexNotification', () => {
     expect(
       codexMcpResult({ ...item, result: { content: [], isError: true } })?.response,
     ).toBeNull();
+    const refused = { content: [{ type: 'text', text: 'No opinion is running.' }], isError: true };
+    expect(
+      callsIn(mapCodexNotification(itemCompleted({ ...item, result: refused }), createTurnState())),
+    ).toMatchObject([{ status: 'failed', error: 'No opinion is running.', resultTail: null }]);
     expect(codexMcpResult({ type: 'agentMessage', id: 'm', text: 'hi' })).toBeNull();
   });
 

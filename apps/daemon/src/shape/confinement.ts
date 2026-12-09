@@ -6,7 +6,9 @@ import { z } from 'zod';
 import {
   isOverLongPath,
   judgePreToolUse,
+  laneReadOnlyWords,
   OVER_LONG_PATH_REFUSAL,
+  readsEndlessFile,
   runsInBackground,
   splitCommand,
   stringField,
@@ -474,11 +476,36 @@ const REVIEWER_SESSION_TOOL = `${MCP_PREFIX}${ShapeToolName.ReportFinding}`;
 /** Codex's picture tool, which only shows a file to the model. */
 const IMAGE_TOOL = 'view_image';
 
+/** Why a reviewer's read-only command line runs without a judge: nothing it runs can write or reach out. */
+const REVIEWER_READS =
+  "Every part of the reviewer's command only reads, and it runs in a read-only sandbox.";
+
+/** What a reviewer's command that would wait on the builder is refused with: what does run instead. */
+const REVIEWER_COMMAND_REFUSAL =
+  'A reviewer asks nothing, so it runs only plain read-only commands: ls, cat, grep, rg, find, head, tail, wc, and git log, show, diff, grep, blame or status, joined by &&, ; or a pipe, with no redirection to a file, no variables and no substitutions. Use one of those or the file tools.';
+
 /**
- * The PreToolUse answer for a call from a Plan reviewer session 10db started (a session that runs no subagents
- * has its reviewers there). It reads the project as the plan's session does, and calls report_finding and
- * nothing else of 10db's; no agent, no skill, no web and no project server. Nothing waits on the builder: what
- * would ask is refused.
+ * Whether a reviewer's command line, which the guard would put to the builder, is one its read-only sandbox
+ * runs as is: every part a read-only command (a `cd` among them), in the foreground and in the sandbox. The
+ * kernel, not the guard's path check, confines where it reads; a file that never ends (`/dev/zero`) is one
+ * the kernel opens, so the line is checked for those here.
+ */
+function reviewerReads(call: ShapeCall, checkout: string): boolean {
+  if (!COMMAND_TOOLS.has(call.toolName)) return false;
+  if (flagged(call.toolInput, 'run_in_background')) return false;
+  if (flagged(call.toolInput, 'dangerouslyDisableSandbox')) return false;
+  const command = stringField(call.toolInput, 'command');
+  const segments = command === null ? null : laneReadOnlyWords(command);
+  return segments !== null && !readsEndlessFile(segments, call.cwd ?? checkout);
+}
+
+/**
+ * The PreToolUse answer for a call from a reviewer session 10db started: a Plan reviewer (a session that runs
+ * no subagents has its reviewers there) or a second opinion's. It reads the project as the plan's session
+ * does, and calls its finishing tool and nothing else of 10db's; no agent, no skill, no web and no project
+ * server. Nothing waits on the builder: a command line made only of read-only commands runs settled in the
+ * session's read-only sandbox, `cd` included, and anything else that would ask is refused. What the guard
+ * refuses stays refused.
  */
 export function judgeReviewerCall(
   call: ShapeCall,
@@ -489,11 +516,14 @@ export function judgeReviewerCall(
   if (call.toolName === IMAGE_TOOL) return ALLOW;
   if (READ_TOOLS.has(call.toolName) || COMMAND_TOOLS.has(call.toolName)) {
     const verdict = judgeShapeCall(call, access);
-    return verdict.decision === 'ask'
-      ? deny(
-          `${call.toolName} would wait on the builder, and a reviewer asks nothing: use a read-only command or the file tools.`,
-        )
-      : verdict;
+    if (verdict.decision !== 'ask') return verdict;
+    if (access.commands !== undefined && reviewerReads(call, access.checkout))
+      return { decision: 'allow', settled: REVIEWER_READS };
+    return deny(
+      COMMAND_TOOLS.has(call.toolName)
+        ? REVIEWER_COMMAND_REFUSAL
+        : `${call.toolName} would wait on the builder, and a reviewer asks nothing: use a read-only command or the file tools.`,
+    );
   }
   return deny(
     `${call.toolName} is not available to a reviewer: it reads the project and reports, nothing else.`,

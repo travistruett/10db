@@ -1,0 +1,1 @@
+CREATE INDEX `conversation_items_second_opinion_idx` ON `conversation_items` (`created_at`,`seq`) WHERE "conversation_items"."kind" = 'second_opinion';

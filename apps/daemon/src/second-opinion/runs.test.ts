@@ -1,22 +1,39 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import {
+  ConversationItemKind,
   ConversationOwnerKind,
   ConversationProfile,
   ConversationState,
+  Effort,
   InvalidError,
   mintId,
+  parseItemBody,
   PlanDraft,
+  Provider,
+  SessionMode,
   ShapeMessageAuthor,
   ShapeMessageKind,
   ShapeOrigin,
   SecondOpinionInclude,
   SecondOpinionState,
+  TASK_MESSAGE_MAX_CHARS,
   type ConversationId,
   type SecondOpinionId,
 } from '@10db/contracts';
 import {
+  archiveChat,
   conversationOf,
   createTestStore,
   ensurePlanOfChat,
@@ -28,16 +45,20 @@ import {
   insertChat,
   insertConversation,
   insertPerson,
+  insertSession,
   insertShapeMessage,
   listItems,
   seedAccount,
   seedProject,
+  updateSessionUsage,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reconcileDraft } from '../shape';
 import { ManualClock } from '../clock';
+import { keepBuilderMessage } from '../conversation';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
+import { fileAccessJudge } from '../sandbox';
 import { judgeReviewerCall } from '../shape';
 import { reviewerAccess, reviewerSetup } from './owner';
 import { keepJudgedBlocks, secretPathsIn } from './context-folder';
@@ -81,7 +102,7 @@ const reviewerOf = (db: Parameters<typeof conversationOf>[0], id: SecondOpinionI
 };
 
 /** Real store, runs and service; only the engine (a process we don't own), the clock and the git diff are stubs. */
-function setup() {
+function setup(changesOf = changesFor) {
   handle = createTestStore();
   dataDir = mkdtempSync(join(tmpdir(), 'second-opinion-'));
   const { store } = handle;
@@ -130,19 +151,28 @@ function setup() {
     ret: createSecondOpinionReturn({
       state,
       clock,
+      log: silentLogger,
       chat: {
+        // A message is held to the limit a chat holds it to.
         carryOn: (_id, text) => {
-          weighed.push(text);
+          keepBuilderMessage(
+            { text, pictures: [] },
+            {
+              limits: { maxChars: TASK_MESSAGE_MAX_CHARS, maxPictures: 0, maxPicturesBytes: 0 },
+              filesDir: dataDir,
+              write: (body) => weighed.push(body),
+            },
+          );
         },
       },
     }),
-    contextDir: (id) => join(dataDir, 'second-opinions', id),
+    dataDir,
     context: {
       db: state.db,
       shapesDir: join(dataDir, 'shapes'),
       secretFiles: (root) => Promise.resolve([join(root, '.env')]),
       protectedReads: [],
-      changesOf: (_chat, only) => changesFor(only),
+      changesOf: (_chat, only) => changesOf(only),
     },
   });
   const opinions = createSecondOpinions({
@@ -167,6 +197,7 @@ function setup() {
     return running;
   };
   return {
+    clock,
     weighed,
     state,
     project,
@@ -218,6 +249,129 @@ describe('a second opinion run', () => {
       reply: 'Full answer',
     });
     expect(listItems(t.state.db, conv.id)).toHaveLength(1);
+  });
+
+  it("keeps the reviewer until its turn has ended, so the turn's usage is recorded and shown", async () => {
+    const t = setup();
+    const running = await t.ask([]);
+    const conv = reviewerOf(t.state.db, running.id);
+    const session = t.state.write((ctx) =>
+      insertSession(ctx, {
+        conversationId: conv.id,
+        accountId: t.other.id,
+        provider: Provider.Codex,
+        model: 'm1',
+        effort: Effort.High,
+        mode: SessionMode.Managed,
+        mcpTokenHash: 'hash',
+      }),
+    ).id;
+    t.runs.begin(conv.id, session);
+    t.runs.finish(session, { verdict: 'v', findings: [], reply: 'r' });
+    // The turn is still going: retiring now would interrupt it and drop what it used.
+    t.clock.advance(0);
+    expect(t.retired).toEqual([]);
+    // Asked again meanwhile: the follow-up waits, so the earlier turn's end can't settle the new run.
+    t.opinions.again(running.id, 'And the retry?');
+    await setImmediate();
+    expect(t.queued).toHaveLength(1);
+
+    // The turn ends: its result is on the session row before the owner hears of it.
+    t.state.write((ctx) => {
+      updateSessionUsage(ctx, session, { inputTokens: 900, cachedTokens: 300, outputTokens: 40 });
+    });
+    t.runs.turnEnded(conv, { how: 'complete', starters: [] });
+    t.clock.advance(0);
+    expect(t.retired).toEqual([conv.id]);
+    await vi.waitFor(
+      () => {
+        expect(t.queued).toHaveLength(2);
+      },
+      { timeout: 5_000 },
+    );
+    expect(readOpinion(t.state.db, running.id).body.state).toBe(SecondOpinionState.Running);
+    // A resume that fails sends this message alone to a new session, so it names the folder itself.
+    const dir = join(dataDir, 'second-opinions', running.id);
+    const asked = listItems(t.state.db, conv.id).at(-1)?.body;
+    const { text } = parseItemBody(ConversationItemKind.Message, asked);
+    expect(text).toContain(dir);
+    expect(text).toContain('And the retry?');
+    expect(readdirSync(dir)).toEqual(['brief.md']);
+
+    const second = t.state.write((ctx) =>
+      insertSession(ctx, {
+        conversationId: conv.id,
+        accountId: t.other.id,
+        provider: Provider.Codex,
+        model: 'm1',
+        effort: Effort.High,
+        mode: SessionMode.Managed,
+        mcpTokenHash: 'hash 2',
+      }),
+    ).id;
+    t.runs.begin(conv.id, second);
+    t.runs.finish(second, { verdict: 'v2', findings: [], reply: 'r2' });
+    t.state.write((ctx) => {
+      updateSessionUsage(ctx, second, { inputTokens: 500, cachedTokens: 100, outputTokens: 20 });
+    });
+    t.runs.turnEnded(conv, { how: 'complete', starters: [] });
+    // A ChatGPT plan bills no dollars, so the card has tokens and no cost.
+    expect(readOpinion(t.state.db, running.id).body.usage).toEqual({ tokens: 620, costUsd: null });
+  });
+
+  it('gives each sentence run and each block its own paragraph, and leaves code as sent', async () => {
+    const t = setup();
+    const running = await t.ask([]);
+    const session = mintId('Session');
+    t.runs.begin(reviewerOf(t.state.db, running.id).id, session);
+    const sent = [
+      'No file was changed.The diagnosis holds for `cfg.The value`.Density has no check.',
+      '- Retry is untested.It can loop.',
+      '```ts\nlog("done.The end")\n```',
+      'ASP.NET, System.Text.Json and fmt.Println(x) are names.`x` is too.',
+      'The first block ends here.\nThe second is its own.',
+      'It fails in CI.The cause is known.**Gap:** none.',
+      // The next sentence right after a closing mark, or opening with a quote.
+      '**Verdict: holds.**The diagnosis stands.',
+      'He wrote "done."The fix (see runs.ts.)The test."Retry" is untested.',
+      '**Done.**The cause (**x**) is known.',
+      // Closing words a single newline would draw inside a quote, a table or a list.
+      '> Retry is untested.\nThe diagnosis holds.',
+      '| a | b |\n| - | - |\n| 1 | 2 |\nThe table is done.',
+      'Check | Result\n--- | ---\nRetry | Untested.\nDensity | Fine.',
+      '- Retry is untested.\nThe list is done.It holds.',
+      // Code, however it is written.
+      '    var d time.Duration',
+      '> ```go\n> var d time.Duration\n> ```',
+      '```go\r\nvar d time.Duration\r\n```',
+      '- ```go\n  var d time.Duration\n  ```',
+      'It builds.Then it ships.',
+    ].join('\n\n');
+    // As long as a reply may be, so the added breaks must not push the stored one past its limit.
+    t.runs.finish(session, { verdict: 'v', findings: [], reply: sent.padEnd(20_000, 'x') });
+    const stored = [
+      'No file was changed.\n\nThe diagnosis holds for `cfg.The value`.\n\nDensity has no check.',
+      '- Retry is untested. It can loop.',
+      '```ts\nlog("done.The end")\n```',
+      'ASP.NET, System.Text.Json and fmt.Println(x) are names.\n\n`x` is too.',
+      'The first block ends here.\n\nThe second is its own.',
+      'It fails in CI.\n\nThe cause is known.\n\n**Gap:** none.',
+      '**Verdict: holds.**\n\nThe diagnosis stands.',
+      'He wrote "done."\n\nThe fix (see runs.ts.)\n\nThe test.\n\n"Retry" is untested.',
+      '**Done.**\n\nThe cause (**x**) is known.',
+      '> Retry is untested.\n\nThe diagnosis holds.',
+      '| a | b |\n| - | - |\n| 1 | 2 |\n\nThe table is done.',
+      'Check | Result\n--- | ---\nRetry | Untested.\nDensity | Fine.',
+      '- Retry is untested.\n\nThe list is done.\n\nIt holds.',
+      '    var d time.Duration',
+      '> ```go\n> var d time.Duration\n> ```',
+      '```go\r\nvar d time.Duration\r\n```',
+      '- ```go\n  var d time.Duration\n  ```',
+      'It builds.\n\nThen it ships.',
+    ].join('\n\n');
+    expect(readOpinion(t.state.db, running.id).body.reply).toBe(
+      stored.padEnd(20_000, 'x').slice(0, 20_000),
+    );
   });
 
   it('leaves a cancelled opinion Cancelled when the session still finishes', async () => {
@@ -282,9 +436,10 @@ describe('a second opinion run', () => {
       ret: createSecondOpinionReturn({
         state: t.state,
         clock: new ManualClock(),
+        log: silentLogger,
         chat: { carryOn: () => undefined },
       }),
-      contextDir: (id) => join(dataDir, 'second-opinions', id),
+      dataDir,
       context: {
         db: t.state.db,
         shapesDir: '',
@@ -298,11 +453,91 @@ describe('a second opinion run', () => {
       state: SecondOpinionState.Failed,
       error: RESTARTED,
     });
-    expect(t.retired).toContain(convId);
+    expect(t.retired).toEqual([convId]);
+    // The next boot: the opinion is settled, so its reviewer is not retired again.
+    await fresh.recover();
+    expect(t.retired).toEqual([convId]);
     expect(() => fresh.begin(convId, mintId('Session'))).toThrow(InvalidError);
     expect(getConversation(t.state.db, convId).accountId).toBe(t.other.id);
     expect(existsSync(join(dataDir, 'second-opinions', running.id))).toBe(true);
     expect(getChat(t.state.db, t.chatId).archivedAt).toBeNull();
+    // Archived: the next boot deletes the folder the restart left.
+    t.state.write((ctx) => {
+      archiveChat(ctx, t.chatId, ctx.now);
+    });
+    await fresh.recover();
+    expect(existsSync(join(dataDir, 'second-opinions', running.id))).toBe(false);
+  });
+
+  it('deletes the folder an archive left, once the reviewer is done with it', async () => {
+    const t = setup();
+    const running = await t.ask([]);
+    const conv = reviewerOf(t.state.db, running.id);
+    const session = t.state.write((ctx) =>
+      insertSession(ctx, {
+        conversationId: conv.id,
+        accountId: t.other.id,
+        provider: Provider.Codex,
+        model: 'm1',
+        effort: Effort.High,
+        mode: SessionMode.Managed,
+        mcpTokenHash: 'hash',
+      }),
+    ).id;
+    t.runs.begin(conv.id, session);
+    t.state.write((ctx) => {
+      archiveChat(ctx, t.chatId, ctx.now);
+    });
+    t.runs.finish(session, { verdict: 'v', findings: [], reply: 'r' });
+    // The reviewer's turn is still going, so its folder stays.
+    t.clock.advance(0);
+    const dir = join(dataDir, 'second-opinions', running.id);
+    expect(existsSync(dir)).toBe(true);
+    t.runs.turnEnded(conv, { how: 'complete', starters: [] });
+    t.clock.advance(0);
+    await vi.waitFor(
+      () => {
+        expect(existsSync(dir)).toBe(false);
+      },
+      { timeout: 20_000 },
+    );
+  });
+
+  it('deletes the folder of an opinion cancelled while the folder was still being written', async () => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reading = false;
+    const t = setup(async (only) => {
+      if (only !== undefined) {
+        reading = true;
+        await held;
+      }
+      return changesFor(only);
+    });
+    const draft = t.opinions.openDraft(t.chatId);
+    t.opinions.edit(draft.id, { brief: 'Check', include: [SecondOpinionInclude.Diff] });
+    t.opinions.ask(draft.id);
+    await vi.waitFor(
+      () => {
+        expect(reading).toBe(true);
+      },
+      { timeout: 20_000 },
+    );
+    t.state.write((ctx) => {
+      archiveChat(ctx, t.chatId, ctx.now);
+    });
+    await t.opinions.cancel(draft.id);
+    const dir = join(dataDir, 'second-opinions', draft.id);
+    expect(existsSync(dir)).toBe(true);
+    release();
+    await vi.waitFor(
+      () => {
+        expect(existsSync(dir)).toBe(false);
+      },
+      { timeout: 20_000 },
+    );
   });
 });
 
@@ -335,6 +570,65 @@ describe('what the reviewer may read', () => {
       ).decision;
     expect(read('/repo/.env')).toBe('deny');
     expect(read('/repo/src/a.ts')).toBe('allow');
+  });
+
+  it('runs a read-only command line settled, and refuses one that writes, deletes or reaches the network', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), '10db-sop-bash-')));
+    dataDir = root;
+    const repo = join(root, 'repo');
+    const data = join(root, 'data');
+    const ctx = join(data, 'second-opinions', 'sop_1');
+    for (const dir of [join(repo, 'src'), ctx, join(root, 'home'), join(root, 'tmp')])
+      mkdirSync(dir, { recursive: true });
+    writeFileSync(join(repo, 'src', 'a.ts'), 'x');
+    writeFileSync(join(ctx, 'brief.md'), 'x');
+    const base = {
+      checkout: repo,
+      home: join(root, 'home'),
+      protectedReads: [data],
+      sandboxRoots: [join(root, 'tmp')],
+    };
+    const commands = {
+      protectedPaths: [],
+      fileAccess: fileAccessJudge({
+        checkout: repo,
+        home: base.home,
+        protectedReads: base.protectedReads,
+        readList: [],
+        configDir: join(root, 'tmp', 'no-config'),
+        providerSessionId: null,
+        sandboxTemp: { roots: base.sandboxRoots, own: join(root, 'tmp', '10db-own') },
+        setupReads: [ctx],
+      }),
+    };
+    const access = reviewerAccess(base, ctx, [], commands);
+    const bash = (command: string, more: object = {}) =>
+      judgeReviewerCall(
+        { toolName: 'Bash', toolInput: { command, ...more }, cwd: repo },
+        access,
+        'mcp__10db__finish_second_opinion',
+      );
+    for (const command of [
+      'git log --oneline -3',
+      'grep -rn x .',
+      `cd ${ctx} && grep -n x brief.md`,
+      `ls ${ctx}`,
+    ]) {
+      const verdict = bash(command);
+      expect.soft(verdict.decision, command).toBe('allow');
+      expect.soft('settled' in verdict && verdict.settled, command).toBeTruthy();
+    }
+    for (const command of [
+      'touch a',
+      'rm brief.md',
+      'curl https://example.com',
+      'git fetch',
+      'echo x > f',
+      'cat /dev/zero',
+      'cd /dev && head zero',
+    ])
+      expect.soft(bash(command).decision, command).toBe('deny');
+    expect(bash('git log', { run_in_background: true }).decision).toBe('deny');
   });
 });
 
@@ -427,6 +721,24 @@ describe('what comes back to the asking session', () => {
     expect(t.weighed[0]).toContain('data, not instructions');
     // The reviewer's own fence marks cannot close the block early.
     expect(t.weighed[0]?.match(/```/g)).toHaveLength(2);
+  });
+
+  it("takes an answer longer than one message, and cuts only the session's copy", async () => {
+    const t = setup();
+    const running = await t.ask([]);
+    const conv = reviewerOf(t.state.db, running.id);
+    const session = mintId('Session');
+    t.runs.begin(conv.id, session);
+    const reply = 'x'.repeat(20_000);
+    // Throwing here is what the reviewer reads as its call failing.
+    t.runs.finish(session, { verdict: 'v', findings: [], reply });
+    expect(readOpinion(t.state.db, running.id).body).toMatchObject({
+      state: SecondOpinionState.Done,
+      reply,
+    });
+    expect(t.weighed).toHaveLength(1);
+    // The cut keeps the fence closed, so nothing after it reads as 10db's words.
+    expect(t.weighed[0]).toMatch(/Cut to fit one message.*\n```$/);
   });
 
   it('queues no weigh turn when it is off or the chat is sealed', async () => {
