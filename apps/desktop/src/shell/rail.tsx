@@ -3,13 +3,13 @@ import {
   IconBulb,
   IconFlask,
   IconBuildingFactory2,
+  IconClick,
   IconInbox,
   IconLayoutKanban,
   IconMessages,
   IconRadar2,
   IconSettings,
   IconTarget,
-  IconTools,
   type Icon,
 } from '@tabler/icons-react';
 import { Link, useRouterState } from '@tanstack/react-router';
@@ -40,7 +40,7 @@ const ICONS: Readonly<Record<RailSection, Icon>> = {
   radar: IconRadar2,
   goals: IconTarget,
   board: IconLayoutKanban,
-  workbench: IconTools,
+  workbench: IconClick,
   knowledge: IconBulb,
   evals: IconFlask,
   settings: IconSettings,
