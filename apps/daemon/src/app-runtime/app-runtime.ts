@@ -596,6 +596,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const envFiles = await trackedEnvFilesAt(
         delivery.git,
         entry.copy.folder,
+        // A standing copy has no cut commit: its own HEAD (`trackedEnvFilesAt` says why that is safe).
         entry.journal?.sha ?? 'HEAD',
         entry.copy.folder,
       );

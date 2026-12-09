@@ -57,10 +57,13 @@ const worktrees = (): string[] =>
 describe('the env files of a copy that its commands may read', () => {
   it('names the tracked .env to the start and the teardown, and not an untracked one', async () => {
     h.commit('.env', 'A=1\n');
-    writeFileSync(join(h.repo, '.env.local'), 'SECRET=1\n');
     const seen: GateRequest[] = [];
     const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
-      onGate: (request) => seen.push(request),
+      onGate: (request) => {
+        seen.push(request);
+        // An untracked secret in the copy, as a seeded or written one would be.
+        writeFileSync(join(request.project.repoPath, '.env.local'), 'SECRET=1\n');
+      },
     });
     const target = { kind: AppTargetKind.Onboarding, projectId: h.project.id } as const;
     const held = await runtime.hold(
@@ -69,12 +72,14 @@ describe('the env files of a copy that its commands may read', () => {
       new AbortController().signal,
     );
     if (!held.ok) throw new Error(held.problem);
+    expect(existsSync(join(held.lease.copy.folder, '.env.local'))).toBe(true);
     held.lease.release();
     await runtime.retire(target);
 
-    const ran = seen.filter((request) => request.appPort !== undefined);
-    expect(ran.length).toBeGreaterThanOrEqual(2);
-    for (const request of ran) expect(request.dotEnvReadable).toEqual(['.env']);
+    const start = seen.find((request) => request.command === 'echo http://127.0.0.1:9999');
+    const teardown = seen.find((request) => request.command.startsWith('printf'));
+    expect(start?.dotEnvReadable).toEqual(['.env']);
+    expect(teardown?.dotEnvReadable).toEqual(['.env']);
   });
 });
 
