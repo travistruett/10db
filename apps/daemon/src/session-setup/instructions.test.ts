@@ -411,7 +411,6 @@ describe('readInstructions imports', () => {
       '@~/proj/.dev.vars: ',
       '@~/.ssh/config: ',
       '@~/tools/.npmrc: ',
-      '@~/missing.md: it leads nowhere',
       '@~/lnk.md: it leads into a folder a lane can write',
       '@~/big.md: over the size',
       '@~/other.md: outside the folder it came from',
@@ -428,6 +427,9 @@ describe('readInstructions imports', () => {
       'Host *',
     ])
       expect(out).not.toContain(never);
+    // A target that is no file stays as written, with no line.
+    expect(out).toContain('@~/missing.md');
+    expect(out).not.toContain('left out @~/missing.md');
     // Code and a mail address are not imports: they stay as written.
     expect(out).toContain('in a span `@~/other.md` and mail me@example.com');
     // Without imports the text is the files as they are.

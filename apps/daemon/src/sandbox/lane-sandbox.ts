@@ -854,7 +854,13 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
         // An open chat's file tools keep its closed regions, credential stores and secret files closed
         // too, for the Grep inside a checkout; a stored Read rule's folder opens in a region as a setup read
         // does. No name glob rule is added: it would close `.env.example` to the Read tool.
-        const reopened = [...openInside, ...(openReads === null ? [] : readList)];
+        // A checkout under a closed region (an external disk, iCloud Drive) keeps the way down to it open.
+        const reopened = [
+          ...openInside,
+          ...(openReads === null
+            ? []
+            : [...readList, checkout, input.project.repoPath, ...input.checkouts]),
+        ];
         const deniedToFileTools = [
           ...protectedList,
           ...(openReads === null

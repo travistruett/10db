@@ -129,6 +129,20 @@ export function credentialStores(home: string): string[] {
     '.gem/credentials',
     '.vault-token',
     '.terraform.d/credentials.tfrc.json',
+    '.supabase',
+    '.config/doctl',
+    '.config/github-copilot',
+    '.config/hub',
+    '.railway',
+    '.yarnrc.yml',
+    '.terraformrc',
+    '.sentryclirc',
+    '.cache/huggingface/token',
+    '.kaggle',
+    '.boto',
+    '.s3cfg',
+    '.zlogin',
+    '.bash_login',
   ];
   return [...keysAndCloud, ...shell, ...cloudflare, ...cliTokens].map((path) => join(home, path));
 }

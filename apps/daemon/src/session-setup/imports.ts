@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isOpenBaseSecretName, readAccess, type FileAccessContext } from '../sandbox';
 import { readRepoConfigFile, RepoConfigFileError, REPO_CONFIG_MAX_BYTES } from '../sessions';
@@ -115,8 +115,8 @@ function expandOne(
   kind: 'yours' | 'project',
   depth: number,
 ): string {
-  if (depth > IMPORT_MAX_DEPTH)
-    return leftOut(spelled, `more than ${String(IMPORT_MAX_DEPTH)} imports deep`);
+  // An `@word` that names no file (a handle, `@types/node`, a folder) is prose, and stays as written.
+  const verbatim = `@${spelled}`;
   const home = walk.home;
   const path = spelled.startsWith('~/')
     ? join(home, spelled.slice(2))
@@ -126,9 +126,12 @@ function expandOne(
   let real: string;
   try {
     real = realpathSync.native(path);
+    if (!statSync(real).isFile()) return verbatim;
   } catch {
-    return leftOut(spelled, 'it leads nowhere');
+    return verbatim;
   }
+  if (depth > IMPORT_MAX_DEPTH)
+    return leftOut(spelled, `more than ${String(IMPORT_MAX_DEPTH)} imports deep`);
   if (walk.seen.has(real)) return '';
   if (hasSecretComponent(path)) return leftOut(spelled, 'it is a secret or a protected file');
   const refusal = importRefusal(real, walk.rules);
@@ -159,7 +162,7 @@ function expandOne(
     if (error instanceof RepoConfigFileError) return leftOut(spelled, error.message);
     throw error;
   }
-  if (content === null) return leftOut(spelled, 'it leads nowhere');
+  if (content === null) return verbatim;
   const body = stripBlockComments(content).trim();
   if (body.length > walk.room)
     return leftOut(spelled, 'over the size 10db puts in a system prompt');

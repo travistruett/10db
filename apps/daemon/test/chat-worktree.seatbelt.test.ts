@@ -151,6 +151,7 @@ describe.skipIf(!SEATBELT)('an attended chat reads the Mac but secrets (Seatbelt
   let session: LaneSession;
   let control: LaneSession;
   let unlistable: LaneSession;
+  let cloud: LaneSession;
   let blocked: string;
   let sandbox: LaneSandbox;
   const at = (...parts: string[]): string => join(root, ...parts);
@@ -166,6 +167,7 @@ describe.skipIf(!SEATBELT)('an attended chat reads the Mac but secrets (Seatbelt
       'dotfiles',
       'home/.ssh',
       'home/Library',
+      'home/Library/Mobile Documents/proj',
     ])
       mkdirSync(at(dir), { recursive: true });
     own = createTempRepo();
@@ -220,6 +222,12 @@ describe.skipIf(!SEATBELT)('an attended chat reads the Mac but secrets (Seatbelt
     });
     session = await sandbox.forSession(input(true));
     control = await sandbox.forSession(input(false));
+    // A project in iCloud Drive lies under the closed ~/Library: its files stay readable to the file tools.
+    const inCloud = input(true);
+    cloud = await sandbox.forSession({
+      ...inCloud,
+      checkouts: [...inCloud.checkouts, at('home', 'Library', 'Mobile Documents', 'proj')],
+    });
     // A store made after the session started stays closed: its path is denied before it exists.
     mkdirSync(at('home', '.aws'));
     writeFileSync(at('home', '.aws', 'credentials'), 'key');
@@ -233,6 +241,7 @@ describe.skipIf(!SEATBELT)('an attended chat reads the Mac but secrets (Seatbelt
     await session.dispose();
     await control.dispose();
     await unlistable.dispose();
+    await cloud.dispose();
     chmodSync(blocked, 0o755);
     own.cleanup();
     sibling.cleanup();
@@ -280,6 +289,12 @@ describe.skipIf(!SEATBELT)('an attended chat reads the Mac but secrets (Seatbelt
       control: 'denied',
     });
   }, 180_000);
+
+  it('keeps the way to a project under a closed region open to the file tools', () => {
+    const library = `Read(/${at('home', 'Library')}/**)`;
+    expect(session.spec.disallowedTools).toContain(library);
+    expect(cloud.spec.disallowedTools).not.toContain(library);
+  });
 
   it('runs on the closed profile, naming the folder, when a project folder cannot be listed', () => {
     expect(unlistable.openReads).toBeNull();
