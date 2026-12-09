@@ -880,8 +880,10 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     const refused = await admitted(passId, project, folder, signal, answer);
     if (refused !== null) return refused;
     // What 10db.json names is the repository's to change: a setup session can't hand another command for
-    // it, so a failure of the file's own app fails the pass here, with what it printed.
-    const fileApp = plan.kind === 'started' && project.repoFile?.actions.app !== undefined;
+    // it, so a failure of the file's own app (or its copy profile) fails the pass here, with what it printed.
+    const fileApp =
+      plan.kind === 'started' &&
+      (project.repoFile?.actions.app !== undefined || project.repoFile?.copy != null);
     const entry: Entry = {
       passId,
       projectId: project.id,

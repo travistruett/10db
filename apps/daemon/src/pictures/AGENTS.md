@@ -150,13 +150,12 @@
   copies too (`copyStartCommand`, the one reader every copy path uses). `resolveSite` (`pictures.ts`) gives every picture but a before of a
   task whose copy stands (`copyOfTask`, `copy-task.ts`: local or pull-request, not landed or retired, with a
   worktree) the copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
-  the copy's id, for at most 20 minutes (a start may rebuild a database template; a run that runs out of time says so with the line it was on, `timedOut`), its log `copy-app-<ms>.log` kept as the dev login's is, and `copyAppAddress`
+  the copy's id, for at most 20 minutes (a start may rebuild a template; a timeout names its last line), its log kept as the dev login's is, and `copyAppAddress`
   takes its last line as a loopback origin off the daemon's port and not the shared address. The command is told
   `PORT` and `TENDB_APP_URL` in every copy (`decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`): a
   pass's is the free port 10db picked, a local or pull-request copy's is read from its id (`copyAppPort`,
-  `sandbox/command-env.ts`), so the command copy setup saves, which names `$PORT`, runs in both. The dev login then
-  runs in the copy's folder with `TENDB_PLACE`, `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
-  gets `TENDB_APP_URL`, which `sandbox/env-allowlist.ts` lets through), and its state is
+  `sandbox/command-env.ts`), so one command runs in both. The dev login
+  runs in the copy's folder with `TENDB_PLACE`, `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; `sandbox/env-allowlist.ts` lets `TENDB_APP_URL` through), and its state is
   `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
   since a localhost cookie is shared by every port, and a changed start command or copy switch forgets them too. A pass's copy runs the same command with the port 10db picked (`runCopyApp`'s `app`: `PORT`, and its tracked env files open); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
@@ -273,3 +272,4 @@
   supersedes the older. Every sentence and caption kept passes `scanOutbound` first.
 - `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` is what counts a story step as landed: the app's own
   origin and a page area's route (`keptRoute`), else null. The player calls it after every step and for every `goto`.
+- A copy profile (`repoFile.copy`) starts a copy (`copy-stack-ready.ts`): the address is `http://127.0.0.1:<port>`, `webBinding` and each health path replace `answersInTime`, and `lastCommandRuns` reads either command's run.
