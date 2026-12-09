@@ -1,4 +1,5 @@
 import { APP_URL_VARIABLE } from './entities';
+import { COMPOSE_PROJECT_VARIABLE } from './copy-profile';
 import { COPY_ID_VARIABLE, COPY_NAME_VARIABLE, PLACE_VARIABLE } from './local-copy';
 import {
   GUEST_ID_VARIABLE,
@@ -38,6 +39,7 @@ export const SANDBOX_INHERITED_ENV_NAMES: ReadonlySet<string> = new Set([
   'TENDB_SANDBOX',
   COPY_ID_VARIABLE,
   COPY_NAME_VARIABLE,
+  COMPOSE_PROJECT_VARIABLE,
   PLACE_VARIABLE,
   GUEST_ID_VARIABLE,
   REVIEW_GENERATION_VARIABLE,

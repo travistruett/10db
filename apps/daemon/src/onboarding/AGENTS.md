@@ -42,3 +42,4 @@ What 10db works out of a project's app when it is added: one run per project, ke
   `refresh`) from the service's `ended` for `proved` and `failed` only, and closes it for any other end or a forgotten
   project. Its `detail.opens` (`to: 'onboarding'`) opens the Workbench start page's checklist. `POST …/not-now` records
   `notNow` on a proved run and closes the item; the run stays proved.
+- **A base file's `copy` profile is the draft's `profile`**, kept as it is (Notice drafts none): it makes `fromFile` true and `noApp` false, `fixedComposeName` null, and rides the proof through `AppTarget`'s `profile`, which `runProject` lays on `repoFile.copy`. A start or sign-in command a repair hands over drops the profile's own.

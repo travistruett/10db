@@ -11,6 +11,7 @@ import {
   type ProjectDto,
 } from '@10db/contracts';
 import { copyAppPort } from '../sandbox';
+import { copyStackProblem } from './copy-stack-ready';
 import type { TaskCopy } from './copy-task';
 import type { SignInDeps, SignInProject } from './sign-in';
 import { loginOutputTail } from './sign-in-output';
@@ -37,10 +38,10 @@ const COPY_APP_PROBE_EVERY_MS = 1_000;
 /** How the builder's failure words name the command, by where it comes from. */
 const FROM_SETTINGS = 'The App Start Command, run in a copy,';
 const FROM_FILE = 'The app command in 10db.json, run in a copy,';
+const FROM_PROFILE = 'The copy profile in 10db.json, run in a copy,';
 
 /** What running the start command in a copy needs of its project. */
-export type CopyAppProject = SignInProject &
-  Pick<ProjectDto, 'appStartCommand' | 'copiesRunApp' | 'repoFile'>;
+export type CopyAppProject = SignInProject & Pick<ProjectDto, 'appStartCommand' | 'copiesRunApp'>;
 
 export type CopyAppResult =
   | {
@@ -163,7 +164,9 @@ async function startCopyApp(
 ): Promise<CopyAppResult> {
   const startedAt = deps.now();
   const fileApp = project.repoFile?.actions.app;
-  const inCopy = fileApp === undefined ? FROM_SETTINGS : FROM_FILE;
+  const profile = project.repoFile?.copy ?? null;
+  const inCopy =
+    profile !== null ? FROM_PROFILE : fileApp === undefined ? FROM_SETTINGS : FROM_FILE;
   const dir = browserDir(deps.dataDir, project.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const logPath = join(dir, `copy-app-${String(deps.now())}.log`);
@@ -211,6 +214,12 @@ async function startCopyApp(
       };
     }
     if (result.aborted) return { ok: false, problem: `${inCopy} was stopped`, output: '' };
+    if (profile !== null && result.dockerRefused === true)
+      return {
+        ok: false,
+        problem: `${inCopy} needs Docker: turn on Allow Docker in Settings › Sandbox`,
+        output: '',
+      };
     if (result.exitCode !== 0)
       return {
         ok: false,
@@ -238,11 +247,12 @@ async function startCopyApp(
     output,
     ...kept,
   });
-  const named = printedAddress(printed);
+  // A profile's stack publishes on the port 10db picked, so a printed line says nothing.
+  const named = profile === null ? printedAddress(printed) : null;
   const appUrl =
     named ??
     AppUrl.parse(
-      fileApp?.url === undefined
+      fileApp?.url === undefined || profile !== null
         ? `http://127.0.0.1:${String(port)}`
         : fillProjectFileUrl(fileApp.url, { port, copyId: copy.copyId }),
     );
@@ -250,7 +260,18 @@ async function startCopyApp(
   // The shared app is not the copy's: its pictures would show the builder's folder, not the copy.
   if (appUrl === project.appUrl)
     return refused(`${inCopy} printed the project's own app address`, '');
-  if (named === null && !(await answersInTime(deps, appUrl, signal)))
+  if (profile !== null) {
+    const problem = await copyStackProblem(
+      deps,
+      profile,
+      copy,
+      port,
+      appUrl,
+      startedAt + COPY_APP_TIMEOUT_MS,
+      signal,
+    );
+    if (problem !== null) return refused(problem, loginOutputTail(printed));
+  } else if (named === null && !(await answersInTime(deps, appUrl, signal)))
     return refused(
       signal.aborted
         ? `${inCopy} was stopped`

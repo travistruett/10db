@@ -249,8 +249,11 @@ export function AppCommandsCard({
     values.devLoginCommand.trim() !== (stored.devLoginCommand ?? '') ||
     values.copyTeardownCommand.trim() !== (stored.copyTeardownCommand ?? '') ||
     values.copiesRunApp !== stored.copiesRunApp;
-  // A file that names the app, with a teardown from either place, keeps the switch on whatever it says.
-  const fileRunsCopies = file?.actions.app !== undefined && project.copyTeardownCommand !== null;
+  const profile = file?.copy ?? null;
+  // A file that names the app (or a copy profile, which starts it), with a teardown from either place,
+  // keeps the switch on whatever it says.
+  const fileRunsCopies =
+    (file?.actions.app !== undefined || profile !== null) && project.copyTeardownCommand !== null;
   const command = (
     label: string,
     key: 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand',
@@ -274,7 +277,9 @@ export function AppCommandsCard({
       </Text>
     </Stack>
   );
-  const { setup, app, signIn, teardown } = file?.actions ?? {};
+  const { setup, app, signIn } = file?.actions ?? {};
+  // A copy profile's teardown is the copy's, and wins over the file's own.
+  const teardown = profile?.teardown ?? file?.actions.teardown;
   return (
     <SettingsCard
       title="App Commands"
@@ -309,7 +314,16 @@ export function AppCommandsCard({
         label="App Start Command"
         description="Brings your app up when nothing answers."
         help={START_HELP}
-        below={<LastRun intent="start" run={runs?.start ?? null} now={now} />}
+        below={
+          <Stack gap="xs">
+            <LastRun intent="start" run={runs?.start ?? null} now={now} />
+            {profile === null ? null : (
+              <Text size="xs" c="dimmed">
+                {`Copies start through the copy profile in ${PROJECT_FILE_NAME}: Docker Compose, served by ${profile.compose.web.service}.`}
+              </Text>
+            )}
+          </Stack>
+        }
       >
         {app === undefined ? (
           command('App Start Command', 'appStartCommand', 'make up (optional)')
@@ -323,7 +337,10 @@ export function AppCommandsCard({
         help={SWITCH_HELP}
         below={
           fileRunsCopies ? (
-            <Text size="xs" c="dimmed">{`On because ${PROJECT_FILE_NAME} names the app.`}</Text>
+            <Text
+              size="xs"
+              c="dimmed"
+            >{`On because ${PROJECT_FILE_NAME} ${profile === null ? 'names the app' : 'has a copy profile'}.`}</Text>
           ) : undefined
         }
       >
@@ -343,6 +360,11 @@ export function AppCommandsCard({
         below={
           <Stack gap="xs">
             <LastRun intent="signIn" run={runs?.signIn ?? null} now={now} />
+            {profile?.signIn === undefined ? null : (
+              <Text size="xs" c="dimmed">
+                {`Copies sign in with the copy profile's ${profile.signIn.name}, inside ${profile.signIn.service}.`}
+              </Text>
+            )}
             <SignInCheck project={project} unsaved={unsaved} />
           </Stack>
         }

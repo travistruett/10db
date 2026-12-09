@@ -13,6 +13,7 @@ import {
   CommandRunPlace,
   copyStartCommand,
   folderCommand,
+  hasCopySignIn,
   isDaemonAddress,
   EventType,
   NotFoundError,
@@ -541,6 +542,14 @@ const errorText = (error: unknown): string =>
 /** The recorder of a run that is not the project's: a dev login not saved yet. */
 const noRecord: CommandRecorder = () => undefined;
 
+/** Whether a sign-in exists where pictures are taken: the copy's own, or the project's dev login in the folder. */
+function canSignIn(
+  project: Pick<ProjectDto, 'devLoginCommand' | 'repoFile'>,
+  copy: unknown,
+): boolean {
+  return copy == null ? project.devLoginCommand !== null : hasCopySignIn(project);
+}
+
 /** Builds the service and follows the bus; start-up's catch-up runs before it returns. */
 export function startPictures(deps: PicturesDeps): Pictures {
   const db = deps.state.db;
@@ -862,7 +871,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           })
         : Promise.reject(new Error("The app address changed or names 10db's own port"));
     let played = await play(storageState);
-    if (played.elsewhere && project.devLoginCommand !== null) {
+    if (played.elsewhere && canSignIn(project, site.copy)) {
       if (!siteStands(site, project.id, port, task.id, request.passId)) {
         fail("the app's address changed");
         return;
@@ -949,7 +958,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
             })
           : Promise.reject(new Error("The app address changed or names 10db's own port"));
       let result = await play(storageState);
-      if (result.elsewhere && project.devLoginCommand !== null && !signedInAgain) {
+      if (result.elsewhere && canSignIn(project, site.copy) && !signedInAgain) {
         signedInAgain = true;
         storageState = await runSignIn(project, signal, site);
         if (aborted()) return;
@@ -1982,7 +1991,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const redirects = `${task.id} ${target.route}`;
       if (
         shot.outcome === 'elsewhere' &&
-        project.devLoginCommand !== null &&
+        canSignIn(project, site.copy) &&
         !signedInAgain &&
         !redirectingRoutes.has(redirects)
       ) {
@@ -2025,7 +2034,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
             at: deps.clock.now().toISOString(),
           });
         }
-        noticeElsewhere(task.id, target.route, project.devLoginCommand !== null);
+        noticeElsewhere(task.id, target.route, canSignIn(project, site.copy));
         continue;
       }
       if (shot.png === null || shot.outcome === 'failed') continue;
@@ -2872,7 +2881,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       }
       const devUi = devUiFor(appUrl, port);
       let storageState = readStorageState(deps.dataDir, project.id, site.copy?.copyId ?? null);
-      if (storageState === null && project.devLoginCommand !== null)
+      if (storageState === null && canSignIn(project, site.copy))
         storageState = await runSignIn(project, abort.signal, site);
       let signedInAgain = false;
       const shots: NowShot[] = [];
@@ -2898,7 +2907,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           });
         const startedAt = deps.clock.now().getTime();
         let shot = await shoot(storageState);
-        if (shot.outcome === 'elsewhere' && project.devLoginCommand !== null && !signedInAgain) {
+        if (shot.outcome === 'elsewhere' && canSignIn(project, site.copy) && !signedInAgain) {
           signedInAgain = true;
           storageState = await runSignIn(project, abort.signal, site);
           if (storageState !== null) shot = await shoot(storageState);
@@ -3275,7 +3284,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     } else if (onDaemon(copy.appUrl, port)) return { ok: false, problem: APP_URL_IS_DAEMON };
     const copyId = copy?.copyId ?? null;
     const site = copy?.appUrl == null ? undefined : { appUrl: copy.appUrl, copy };
-    if (project.devLoginCommand === null)
+    if (!canSignIn(project, copy))
       return { ok: true, signedIn: false, copyId, signedOutBecause: null };
     if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
       return { ok: true, signedIn: true, copyId, signedOutBecause: null };

@@ -5,6 +5,7 @@ export * from './activity';
 export * from './allowed-commands';
 export * from './app-commands';
 export * from './app-verdict';
+export * from './copy-profile';
 export * from './app-target';
 export * from './app-resources';
 export * from './project-file';

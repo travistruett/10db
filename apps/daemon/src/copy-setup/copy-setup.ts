@@ -459,9 +459,14 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       };
     // A command `10db.json` names would shadow whatever was saved beside it, so another one is changed there.
     const file = project.repoFile?.actions;
+    // A copy profile starts the copy's app and, when it names one, signs in, whatever is handed.
+    const profile = project.repoFile?.copy ?? null;
     const shadowed = [
-      ...(differsFromFile(file?.app, handed.appCommand) ? ['app'] : []),
-      ...(differsFromFile(file?.signIn, handed.copyDevLoginCommand) ? ['sign-in'] : []),
+      ...(profile !== null || differsFromFile(file?.app, handed.appCommand) ? ['app'] : []),
+      ...((profile?.signIn !== undefined && handed.copyDevLoginCommand !== null) ||
+      differsFromFile(file?.signIn, handed.copyDevLoginCommand)
+        ? ['sign-in']
+        : []),
     ];
     if (shadowed.length > 0)
       return {
@@ -503,7 +508,13 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     try {
       const ran = await runCopyApp(
         deps.signIn,
-        { ...project, appStartCommand: handed.appCommand, copiesRunApp: true },
+        {
+          ...project,
+          appStartCommand: handed.appCommand,
+          copiesRunApp: true,
+          // What is handed is what runs: no profile stands in for it.
+          ...(project.repoFile == null ? {} : { repoFile: { ...project.repoFile, copy: null } }),
+        },
         { copyId: facts.copyId, folder, appUrl: null },
         deps.daemonPort(),
         signal,
@@ -561,10 +572,12 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     }
 
     const keepsTeardown = project.copyTeardownCommand !== null;
-    const savesApp = file?.app === undefined;
+    const savesApp = file?.app === undefined && project.repoFile?.copy == null;
     // A copy dev login stands in for the project's only where the project signs in at all.
     const copyDevLogin =
-      project.devLoginCommand === null || file?.signIn !== undefined
+      project.devLoginCommand === null ||
+      file?.signIn !== undefined ||
+      project.repoFile?.copy?.signIn !== undefined
         ? null
         : handed.copyDevLoginCommand;
     const saved = [

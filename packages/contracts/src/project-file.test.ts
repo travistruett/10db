@@ -8,7 +8,23 @@ const STORED = {
   copiesRunApp: false,
 };
 
-const file = (actions: object): string => JSON.stringify({ actions });
+const file = (actions: object, copy?: object): string => JSON.stringify({ actions, copy });
+
+const PILOT = {
+  compose: {
+    files: ['amps/frontend/e2e/compose.copy.yml'],
+    envFile: '.env.example',
+    web: { service: 'proxy', port: 80 },
+    health: ['/api/health/', '/health'],
+  },
+  prepare: { name: 'Prepare', command: 'python3 amps/tendb_copy.py migrate' },
+  signIn: { name: 'Sign in', service: 'backend', command: 'python manage.py dev_login' },
+  teardown: { name: 'Drop the copy databases', command: 'make copy-teardown' },
+};
+const withCompose = (compose: object): object => ({
+  ...PILOT,
+  compose: { ...PILOT.compose, ...compose },
+});
 const action = (command: string): object => ({ name: 'An action', command });
 
 describe('10db.json', () => {
@@ -34,8 +50,25 @@ describe('10db.json', () => {
     expect(overlayProjectFile({ ...STORED, copiesRunApp: true }, appOnly).copiesRunApp).toBe(true);
   });
 
+  it('reads a copy profile, which turns copies on and supplies their teardown', () => {
+    const snapshot = parseProjectFile(file({}, PILOT));
+    expect(snapshot.problem).toBeNull();
+    expect(snapshot.copy).toMatchObject({ compose: { web: { service: 'proxy', port: 80 } } });
+    expect(overlayProjectFile(STORED, snapshot)).toMatchObject({
+      copyTeardownCommand: 'make copy-teardown',
+      copiesRunApp: true,
+    });
+  });
+
   it.each([
     ['text that is not JSON', '{'],
+    ['an absolute compose file', file({}, withCompose({ files: ['/etc/compose.yml'] }))],
+    ['a compose file above the folder', file({}, withCompose({ files: ['../compose.yml'] }))],
+    ['a compose file with a quote or $', file({}, withCompose({ files: ['a$HOME.yml'] }))],
+    ['a health path to another host', file({}, withCompose({ health: ['//evil.example/x'] }))],
+    ['a health path with a backslash', file({}, withCompose({ health: ['/\\evil.example/x'] }))],
+    ['a profile with no web service', file({}, withCompose({ web: undefined }))],
+    ['a profile with no teardown', file({}, { ...PILOT, teardown: undefined })],
     ['an action it does not know', file({ deploy: action('make deploy') })],
     ['a blank command', file({ app: action('  ') })],
     [

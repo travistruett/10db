@@ -257,6 +257,137 @@
       },
       "additionalProperties": false
     },
+    "profile": {
+      "default": null,
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "compose": {
+              "type": "object",
+              "properties": {
+                "files": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "envFile": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "web": {
+                  "type": "object",
+                  "properties": {
+                    "service": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+                    },
+                    "port": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    }
+                  },
+                  "required": [
+                    "service",
+                    "port"
+                  ],
+                  "additionalProperties": false
+                },
+                "health": {
+                  "default": [],
+                  "maxItems": 4,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^\\/[^\\s\\\\]*$"
+                  }
+                }
+              },
+              "required": [
+                "files",
+                "web"
+              ],
+              "additionalProperties": false
+            },
+            "prepare": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "command": {
+                  "type": "string",
+                  "maxLength": 6000
+                }
+              },
+              "required": [
+                "name",
+                "command"
+              ],
+              "additionalProperties": false
+            },
+            "signIn": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "command": {
+                  "type": "string",
+                  "maxLength": 6000
+                },
+                "service": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+                }
+              },
+              "required": [
+                "name",
+                "command",
+                "service"
+              ],
+              "additionalProperties": false
+            },
+            "teardown": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "command": {
+                  "type": "string",
+                  "maxLength": 6000
+                }
+              },
+              "required": [
+                "name",
+                "command"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "compose",
+            "teardown"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "branchChanges": {
       "type": "array",
       "items": {
@@ -694,6 +825,129 @@
                                             "additionalProperties": false
                                           }
                                         },
+                                        "additionalProperties": false
+                                      },
+                                      "profile": {
+                                        "type": "object",
+                                        "properties": {
+                                          "compose": {
+                                            "type": "object",
+                                            "properties": {
+                                              "files": {
+                                                "minItems": 1,
+                                                "maxItems": 8,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                }
+                                              },
+                                              "envFile": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "web": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "service": {
+                                                    "type": "string",
+                                                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+                                                  },
+                                                  "port": {
+                                                    "type": "integer",
+                                                    "minimum": 1,
+                                                    "maximum": 65535
+                                                  }
+                                                },
+                                                "required": [
+                                                  "service",
+                                                  "port"
+                                                ],
+                                                "additionalProperties": false
+                                              },
+                                              "health": {
+                                                "default": [],
+                                                "maxItems": 4,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string",
+                                                  "pattern": "^\\/[^\\s\\\\]*$"
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "files",
+                                              "web"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "prepare": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 80
+                                              },
+                                              "command": {
+                                                "type": "string",
+                                                "maxLength": 6000
+                                              }
+                                            },
+                                            "required": [
+                                              "name",
+                                              "command"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "signIn": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 80
+                                              },
+                                              "command": {
+                                                "type": "string",
+                                                "maxLength": 6000
+                                              },
+                                              "service": {
+                                                "type": "string",
+                                                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+                                              }
+                                            },
+                                            "required": [
+                                              "name",
+                                              "command",
+                                              "service"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "teardown": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 80
+                                              },
+                                              "command": {
+                                                "type": "string",
+                                                "maxLength": 6000
+                                              }
+                                            },
+                                            "required": [
+                                              "name",
+                                              "command"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "required": [
+                                          "compose",
+                                          "teardown"
+                                        ],
                                         "additionalProperties": false
                                       }
                                     },
