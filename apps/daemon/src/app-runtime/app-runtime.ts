@@ -462,8 +462,16 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return entry;
   }
 
+  /**
+   * The scratch copies cut at the project's base branch, not at the checkout's HEAD. Copies are never adopted
+   * across a restart (the sweep retires them), so memory is where this lives.
+   */
+  const cutAtBase = new Set<CopyId>();
+  const SHORT_SHA = 7;
+
   const forget = (entry: Entry): void => {
     entries.delete(entry.copyId);
+    cutAtBase.delete(entry.copyId);
     for (const [key, held] of byKey) if (held === entry) byKey.delete(key);
   };
 
@@ -824,7 +832,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const moved = target.kind === AppTargetKind.Onboarding || existing.journal?.sha !== sha;
       if (!moved || !(await replaceIfFree(existing))) return { entry: existing };
     }
-    return cut(
+    const made = await cut(
       target,
       key,
       project,
@@ -834,6 +842,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       signal,
       onPhase,
     );
+    if (base !== null && 'entry' in made) cutAtBase.add(made.entry.copyId);
+    return made;
   }
 
   function place(
@@ -921,7 +931,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     if (target.kind === AppTargetKind.Task) return getTask(db, target.taskId).title;
     if (target.kind === AppTargetKind.Scratch) {
       const project = getProject(db, target.projectId);
-      return `${project.name} at ${project.baseBranch}`;
+      if (cutAtBase.has(entry.copyId)) return `${project.name} at ${project.baseBranch}`;
+      // With no local base branch the copy is cut at HEAD: say that, not the branch it was not cut at.
+      const cutSha = entry.journal?.sha;
+      const sha = cutSha == null ? '' : ` (${cutSha.slice(0, SHORT_SHA)})`;
+      return `${project.name} at HEAD${sha}`;
     }
     return entry.journal?.copyName ?? 'a copy';
   };

@@ -1,7 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { passHoldsTasks, type PickArrived, type TaskId } from '@10db/contracts';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { notifications } from '@mantine/notifications';
 import { useEffect, useRef } from 'react';
+import type { DaemonClient } from '../../daemon/client';
+import { livePassesOptions } from '../../daemon/pass-queries';
 import { useDaemon } from '../../daemon/provider';
 import { useProjects } from '../../daemon/queries';
 import { dropPreviewPicks, listenToPreviews, previewAvailable } from '../../desktop/preview';
@@ -12,6 +15,22 @@ import { withArrivedPick, withoutPick } from './pick-message';
 import { askPicksFocus } from './preview-focus';
 import { scratchApps } from './scratch-app';
 import { placeScratchNote } from './scratch-note';
+
+/** Whether a pass the project is working in holds the task as a page; a failed read says no. */
+async function inLivePass(
+  { client, queryClient }: { client: DaemonClient; queryClient: QueryClient },
+  taskId: TaskId,
+): Promise<boolean> {
+  try {
+    const views = await queryClient.query({ ...livePassesOptions(client), staleTime: 0 });
+    return views.some(
+      (view) =>
+        passHoldsTasks(view.pass.state) && view.pages.some((page) => page.taskId === taskId),
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Pick on Page spec §4, §5: what the Previews hand the main window, for as long as the window is open,
@@ -26,9 +45,55 @@ export function usePreviewPicks(): void {
   const queryClient = useQueryClient();
   const projects = useProjects();
   const scratch = useRef({ client, queryClient, projects: projects.data });
+  // Notes with no task that arrived before the projects were read: placed once they are.
+  const early = useRef<PickArrived[]>([]);
+  const placeNote = useRef<(arrived: PickArrived) => void>(() => undefined);
   useEffect(() => {
     go.current = navigate;
     scratch.current = { client, queryClient, projects: projects.data };
+    placeNote.current = (arrived) => {
+      const { projectId } = arrived;
+      const known = scratch.current.projects;
+      if (known === undefined) {
+        early.current.push(arrived);
+        return;
+      }
+      const project = known.find((one) => one.id === projectId);
+      if (project === undefined) {
+        const reason = "10db doesn't know the project this note was made for";
+        void dropPreviewPicks(projectId, [arrived.pick.id], reason);
+        notifications.show({ color: 'yellow', title: 'A note was dropped', message: reason });
+        return;
+      }
+      const here = { ...scratch.current, project };
+      void placeScratchNote(here, arrived).then(async (result) => {
+        if (result.placed) {
+          await go.current({ to: '/workbench', search: { task: result.taskId } });
+        } else {
+          // The note waits on the start page, which asks which page it is for.
+          scratchApps.hold({ projectId, arrived });
+          notifications.show({
+            title: 'Your note is waiting',
+            message: result.reason,
+          });
+          await go.current({ to: '/workbench' });
+        }
+        await bringWindowForward();
+      });
+    };
+    if (early.current.length > 0 && (projects.data !== undefined || projects.isError)) {
+      const waiting = early.current;
+      early.current = [];
+      if (projects.data === undefined) {
+        // The projects could not be read, so no page can be found for the notes.
+        const reason = "10db couldn't read its projects to find the page for this note";
+        for (const { projectId, pick } of waiting)
+          void dropPreviewPicks(projectId, [pick.id], reason);
+        notifications.show({ color: 'yellow', title: 'A note was dropped', message: reason });
+      } else {
+        for (const arrived of waiting) placeNote.current(arrived);
+      }
+    }
   });
   useEffect(() => {
     if (!previewAvailable()) return;
@@ -37,24 +102,7 @@ export function usePreviewPicks(): void {
     void listenToPreviews({
       picked: (arrived) => {
         if (arrived.taskId === null) {
-          const { projectId } = arrived;
-          const project = scratch.current.projects?.find((one) => one.id === projectId);
-          if (project === undefined) return;
-          const here = { ...scratch.current, project };
-          void placeScratchNote(here, arrived).then(async (result) => {
-            if (result.placed) {
-              await go.current({ to: '/workbench', search: { task: result.taskId } });
-            } else {
-              // The note waits on the start page, which asks which page it is for.
-              scratchApps.hold({ projectId, arrived });
-              notifications.show({
-                title: 'Your note is waiting',
-                message: result.reason,
-              });
-              await go.current({ to: '/workbench' });
-            }
-            await bringWindowForward();
-          });
+          placeNote.current(arrived);
           return;
         }
         const key = draftKey.task(arrived.taskId);
@@ -84,12 +132,16 @@ export function usePreviewPicks(): void {
         }
         askPicksFocus(taskId);
         // A Try It's notes wait in the task's drawer, a pass page's in the Workbench.
-        void go.current(
-          tryItTasks.has(taskId)
-            ? { to: '/board', search: { task: taskId } }
-            : { to: '/workbench', search: { task: taskId } },
-        );
-        void bringWindowForward();
+        void (async () => {
+          if (tryItTasks.has(taskId) && (await inLivePass(scratch.current, taskId)))
+            tryItTasks.forget(taskId);
+          await go.current(
+            tryItTasks.has(taskId)
+              ? { to: '/board', search: { task: taskId } }
+              : { to: '/workbench', search: { task: taskId } },
+          );
+          await bringWindowForward();
+        })();
       },
     }).then((off) => {
       if (gone) off();
