@@ -38,7 +38,7 @@ export {
   type ParkedContainer,
   type ParkEngine,
 } from './parked-containers';
-export { socketCopyStacks, webBinding, type CopyStacks, type StackContainer } from './copy-stack';
+export { socketCopyStacks, webBinding, type CopyStacks } from './copy-stack';
 export { ContainerEngineError, distinctSockets, engineCall } from './engine-call';
 export { packageCacheEnv } from './package-cache';
 export { createLaneEnvFile, removeLaneEnvFile } from './env-file';
