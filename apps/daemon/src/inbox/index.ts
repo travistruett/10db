@@ -39,6 +39,7 @@ export {
 export { createActivityActions } from './activity-actions';
 export { applyRuleAsksAnswer } from './rule-asks-card';
 export { clearAppStartCard, raiseAppStartCard } from './app-start-card';
+export { clearOnboardingCard, onboardingCardInput, raiseOnboardingCard } from './onboarding-card';
 export { clearGateHoldCard, raiseGateHoldCard } from './gate-hold-card';
 export { raiseGateHostCards } from './gate-host-card';
 export { createStatusSweep } from './status-sweep';

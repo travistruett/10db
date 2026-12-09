@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ProjectId, TaskId, PassId } from './ids';
+import { ProjectFileActions } from './project-file';
 
 // What an app is run for: the runtime keys one running app by its copy, whoever asks. A target names the work
 // that wants an app, not the copy, which the runtime finds or cuts.
@@ -27,6 +28,8 @@ export const AppTarget = z.discriminatedUnion('kind', [
       .object({ start: z.string(), signIn: z.string(), teardown: z.string() })
       .partial()
       .optional(),
+    /** A draft 10db.json laid over the project's for this copy: its setup, app (url too), sign-in, teardown. */
+    file: ProjectFileActions.optional(),
   }),
 ]);
 export type AppTarget = z.infer<typeof AppTarget>;
@@ -36,7 +39,13 @@ export const HoldFor = { Builder: 'builder', Work: 'work' } as const;
 export type HoldFor = ValueOf<typeof HoldFor>;
 
 /** Where a hold of an app is, for a caller that shows progress. */
-export const AppPhase = { Cut: 'cut', Start: 'start', SignIn: 'sign_in', Wait: 'wait' } as const;
+export const AppPhase = {
+  Cut: 'cut',
+  Setup: 'setup',
+  Start: 'start',
+  SignIn: 'sign_in',
+  Wait: 'wait',
+} as const;
 export type AppPhase = ValueOf<typeof AppPhase>;
 
 /** Where the builder looks at a running app. */

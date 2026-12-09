@@ -185,6 +185,12 @@ import {
   ChangesScope,
   NewTaskInput,
   PlacementMoveRequest,
+  OnboardingRunDto,
+  OnboardingStartBody,
+  OnboardingSpeedUpBody,
+  OnboardingFileDto,
+  OnboardingLogDto,
+  ProjectAppStatusDto,
   TaskMessageInput,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
   TaskMove,
@@ -3338,6 +3344,80 @@ export function createApp(deps: ApiDeps) {
         // Each sign-in replaces the picture at this one address.
         { ...PICTURE_HEADERS, 'cache-control': 'private, no-store' },
       ),
+    )
+    .get('/projects/:projectId/onboarding', (c) => {
+      const projectId = ProjectId.parse(c.req.param('projectId'));
+      const run = deps.services.onboardingRun(projectId);
+      if (run === null) throw new NotFoundError('onboarding run', projectId);
+      return c.json(OnboardingRunDto.parse(run));
+    })
+    .post(
+      '/projects/:projectId/onboarding',
+      validator('json', (value): OnboardingStartBody => OnboardingStartBody.parse(value)),
+      (c) =>
+        c.json(
+          OnboardingRunDto.parse(
+            deps.services.startOnboarding(
+              ProjectId.parse(c.req.param('projectId')),
+              c.req.valid('json'),
+            ),
+          ),
+        ),
+    )
+    .post('/projects/:projectId/onboarding/background', (c) => {
+      deps.services.backgroundOnboarding(ProjectId.parse(c.req.param('projectId')));
+      return c.body(null, 204);
+    })
+    .post('/projects/:projectId/onboarding/retry', (c) =>
+      c.json(
+        OnboardingRunDto.parse(
+          deps.services.retryOnboarding(ProjectId.parse(c.req.param('projectId'))),
+        ),
+      ),
+    )
+    .post('/projects/:projectId/onboarding/not-now', (c) => {
+      deps.services.notNowOnboarding(ProjectId.parse(c.req.param('projectId')));
+      return c.body(null, 204);
+    })
+    .post('/projects/:projectId/onboarding/stop', async (c) => {
+      const run = await deps.services.stopOnboarding(ProjectId.parse(c.req.param('projectId')));
+      return run === null ? c.body(null, 204) : c.json(OnboardingRunDto.parse(run));
+    })
+    .post(
+      '/projects/:projectId/onboarding/speed-up',
+      validator('json', (value): OnboardingSpeedUpBody => OnboardingSpeedUpBody.parse(value)),
+      async (c) => {
+        await deps.services.speedUpOnboarding(
+          ProjectId.parse(c.req.param('projectId')),
+          c.req.valid('json').stops,
+        );
+        return c.body(null, 204);
+      },
+    )
+    .get('/projects/:projectId/onboarding/picture', (c) =>
+      c.body(
+        deps.services.onboardingPicture(ProjectId.parse(c.req.param('projectId'))),
+        200,
+        // A new proof replaces the picture at this one address.
+        { ...PICTURE_HEADERS, 'cache-control': 'private, no-store' },
+      ),
+    )
+    .get('/projects/:projectId/onboarding/file', async (c) =>
+      c.json(
+        OnboardingFileDto.parse(
+          await deps.services.onboardingFile(ProjectId.parse(c.req.param('projectId'))),
+        ),
+      ),
+    )
+    .get('/projects/:projectId/onboarding/log', (c) =>
+      c.json(
+        OnboardingLogDto.parse(
+          deps.services.onboardingLog(ProjectId.parse(c.req.param('projectId'))),
+        ),
+      ),
+    )
+    .get('/app-status', (c) =>
+      c.json(deps.services.appStatuses().map((status) => ProjectAppStatusDto.parse(status))),
     )
     .post('/projects/:projectId/commands/test', async (c) => {
       const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));

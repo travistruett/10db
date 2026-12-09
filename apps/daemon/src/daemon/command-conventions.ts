@@ -1,6 +1,11 @@
 import { parseProjectFile, type ProjectConfig, type ProjectFileActions } from '@10db/contracts';
 import { z } from 'zod';
-import { packageManagerOf, readFolderFiles, type FolderFiles } from '../folders';
+import {
+  CONVENTIONAL_NAMES,
+  packageManagerOf,
+  readFolderFiles,
+  type FolderFiles,
+} from '../folders';
 import { parseRules } from '../trust';
 
 // The names a repository gives a project's three app commands: a make target, else a package.json script.
@@ -13,15 +18,6 @@ export interface AppCommands {
   readonly devLoginCommand: string | null;
   readonly copyTeardownCommand: string | null;
 }
-
-const NAMES = {
-  appStartCommand: { targets: ['up', 'dev-up'], scripts: ['up', 'dev:up'] },
-  devLoginCommand: { targets: ['dev-login'], scripts: ['dev-login', 'dev:login'] },
-  copyTeardownCommand: { targets: ['copy-teardown'], scripts: ['copy-teardown', 'copy:teardown'] },
-} as const satisfies Record<
-  keyof AppCommands,
-  { readonly targets: readonly string[]; readonly scripts: readonly string[] }
->;
 
 const PackageJson = z.looseObject({
   scripts: z.record(z.string(), z.string()).optional(),
@@ -77,7 +73,7 @@ export function conventionalCommands(
     parsed.success ? parsed.data.packageManager : undefined,
     files.lockfiles,
   );
-  const named = (names: (typeof NAMES)[keyof AppCommands]): string | null => {
+  const named = (names: (typeof CONVENTIONAL_NAMES)[keyof AppCommands]): string | null => {
     const target = names.targets.find((name) => rules.has(name));
     if (target !== undefined) return `make ${target}`;
     const script = names.scripts.find((name) => Object.hasOwn(scripts, name));
@@ -85,8 +81,8 @@ export function conventionalCommands(
     return script === undefined ? null : `${manager} run ${script}`;
   };
   return {
-    appStartCommand: named(NAMES.appStartCommand),
-    devLoginCommand: named(NAMES.devLoginCommand),
-    copyTeardownCommand: named(NAMES.copyTeardownCommand),
+    appStartCommand: named(CONVENTIONAL_NAMES.appStartCommand),
+    devLoginCommand: named(CONVENTIONAL_NAMES.devLoginCommand),
+    copyTeardownCommand: named(CONVENTIONAL_NAMES.copyTeardownCommand),
   };
 }

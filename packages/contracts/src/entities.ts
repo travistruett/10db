@@ -7,7 +7,7 @@ import { StoredEvalCoverageDetail } from './eval-coverage';
 import { ProjectHarnesses } from './harnesses';
 import { USAGE_HANDOFF_AT, USAGE_HANDOFF_MAX, USAGE_HANDOFF_MIN } from './accounts';
 import { AllowedCommands } from './allowed-commands';
-import { PROJECT_COMMAND_MAX_CHARS } from './app-commands';
+import { PROJECT_COMMAND_MAX_CHARS } from './project-command-length';
 import { AppUrl } from './app-url';
 import { ProjectRepoFileDto } from './project-file';
 import { AuthoringPrompt, HoldCause } from './assumptions';

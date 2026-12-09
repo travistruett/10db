@@ -61,6 +61,7 @@ import {
   type CopyId,
   harnessesOf,
   SecondOpinionState,
+  OnboardingState,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -446,8 +447,10 @@ import {
   raiseNoSignInOffer,
   raisePassLocalhostCard,
   raisePictureSignInCard,
+  clearOnboardingCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
+  raiseOnboardingCard,
   signInNotNowFor,
   settleEndedSignInSetup,
   unprovenSignInCard,
@@ -780,6 +783,14 @@ import {
   subscribeEvalAssessment,
 } from '../evals';
 import { droppingEdgeWrite, droppingWrite } from './release-dependents';
+import { runLsof } from '../lsof';
+import {
+  createOnboarding,
+  createProver,
+  leftoversOf,
+  STOPPED_SENTENCE,
+  watchStacks,
+} from '../onboarding';
 import { createServices } from './services';
 import {
   allSandboxRootsOf,
@@ -3907,7 +3918,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   beginTurnChecks();
   // What a dead daemon left journalled (a made copy, a command test's) is torn down and removed, without
   // holding the start.
-  void copyAppRuntime.sweep();
+  const copiesSwept = copyAppRuntime.sweep();
   // Pictures of the builder's app (Workbench spec §10): after recovery, so a page recovery made Ready
   // is not shot half settled. The dev login runs through the unslotted gate runner, as an install does.
   // The pinned browser is launched only with a ledger to hold its processes: with the sandbox's roots
@@ -4574,8 +4585,48 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'linear-issue-match' }),
   });
   const linearImport = createLinearImport({ state, chat, signIns: linearSignIns });
+  const onboarding = createOnboarding({
+    state,
+    git,
+    clock,
+    logger: logger.child({ component: 'onboarding' }),
+    dataDir: opts.dataDir,
+    runtime: copyAppRuntime,
+    // The Inbox item follows the run's end: a proof or a failure raises it, anything else closes it.
+    ended: (projectId, run) => {
+      const cards = { state, inbox };
+      if (run === null) {
+        clearOnboardingCard(cards, projectId, 'The project was removed');
+        return;
+      }
+      // A run the builder stopped leaves no card: it only closes an earlier outcome's.
+      const stopped = run.failure?.sentence === STOPPED_SENTENCE;
+      if (
+        run.state === OnboardingState.Proved ||
+        (run.state === OnboardingState.Failed && !stopped)
+      )
+        raiseOnboardingCard(cards, run, getProject(db, projectId).name);
+      else clearOnboardingCard(cards, projectId, 'A newer run has ended');
+    },
+    prover: createProver({
+      runtime: copyAppRuntime,
+      leftovers: (copy) => leftoversOf({ lsof: runLsof, engine: delivery.copyContainers }, copy),
+      stacks: (roots) => watchStacks(delivery.copyContainers, roots),
+      clock,
+    }),
+  });
+  // A run a dead daemon left picks up once the runtime has torn down the copies it journalled.
+  void copiesSwept
+    .catch((error: unknown) => {
+      logger.warn({ err: error }, 'the copy sweep failed before onboarding recovered its runs');
+    })
+    .then(() => onboarding.recover())
+    .catch((error: unknown) => {
+      logger.warn({ err: error }, 'onboarding could not recover its runs');
+    });
   const services = createServices({
     state,
+    onboarding,
     watchpointCoverage,
     slackConnections,
     landingProtections,
@@ -5815,6 +5866,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       gateSlots.close();
       // A command test ends its commands; what it had not torn down is the next start's.
       await commandTests.stop();
+      // A run reading a repository stops with the daemon; Task 2's recover() starts it again.
+      await onboarding.stop();
       copyAppRuntime.stopAll();
       // Aborts a shipping gate and any git or gh child; the batch stays SHIPPING for recovery.
       // Before the delivery jobs: a takeover's open or opener ends, so nothing waits on the terminal.

@@ -43,6 +43,7 @@ export {
   precedentCandidates,
 } from './precedent-candidates';
 export {
+  isDirectiveLine,
   parseRules,
   within,
   withoutComments,

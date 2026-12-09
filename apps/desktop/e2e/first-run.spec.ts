@@ -1,10 +1,14 @@
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
 import { expect } from '@playwright/test';
+import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { expectAccessible } from './expect-accessible';
-import { E2E_DIR } from './paths';
-import { createProject, createRepository } from './shape-project';
+import { FIXTURE_APP_FILES } from './fixture-app';
+import { daemonUrl } from './daemon-url';
+import { E2E_DATA, E2E_DIR } from './paths';
+import { auth, createProject, createRepository } from './shape-project';
 
 // Core flow 1: the first run through to a project on the Board. It runs before every other spec in its
 // shard (files run in name order with one worker), because the first run shows only while the daemon
@@ -29,7 +33,7 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   page,
   request,
 }) => {
-  createRepository(REPO, {});
+  createRepository(REPO, FIXTURE_APP_FILES);
   await claudeIsInstalled(page);
   await page.goto('/');
 
@@ -72,6 +76,19 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(create).toBeEnabled();
   await create.click();
 
+  // Create returned at once and the step turned into the checklist: what 10db read shows while the app is
+  // being proved. Keep Going in the Background (still there, so the run has not ended) leaves the first run.
+  const firstChecklist = page.locator('[data-onboarding-state]');
+  await expect(firstChecklist.getByText('Read the repository')).toBeVisible();
+  await expect(firstChecklist.getByText(/drafted one from the above/)).toBeVisible();
+  const keepGoing = firstChecklist.getByRole('button', { name: 'Keep Going in the Background' });
+  await expect(keepGoing).toBeVisible();
+  const posted = page.waitForResponse(
+    (res) => res.request().method() === 'POST' && res.url().endsWith('/onboarding/background'),
+  );
+  await keepGoing.click();
+  expect((await posted).status()).toBe(204);
+
   // The first run gives way to the app: the Board opens on the new project, and a reload keeps it.
   await expect(page.getByRole('heading', { name: 'Welcome to 10db' })).toBeHidden();
   await expect(page.getByRole('link', { name: 'Board', exact: true })).toHaveAttribute(
@@ -84,6 +101,59 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
     'page',
   );
   await expect(page.getByRole('heading', { name: 'Welcome to 10db' })).toBeHidden();
+
+  // The run goes on behind the Board: the sidebar's ring shows it, then the red ring of its failure.
+  await expect(page.getByRole('img', { name: 'Working out the app' })).toBeVisible();
+  await expect(page.getByRole('img', { name: "The app doesn't work" })).toBeVisible({
+    timeout: 120_000,
+  });
+  await page.goto('/settings/pages-and-pictures');
+  const checklist = page.locator('[data-onboarding-state]');
+  // The e2e daemon runs no browser, so the run ends at its start with a sentence and one Inbox item.
+  await expect(checklist.getByText(/pictures need the sandbox's roots/)).toBeVisible();
+  await page.goto('/inbox');
+  const item = page.getByRole('button', { name: /Couldn't work out e2e-first-run's/ });
+  await expect(item).toHaveCount(1);
+
+  // A run that proved leaves a picture. No real run can here, so the run is seeded as proved, replacing its
+  // Inbox item; Review opens the start page's checklist at the proof with its picture and what it worked out.
+  const listed = await request.get(`${daemonUrl}/projects`, { headers: auth });
+  const projects = z
+    .array(z.looseObject({ id: z.string(), name: z.string() }))
+    .parse(await listed.json());
+  const projectId = projects.find((p) => p.name === PROJECT)?.id;
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-onboarding-proof.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, pictureBase64: ONE_PIXEL_PNG.toString('base64') }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.reload();
+  await expect(page.getByRole('button', { name: /Couldn't work out/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /e2e-first-run's app is worked out/ })).toHaveCount(
+    1,
+  );
+  // The start page is mounted with the checklist closed; its line opens the checklist through the address.
+  await page.goto('/workbench');
+  await expect(page.locator('[data-onboarding-state]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Review' }).click();
+  await expect(page.locator('[data-onboarding-state]')).toBeVisible();
+  // The Inbox item's See the Proof opens the same checklist from another view.
+  await page.goto('/inbox');
+  await page.getByRole('button', { name: 'See the Proof' }).click();
+  const proof = page.locator('[data-onboarding-proof]');
+  await expect(proof.getByRole('img', { name: "The app's first page, signed in" })).toBeVisible();
+  await expect(proof.getByText('Nothing left after teardown')).toBeVisible();
+  await proof.getByRole('button', { name: 'Not Now' }).click();
+  await page.goto('/inbox');
+  await expect(page.getByRole('button', { name: /e2e-first-run's app is worked out/ })).toHaveCount(
+    0,
+  );
 
   // An icon uploaded in Settings > General shows in the switcher's tile, a reload keeps it, and Remove
   // brings the initials back. An SVG is refused by the window, and a file named as a PNG that is not

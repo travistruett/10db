@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import appIcon from '../../../app-icon.svg';
 import { AccountDrawer } from '../settings/accounts/account-drawer';
 import { AddAccountModal } from '../settings/accounts/add-account-modal';
+import { useOnboardingActions } from '../../daemon/onboarding-queries';
+import { WorkItOut } from '../onboarding/work-it-out';
 import { useProjectSetup } from '../project-setup/project-setup';
 import { useGithubLoginEnd } from '../../daemon/github-queries';
 import { useRecheckSystem } from '../../daemon/queries';
@@ -105,6 +107,27 @@ function CheckYourSetup({ check }: { readonly check: ReturnType<typeof useSetupC
   );
 }
 
+/** Leaves the first run; the checklist's work goes on in the background. */
+function OpenApp({
+  project,
+  onDone,
+}: {
+  readonly project: ProjectDto;
+  readonly onDone: () => void;
+}) {
+  const actions = useOnboardingActions(project.id);
+  return (
+    <Button
+      onClick={() => {
+        actions.background.mutate();
+        onDone();
+      }}
+    >
+      Open 10db
+    </Button>
+  );
+}
+
 /** What the footer's left end says: a submit error beside the button that caused it, or the login tasks will use. */
 function FooterNote({
   error,
@@ -140,7 +163,17 @@ function FooterNote({
  * The window a fresh install opens on, in place of the app shell: Welcome, a check of Claude Code, git
  * and gh, and the first project. A finished step can be clicked to go back; a later one cannot.
  */
-export function FirstRun({ onCreated }: { readonly onCreated: (project: ProjectDto) => void }) {
+export function FirstRun({
+  onCreated,
+  created,
+  onDone,
+}: {
+  readonly onCreated: (project: ProjectDto) => void;
+  /** The project just added: the step turns into the checklist that works its app out. */
+  readonly created: ProjectDto | null;
+  /** Leaves the first run for the app; the work goes on in the background. */
+  readonly onDone: () => void;
+}) {
   const [active, setActive] = useState(WELCOME);
   const check = useSetupCheck(active >= CHECK);
   const setup = useProjectSetup(onCreated);
@@ -192,7 +225,15 @@ export function FirstRun({ onCreated }: { readonly onCreated: (project: ProjectD
           <Stack p={CONTENT_PADDING} gap="md" style={{ flex: 1, overflow: 'auto' }}>
             {active === WELCOME ? <Welcome /> : null}
             {active === CHECK ? <CheckYourSetup check={check} /> : null}
-            {active === ADD_PROJECT ? (
+            {created !== null ? (
+              <Stack gap="lg">
+                <Title order={2} mb="xs">
+                  {`Working out ${created.name}'s app`}
+                </Title>
+                <WorkItOut projectId={created.id} place="add_project" onBackground={onDone} />
+              </Stack>
+            ) : null}
+            {created === null && active === ADD_PROJECT ? (
               <Stack gap="lg">
                 <Title order={2} mb="xs">
                   Add a Project
@@ -214,7 +255,8 @@ export function FirstRun({ onCreated }: { readonly onCreated: (project: ProjectD
               runsAs={active === CHECK ? check.runsAs : null}
             />
             <Group gap="sm" wrap="nowrap" style={{ flex: 'none' }}>
-              {active > WELCOME ? (
+              {created !== null ? <OpenApp project={created} onDone={onDone} /> : null}
+              {created === null && active > WELCOME ? (
                 <Button
                   variant="default"
                   onClick={() => {
@@ -224,13 +266,15 @@ export function FirstRun({ onCreated }: { readonly onCreated: (project: ProjectD
                   Back
                 </Button>
               ) : null}
-              <Button onClick={advance} disabled={!canContinue} loading={setup.pending}>
-                {active === WELCOME
-                  ? 'Get Started'
-                  : active === ADD_PROJECT
-                    ? 'Create Project'
-                    : 'Continue'}
-              </Button>
+              {created === null ? (
+                <Button onClick={advance} disabled={!canContinue} loading={setup.pending}>
+                  {active === WELCOME
+                    ? 'Get Started'
+                    : active === ADD_PROJECT
+                      ? 'Create Project'
+                      : 'Continue'}
+                </Button>
+              ) : null}
             </Group>
           </Group>
         </Stack>

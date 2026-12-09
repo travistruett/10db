@@ -9,6 +9,8 @@ export interface WorkbenchSearch {
   readonly task?: TaskId;
   readonly tasks?: readonly TaskId[];
   readonly goal?: GoalId;
+  /** Opens the project's Work It Out checklist on the start page: a notification or Inbox card names it. */
+  readonly workItOut?: true;
 }
 
 const TaskIds = z.array(TaskId).min(1);
@@ -22,5 +24,8 @@ export function workbenchSearch(search: Record<string, unknown>): WorkbenchSearc
     ...(task.success ? { task: task.data } : {}),
     ...(tasks.success ? { tasks: tasks.data } : {}),
     ...(goal.success ? { goal: goal.data } : {}),
+    ...(search['workItOut'] === true || search['workItOut'] === 'true'
+      ? { workItOut: true as const }
+      : {}),
   };
 }

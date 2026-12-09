@@ -1,0 +1,44 @@
+# onboarding
+
+What 10db works out of a project's app when it is added: one run per project, kept as the app-setting
+`onboarding:<projectId>` (`run-record.ts`, zod `OnboardingRecord`) and read by the window as `OnboardingRunDto`.
+
+- **Notice reads, never runs.** `repo-facts.ts` reads the repository at one commit from the object store
+  (`Git.filesAt`, `fileAt`): `refs/remotes/origin/<base>`, else the local base branch for a project with no origin.
+  No model, no working tree, no command. `compose-facts.ts` and `make-facts.ts` are its pure parsers: compose `name:`,
+  published ports, profiles and shared volumes; Makefile targets, start variants (`make up EXTRAS=1`: a recipe line
+  that passes `--profile <p>` to an `up`, with the variable it names) and `startRecipe` (a make target's recipe and
+  its prerequisites', the Makefile's own top-level lines, and one level of script file it runs).
+- **`draft-rule.ts` is pure** and drafts `10db.json`'s actions in this order: the base's file, Settings, the
+  conventional make targets and package scripts, a framework's serve command with `http://localhost:${PORT}`, a
+  Procfile's `web`. A compose stack that publishes a port and has no start of its own gets no app command: a copy needs
+  its own project name and port, so the draft says so and stays a stack (`noApp` false, `fixedComposeName` set).
+  The variant is never in the draft's command; it is recorded in `variant`.
+- **The fixed-name guard.** `fixedComposeName` is a compose `name:` that the start's recipe (`startRecipe`) does not
+  adapt to the copy: no `TENDB_COPY_ID`, `TENDB_COPY_NAME`, `TENDB_PLACE` or `TENDB_COMPOSE_PROJECT`, and no `-p` or
+  `--project-name`. Prove refuses to start such a stack, since `compose up` from it would take over the builder's own.
+- **`noApp`** ends the run `no_app` with one sentence and no card or notification.
+- **One run per project.** `onboarding.ts` owns it; every start goes through `start`, which joins a run in flight.
+  `stop()` aborts the runs and waits. A run that was aborted stays `noticing` until `recover()` starts it again.
+- **Prove** (`prove.ts`) holds an onboarding target through the runtime (`through: Picture`, never asking: over
+  budget it waits and names the apps that could stop), maps the hold's phases and its verdict to rows (`app_*` to Start,
+  `sign_in_*` to SignIn, `page_*` and `picture` to Page), then releases, retires the copy and looks for what is
+  left (`leftovers.ts`: a listener on its port, a process working in its folder, a container of a stack started
+  from it). It never starts a stack whose draft has a `fixedComposeName`.
+- **`takeover.ts`** is the engine-side defence behind the guard, and watches by place, not by name: every container
+  whose compose working directory is under the project's folder, read when the copy is cut and after the start. One
+  recreated or gone, or a stack of the project's now mounting the copy, fails the Copy row. The copy is removed
+  without its teardown (which would resolve to the builder's stack too); `tookOver` is kept in the record for
+  Repair, which tries nothing again without a changed start. Notice names an unnamed compose file below the root for
+  its folder, lowercased, so the guard treats it as fixed.
+- **The draft's commit** (`branch.ts`) is made on `baseSha` by `10db` after a proof and kept at
+  `refs/10db/onboarding/<projectId>`; a draft equal to the base's file makes none and the run ends `committed`. The
+  record is written first, then the picture (0600), then the ref; `recover` keeps the ref again when only it lags.
+- `halt` ends a run in flight as `failed` at its running row; `forget` (project archived) also retires its copy and
+  keeps the tip under `refs/10db/abandoned/`. `recover` runs after the runtime's sweep: noticing starts again, proving
+  proves again at the same `sha`.
+- Sentences go through `maskedProse`, never an env value.
+- **The Inbox item and Not Now.** `inbox/onboarding-card.ts` raises one card per project (`foldKey` `onboarding:<id>`,
+  `refresh`) from the service's `ended` for `proved` and `failed` only, and closes it for any other end or a forgotten
+  project. Its `detail.opens` (`to: 'onboarding'`) opens the Workbench start page's checklist. `POST …/not-now` records
+  `notNow` on a proved run and closes the item; the run stays proved.
