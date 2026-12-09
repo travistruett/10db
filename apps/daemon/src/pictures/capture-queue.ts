@@ -27,8 +27,6 @@ export interface CaptureRequest {
   readonly taskId: TaskId;
   /** The turn a turn picture follows; null for a before or an after. */
   readonly turnId: PassTurnId | null;
-  /** A before taken when its copy task is done, outside the before rule (`askLateBefore`). */
-  readonly late?: boolean;
   /** A rehearsal's story row; a newer story of the same row replaces a waiting one. */
   readonly reportId?: TaskPageReportId;
 }
