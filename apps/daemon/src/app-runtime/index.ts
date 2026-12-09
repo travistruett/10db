@@ -1,4 +1,4 @@
-export { createProjectApp, type ProjectApp } from './project-app';
+export { createProjectApp } from './project-app';
 export {
   createAppRuntime,
   type AppHeld,
