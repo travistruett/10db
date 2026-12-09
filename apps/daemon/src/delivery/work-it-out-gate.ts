@@ -2,7 +2,6 @@ import {
   OnboardingState,
   type OnboardingRunDto,
   type OnboardingWhy,
-  type ProjectDto,
   type ProjectFileActions,
   type ProjectId,
 } from '@10db/contracts';
@@ -26,7 +25,7 @@ export type WorkItOutGate =
   | { readonly kind: 'start' }
   /** A proved draft that changes only 10db.json: the copy runs it in place of the file until the pass ends. */
   | { readonly kind: 'draft'; readonly file: ProjectFileActions }
-  /** The run found nothing to serve: the pass opens with no app. */
+  /** The run found nothing to serve, and the builder has named no start command since: the pass opens with no app. */
   | { readonly kind: 'no_app' }
   /**
    * Nothing starts. `run` says whether 10db's own run is wanted (a repair is started for the pass); a proof
@@ -35,7 +34,8 @@ export type WorkItOutGate =
   | { readonly kind: 'wait'; readonly run: boolean };
 
 /**
- * Decides, in this order, what a pass does about its app: a run that found no app skips the start; a proved
+ * Decides, in this order, what a pass does about its app: a run that found no app skips the start, unless the
+ * builder has named a start command since, which starts as before; a proved
  * draft is used at once; a proved or committed run with no usable file (the agent edited beyond it, or its
  * pull request is not merged) waits on the commit; a project that isn't worked out waits on a run.
  */
@@ -43,10 +43,18 @@ export function workItOutGate(
   onboarding: Pick<PassOnboarding, 'isWorkedOut' | 'passDraft'> & {
     get(projectId: ProjectId): Pick<OnboardingRunDto, 'state'> | null;
   },
-  project: Pick<ProjectDto, 'id' | 'repoFile'>,
+  project: {
+    readonly id: ProjectId;
+    readonly repoFile?: { readonly problem: string | null } | null | undefined;
+    readonly previewCommand: string | null;
+    readonly appStartCommand: string | null;
+  },
 ): WorkItOutGate {
   const run = onboarding.get(project.id);
-  if (run?.state === OnboardingState.NoApp) return { kind: 'no_app' };
+  if (run?.state === OnboardingState.NoApp)
+    return project.previewCommand !== null || project.appStartCommand !== null
+      ? { kind: 'start' }
+      : { kind: 'no_app' };
   const draft = onboarding.passDraft(project.id);
   if (draft !== null) return { kind: 'draft', file: draft };
   const hasFile = project.repoFile != null && project.repoFile.problem === null;
