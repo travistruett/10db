@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Approach · 10db</title>
+    <meta
+      name="description"
+      content="Why I built 10db, and what I mean by product engineering: agents do the typing, and the decisions stay with someone who cares how it turns out."
+    />
+    <link rel="canonical" href="https://10db.app/approach" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#fbf3db" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://10db.app/approach" />
+    <meta property="og:site_name" content="10db" />
+    <meta property="og:title" content="Approach · 10db" />
+    <meta
+      property="og:description"
+      content="Why I built 10db, and what I mean by product engineering."
+    />
+    <meta property="og:image" content="https://10db.app/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap"
+    />
+    <style>
+      /* Selenized light, as on the home page; the engineering half of the split is Selenized dark. */
+      :root {
+        --bg0: #fbf3db;
+        --bg1: #ece3cc;
+        --bg2: #d5cdb6;
+        --dim: #909995;
+        --fg0: #53676d;
+        --fg1: #3a4d53;
+        --red: #d2212d;
+        --green: #489100;
+        --yellow: #ad8900;
+        --blue: #0072d4;
+        --cyan: #009c8f;
+        --orange: #c25d1e;
+        --violet: #8762c6;
+        --d-bg0: #103c48;
+        --d-bg1: #184956;
+        --d-bg2: #2d5b69;
+        --d-dim: #72898f;
+        --d-fg0: #adbcbc;
+        --d-fg1: #cad8d9;
+        --d-red: #fa5750;
+        --d-green: #75b938;
+        --d-cyan: #41c7b9;
+        --serif: 'Instrument Serif', Georgia, serif;
+        --mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg0);
+        color: var(--fg0);
+        font:
+          16px/1.6 Geist,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: var(--blue);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      p {
+        text-wrap: pretty;
+      }
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding-left: max(28px, env(safe-area-inset-left, 0px));
+        padding-right: max(28px, env(safe-area-inset-right, 0px));
+      }
+      header .wrap {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 72px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+      }
+      .brand svg {
+        display: block;
+        height: 27px;
+        width: auto;
+      }
+      nav.top {
+        display: flex;
+        gap: 24px;
+        font-size: 15px;
+      }
+      nav.top a {
+        color: var(--fg0);
+      }
+      nav.top .on {
+        color: var(--fg1);
+      }
+      nav.top .gh {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      h1,
+      h2 {
+        color: var(--fg1);
+        font-weight: 600;
+        text-wrap: balance;
+        margin: 0;
+      }
+      .eyebrow {
+        color: var(--cyan);
+        font-weight: 500;
+        font-size: 15px;
+        margin-bottom: 18px;
+      }
+
+      /* The story: the portrait beside the text. */
+      .story {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: 72px;
+        align-items: start;
+        padding-block: 64px 96px;
+      }
+      .portrait {
+        position: sticky;
+        top: 32px;
+        margin: 0;
+      }
+      .portrait img {
+        mask-image: linear-gradient(to bottom, #000 72%, transparent);
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .portrait figcaption {
+        margin-top: 14px;
+        font-size: 14px;
+        color: var(--dim);
+        border-top: 1px solid var(--bg2);
+        padding-top: 12px;
+      }
+      .portrait figcaption b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .story h1 {
+        font-size: clamp(2.6rem, 5vw, 4rem);
+        line-height: 1.02;
+        letter-spacing: -0.045em;
+        margin-bottom: 36px;
+      }
+      .story h1 em {
+        font-family: var(--serif);
+        font-weight: 400;
+        letter-spacing: -0.01em;
+        font-size: 1.08em;
+      }
+      .prose p {
+        font-size: 19px;
+        line-height: 1.65;
+        margin: 0 0 22px;
+        max-width: 620px;
+      }
+      .prose p b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .prose .pull {
+        font-family: var(--serif);
+        font-style: italic;
+        font-size: 30px;
+        line-height: 1.25;
+        color: var(--fg1);
+        margin: 34px 0;
+        padding-left: 22px;
+        border-left: 2px solid var(--cyan);
+      }
+      .prose h2 {
+        font-size: clamp(1.7rem, 3vw, 2.2rem);
+        letter-spacing: -0.03em;
+        line-height: 1.1;
+        margin: 72px 0 20px;
+      }
+
+      /* The split: paper on the left, the app's dark on the right, a seam between. */
+      .split {
+        position: relative;
+        border-top: 1px solid var(--bg2);
+        background: linear-gradient(90deg, transparent 50%, var(--d-bg0) 50%);
+      }
+      .split::before {
+        content: '';
+        position: absolute;
+        inset: 0 50% 0 0;
+        background-image: radial-gradient(var(--bg2) 1px, transparent 1.2px);
+        background-size: 22px 22px;
+        mask-image: linear-gradient(to bottom, transparent, #000 140px);
+      }
+      .split::after {
+        content: '';
+        position: absolute;
+        inset: 0 0 0 50%;
+        background-image:
+          linear-gradient(rgba(65, 199, 185, 0.05) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(65, 199, 185, 0.05) 1px, transparent 1px);
+        background-size: 32px 32px;
+      }
+      .seam {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 2px;
+        margin-left: -1px;
+        background: var(--cyan);
+        z-index: 2;
+      }
+      .knot {
+        position: absolute;
+        top: 0;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 3;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: conic-gradient(from 180deg, var(--bg0) 0 50%, var(--d-bg0) 50% 100%);
+        box-shadow:
+          0 0 0 2px var(--cyan),
+          0 6px 18px -6px rgba(16, 60, 72, 0.5);
+        display: grid;
+        place-items: center;
+        font: 700 13px/1 Geist;
+        letter-spacing: -0.03em;
+      }
+      .knot b {
+        color: var(--fg1);
+        padding-right: 2px;
+      }
+      .knot em {
+        color: var(--d-cyan);
+        font-style: normal;
+        padding-left: 2px;
+      }
+      .knot span {
+        display: flex;
+      }
+      .band {
+        position: relative;
+        z-index: 1;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+      .L {
+        padding-right: 72px;
+        text-align: right;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        min-width: 0;
+      }
+      .R {
+        padding-left: 72px;
+        min-width: 0;
+        color: var(--d-fg0);
+      }
+      .L > *,
+      .R > * {
+        max-width: 480px;
+      }
+      .names {
+        padding-top: 84px;
+        align-items: end;
+      }
+      .names .L h2 {
+        font-family: var(--serif);
+        font-style: italic;
+        font-weight: 400;
+        font-size: 92px;
+        line-height: 0.9;
+        letter-spacing: -0.015em;
+      }
+      .names .R h2 {
+        font-family: var(--mono);
+        font-weight: 500;
+        font-size: 48px;
+        line-height: 1;
+        letter-spacing: -0.04em;
+        color: var(--d-fg1);
+        padding-bottom: 6px;
+      }
+      .names .R h2 i {
+        font-style: normal;
+        color: var(--d-cyan);
+        margin-right: 14px;
+        font-weight: 400;
+      }
+      .what {
+        margin-top: 16px;
+      }
+      .what .L p {
+        margin: 0;
+        font-family: var(--serif);
+        font-size: 24px;
+        line-height: 1.3;
+      }
+      .what .R p {
+        margin: 0;
+        font-family: var(--mono);
+        font-size: 14.5px;
+        line-height: 1.7;
+        padding-top: 4px;
+      }
+      .rows {
+        margin-top: 44px;
+        padding-bottom: 88px;
+      }
+      .row {
+        padding: 26px 0;
+      }
+      .row + .row {
+        border-top: 1px solid;
+        border-image: linear-gradient(90deg, rgba(213, 205, 182, 0.7) 50%, var(--d-bg2) 50%) 1;
+      }
+      .was {
+        position: relative;
+        display: inline-block;
+        font-size: 15px;
+        color: var(--dim);
+      }
+      .was::after {
+        content: '';
+        position: absolute;
+        left: -3px;
+        right: -3px;
+        top: 55%;
+        height: 2px;
+        background: var(--red);
+        border-radius: 2px;
+        transform: rotate(-1.5deg);
+      }
+      .is {
+        margin: 2px 0 0;
+        font-family: var(--serif);
+        font-size: 32px;
+        line-height: 1.12;
+        color: var(--fg1);
+      }
+      .why {
+        margin: 8px 0 0;
+        font-size: 15.5px;
+        line-height: 1.55;
+        max-width: 420px;
+      }
+      .diff {
+        font-family: var(--mono);
+        font-size: 14px;
+        line-height: 1.75;
+      }
+      .diff .m {
+        display: block;
+        color: var(--d-dim);
+        text-decoration: line-through;
+        text-decoration-color: rgba(250, 87, 80, 0.6);
+      }
+      .diff .m::before {
+        content: '− ';
+        color: var(--d-red);
+        display: inline-block;
+        text-decoration: none;
+        white-space: pre;
+      }
+      .diff .p {
+        display: block;
+        color: var(--d-fg1);
+        font-size: 17px;
+        letter-spacing: -0.02em;
+      }
+      .diff .p::before {
+        content: '+ ';
+        color: var(--d-green);
+      }
+      .rwhy {
+        margin: 8px 0 0;
+        font-family: var(--mono);
+        font-size: 13.5px;
+        line-height: 1.65;
+        color: var(--d-dim);
+        max-width: 440px;
+      }
+
+      /* After the split: the seam, then where 10db fits. */
+      .after {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: 0 72px;
+        padding-block: 96px 40px;
+      }
+      .after .prose {
+        grid-column: 2;
+      }
+      .after .fits {
+        grid-column: 1 / -1;
+      }
+      .fits {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+        margin-top: 28px;
+      }
+      .fit {
+        background: color-mix(in srgb, #ffffff 45%, var(--bg0));
+        border-radius: 12px;
+        padding: 18px 20px 20px;
+        box-shadow:
+          0 1px 2px rgba(16, 60, 72, 0.05),
+          0 6px 16px -10px rgba(16, 60, 72, 0.2);
+      }
+      .fit .k {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--tone);
+        margin-bottom: 8px;
+      }
+      .fit .k span {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--tone) 14%, transparent);
+      }
+      .fit svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .fit b {
+        display: block;
+        color: var(--fg1);
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        margin-bottom: 4px;
+      }
+      .fit p {
+        margin: 0;
+        font-size: 15px;
+        line-height: 1.5;
+      }
+      .close {
+        padding-block: 72px 96px;
+        text-align: center;
+      }
+      .close p {
+        font-family: var(--serif);
+        font-size: 34px;
+        line-height: 1.2;
+        color: var(--fg1);
+        margin: 0 0 26px;
+      }
+      .cta {
+        display: flex;
+        justify-content: center;
+        gap: 12px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border-radius: 10px;
+        padding: 13px 20px;
+        font-weight: 600;
+        font-size: 16px;
+      }
+      .btn:hover {
+        text-decoration: none;
+      }
+      .btn.pri {
+        background: var(--fg1);
+        color: var(--bg0);
+      }
+      .btn.sec {
+        background: var(--bg1);
+        color: var(--fg1);
+      }
+
+      footer .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 24px;
+        justify-content: space-between;
+        padding-block: 28px 44px;
+        font-size: 14px;
+        color: var(--dim);
+        box-shadow: inset 0 1px 0 var(--bg1);
+      }
+      footer nav {
+        display: flex;
+        gap: 22px;
+      }
+      footer nav a {
+        color: var(--dim);
+      }
+
+      @media (max-width: 900px) {
+        .story {
+          grid-template-columns: 1fr;
+          gap: 36px;
+        }
+        .after {
+          grid-template-columns: 1fr;
+        }
+        .after .prose {
+          grid-column: 1;
+        }
+        .portrait {
+          position: static;
+          max-width: 320px;
+        }
+        .split {
+          background: none;
+        }
+        .split::before,
+        .split::after,
+        .seam,
+        .knot {
+          display: none;
+        }
+        .band {
+          grid-template-columns: 1fr;
+        }
+        .L,
+        .R {
+          padding: 18px 24px;
+          text-align: left;
+          align-items: flex-start;
+        }
+        .R {
+          background: var(--d-bg0);
+        }
+        .names .L h2 {
+          font-size: 64px;
+        }
+        .fits {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="10db home"
+          ><svg viewBox="-42 -760 2054 790" aria-hidden="true">
+            <path
+              fill="var(--fg1)"
+              d="M344 0L192 0L192-467L38-467L38-578L99-578Q165-578 194-606.50Q223-635 223-710L223-710L344-710L344 0ZM760 16L760 16Q666 16 598-29Q530-74 493.50-157Q457-240 457-354L457-354Q457-469 494-552.50Q531-636 598.50-681Q666-726 760-726L760-726Q853-726 920.50-681Q988-636 1025-552.50Q1062-469 1062-354L1062-354Q1062-240 1025.50-157Q989-74 921-29Q853 16 760 16ZM760-112L760-112Q830-112 867.50-173Q905-234 905-354L905-354Q905-474 867.50-536Q830-598 760-598L760-598Q689-598 651.50-536Q614-474 614-354L614-354Q614-234 651.50-173Q689-112 760-112Z"
+            />
+            <path
+              fill="var(--cyan)"
+              d="M1305.94 9.36L1305.94 9.36Q1252.12 9.36 1213.12-17.16Q1174.12-43.68 1153.06-92.04Q1132-140.40 1132-206.70L1132-206.70Q1132-273 1153.06-321.36Q1174.12-369.72 1213.12-396.24Q1252.12-422.76 1305.94-422.76L1305.94-422.76Q1351.18-422.76 1387.06-400.53Q1422.94-378.30 1438.54-340.86L1438.54-340.86L1438.54-553.80L1490.02-553.80L1490.02 0L1444.78 0L1442.44-77.22Q1425.28-36.66 1388.23-13.65Q1351.18 9.36 1305.94 9.36ZM1314.52-39.78L1314.52-39.78Q1373.02-39.78 1405.78-85.41Q1438.54-131.04 1438.54-206.70L1438.54-206.70Q1438.54-281.58 1405.78-327.60Q1373.02-373.62 1314.52-373.62L1314.52-373.62Q1256.02-373.62 1220.92-328.77Q1185.82-283.92 1185.82-206.70L1185.82-206.70Q1185.82-130.26 1220.92-85.02Q1256.02-39.78 1314.52-39.78ZM1755.22 9.36L1755.22 9.36Q1708.42 9.36 1673.32-14.43Q1638.22-38.22 1621.06-76.44L1621.06-76.44L1618.72 0L1573.48 0L1573.48-553.80L1624.96-553.80L1624.96-340.86Q1640.56-374.40 1674.88-398.58Q1709.20-422.76 1755.22-422.76L1755.22-422.76Q1809.04-422.76 1848.82-396.24Q1888.60-369.72 1910.05-321.36Q1931.50-273 1931.50-206.70L1931.50-206.70Q1931.50-140.40 1910.05-92.04Q1888.60-43.68 1848.82-17.16Q1809.04 9.36 1755.22 9.36ZM1752.88-39.78L1752.88-39.78Q1809.82-39.78 1843.36-85.02Q1876.90-130.26 1876.90-206.70L1876.90-206.70Q1876.90-283.92 1843.75-328.77Q1810.60-373.62 1753.66-373.62L1753.66-373.62Q1694.38-373.62 1659.67-327.99Q1624.96-282.36 1624.96-206.70L1624.96-206.70Q1624.96-131.04 1659.28-85.41Q1693.60-39.78 1752.88-39.78Z"
+            /></svg
+        ></a>
+        <nav class="top">
+          <a class="opt" href="/#what">What It Does</a>
+          <a class="opt" href="/#install">Install</a>
+          <a class="opt" href="/guide">Field Guide</a>
+          <a class="on" href="/approach">Approach</a>
+          <a class="gh" href="https://github.com/travistruett/10db">GitHub</a>
+        </nav>
+      </div>
+    </header>
+    <main>
+      <div class="wrap story">
+        <figure class="portrait">
+          <img
+            src="/travis.svg"
+            alt="A stipple drawing of Travis Truett"
+            width="440"
+            height="480"
+          />
+          <figcaption><b>Travis Truett</b> · Founder of Ambition, maker of 10db</figcaption>
+        </figure>
+        <div class="prose">
+          <div class="eyebrow">Approach</div>
+          <h1>Details matter.<br />I believe they <em>still</em> do.</h1>
+          <p>I've been building software for sixteen years.</p>
+          <p>
+            For fourteen of them I was the founder and CEO of
+            <a href="https://ambition.com">Ambition</a>. Day to day I was also an engineer, a
+            product manager and an engineering leader, building it from the ground up with my team.
+            The job was always the same: great product experiences on top of code that's
+            maintainable, consistent, fast and ready to grow. I learned, and relearned every day,
+            that details matter.
+          </p>
+          <p>
+            Two years ago I took a sabbatical from running Ambition and went back to my roots:
+            making things. This time with AI. I've shipped more code in these two years than in any
+            two before, across projects large and small. I've also made a lot of mistakes, and spent
+            a lot of it overwhelmed.
+          </p>
+          <p>
+            I used VS Code, Cursor, Claude Code and Codex, and skill packs like superpowers and
+            gstack. Again and again I was overwhelmed, awestruck and numb, often in the same
+            afternoon. What kept me up at night was that the quality wasn't there.
+          </p>
+          <p class="pull">For the first time in my career, I wasn't proud of the work.</p>
+          <p>
+            So I started writing my standards down, as instructions for my agents. I called it
+            agent-os. agent-os became 10db: everything I've learned and believe about building
+            software, turned into a tool.
+          </p>
+          <p>
+            <b>10db isn't a step backwards.</b> It's a way to take on what's coming and still hold
+            on to what matters: great product experiences, on top of code that holds up.
+          </p>
+
+          <h2>What I mean by product engineering</h2>
+          <p>
+            Product engineering is owning a piece of software from the question to the result. Not a
+            spec handed to someone else. Not code that nobody checked against what people need.
+          </p>
+          <p>
+            Agents changed who types. They didn't change what makes software good. That still comes
+            down to a run of small decisions: what to build, what to leave out, what could break,
+            what can't be undone, and when it's actually done. An agent will make each of those for
+            you if you let it, and it will make the obvious one.
+          </p>
+          <p>
+            So 10db lets the agents do the typing, and keeps the decisions with someone who cares
+            how it turns out.
+          </p>
+        </div>
+      </div>
+
+      <section class="split" aria-label="Product and engineering">
+        <div class="seam"></div>
+        <div class="knot" aria-hidden="true">
+          <span><b>10</b><em>db</em></span>
+        </div>
+        <div class="band names">
+          <div class="L"><h2>Product</h2></div>
+          <div class="R">
+            <h2><i aria-hidden="true">❯</i>Engineering</h2>
+          </div>
+        </div>
+        <div class="band what">
+          <div class="L"><p>Knowing what's worth building, and when it's finished.</p></div>
+          <div class="R"><p>Knowing what can break, and what can't be undone.</p></div>
+        </div>
+        <div class="rows">
+          <div class="band row">
+            <div class="L">
+              <span class="was">Build what was asked.</span>
+              <p class="is">Find the question under it.</p>
+              <p class="why">
+                "Add a free trial" hides "who is the trial for?" The answer changes what you build.
+              </p>
+            </div>
+            <div class="R">
+              <div class="diff">
+                <span class="m">start with the code</span
+                ><span class="p">find the one-way doors first</span>
+              </div>
+              <p class="rwhy">
+                A copy change can be undone in a minute. A migration on billing data can't. They
+                shouldn't get the same process.
+              </p>
+            </div>
+          </div>
+          <div class="band row">
+            <div class="L">
+              <span class="was">Cut whatever is biggest.</span>
+              <p class="is">Cut what you can't take back.</p>
+              <p class="why">Ship the parts you can change next week. Hold the ones you can't.</p>
+            </div>
+            <div class="R">
+              <div class="diff">
+                <span class="m">review everything the same way</span
+                ><span class="p">spend review where a mistake costs something</span>
+              </div>
+              <p class="rwhy">The same process for every change is either reckless or slow.</p>
+            </div>
+          </div>
+          <div class="band row">
+            <div class="L">
+              <span class="was">"Looks fine."</span>
+              <p class="is">Finish it.</p>
+              <p class="why">
+                The copy, the spacing, the state nobody designed, like the day a trial ends.
+              </p>
+            </div>
+            <div class="R">
+              <div class="diff">
+                <span class="m">tests pass</span><span class="p">prove it does what you meant</span>
+              </div>
+              <p class="rwhy">
+                Tests show the code agrees with itself. When the code calls a model, an eval checks
+                the answers.
+              </p>
+            </div>
+          </div>
+          <div class="band row">
+            <div class="L">
+              <span class="was">Explain it again next time.</span>
+              <p class="is">Decide once, and write it down.</p>
+            </div>
+            <div class="R">
+              <div class="diff">
+                <span class="m">re-prompt every session</span
+                ><span class="p">every session knows what was decided</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="wrap after">
+        <div class="prose">
+          <h2 style="margin-top: 0">The seam</h2>
+          <p>The best product engineers don't switch between these halves. They hold both.</p>
+          <p>
+            They hear "trials end at the team's midnight" and think of a timezone column. They read
+            a diff and think of the person who hits it on a Monday morning. It runs the other way
+            too: an engineer sees that a "no access" error and an empty list render the same screen,
+            and finds a product problem nobody had designed for.
+          </p>
+          <p>
+            That's who 10db is for. Someone who wants agents doing the work, and still wants to
+            steer it.
+          </p>
+
+          <h2>Where 10db fits</h2>
+          <p>
+            Each part of 10db takes one kind of work off you, so the decisions get your attention.
+          </p>
+        </div>
+        <div class="fits">
+          <div class="fit" style="--tone: var(--blue)">
+            <div class="k">
+              <span
+                ><svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 21h18" />
+                  <path d="M5 21v-12l5 4v-4l5 4h4" />
+                  <path
+                    d="M19 21v-8l-1.436 -9.574a.5 .5 0 0 0 -.495 -.426h-1.145a.5 .5 0 0 0 -.494 .418l-1.43 8.582"
+                  />
+                  <path d="M9 17h1" />
+                  <path d="M14 17h1" /></svg></span
+              >Factory
+            </div>
+            <b>Build it the right way</b>
+            <p>
+              Each task gets as much planning and review as its risk needs, in its own sandboxed
+              copy.
+            </p>
+          </div>
+          <div class="fit" style="--tone: var(--green)">
+            <div class="k">
+              <span
+                ><svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
+                  />
+                  <path d="M4 13h3l3 3h4l3 -3h3" /></svg></span
+              >Inbox
+            </div>
+            <b>Answer only what needs you</b>
+            <p>
+              A judge answers the routine questions. The real ones come to you, or to the teammate
+              who should answer them, in plain words.
+            </p>
+          </div>
+          <div class="fit" style="--tone: var(--yellow)">
+            <div class="k">
+              <span
+                ><svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7" />
+                  <path
+                    d="M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3"
+                  />
+                  <path d="M9.7 17l4.6 0" /></svg></span
+              >Knowledge
+            </div>
+            <b>Decide once</b>
+            <p>Decisions and principles that every later session follows.</p>
+          </div>
+          <div class="fit" style="--tone: var(--orange)">
+            <div class="k">
+              <span
+                ><svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
+                  <path d="M14.5 5.5l4 4" />
+                  <path d="M12 8l-5 -5l-4 4l5 5" />
+                  <path d="M7 8l-1.5 1.5" />
+                  <path d="M16 12l5 5l-4 4l-5 -5" />
+                  <path d="M16 17l-1.5 1.5" /></svg></span
+              >UI Workbench
+            </div>
+            <b>Get the last 20% right</b>
+            <p>Mark up the running app yourself, or send someone a link.</p>
+          </div>
+          <div class="fit" style="--tone: var(--violet)">
+            <div class="k">
+              <span
+                ><svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 3l6 0" />
+                  <path d="M10 9l4 0" />
+                  <path
+                    d="M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6"
+                  /></svg></span
+              >Evals
+            </div>
+            <b>Know it didn't get worse</b>
+            <p>Proof the parts that use AI still work, on the cheapest model that passes.</p>
+          </div>
+          <div class="fit" style="--tone: var(--cyan)">
+            <div class="k">
+              <span
+                ><svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+                  <path d="M15.51 15.56a5 5 0 1 0 -3.51 1.44" />
+                  <path d="M18.832 17.86a9 9 0 1 0 -6.832 3.14" />
+                  <path d="M12 12v9" /></svg></span
+              >Radar
+            </div>
+            <b>Keep up with the field</b>
+            <p>
+              What changed in the tools you use, turned into changes for your project and checked by
+              your evals.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="wrap close">
+        <p>If this is how you want to work, 10db is free and open source.</p>
+        <div class="cta">
+          <a class="btn pri" href="/#install">Install on Your Mac</a>
+          <a class="btn sec" href="https://github.com/travistruett/10db">Read the Code</a>
+        </div>
+      </div>
+    </main>
+    <footer>
+      <div class="wrap">
+        <span>Open source, Apache-2.0</span>
+        <nav>
+          <a href="https://github.com/travistruett/10db">GitHub</a>
+          <a href="https://travistruett.com">Made by Travis Truett</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

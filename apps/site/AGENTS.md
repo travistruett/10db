@@ -8,11 +8,15 @@ The 10db.app website: static pages served by a Cloudflare Worker with static ass
   the app ships. Its Factory, Inbox, Radar and other views are illustrative, not live data.
 - **`public/guide.html` is `/guide`**, the Field Guide: a vendor-neutral explainer of the AI coding
   stack, linked from the home page's nav. It repeats the home page's tokens, header and footer, so a change to either
-  is made on both pages. Its product names are dated ("Updated December 2026"): the field renames
+  is made on every page (`index.html`, `guide.html`, `approach.html`). Its product names are dated ("Updated December 2026"): the field renames
   and retires tools often, so check each name against its vendor's own page when you change it.
   Its diagrams work without script; one inline script at the end adds the interactive parts
   (stack presets, the confidence bar, the context turns, the MCP plug-in, the section rail), and
   their controls hide until it runs (`html.js`). Numbers in them are illustrative and say so.
+- **`public/approach.html` is `/approach`**, Travis's own account of why 10db exists and what product
+  engineering means, in the first person. The home page's h1 links its "modern product engineering"
+  here. It repeats the same tokens, header and footer, and adds Instrument Serif for the product half
+  of its split. `travis.svg` is the stipple portrait on it, drawn from his photo.
 - **Headers** are in `public/_headers`. The CSP allows inline style and script (the page has both) and
   Google Fonts for Geist, plus Cloudflare Web Analytics, which the zone injects on its own (its
   cookieless beacon script and the endpoint it reports to). Nothing else comes from off the site; a new
