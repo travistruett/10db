@@ -3,9 +3,17 @@ import {
   PICTURES_NEEDS,
   PicturesNeed,
   StoredPicturesNeed,
-  type TaskId,
+  TaskId,
+  TaskStatus,
 } from '@10db/contracts';
-import { getAppSetting, type DbReader } from '@10db/db';
+import {
+  deleteAppSetting,
+  getAppSetting,
+  listAppSettings,
+  readTaskSizing,
+  type DbReader,
+  type WriteContext,
+} from '@10db/db';
 import type { JudgeAnswer, JudgeRequest } from '../judge';
 import type { Asked } from './judge-sizing';
 
@@ -18,8 +26,40 @@ const CRITERIA: Readonly<Record<PicturesNeed, string>> = {
     'a page changes and the change is a flow of steps (a form, a wizard, a multi-step action) worth a recording',
 };
 
+/** What every stored answer's key starts with. */
+export const PICTURES_NEED_PREFIX = 'task-pictures:';
+
 /** The key of a task's stored answer. */
-export const picturesNeedKey = (taskId: TaskId): string => `task-pictures:${taskId}`;
+export const picturesNeedKey = (taskId: TaskId): string => `${PICTURES_NEED_PREFIX}${taskId}`;
+
+/**
+ * Removes the stored answers of tasks that are done, cancelled or gone, in the caller's write; the answers
+ * of open tasks stay. Returns how many it removed.
+ */
+export function sweepPicturesNeeds(ctx: WriteContext): number {
+  let removed = 0;
+  for (const { key } of listAppSettings(ctx.tx, PICTURES_NEED_PREFIX)) {
+    const id = TaskId.safeParse(key.slice(PICTURES_NEED_PREFIX.length));
+    const status = id.success ? readTaskSizing(ctx.tx, id.data)?.status : undefined;
+    if (status === TaskStatus.Open) continue;
+    deleteAppSetting(ctx, key);
+    removed += 1;
+  }
+  return removed;
+}
+
+/** A page area the task names and the route a picture of it loads. */
+export interface RoutedPageText {
+  readonly area: string;
+  readonly route: string;
+}
+
+/** The line that tells the judge which of the task's pages a picture could show, inside the state's fence. */
+export function routedPagesLine(pages: readonly RoutedPageText[]): string {
+  return pages.length === 0
+    ? 'Routed pages: none (the task names no page area with a route a picture can load)'
+    : `Routed pages: ${pages.map((p) => `${p.area} (${p.route})`).join(', ')}`;
+}
 
 /** The pictures question: one of the three needs, over the same fenced state the other sizing calls read. */
 export function picturesRequest(asked: Asked): JudgeRequest {
