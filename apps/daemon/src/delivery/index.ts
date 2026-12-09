@@ -207,7 +207,6 @@ export { createStartCardAnswers } from './start-card';
 export { createLostMigrationsAnswers } from './lost-migrations';
 export {
   removeMergedBranches,
-  settleAbandonedBranches,
   subscribeLaneBranchSweep,
   sweepEndedLaneBranches,
 } from './branch-sweep';
