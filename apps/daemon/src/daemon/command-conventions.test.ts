@@ -77,6 +77,7 @@ describe('projectFileFor', () => {
         app: { name: 'Start the app', command: 'make up' },
         teardown: { name: 'Remove the copy', command: 'make copy-teardown' },
       },
+      copy: null,
       problem: null,
     });
   });
