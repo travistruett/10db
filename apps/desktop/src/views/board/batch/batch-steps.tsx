@@ -26,6 +26,11 @@ export function BatchSteps({
             <Table.Td>{step.personaName}</Table.Td>
             <Table.Td>
               <Text size="sm" ff="monospace">{`${step.model}@${step.effort}`}</Text>
+              {step.chosenByBuilder ? (
+                <Badge size="xs" color="blue" variant="light">
+                  Chosen by you
+                </Badge>
+              ) : null}
               {plan.overBudget.includes(i) ? (
                 <Badge size="xs" color="red" variant="light">
                   Over Budget
