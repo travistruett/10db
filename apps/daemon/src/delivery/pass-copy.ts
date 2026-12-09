@@ -3,7 +3,6 @@ import {
   ConflictError,
   Delivery,
   InvalidError,
-  OnboardingState,
   OnboardingWhy,
   PassCopyState,
   PassCopyStep,
@@ -473,6 +472,8 @@ export async function preparePassCopy(
     // Ready means the app answers; what lies after it (the sign-in, the first page) is found and said,
     // and leaves the copy ready whatever it finds. A copy whose app waits on Work It Out has none yet.
     if (!waits.forWorkItOut) await deps.apps.verify(passId, signal);
+    // A run that ended after the gate was read, while the copy was being put back, has nothing to wake the wait.
+    else await pickUpPassCopy(ctx, deps, passId, signal);
   }
 }
 
@@ -639,9 +640,8 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
     },
     workItOut(passId) {
       const { projectId } = getPass(ctx.state.db, passId);
-      if (deps.onboarding.get(projectId)?.state === OnboardingState.Failed)
-        deps.onboarding.retry(projectId);
-      else deps.onboarding.start(projectId, OnboardingWhy.Pass, { repair: true });
+      // A run that failed after a file change did not repair; from the pass it always does.
+      deps.onboarding.start(projectId, OnboardingWhy.Pass, { repair: true });
     },
     active: (passId) => running.has(passId),
     answer(passId, answer) {
