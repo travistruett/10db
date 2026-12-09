@@ -90,15 +90,13 @@ function Log({ projectId }: { readonly projectId: ProjectId }) {
   );
 }
 
-/** What shows in the step's one line under its name: the fact it found, what it does now, or what failed. */
+/** What shows in the step's one line under its name: the fact it found or what it does now; a failure's sentence is the card below the steps. */
 export function summaryOf(row: OnboardingRow, run: OnboardingRunDto): string {
   if (row.state === OnboardingRowState.Fixing) {
     const last = foldedSteps(row.repairSteps).at(-1);
     const count = `${String(row.repairSteps.length)} ${row.repairSteps.length === 1 ? 'step' : 'steps'}`;
     return last === undefined ? 'Repairing' : `Repairing · ${count} · last: ${stepSentence(last)}`;
   }
-  if (row.state === OnboardingRowState.Failed && run.failure?.step === row.step)
-    return run.failure.sentence;
   if (row.state === OnboardingRowState.Running && row.lastLine !== '') return row.lastLine;
   if (row.step === OnboardingStep.Read && run.facts.length > 0)
     return run.facts.map((fact) => fact.line).join(' · ');

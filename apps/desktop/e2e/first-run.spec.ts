@@ -80,7 +80,7 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   // being proved. Keep Going in the Background (still there, so the run has not ended) leaves the first run.
   const firstChecklist = page.locator('[data-onboarding-state]');
   await expect(firstChecklist.getByText('Read the repository')).toBeVisible();
-  await expect(firstChecklist.getByText(/drafted one from the above/)).toBeVisible();
+  await expect(firstChecklist.getByText(/drafted one from the above/).first()).toBeVisible();
   const keepGoing = firstChecklist.getByRole('button', { name: 'Keep Going in the Background' });
   await expect(keepGoing).toBeVisible();
   const posted = page.waitForResponse(
