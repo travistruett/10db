@@ -31,15 +31,43 @@ export function readLoadedSettings(q: Query): Promise<unknown> {
 }
 
 /**
+ * What kind of problem a settings check found. Only `Skipped` can come from the builder's harness settings: a
+ * late or unreadable answer, or a release that drops a read deny from what it reports, is not theirs to fix.
+ */
+export const SettingsProblemKind = {
+  Unanswered: 'unanswered',
+  Skipped: 'skipped',
+  DeniesMissing: 'denies_missing',
+} as const;
+export type SettingsProblemKind = (typeof SettingsProblemKind)[keyof typeof SettingsProblemKind];
+
+export interface SettingsProblem {
+  readonly kind: SettingsProblemKind;
+  /** What Claude Code said, or didn't, in a clause a refusal quotes. */
+  readonly text: string;
+}
+
+/**
  * Why a sandboxed lane must not get its prompt, or null when its inline settings are in force. 10db's
  * sandbox and ask rules travel in one `--settings` object with the builder's harness settings, and Claude
  * Code skips the whole object when one value in it fails its schema. So the lane runs only once Claude
  * Code itself reports the sandbox on and every ask rule present; an answer that is missing, late or
  * unreadable counts as not loaded.
  */
-export function laneSettingsProblem(answer: unknown, askRules: readonly string[]): string | null {
+export function laneSettingsProblem(
+  answer: unknown,
+  askRules: readonly string[],
+): SettingsProblem | null {
   const loaded = LoadedSettings.safeParse(answer);
-  if (!loaded.success) return 'Claude Code did not say which settings it loaded';
+  if (!loaded.success) {
+    return {
+      kind: SettingsProblemKind.Unanswered,
+      text:
+        answer === undefined
+          ? `Claude Code did not say within ${LOADED_SETTINGS_WAIT_MS / 1_000} seconds which settings it loaded`
+          : 'Claude Code did not say which settings it loaded in a form 10db reads',
+    };
+  }
   const { effective, errors = [] } = loaded.data;
   const ask = AskRules.safeParse(effective['permissions']);
   const inForce =
@@ -51,9 +79,13 @@ export function laneSettingsProblem(answer: unknown, askRules: readonly string[]
     .map(({ path, message }) =>
       `${path === '' ? 'settings' : path}: ${message}`.slice(0, ERROR_CHARS),
     );
-  return said.length === 0
-    ? 'Claude Code reported no sandbox or not every ask rule'
-    : `Claude Code skipped them (${said.join('; ')})`;
+  return {
+    kind: SettingsProblemKind.Skipped,
+    text:
+      said.length === 0
+        ? 'Claude Code reported no sandbox or not every ask rule'
+        : `Claude Code skipped them (${said.join('; ')})`,
+  };
 }
 
 /**
@@ -66,7 +98,7 @@ export function openReadsProblem(
   answer: unknown,
   askRules: readonly string[],
   globs: readonly string[],
-): string | null {
+): SettingsProblem | null {
   const problem = laneSettingsProblem(answer, askRules);
   if (problem !== null) return problem;
   const loaded = LoadedSettings.safeParse(answer);
@@ -77,5 +109,8 @@ export function openReadsProblem(
   const missing = globs.filter((glob) => !present.includes(glob));
   return missing.length === 0
     ? null
-    : `Claude Code reported its sandbox without the read denies ${missing.join(', ')}`;
+    : {
+        kind: SettingsProblemKind.DeniesMissing,
+        text: `Claude Code reported its sandbox without the read denies ${missing.join(', ')}`,
+      };
 }

@@ -184,7 +184,7 @@ describe("a sandboxed lane with the builder's harness settings", () => {
     subscriptionType: 'Claude Max',
     email: 'builder@example.com',
   } as const;
-  const open = (query: QueryFn) =>
+  const open = (query: QueryFn, opened: LaneSessionSpec = spec) =>
     createClaudeAdapter({
       claudePath: '/usr/local/bin/claude',
       pluginDir: '/harness',
@@ -192,7 +192,7 @@ describe("a sandboxed lane with the builder's harness settings", () => {
       query,
       stopGraceMs: 1_000,
       signInCheck: () => Promise.resolve('signed_in'),
-    }).open(spec);
+    }).open(opened);
 
   /** Runs the lane until its prompt went in or it ended, then stops it. */
   async function run(
@@ -248,46 +248,38 @@ describe("a sandboxed lane with the builder's harness settings", () => {
     expect(loaded.prompts).toBe(1);
   });
 
-  it('starts an open chat again on the closed profile when Claude Code does not report its globs', async () => {
-    const closedSettings = sandbox.settings;
-    const open: LaneSandboxSpec = {
-      ...sandbox,
-      settings: {
-        ...sandbox.settings,
-        filesystem: { ...sandbox.settings.filesystem, denyRead: [...ENV_NAME_DENIES] },
-      },
-      openReads: {
-        scope: OpenReadsScope.Machine,
-        projects: [],
-        secretFiles: [],
-        credentialStores: [],
-        closedRegions: [],
-        templates: [],
-      },
-      closedSettings,
-      askRules: [],
-    };
-    // Claude Code reports the sandbox on but only one of the two globs.
-    const loadedSettings = {
-      effective: {
-        sandbox: { enabled: true, filesystem: { denyRead: [ENV_NAME_DENIES[0]] } },
-        permissions: { ask: [] },
-      },
-    };
+  const closedSettings = sandbox.settings;
+  const openChat: LaneSandboxSpec = {
+    ...sandbox,
+    settings: {
+      ...sandbox.settings,
+      filesystem: { ...sandbox.settings.filesystem, denyRead: [...ENV_NAME_DENIES] },
+    },
+    openReads: {
+      scope: OpenReadsScope.Machine,
+      projects: [],
+      secretFiles: [],
+      credentialStores: [],
+      closedRegions: [],
+      templates: [],
+    },
+    closedSettings,
+    askRules: [],
+  };
+
+  /** Runs an open chat until its prompt went in or it ended, then stops it. */
+  async function runOpenChat(loadedSettings: unknown): Promise<{
+    started: unknown[];
+    inputs: SDKUserMessage[];
+    events: SessionEvent[];
+  }> {
     const fake = fakeQuery([initMessage()], plan, [], loadedSettings);
     const started: unknown[] = [];
     const query: QueryFn = (args) => {
       started.push(args.options.sandbox);
       return fake.query(args);
     };
-    const session = createClaudeAdapter({
-      claudePath: '/usr/local/bin/claude',
-      pluginDir: '/harness',
-      logger: silentLogger,
-      query,
-      stopGraceMs: 1_000,
-      signInCheck: () => Promise.resolve('signed_in'),
-    }).open({ ...spec, sandbox: open });
+    const session = open(query, { ...spec, sandbox: openChat });
     const events: SessionEvent[] = [];
     const drained = (async () => {
       for await (const event of session.events) events.push(event);
@@ -297,12 +289,35 @@ describe("a sandboxed lane with the builder's harness settings", () => {
       await new Promise((resolve) => setImmediate(resolve));
     await session.stop();
     await drained;
+    return { started, inputs: fake.inputs, events };
+  }
+
+  it('starts an open chat again on the closed profile when Claude Code does not report its globs', async () => {
+    // Claude Code reports the sandbox on but only one of the two globs.
+    const { started, inputs, events } = await runOpenChat({
+      effective: {
+        sandbox: { enabled: true, filesystem: { denyRead: [ENV_NAME_DENIES[0]] } },
+        permissions: { ask: [] },
+      },
+    });
 
     // Two starts: the open profile, then the closed one; one prompt, which tells the chat.
-    expect(started).toEqual([open.settings, closedSettings]);
-    expect(fake.inputs).toHaveLength(1);
-    expect(JSON.stringify(fake.inputs[0]?.message)).toContain('read only the project');
+    expect(started).toEqual([openChat.settings, closedSettings]);
+    expect(inputs).toHaveLength(1);
+    expect(JSON.stringify(inputs[0]?.message)).toContain('read only the project');
     expect(events.filter((event) => event.type === 'ended')).toHaveLength(1);
+  });
+
+  it('names the slow answer, not harness settings, when neither start of an open chat hears which settings loaded', async () => {
+    const { started, inputs, events } = await runOpenChat(undefined);
+
+    expect(started).toEqual([openChat.settings, closedSettings]);
+    expect(inputs).toHaveLength(0);
+    const ended = events.filter((event) => event.type === 'ended');
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toMatchObject({ reason: 'sandbox_refused' });
+    expect(ended[0]).toHaveProperty('message', expect.stringMatching(/did not say/));
+    expect(ended[0]).not.toHaveProperty('message', expect.stringMatching(/Settings › Harness/));
   });
 });
 
