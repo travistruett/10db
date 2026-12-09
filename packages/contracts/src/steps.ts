@@ -114,6 +114,11 @@ export const WorkstreamStep = z.object({
   need: z.number().min(0).max(100),
   /** What the router was asked for this step; null when nothing asked, so a stored step parses. */
   setting: ModelSetting.nullable().default(null),
+  /**
+   * The model was set by the builder on the task, not routed or taken from the playbook. A step with this set
+   * and nothing to run on is refused at start instead of running on another model.
+   */
+  chosenByBuilder: z.boolean().default(false),
   /** Why this profile: the router's reason, a pin, a fallback or an escalation. */
   reason: z.string(),
   overBudget: z.boolean(),

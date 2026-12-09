@@ -10,4 +10,4 @@ export { resolveSteps, rowProcess, type PlaybookScopes, type ResolvedStep } from
 export { playbookView } from './playbook-view';
 export { DEFAULT_PROCESS } from './playbook-defaults';
 export { MOST_REVIEW_ROUNDS, SIZED_ROUNDS_SETTING_KEY, SizedRounds } from './sized-rounds';
-export { resolveStep } from './resolve-step';
+export { accountCanRun, resolveStep } from './resolve-step';

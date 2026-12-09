@@ -65,14 +65,26 @@ describe('chooseModel: a setting the account cannot honour', () => {
   const take = (over: Partial<ChooseInput>) =>
     chooseModel(input({ profiles: unscoredCatalogue(), ...over }));
 
-  it.each([
-    { name: 'the task', over: { task: task({ modelSetting: ghost }) } },
-    { name: 'a requirement', over: { requirements: [ghost] } },
-  ])('takes the role’s tier choice when $name names a model the account lacks', ({ over }) => {
-    const choice = take(over);
+  it('takes the role’s tier choice when a requirement names a model the account lacks', () => {
+    const choice = take({ requirements: [ghost] });
     expect(label(choice.profile ?? failed())).toBe('mid@medium');
     expect(choice.setting).toEqual(ghost);
+    expect(choice.fromTask).toBe(false);
     expect(choice.reason).toContain('ghost is not offered by this account, so the balanced tier');
+  });
+
+  it('never substitutes for a model the task names, even for a refused model’s tier', () => {
+    for (const startOverTier of [undefined, ModelTier.Balanced]) {
+      const choice = take({
+        task: task({ modelSetting: ghost }),
+        ...(startOverTier === undefined ? {} : { startOverTier }),
+      });
+      expect(choice.profile).toBeNull();
+      expect(choice.model).toBe('balanced');
+      expect(choice.fromTask).toBe(true);
+      expect(choice.setting).toEqual(ghost);
+      expect(choice.reason).toContain('ghost was chosen for this task');
+    }
   });
 
   it('keeps a cell’s one model at the nearest effort it offers, and holds it against a retry', () => {
@@ -96,7 +108,7 @@ describe('chooseModel: a setting the account cannot honour', () => {
     const choice = take({
       profiles: retired,
       def: { role: 'implement', need: 40 },
-      task: task({ modelSetting: { kind: 'model', model: 'mid' } }),
+      requirements: [{ kind: 'model', model: 'mid' }],
     });
     expect(label(choice.profile ?? failed())).toBe('big@medium');
     expect(choice.reason).toContain('mid is not offered by this account');

@@ -90,7 +90,15 @@ export interface ModelChoice {
   readonly pinned: boolean;
   /** The playbook's default pick decided, so a retry climbs the default ladder. */
   readonly ladder: boolean;
+  /** The builder set a model on the task, so the choice is theirs and not the router's. */
+  readonly fromTask: boolean;
 }
+
+/** What a reason calls the task's own model setting. */
+const TASK_SETTING = "the task's own setting";
+
+/** A choice before the task's own setting is known to have decided it. */
+type Picked = Omit<ModelChoice, 'fromTask'>;
 
 interface Made {
   readonly profile: ModelProfileDto;
@@ -112,7 +120,7 @@ const describeSetting = (setting: ModelSetting): string => {
 };
 
 /** Whether `a` is stronger than `b`: higher Intelligence when both are scored, else the higher rung, the dearer, then the higher effort. */
-function stronger(a: ModelChoice, b: ModelChoice): boolean {
+function stronger(a: Picked, b: Picked): boolean {
   if (a.profile === null || b.profile === null) {
     // A choice with no profile is a tier's override launched as named: the higher tier still wins.
     const tiers = tierLevel(a.tier) - tierLevel(b.tier);
@@ -146,14 +154,17 @@ export function chooseModel(input: ChooseInput): ModelChoice {
   const fixed = input.task.effortPin ?? input.effort;
   // The rung carries its own effort, already raised by the kinds of the task; only the task's pin overrides it.
   const effort = input.task.effortPin ?? rung.effort;
+  const own = input.task.modelSetting;
+  // A model the builder named is never replaced by a sibling: a refusal of it leaves the step with nothing to run.
+  const namedByTask = own?.kind === 'model';
   const asked: { readonly settings: readonly ModelSetting[]; readonly source: string | null } =
-    input.startOverTier !== undefined
+    input.startOverTier !== undefined && !namedByTask
       ? {
           settings: [{ kind: 'tier', tier: input.startOverTier }],
           source: `the refused model's tier (${input.startOverTier})`,
         }
       : input.task.modelSetting
-        ? { settings: [input.task.modelSetting], source: "the task's own setting" }
+        ? { settings: [input.task.modelSetting], source: TASK_SETTING }
         : {
             settings:
               input.requirements.length > 0 || (input.defaultTier ?? null) !== null
@@ -217,9 +228,9 @@ export function chooseModel(input: ChooseInput): ModelChoice {
   };
 
   /** The choice for one setting; `asDefault` marks a tier setting that is the playbook's default pick. */
-  const choose = (setting: ModelSetting, asDefault = false): ModelChoice => {
+  const choose = (setting: ModelSetting, asDefault = false): Picked => {
     const source = asked.source === null ? '' : `${asked.source}: `;
-    const finish = (made: Made | undefined, tier: ModelTier, note: string): ModelChoice => {
+    const finish = (made: Made | undefined, tier: ModelTier, note: string): Picked => {
       if (!made)
         return {
           profile: null,
@@ -249,7 +260,7 @@ export function chooseModel(input: ChooseInput): ModelChoice {
      * The account's override for the tier, as a choice, when it has one that applies. An override naming a model
      * with no profile at all (an account that lists none) is launched as named; one whose model is retired is not.
      */
-    const overrideFor = (tier: ModelTier, note: string): ModelChoice | undefined => {
+    const overrideFor = (tier: ModelTier, note: string): Picked | undefined => {
       // Capable and Frontier were one tier with one override, so an unset Frontier override is the Capable one.
       const name =
         input.tierOverrides[tier] ??
@@ -277,7 +288,7 @@ export function chooseModel(input: ChooseInput): ModelChoice {
     };
 
     /** The tier's automatic choice, or the account's override for the tier. */
-    const inTier = (tier: ModelTier, top: boolean, note: string, spanning = true): ModelChoice => {
+    const inTier = (tier: ModelTier, top: boolean, note: string, spanning = true): Picked => {
       // A top pick takes the dearest model of every tier its tier spans, unless the tier was named.
       const found = tierPool(tier, input.profiles);
       const pool = found && top && spanning ? withTopSpan(found, input.profiles) : found;
@@ -296,7 +307,7 @@ export function chooseModel(input: ChooseInput): ModelChoice {
     };
 
     /** Scores route among everything on offer; with none, the rung decides. */
-    const automaticChoice = (): ModelChoice => {
+    const automaticChoice = (): Picked => {
       const every = input.profiles.filter(automatic);
       if (byScore && every.length > 0) {
         try {
@@ -315,7 +326,7 @@ export function chooseModel(input: ChooseInput): ModelChoice {
      * The playbook's default pick: the account's override for the tier it lands in, else that tier's top model at
      * the step's effort, the next tier down where the account lacks it. Never by score.
      */
-    const onLadder = (tier: ModelTier): ModelChoice => {
+    const onLadder = (tier: ModelTier): Picked => {
       const note = "the playbook's default: ";
       const picked = pickAtTier({ tier, effort }, input.profiles);
       const landed = picked?.tier ?? tier;
@@ -344,6 +355,19 @@ export function chooseModel(input: ChooseInput): ModelChoice {
       case 'model': {
         const model = setting.model;
         const named = input.profiles.filter((p) => p.model === model && isPickableModel(p.status));
+        if (named.length === 0 && asked.source === TASK_SETTING)
+          return {
+            profile: null,
+            // A tier name is never launched: the step has nothing to run on and is refused, not moved.
+            model: rung.tier,
+            effort,
+            tier: rung.tier,
+            setting,
+            reason: `${model} was chosen for this task and is not offered by this account, so no other model was substituted`,
+            overBudget: false,
+            pinned: false,
+            ladder: false,
+          };
         if (named.length === 0)
           return inTier(
             rung.tier,
@@ -369,6 +393,8 @@ export function chooseModel(input: ChooseInput): ModelChoice {
   }
   return {
     ...best,
+    // A task's `automatic` setting leaves the choice to the router, so it is not the builder's.
+    fromTask: own !== null && own.kind !== 'automatic',
     // Only the cell's own pin is held; a task's setting or a refused model's tier is not the cell's.
     pinned:
       input.pinned &&

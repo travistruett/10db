@@ -1162,6 +1162,8 @@ export const TaskInput = z.object({
   kinds: z.array(TaskKind).default([]),
   /** The builder's effort for every step of the task; null is no pin. */
   effortPin: z.enum(Effort).nullable().default(null),
+  /** The builder's model for every step of the task; null leaves routing to decide. */
+  modelSetting: ModelSetting.nullable().default(null),
   /** Where the work lands; absent starts from what the project does by default. */
   landing: TaskLanding.optional(),
   /** Where the task works; absent takes the project's default. A copy needs pull request delivery. */

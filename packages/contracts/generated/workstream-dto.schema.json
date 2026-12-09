@@ -591,6 +591,10 @@
               }
             ]
           },
+          "chosenByBuilder": {
+            "default": false,
+            "type": "boolean"
+          },
           "reason": {
             "type": "string"
           },

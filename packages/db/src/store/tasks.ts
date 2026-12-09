@@ -888,8 +888,11 @@ export function dropTaskCriteria(ctx: WriteContext, id: TaskId, criteria: readon
 function writeTask(
   ctx: WriteContext,
   projectId: ProjectId,
-  config: Omit<TaskConfig, 'landing' | 'workspaceMode' | 'why' | 'rigor' | 'kinds' | 'effortPin'> &
-    Partial<Pick<TaskConfig, 'why' | 'rigor' | 'kinds' | 'effortPin'>> &
+  config: Omit<
+    TaskConfig,
+    'landing' | 'workspaceMode' | 'why' | 'rigor' | 'kinds' | 'effortPin' | 'modelSetting'
+  > &
+    Partial<Pick<TaskConfig, 'why' | 'rigor' | 'kinds' | 'effortPin' | 'modelSetting'>> &
     Placement & {
       readonly landing: TaskLanding;
       readonly proposalId: ProposalId | null;
@@ -919,6 +922,7 @@ function writeTask(
     rigorSource: config.rigor == null ? null : (config.rigorSource ?? RigorSource.Builder),
     kinds: config.kinds ?? [],
     effortPin: config.effortPin ?? null,
+    modelSetting: config.modelSetting ?? null,
     proposalId: config.proposalId,
     ...landingColumns(config.landing),
     status: TaskStatus.Open,
