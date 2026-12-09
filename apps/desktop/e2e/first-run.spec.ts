@@ -107,12 +107,10 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(page.getByRole('img', { name: "The app doesn't work" })).toBeVisible({
     timeout: 120_000,
   });
-  await page.screenshot({ path: `${process.env['E2E_SHOTS'] ?? '/dev/null'}/running.png` });
   await page.goto('/settings/pages-and-pictures');
   const checklist = page.locator('[data-onboarding-state]');
   // The e2e daemon runs no browser, so the run ends at its start with a sentence and one Inbox item.
   await expect(checklist.getByText(/pictures need the sandbox's roots/)).toBeVisible();
-  await page.screenshot({ path: `${process.env['E2E_SHOTS'] ?? '/dev/null'}/failed.png` });
   await page.goto('/inbox');
   const item = page.getByRole('button', { name: /Couldn't work out e2e-first-run's/ });
   await expect(item).toHaveCount(1);
@@ -145,14 +143,12 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(page.locator('[data-onboarding-state]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Review' }).click();
   await expect(page.locator('[data-onboarding-state]')).toBeVisible();
-  await page.screenshot({ path: `${process.env['E2E_SHOTS'] ?? '/dev/null'}/mounted.png` });
   // The Inbox item's See the Proof opens the same checklist from another view.
   await page.goto('/inbox');
   await page.getByRole('button', { name: 'See the Proof' }).click();
   const proof = page.locator('[data-onboarding-proof]');
   await expect(proof.getByRole('img', { name: "The app's first page, signed in" })).toBeVisible();
   await expect(proof.getByText('Nothing left after teardown')).toBeVisible();
-  await page.screenshot({ path: `${process.env['E2E_SHOTS'] ?? '/dev/null'}/proof.png` });
   await proof.getByRole('button', { name: 'Not Now' }).click();
   await page.goto('/inbox');
   await expect(page.getByRole('button', { name: /e2e-first-run's app is worked out/ })).toHaveCount(
