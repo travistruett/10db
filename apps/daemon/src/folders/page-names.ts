@@ -51,7 +51,8 @@ export function pageLabels(pages: readonly NamedPage[], taken: readonly string[]
       ...(parent === undefined ? [] : [fit(base, ` (${titleCase(parent)})`)]),
       ...(page.route === undefined ? [] : [fit(base, ` · ${page.route}`)]),
     ];
-    let chosen = options.find((o) => !claimed.has(key(o))) ?? fit(base, '');
+    let chosen =
+      options.find((o) => o.length <= LABEL_MAX && !claimed.has(key(o))) ?? fit(base, '');
     for (let n = 2; claimed.has(key(chosen)); n += 1) chosen = fit(base, ` (${String(n)})`);
     claimed.add(key(chosen));
     labels[pages.indexOf(page)] = chosen;

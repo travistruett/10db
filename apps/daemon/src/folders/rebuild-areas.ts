@@ -92,9 +92,13 @@ function withLabel(area: AreaDef, from: { readonly label?: string | undefined })
   return label === undefined ? area : { ...area, label };
 }
 
+const PageLabelMax = 40;
+
 /** A page's label when it differs from its name as pageLabel capitalises it; a label that says no more is left off. */
 function shown(name: string, label: string | undefined): string | undefined {
-  return label === undefined || label === `${name.charAt(0).toUpperCase()}${name.slice(1)}`
+  return label === undefined ||
+    label.length > PageLabelMax ||
+    label === `${name.charAt(0).toUpperCase()}${name.slice(1)}`
     ? undefined
     : label;
 }

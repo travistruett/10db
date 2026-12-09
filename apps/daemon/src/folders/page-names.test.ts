@@ -45,4 +45,21 @@ describe('page names', () => {
       'Sign-in (2)',
     ]);
   });
+
+  it('numbers a page whose qualifier is too long for a label', () => {
+    const deep = [
+      { name: 'knowledge', route: '/knowledge' },
+      { name: 'knowledge-2', stem: 'knowledge', route: '/team/settings/knowledge' },
+      {
+        name: 'knowledge-3',
+        stem: 'knowledge',
+        route: '/organizations/[id]/workspace/settings/knowledge',
+      },
+      { name: 'people', route: '/people' },
+      { name: 'billing', route: '/billing' },
+    ];
+    const labels = pageLabels(deep, []);
+    expect(labels.every((l) => l.length <= 40)).toBe(true);
+    expect(new Set(labels.map((l) => l.toLowerCase())).size).toBe(5);
+  });
 });
