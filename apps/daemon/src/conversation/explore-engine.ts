@@ -30,7 +30,7 @@ import {
 } from '@10db/db';
 import { projectAgentOf } from '../environment';
 import { pushedAgainAfter } from './delivery-rules';
-import type { ExploreOwnerHooks } from './explore-hooks';
+import type { ExploreLaunch, ExploreOwnerHooks } from './explore-hooks';
 import { settleRestart } from './explore-recovery';
 import {
   BUSY,
@@ -113,6 +113,8 @@ export interface ExploreEngine {
   view(id: ConversationId): ConversationDto;
   /** How many background tasks the open session reports running; 0 with no session. */
   backgroundTaskCount(id: ConversationId): number;
+  /** What the open session was launched with; null with no session. */
+  openLaunch(id: ConversationId): ExploreLaunch | null;
   live(id: ConversationId): ConversationLiveDto;
   /**
    * Conversations `starting`, `running`, `waiting_card` or `stopping`: what an update drain waits for. A
@@ -474,7 +476,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         await starts.start(rt, taken.waiting);
         return;
       case E.Push:
-      case E.NextTurn:
+      case E.NextTurn: {
         // A session's first message is its prompt, so its turn began with it: `started` pushes nothing.
         if (taken.event === 'started' || rt.inTurn) return;
         // The project moved to another pair while the handle ran a turn: the queued messages wait and a
@@ -486,6 +488,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         }
         turns.beginTurn(rt);
         return;
+      }
       case E.OnTurnEnded: {
         const conv = conversation(rt.id);
         await hooksOf(conv).onTurnEnded(conv, taken.end);
@@ -822,6 +825,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       return release(rt);
     },
     backgroundTaskCount: (id) => runtimeOf(id).session?.open.backgroundTasks().length ?? 0,
+    openLaunch: (id) => runtimeOf(id).session?.open.launch ?? null,
     view(id) {
       const rt = runtimeOf(id);
       const conv = conversation(id);

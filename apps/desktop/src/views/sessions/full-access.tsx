@@ -4,18 +4,12 @@ import { IconShield, IconShieldOff } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useFullAccessPreview, usePatchChat } from '../../daemon/chat-queries';
 
-const TURN_RUNNING: ReadonlySet<string> = new Set([
-  ConversationState.Starting,
-  ConversationState.Running,
-  ConversationState.WaitingCard,
-  ConversationState.Stopping,
-]);
-
 /**
  * A chat's access as a header toggle: a dim shield while sandboxed, a muted-orange shield-off with Full access, both
  * subtle (no fill). One click flips it (`PATCH /chats/:chatId`, builder only); its hover card says what each side means.
- * Nothing shows once the work moved to a task or the chat is in the terminal. The daemon refuses a change
- * mid-turn or while the work moves, so the control says so and does nothing until then.
+ * Nothing shows once the work moved to a task or the chat is in the terminal. A change during a turn is accepted and
+ * shown at once, marked as starting with the next message (`fullAccessPending`); the running turn keeps its access.
+ * The daemon refuses a change while the work moves, so the control says so and does nothing until then.
  */
 export function ChatAccessControl({
   chat,
@@ -43,11 +37,7 @@ export function ChatAccessControl({
     return null;
   }
   const on = chat.fullAccess;
-  const waiting = TURN_RUNNING.has(conversation.state)
-    ? 'Waits for the turn to end. Stop the turn to change it now.'
-    : chat.work?.place === WorkPlace.Moving
-      ? 'Wait for the move to finish.'
-      : null;
+  const waiting = chat.work?.place === WorkPlace.Moving ? 'Wait for the move to finish.' : null;
   const agent = conversation.capabilities.label;
   const icon = compact ? 14 : 16;
   return (
@@ -115,6 +105,12 @@ export function ChatAccessControl({
               ? 'It still asks before a force push, a production deploy or deleting files it didn’t make. Click to sandbox it again.'
               : 'Board tasks are never affected. It starts with your next message.'}
           </Text>
+          {chat.fullAccessPending ? (
+            <Text size="xs" c="dimmed">
+              {on ? 'Full access' : 'Sandboxed'} starts with your next message; the running turn
+              keeps its access.
+            </Text>
+          ) : null}
           {waiting === null ? null : (
             <Text size="xs" c="dimmed">
               {waiting}

@@ -86,6 +86,8 @@ export const ChatDto = z.object({
   planning: z.boolean(),
   /** Whether the chat runs outside 10db's sandbox, as Claude Code does in a terminal. */
   fullAccess: z.boolean(),
+  /** Whether `fullAccess` was switched during a turn and starts with the next message; the running turn keeps its access. */
+  fullAccessPending: z.boolean(),
   /** Where the chat came from when Radar made it; null for a chat the builder started. */
   from: ChatOrigin.nullable(),
 });

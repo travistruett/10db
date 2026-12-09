@@ -108,6 +108,7 @@ import {
   type ChatPlace,
 } from './confinement';
 import { workNote } from './work-note';
+import { enterHere } from './work-takes-checkout';
 import { chatRoot, withWorktreeOnDisk } from './work-root';
 import { JUDGED_CHAT_TOOLS } from './git-rule';
 import type { ChatLiveSessions } from './live-sessions';
@@ -480,6 +481,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     freshAtContextPct: CHAT_FRESH_AT_CONTEXT_PCT,
 
     turnStarting(conv) {
+      // Full access switched on during the previous turn records a reading session as Here now that its turn is over.
+      if (chatOf(conv).fullAccess) enterHere(state, chatOf(conv).id);
       const chat = chatOf(conv);
       const waiting = pendingReleases.get(chat.id);
       if (waiting !== undefined) {
