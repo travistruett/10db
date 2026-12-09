@@ -19,7 +19,15 @@ import {
   type TrustPrecedentId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { findAccountRow, getJudgeConfig, insertJudgeCall, listAccountModels } from '@10db/db';
+import {
+  findAccountRow,
+  getAccountRow,
+  getJudgeConfig,
+  getProject,
+  getTask,
+  insertJudgeCall,
+  listAccountModels,
+} from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -66,6 +74,9 @@ export const PLAN_LOGIN_KEEPS_LIMIT_RULES =
 /** What a call's fallback says when the plan login decisions run on can't take a question now. */
 export const PLAN_LOGIN_CANT_ASK_NOW =
   'The plan login decisions run on is paused, over its cap or not signed in.';
+/** What a call's fallback says, with no Decisions account, when the project's own plan login can't take a question now. */
+export const PROJECT_PLAN_CANT_ASK_NOW =
+  "The project's plan login can't take a question now: it is paused, over its cap, not signed in or has no model ready. A Decisions account would settle it.";
 
 /**
  * What a call is about, so the session judge can find the project whose account it asks on; or, when the Decisions
@@ -590,7 +601,21 @@ export function createJudge(deps: JudgeDeps): JudgeService {
   type SessionRoute =
     | { readonly kind: 'direct' }
     | { readonly kind: 'session'; readonly asker: SessionAsker; readonly plan: AccountId | null }
-    | { readonly kind: 'plan_declined'; readonly detail: string; readonly plan: AccountId };
+    | { readonly kind: 'plan_declined'; readonly detail: string; readonly plan: AccountId | null };
+
+  /** Whether the call's own project runs on a plan login, which would answer in a session. */
+  function projectOnPlanLogin(scope: SessionScope): boolean {
+    try {
+      const projectId =
+        scope.projectId ??
+        (scope.taskId === undefined ? undefined : getTask(deps.state.db, scope.taskId).projectId);
+      if (projectId === undefined) return false;
+      const account = getAccountRow(deps.state.db, getProject(deps.state.db, projectId).accountId);
+      return decidesInSession(account.kind);
+    } catch {
+      return false;
+    }
+  }
 
   function sessionRoute(
     config: JudgeConfig,
@@ -599,8 +624,15 @@ export function createJudge(deps: JudgeDeps): JudgeService {
   ): SessionRoute {
     const plan = planDecisionsAccount(config.accountId);
     if (plan === null) {
-      const asker = config.accountId === null ? sessionAskerFor(decision, scope) : null;
-      return asker === null ? { kind: 'direct' } : { kind: 'session', asker, plan: null };
+      if (config.accountId !== null) return { kind: 'direct' };
+      const asker = sessionAskerFor(decision, scope);
+      if (asker !== null) return { kind: 'session', asker, plan: null };
+      // A project on a plan login that can't be asked now has no key to fall back to: say so, not "no key".
+      return deps.sessionJudge !== undefined &&
+        !SESSION_EXCLUDED.has(decision) &&
+        projectOnPlanLogin(scope)
+        ? { kind: 'plan_declined', detail: PROJECT_PLAN_CANT_ASK_NOW, plan: null }
+        : { kind: 'direct' };
     }
     // A limits decision blocks a live tool call, where a CLI start is too slow: on a plan login it keeps its rule.
     if (SESSION_EXCLUDED.has(decision))
@@ -698,7 +730,8 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       const route = sessionRoute(config, req.decision, req);
       // A plan login's fallbacks say nothing of an API's health, so the outage watch is never told of them.
       if (route.kind === 'plan_declined') {
-        if (req.secondary !== true) lastFallbacks.set(route.plan, route.detail);
+        if (route.plan !== null && req.secondary !== true)
+          lastFallbacks.set(route.plan, route.detail);
         return fallback('no_key', route.detail, null);
       }
       if (route.kind === 'session') {

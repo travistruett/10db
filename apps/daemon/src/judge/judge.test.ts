@@ -10,6 +10,7 @@ import {
   listJudgeCalls,
   patchJudgeConfig,
   seedAccount,
+  seedProject,
   type Store,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -845,6 +846,22 @@ describe('a session on the project account, with no Decisions account', () => {
     expect(logged()[0]).toMatchObject({ outcome: 'fallback_timeout', model: SESSION_MODEL });
     expect(clock.pendingTimers()).toBe(0);
     expect(seen).toEqual([]);
+  });
+
+  it("says the project's plan login can't be asked, not that no key is set", async () => {
+    const project = seedProject(store);
+    const answer = await build({ sessionJudge: () => null }).choose({
+      ...request,
+      projectId: project.id,
+    });
+    expect(answer).toMatchObject({ kind: 'fallback', reason: 'no_key' });
+    expect(answer.kind === 'fallback' ? answer.detail : '').toMatch(/plan login can't take/);
+    expect(logged()[0]).toMatchObject({ outcome: 'fallback_no_key' });
+    expect(keyReads).toBe(0);
+    // Without a project there is no plan to blame: the plain no-key fallback stands.
+    key = null;
+    const plain = await build({ sessionJudge: () => null }).choose(request);
+    expect(plain.kind === 'fallback' ? plain.detail : '').not.toMatch(/plan login/);
   });
 
   it('is never asked with a Decisions account set, or for a limits decision', async () => {
