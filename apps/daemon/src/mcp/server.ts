@@ -35,6 +35,7 @@ import {
   getWorkstreamRow,
   isLaneSession,
   isTopicDraftChat,
+  onboardingProjectOf,
   type SessionRow,
 } from '@10db/db';
 import { z } from 'zod';
@@ -112,7 +113,14 @@ function laneTools(
   claimWaits: ClaimWaits,
 ): RegisteredTool[] {
   const handlers = createToolHandlers(deps, sessionId, workstreamId, claimWaits);
-  const tools: RegisteredTool[] = Object.values(McpToolName).map((name) => ({
+  // An onboarding repair stays at the commit it began on: it is never offered the tool that merges the base in.
+  const repairs =
+    onboardingProjectOf(deps.state.db, getWorkstreamRow(deps.state.db, workstreamId).taskId) !==
+    null;
+  const offered = Object.values(McpToolName).filter(
+    (name) => !(repairs && name === McpToolName.MergeBase),
+  );
+  const tools: RegisteredTool[] = offered.map((name) => ({
     name,
     description: TOOL_DESCRIPTIONS[name],
     schema: McpToolInputs[name],
@@ -173,6 +181,14 @@ function laneTools(
       );
     }
   }
+  // An onboarding repair's lane is offered the two tools that prove its fix or end it.
+  for (const tool of deps.onboardingTools?.(workstreamId) ?? [])
+    tools.push({
+      name: tool.name,
+      description: tool.description,
+      schema: tool.schema,
+      run: (input) => tool.run(input),
+    });
   // A lane with a sandbox can ask the builder to read a folder outside its copy, in a read-only step too.
   const readRequest = deps.readRequestFor?.(sessionId);
   if (readRequest !== undefined) tools.push(requestReadTool(readRequest));

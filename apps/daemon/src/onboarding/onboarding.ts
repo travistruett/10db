@@ -22,17 +22,27 @@ import {
   OnboardingWhy,
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
+  isTerminal,
   parseProjectFile,
   type AppTarget,
   type OnboardingCommit,
   type OnboardingFact,
+  type OnboardingFailure,
   type OnboardingRunDto,
   type ProjectFileActions,
   type ProjectAppStatusDto,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
-import { getProject, listActiveProjects } from '@10db/db';
+import {
+  getBatch,
+  getProject,
+  insertTask,
+  latestWorkstreamOf,
+  listActiveProjects,
+  onboardingProjectOf,
+  openOnboardingTasks,
+} from '@10db/db';
 import { readAppPreviewHealth } from '../app-preview-health';
 import type { AppRuntime } from '../app-runtime';
 import type { Clock } from '../clock';
@@ -49,8 +59,11 @@ import {
   onboardingRef,
 } from './branch';
 import { commitOnboarding, type CommitDeps } from './commit';
-import { draftProjectFile } from './draft-rule';
-import type { Prover, RowUpdate } from './prove';
+import { openedTask, REPAIR_BRANCH } from './brief';
+import { draftProjectFile, type Draft } from './draft-rule';
+import type { Proved, Prover, RowUpdate } from './prove';
+import type { Repair } from './repair';
+import { checkLane, type CannotWorkOutInput, type OnboardingToolHost } from './repair-tools';
 import { readRepoFacts } from './repo-facts';
 import {
   initialRows,
@@ -60,6 +73,7 @@ import {
   withRow,
   writeRecord,
   type OnboardingRecord,
+  type RecordRow,
 } from './run-record';
 
 // One run per project: Notice reads the repository at its base and drafts what 10db would run; the proof of
@@ -79,6 +93,10 @@ export interface OnboardingDeps {
     | 'keptRefs'
     | 'commitAt'
     | 'deleteKeptRef'
+    | 'head'
+    | 'isAncestor'
+    | 'changedPaths'
+    | 'filesChangedBetween'
   > &
     CommitDeps['git'];
   /** What Commit reaches origin and the folder through. */
@@ -90,19 +108,21 @@ export interface OnboardingDeps {
   readonly dataDir: string;
   readonly prover: Prover;
   readonly runtime: Pick<AppRuntime, 'stop' | 'retire'>;
-  /** The setup session of a run being repaired; absent until repairs exist. */
-  readonly repair?: { end(taskId: TaskId): Promise<void> } | undefined;
+  /** The setup session of a run being repaired; absent, a failed proof is never repaired. */
+  readonly repair?: Repair | undefined;
   /** Told when a run ends (its record), or is forgotten (null): what the Inbox card and notifications follow. */
   readonly ended?: ((projectId: ProjectId, run: OnboardingRunDto | null) => void) | undefined;
 }
 
-export interface Onboarding {
+export interface Onboarding extends OnboardingToolHost {
   /** Starts the project's run, or joins the one in flight (setting repairAllowed when `repair`). */
   start(
     projectId: ProjectId,
     why: OnboardingWhy,
     options: { readonly repair: boolean },
   ): OnboardingRunDto;
+  /** Makes a Board task of the run's failure, with its brief and log in the description; the run is left as it is. */
+  openAsTask(projectId: ProjectId): TaskId;
   /** Lets the run finish without the window: it keeps going, and its end reaches the sidebar and the Inbox. */
   background(projectId: ProjectId): void;
   /** Starts the next attempt of a run that failed or was stopped; a run in flight refuses with a conflict. */
@@ -164,15 +184,27 @@ export const NO_APP_SENTENCE =
   '10db found nothing here that serves pages, so pictures are off. Settings › App Preview can name a start command.';
 /** The one sentence a stopped run leaves at the row it was on. */
 export const STOPPED_SENTENCE = 'You stopped it. Try Again starts over.';
-/** The sentence of a run a restarted daemon found mid-repair, before a setup session can be re-attached. */
-export const RESTARTED_REPAIRING_SENTENCE =
-  '10db restarted while a setup session was working. Try Again starts over.';
 
 const IN_FLIGHT: readonly OnboardingState[] = [
   OnboardingState.Noticing,
   OnboardingState.Proving,
   OnboardingState.Repairing,
 ];
+
+/** How a repair session's tool ended it. */
+type LaneEnd = { readonly kind: 'proved' } | { readonly kind: 'cannot'; readonly words: string };
+
+/** Said to a repair session whose run is over, whatever it calls. */
+const LANE_ENDED_WORDS = 'The setup this session was part of has ended, so nothing was taken.';
+/** The longest `prove_app` waits for a proof before it tells the session to call again. */
+const PROVE_WAIT_CAP_MS = 10 * 60_000;
+/** What a tool call's own time limit keeps back from the wait, so the answer arrives before it. */
+const TOOL_ANSWER_MARGIN_MS = 60_000;
+/** Said when a repair session ended without `prove_app` passing or `cannot_work_out` called. */
+export const NO_PROOF_SENTENCE = 'The setup session ended without a proof';
+export const OUT_OF_TIME_SENTENCE = 'The setup session ran out of time';
+
+const shortSha = (sha: string): string => sha.slice(0, 10);
 
 class BaseUnreadableError extends Error {
   override readonly name = 'BaseUnreadableError';
@@ -206,6 +238,17 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
   const committing = new Map<ProjectId, Promise<OnboardingRunDto>>();
   const stopping = new AbortController();
   const now = (): string => deps.clock.now().toISOString();
+  /** The proof of a repair session's HEAD in flight, by project: a second call for the same HEAD joins it. */
+  const laneProofs = new Map<
+    ProjectId,
+    {
+      readonly head: string;
+      readonly answer: Promise<string>;
+      readonly controller: AbortController;
+    }
+  >();
+  /** Wakes the run waiting on a repair session when one of its tools ends it. */
+  const laneEnds = new Map<TaskId, (end: LaneEnd) => void>();
 
   function save(record: OnboardingRecord): void {
     deps.state.write((ctx) => {
@@ -228,10 +271,24 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     return commit;
   }
 
-  async function notice(projectId: ProjectId, signal: AbortSignal): Promise<void> {
+  /** The tip of the repair branch when an earlier session left edits on it that go on from the base. */
+  async function repairTip(projectId: ProjectId, base: string): Promise<string | null> {
+    const { repoPath } = getProject(deps.state.db, projectId);
+    const tip = await deps.git.branchTip(repoPath, REPAIR_BRANCH);
+    if (tip === null || tip === base) return null;
+    return (await deps.git.isAncestor(repoPath, base, tip)) ? tip : null;
+  }
+
+  /** Notice at the base, or at the repair branch's tip when `fromBranch`: a Try Again goes on from the edits. */
+  async function notice(
+    projectId: ProjectId,
+    signal: AbortSignal,
+    fromBranch: boolean,
+  ): Promise<void> {
     const project = getProject(deps.state.db, projectId);
     const sha = await baseCommit(projectId);
-    const facts = await readRepoFacts({ git: deps.git }, project, sha, signal);
+    const tip = fromBranch ? await repairTip(projectId, sha) : null;
+    const facts = await readRepoFacts({ git: deps.git }, project, tip ?? sha, signal);
     const draft = draftProjectFile(facts);
     signal.throwIfAborted();
     const record = readRecord(deps.state.db, projectId);
@@ -240,10 +297,20 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const read = withRow(record.rows, OnboardingStep.Read, { state: OnboardingRowState.Passed });
     const found: Pick<
       OnboardingRecord,
-      'baseSha' | 'sha' | 'draft' | 'profile' | 'variant' | 'reads' | 'fixedComposeName' | 'noApp'
+      | 'baseSha'
+      | 'sha'
+      | 'tip'
+      | 'draft'
+      | 'profile'
+      | 'variant'
+      | 'reads'
+      | 'fixedComposeName'
+      | 'noApp'
     > = {
       baseSha: sha,
       sha,
+      // A proof of the branch's edits runs at its tip, and a Commit lands the range from the base.
+      tip,
       draft: draft.actions,
       profile: draft.profile,
       variant: draft.variant,
@@ -323,7 +390,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const result = await deps.prover.prove(
       {
         project,
-        sha: record.sha,
+        // The repair branch's tip when this proof goes on from its edits, else the base.
+        sha: record.tip ?? record.sha,
         file: record.draft,
         profile: record.profile,
         variant: record.variant,
@@ -348,12 +416,22 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     if (current === null || current.state !== OnboardingState.Proving) return;
     const ended = now();
     if (!result.ok) {
+      // A failure the machine or 10db's environment causes is not the project's to fix: it fails as it is.
+      const repairs = current.repairAllowed && !result.environment;
+      const repairBlocked = repairs ? (deps.repair?.blocked(projectId) ?? null) : null;
+      const taskId =
+        repairs && repairBlocked === null ? startRepair(projectId, current, result) : null;
+      if (taskId !== null) {
+        await repairing(projectId, taskId, signal);
+        return;
+      }
+      const blocked = repairBlocked;
       save({
         ...current,
         state: OnboardingState.Failed,
         endedAt: ended,
         wait: null,
-        failure: result.failure,
+        failure: { ...result.failure, repairBlocked: blocked },
         tookOver: result.tookOver,
       });
       deps.ended?.(
@@ -364,7 +442,14 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     }
     // The record first, then the picture, then the ref: a daemon that dies between them is put right by
     // `recover`, which keeps the ref again from the record.
-    const made = await makeDraftCommit(deps.git, project.repoPath, record.sha, record.draft);
+    const made =
+      current.tip !== null && current.tip !== current.sha
+        ? {
+            tip: current.tip,
+            changed: true,
+            files: await deps.git.filesChangedBetween(project.repoPath, record.sha, current.tip),
+          }
+        : await makeDraftCommit(deps.git, project.repoPath, record.sha, record.draft);
     const unchanged = !made.changed;
     save({
       ...current,
@@ -374,7 +459,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       failure: null,
       proof: result.proof,
       tip: made.tip,
-      branchChanges: made.changed ? [PROJECT_FILE_NAME] : [],
+      branchChanges: made.changed ? ('files' in made ? made.files : [PROJECT_FILE_NAME]) : [],
       commit: unchanged
         ? { kind: OnboardingCommitKind.Folder, url: null, sha: made.tip, at: ended, merged: true }
         : null,
@@ -387,6 +472,323 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       projectId,
       runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now()),
     );
+  }
+
+  /** The row of the failing step is fixing while the session works; the rows after it wait for the next proof. */
+  function fixingRows(rows: readonly RecordRow[], step: OnboardingStep): RecordRow[] {
+    const at = rows.findIndex((row) => row.step === step);
+    return rows.map((row, index) =>
+      index === at
+        ? { ...row, state: OnboardingRowState.Fixing }
+        : index > at
+          ? { ...row, state: OnboardingRowState.Waiting, startedAt: null, lastLine: '' }
+          : row,
+    );
+  }
+
+  /**
+   * A failed proof of a run that may repair, with a session that can run: the run goes to repairing and the
+   * session begins. Null when it cannot (a project with no area for it), and the run fails as it did.
+   */
+  function startRepair(
+    projectId: ProjectId,
+    current: OnboardingRecord,
+    result: { readonly failure: OnboardingFailure; readonly tookOver: boolean },
+  ): TaskId | null {
+    if (deps.repair === undefined || current.sha === null) return null;
+    let taskId: TaskId;
+    try {
+      taskId = deps.repair.begin(projectId, {
+        failure: result.failure,
+        sha: current.sha,
+        draft: current.draft,
+      });
+    } catch (error) {
+      deps.logger.warn({ err: error, projectId }, 'onboarding could not begin a setup session');
+      return null;
+    }
+    save({
+      ...current,
+      state: OnboardingState.Repairing,
+      endedAt: null,
+      wait: null,
+      failure: result.failure,
+      tookOver: result.tookOver,
+      repair: { taskId, wait: null },
+      rows: fixingRows(current.rows, result.failure.step),
+    });
+    return taskId;
+  }
+
+  /** Ends a repairing run with the words the session left, at the row it was fixing. */
+  function failRepair(projectId: ProjectId, taskId: TaskId, sentence: string): void {
+    const record = readRecord(deps.state.db, projectId);
+    if (record?.state !== OnboardingState.Repairing || record.repair?.taskId !== taskId) return;
+    const step = record.failure?.step ?? OnboardingStep.Start;
+    save({
+      ...record,
+      state: OnboardingState.Failed,
+      endedAt: now(),
+      wait: null,
+      repair: null,
+      rows: record.rows.map((row) =>
+        row.step === step
+          ? { ...row, state: OnboardingRowState.Failed }
+          : row.state === OnboardingRowState.Waiting
+            ? { ...row, state: OnboardingRowState.Skipped }
+            : row,
+      ),
+      failure: {
+        step,
+        sentence: maskedProse(sentence),
+        tail: record.failure?.tail ?? '',
+        repairBlocked: null,
+      },
+    });
+    deps.ended?.(
+      projectId,
+      runDto(readRecord(deps.state.db, projectId) ?? record, deps.clock.now()),
+    );
+  }
+
+  /** Waits for the session of a repairing run to end, by a tool, a spent budget, its lane ending, or a stop. */
+  async function repairing(
+    projectId: ProjectId,
+    taskId: TaskId,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const repair = deps.repair;
+    if (repair === undefined) return;
+    const woken = Promise.withResolvers<LaneEnd>();
+    laneEnds.set(taskId, woken.resolve);
+    const watching = new AbortController();
+    const stop = (): void => {
+      watching.abort();
+    };
+    // Read as a call: the awaits below may have run past a stop.
+    const stopped = (): boolean => signal.aborted;
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      const ended = await Promise.race([
+        woken.promise,
+        repair.over(taskId, watching.signal, () => laneProofs.has(projectId)),
+      ]);
+      if (signal.aborted || ended.kind === 'stopped') return;
+      laneProofs.get(projectId)?.controller.abort();
+      await repair.end(taskId);
+      if (stopped()) return;
+      switch (ended.kind) {
+        case 'proved':
+          return;
+        case 'cannot':
+          failRepair(projectId, taskId, ended.words);
+          return;
+        case 'refused':
+          failRepair(projectId, taskId, ended.words);
+          return;
+        case 'spent':
+          failRepair(projectId, taskId, OUT_OF_TIME_SENTENCE);
+          return;
+        case 'ended':
+          failRepair(projectId, taskId, NO_PROOF_SENTENCE);
+          return;
+      }
+    } finally {
+      watching.abort();
+      signal.removeEventListener('abort', stop);
+      laneEnds.delete(taskId);
+    }
+  }
+
+  /** The worktree a repair session works in, from its lane's batch. */
+  function laneFolder(taskId: TaskId): string | null {
+    const run = latestWorkstreamOf(deps.state.db, taskId);
+    if (run?.batchId == null) return null;
+    return getBatch(deps.state.db, run.batchId).worktreePath;
+  }
+
+  /** What a failed `prove_app` tells the session: the step, the sentence and the tail. */
+  const failedWords = (failure: OnboardingFailure): string =>
+    `Not proved. The "${failure.step}" step failed: ${failure.sentence}${failure.tail === '' ? '' : `\nWhat it printed (masked):\n${failure.tail}`}`;
+
+  /**
+   * Records a proof of the session's HEAD, and answers what the session is told. A pass is one record write,
+   * then the picture, then the ref, then the lane is ended by the run; `recover` settles a gap.
+   */
+  async function settleLane(
+    projectId: ProjectId,
+    taskId: TaskId,
+    head: string,
+    draft: Draft,
+    rows: readonly RowUpdate[],
+    result: Proved,
+  ): Promise<string> {
+    const current = readRecord(deps.state.db, projectId);
+    if (
+      current?.state !== OnboardingState.Repairing ||
+      current.repair?.taskId !== taskId ||
+      current.sha === null
+    )
+      return LANE_ENDED_WORDS;
+    if (!result.ok) {
+      save({ ...current, wait: null, failure: result.failure, tookOver: result.tookOver });
+      return failedWords(result.failure);
+    }
+    const project = getProject(deps.state.db, projectId);
+    const base = current.sha;
+    const files = await deps.git.filesChangedBetween(project.repoPath, base, head);
+    // A Stop or a spent clock that landed during the read stands: the record is read again.
+    const latest = readRecord(deps.state.db, projectId);
+    if (latest?.state !== OnboardingState.Repairing || latest.repair?.taskId !== taskId)
+      return LANE_ENDED_WORDS;
+    const unchanged = files.length === 0;
+    const ended = now();
+    const proved = rows.reduce<RecordRow[]>(
+      (all, update) =>
+        all.map((row) =>
+          row.step === update.step ? { ...row, state: update.state, lastLine: '' } : row,
+        ),
+      latest.rows.map((row) =>
+        row.state === OnboardingRowState.Fixing
+          ? { ...row, state: OnboardingRowState.Passed }
+          : row,
+      ),
+    );
+    save({
+      ...latest,
+      state: unchanged ? OnboardingState.Committed : OnboardingState.Proved,
+      endedAt: ended,
+      wait: null,
+      failure: null,
+      repair: null,
+      rows: proved,
+      draft: draft.actions,
+      profile: draft.profile,
+      variant: draft.variant,
+      fixedComposeName: draft.fixedComposeName,
+      proof: result.proof,
+      tip: head,
+      branchChanges: files,
+      commit: unchanged
+        ? { kind: OnboardingCommitKind.Folder, url: null, sha: head, at: ended, merged: true }
+        : null,
+    });
+    writePicture(projectId, result.picture);
+    if (!unchanged) await keepDraftRef(deps.git, project.repoPath, projectId, head);
+    deps.ended?.(
+      projectId,
+      runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now()),
+    );
+    laneEnds.get(taskId)?.({ kind: 'proved' });
+    return `Proved at ${shortSha(head)}. 10db keeps the branch and your session ends now; nothing more is needed.`;
+  }
+
+  /** `prove_app`: refuses what can't be proved, proves the lane's HEAD in a fresh copy, answers how it went. */
+  async function proveLane(taskId: TaskId): Promise<string> {
+    const projectId = onboardingProjectOf(deps.state.db, taskId);
+    const record = projectId === null ? null : readRecord(deps.state.db, projectId);
+    const entry = projectId === null ? undefined : live.get(projectId);
+    if (
+      projectId === null ||
+      record?.state !== OnboardingState.Repairing ||
+      record.repair?.taskId !== taskId ||
+      record.sha === null ||
+      entry === undefined
+    )
+      return LANE_ENDED_WORDS;
+    const folder = laneFolder(taskId);
+    if (folder === null) return 'This session has no worktree to prove.';
+    const project = getProject(deps.state.db, projectId);
+    const checked = await checkLane(
+      { git: deps.git },
+      project,
+      { folder, sha: record.sha },
+      entry.controller.signal,
+    );
+    if (!checked.ok) return checked.refusal;
+    const flight = laneProofs.get(projectId);
+    if (flight !== undefined && flight.head !== checked.head)
+      return `A proof of ${shortSha(flight.head)} is running; wait for it, then call prove_app again.`;
+    let answer = flight?.answer;
+    if (answer === undefined) {
+      const { head, draft } = checked;
+      const rows: RowUpdate[] = [];
+      const controller = new AbortController();
+      const stopWith = (): void => {
+        controller.abort();
+      };
+      entry.controller.signal.addEventListener('abort', stopWith, { once: true });
+      answer = (async () => {
+        const result = await deps.prover.prove(
+          {
+            project,
+            sha: head,
+            file: draft.actions,
+            profile: draft.profile,
+            variant: draft.variant,
+            fixedComposeName: draft.fixedComposeName,
+            background: () => readRecord(deps.state.db, projectId)?.background ?? false,
+            onRow: (update) => {
+              rows.push(update);
+            },
+            onWait: (wait) => {
+              const current = readRecord(deps.state.db, projectId);
+              if (current?.state === OnboardingState.Repairing) save({ ...current, wait });
+            },
+            onLog: (path) => {
+              entry.logPath = path;
+            },
+          },
+          controller.signal,
+        );
+        if (controller.signal.aborted) return LANE_ENDED_WORDS;
+        return settleLane(projectId, taskId, head, draft, rows, result);
+      })().finally(() => {
+        entry.controller.signal.removeEventListener('abort', stopWith);
+        if (laneProofs.get(projectId)?.answer === answer) laneProofs.delete(projectId);
+      });
+      laneProofs.set(projectId, { head, answer, controller });
+    }
+    // Never past the tool's own time limit: the session calls again to keep waiting.
+    const waitMs = Math.min(
+      (project.humanWaitMinutes + 5) * 60_000 - TOOL_ANSWER_MARGIN_MS,
+      PROVE_WAIT_CAP_MS,
+    );
+    const timer = Promise.withResolvers<string>();
+    const handle = setTimeout(() => {
+      timer.resolve(`Still proving ${shortSha(checked.head)}; call prove_app again to wait for it`);
+    }, waitMs);
+    try {
+      return await Promise.race([answer, timer.promise]);
+    } finally {
+      clearTimeout(handle);
+    }
+  }
+
+  /** `cannot_work_out`: ends the session with its words, which the run fails with. */
+  function cannotWorkOut(taskId: TaskId, input: CannotWorkOutInput): string {
+    const projectId = onboardingProjectOf(deps.state.db, taskId);
+    const record = projectId === null ? null : readRecord(deps.state.db, projectId);
+    const wake = laneEnds.get(taskId);
+    if (
+      record?.state !== OnboardingState.Repairing ||
+      record.repair?.taskId !== taskId ||
+      wake === undefined
+    )
+      return LANE_ENDED_WORDS;
+    const words = [input.found, input.decide]
+      .map((text) => maskedProse(text.trim()))
+      .filter((text) => text !== '')
+      .join(' ');
+    wake({ kind: 'cannot', words: words === '' ? NO_PROOF_SENTENCE : words });
+    return 'Recorded. The builder is told what you found and what they decide. Your session ends now.';
+  }
+
+  /** Ends a repairing run's session whose run is being replaced: the branch and its commits stay. */
+  async function endRepair(projectId: ProjectId): Promise<void> {
+    const record = readRecord(deps.state.db, projectId);
+    if (record?.state === OnboardingState.Repairing && record.repair !== null)
+      await deps.repair?.end(record.repair.taskId);
   }
 
   /** Ends a run that could not go on, with the sentence at the row it was on. */
@@ -415,13 +817,25 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
   }
 
   /** The run's work, from Notice or, for a run a restarted daemon picks up, from the proof. */
-  function run(projectId: ProjectId, from: 'notice' | 'prove'): void {
+  function run(
+    projectId: ProjectId,
+    from: 'notice' | 'prove' | 'repair',
+    fromBranch = false,
+  ): void {
     const controller = new AbortController();
     const entry: Live = { controller, done: Promise.resolve(), logPath: null };
-    const work = from === 'notice' ? notice : prove;
+    const work = (): Promise<void> => {
+      if (from === 'notice') return notice(projectId, controller.signal, fromBranch);
+      if (from === 'prove') return prove(projectId, controller.signal);
+      // A session a restarted daemon found still working is waited on again.
+      const taskId = readRecord(deps.state.db, projectId)?.repair?.taskId;
+      return taskId === undefined
+        ? Promise.resolve()
+        : repairing(projectId, taskId, controller.signal);
+    };
     // Registered before the work starts, so the proof finds its entry for the log.
     live.set(projectId, entry);
-    entry.done = work(projectId, controller.signal)
+    entry.done = work()
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         deps.logger.warn({ err: error, projectId }, 'onboarding could not finish a run');
@@ -525,6 +939,18 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     fileChanged: boolean,
   ): Promise<void> {
     const record = readRecord(deps.state.db, projectId);
+    // A file the base changed under a session that works: it ends, its branch is kept, and Notice reads the
+    // new base. A base that moved over other paths leaves the session on its branch.
+    if (record?.state === OnboardingState.Repairing && fileChanged && live.has(projectId)) {
+      const base = await baseFile(projectId);
+      if (record.baseSha === base.sha) return;
+      // The run stops first: a lane ended under a run still watching it would read as one that ended on its own.
+      await abortRun(projectId);
+      await endRepair(projectId);
+      api.start(projectId, OnboardingWhy.FileChanged, { repair: record.repairAllowed });
+      api.background(projectId);
+      return;
+    }
     if (
       record === null ||
       live.has(projectId) ||
@@ -608,6 +1034,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         tip: null,
         tookOver: false,
         notNow: false,
+        openedTask: null,
         pending: null,
         // A branch an earlier commit left on origin is still 10db's: the next push leases its tip.
         closedSha: found?.commit?.sha ?? found?.closedSha ?? null,
@@ -615,9 +1042,28 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       // The last proof's picture is not this run's.
       rmSync(picturePath(projectId), { force: true });
       save(record);
-      run(projectId, 'notice');
+      // A Try Again after a session worked goes on from the edits it left on its branch.
+      run(projectId, 'notice', found?.state === OnboardingState.Failed && options.repair);
       return runDto(record, deps.clock.now());
     },
+    openAsTask(projectId) {
+      const record = readRecord(deps.state.db, projectId);
+      if (record?.failure == null)
+        throw new ConflictError('There is no failed run to open as a task.');
+      if (record.state === OnboardingState.Repairing)
+        throw new ConflictError('A setup session is still working on it.');
+      // One task a run: a second click finds the first.
+      if (record.openedTask !== null) return record.openedTask;
+      const project = getProject(deps.state.db, projectId);
+      const input = openedTask({ project, failure: record.failure, draft: record.draft });
+      return deps.state.write((ctx) => {
+        const id = insertTask(ctx, projectId, input).id;
+        writeRecord(ctx, { ...record, openedTask: id });
+        return id;
+      });
+    },
+    proveLane,
+    cannot: cannotWorkOut,
     background(projectId) {
       const found = readRecord(deps.state.db, projectId);
       if (found === null || !live.has(projectId) || found.background) return;
@@ -639,9 +1085,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     async halt(projectId) {
       const found = readRecord(deps.state.db, projectId);
       if (found === null || !IN_FLIGHT.includes(found.state)) return null;
+      const entry = await abortRun(projectId);
       if (found.state === OnboardingState.Repairing && found.repair !== null)
         await deps.repair?.end(found.repair.taskId);
-      const entry = await abortRun(projectId);
       const target = targetOf(found);
       if (entry !== undefined && target !== null) await deps.runtime.retire(target);
       const stopped = readRecord(deps.state.db, projectId);
@@ -679,13 +1125,18 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       if (found === null) return null;
       const dto = runDto(found, deps.clock.now());
       const line = lastLineOf(live.get(projectId)?.logPath ?? null);
+      const taskId = found.state === OnboardingState.Repairing ? found.repair?.taskId : undefined;
       return {
         ...dto,
-        rows: dto.rows.map((row) =>
-          row.state === OnboardingRowState.Running && line !== ''
-            ? { ...row, lastLine: line }
-            : row,
-        ),
+        rows: dto.rows.map((row) => {
+          if (row.state === OnboardingRowState.Running && line !== '')
+            return { ...row, lastLine: line };
+          if (row.state === OnboardingRowState.Fixing && taskId !== undefined)
+            return { ...row, repairSteps: [...(deps.repair?.steps(taskId) ?? [])] };
+          return row;
+        }),
+        repair:
+          taskId === undefined ? dto.repair : { taskId, wait: deps.repair?.wait(taskId) ?? null },
       };
     },
     statuses() {
@@ -837,9 +1288,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     },
     async forget(projectId) {
       const record = readRecord(deps.state.db, projectId);
+      await abortRun(projectId);
       if (record?.state === OnboardingState.Repairing && record.repair !== null)
         await deps.repair?.end(record.repair.taskId);
-      await abortRun(projectId);
       const target = record === null ? null : targetOf(record);
       if (target !== null) await deps.runtime.retire(target);
       try {
@@ -857,6 +1308,15 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     async recover() {
       for (const project of listActiveProjects(deps.state.db)) {
         const record = readRecord(deps.state.db, project.id);
+        // A session left open by a pass that was recorded but not ended, or by a run that is gone, is ended.
+        for (const taskId of openOnboardingTasks(deps.state.db, project.id))
+          if (record?.state !== OnboardingState.Repairing || record.repair?.taskId !== taskId)
+            await deps.repair?.end(taskId).catch((error: unknown) => {
+              deps.logger.warn(
+                { err: error, projectId: project.id },
+                'onboarding could not end a session',
+              );
+            });
         if (record === null || live.has(project.id)) continue;
         try {
           switch (record.state) {
@@ -881,10 +1341,22 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
               run(project.id, 'prove');
               break;
             }
-            case OnboardingState.Repairing:
-              // Re-attaching a setup session belongs to Repair; until it can, the run ends as it was left.
-              failRun(project.id, new Error(RESTARTED_REPAIRING_SENTENCE));
+            case OnboardingState.Repairing: {
+              // The runner recovers the session's lane; the run waits on it again. A lane that ended
+              // meanwhile left no proof (a pass is one record write, so a proved run is never here).
+              const taskId = record.repair?.taskId;
+              const lane =
+                taskId === undefined ? undefined : latestWorkstreamOf(deps.state.db, taskId);
+              if (taskId !== undefined && lane !== undefined && !isTerminal(lane.state))
+                run(project.id, 'repair');
+              else {
+                if (taskId !== undefined) await deps.repair?.end(taskId);
+                failRun(project.id, new Error(NO_PROOF_SENTENCE));
+                const failed = readRecord(deps.state.db, project.id);
+                if (failed !== null) deps.ended?.(project.id, runDto(failed, deps.clock.now()));
+              }
               break;
+            }
             case OnboardingState.Proved:
               // A commit the builder asked for and a restart cut off goes on: it finds what the first try made.
               if (record.pending !== null)

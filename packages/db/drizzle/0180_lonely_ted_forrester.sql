@@ -1,0 +1,1 @@
+ALTER TABLE `tasks` ADD `onboarding_project_id` text REFERENCES projects(id);

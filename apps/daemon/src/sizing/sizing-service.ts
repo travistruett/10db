@@ -22,7 +22,6 @@ import {
 import {
   applyTaskSizing,
   clearSizingOwed,
-  copySetupPassOf,
   criterionMarksFingerprint,
   criterionMarksOf,
   getAccountRow,
@@ -30,6 +29,7 @@ import {
   getJudgeConfig,
   getProject,
   getTask,
+  isSetupTask,
   listKinds,
   listOwedTasks,
   listTasksNeedingMarks,
@@ -613,7 +613,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
     if (!id.success) return;
     try {
       // A pass copy's setup task is planned as it is made; no judge sizes it.
-      if (copySetupPassOf(deps.state.db, id.data) !== null) return;
+      if (isSetupTask(deps.state.db, id.data)) return;
       const judge = judgeAvailable(id.data);
       const fingerprint = sizeByRulesNow(id.data, judge);
       if (fingerprint !== null && judge) enqueue(id.data, fingerprint);
@@ -651,7 +651,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
       // Criteria never marked, or still owed the judge's reading when the daemon last stopped.
       for (const { id, createdAt } of listTasksNeedingMarks(deps.state.db, NOT_CLASSIFIED_YET)) {
         try {
-          if (copySetupPassOf(deps.state.db, id) !== null) continue;
+          if (isSetupTask(deps.state.db, id)) continue;
         } catch (error) {
           deps.log.error({ err: error, taskId: id }, "could not mark a task's criteria");
           continue;

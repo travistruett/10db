@@ -1676,6 +1676,10 @@ export function createServices(deps: {
       getProject(db, projectId);
       return deps.onboarding.retry(projectId);
     },
+    openOnboardingAsTask: (projectId) => {
+      getProject(db, projectId);
+      return deps.onboarding.openAsTask(projectId);
+    },
     commitOnboarding: (projectId, signal) => {
       getProject(db, projectId);
       return deps.onboarding.commit(projectId, signal);

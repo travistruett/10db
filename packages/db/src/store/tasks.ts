@@ -1610,6 +1610,7 @@ export function listOpenTaskTitles(
     eq(schema.tasks.projectId, projectId),
     eq(schema.tasks.status, TaskStatus.Open),
     isNull(schema.tasks.copySetupPassId),
+    isNull(schema.tasks.onboardingProjectId),
   );
   const titles = db
     .select({ title: schema.tasks.title })
@@ -1624,7 +1625,7 @@ export function listOpenTaskTitles(
 }
 
 /**
- * The project's tasks in board order. A removed (cancelled) task keeps its row but is not listed, nor is a pass copy's setup task.
+ * The project's tasks in board order. A removed (cancelled) task keeps its row but is not listed, nor is a pass copy's setup task or an onboarding repair's.
  * However many tasks there are, it reads in the same few queries: the tasks, the project and kinds, the
  * dependency edges, every task's latest run with its batch, and the project's passes.
  */
@@ -1638,6 +1639,7 @@ export function listTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
         eq(schema.tasks.projectId, projectId),
         ne(schema.tasks.status, TaskStatus.Cancelled),
         isNull(schema.tasks.copySetupPassId),
+        isNull(schema.tasks.onboardingProjectId),
       ),
     )
     .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))

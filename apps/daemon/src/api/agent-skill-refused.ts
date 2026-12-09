@@ -160,6 +160,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /projects/:projectId/onboarding',
   'POST /projects/:projectId/onboarding/background',
   'POST /projects/:projectId/onboarding/retry',
+  'POST /projects/:projectId/onboarding/task',
   'POST /projects/:projectId/onboarding/commit',
   'POST /projects/:projectId/onboarding/not-now',
   'POST /projects/:projectId/onboarding/stop',

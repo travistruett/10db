@@ -401,6 +401,8 @@ export async function createTestEngine(
      * stamps files and an adapter's calls, starts it at the system's time.
      */
     readonly clockStart?: Date;
+    /** `prove_app` and `cannot_work_out` for an onboarding repair's lane, as the daemon registers them. */
+    readonly onboardingTools?: Parameters<typeof createMcpHandler>[0]['onboardingTools'];
   } = {},
 ): Promise<TestEngine> {
   const repo = createTempRepo();
@@ -705,6 +707,7 @@ export async function createTestEngine(
       ...(setup.claims
         ? { claimWaitSliceMs: setup.claims.sliceMs, claimPollMs: setup.claims.pollMs }
         : {}),
+      ...(setup.onboardingTools ? { onboardingTools: setup.onboardingTools } : {}),
     }),
     hostname: '127.0.0.1',
     port: 0,

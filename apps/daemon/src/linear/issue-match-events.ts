@@ -6,7 +6,7 @@ import {
   type ProjectId,
   type TaskDto,
 } from '@10db/contracts';
-import { copySetupPassOf, getTask, linkedIssueKeys, type DbReader } from '@10db/db';
+import { getTask, isSetupTask, linkedIssueKeys, type DbReader } from '@10db/db';
 import type { EventBus, StateStore } from '../events';
 import type { Logger } from '../log';
 import { reporterBlockedBy } from './reporter-events';
@@ -46,8 +46,8 @@ export function subscribeIssueMatches(
     const id = TaskId.safeParse(event.entityId);
     if (!id.success) return;
     try {
-      // A pass copy's setup task is 10db's own errand, never the builder's issue.
-      if (copySetupPassOf(state.db, id.data) !== null) return;
+      // A setup task (a pass copy's, or an onboarding repair's) is 10db's own errand, never the builder's issue.
+      if (isSetupTask(state.db, id.data)) return;
       if (!linkableTask(state.db, getTask(state.db, id.data))) return;
     } catch (error) {
       log.warn(

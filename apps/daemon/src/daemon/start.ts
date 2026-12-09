@@ -793,7 +793,9 @@ import { runLsof } from '../lsof';
 import {
   createOnboarding,
   createProver,
+  createRepair,
   leftoversOf,
+  onboardingTools,
   STOPPED_SENTENCE,
   watchStacks,
   type Onboarding,
@@ -4656,9 +4658,29 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'linear-issue-match' }),
   });
   const linearImport = createLinearImport({ state, chat, signIns: linearSignIns });
+  // The setup session of a failed proof: a hidden lane on the project's account, with no Docker.
+  const onboardingRepair = createRepair({
+    state,
+    git,
+    runner: { cancel: (id) => createdRunner.cancel(id) },
+    accounts,
+    toolReady: projectQuestions.toolReady,
+    waitOf: (id) => queueWaits.get(id),
+    onWorkQueued: () => {
+      delivery.onWorkQueued();
+    },
+    worktreeRoot,
+    clock,
+    logger: logger.child({ component: 'onboarding-repair' }),
+    waitsAtHold: (id) => {
+      const kind = queueWaits.get(id)?.kind;
+      return kind === QueueWaitKind.Machine || kind === QueueWaitKind.Update;
+    },
+  });
   const onboarding = createOnboarding({
     state,
     git,
+    repair: onboardingRepair,
     clock,
     logger: logger.child({ component: 'onboarding' }),
     dataDir: opts.dataDir,
@@ -5631,6 +5653,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       serveWorktree: (input) =>
         worktreePreviews.serve({ ...input, avoid: listenPort === null ? [] : [listenPort] }),
       copySetup,
+      onboardingTools: (workstreamId) => onboardingTools({ db, onboarding }, workstreamId),
       signInSetup: {
         check: (projectId, command) => pictures.checkDevLogin(projectId, command),
         prove: (projectId, devLoginCommand, sha, forRun) =>

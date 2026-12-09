@@ -4,6 +4,7 @@ import {
   OnboardingRowState,
   OnboardingRunDto,
   OnboardingStep,
+  TaskId,
   type ProjectId,
 } from '@10db/contracts';
 import {
@@ -37,6 +38,8 @@ export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
   tip: z.string().nullable().default(null),
   /** The copy's start took over one of the builder's stacks: no repair tries it again as it was. */
   tookOver: z.boolean().default(false),
+  /** The Board task Open as a Task made of this run; one a run. */
+  openedTask: TaskId.nullable().default(null),
   /** The builder closed the proof's Inbox item without committing; the start page still offers Review. */
   notNow: z.boolean().default(false),
   /** A commit the builder asked for and that has not finished: what a restart looks for. */
@@ -128,6 +131,7 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
     tip: _tip,
     tookOver: _tookOver,
     notNow: _notNow,
+    openedTask: _openedTask,
     pending: _pending,
     closedSha: _closedSha,
     ...run
