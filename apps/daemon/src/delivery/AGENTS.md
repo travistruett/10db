@@ -22,12 +22,9 @@
 - A pass copy's failed step decides where Try Again goes (`retryPassCopy`): `app`, `setup_action` and `setup`
   start the app again, anything else makes the copy again; no setup session runs for a copy. `setup_action`
   is the `10db.json` setup action that runs before the app (`failStart`, from `PassAppUp.setupAction`).
-- **A pass whose app isn't worked out waits on Work It Out** (`work-it-out-gate.ts`), before `apps.ensure`, in
-  this order: `no_app` opens the pass with none; a proved draft changing `10db.json` alone runs in place of the
-  file (`PassApps.useDraft`); a proved or committed run with no usable file waits on the commit; a project not
-  worked out starts `Onboarding.start(…, Pass, { repair: true })`. A waiting copy is `ready` with wait
-  `work_it_out` and picks its app up (`pickUp`, from `onboarding.changed` and `project.changed`, and at start-up):
-  the wait clears, the app starts through `verify`, and held pictures are asked again.
+- **A pass whose app isn't worked out waits on Work It Out** (`work-it-out-gate.ts`, before `apps.ensure`; the
+  rule order is in its doc and test). A waiting copy is `ready` with wait `work_it_out` and picks its app up
+  (`pickUp`, on `onboarding.changed`, `project.changed` and at start-up).
 - `stalled-auto-merge.ts` merges what auto-merge left: `decisions/2026-12-03-10db-merges-a-pull-request-auto-merge-left-open.md`.
 - Read a lane tip with `laneTip`, not `branchTip`:
   `decisions/2026-12-04-a-done-lane-runs-branch-is-deleted-and-its-tip-kept-under-refs-10db.md`.
