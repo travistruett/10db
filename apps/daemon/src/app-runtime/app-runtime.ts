@@ -44,6 +44,7 @@ import {
 } from '../app-verify';
 import {
   stopCopyStack,
+  forgetParked,
   wakeCopyStack,
   type CopyJournal,
   type CopyOwner,
@@ -1502,12 +1503,19 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         forget(entry);
         return null;
       }
-      // A teardown may run a command inside the containers a stop parked.
-      if (entry.parked) await wakeCopyStack(delivery, entry.owner, stopping.signal);
       const { journal } = entry;
       const result = await retireCut(cutDeps, journal, {
         tearDown: entry.everStarted && teardown,
         signal: stopping.signal,
+        ...(entry.parked
+          ? {
+              parked: {
+                forget: (ids: readonly string[]) => forgetParked(delivery, entry.owner, ids),
+                // A teardown may run a command inside the containers a stop parked.
+                wake: () => wakeCopyStack(delivery, entry.owner, stopping.signal),
+              },
+            }
+          : {}),
         // A draft's teardown is not a run of the project's own.
         recorded: !(
           entry.target.kind === AppTargetKind.Onboarding && entry.target.file !== undefined

@@ -351,6 +351,7 @@ async function removeStack(
       });
       return true;
     case 'failed':
+      await forgetParked(ctx, { kind: 'batch', batchId: batch.id }, removed.ids);
       raise(
         ctx.inbox,
         batch.projectId,

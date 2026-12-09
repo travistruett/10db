@@ -115,6 +115,14 @@ export async function retireCut(
     readonly signal: AbortSignal;
     /** False for a teardown that is not a run of the project's own command; absent is true. */
     readonly recorded?: boolean;
+    /**
+     * The copy's parked stack. What the removal took away is forgotten, and what is left is started just
+     * before the teardown command runs, which may run inside it.
+     */
+    readonly parked?: {
+      forget(ids: readonly string[]): Promise<void>;
+      wake(): Promise<unknown>;
+    };
   },
 ): Promise<'removed' | 'aborted' | 'kept'> {
   let project: ProjectDto | null = null;
@@ -140,6 +148,18 @@ export async function retireCut(
           folder: journal.path,
         },
       );
+      if (removed.kind === 'removed' || removed.kind === 'failed')
+        await options.parked?.forget(removed.ids);
+      if (removed.kind === 'engine_down')
+        deps.inbox.notice({
+          projectId: project.id,
+          tier: CardTier.Notice,
+          taskId: null,
+          key: `copy-stack-engine-down:${journal.copyId}`,
+          tone: 'warning',
+          line: `Docker wasn't running, so 10db removed none of ${journal.copyName}'s containers`,
+          body: `${journal.copyName}'s Docker stack was not removed. Start Docker and remove it yourself if it is still there.`,
+        });
       if (removed.kind === 'failed') {
         deps.logger.warn(
           { copyId: journal.copyId, failures: removed.failures },
@@ -159,6 +179,7 @@ export async function retireCut(
     }
     if (options.tearDown && journal.teardownCommand !== null && existsSync(journal.path)) {
       try {
+        await options.parked?.wake();
         const torn = await deps.copyTeardown.run({
           project: projectAtCheckout(project, journal.path),
           batchId: null,

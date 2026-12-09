@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import { removeComposeStack, type ComposeEngine } from './compose-stacks';
 import { ContainerEngineError, distinctSockets, engineCall, isNoEngine } from './engine-call';
@@ -160,7 +161,12 @@ export function webBinding(
 export type StackRemoved =
   | { readonly kind: 'removed'; readonly ids: readonly string[] }
   | { readonly kind: 'none' | 'engine_down' }
-  | { readonly kind: 'failed'; readonly failures: readonly string[] };
+  | {
+      readonly kind: 'failed';
+      readonly failures: readonly string[];
+      /** Containers a part-way removal did take away, so a later wake does not start them. */
+      readonly ids: readonly string[];
+    };
 
 /**
  * Removes the copy's compose stack by its labels: containers, networks and volumes of `project` whose
@@ -180,6 +186,7 @@ export async function removeCopyStack(
       failures: [
         `listing ${copy.project}: ${error instanceof Error ? error.message : String(error)}`,
       ],
+      ids: [],
     };
   }
   if (listing.engineDown) return { kind: 'engine_down' };
@@ -187,7 +194,17 @@ export async function removeCopyStack(
   if (copy.folder === null) {
     const dirs = new Set(listing.containers.map((c) => c.workingDir));
     if (dirs.size > 1)
-      return { kind: 'failed', failures: [`${copy.project} runs from more than one folder`] };
+      return {
+        kind: 'failed',
+        failures: [`${copy.project} runs from more than one folder`],
+        ids: [],
+      };
+    if (dirs.has(null))
+      return {
+        kind: 'failed',
+        failures: [`${copy.project} has containers that name no folder`],
+        ids: [],
+      };
     mine = listing.containers;
   } else {
     const roots = [copy.folder, realOrSelf(copy.folder)];
@@ -195,6 +212,14 @@ export async function removeCopyStack(
       (c) =>
         c.workingDir !== null && roots.some((root) => isEqualOrUnder(c.workingDir ?? '', root)),
     );
+    // A folder that is gone can't be resolved to the real path its stack was labelled with. The project
+    // name is the copy's own, so a stack from one gone folder is the copy's.
+    if (mine.length === 0 && !existsSync(copy.folder)) {
+      const gone = listing.containers.filter(
+        (c) => c.workingDir !== null && !existsSync(c.workingDir),
+      );
+      if (new Set(gone.map((c) => c.workingDir)).size === 1) mine = gone;
+    }
   }
   if (mine.length === 0) return { kind: 'none' };
   const groups = new Map<string, { socket: string; workingDir: string }>();
@@ -210,9 +235,17 @@ export async function removeCopyStack(
     });
     failures.push(...done.failures);
   }
-  return failures.length > 0
-    ? { kind: 'failed', failures }
-    : { kind: 'removed', ids: mine.map((c) => c.id) };
+  if (failures.length === 0) return { kind: 'removed', ids: mine.map((c) => c.id) };
+  let ids: string[] = [];
+  try {
+    const left = new Set(
+      (await deps.stacks.containersOf(copy.project)).containers.map((c) => c.id),
+    );
+    ids = mine.filter((c) => !left.has(c.id)).map((c) => c.id);
+  } catch {
+    // What was taken away is unknown; the retry's wake reports what it can't start.
+  }
+  return { kind: 'failed', failures, ids };
 }
 
 /** The compose folder of a container in `list` that is not under any of `folders`; null when all are. */

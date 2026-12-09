@@ -5,6 +5,7 @@ import {
   COPY_JOURNAL_PREFIX,
   CopyJournal,
   TRY_PREFIX,
+  forgetParked,
   wakeCopyStack,
   type DeliveryContext,
 } from '../delivery';
@@ -63,8 +64,15 @@ export async function sweepJournals(input: {
     if (signal.aborted) return;
     if (input.live(journal.copyId)) continue;
     try {
-      await wakeCopyStack(delivery, { kind: 'copy', copyId: journal.copyId }, signal);
-      const result = await retireCut(cutDeps, journal, { tearDown: true, signal });
+      const owner = { kind: 'copy', copyId: journal.copyId } as const;
+      const result = await retireCut(cutDeps, journal, {
+        tearDown: true,
+        signal,
+        parked: {
+          forget: (ids) => forgetParked(delivery, owner, ids),
+          wake: () => wakeCopyStack(delivery, owner, signal),
+        },
+      });
       if (result === 'removed' && legacyKey !== null)
         delivery.state.write((w) => {
           deleteAppSetting(w, legacyKey);
