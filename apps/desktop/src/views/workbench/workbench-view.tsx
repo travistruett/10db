@@ -178,7 +178,7 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
   return (
     <>
       {props.search.workItOut === true ? (
-        <Paper withBorder radius="md" p="md" mb="md" aria-label="Work It Out">
+        <Paper withBorder radius="md" p="md" mb="md" aria-label="App Setup">
           <WorkItOut
             projectId={props.project.id}
             place="workbench"

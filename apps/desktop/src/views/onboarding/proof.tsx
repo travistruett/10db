@@ -39,7 +39,7 @@ function Facts({ proof }: { readonly proof: NonNullable<OnboardingRunDto['proof'
         layout="fixed"
         fz="sm"
         verticalSpacing="xs"
-        aria-label="What 10db worked out"
+        aria-label="What 10db set up"
       >
         <Table.Tbody>
           {rows.map(([label, text]) => (

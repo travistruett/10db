@@ -18,8 +18,8 @@ export function workItOutWaitWords(run: OnboardingRunDto | null): string {
       ? 'Pictures wait for 10db.json once its pull request merges'
       : 'Pictures wait for 10db.json: Commit it';
   if (run?.state === OnboardingState.Failed)
-    return `Pictures wait for Work It Out: ${run.failure?.sentence ?? "10db couldn't work out the app."}`;
-  return 'Pictures wait for Work It Out';
+    return `Pictures wait for app setup: ${run.failure?.sentence ?? 'App setup failed.'}`;
+  return 'Pictures wait for app setup';
 }
 
 /**
@@ -59,7 +59,7 @@ export function WorkItOutWait({
         </Text>
         {failed ? (
           <Button size="compact-xs" variant="default" loading={busy} onClick={() => void retry()}>
-            Work It Out
+            Set Up Again
           </Button>
         ) : null}
         <Button
@@ -69,7 +69,7 @@ export function WorkItOutWait({
             setOpen((now) => !now);
           }}
         >
-          {open ? 'Hide Checklist' : isRunning(run?.state) ? 'Show Checklist' : 'Review'}
+          {open ? 'Hide App Setup' : isRunning(run?.state) ? 'Show App Setup' : 'Review'}
         </Button>
       </Group>
       {refusal === null ? null : (

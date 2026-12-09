@@ -35,7 +35,7 @@ export function appStatusKind(status: ProjectAppStatusDto | undefined): AppStatu
 }
 
 const WORDS: Readonly<Record<AppStatusKind, string>> = {
-  running: 'Working out the app',
+  running: 'Setting up the app',
   working: 'The app works',
   failing: "The app doesn't work: open the Workbench's checklist",
   no_app: 'No app found',

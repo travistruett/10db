@@ -103,7 +103,7 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(page.getByRole('heading', { name: 'Welcome to 10db' })).toBeHidden();
 
   // The run goes on behind the Board: the sidebar's ring shows it, then the red ring of its failure.
-  await expect(page.getByRole('img', { name: 'Working out the app' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Setting up the app' })).toBeVisible();
   await expect(page.getByRole('img', { name: "The app doesn't work" })).toBeVisible({
     timeout: 120_000,
   });
@@ -112,7 +112,7 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   // The e2e daemon runs no browser, so the run ends at its start with a sentence and one Inbox item.
   await expect(checklist.getByText(/pictures need the sandbox's roots/)).toBeVisible();
   await page.goto('/inbox');
-  const item = page.getByRole('button', { name: /Couldn't work out e2e-first-run's/ });
+  const item = page.getByRole('button', { name: /App setup failed for e2e-first-run/ });
   await expect(item).toHaveCount(1);
 
   // A run that proved leaves a picture. No real run can here, so the run is seeded as proved, replacing its
@@ -134,10 +134,8 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
     { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
   );
   await page.reload();
-  await expect(page.getByRole('button', { name: /Couldn't work out/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /e2e-first-run's app is worked out/ })).toHaveCount(
-    1,
-  );
+  await expect(page.getByRole('button', { name: /App setup failed for/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /e2e-first-run's app is set up/ })).toHaveCount(1);
   // The start page is mounted with the checklist closed; its line opens the checklist through the address.
   await page.goto('/workbench');
   await expect(page.locator('[data-onboarding-state]')).toHaveCount(0);
@@ -163,9 +161,7 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
     }),
   ).toContain('make up');
   await page.goto('/inbox');
-  await expect(page.getByRole('button', { name: /e2e-first-run's app is worked out/ })).toHaveCount(
-    0,
-  );
+  await expect(page.getByRole('button', { name: /e2e-first-run's app is set up/ })).toHaveCount(0);
 
   // An icon uploaded in Settings > General shows in the switcher's tile, a reload keeps it, and Remove
   // brings the initials back. An SVG is refused by the window, and a file named as a PNG that is not

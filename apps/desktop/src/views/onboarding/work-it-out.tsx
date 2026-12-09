@@ -21,12 +21,12 @@ export interface WorkItOutProps {
 }
 
 const HEADINGS: Readonly<Record<OnboardingState, string>> = {
-  [OnboardingState.Noticing]: 'Working out the app',
-  [OnboardingState.Proving]: 'Working out the app',
+  [OnboardingState.Noticing]: 'Setting up the app',
+  [OnboardingState.Proving]: 'Setting up the app',
   [OnboardingState.Repairing]: "Fixing the app's setup",
-  [OnboardingState.Proved]: 'The app works in a copy',
-  [OnboardingState.Failed]: "Couldn't work out the app",
-  [OnboardingState.Committed]: 'The app is worked out',
+  [OnboardingState.Proved]: 'The app is set up',
+  [OnboardingState.Failed]: 'App setup failed',
+  [OnboardingState.Committed]: 'The app is set up',
   [OnboardingState.NoApp]: 'No app to work out',
 };
 
@@ -53,7 +53,7 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
     return (
       <Stack gap="xs" align="flex-start" data-place={place}>
         <Text size="sm" c="dimmed">
-          10db hasn't worked out this project's app yet.
+          10db hasn't set up this project's app yet.
         </Text>
         <Button
           loading={actions.start.isPending}
@@ -61,7 +61,7 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
             actions.start.mutate(true);
           }}
         >
-          Work It Out
+          Set Up the App
         </Button>
       </Stack>
     );
@@ -91,7 +91,7 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
           ) : null}
         </Group>
         {onHide === undefined ? null : (
-          <CloseButton size="sm" aria-label="Hide Checklist" onClick={onHide} />
+          <CloseButton size="sm" aria-label="Hide App Setup" onClick={onHide} />
         )}
       </Group>
       {running ? (
@@ -167,7 +167,7 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
               actions.start.mutate(false);
             }}
           >
-            Work It Out Again
+            Set Up Again
           </Button>
         </Group>
       ) : null}

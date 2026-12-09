@@ -7,7 +7,7 @@ buttons.
 
 - **One component, three places.** `WorkItOut place=add_project|workbench|settings`: the New Project modal after Create
   (`shell/new-project-modal.tsx`: closing it posts `background`), the Workbench start page inline (`work-it-out-line.tsx`
-  is its line: Work It Out, Review, Show Checklist; `?workItOut=true` opens it), and the top of Settings › App Preview.
+  is its line: Set Up the App, Review, Show App Setup; `?workItOut=true` opens it), and the top of Settings › App Preview.
 - **Rows** (`rows.tsx`) are a Mantine `Accordion` (multiple, chevron right): each control has the step's mark, name, a
   one-line dimmed summary and its time; the panel holds the detail (facts under Read the repository, the live last line,
   Show What It's Doing, which reads `…/log` every 2 s only while open). A running, fixing or failed step opens by
@@ -19,9 +19,9 @@ buttons.
   worked-out lines as a bordered vertical table, beside the picture in a bordered 16:10 frame (a skeleton while it
   loads) with its caption ("Home page · copy amber-fox at 843f148"); then a footer with the commit state on the left and
   Not Now, See the File and Commit 10db.json on the right (Not Now and Commit on a proved run only). Inline on the
-  Workbench the card closes itself (`onHide`, the ✕ named Hide Checklist), so the start bar's line shows only while
+  Workbench the card closes itself (`onHide`, the ✕ named Hide App Setup), so the start bar's line shows only while
   it is closed. **Failure** (`failure.tsx`): the step, a sentence, the masked tail
-  and Try Again. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
+  and Set Up Again. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
 - **Never blocking.** Keep Going in the Background posts `background`; the end reaches the sidebar mark
   (`shell/app-status-mark.tsx`, from `GET /app-status`), one Inbox item (`opens.to === 'onboarding'` opens the start
   page's checklist) and `desktop/notify-onboarding.ts` (a toast in front, a macOS notification behind, nothing while the

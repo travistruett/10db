@@ -9,14 +9,14 @@ export function workItOutLine(
   state: OnboardingState | null,
   health: AppPreviewHealthState,
 ): { readonly words: string; readonly action: string } | null {
-  if (isRunning(state)) return { words: 'Working out the app.', action: 'Show Checklist' };
+  if (isRunning(state)) return { words: 'Setting up the app.', action: 'Show App Setup' };
   if (state === OnboardingState.Proved) return { words: 'Not committed.', action: 'Review' };
   if (state === OnboardingState.NoApp) return null;
   if (state === OnboardingState.Failed)
-    return { words: "10db couldn't work out the app.", action: 'Work It Out' };
+    return { words: 'App setup failed.', action: 'Set Up Again' };
   if (state === OnboardingState.Committed) return null;
   if (health === AppPreviewHealthState.Failing || health === AppPreviewHealthState.Unchecked)
-    return { words: "The app isn't worked out yet.", action: 'Work It Out' };
+    return { words: "The app isn't set up yet.", action: 'Set Up the App' };
   return null;
 }
 

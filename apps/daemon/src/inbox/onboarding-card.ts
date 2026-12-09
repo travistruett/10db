@@ -18,7 +18,7 @@ function foldKey(projectId: ProjectId): string {
   return `onboarding:${projectId}`;
 }
 
-/** What each step is called in "Couldn't work out <project>'s <step>". */
+/** What each step is called in "App setup failed for <project>: <step>". */
 const STEP_WORDS: Readonly<Record<OnboardingStep, string>> = {
   [OnboardingStep.Read]: 'repository',
   [OnboardingStep.Copy]: 'copy',
@@ -63,8 +63,8 @@ export function onboardingCardInput(
     title: closed
       ? "10db.json's pull request was closed"
       : proved
-        ? `${projectName}'s app is worked out`
-        : `Couldn't work out ${projectName}'s ${STEP_WORDS[step]}`,
+        ? `${projectName}'s app is set up`
+        : `App setup failed for ${projectName}: ${STEP_WORDS[step]}`,
     body: closed
       ? `${projectName}'s 10db.json was closed without merging. The proof stands: Commit opens it again.`
       : proved
@@ -86,7 +86,7 @@ export function onboardingCardInput(
         : ['Read the repository.', 'Tried the draft in a throwaway copy.'],
       ifLeft: proved
         ? 'Nothing changes; pictures use the draft once a pass needs them.'
-        : 'Pictures stay off for this project until it is worked out.',
+        : 'Pictures stay off for this project until the app is set up.',
     },
     detail: {
       [CARD_OPENS]: {
@@ -139,8 +139,8 @@ export function projectFileChangedCardInput(
       when: 'the onboarding run is committed, run again or removed (onboarding)',
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `10db.json changed on ${base}: Work It Out again to use it`,
-    body: `${projectName}'s ${base} branch holds a 10db.json that 10db did not commit. Its commands would run in your folder, so 10db keeps using the last one until you work the app out again.`,
+    title: `10db.json changed on ${base}: Set Up Again to use it`,
+    body: `${projectName}'s ${base} branch holds a 10db.json that 10db did not commit. Its commands would run in your folder, so 10db keeps using the last one until you set the app up again.`,
     brief: {
       happened: `${projectName}'s ${base} branch has a 10db.json that 10db did not commit.`.slice(
         0,
@@ -151,7 +151,7 @@ export function projectFileChangedCardInput(
       ifLeft: 'Nothing changes; the last 10db.json stays in use.',
     },
     detail: {
-      [CARD_OPENS]: { to: 'onboarding', projectId, label: 'Work It Out' },
+      [CARD_OPENS]: { to: 'onboarding', projectId, label: 'Set Up the App' },
     },
     foldKey: `${foldKey(projectId)}:file-changed`,
     refresh: true,

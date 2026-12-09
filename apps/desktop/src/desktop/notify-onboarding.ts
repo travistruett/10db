@@ -67,7 +67,7 @@ export function listenForOnboardingClicks(onClick: (projectId: ProjectId) => voi
   };
 }
 
-/** What each step is called in "Couldn't work out <project>'s <step>", as the Inbox item names it. */
+/** What each step is called in "App setup failed for <project>: <step>", as the Inbox item names it. */
 const FAILED_STEP_WORDS: Readonly<Record<OnboardingStep, string>> = {
   [OnboardingStep.Read]: 'repository',
   [OnboardingStep.Copy]: 'copy',
@@ -86,19 +86,19 @@ export function onboardingEndedWords(
   switch (run.state) {
     case OnboardingState.Proved:
       return {
-        title: `${projectName}'s app is worked out`,
+        title: `${projectName}'s app is set up`,
         body: 'The signed-in picture of its first page is ready to see.',
       };
     case OnboardingState.Committed:
       return {
-        title: `${projectName}'s app is worked out`,
+        title: `${projectName}'s app is set up`,
         body: 'Its 10db.json is committed.',
       };
     case OnboardingState.Failed:
       // A run the builder stopped needs no telling.
       if (run.failure?.sentence.startsWith('You stopped it') === true) return null;
       return {
-        title: `Couldn't work out ${projectName}'s ${FAILED_STEP_WORDS[run.failure?.step ?? OnboardingStep.Page]}`,
+        title: `App setup failed for ${projectName}: ${FAILED_STEP_WORDS[run.failure?.step ?? OnboardingStep.Page]}`,
         body: run.failure?.sentence ?? 'A step failed.',
       };
     case OnboardingState.Noticing:
