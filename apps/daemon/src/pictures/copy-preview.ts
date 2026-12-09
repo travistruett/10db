@@ -72,14 +72,15 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
     return batchId !== null && getBatch(deps.db, batchId).branch !== null;
   };
 
-  /** The page the task holds that Try It opens: its first page area, with its route (the app's root when none). */
-  const pageOf = (taskId: TaskId): TryItPage | null => {
+  /** The page Try It opens: the task's first page area with its route, else the app's root (an empty area). */
+  const pageOf = (taskId: TaskId): TryItPage => {
     const task = getTask(deps.db, taskId);
-    const area = getProject(deps.db, task.projectId).areas.find(
+    const project = getProject(deps.db, task.projectId);
+    const area = project.areas.find(
       (one) => one.role === AreaRole.Page && task.areas.includes(one.name),
     );
     return area === undefined
-      ? null
+      ? { area: '', label: project.name, route: '/' }
       : { area: area.name, label: pageLabel(area), route: area.route ?? '/' };
   };
 
@@ -104,7 +105,7 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
           signedIn: opened.signedIn,
           copyId: opened.copyId,
           signedOutBecause: opened.signedOutBecause,
-          route: pageOf(taskId)?.route ?? null,
+          route: pageOf(taskId).route,
         }
       : { ok: false, problem: opened.problem, ask: opened.ask };
   }
@@ -113,7 +114,6 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
     async stateOf(taskId) {
       const page = pageOf(taskId);
       const none = { expect: null, page, committedOnly: false, state: TaskPreviewState.None };
-      if (page === null) return none;
       const target = { kind: AppTargetKind.Task, taskId } as const;
       const expect = deps.runtime.expect(target);
       const base = { expect, page, committedOnly: false };

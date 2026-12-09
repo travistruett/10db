@@ -35,13 +35,13 @@ export const AppExpect = z.strictObject({
 });
 export type AppExpect = z.infer<typeof AppExpect>;
 
-/** The page a task's Try It opens: its page area's name, its label and its route. */
+/** The page a task's Try It opens: its page area's name, its label and its route; the app's root (no area) when it holds none. */
 export const TryItPage = z.strictObject({ area: z.string(), label: z.string(), route: z.string() });
 export type TryItPage = z.infer<typeof TryItPage>;
 
 export const TaskPreviewDto = z.strictObject({
   expect: AppExpect.nullable(),
-  /** The page Try It opens; null when the task holds no page area, so there is no Try It. */
+  /** The page Try It opens. */
   page: TryItPage.nullable(),
   /** Whether the app is cut from the task's committed work alone, which the card says. */
   committedOnly: z.boolean(),
@@ -68,7 +68,7 @@ export const TaskPreviewOpenDto = z.discriminatedUnion('ok', [
     /** The copy whose app opened: the Preview window's own sign-in and cookie store are keyed by it. */
     copyId: CopyId,
     signedOutBecause: z.string().nullable(),
-    /** The page's route to open the Preview on; null when the task holds no page. */
+    /** The page's route to open the Preview on. */
     route: z.string().nullable(),
   }),
   z.strictObject({ ok: z.literal(false), problem: z.string(), ask: AppBudgetAsk.nullable() }),
