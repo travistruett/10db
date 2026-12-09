@@ -36,6 +36,8 @@ const sandbox: LaneSandboxSpec = {
   shellEnv: {},
   disallowedTools: [],
   secretPatterns: [],
+  openReads: null,
+  closedSettings: null,
   askRules: ['Read(//secret/**)'],
 };
 

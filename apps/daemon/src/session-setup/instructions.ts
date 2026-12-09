@@ -6,6 +6,7 @@ import { readFrontmatter } from '../sandbox';
 import { readRepoConfigFile, RepoConfigFileError, REPO_CONFIG_MAX_BYTES } from '../sessions';
 import { readCheckoutFile } from './checkout-file';
 import { stripBlockComments } from './html-comments';
+import { expandImports, type ImportRules } from './imports';
 import type { LeftOut } from './left-out';
 
 /** The most instruction text 10db puts in a session's system prompt; whole files past it are left out. */
@@ -52,10 +53,21 @@ interface InstructionsInput {
   readonly laneWritable: readonly string[];
   /** The globs of the task's areas, which a path-scoped rule must name to load; null loads every rule. */
   readonly scope: readonly string[] | null;
+  /**
+   * Present, each file's `@path` imports are inlined as Claude Code does, judged by these rules (a chat's).
+   * Absent: none is expanded, as in a lane's text.
+   */
+  readonly imports?: ImportRules;
 }
 
 type Candidate =
-  | { readonly label: string; readonly source: string; readonly content: string }
+  | {
+      readonly label: string;
+      readonly source: string;
+      readonly content: string;
+      /** The file's real path, which its relative imports resolve from. */
+      readonly real: string;
+    }
   | { readonly source: string; readonly refused: string };
 
 /** A source in order, read only when the text still has room for it. */
@@ -84,7 +96,14 @@ function checkoutFile(checkoutReal: string, source: string, label: string): Pend
     load: () => {
       try {
         const read = readCheckoutFile(checkoutReal, source, REPO_CONFIG_MAX_BYTES);
-        return read === null ? null : { label, source, content: read.bytes.toString('utf8') };
+        return read === null
+          ? null
+          : {
+              label,
+              source,
+              content: read.bytes.toString('utf8'),
+              real: join(checkoutReal, source),
+            };
       } catch (error) {
         if (error instanceof RepoConfigFileError) return { source, refused: error.message };
         throw error;
@@ -167,7 +186,7 @@ function yoursCandidate(home: string, laneWritable: readonly string[]): Candidat
     const content = readRepoConfigFile(real);
     return content === null
       ? { source: YOURS, refused: 'it leads nowhere' }
-      : { label: 'Your instructions', source: YOURS, content };
+      : { label: 'Your instructions', source: YOURS, content, real };
   } catch (error) {
     if (error instanceof RepoConfigFileError) return { source: YOURS, refused: error.message };
     throw error;
@@ -178,7 +197,8 @@ function yoursCandidate(home: string, laneWritable: readonly string[]): Candidat
  * The project's and the builder's instructions as one text, in the order Claude Code would read them,
  * without block HTML comments. A rule whose `paths:` name none of the scope's globs is left out, as
  * Claude Code loads one only for matching files; a rule's frontmatter is never inlined. `@path` imports
- * are not expanded.
+ * are expanded only with `imports` (a chat's): each target is judged by those rules, and what they refuse
+ * is replaced by one line saying why.
  */
 export function readInstructions(input: InstructionsInput): Instructions {
   const pending: Pending[] = [];
@@ -190,6 +210,7 @@ export function readInstructions(input: InstructionsInput): Instructions {
   const leftOut: LeftOut[] = [];
   let length = PRECEDENCE_LINE.length;
   let full = false;
+  const seen = new Set<string>();
   for (const next of pending) {
     if (full) {
       leftOut.push({ what: next.source, why: OVER_THE_CAP });
@@ -201,8 +222,25 @@ export function readInstructions(input: InstructionsInput): Instructions {
       leftOut.push({ what: candidate.source, why: candidate.refused });
       continue;
     }
-    const content = stripBlockComments(candidate.content).trim();
-    const section = `## ${candidate.label} (${candidate.source})\n\n${content}`;
+    const stripped = stripBlockComments(candidate.content).trim();
+    const heading = `## ${candidate.label} (${candidate.source})\n\n`;
+    const content =
+      input.imports === undefined
+        ? stripped
+        : expandImports({
+            text: stripped,
+            from: candidate.real,
+            kind: candidate.source === YOURS ? 'yours' : 'project',
+            checkout: input.checkout,
+            home: input.home,
+            rules: input.imports,
+            room: Math.max(
+              0,
+              INSTRUCTIONS_MAX_CHARS - (length + 2 + heading.length + stripped.length),
+            ),
+            seen,
+          }).text;
+    const section = `${heading}${content}`;
     if (length + 2 + section.length > INSTRUCTIONS_MAX_CHARS) {
       full = true;
       leftOut.push({ what: candidate.source, why: OVER_THE_CAP });

@@ -2,7 +2,7 @@ export { areaOverlaps, holdsOwner, owningClaim } from './owning-claim';
 export { judgeToolUse, type FileAccessJudge, type GuardVerdict } from './judge';
 export { stringField } from './tool-input';
 export { editPathOf, isEditTool } from './edit-path';
-export { CLASSIFIER_TOOLS, judgePreToolUse } from './pre-tool-use';
+export { CLASSIFIER_TOOLS, judgePreToolUse, readsEndlessFile } from './pre-tool-use';
 export { CLAUDE_TOOLS_REVIEWED } from './reviewed-tools';
 export { expandBraces } from './braces';
 export {
@@ -31,7 +31,7 @@ export {
   stripCommandPrefixes,
   type ShellSegment,
 } from './shell-words';
-export { READ_COMMANDS, readOnlyShellRefusal } from './read-only';
+export { laneReadOnlyWords, READ_COMMANDS, readOnlyShellRefusal } from './read-only';
 export { protectedPaths, type ProtectedPath } from './account-rules';
 export { EQUALS_EXPANSION, plainCommandWords } from './plain-command';
 export { plainWordReadings } from './command-forms';

@@ -71,6 +71,14 @@ export const SecondOpinionBody = z.object({
   landed: z.array(z.object({ index: z.int(), findingId: ShapeFindingId, rowKey: BriefKey })),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
+  /**
+   * What the answer's reviewer session used, known once its turn has ended. `costUsd` is null when the
+   * provider reports no dollar cost.
+   */
+  usage: z
+    .object({ tokens: z.int().positive(), costUsd: z.number().positive().nullable() })
+    .nullable()
+    .default(null),
 });
 export type SecondOpinionBody = z.infer<typeof SecondOpinionBody>;
 

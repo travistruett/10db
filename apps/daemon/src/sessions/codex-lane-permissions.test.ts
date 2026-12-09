@@ -2,7 +2,7 @@ import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
-import type { LaneSandboxSpec } from '../sandbox';
+import { ENV_NAME_DENIES, OpenReadsScope, type LaneSandboxSpec } from '../sandbox';
 import { lanePermissions } from './codex-lane-permissions';
 
 let root: TempDir;
@@ -54,6 +54,8 @@ function spec(
     shellEnv: {},
     disallowedTools: [],
     secretPatterns,
+    openReads: null,
+    closedSettings: null,
     askRules: [],
   };
 }
@@ -110,6 +112,18 @@ describe('lanePermissions and the setup reads', () => {
     mkdirSync(join(checkout, '.git'));
     mkdirSync(join(checkout, '.agents'));
     expect(filesystem([], denyWrite())).toMatchObject(expected());
+  });
+
+  // Value: protects=a read-only session whose checkout lies under a denied root (a second opinion's
+  // context folder, under 10db's data dir) only reads it on Codex; fails_when=the checkout's write
+  // grant outlives its denyWrite because the path sits under a denyRead root; why_new=sandbox core;
+  // no_claim=that Codex's kernel applies the entry.
+  it('maps a read-only checkout under a denied root to read', () => {
+    checkout = join(home, '.claude', 'second-opinions', 'sop_1');
+    mkdirSync(checkout, { recursive: true });
+    const entries = filesystem([], [checkout]);
+    expect(entries[checkout]).toBe('read');
+    expect(entries[join(home, '.claude')]).toBe('deny');
   });
 });
 
@@ -188,5 +202,62 @@ describe('lanePermissions and the toolchain listings', () => {
       [`${installs}/*/*/[Ll][Ii][Bb]/[Nn][Oo][Dd][Ee]_[Mm][Oo][Dd][Uu][Ll][Ee][Ss]/[Nn][Pp][Mm]/[Nn][Pp][Mm][Rr][Cc]`]:
         'deny',
     });
+  });
+});
+
+describe('lanePermissions and an open chat', () => {
+  // A chat's `machine` profile has no `/` deny: the Mac reads but its denies, which Codex gets as paths and globs.
+  it('opens the machine, keeps secrets and closed regions denied, and adds no read over a sibling', () => {
+    const sibling = join(dirname(checkout), 'sibling');
+    mkdirSync(sibling);
+    const template = join(checkout, '.env.example');
+    const skills = join(home, '.claude', 'skills');
+    const store = join(home, '.ssh');
+    const library = join(home, 'Library');
+    const closed = spec([]);
+    const open: LaneSandboxSpec = {
+      ...closed,
+      settings: {
+        ...closed.settings,
+        filesystem: {
+          ...closed.settings.filesystem,
+          denyRead: [
+            ...ENV_NAME_DENIES,
+            join(home, '.claude'),
+            store,
+            library,
+            join(sibling, '.env'),
+          ],
+          allowRead: [skills, template],
+        },
+      },
+      openReads: {
+        scope: OpenReadsScope.Machine,
+        projects: [],
+        secretFiles: [join(sibling, '.env')],
+        credentialStores: [store],
+        closedRegions: [library],
+        templates: [template],
+      },
+      closedSettings: closed.settings,
+    };
+    const entries = (sandbox: LaneSandboxSpec): Record<string, unknown> => {
+      const lane = lanePermissions(sandbox)['lane'];
+      if (typeof lane !== 'object' || lane === null || !('filesystem' in lane))
+        throw new Error('no lane');
+      return { ...(lane.filesystem as Record<string, unknown>) };
+    };
+    const fs = entries(open);
+    expect(fs[':root']).toBe('read');
+    expect(fs['/**/.[Ee][Nn][Vv]*']).toBe('deny');
+    expect(fs['/**/.[Ee][Nn][Vv]*/*']).toBe('deny');
+    expect(fs['/**/.[Dd][Ee][Vv].[Vv][Aa][Rr][Ss]*']).toBe('deny');
+    expect(fs[store]).toBe('deny');
+    expect(fs[library]).toBe('deny');
+    expect(fs[join(sibling, '.env')]).toBe('deny');
+    expect(fs[skills]).toBe('read');
+    // Codex's deny glob beats a read of a template, so none is granted; a plain allow adds nothing.
+    expect(fs[template]).toBeUndefined();
+    expect(entries(closed)[':root']).toBeUndefined();
   });
 });

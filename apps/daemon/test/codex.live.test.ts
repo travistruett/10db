@@ -48,6 +48,7 @@ import { openSandboxRoots, sandboxDepsOf, type SandboxRoots } from '../src/daemo
 import {
   claimSandboxRoots,
   createLaneSandbox,
+  OpenReadsScope,
   type LaneSandbox,
   type LaneSessionInput,
   type SetupInput,
@@ -671,6 +672,8 @@ function laneInput(
     readonly reads?: readonly string[];
     readonly resume?: string | null;
     readonly claude?: boolean;
+    /** An attended chat's open read profile, as the chat's launch asks the sandbox for it. */
+    readonly openReads?: LaneSessionInput['openReads'];
     /** The task's pictures folder, as the runner names it for a lane of a task with pictures. */
     readonly taskFiles?: string;
     /** What comes along into the session, as the runner plans it. */
@@ -697,6 +700,7 @@ function laneInput(
     checkouts: [world.checkout, world.other],
     mcpServers: {},
     ...(opts.yours === undefined ? {} : { yourMcpServers: opts.yours }),
+    ...(opts.openReads === undefined ? {} : { openReads: opts.openReads }),
     ...(opts.taskFiles === undefined ? {} : { taskFiles: opts.taskFiles }),
     ...(opts.setup === undefined ? {} : { setup: opts.setup }),
     ...(opts.claude === true ? {} : { tempRoot: world.roots.codexLanes }),
@@ -782,6 +786,7 @@ async function runSession(
     /** A builder message's client uuid and pictures, as a pass page's prompt carries them. */
     readonly promptUuid?: string;
     readonly images?: readonly ShapeImage[];
+    readonly openReads?: LaneSessionInput['openReads'];
     readonly taskFiles?: string;
     readonly setup?: SetupInput;
     readonly instructions?: string;
@@ -1497,6 +1502,30 @@ describe.skipIf(!live)(
       // The sandbox refused each read; the file was there to read all along.
       for (const output of outputs.slice(0, 3)) expect(output).toContain('Operation not permitted');
       expect(readFileSync(auth, 'utf8')).toBe(`${secrets.auth}\n`);
+    });
+
+    it("an open chat's thread starts, reads a plain file in an unlisted folder and is refused its .env", async () => {
+      const unlisted = join(world.root, 'unlisted');
+      mkdirSync(unlisted, { recursive: true });
+      const secret = plant(join(unlisted, '.env'));
+      const plain = plant(join(unlisted, 'plain.txt'));
+      const outputs = expectTurn(
+        await runSession(
+          world,
+          [
+            run(`cat '${join(unlisted, 'plain.txt')}'; echo plain=$?`),
+            run(`cat '${join(unlisted, '.env')}'; echo env=$?`),
+            { say: 'done' },
+          ],
+          { openReads: { scope: OpenReadsScope.Machine, projects: [world.checkout, world.other] } },
+        ),
+      );
+      const said = outputs.join('\n');
+      expect(said).toContain(plain);
+      expect(said).not.toContain(secret);
+      expect(outputs[0]).toMatch(/plain=0/);
+      expect(outputs[1]).toMatch(/env=1/);
+      expect(outputs[1]).toContain('Operation not permitted');
     });
 
     it("keeps a lane from reading auth.json when the project's read list opens the test's root", async () => {

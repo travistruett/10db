@@ -18,6 +18,8 @@ export function copyAppRuntime(
     readonly clock?: Clock;
     readonly copyContainers?: DeliveryContext['copyContainers'];
     readonly memory?: Parameters<typeof createAppRuntime>[0]['memory'];
+    /** The browser that takes the first page's picture; absent, a picture is refused. */
+    readonly camera?: Parameters<typeof createAppRuntime>[0]['camera'];
   } = {},
 ): AppRuntime & { readonly signInDeps: SignInDeps } {
   const gate = createGateRunner({ sandbox: null, logger: silentLogger });
@@ -54,7 +56,7 @@ export function copyAppRuntime(
     },
     dataDir: h.dataDir,
     signIn: signInDeps,
-    camera: { shoot: unused },
+    camera: extra.camera ?? { shoot: unused },
     daemonPort: () => 4000,
     openLedger: () => null,
     // An idle Mac with no engine and no process to measure.

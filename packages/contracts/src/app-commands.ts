@@ -7,8 +7,7 @@ import { COPY_ID_VARIABLE } from './local-copy';
 // which copy it runs for (`TENDB_COPY_ID`, unset in the builder's own folder), where the app answers
 // (`TENDB_APP_URL`) and the port (`PORT`), and adapts by itself.
 
-/** The longest command a project setting holds: a copy's app command may carry a proxy and a dev server. */
-export const PROJECT_COMMAND_MAX_CHARS = 6000;
+export { PROJECT_COMMAND_MAX_CHARS } from './project-command-length';
 
 /**
  * What each of a project's commands is for: its three app commands, and the setup action only the

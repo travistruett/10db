@@ -181,6 +181,24 @@
           },
           "additionalProperties": false
         },
+        "task_pictures": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "floor": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        },
         "task_area": {
           "type": "object",
           "properties": {

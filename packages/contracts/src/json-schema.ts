@@ -413,6 +413,7 @@ import {
   YourMcpServerDto,
 } from './your-mcp';
 import { SkippedActionDto } from './skipped-actions';
+import { OnboardingRunDto, OnboardingStartBody, ProjectAppStatusDto } from './onboarding';
 import { ToolCallView } from './tool-call-view';
 import {
   DraftSecondOpinionInput,
@@ -457,6 +458,9 @@ const laneBrowserSchemas: Record<string, z.ZodType> = {
 /** Every schema visible outside the daemon, keyed by the file stem of its generated JSON Schema. */
 export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'health-response': HealthResponse,
+  'onboarding-run-dto': OnboardingRunDto,
+  'onboarding-start-body': OnboardingStartBody,
+  'project-app-status-dto': ProjectAppStatusDto,
   'health-public-response': HealthPublicResponse,
   'device-dto': DeviceDto,
   'pairing-code-dto': PairingCodeDto,

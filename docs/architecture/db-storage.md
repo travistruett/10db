@@ -79,6 +79,9 @@ these stores. Add a line here when a migration adds or changes a store.
   `putItem` stores an item under a caller's id, or updates it there. The explore queue is read from rows:
   `listQueuedTurnStarters` (builder messages and prompted presses neither pushed nor delivered) and
   `listPushedTurnStarters` (handed to a session, not taken); `openTurnMarker` is the open "Send now" line.
+  Migration 0178 (generated) adds the partial index `conversation_items_second_opinion_idx`
+  (`created_at, seq WHERE kind = 'second_opinion'`), read at boot by `listRunningSecondOpinionItems` for the second
+  opinions a restart left Running.
 - Skipped calls, migration 0081 (generated; trust line §5, T4): `skipped_actions` (what an unattended lane skipped
   or was answered at once: tool, tool use id, `call_key`, summary and whether it was cut, `SkipKind`, `limit_name`
   rather than the reserved `limit`, reason, source; a record) keeps one row per `tool_use_id` in a run through a

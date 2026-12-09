@@ -7,6 +7,7 @@ import {
   type InstalledPlugin,
 } from './installed-plugins';
 import { readInstructions, type Instructions } from './instructions';
+import type { ImportRules } from './imports';
 import { leftOutFrom, SWITCHED_OFF_REASON, type LeftOut } from './left-out';
 import { readProjectDefinitions } from './project-definitions';
 import { setupSkillOverrides } from './skill-listing';
@@ -54,6 +55,26 @@ function pluginsToLoad(
   );
   const load = installed.filter((p) => switches.plugins[p.id] ?? p.enabledInClaude);
   return load.map((p) => ({ id: p.id, path: p.installPath }));
+}
+
+/**
+ * A chat's instructions with their `@` imports expanded, judged by `imports` (the session's own file access);
+ * the same files and switches as `planSessionSetup` reads.
+ */
+export function readChatInstructions(
+  args: Pick<PlanArgs, 'home' | 'checkout' | 'switches' | 'laneWritable'> & {
+    readonly imports: ImportRules;
+  },
+): Instructions {
+  return readInstructions({
+    checkout: args.checkout,
+    home: args.home,
+    project: args.switches.projectInstructions,
+    yours: args.switches.yourInstructions,
+    laneWritable: args.laneWritable,
+    scope: null,
+    imports: args.imports,
+  });
 }
 
 /** What the trust switches bring into one session from the builder's home and the project's checkout. */

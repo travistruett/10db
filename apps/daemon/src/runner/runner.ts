@@ -904,6 +904,9 @@ export interface RunnerOptions {
   readonly holdWaits?: {
     held(id: WorkstreamId, hold: HoldReason): void;
     endHeld(id: WorkstreamId): void;
+    /** The lane's first session waits for its before picture; `endPictureBefore` says it no longer does. */
+    pictureBefore?(id: WorkstreamId): void;
+    endPictureBefore?(id: WorkstreamId): void;
   };
   /**
    * Told each lane session's temp dir while it runs and when it is gone, so the load guard can name
@@ -4434,10 +4437,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (opts.awaitBeforePicture) {
       const waiting = new AbortController();
       ctl.holdAbort = waiting;
+      opts.holdWaits?.pictureBefore?.(id);
       try {
         await opts.awaitBeforePicture(task, waiting.signal);
       } finally {
         ctl.holdAbort = null;
+        opts.holdWaits?.endPictureBefore?.(id);
       }
       const stoppedWhileWaiting = stopRequested(ctl);
       if (stoppedWhileWaiting)

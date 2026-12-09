@@ -28,11 +28,19 @@ import {
   EMPTY_SETUP,
   fileAccessJudge,
   laneWritableRoots,
+  openReadsFor,
+  OpenReadsScope,
   SYSTEM_TEMP_ROOTS,
+  type FileAccessContext,
   type LaneSandbox,
   type LaneSession,
 } from '../sandbox';
-import { leftOutNote, planSessionSetup, yourMcpForSession } from '../session-setup';
+import {
+  leftOutNote,
+  planSessionSetup,
+  readChatInstructions,
+  yourMcpForSession,
+} from '../session-setup';
 import {
   skippedServersNote,
   splitProjectMcp,
@@ -208,10 +216,11 @@ function sessionReads(deps: Omit<SessionReadDeps, 'laneSandbox'>) {
       systemTempRoots: SYSTEM_TEMP_ROOTS,
     }).map((root) => root.path);
     // Read when each session is prepared: a switch flipped meanwhile applies from the next one.
+    const switches = trustSwitchesFor(state.db, project.id, warnInvalidTrust(logger));
     const setupPlan = planSessionSetup({
       home: deps.builderHome,
       checkout: project.repoPath,
-      switches: trustSwitchesFor(state.db, project.id, warnInvalidTrust(logger)),
+      switches,
       laneWritable: writableRoots,
       scope: null,
     });
@@ -268,6 +277,8 @@ function sessionReads(deps: Omit<SessionReadDeps, 'laneSandbox'>) {
       instructions,
       yours,
       yourServers,
+      switches,
+      writableRoots,
     };
   }
 
@@ -352,6 +363,35 @@ function brokersCalls(harness: Provider): boolean {
   }
 }
 
+/** How much of the Mac an open chat's commands read on `harness`, by whether its sandbox takes the name glob. */
+function readsScope(harness: Provider): OpenReadsScope {
+  return HARNESS_TRAITS[harness].takesNameDenyGlob
+    ? OpenReadsScope.Machine
+    : OpenReadsScope.Projects;
+}
+
+/**
+ * The file-tool context a Full access relay's imports are judged on: the session's own, with the open read
+ * set the chat's would get, so a relay and a chat judge the same targets alike. A walk that can't finish
+ * leaves the closed context, as it leaves a chat on the closed profile.
+ */
+async function judgingContext(
+  session: LaneSession,
+  input: ShapePrepareInput,
+  world: { readonly projects: readonly string[]; readonly checkouts: readonly string[] },
+): Promise<FileAccessContext> {
+  const found = await openReadsFor({
+    checkout: session.fileAccess.checkout,
+    projects: world.projects,
+    home: session.fileAccess.home,
+    scope: readsScope(input.harness),
+    needed: [session.fileAccess.home, ...world.checkouts, session.tmpDir],
+  });
+  return found.kind === 'open'
+    ? { ...session.fileAccess, openReads: found.reads }
+    : session.fileAccess;
+}
+
 export function createShapePreparer(
   deps: SessionReadDeps,
 ): (input: ShapePrepareInput) => Promise<ShapePrepared> {
@@ -369,22 +409,36 @@ export function createShapePreparer(
       instructions,
       yours,
       yourServers,
+      switches,
+      writableRoots,
     } = await plan(project);
     let session: LaneSession;
+    // An attended chat's commands read the Mac but secrets. A Full access relay builds no profile from it.
+    const opensReads = input.chat === true && input.relayOnly !== true;
     try {
       session = await deps.laneSandbox.forSession({
-        setup: setupPlan.input,
+        // A session sent no repository gets none of the builder's skill folders either.
+        ...(input.repository === false ? { repository: false } : { setup: setupPlan.input }),
         project:
           input.checkout === undefined ? project : projectAtCheckout(project, input.checkout),
         env: input.env,
-        // A conversation has no workstream: only the project's own rules hold.
-        rules: listPermissionRules(state.db, project.id, null),
+        // A conversation has no workstream: only the project's own rules hold. A session sent no
+        // repository gets none: a stored read path or host is the project's, not its context folder's.
+        rules: input.repository === false ? [] : listPermissionRules(state.db, project.id, null),
         resumeProviderSessionId: input.resumeProviderSessionId,
         configDir: sessionConfigDir(input.harness, input.env, homedir()),
         checkouts: allCheckouts(state.db),
         mcpServers: servers.stdio,
         yourMcpServers: yours.stdio,
         readOnly: input.writes !== true,
+        ...(opensReads
+          ? {
+              openReads: {
+                scope: readsScope(input.harness),
+                projects: listProjects(state.db).map((candidate) => candidate.repoPath),
+              },
+            }
+          : {}),
         ...(input.unsandboxedAsk === undefined ? {} : { allowUnsandboxedCommands: true }),
         ...(input.planFiles === undefined ? {} : { planFiles: input.planFiles }),
         // The agent that runs the session, and a ChatGPT session's temp root, as its lane's would be.
@@ -396,6 +450,7 @@ export function createShapePreparer(
       withoutLaneSandbox(input.harness);
       return {
         sandbox: null,
+        openReads: null,
         projectMcpServers: {},
         yourMcpServers: {},
         claudeConnectors: false,
@@ -475,8 +530,41 @@ export function createShapePreparer(
         INSTEAD,
       );
       let tracked = false;
+      const importAccess =
+        input.relayOnly === true
+          ? await judgingContext(sandboxed, input, {
+              projects: listProjects(state.db).map((candidate) => candidate.repoPath),
+              checkouts: allCheckouts(state.db),
+            })
+          : undefined;
+      // A chat's instructions expand their `@` imports, judged by the file access its own tools have; a relay's
+      // is the judging-only context, since its session has no sandbox of its own. Other sessions' texts
+      // stay as the setup plan read them.
+      const chatInstructions =
+        input.chat === true
+          ? readChatInstructions({
+              home: deps.builderHome,
+              checkout: project.repoPath,
+              switches,
+              laneWritable: writableRoots,
+              imports: {
+                fileAccess: importAccess ?? sandboxed.fileAccess,
+                laneWritable: writableRoots,
+              },
+            }).text
+          : instructions;
       return {
         sandbox: sandboxed.spec,
+        openReads: sandboxed.openReads,
+        ...(sandboxed.openReads === null
+          ? {}
+          : {
+              openReadsSecrets: {
+                files: sandboxed.fileAccess.secretFiles ?? [],
+                patterns: sandboxed.fileAccess.secretPatterns ?? [],
+              },
+            }),
+        ...(importAccess === undefined ? {} : { importAccess }),
         commands: {
           protectedPaths: deps.protectedPaths,
           fileAccess: fileAccessJudge(sandboxed.fileAccess),
@@ -489,6 +577,19 @@ export function createShapePreparer(
           [
             problem,
             skipped,
+            session.openReadsClosed === undefined
+              ? null
+              : `Note from 10db: this chat's commands read the project only (${session.openReadsClosed}), not the whole Mac.`,
+            session.openReads?.scope === OpenReadsScope.Projects
+              ? "Note from 10db: this chat's commands read your registered projects, not the whole Mac, and a .env* file made in a project after the session started is readable until the next session. Your file tools read your registered projects except their secrets; other folders need Full access."
+              : null,
+            session.openReads?.scope === OpenReadsScope.Machine
+              ? `Note from 10db: You can read files anywhere on this Mac except secrets (.env files, keys, credential stores, ~/Library, 10db's data). To search outside this project, run rg in a command; Grep searches the project only.${
+                  HARNESS_TRAITS[input.harness].templatesOpenWithNameDenyGlob
+                    ? ''
+                    : ' .env.example templates are closed to commands; read them with Read.'
+                }`
+              : null,
             leftOutNote([
               ...setupPlan.leftOut,
               ...sandboxed.setup.leftOut,
@@ -499,7 +600,7 @@ export function createShapePreparer(
             .filter((line) => line !== null)
             .join('\n\n') || null,
         credentialsExpireAt: earliestExpiry(projectMcp),
-        instructions,
+        instructions: chatInstructions,
         setup: sandboxed.setup,
         canUseTool: broker,
         readRequest: createReadRequest(
@@ -569,7 +670,7 @@ export function createFullAccessPreparer(
     let relayNote: string | null = null;
     if (input.relay && relayed !== null) {
       try {
-        base = await relayed({ ...input, writes: true });
+        base = await relayed({ ...input, writes: true, relayOnly: true });
       } catch (error) {
         // The session starts without the builder's setup rather than not at all.
         logger.warn(
@@ -595,6 +696,8 @@ export function createFullAccessPreparer(
     );
     return {
       sandbox: null,
+      openReads: null,
+      ...(base?.importAccess === undefined ? {} : { importAccess: base.importAccess }),
       projectMcpServers: brokered ? {} : (base?.projectMcpServers ?? {}),
       yourMcpServers: base?.yourMcpServers ?? {},
       claudeConnectors: base?.claudeConnectors ?? false,
