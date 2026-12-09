@@ -742,6 +742,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     [
       { name: 'repo', globs: ['**'], catchAll: true },
       { name: 'settings', globs: ['src/views/settings/**'], role: 'page', route: '/settings' },
+      { name: 'profile', globs: ['src/views/profile/**'], role: 'page', route: '/profile' },
     ],
     APP,
   );
@@ -785,9 +786,10 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await runningLine.click();
   const scratchRow = page.getByTestId('running-app').filter({ hasText: ' at ' });
   await expect(scratchRow).toBeVisible();
-  // Stop frees its room, and the count goes with it.
-  await scratchRow.getByRole('button', { name: 'Stop' }).click();
-  await expect(runningLine).toHaveCount(0);
+  // The Preview window shows it from the moment it opens, so Stop is off and says why.
+  await expect(scratchRow).toContainText('A Preview is showing it');
+  await expect(scratchRow.getByRole('button', { name: 'Stop' })).toBeDisabled();
+  await runningLine.click();
   // Its first note finds the page by its route: a pass opens on Settings, with the note waiting as a chip.
   const pick = {
     id: 'pk_e2e',
@@ -837,6 +839,36 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   const taskId = Live.parse(await live.json())
     .find((view) => view.pass.projectId === projectId)
     ?.pages.find((p) => p.label === 'Settings')?.taskId;
+  // A note on a route no page has waits on the page, asking which page it is for; dropping it takes its pick
+  // out of the Preview too.
+  const emitPick = (route: string, id: string) =>
+    page.evaluate(
+      (payload) => {
+        (window as unknown as { emitTauri: (e: string, p: unknown) => void }).emitTauri(
+          'preview-pick',
+          payload,
+        );
+      },
+      { projectId, taskId: null, pick: { ...pick, id, route }, crop: PICTURE.toString('base64') },
+    );
+  await emitPick('/nowhere', 'pk_held');
+  await expect(page.getByText(/Which page is it for/)).toBeVisible();
+  await page.getByRole('button', { name: 'Drop the Note' }).click();
+  await expect(page.getByText(/Which page is it for/)).toHaveCount(0);
+  // A second note, on another page, goes to that page's task: the window names no task, so each note is
+  // placed by its own route.
+  await emitPick('/profile', 'pk_profile');
+  await row(page, 'Profile')
+    .getByRole('button', { name: /^Profile/ })
+    .click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Profile' })
+      .getByRole('region', { name: 'Picks from the page' }),
+  ).toContainText('make it the secondary style');
+  await row(page, 'Settings')
+    .getByRole('button', { name: /^Settings/ })
+    .click();
   const picks = settings.getByRole('region', { name: 'Picks from the page' });
   await expect(picks).toContainText('button “Save changes”');
   await expect(picks).toContainText('src/views/settings/settings-view.tsx:1');
@@ -860,6 +892,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
       ).filter((call) => call.cmd === 'drop_preview_picks'),
     )
     .toEqual([
+      { cmd: 'drop_preview_picks', args: { projectId, pickIds: ['pk_held'], notice: null } },
       { cmd: 'drop_preview_picks', args: { projectId, pickIds: ['pk_e2e'], notice: null } },
     ]);
 

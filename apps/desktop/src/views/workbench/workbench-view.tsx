@@ -332,6 +332,7 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
         onRetryCopy={actions.retryCopy}
       />
       <HeaderNotices view={live} inbox={inbox} />
+      <HeldNoteAsk project={project} />
       {renderWorkspace({
         view: live,
         inbox,
