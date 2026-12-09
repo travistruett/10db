@@ -238,10 +238,12 @@ export async function removeCopyStack(
   if (failures.length === 0) return { kind: 'removed', ids: mine.map((c) => c.id) };
   let ids: string[] = [];
   try {
-    const left = new Set(
-      (await deps.stacks.containersOf(copy.project)).containers.map((c) => c.id),
-    );
-    ids = mine.filter((c) => !left.has(c.id)).map((c) => c.id);
+    const listed = await deps.stacks.containersOf(copy.project);
+    // An engine that didn't answer lists nothing, which says nothing about what is gone.
+    if (!listed.engineDown) {
+      const left = new Set(listed.containers.map((c) => c.id));
+      ids = mine.filter((c) => !left.has(c.id)).map((c) => c.id);
+    }
   } catch {
     // What was taken away is unknown; the retry's wake reports what it can't start.
   }
