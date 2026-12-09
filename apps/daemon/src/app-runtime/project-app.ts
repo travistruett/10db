@@ -18,12 +18,9 @@ export interface ProjectApp {
   /** Where the project's scratch app stands; starts nothing. */
   stateOf(projectId: ProjectId): ProjectAppDto;
   /** Runs the scratch app and signs the Preview window in; starts it when it is not running. */
-  open(
-    projectId: ProjectId,
-    signal: AbortSignal,
-    answer?: AppAnswer,
-    how?: AppOpenHow,
-  ): Promise<TaskPreviewOpenDto>;
+  open(projectId: ProjectId, answer?: AppAnswer, how?: AppOpenHow): Promise<TaskPreviewOpenDto>;
+  /** Aborts every open still waiting, at shutdown. */
+  close(): void;
 }
 
 export function createProjectApp(deps: {
@@ -31,7 +28,11 @@ export function createProjectApp(deps: {
   readonly runtime: Pick<AppRuntime, 'open' | 'expect' | 'waiting' | 'resources'>;
 }): ProjectApp {
   const targetOf = (projectId: ProjectId) => ({ kind: AppTargetKind.Scratch, projectId }) as const;
+  const opening = new Set<AbortController>();
   return {
+    close() {
+      for (const abort of opening) abort.abort();
+    },
     stateOf(projectId) {
       const project = getProject(deps.db, projectId);
       const target = targetOf(projectId);
@@ -41,11 +42,17 @@ export function createProjectApp(deps: {
       if (deps.runtime.waiting(target)) return { ...base, state: TaskPreviewState.Waiting };
       const running = deps.runtime
         .resources()
-        .apps.some((app) => app.target.kind === 'scratch' && app.target.projectId === projectId);
+        .apps.some(
+          (app) => app.target.kind === AppTargetKind.Scratch && app.target.projectId === projectId,
+        );
       return { ...base, state: running ? TaskPreviewState.Running : TaskPreviewState.Stopped };
     },
-    async open(projectId, signal, answer, how = AppOpenHow.Preview) {
-      const opened = await deps.runtime.open(targetOf(projectId), how, signal, answer);
+    async open(projectId, answer, how = AppOpenHow.Preview) {
+      const abort = new AbortController();
+      opening.add(abort);
+      const opened = await deps.runtime
+        .open(targetOf(projectId), how, abort.signal, answer)
+        .finally(() => opening.delete(abort));
       return opened.ok
         ? {
             ok: true,

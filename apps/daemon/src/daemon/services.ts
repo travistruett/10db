@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import {
   ACTIVE_STATES,
   type AppAnswer,
+  AppTargetKind,
   AreaRole,
   endedOnBranch,
   JudgeDecision,
@@ -232,7 +233,7 @@ import {
   type TryCopies,
   watchpointHitsOf,
 } from '../delivery';
-import { createProjectApp, type AppRuntime } from '../app-runtime';
+import type { AppRuntime, ProjectApp } from '../app-runtime';
 import {
   agentUpdateSetting,
   HARNESS_TRAITS,
@@ -427,7 +428,6 @@ function recordOverrides(
 /** How many of a card's conversation's last messages the Inbox shows beside a question. */
 const CARD_CONTEXT_MESSAGES = 3;
 
-/** The HTTP layer's view of the daemon: reads go to the database, writes go through the state store. */
 /** Why a running app is not stopped now, in the words the builder reads. */
 const STOP_REFUSAL = {
   [StopRefusal.Pass]: "This is a pass's app: end the pass to stop it.",
@@ -439,17 +439,18 @@ const STOP_REFUSAL = {
 /** Whether two targets name the same work. */
 function sameTarget(a: AppTarget, b: AppTarget): boolean {
   switch (a.kind) {
-    case 'pass':
-      return b.kind === 'pass' && a.passId === b.passId;
-    case 'task':
-      return b.kind === 'task' && a.taskId === b.taskId;
-    case 'scratch':
-      return b.kind === 'scratch' && a.projectId === b.projectId;
-    case 'onboarding':
-      return b.kind === 'onboarding' && a.projectId === b.projectId;
+    case AppTargetKind.Pass:
+      return b.kind === AppTargetKind.Pass && a.passId === b.passId;
+    case AppTargetKind.Task:
+      return b.kind === AppTargetKind.Task && a.taskId === b.taskId;
+    case AppTargetKind.Scratch:
+      return b.kind === AppTargetKind.Scratch && a.projectId === b.projectId;
+    case AppTargetKind.Onboarding:
+      return b.kind === AppTargetKind.Onboarding && a.projectId === b.projectId;
   }
 }
 
+/** The HTTP layer's view of the daemon: reads go to the database, writes go through the state store. */
 export function createServices(deps: {
   readonly state: StateStore;
   readonly clock: Clock;
@@ -528,6 +529,8 @@ export function createServices(deps: {
     AppRuntime,
     'resources' | 'seen' | 'open' | 'expect' | 'waiting' | 'stop'
   >;
+  /** Open the App: the project's scratch app. */
+  readonly projectApp: ProjectApp;
   /** A project's App Preview health line. */
   readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
   /** What 10db works out of a project's app: its run, started when a project is added. */
@@ -629,7 +632,7 @@ export function createServices(deps: {
   readonly figmaSignIns: { list(): Promise<FigmaSignInsDto> };
 }): ApiServices & TaskRemovalServices & TaskLookupServices {
   const db = deps.state.db;
-  const projectApp = createProjectApp({ db, runtime: deps.appRuntime });
+  const { projectApp } = deps;
   const projectFiles = { state: deps.state, git: deps.git, logger: deps.log };
   const waitOf = (id: WorkstreamId): QueueWait | undefined => deps.waits.get(id);
   const setupActionOf = (passId: PassId): string | null => deps.passApps.setupAction(passId);
@@ -1742,8 +1745,7 @@ export function createServices(deps: {
       return deps.appRuntime.resources();
     },
     projectApp: (projectId) => projectApp.stateOf(projectId),
-    openProjectApp: (projectId, answer, how) =>
-      projectApp.open(projectId, new AbortController().signal, answer, how),
+    openProjectApp: (projectId, answer, how) => projectApp.open(projectId, answer, how),
     appRuntimeSeen: (copyIds) => {
       for (const copyId of copyIds) deps.appRuntime.seen(copyId);
     },

@@ -1547,6 +1547,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     try {
       entry.openedIn = how;
       entry.lastSeen = now();
+      // A Preview is about to show the app, so Stop is refused from now, not from the first beat.
+      if (how === AppOpenHow.Preview) entry.shownAt = entry.lastSeen;
       const project = runProject(entry);
       const plain = new URL('/', appUrl).href;
       const base = { copyId: entry.copyId, notesTo: null } as const;

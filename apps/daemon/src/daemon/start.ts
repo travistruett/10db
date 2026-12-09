@@ -577,7 +577,7 @@ import {
   type SignInDeps,
 } from '../pictures';
 import { createAppPreviewHealthMonitor } from '../app-preview-health';
-import { createAppRuntime, type AppRuntime } from '../app-runtime';
+import { createAppRuntime, createProjectApp, type AppRuntime } from '../app-runtime';
 import {
   createLaneBrowsers,
   systemPortReaders,
@@ -4720,6 +4720,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     .catch((error: unknown) => {
       logger.warn({ err: error }, 'onboarding could not recover its runs');
     });
+  const projectApp = createProjectApp({ db, runtime: copyAppRuntime });
   const services = createServices({
     state,
     onboarding,
@@ -4889,6 +4890,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     pictures,
     commandTests,
     appRuntime: copyAppRuntime,
+    projectApp,
     appPreviewHealth: (projectId) => appPreviewHealth.read(projectId),
     dataDir: opts.dataDir,
     preview: previewNow,
@@ -5960,6 +5962,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       passCopies.stopAll();
       // Every app it holds, not only a live pass's: an abandoned or closed pass's app is still running.
       await passApps.stopAll();
+      projectApp.close();
       await worktreePreviews.stop();
       // Each live eval run ends `interrupted` and its stop command runs, before the store closes. The
       // sweeps ended at the top of the stop, so none starts a step once its run is interrupted.
