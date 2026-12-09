@@ -81,10 +81,18 @@ export function usePreviewPicks(): void {
         await bringWindowForward();
       });
     };
-    if (projects.data !== undefined && early.current.length > 0) {
+    if (early.current.length > 0 && (projects.data !== undefined || projects.isError)) {
       const waiting = early.current;
       early.current = [];
-      for (const arrived of waiting) placeNote.current(arrived);
+      if (projects.data === undefined) {
+        // The projects could not be read, so no page can be found for the notes.
+        const reason = "10db couldn't read its projects to find the page for this note";
+        for (const { projectId, pick } of waiting)
+          void dropPreviewPicks(projectId, [pick.id], reason);
+        notifications.show({ color: 'yellow', title: 'A note was dropped', message: reason });
+      } else {
+        for (const arrived of waiting) placeNote.current(arrived);
+      }
     }
   });
   useEffect(() => {
