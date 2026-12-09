@@ -292,6 +292,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     areaOverlaps: none,
     goalPassPages: track('goalPassPages'),
     taskTurns: track('taskTurns'),
+    turnFileDiff: track('turnFileDiff'),
     turnActivity: track('turnActivity'),
     openedTurn: track('openedTurn'),
     passClosePreview: track('passClosePreview'),

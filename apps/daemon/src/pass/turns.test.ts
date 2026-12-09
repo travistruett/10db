@@ -41,14 +41,14 @@ describe("a page's turns", () => {
       [
         shared.id,
         [
-          { path: 'src/settings/page.tsx', added: 1, removed: 1 },
-          { path: 'src/button.ts', added: 2, removed: 0 },
+          { path: 'src/settings/page.tsx', added: 1, removed: 1, firstLine: 1 },
+          { path: 'src/button.ts', added: 2, removed: 0, firstLine: 1 },
         ],
       ],
-      [later.id, [{ path: 'src/settings/page.tsx', added: 1, removed: 1 }]],
+      [later.id, [{ path: 'src/settings/page.tsx', added: 1, removed: 1, firstLine: 1 }]],
     ]);
     expect((await taskTurns(deps, w.people.id)).map((t) => t.files)).toEqual([
-      [{ path: 'src/people/page.tsx', added: 1, removed: 1 }],
+      [{ path: 'src/people/page.tsx', added: 1, removed: 1, firstLine: 1 }],
     ]);
   });
 });

@@ -241,6 +241,8 @@ export const PassFileChange = z.object({
   path: z.string().min(1),
   added: z.int().min(0),
   removed: z.int().min(0),
+  /** The first line the turn changed, on the file's new side; null when the diff read did not reach it. */
+  firstLine: z.int().positive().nullable().default(null),
 });
 export type PassFileChange = z.infer<typeof PassFileChange>;
 

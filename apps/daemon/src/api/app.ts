@@ -265,6 +265,7 @@ import {
   RunTargetQuery,
   StartResearchRunBody,
   RunRenameBody,
+  PassOpenInEditorRequest,
 } from '@10db/contracts';
 import {
   AGENT_SKILL_REFUSAL,
@@ -2319,10 +2320,21 @@ export function createApp(deps: ApiDeps) {
       deps.services.retryPassCopy(PassId.parse(c.req.param('passId')), body.answer);
       return c.body(null, 202);
     })
-    .post('/passes/:passId/open-in-editor', async (c) => {
-      await deps.services.openPassInEditor(PassId.parse(c.req.param('passId')), c.req.raw.signal);
-      return c.body(null, 204);
-    })
+    .post(
+      '/passes/:passId/open-in-editor',
+      // No body opens the whole copy, as before a file could be named.
+      validator('json', (value): PassOpenInEditorRequest =>
+        PassOpenInEditorRequest.parse(value ?? {}),
+      ),
+      async (c) => {
+        await deps.services.openPassInEditor(
+          PassId.parse(c.req.param('passId')),
+          c.req.raw.signal,
+          c.req.valid('json'),
+        );
+        return c.body(null, 204);
+      },
+    )
     // The Workbench's own routes (Workbench spec §4). Only the live list of passes is served.
     .get(
       '/passes',
@@ -2366,6 +2378,18 @@ export function createApp(deps: ApiDeps) {
     )
     .get('/tasks/:taskId/turns', async (c) =>
       c.json(await deps.services.taskTurns(TaskId.parse(c.req.param('taskId')))),
+    )
+    .get(
+      '/tasks/:taskId/turns/:turnId/diff',
+      validator('query', (query) => z.object({ path: z.string().min(1).max(1024) }).parse(query)),
+      async (c) =>
+        c.json(
+          await deps.services.turnFileDiff(
+            TaskId.parse(c.req.param('taskId')),
+            PassTurnId.parse(c.req.param('turnId')),
+            c.req.valid('query').path,
+          ),
+        ),
     )
     .get('/pass-turns/:turnId/activity', (c) =>
       c.json(deps.services.turnActivity(PassTurnId.parse(c.req.param('turnId')))),

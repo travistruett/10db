@@ -357,6 +357,8 @@ import type {
   ProposalVerdictReject,
   ProvenanceDto,
   RigorSource,
+  PassOpenInEditorRequest,
+  PassTurnFileDiffDto,
 } from '@10db/contracts';
 
 /**
@@ -589,8 +591,15 @@ export interface ApiServices extends PlanRecordServices {
    * none of open, closing below that step, or already abandoning.
    */
   abandonPass(passId: PassId): Promise<PassAbandonedDto>;
-  /** Opens the pass's copy in the builder's editor; refused (409) while no copy stands, 502 when the app fails. */
-  openPassInEditor(passId: PassId, signal: AbortSignal): Promise<void>;
+  /**
+   * Opens the pass's copy, or one file of it at a line, in the builder's editor; refused (409) while no copy
+   * stands, 400 for a file outside the copy, 502 when the app fails.
+   */
+  openPassInEditor(
+    passId: PassId,
+    signal: AbortSignal,
+    target?: PassOpenInEditorRequest,
+  ): Promise<void>;
   /**
    * Try Again: makes the pass's copy again from the step that failed, answers the memory ask it shows, or checks
    * a ready copy's app again; refused (409) while a check runs or when the copy waits for nothing.
@@ -621,6 +630,8 @@ export interface ApiServices extends PlanRecordServices {
   goalPassPages(goalId: GoalId): Promise<GoalPassPagesDto>;
   /** The task's turns, each with the files it changed against the turn before; reads git. */
   taskTurns(taskId: TaskId): Promise<PassTurnWithFilesDto[]>;
+  /** What one turn changed in one file; 400 for a path outside the project, 404 for another page's turn. */
+  turnFileDiff(taskId: TaskId, turnId: PassTurnId, path: string): Promise<PassTurnFileDiffDto>;
   /** A turn's log, oldest first (Show Log). */
   turnActivity(turnId: PassTurnId): TurnActivityDto[];
   /**

@@ -34,6 +34,7 @@ import { PageThread } from './page-thread';
 import { SignOffLine } from './sign-off-line';
 import { TurnLogDrawer } from './turn-log-drawer';
 import { focusIsPreviews } from './preview-focus';
+import { useOpenTurnFiles } from './turn-files';
 import { useWorkbenchKeys } from './use-workbench-keys';
 import { WorkbenchKey } from './workbench-keys';
 
@@ -131,9 +132,14 @@ export function PagePane(props: PagePaneProps) {
       }}
     />
   );
+  const openFiles = useOpenTurnFiles(passId);
   useWorkbenchKeys({
     [WorkbenchKey.CopyLink]: () => {
       void open.copy();
+    },
+    [WorkbenchKey.OpenFiles]: () => {
+      const latest = turns.findLast((turn) => turn.files.length > 0);
+      if (latest !== undefined) openFiles(latest.files);
     },
   });
   // The cursor goes to the composer of each page the builder shows, so they can paste and type at
@@ -297,6 +303,7 @@ export function PagePane(props: PagePaneProps) {
           live={live}
           busy={streaming.streaming === 'text'}
           canSend={passOpen}
+          editFiles={{ passId, taskId: page.taskId, working: status === PageStatus.Working }}
           onAllow={(call: ToolCallView) => {
             void actions.send({ text: `Go ahead: ${call.title}`, mentions: [], pictures: [] });
           }}

@@ -515,7 +515,14 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // Both turns' lists are drawn, so `.last()` is turn 2's and not turn 1's alone.
   const turnFiles = settings.getByRole('list', { name: 'Files this turn changed' });
   await expect(turnFiles).toHaveCount(2);
-  await expect(turnFiles.last()).toContainText('src/views/settings/page.tsx');
+  await expect(turnFiles.last()).toContainText('page.tsx');
+  await expect(turnFiles.last()).toContainText('src/views/settings/');
+  // ⌥-click shows the file's change in place, read from the turn's kept commit.
+  const pageFile = turnFiles.last().getByRole('button', { name: /^page\.tsx/ });
+  await pageFile.click({ modifiers: ['Alt'] });
+  await expect(pageFile).toHaveAttribute('aria-expanded', 'true');
+  await expect(turnFiles.last().getByText('Reading the change…')).toHaveCount(0);
+  await expect(turnFiles.last().getByText('No change to show.')).toHaveCount(0);
 
   // Two turns outgrow a short window: the thread scrolls inside the page, never the window.
   for (const width of [1280, 480]) await threadScrollsInside(page, settings, 'Settings', width);
@@ -629,6 +636,20 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   const opens = (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8')).trim().split('\n');
   expect(opens).toHaveLength(1);
   expect(opens[0]?.split('\t')[1]).toBe(copyFolder);
+  // A turn's file opens on its own, in the same copy, at the first line the turn changed.
+  await pageFile.click();
+  await expect
+    .poll(async () =>
+      (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8')).trim().split('\n'),
+    )
+    .toHaveLength(2);
+  const fileOpen = (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8'))
+    .trim()
+    .split('\n')[1];
+  expect(fileOpen?.split('\t').slice(1)).toEqual([
+    copyFolder,
+    expect.stringMatching(/\/src\/views\/settings\/page\.tsx:\d+$/),
+  ]);
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Discard Pass/ }).click();
   const discardPass = page.getByRole('dialog', { name: 'Discard Pass' });

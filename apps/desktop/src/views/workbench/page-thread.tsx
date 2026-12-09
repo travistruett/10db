@@ -22,7 +22,7 @@ import { useSendToAgent } from '../../daemon/pass-close-queries';
 import { useTaskScreens } from '../../daemon/screen-queries';
 import { CodeSpans } from '../../shell/code-spans';
 import { pageEntries } from './page-entries';
-import { TurnFiles } from './turn-files';
+import { TurnFiles, type TurnFilesEditing } from './turn-files';
 import { OpeningPictures, TurnPictures } from './turn-pictures';
 
 export interface PageThreadProps {
@@ -37,6 +37,8 @@ export interface PageThreadProps {
   readonly canSend: boolean;
   /** Sends the builder's go-ahead for a call the judge held back softly, as their message. */
   readonly onAllow: (call: ToolCallView) => void;
+  /** Opens a turn's files in the builder's editor: the pass, and whether a turn is mid-edit (they wait). */
+  readonly editFiles: TurnFilesEditing;
 }
 
 /** A sent picture shows as a thumbnail in a row, not at the size it was taken. */
@@ -152,7 +154,15 @@ function NoRoute({ page }: { readonly page: PassPageDto }) {
  * as markdown, its thinking and tool rows, the notices, and each turn's files and pictures after its
  * reply. The goal's earlier pictures of the page and its before lead it.
  */
-export function PageThread({ page, turns, live, busy, canSend, onAllow }: PageThreadProps) {
+export function PageThread({
+  page,
+  turns,
+  live,
+  busy,
+  canSend,
+  onAllow,
+  editFiles,
+}: PageThreadProps) {
   const conversationId = page.conversationId;
   const { items, loading } = useConversationItemsState(conversationId);
   const loadFull = useToolCallFull(conversationId, items);
@@ -205,7 +215,7 @@ export function PageThread({ page, turns, live, busy, canSend, onAllow }: PageTh
     ),
     turn: (turn) => (
       <Stack gap={4}>
-        <TurnFiles files={turn.files} />
+        <TurnFiles files={turn.files} turnId={turn.id} editing={editFiles} />
         <TurnPictures
           screens={screens.filter((s) => s.kind === ScreenKind.Turn && s.turnId === turn.id)}
           name={name}

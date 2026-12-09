@@ -1,11 +1,13 @@
 import {
   ConflictError,
+  NotFoundError,
   SessionActivityData,
   type PassFileChange,
   type PassHoldDto,
   type PassId,
   type PassSharedChangeDto,
   type PassTurnDto,
+  type PassTurnFileDiffDto,
   type PassTurnId,
   type PassTurnWithFilesDto,
   type TaskId,
@@ -26,11 +28,40 @@ import {
 } from '@10db/db';
 import type { StateStore } from '../events';
 import { GitError, type Git } from '../git';
+import { hunksOfPatch } from '../sessions';
+import { fileInCopy } from './open-in-editor';
 import { pageMatcher } from './kept-work';
 import { sharedKeptIn } from './turn-holds';
 
 // Workbench spec §4.3, §11: a page's turns with the files each changed, a turn's log (Show Log), and
 // when the builder first opened a Ready page, which the pass's timing reads.
+
+/** How much of a turn's patch is read to find where each file's change starts; files past it get no line. */
+const FIRST_LINES_BYTES = 256 * 1024;
+
+/**
+ * Where each file's change starts, on its new side, from a unified diff: the line of the first added or
+ * removed line of its first hunk. Open in Editor takes the builder there.
+ */
+export function firstChangedLines(diff: string): ReadonlyMap<string, number> {
+  const lines = new Map<string, number>();
+  let path: string | null = null;
+  let at: number | null = null;
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+++ ')) {
+      const named = line.slice(4);
+      path = named.startsWith('b/') ? named.slice(2) : null;
+      at = null;
+    } else if (line.startsWith('@@ ')) {
+      const start = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line)?.[1];
+      at = start === undefined ? null : Number(start);
+    } else if (path !== null && at !== null && !lines.has(path)) {
+      if (line.startsWith('+') || line.startsWith('-')) lines.set(path, Math.max(1, at));
+      else if (line.startsWith(' ')) at += 1;
+    }
+  }
+  return lines;
+}
 
 /** The files `to` changed against `from`, kept by the pair: commits never change, so neither does it. */
 export type TurnFiles = (repo: string, from: string, to: string) => Promise<PassFileChange[]>;
@@ -42,9 +73,16 @@ export function createTurnFiles(git: Git): TurnFiles {
     const key = `${repo}\0${from}\0${to}`;
     const known = read.get(key);
     if (known) return known;
-    const files = git.diffSince(repo, from, to, 0).then(
-      ({ files: changed }) =>
-        changed.map((f) => ({ path: f.path, added: f.added ?? 0, removed: f.removed ?? 0 })),
+    const files = git.diffSince(repo, from, to, FIRST_LINES_BYTES).then(
+      ({ files: changed, diff }) => {
+        const lines = firstChangedLines(diff);
+        return changed.map((f) => ({
+          path: f.path,
+          added: f.added ?? 0,
+          removed: f.removed ?? 0,
+          firstLine: lines.get(f.path) ?? null,
+        }));
+      },
       (error: unknown) => {
         // A kept commit a later take-out or close let go is gone: it shows no files, and is asked again.
         read.delete(key);
@@ -159,4 +197,41 @@ export function openTurn(state: StateStore, taskId: TaskId, turnId: PassTurnId):
       throw new ConflictError(`Turn ${String(turn.seq)} is another task's`);
     markPassTurnOpened(ctx, turnId);
   });
+}
+
+/** How much of one file's turn diff is read for the thread. */
+const TURN_DIFF_BYTES = 256 * 1024;
+
+/**
+ * What one turn changed in one file, as hunks: its kept commit against the one it is compared with
+ * (`comparedWith`), only `path`. A path that is not a relative one inside the project is refused (400) before
+ * git is asked; a turn that kept nothing shows no hunks. Reads only.
+ */
+export async function turnFileDiff(
+  deps: Pick<PassTurnsDeps, 'db' | 'git'>,
+  taskId: TaskId,
+  turnId: PassTurnId,
+  path: string,
+): Promise<PassTurnFileDiffDto> {
+  const task = getTask(deps.db, taskId);
+  const project = getProject(deps.db, task.projectId);
+  fileInCopy(project.repoPath, path);
+  const turns = listTaskTurns(deps.db, taskId);
+  const turn = turns.find((t) => t.id === turnId);
+  if (turn === undefined) throw new NotFoundError("This page's turn", turnId);
+  const from = comparedWith(turns, turn);
+  if (turn.keptSha === null || from === null || from === turn.keptSha)
+    return { hunks: [], truncated: false };
+  const { diff, truncated } = await deps.git.diffSince(
+    project.repoPath,
+    from,
+    turn.keptSha,
+    TURN_DIFF_BYTES,
+    { only: [path] },
+  );
+  const parsed = hunksOfPatch(diff);
+  return {
+    hunks: [...(parsed?.hunks ?? [])],
+    truncated: truncated || (parsed?.truncated ?? false),
+  };
 }

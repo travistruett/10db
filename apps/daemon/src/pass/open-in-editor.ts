@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import {
   ConflictError,
   EditorApp,
+  InvalidError,
   PassCopyState,
   UpstreamError,
   type PassId,
@@ -48,13 +49,67 @@ const FINDER = 'Finder';
 const runWithExecFile: RunOpen = (file, args, options) =>
   promisify(execFile)(file, [...args], options);
 
-export type FolderOpener = (app: string, folder: string, signal: AbortSignal) => Promise<void>;
+/** A file of the folder to open in it, at a line where the editor can go there. */
+export interface OpenFile {
+  readonly path: string;
+  readonly line?: number;
+}
 
-/** Opens `folder` in the app with `/usr/bin/open -a`; a failure says which app and where to choose another. */
+/** Opens a folder in an app, or one file of it with the folder as the workspace where the editor can. */
+export type FolderOpener = (
+  app: string,
+  folder: string,
+  signal: AbortSignal,
+  file?: OpenFile,
+) => Promise<void>;
+
+/**
+ * The editors whose own command line opens a folder as the workspace and goes to a file's line in it, at
+ * `Contents/Resources/app/bin/<cli>` inside the app; and their URL scheme, for when that command is missing.
+ */
+const LINE_EDITORS: Readonly<Record<string, { readonly cli: string; readonly scheme: string }>> = {
+  Cursor: { cli: 'cursor', scheme: 'cursor' },
+  'Visual Studio Code': { cli: 'code', scheme: 'vscode' },
+  Windsurf: { cli: 'windsurf', scheme: 'windsurf' },
+};
+
+/** The app's command line, in /Applications or ~/Applications; null when neither holds it. */
+function editorCli(app: string, cli: string, home: string): string | null {
+  for (const root of ['/Applications', join(home, 'Applications')]) {
+    const path = join(root, `${app}.app`, 'Contents', 'Resources', 'app', 'bin', cli);
+    if (existsSync(path)) return path;
+  }
+  return null;
+}
+
+/**
+ * The command that opens `folder` (and `file` in it) in `app`: an editor with a command line opens the folder
+ * and goes to the file's line in that window; without one, its URL scheme goes to the line; any other editor gets
+ * the file, or the folder, from `open -a`.
+ */
+export function openCommand(
+  app: string,
+  folder: string,
+  file: OpenFile | undefined,
+  home: string = homedir(),
+): { readonly command: string; readonly args: readonly string[] } {
+  const editor = LINE_EDITORS[app];
+  if (file === undefined) return { command: '/usr/bin/open', args: ['-a', app, folder] };
+  const at = `${file.path}:${String(file.line ?? 1)}`;
+  if (editor !== undefined) {
+    const cli = editorCli(app, editor.cli, home);
+    if (cli !== null) return { command: cli, args: [folder, '--goto', at] };
+    return { command: '/usr/bin/open', args: [`${editor.scheme}://file${encodeURI(at)}`] };
+  }
+  return { command: '/usr/bin/open', args: ['-a', app, file.path] };
+}
+
+/** Opens `folder` (or a file in it) in the app; a failure says which app and where to choose another. */
 export function createFolderOpener(run: RunOpen = runWithExecFile): FolderOpener {
-  return async (app, folder, signal) => {
+  return async (app, folder, signal, file) => {
+    const { command, args } = openCommand(app, folder, file);
     try {
-      await run('/usr/bin/open', ['-a', app, folder], { signal, timeout: OPEN_TIMEOUT_MS });
+      await run(command, args, { signal, timeout: OPEN_TIMEOUT_MS });
     } catch (error) {
       // An aborted open is 10db stopping, not the app failing.
       if (signal.aborted) throw error;
@@ -178,11 +233,21 @@ const NOT_STANDING: ReadonlySet<PassCopyState> = new Set([
   PassCopyState.Gone,
 ]);
 
-/** Opens the pass's copy in the builder's editor; refused (409) while no copy stands. */
+/** A file of the copy to open, and the line to go to, where the editor can. */
+export interface EditorTarget {
+  readonly path: string;
+  readonly line?: number;
+}
+
+/**
+ * Opens the pass's copy in the builder's editor, or one file of it (`fileInCopy`, refused with 400 outside
+ * the copy); refused (409) while no copy stands.
+ */
 export async function openPassInEditor(
   deps: OpenInEditorDeps,
   passId: PassId,
   signal: AbortSignal,
+  target?: EditorTarget,
 ): Promise<void> {
   const pass = getPass(deps.db, passId);
   // A failed cut or install removed its folder; a failed app or setup left the copy standing.
@@ -195,6 +260,27 @@ export async function openPassInEditor(
   }
   // Taken before the lookup waits: a copy retired meanwhile must not turn this into Your folder.
   const folder = passCheckout(deps.db, pass);
+  const file = target === undefined ? null : fileInCopy(folder, target.path);
   const app = await chooseEditor(deps.setting(), deps.lookup);
-  await deps.opener(app, folder, signal);
+  if (file === null || target === undefined) await deps.opener(app, folder, signal);
+  else
+    await deps.opener(app, folder, signal, {
+      path: file,
+      ...(target.line === undefined ? {} : { line: target.line }),
+    });
+}
+
+/**
+ * The absolute path of `path` inside the copy `folder`: a relative path to a file, with no `..` step, that
+ * stays inside the copy once resolved. Anything else is refused, so the route opens nothing outside the copy.
+ */
+export function fileInCopy(folder: string, path: string): string {
+  const steps = path.split(/[\\/]/);
+  if (path === '' || isAbsolute(path) || steps.includes('..'))
+    throw new InvalidError("The file must be a path inside the pass's copy.");
+  const root = resolve(folder);
+  const file = resolve(root, path);
+  if (file === root || !file.startsWith(`${root}${sep}`))
+    throw new InvalidError("The file must be a path inside the pass's copy.");
+  return file;
 }

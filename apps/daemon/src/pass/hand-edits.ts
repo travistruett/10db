@@ -144,9 +144,9 @@ export async function foldHandEdits(
     const mtime = lastWritten(place.repo, file.path);
     const during =
       mtime === undefined ? [] : windows.filter((w) => w.from <= mtime && mtime <= w.to);
-    if (during.length === 0) byHand.push(file);
+    if (during.length === 0) byHand.push({ ...file, firstLine: null });
     else {
-      whileWorking.push(file);
+      whileWorking.push({ ...file, firstLine: null });
       for (const w of during) lanes.add(w.taskId);
     }
   }

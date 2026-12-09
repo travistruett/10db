@@ -7,13 +7,19 @@ import {
   type WorkbenchSetupDto,
 } from '@10db/contracts';
 import { ActionIcon, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
-import { IconX } from '@tabler/icons-react';
+import { IconSparkles, IconX } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { DataTable } from 'mantine-datatable';
 import { useState } from 'react';
 import { passKeys, setupKeys, useWorkbenchSetup } from '../../daemon/pass-queries';
 import { usePatchProject } from '../../daemon/queries';
 import { RaisedPanel } from '../../shell/raised-panel';
+import {
+  LAST_COLUMN_PX,
+  LEAD_COLUMN_PX,
+  PAGE_TABLE_LOOK,
+  ROUTE_COLUMN_WIDTH,
+} from './page-columns';
 import { addPagesPatch, dismissPagePatch, settledSetup } from './setup/setup-rules';
 
 /** How many found pages show before Show More. */
@@ -97,10 +103,22 @@ export function FoundPages({
           records={[...shown]}
           idAccessor="name"
           noHeader
-          backgroundColor="transparent"
-          verticalSpacing={6}
-          horizontalSpacing="md"
+          {...PAGE_TABLE_LOOK}
           columns={[
+            {
+              // Where Pages has its checkbox: a mark that says the page is not in the project yet.
+              accessor: 'mark',
+              width: LEAD_COLUMN_PX,
+              render: () => (
+                <IconSparkles
+                  size={14}
+                  stroke={1.5}
+                  color="var(--mantine-color-dimmed)"
+                  aria-hidden
+                  style={{ display: 'block' }}
+                />
+              ),
+            },
             {
               accessor: 'name',
               render: (page) => (
@@ -111,7 +129,7 @@ export function FoundPages({
             },
             {
               accessor: 'route',
-              width: '40%',
+              width: ROUTE_COLUMN_WIDTH,
               render: (page) => (
                 <Text size="xs" c="dimmed" ff="monospace" truncate>
                   {page.route ?? 'No route'}
@@ -121,7 +139,7 @@ export function FoundPages({
             {
               accessor: 'actions',
               textAlign: 'right',
-              width: 120,
+              width: LAST_COLUMN_PX,
               render: (page) => (
                 <Group gap={4} justify="flex-end" wrap="nowrap">
                   <Button

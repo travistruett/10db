@@ -6,6 +6,7 @@ import {
   Code,
   Group,
   Image,
+  Paper,
   SimpleGrid,
   Skeleton,
   Stack,
@@ -31,27 +32,29 @@ function Facts({ proof }: { readonly proof: NonNullable<OnboardingRunDto['proof'
     ['Clean-up', proof.worked.cleanUp],
   ];
   return (
-    <Table
-      variant="vertical"
-      withTableBorder
-      layout="fixed"
-      fz="sm"
-      verticalSpacing="xs"
-      aria-label="What 10db worked out"
-    >
-      <Table.Tbody>
-        {rows.map(([label, text]) => (
-          <Table.Tr key={label}>
-            <Table.Th w={120} c="dimmed" fw={400}>
-              {label}
-            </Table.Th>
-            <Table.Td>
-              <CodeSpans text={text} />
-            </Table.Td>
-          </Table.Tr>
-        ))}
-      </Table.Tbody>
-    </Table>
+    // Rounded as the picture frame beside it is; the box draws the border, so the table's own is off.
+    <Paper withBorder radius="sm" style={{ overflow: 'hidden' }}>
+      <Table
+        variant="vertical"
+        layout="fixed"
+        fz="sm"
+        verticalSpacing="xs"
+        aria-label="What 10db worked out"
+      >
+        <Table.Tbody>
+          {rows.map(([label, text]) => (
+            <Table.Tr key={label}>
+              <Table.Th w={120} c="dimmed" fw={400}>
+                {label}
+              </Table.Th>
+              <Table.Td>
+                <CodeSpans text={text} />
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Paper>
   );
 }
 

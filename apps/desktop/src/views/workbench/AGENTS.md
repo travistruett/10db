@@ -40,3 +40,11 @@
   is held (`scratch-app.ts`) and the start page asks which page it is for. The running apps
   (`shell/running-apps.tsx`, "N Apps Running" with a green dot, opening the budget line and each app's Open and Stop)
   are a button left of it in the start page's header, and in the Board's task drawer; nothing shows while none runs.
+- A turn's files (`turn-files.tsx`) are quiet rows under its reply: the name, the folder dimmed and cut from its
+  start, `+a −r`, and an open icon on hover. A click opens the file in the builder's editor at the first line the
+  turn changed (`firstLine`), with the pass's copy as the workspace (the daemon's open-in-editor route with
+  `{ path, line }`); ⌥-click shows that file's change in place (`GET /tasks/:taskId/turns/:turnId/diff?path=`,
+  drawn with the kit's `HunkDiff`). Several files get "N files changed · Open All", and ⌘E (`workbench-keys.ts`)
+  opens the latest turn's files. Nothing waits on a Working page; a dimmed line says the agent is mid-turn and an
+  edit may collide. The builder's hand edits in the copy are part of the pass: the next message folds them in
+  (`foldHandEdits`), so the agent's next turn sees them.

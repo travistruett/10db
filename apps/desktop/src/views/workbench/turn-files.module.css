@@ -1,0 +1,27 @@
+/* A turn's file as one quiet row: the whole row opens it, and its open icon shows only on hover. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 6px;
+  border-radius: var(--mantine-radius-sm);
+  cursor: pointer;
+}
+
+.row:hover,
+.row:focus-visible {
+  background: var(--mantine-color-default-hover);
+}
+
+.open {
+  flex: none;
+  opacity: 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.row:hover .open,
+.row:focus-visible .open {
+  opacity: 1;
+}

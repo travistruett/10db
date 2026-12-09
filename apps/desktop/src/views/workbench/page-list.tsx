@@ -11,6 +11,12 @@ import { RaisedPanel } from '../../shell/raised-panel';
 import { pagerProps, TABLE_PAGE_SIZES, usePaging } from '../../shell/table-pager';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import {
+  LAST_COLUMN_PX,
+  LEAD_COLUMN_PX,
+  PAGE_TABLE_LOOK,
+  ROUTE_COLUMN_WIDTH,
+} from './page-columns';
+import {
   blockedReason,
   changedLine,
   othersOf,
@@ -126,13 +132,8 @@ function NameCell({ label, notes }: { readonly label: string; readonly notes: re
   );
 }
 
-/** The table's look on the start page: compact rows, flush on a raised panel. */
-const TABLE_LOOK = {
-  backgroundColor: 'transparent',
-  verticalSpacing: 6,
-  horizontalSpacing: 'md',
-  highlightOnHover: true,
-} as const;
+/** The table's look on the start page: the shared row look, highlighted on hover. */
+const TABLE_LOOK = { ...PAGE_TABLE_LOOK, highlightOnHover: true } as const;
 
 /** An open UI task's menu: open it on the Board, or remove it (it has not run). */
 function TaskMenu({
@@ -268,7 +269,7 @@ export function PageList({
         accessor: SortColumn.Route,
         title: 'Route',
         sortable: true,
-        width: '30%',
+        width: ROUTE_COLUMN_WIDTH,
         render: (row) => (
           <Text size="xs" c="dimmed" ff="monospace" truncate>
             {row.route ?? 'No route'}
@@ -285,7 +286,7 @@ export function PageList({
         sortable: true,
         textAlign: 'right',
         noWrap: true,
-        width: 150,
+        width: LAST_COLUMN_PX,
         render: (row) => (
           <Text size="xs" c="dimmed">
             {changedLine(row, now)}
@@ -350,6 +351,7 @@ export function PageList({
               );
             }}
             isRecordSelectable={(row) => blockedPage(row) === null}
+            selectionColumnStyle={{ width: LEAD_COLUMN_PX }}
             getRecordSelectionCheckboxProps={(row) => ({ 'aria-label': row.label })}
             allRecordsSelectionCheckboxProps={{ 'aria-label': 'Tick every page shown' }}
             {...(listed.length > TABLE_PAGE_SIZES[0]

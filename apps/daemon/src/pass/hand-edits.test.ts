@@ -42,8 +42,8 @@ describe('foldHandEdits', () => {
     const fold = await foldHandEdits(w.deps, { workstreamId: w.runOf(w.settings) });
 
     expect(fold.byHand).toEqual([
-      { path: 'src/settings/old.tsx', added: 0, removed: 1 },
-      { path: 'src/settings/page.tsx', added: 1, removed: 0 },
+      { path: 'src/settings/old.tsx', added: 0, removed: 1, firstLine: null },
+      { path: 'src/settings/page.tsx', added: 1, removed: 0, firstLine: null },
     ]);
     expect(fold.whileWorking).toBeNull();
     // The edits ride the task's kept work, on the turn's commit.
