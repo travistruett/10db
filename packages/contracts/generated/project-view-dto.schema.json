@@ -563,6 +563,44 @@
             "null"
           ]
         },
+        "from": {
+          "default": "base",
+          "type": "string",
+          "enum": [
+            "base",
+            "proposed"
+          ]
+        },
+        "proposal": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "sha": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "onlyFile": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "sha",
+                "url",
+                "onlyFile"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "settings": {
           "type": "object",
           "properties": {

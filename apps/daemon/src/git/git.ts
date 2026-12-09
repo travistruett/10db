@@ -1108,8 +1108,19 @@ export interface Git extends ChatGit {
       readonly message: string;
     },
   ): Promise<string>;
-  /** Pushes commit `sha` to `refs/heads/<branch>` of origin, replacing whatever that branch held. */
-  pushCommitTo(repo: string, sha: string, branch: string, net: NetworkCall): Promise<NetworkRun>;
+  /**
+   * Pushes commit `sha` to `refs/heads/<branch>` of origin, replacing whatever that branch held. With `expect`
+   * the push leases the branch instead: origin takes it only while the branch is still at that commit, and
+   * `null` means the branch must not exist. A branch that holds anything else is refused as a rejected push
+   * (a GitNetworkError), and nothing is replaced.
+   */
+  pushCommitTo(
+    repo: string,
+    sha: string,
+    branch: string,
+    net: NetworkCall,
+    expect?: string | null,
+  ): Promise<NetworkRun>;
   /** The blob and mode each of `paths` holds in commit `rev`, sorted by path; null for one it lacks there. */
   blobsAt(repo: string, rev: string, paths: readonly string[]): Promise<PathEntry[]>;
   /** True when commit `ancestor` is in the history of `tip`, `tip` itself included. */
@@ -5930,19 +5941,31 @@ export function createGit(opts: GitOptions = {}): Git {
         })
       ).trim();
     },
-    async pushCommitTo(repo, sha, branch, net) {
+    async pushCommitTo(repo, sha, branch, net, expect) {
       const c = await pinned(repo);
       const commit = await revParse(c, `${sha}^{commit}`);
       if (commit === null) throw new InvalidError(`${sha} names no commit`);
+      if (typeof expect === 'string' && !OBJECT_ID.test(expect))
+        throw new InvalidError(`${expect} is not a commit id`);
       const network = await networkConfig(c, net);
       const url = await pinnedUrl(c, 'push');
-      return gitNetwork(
-        c.real,
-        network.config,
-        ['push', '--recurse-submodules=no', '--', url, `+${commit}:refs/heads/${branch}`],
-        net,
-        { bin, env: { ...c.env, ...network.env } },
-      );
+      const ref = `refs/heads/${branch}`;
+      // An empty expected value is git's "the branch must not exist".
+      const args =
+        expect === undefined
+          ? ['push', '--recurse-submodules=no', '--', url, `+${commit}:${ref}`]
+          : [
+              'push',
+              '--recurse-submodules=no',
+              `--force-with-lease=${ref}:${expect ?? ''}`,
+              '--',
+              url,
+              `${commit}:${ref}`,
+            ];
+      return gitNetwork(c.real, network.config, args, net, {
+        bin,
+        env: { ...c.env, ...network.env },
+      });
     },
     async keepRef(repo, ref, sha) {
       if (!ref.startsWith(KEPT_REF_PREFIX))

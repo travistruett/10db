@@ -7,6 +7,7 @@ import {
   HoldFor,
   copyStartCommand,
   overlayProjectFile,
+  ProjectFileFrom,
   ScreenTheme,
   VerifyThrough,
   type AppOpenDto,
@@ -360,7 +361,12 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       copyTeardownCommand: saved.copyTeardownCommand,
       copiesRunApp: saved.copiesRunApp,
     };
-    const snapshot = { actions: target.file ?? {}, problem: null };
+    const snapshot = {
+      actions: target.file ?? {},
+      problem: null,
+      from: ProjectFileFrom.Base,
+      proposal: null,
+    };
     const drafted: ProjectDto =
       target.file === undefined
         ? saved

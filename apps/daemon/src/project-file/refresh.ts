@@ -3,8 +3,10 @@ import {
   parseProjectFile,
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
+  ProjectFileFrom,
   unusableProjectFile,
   type ProjectDto,
+  type ProjectFileActions,
   type ProjectFileSnapshot,
   type ProjectId,
 } from '@10db/contracts';
@@ -19,15 +21,40 @@ const PROJECT_FILE_RECHECK_MS = 60_000;
 
 interface ProjectFileDeps {
   readonly state: Pick<StateStore, 'db' | 'write'>;
-  readonly git: Pick<Git, 'fileAt' | 'remoteTrackingCommit'>;
+  readonly git: Pick<
+    Git,
+    'fileAt' | 'remoteTrackingCommit' | 'branchTip' | 'remoteUrl' | 'filesChangedBetween'
+  >;
   readonly logger: Pick<Logger, 'debug' | 'warn'>;
   /**
    * Told a project's file changed or its base branch moved on origin, so what depends on the code (a failing
    * picture sign-in) is looked at again. The first commit seen for a project, held in `seen`, is no move.
    */
   readonly recheck?: (projectId: ProjectId) => void;
+  /**
+   * The builder's commit of the file while the base has none, as the run recorded it: its snapshot is the
+   * project's until the base holds the file. Null when no commit waits.
+   */
+  readonly proposal?: (projectId: ProjectId) => {
+    readonly actions: ProjectFileActions;
+    readonly sha: string;
+    readonly url: string | null;
+    readonly onlyFile: boolean;
+    readonly usable: boolean;
+  } | null;
+  /** Told what the base's own file and its paths did since the last read, so a committed setup is kept true. */
+  readonly baseRead?: (
+    projectId: ProjectId,
+    change: { readonly fileChanged: boolean; readonly paths: readonly string[] },
+  ) => void;
   readonly seen?: Map<ProjectId, string | null>;
+  /** The text of each project's base file at the last read; null for none. */
+  readonly seenFile?: Map<ProjectId, string | null>;
 }
+
+/** Said while the committed file changes more than itself and its pull request has not merged. */
+const WAITS_FOR_MERGE =
+  "10db.json's pull request also changes other files, so it is used once it merges.";
 
 function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnapshot | null {
   switch (found.kind) {
@@ -57,7 +84,11 @@ export async function refreshProjectFile(
   let found: Awaited<ReturnType<Git['fileAt']>>;
   let seenCommit: string | null;
   try {
-    const commit = await deps.git.remoteTrackingCommit(repoPath, baseBranch);
+    // A project with no origin has no base on one: its own branch is the base, and the file the builder's
+    // commit landed there is read back.
+    let commit = await deps.git.remoteTrackingCommit(repoPath, baseBranch);
+    if (commit === null && (await deps.git.remoteUrl(repoPath, 'origin')) === null)
+      commit = await deps.git.branchTip(repoPath, baseBranch);
     seenCommit = commit;
     found =
       commit === null
@@ -68,17 +99,65 @@ export async function refreshProjectFile(
     return false;
   }
   if (signal?.aborted === true) return false;
-  const before = getProject(deps.state.db, projectId).updatedAt;
+  const stored = getProject(deps.state.db, projectId);
+  const before = stored.updatedAt;
+  const proposed = found.kind === 'missing' ? (deps.proposal?.(projectId) ?? null) : null;
+  // A reader that does not know of the builder's commit leaves the snapshot that does as it is.
+  const kept =
+    found.kind === 'missing' &&
+    deps.proposal === undefined &&
+    stored.repoFile?.from === ProjectFileFrom.Proposed
+      ? {
+          actions: stored.repoFile.actions,
+          problem: stored.repoFile.problem,
+          from: stored.repoFile.from,
+          proposal: stored.repoFile.proposal,
+        }
+      : null;
   deps.state.write((ctx) => {
-    setProjectFile(ctx, projectId, snapshotOf(found));
+    setProjectFile(
+      ctx,
+      projectId,
+      proposed !== null ? proposalSnapshot(proposed) : (kept ?? snapshotOf(found)),
+    );
   });
   // `setProjectFile` touches the row only when what the file says changed.
   const changed = getProject(deps.state.db, projectId).updatedAt !== before;
-  const moved =
-    deps.seen !== undefined && deps.seen.has(projectId) && deps.seen.get(projectId) !== seenCommit;
+  const previous = deps.seen?.get(projectId);
+  const moved = deps.seen !== undefined && deps.seen.has(projectId) && previous !== seenCommit;
   deps.seen?.set(projectId, seenCommit);
   if (moved || changed) deps.recheck?.(projectId);
+  if (deps.baseRead !== undefined) {
+    const text = found.kind === 'file' ? found.text : null;
+    const seenFile = deps.seenFile ?? new Map<ProjectId, string | null>();
+    const knew = seenFile.has(projectId);
+    // The first look at a base that holds a file counts as a change: a commit waiting on it may be merged.
+    const fileChanged = knew ? seenFile.get(projectId) !== text : text !== null;
+    seenFile.set(projectId, text);
+    let paths: string[] = [];
+    if (moved && previous !== null && previous !== undefined && seenCommit !== null) {
+      try {
+        paths = await deps.git.filesChangedBetween(repoPath, previous, seenCommit);
+      } catch {
+        // A commit the checkout no longer holds: no path is known, so none re-proves anything.
+      }
+    }
+    if (fileChanged || paths.length > 0) deps.baseRead(projectId, { fileChanged, paths });
+  }
   return found.kind === 'missing';
+}
+
+/** The file the builder's commit proposes, in the place of a base file that does not exist yet. */
+function proposalSnapshot(
+  proposed: NonNullable<ReturnType<NonNullable<ProjectFileDeps['proposal']>>>,
+): ProjectFileSnapshot {
+  const { sha, url, onlyFile } = proposed;
+  return {
+    actions: proposed.usable ? proposed.actions : {},
+    problem: proposed.usable ? null : WAITS_FOR_MERGE,
+    from: ProjectFileFrom.Proposed,
+    proposal: { sha, url, onlyFile },
+  };
 }
 
 /**
@@ -86,7 +165,7 @@ export async function refreshProjectFile(
  * project whose base branch on origin has no file is handed to `whenMissing`, which proposes one.
  */
 export function watchProjectFiles(
-  deps: Omit<ProjectFileDeps, 'seen'> & {
+  deps: Omit<ProjectFileDeps, 'seen' | 'seenFile'> & {
     readonly clock: Clock;
     readonly whenMissing?: (project: ProjectDto, signal: AbortSignal) => Promise<void>;
   },
@@ -95,13 +174,18 @@ export function watchProjectFiles(
 } {
   const stopping = new AbortController();
   const seen = new Map<ProjectId, string | null>();
+  const seenFile = new Map<ProjectId, string | null>();
   let sweeping: Promise<void> = Promise.resolve();
   let next: { cancel(): void } | null = null;
   async function sweep(): Promise<void> {
     for (const project of listActiveProjects(deps.state.db)) {
       if (stopping.signal.aborted) return;
       if (!existsSync(project.repoPath)) continue;
-      const missing = await refreshProjectFile({ ...deps, seen }, project.id, stopping.signal);
+      const missing = await refreshProjectFile(
+        { ...deps, seen, seenFile },
+        project.id,
+        stopping.signal,
+      );
       if (missing && deps.whenMissing !== undefined)
         await deps.whenMissing(project, stopping.signal);
     }

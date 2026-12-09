@@ -6,7 +6,9 @@ the file and records it on the project
 
 - Only origin's base branch is read, at the commit `Git.remoteTrackingCommit` gives for
   `refs/remotes/origin/<base>`, never the folder's HEAD, its working tree or a copy's branch: lanes commit
-  there, and what the file names is run. With no such ref nothing is read and Settings rules.
+  there, and what the file names is run. With no such ref nothing is read and Settings rules, except for a
+  project with no `origin` remote, whose own `refs/heads/<base>` is the base: a file the builder's Commit
+  landed in the folder is read back.
 - `toProjectDto` lays the file over Settings, so `appStartCommand`, `devLoginCommand` and
   `copyTeardownCommand` are what runs. What Settings itself holds is `repoFile.settings`.
 - Never write a project's command column from a `ProjectDto` field the file names: that copies the
@@ -25,3 +27,18 @@ the file and records it on the project
   in a setup session. Its last run is kept like the other intents' (`AppCommandIntent.Setup`).
 - A setup session may not change what the file names, so a failing app command or sign-in the file names
   fails the pass at its app step, with its output, and starts no setup session.
+- **The builder's commit of the file.** While the base has no file but the onboarding run holds a commit
+  (`onboarding.proposal`), the snapshot is that proposal (`from: proposed`, with its sha and pull request).
+  Its actions are used when the commit changes `10db.json` alone, or was landed in the folder; otherwise the
+  snapshot is unusable with a sentence saying it works once the pull request merges. A base file wins at once
+  and clears the proposal. A reader that passes no `proposal` leaves a proposed snapshot as it is, so a pass
+  opening between sweeps never drops it.
+- **`baseRead`** tells the onboarding run what the base did since the last read: its file changed (the first
+  look at a base that has one counts), or it moved over these paths (`Git.filesChangedBetween`). The run
+  marks its commit merged when the base's file holds the draft, and proves again in the background when
+  another file is there or a path it reads moved.
+- **`propose-pr.ts`** is the one push and pull-request half: the first proposal
+  (`daemon/project-file-proposal.ts`, replacing the branch) and Commit (`onboarding/commit.ts`, leasing it) both
+  end there. The branch is `10db/add-10db-json`.
+- A project the onboarding has a run for is never proposed a file by `project-file-proposal.ts`; the sweep
+  reads its commit's pull request instead (merged, or closed unmerged).

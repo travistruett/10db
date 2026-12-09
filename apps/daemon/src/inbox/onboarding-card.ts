@@ -40,11 +40,16 @@ const flat = (text: string, max: number): string => {
  * committed, fixed or removed, so the project never has more than one. Other states (a run in flight, no app)
  * have none.
  */
-export function onboardingCardInput(run: OnboardingRunDto, projectName: string): FlagInput | null {
+export function onboardingCardInput(
+  run: OnboardingRunDto,
+  projectName: string,
+  options: { readonly closedPullRequest?: boolean } = {},
+): FlagInput | null {
   const proved = run.state === OnboardingState.Proved;
   const failed = run.state === OnboardingState.Failed && run.failure !== null;
   if (!proved && !failed) return null;
   const step = run.failure?.step ?? OnboardingStep.Page;
+  const closed = proved && options.closedPullRequest === true;
   return {
     projectId: run.projectId,
     workstreamId: null,
@@ -55,12 +60,16 @@ export function onboardingCardInput(run: OnboardingRunDto, projectName: string):
       when: 'the onboarding run is committed, run again or removed (onboarding)',
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: proved
-      ? `${projectName}'s app is worked out`
-      : `Couldn't work out ${projectName}'s ${STEP_WORDS[step]}`,
-    body: proved
-      ? `Proved in a copy${run.proof === null ? '' : ` at ${run.proof.sha.slice(0, 7)}`}. See the proof: a picture of the signed-in first page and what 10db worked out.`
-      : flat(run.failure?.sentence ?? '', MAX_SENTENCE_CHARS),
+    title: closed
+      ? "10db.json's pull request was closed"
+      : proved
+        ? `${projectName}'s app is worked out`
+        : `Couldn't work out ${projectName}'s ${STEP_WORDS[step]}`,
+    body: closed
+      ? `${projectName}'s 10db.json was closed without merging. The proof stands: Commit opens it again.`
+      : proved
+        ? `Proved in a copy${run.proof === null ? '' : ` at ${run.proof.sha.slice(0, 7)}`}. See the proof: a picture of the signed-in first page and what 10db worked out.`
+        : flat(run.failure?.sentence ?? '', MAX_SENTENCE_CHARS),
     brief: {
       happened: proved
         ? `${projectName}'s app started in a copy and its first page loaded.`.slice(0, 200)
@@ -96,8 +105,9 @@ export function raiseOnboardingCard(
   deps: { readonly state: StateStore; readonly inbox: InboxService },
   run: OnboardingRunDto,
   projectName: string,
+  options: { readonly closedPullRequest?: boolean } = {},
 ): void {
-  const input = onboardingCardInput(run, projectName);
+  const input = onboardingCardInput(run, projectName, options);
   if (input !== null) deps.inbox.flag(input);
 }
 

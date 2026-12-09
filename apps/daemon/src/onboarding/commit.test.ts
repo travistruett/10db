@@ -1,0 +1,202 @@
+import {
+  ConflictError,
+  OnboardingState,
+  OnboardingWhy,
+  type ProjectFileActions,
+} from '@10db/contracts';
+import { getProject } from '@10db/db';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { createFolderHold } from '../folder-hold';
+import { silentLogger } from '../log';
+import { refreshProjectFile } from '../project-file';
+import { makeDraftCommit } from './branch';
+import { commitOnboarding, FOREIGN_BRANCH_SENTENCE, type CommitDeps } from './commit';
+import { initialRows, readRecord, runDto, writeRecord, type OnboardingRecord } from './run-record';
+
+let h: DeliveryHarness;
+afterEach(() => {
+  h.close();
+});
+
+const DRAFT: ProjectFileActions = { app: { name: 'Start the app', command: 'make up' } };
+const abort = new AbortController();
+
+function deps(): CommitDeps {
+  return {
+    state: h.state,
+    git: h.git,
+    gh: h.gh,
+    folderHold: createFolderHold({ state: h.state, bus: h.bus }),
+    clock: h.ctx.clock,
+    dataDir: h.dataDir,
+    networkEnv: () => h.ctx.networkEnv(),
+    limits: h.ctx.limits,
+  };
+}
+
+/** A run that has proved a draft on `baseSha`, with the commit the draft makes on it kept as its tip. */
+async function provedRun(baseSha: string, patch: Partial<OnboardingRecord> = {}) {
+  const made = await makeDraftCommit(h.git, h.repo, baseSha, DRAFT);
+  const record: OnboardingRecord = {
+    projectId: h.project.id,
+    state: OnboardingState.Proved,
+    why: OnboardingWhy.AddProject,
+    attempt: 1,
+    background: false,
+    repairAllowed: false,
+    startedAt: '2026-12-08T10:00:00.000Z',
+    endedAt: '2026-12-08T10:05:00.000Z',
+    baseSha,
+    sha: baseSha,
+    facts: [],
+    rows: initialRows('2026-12-08T10:00:00.000Z'),
+    draft: DRAFT,
+    branchChanges: ['10db.json'],
+    variant: null,
+    proof: null,
+    failure: null,
+    repair: null,
+    commit: null,
+    wait: null,
+    reads: [],
+    fixedComposeName: null,
+    noApp: false,
+    tip: made.tip,
+    tookOver: false,
+    notNow: false,
+    pending: null,
+    closedSha: null,
+    ...patch,
+  };
+  h.state.write((ctx) => {
+    writeRecord(ctx, record);
+  });
+  return { record, tip: made.tip };
+}
+
+const project = () => getProject(h.state.db, h.project.id);
+const runOf = () => {
+  const record = readRecord(h.state.db, h.project.id);
+  if (record === null) throw new Error('no run');
+  return runDto(record, new Date());
+};
+
+describe('Commit 10db.json through real git', () => {
+  it('lands in the folder on its base, finds its own commit on a rerun, and refuses a same-path base change', async () => {
+    h = createDeliveryHarness({ delivery: 'local' }, { trigger: false });
+    const base = h.git$('rev-parse', 'HEAD');
+    await provedRun(base);
+
+    const landed = await commitOnboarding(deps(), project(), runOf(), abort.signal);
+    expect(landed).toMatchObject({ kind: 'folder', url: null, merged: false });
+    expect(JSON.parse(h.git$('show', 'main:10db.json')) as unknown).toEqual({ actions: DRAFT });
+    const after = h.git$('rev-parse', 'main');
+    expect(after).toBe(landed.sha);
+
+    // A restart after the landing runs it again: the operation id finds its commit, and nothing lands twice.
+    const again = await commitOnboarding(deps(), project(), runOf(), abort.signal);
+    expect(again.sha).toBe(after);
+    expect(h.git$('rev-parse', 'main')).toBe(after);
+
+    // The base changed 10db.json after another proof: landing the draft would undo that change.
+    h.commit(
+      '10db.json',
+      JSON.stringify({ actions: { app: { name: 'Other', command: 'make other' } } }),
+    );
+    const moved = h.git$('rev-parse', 'main');
+    await provedRun(base, { attempt: 2 });
+    const refused: unknown = await commitOnboarding(deps(), project(), runOf(), abort.signal).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(ConflictError);
+    expect((refused as Error).message).toContain('10db.json');
+    expect(h.git$('rev-parse', 'main')).toBe(moved);
+  });
+
+  it('pushes the pull request branch with a lease, refuses a foreign tip, and finds a push a restart cut off', async () => {
+    h = createDeliveryHarness({ delivery: 'pull_request' }, { trigger: false });
+    h.git$('fetch', 'origin');
+    const base = h.git$('rev-parse', 'refs/remotes/origin/main');
+    await provedRun(base);
+
+    const branch = '10db/add-10db-json';
+    // Someone else's commit is on the branch: nothing is replaced, and the sentence says so.
+    const theirs = h.teammatePush(branch, 'notes.txt', 'theirs');
+    // The lease alone, whatever the checks before it saw: a branch that exists is not replaced by a push that
+    // expects none.
+    const { tip: proposed } = await provedRun(base);
+    await expect(
+      h.git.pushCommitTo(
+        h.repo,
+        proposed,
+        branch,
+        { env: h.ctx.networkEnv(), timeoutMs: h.ctx.limits.pushTimeoutMs, signal: abort.signal },
+        null,
+      ),
+    ).rejects.toMatchObject({ kind: 'rejected' });
+    expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(theirs);
+    const refused: unknown = await commitOnboarding(deps(), project(), runOf(), abort.signal).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(ConflictError);
+    expect((refused as Error).message).toBe(FOREIGN_BRANCH_SENTENCE);
+    expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(theirs);
+    expect(h.gh.prCreates()).toHaveLength(0);
+
+    // A restart between a push and its pull request: the record says what was pending, the branch holds it, and no
+    // pull request exists. The next Commit takes the branch as its own and opens the pull request.
+    h.origin$('update-ref', '-d', `refs/heads/${branch}`);
+    const { tip } = await provedRun(base);
+    h.git$('push', 'origin', `${tip}:refs/heads/${branch}`);
+    await provedRun(base, { pending: { sha: tip, branch, expect: null } });
+    const resumed = await commitOnboarding(deps(), project(), runOf(), abort.signal);
+    expect(resumed.kind).toBe('pull_request');
+    expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(resumed.sha);
+    expect(h.gh.prCreates()).toHaveLength(1);
+  });
+
+  it('lays the commit over a base with no file until the base holds one, and reads a local base with no origin', async () => {
+    h = createDeliveryHarness({ delivery: 'pull_request' }, { trigger: false });
+    h.git$('fetch', 'origin');
+    const base = h.git$('rev-parse', 'refs/remotes/origin/main');
+    const { tip } = await provedRun(base);
+    const proposal = {
+      actions: DRAFT,
+      sha: tip,
+      url: 'https://github.com/acme/widgets/pull/1',
+      onlyFile: true,
+      usable: true,
+    };
+    const changes: { fileChanged: boolean; paths: readonly string[] }[] = [];
+    const reading = {
+      state: h.state,
+      git: h.git,
+      logger: silentLogger,
+      proposal: () => proposal,
+      baseRead: (_id: unknown, change: { fileChanged: boolean; paths: readonly string[] }) => {
+        changes.push(change);
+      },
+      seenFile: new Map<never, string | null>(),
+    };
+    await refreshProjectFile(reading, h.project.id);
+    expect(project().repoFile).toMatchObject({ from: 'proposed', problem: null });
+    expect(project().repoFile?.actions).toEqual(DRAFT);
+
+    // The pull request merges: the base's own file wins and the proposal goes.
+    h.teammatePush('main', '10db.json', JSON.stringify({ actions: DRAFT }));
+    h.git$('fetch', 'origin');
+    await refreshProjectFile(reading, h.project.id);
+    expect(project().repoFile).toMatchObject({ from: 'base', proposal: null });
+    expect(changes.at(-1)?.fileChanged).toBe(true);
+
+    // A project with no origin reads its own base branch.
+    h.git$('remote', 'remove', 'origin');
+    h.commit(
+      '10db.json',
+      JSON.stringify({ actions: { app: { name: 'Local', command: 'make local' } } }),
+    );
+    await refreshProjectFile({ state: h.state, git: h.git, logger: silentLogger }, h.project.id);
+    expect(project().repoFile?.actions.app?.command).toBe('make local');
+  });
+});

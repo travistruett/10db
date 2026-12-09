@@ -141,6 +141,14 @@ export function useOnboardingActions(projectId: ProjectId) {
       mutationFn: () => noContent(client.projects[':projectId'].onboarding.stop.$post(param)),
       onSettled: settled,
     }),
+    commit: useMutation({
+      mutationFn: async () =>
+        readJson(
+          await client.projects[':projectId'].onboarding.commit.$post(param),
+          OnboardingRunDto,
+        ),
+      onSettled: settled,
+    }),
     notNow: useMutation({
       mutationFn: () => noContent(client.projects[':projectId'].onboarding['not-now'].$post(param)),
       onSettled: settled,

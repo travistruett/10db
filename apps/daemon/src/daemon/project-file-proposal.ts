@@ -1,9 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   Delivery,
-  parseProjectFile,
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
   type ProjectDto,
@@ -13,15 +9,11 @@ import type { FolderFiles } from '../folders';
 import type { Git, NetworkCall } from '../git';
 import { githubRepoOf, type Gh } from '../github';
 import type { Logger } from '../log';
+import { PROPOSAL_BRANCH, PROPOSAL_TITLE, pushProposal } from '../project-file';
 import { conventionalCommands, projectFileFor } from './command-conventions';
 
 /** Where a project's checkout records that 10db proposed its `10db.json`, so it is never proposed twice. */
 const PROPOSED_REF = 'refs/10db/project-file-proposed';
-
-/** The branch on origin the proposal's pull request comes from. */
-const PROPOSAL_BRANCH = '10db/add-10db-json';
-
-const PROPOSAL_TITLE = 'chore: add 10db.json naming the app, sign-in and teardown';
 
 export interface ProjectFileProposalDeps {
   readonly git: Pick<
@@ -36,7 +28,7 @@ export interface ProjectFileProposalDeps {
     | 'keepNote'
     | 'keptNote'
   >;
-  readonly gh: Pick<Gh, 'prView' | 'prCreate' | 'noreplyEmail'>;
+  readonly gh: Pick<Gh, 'prView' | 'prCreate' | 'prEditBody' | 'noreplyEmail'>;
   readonly logger: Pick<Logger, 'info' | 'warn'>;
   /** Where the pull request's body is written while gh reads it. */
   readonly dataDir: string;
@@ -74,44 +66,6 @@ async function proposalAt(git: ProposalGit, repo: string, commit: string): Promi
     lockfiles: (await git.folderAt(repo, commit, '')).files.map((file) => file.name),
   };
   return projectFileFor(conventionalCommands(files));
-}
-
-/** Each action a proposal can name, with the Settings command it wins over and that command's label. */
-const REPLACED = [
-  ['app', 'appStartCommand', 'App Start Command'],
-  ['signIn', 'devLoginCommand', 'Dev Login Command'],
-  ['teardown', 'copyTeardownCommand', 'Copy Teardown Command'],
-] as const;
-
-/**
- * The Settings commands the file's merge takes over from, by their labels: each one set to something
- * other than what the file names. Their text stays out of the pull request, which others may read.
- */
-function replacedSettings(text: string, project: ProjectDto): string[] {
-  const { actions } = parseProjectFile(text);
-  const settings = project.repoFile?.settings ?? project;
-  return REPLACED.filter(([role, key]) => {
-    const named = actions[role]?.command;
-    return named !== undefined && settings[key] !== null && settings[key] !== named;
-  }).map(([, , label]) => label);
-}
-
-function proposalBody(text: string, replaced: readonly string[]): string {
-  return [
-    '10db found the commands this project already names for its app, its sign-in and its copies, and wrote them into `10db.json`.',
-    '',
-    'Once this merges, every copy 10db makes runs these, and Settings shows each one as coming from `10db.json`. Change a command here, in the repository, and every copy follows.',
-    '',
-    ...(replaced.length === 0
-      ? []
-      : [
-          `Merging replaces what 10db's Settings holds today for: ${replaced.join(', ')}. Each differs from the command here, and the one here wins.`,
-          '',
-        ]),
-    '```json',
-    text.trimEnd(),
-    '```',
-  ].join('\n');
 }
 
 /**
@@ -169,28 +123,16 @@ export function createProjectFileProposer(deps: ProjectFileProposalDeps): {
           author: { name: '10db', email },
           message: PROPOSAL_TITLE,
         });
-        await deps.git.pushCommitTo(
+        const url = await pushProposal(deps, {
           repo,
+          slug,
+          base,
           sha,
-          PROPOSAL_BRANCH,
-          call(signal, deps.limits.pushTimeoutMs),
-        );
-        const dir = join(deps.dataDir, 'project-file');
-        mkdirSync(dir, { recursive: true });
-        const bodyFile = join(dir, `pr-body-${randomUUID()}.md`);
-        writeFileSync(bodyFile, proposalBody(text, replacedSettings(text, project)), {
-          flag: 'wx',
-          mode: 0o600,
+          text,
+          project,
+          push: call(signal, deps.limits.pushTimeoutMs),
+          gh: ghCall,
         });
-        let url: string;
-        try {
-          url = await deps.gh.prCreate(
-            { repo: slug, base, head: PROPOSAL_BRANCH, title: PROPOSAL_TITLE, bodyFile },
-            ghCall,
-          );
-        } finally {
-          rmSync(bodyFile, { force: true });
-        }
         await deps.git.keepNote(repo, PROPOSED_REF, `${url}\n`);
         deps.logger.info({ projectId: project.id, url }, `${PROJECT_FILE_NAME} proposed`);
       } catch (error) {

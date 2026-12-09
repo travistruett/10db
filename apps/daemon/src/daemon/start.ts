@@ -790,6 +790,7 @@ import {
   leftoversOf,
   STOPPED_SENTENCE,
   watchStacks,
+  type Onboarding,
 } from '../onboarding';
 import { createServices } from './services';
 import {
@@ -4114,6 +4115,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     networkEnv: () => delivery.networkEnv(),
     limits: delivery.limits,
   });
+  // Built below: the watcher reads from it, and it is told what the watcher reads.
+  let onboardingOfFiles: Onboarding | null = null;
   const projectFiles = watchProjectFiles({
     state,
     git,
@@ -4122,8 +4125,28 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     recheck: (projectId) => {
       pictures.recheckSignIn(projectId);
     },
+    // The file the builder committed is the project's while the base has none, and is kept true as the base moves.
+    proposal: (projectId) => onboardingOfFiles?.proposal(projectId) ?? null,
+    baseRead: (projectId, change) => {
+      onboardingOfFiles?.baseRead(projectId, change);
+    },
     logger: projectFileLogger,
-    whenMissing: (project, signal) => projectFileProposer.propose(project, signal),
+    // A project the onboarding has a run for is never proposed a file again: the builder's commit is the
+    // proposal, and its pull request is read here instead.
+    whenMissing: async (project, signal) => {
+      if (onboardingOfFiles?.get(project.id) == null) {
+        await projectFileProposer.propose(project, signal);
+        return;
+      }
+      try {
+        await onboardingOfFiles.watchCommit(project.id, signal);
+      } catch (error) {
+        projectFileLogger.warn(
+          { err: error, projectId: project.id },
+          'a commit of 10db.json not read',
+        );
+      }
+    },
   });
   // Turn pictures go 14 days after their task is done: swept now and once a day.
   const picturePruning = startPruning({
@@ -4592,6 +4615,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'onboarding' }),
     dataDir: opts.dataDir,
     runtime: copyAppRuntime,
+    delivery: {
+      gh: delivery.gh,
+      folderHold,
+      networkEnv: () => delivery.networkEnv(),
+      limits: delivery.limits,
+    },
+    pullRequestClosed: (projectId, run) => {
+      raiseOnboardingCard({ state, inbox }, run, getProject(db, projectId).name, {
+        closedPullRequest: true,
+      });
+    },
     // The Inbox item follows the run's end: a proof or a failure raises it, anything else closes it.
     ended: (projectId, run) => {
       const cards = { state, inbox };
@@ -4615,6 +4649,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       clock,
     }),
   });
+  onboardingOfFiles = onboarding;
   // A run a dead daemon left picks up once the runtime has torn down the copies it journalled.
   void copiesSwept
     .catch((error: unknown) => {

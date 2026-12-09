@@ -7,15 +7,29 @@ import type { Git } from '../git';
 // It is a ref only: nothing is pushed or landed in the folder until the builder clicks Commit.
 
 const AUTHOR = { name: '10db', email: '10db@users.noreply.github.com' } as const;
-const MESSAGE = 'chore: add 10db.json';
+export const DRAFT_COMMIT_MESSAGE = 'chore: add 10db.json';
 
 export const onboardingRef = (projectId: ProjectId): string => `refs/10db/onboarding/${projectId}`;
 export const abandonedRef = (projectId: ProjectId, attempt: number): string =>
   `refs/10db/abandoned/onboarding-${projectId}-${String(attempt)}`;
 
-/** The text of the draft as a `10db.json`. */
-export function draftFileText(draft: ProjectFileActions): string {
-  return `${JSON.stringify({ actions: draft }, null, 2)}\n`;
+/**
+ * The text of the draft as a `10db.json`. Written over the base's own file (`over`), it keeps every key of it
+ * but `actions`, such as a `copy` section: Commit changes what the draft names and nothing else.
+ */
+export function draftFileText(draft: ProjectFileActions, over?: string): string {
+  let kept: Record<string, unknown> = {};
+  if (over !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(over);
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed))
+        // The base's file is JSON read from disk, and only its own keys are carried over.
+        kept = { ...(parsed as Record<string, unknown>) };
+    } catch {
+      kept = {};
+    }
+  }
+  return `${JSON.stringify({ ...kept, actions: draft }, null, 2)}\n`;
 }
 
 /**
@@ -37,9 +51,9 @@ export async function makeDraftCommit(
   const tip = await git.fileCommit(repo, {
     parent: baseSha,
     path: PROJECT_FILE_NAME,
-    text: draftFileText(draft),
+    text: draftFileText(draft, base.kind === 'file' ? base.text : undefined),
     author: AUTHOR,
-    message: MESSAGE,
+    message: DRAFT_COMMIT_MESSAGE,
   });
   return { tip, changed: true };
 }

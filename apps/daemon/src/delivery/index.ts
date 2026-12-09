@@ -13,7 +13,7 @@ export {
 } from './lane-branch';
 export { otherTasksRuns, pathsLanesCommitted } from './lane-committed';
 export { folderOwners } from './folder-owners';
-export { landedRunOf, landLaneWork } from './lane-landing';
+export { landBranchRange, landedRunOf, landLaneWork } from './lane-landing';
 export { laneLandingDetail, recordLanding } from './landing-record';
 export {
   createBaseUpdates,

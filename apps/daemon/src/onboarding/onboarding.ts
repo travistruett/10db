@@ -8,11 +8,13 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import {
   AppTargetKind,
   AppPreviewHealthState,
   ConflictError,
+  NotFoundError,
   OnboardingCommitKind,
   OnboardingRowState,
   OnboardingState,
@@ -20,7 +22,9 @@ import {
   OnboardingWhy,
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
+  parseProjectFile,
   type AppTarget,
+  type OnboardingCommit,
   type OnboardingFact,
   type OnboardingRunDto,
   type ProjectFileActions,
@@ -35,6 +39,7 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import type { Logger } from '../log';
+import { githubRepoOf, PrState } from '../github';
 import { loginOutputTail, maskedProse } from '../pictures';
 import {
   abandonDraftCommit,
@@ -43,6 +48,7 @@ import {
   makeDraftCommit,
   onboardingRef,
 } from './branch';
+import { commitOnboarding, type CommitDeps } from './commit';
 import { draftProjectFile } from './draft-rule';
 import type { Prover, RowUpdate } from './prove';
 import { readRepoFacts } from './repo-facts';
@@ -73,7 +79,12 @@ export interface OnboardingDeps {
     | 'keptRefs'
     | 'commitAt'
     | 'deleteKeptRef'
-  >;
+  > &
+    CommitDeps['git'];
+  /** What Commit reaches origin and the folder through. */
+  readonly delivery: Pick<CommitDeps, 'gh' | 'folderHold' | 'networkEnv' | 'limits'>;
+  /** Told when the proposal's pull request was closed unmerged: the Inbox item says so. */
+  readonly pullRequestClosed?: ((projectId: ProjectId, run: OnboardingRunDto) => void) | undefined;
   readonly clock: Clock;
   readonly logger: Pick<Logger, 'warn'>;
   readonly dataDir: string;
@@ -108,6 +119,20 @@ export interface Onboarding {
   isWorkedOut(projectId: ProjectId): boolean;
   /** The draft a pass may use before the builder commits it: a proved run whose branch changes 10db.json alone. */
   passDraft(projectId: ProjectId): ProjectFileActions | null;
+  /**
+   * Commits the proved draft as the project's 10db.json (a pull request, or a landing in the folder); a second call
+   * joins the first. Throws a ConflictError saying why when it refuses.
+   */
+  commit(projectId: ProjectId, signal: AbortSignal): Promise<OnboardingRunDto>;
+  /** The file the builder's commit proposes while the base has none; null when no commit is waiting on the base. */
+  proposal(projectId: ProjectId): CommittedProposal | null;
+  /** Called by the 10db.json refresh: the base's file changed, or base moved over these paths. */
+  baseRead(
+    projectId: ProjectId,
+    change: { readonly fileChanged: boolean; readonly paths: readonly string[] },
+  ): void;
+  /** Reads the proposal's pull request: merged, or closed unmerged. Run by the minute sweep. */
+  watchCommit(projectId: ProjectId, signal: AbortSignal): Promise<void>;
   /** The proof's picture; null when there is none. */
   picture(projectId: ProjectId): Uint8Array | null;
   /** The draft as the file it would make, and what it changes of the base's; null when there is no draft. */
@@ -120,6 +145,16 @@ export interface Onboarding {
   recover(): Promise<void>;
   /** Aborts every run in flight and waits for each to stop. */
   stop(): Promise<void>;
+}
+
+/** The commit that waits on the base to hold 10db.json, as the refresh lays it over Settings. */
+export interface CommittedProposal {
+  readonly actions: ProjectFileActions;
+  readonly sha: string;
+  readonly url: string | null;
+  readonly onlyFile: boolean;
+  /** Copies may run it before it reaches the base: it changes nothing else, or it is landed in the folder. */
+  readonly usable: boolean;
 }
 
 /** Said when nothing in the repository serves pages, so nothing is proved. */
@@ -166,6 +201,8 @@ function lastLineOf(path: string | null): string {
 
 export function createOnboarding(deps: OnboardingDeps): Onboarding {
   const live = new Map<ProjectId, Live>();
+  const committing = new Map<ProjectId, Promise<OnboardingRunDto>>();
+  const stopping = new AbortController();
   const now = (): string => deps.clock.now().toISOString();
 
   function save(record: OnboardingRecord): void {
@@ -437,6 +474,92 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     ].join('\n');
   }
 
+  const commitDeps: CommitDeps = {
+    state: deps.state,
+    git: deps.git,
+    clock: deps.clock,
+    dataDir: deps.dataDir,
+    ...deps.delivery,
+  };
+
+  /** Records a finished commit and tells whoever follows the run's end. */
+  function recordCommit(projectId: ProjectId, commit: OnboardingCommit): OnboardingRunDto {
+    const current = readRecord(deps.state.db, projectId);
+    if (current === null) throw new ConflictError('The run is gone.');
+    save({
+      ...current,
+      state: OnboardingState.Committed,
+      commit,
+      pending: null,
+      closedSha: null,
+      failure: null,
+      endedAt: current.endedAt ?? commit.at,
+    });
+    const run = runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now());
+    deps.ended?.(projectId, run);
+    return run;
+  }
+
+  /** The commit Notice reads of the base, as the 10db.json read it. */
+  async function baseFile(projectId: ProjectId): Promise<{ sha: string; text: string | null }> {
+    const project = getProject(deps.state.db, projectId);
+    const sha = await baseCommit(projectId);
+    const file = await deps.git.fileAt(
+      project.repoPath,
+      sha,
+      PROJECT_FILE_NAME,
+      PROJECT_FILE_MAX_BYTES,
+    );
+    return { sha, text: file.kind === 'file' ? file.text : null };
+  }
+
+  /** What the base now says to the run: its file holds the draft (merged), or another file, or a path it reads moved. */
+  async function readBase(
+    projectId: ProjectId,
+    paths: readonly string[],
+    fileChanged: boolean,
+  ): Promise<void> {
+    const record = readRecord(deps.state.db, projectId);
+    if (record === null || live.has(projectId) || IN_FLIGHT.includes(record.state)) return;
+    if (fileChanged) {
+      const base = await baseFile(projectId);
+      if (base.text === null) return;
+      const parsed = parseProjectFile(base.text);
+      const waiting = record.commit !== null && !record.commit.merged;
+      if (
+        parsed.problem === null &&
+        Object.keys(record.draft).length > 0 &&
+        isDeepStrictEqual(parsed.actions, record.draft)
+      ) {
+        if (record.state === OnboardingState.Proved || waiting)
+          recordCommit(projectId, {
+            kind: record.commit?.kind ?? OnboardingCommitKind.Folder,
+            url: record.commit?.url ?? null,
+            sha: record.commit?.sha ?? base.sha,
+            at: now(),
+            merged: true,
+          });
+        return;
+      }
+      // Another file is the base's, and a base the run has not seen: it wins, the commit waiting on it is
+      // dropped with the run, and the app is proved again in the background.
+      if (record.baseSha !== base.sha && record.state !== OnboardingState.NoApp) {
+        api.start(projectId, OnboardingWhy.FileChanged, { repair: false });
+        api.background(projectId);
+      }
+      return;
+    }
+    const reads = new Set(record.reads);
+    if (
+      record.state === OnboardingState.Committed &&
+      record.commit?.merged === true &&
+      paths.some((path) => reads.has(path))
+    ) {
+      api.start(projectId, OnboardingWhy.BaseMoved, { repair: false });
+      api.background(projectId);
+    }
+  }
+
   const api: Onboarding = {
     start(projectId, why, options) {
       const found = readRecord(deps.state.db, projectId);
@@ -472,6 +595,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         tip: null,
         tookOver: false,
         notNow: false,
+        pending: null,
+        closedSha: null,
       };
       // The last proof's picture is not this run's.
       rmSync(picturePath(projectId), { force: true });
@@ -581,6 +706,86 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         record.branchChanges.length === 1 && record.branchChanges[0] === PROJECT_FILE_NAME;
       return onlyFile ? record.draft : null;
     },
+    commit(projectId, signal) {
+      const joined = committing.get(projectId);
+      if (joined !== undefined) return joined;
+      const found = readRecord(deps.state.db, projectId);
+      if (found === null) return Promise.reject(new NotFoundError('onboarding run', projectId));
+      if (live.has(projectId) && IN_FLIGHT.includes(found.state))
+        return Promise.reject(new ConflictError('It is being proved again.'));
+      const work = (async () => {
+        const project = getProject(deps.state.db, projectId);
+        const commit = await commitOnboarding(
+          commitDeps,
+          project,
+          runDto(found, deps.clock.now()),
+          signal,
+        );
+        return recordCommit(projectId, commit);
+      })().finally(() => {
+        committing.delete(projectId);
+      });
+      committing.set(projectId, work);
+      return work;
+    },
+    proposal(projectId) {
+      const record = readRecord(deps.state.db, projectId);
+      if (record?.state !== OnboardingState.Committed || record.commit === null) return null;
+      if (record.commit.merged) return null;
+      const onlyFile =
+        record.branchChanges.length === 1 && record.branchChanges[0] === PROJECT_FILE_NAME;
+      return {
+        actions: record.draft,
+        sha: record.commit.sha,
+        url: record.commit.url,
+        onlyFile,
+        usable: onlyFile || record.commit.kind === OnboardingCommitKind.Folder,
+      };
+    },
+    baseRead(projectId, change) {
+      readBase(projectId, change.paths, change.fileChanged).catch((error: unknown) => {
+        deps.logger.warn({ err: error, projectId }, 'onboarding could not read the base');
+      });
+    },
+    async watchCommit(projectId, signal) {
+      const record = readRecord(deps.state.db, projectId);
+      if (
+        record?.state !== OnboardingState.Committed ||
+        record.commit?.kind !== OnboardingCommitKind.PullRequest ||
+        record.commit.merged ||
+        record.commit.url === null
+      )
+        return;
+      const project = getProject(deps.state.db, projectId);
+      const slug = githubRepoOf(await deps.git.pinnedPushUrl(project.repoPath));
+      if (slug === null) return;
+      const net = {
+        env: deps.delivery.networkEnv(),
+        timeoutMs: deps.delivery.limits.networkTimeoutMs,
+        signal,
+      };
+      const pr = await deps.delivery.gh.prView({ repo: slug, ref: record.commit.url }, net);
+      if (pr === null || pr.state === PrState.Open) return;
+      const current = readRecord(deps.state.db, projectId);
+      if (current?.commit === null || current?.commit.url !== record.commit.url) return;
+      if (pr.state === PrState.Merged) {
+        save({ ...current, commit: { ...current.commit, merged: true } });
+        return;
+      }
+      // Closed unmerged: the proposal is dropped, the run goes back to proved, and the branch's tip is kept so the
+      // next Commit leases it.
+      save({
+        ...current,
+        state: OnboardingState.Proved,
+        commit: null,
+        closedSha: current.commit.sha,
+        notNow: false,
+      });
+      deps.pullRequestClosed?.(
+        projectId,
+        runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now()),
+      );
+    },
     picture(projectId) {
       const path = picturePath(projectId);
       if (!existsSync(path) || statSync(path).size === 0) return null;
@@ -660,6 +865,14 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
               failRun(project.id, new Error(RESTARTED_REPAIRING_SENTENCE));
               break;
             case OnboardingState.Proved:
+              // A commit the builder asked for and a restart cut off goes on: it finds what the first try made.
+              if (record.pending !== null)
+                api.commit(project.id, stopping.signal).catch((error: unknown) => {
+                  deps.logger.warn(
+                    { err: error, projectId: project.id },
+                    'onboarding could not finish a commit',
+                  );
+                });
               if (record.tip !== null && record.tip !== record.baseSha) {
                 const kept = await deps.git.keptRefs(project.repoPath, onboardingRef(project.id));
                 if (kept.length === 0)
@@ -680,6 +893,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       }
     },
     async stop() {
+      stopping.abort();
       const running = [...live.values()];
       for (const entry of running) entry.controller.abort();
       await Promise.all(running.map((entry) => entry.done));

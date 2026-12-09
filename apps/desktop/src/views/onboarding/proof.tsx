@@ -60,7 +60,7 @@ function DraftFile({ run }: { readonly run: OnboardingRunDto }) {
 
 /**
  * A proved run: the picture of the signed-in first page beside what was worked out, and the ways forward. Commit
- * joins them once the draft can be committed; until then the file can be read, and Not Now leaves it.
+ * puts the draft in the project (a pull request, or the folder's base); Not Now leaves it for later.
  */
 export function Proof({ run }: { readonly run: OnboardingRunDto }) {
   const { proof } = run;
@@ -106,6 +106,16 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
         </Button>
         {run.state === OnboardingState.Proved ? (
           <Button
+            loading={actions.commit.isPending}
+            onClick={() => {
+              actions.commit.mutate();
+            }}
+          >
+            Commit 10db.json
+          </Button>
+        ) : null}
+        {run.state === OnboardingState.Proved ? (
+          <Button
             variant="subtle"
             loading={actions.notNow.isPending}
             disabled={actions.notNow.isSuccess}
@@ -119,6 +129,20 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
         {actions.notNow.isSuccess ? (
           <Text size="xs" c="dimmed">
             Left for later; the start page keeps the review.
+          </Text>
+        ) : null}
+        {actions.commit.error === null ? null : (
+          <Text size="xs" c="red" role="alert">
+            {actions.commit.error.message}
+          </Text>
+        )}
+        {run.state === OnboardingState.Committed && run.commit !== null ? (
+          <Text size="xs" c="dimmed">
+            {run.commit.merged
+              ? '10db.json is in the project.'
+              : run.commit.url === null
+                ? '10db.json is committed to your folder.'
+                : `10db.json is in a pull request: ${run.commit.url}`}
           </Text>
         ) : null}
         {actions.notNow.error === null ? null : (

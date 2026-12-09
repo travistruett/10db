@@ -149,7 +149,19 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   const proof = page.locator('[data-onboarding-proof]');
   await expect(proof.getByRole('img', { name: "The app's first page, signed in" })).toBeVisible();
   await expect(proof.getByText('Nothing left after teardown')).toBeVisible();
-  await proof.getByRole('button', { name: 'Not Now' }).click();
+  // Commit puts 10db.json in the folder's base, because this project commits directly, and closes the item.
+  await proof.getByRole('button', { name: 'Commit 10db.json' }).click();
+  await expect(page.getByText('10db.json is committed to your folder.')).toBeVisible();
+  expect(
+    execFileSync('git', ['-C', REPO, 'show', 'main:10db.json'], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env['PATH'] ?? '',
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+      },
+    }),
+  ).toContain('make up');
   await page.goto('/inbox');
   await expect(page.getByRole('button', { name: /e2e-first-run's app is worked out/ })).toHaveCount(
     0,
