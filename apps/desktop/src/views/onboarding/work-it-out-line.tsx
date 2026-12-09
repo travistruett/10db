@@ -48,7 +48,11 @@ export function WorkItOutLine({
         onClick={() => {
           void navigate({
             to: '/workbench',
-            search: open ? {} : { workItOut: true },
+            // Keeps the Workbench's other params (task, tasks, goal) and toggles only the checklist.
+            search: (prev) => {
+              const { workItOut: _shown, ...rest } = prev;
+              return open ? rest : { ...rest, workItOut: true as const };
+            },
           });
         }}
       >
