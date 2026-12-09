@@ -55,3 +55,18 @@ What 10db works out of a project's app when it is added: one run per project, ke
   which the next push leases). The minute sweep (`watchCommit`) reads the pull request: merged marks the commit
   merged, closed unmerged takes the run back to proved with an Inbox item saying so.
 - **A base file's `copy` profile is the draft's `profile`**, kept as it is (Notice drafts none): it makes `fromFile` true and `noApp` false, `fixedComposeName` null, and rides the proof through `AppTarget`'s `profile`, which `runProject` lays on `repoFile.copy`. A start or sign-in command a repair hands over drops the profile's own.
+- **Repair** (`repair.ts`, `brief.ts`, `repair-tools.ts`): a failed proof of a run with `repairAllowed`, whose account is not
+  blocked (`Repair.blocked`), goes to `repairing`. A hidden task (`tasks.onboarding_project_id`, `isSetupTask`) runs as a lane in a
+  worktree of its own on branch `10db/work-out-app`, cut at the draft commit (an earlier session's edits on this base go on; a
+  branch from another base is kept under `refs/10db/abandoned/work-out-app-*`). It implements only (no gate: `verify` finishes it
+  without one; no base merge), Light rigor, project-scoped hazards, may edit files in no area (`editsUnowned`), and runs with
+  `sandboxDocker` false in its sandbox and judge. `prove_app` (`proveLane`) refuses a dirty tree, a HEAD off the run's sha, an
+  unparseable 10db.json and a HEAD with no app, reads the draft at HEAD (so the fixed-name guard and variant are HEAD's), proves
+  through the prover (a proof joins one in flight for the same HEAD; a different HEAD is told one runs) and waits at most
+  min(tool timeout - 60 s, 10 min). A pass is one record write, the picture, the ref, then the run ends the lane; `recover`
+  ends any session left open and re-attaches a living lane. `cannot_work_out` fails the run with masked words; a lane that ends
+  without either fails "The setup session ended without a proof", a spent 30-minute clock "ran out of time". Try Again after a
+  session proves the branch tip (`record.tip` is the branch tip while `sha` stays the base). Open as a Task is a normal Board task
+  carrying the failure, tail and draft.
+- Copy-setup's `setup-clock` and `session-steps` stay in `copy-setup/` and are read from its entry point (moving them made
+  `copy-setup` import this module, a cycle through `mcp/server`); the repair reads them by task.

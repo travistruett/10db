@@ -5786,6 +5786,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         repoPath: checkout,
         ...(req.cwd === undefined ? {} : { cwd: req.cwd }),
         areas: pass ? passAreasOf(db, pass.id) : live.areas,
+        ...(repairs ? { editsUnowned: true } : {}),
         // The setup session works in a copy that is restored and never committed, so a hazard scoped to
         // the copy protects nothing and only makes it wait. Project-scoped ones (a shared dev database's
         // migrations) stay: its app command may touch what other lanes share.
@@ -7963,8 +7964,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     // checked by it, and the ship gate runs the full gate command before the push. Without a gate
     // command the builder checks, as ever.
     // `final`: the full gate a Commit Directly task runs once, after its review and acceptance check pass.
-    const gateCommand =
-      (final ? finalCheck(project) : null)?.command ?? stepCheck(project)?.command ?? null;
+    // An onboarding repair runs no gate: it proves only through `prove_app`, which has no Docker of its own to give.
+    const repairs = onboardingProjectOf(db, row.taskId) !== null;
+    const gateCommand = repairs
+      ? null
+      : ((final ? finalCheck(project) : null)?.command ?? stepCheck(project)?.command ?? null);
     if (gateCommand === null) {
       await finishWithoutGate(id, ctl, row, checkout);
       return;

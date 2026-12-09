@@ -80,6 +80,7 @@ import {
   getTask,
   getWorkstream,
   getWorkstreamRow,
+  onboardingProjectOf,
   insertDecision,
   insertDeviation,
   insertEvidence,
@@ -1846,6 +1847,8 @@ export function createToolHandlers(
           toolInput: { file_path: path },
           repoPath: checkout,
           areas: project.areas,
+          // An onboarding repair edits the project's own setup files, which sit in no area.
+          ...(onboardingProjectOf(db, task.id) === null ? {} : { editsUnowned: true }),
           hazards: project.hazards,
           claims,
           readOnly: false,

@@ -63,6 +63,11 @@ export interface GuardInput {
   /** What a git or gh command that writes is refused with, in place of the lane's words; a chat's names its tools. */
   readonly gitWriteRefusal?: string;
   readonly areas: readonly AreaDef[];
+  /**
+   * A file in no area may be edited without a claim: an onboarding repair works on the project's own setup files
+   * (10db.json, the Makefile, compose files) in a copy no other lane shares, and those are rarely in an area.
+   */
+  readonly editsUnowned?: boolean;
   readonly hazards: readonly HazardDef[];
   readonly claims: readonly { readonly kind: ClaimKind; readonly name: string }[];
   /** A read-only step: file writes and writing shell commands are refused, claims or not. */
@@ -233,6 +238,7 @@ function judgeRelative(input: GuardInput, rel: string): GuardVerdict {
     );
   }
   if (hit.hazards.length > 0) return ALLOW;
+  if (input.editsUnowned === true && hit.areas.length === 0) return ALLOW;
   if (input.inPass !== undefined) {
     if (hit.areas.some((a) => claimed(input, ClaimKind.Area, a))) return ALLOW;
   } else {
