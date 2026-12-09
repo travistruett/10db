@@ -65,6 +65,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -544,22 +545,42 @@ export function iceboxColumnId(tx: DbReader, projectId: ProjectId): BoardColumnI
   return (columns.find((c) => columnNameKey(c.name) === iceboxKey) ?? columns[0])?.id ?? null;
 }
 
-/** An open task of the project that names a model of its own: its id, title and that model. */
+/** A task of the project that names a model of its own: its id, title and that model. */
 export interface TaskWithChosenModel {
   readonly id: TaskId;
   readonly title: string;
   readonly model: string;
 }
 
-/** The project's open tasks that name a model, which only an account that offers it may run. */
-export function listOpenTasksWithChosenModel(
+/**
+ * The project's tasks with a run in flight that name a model, which only an account that offers it may run.
+ * A task that has not started is left out: nothing of it runs yet, and its start checks the account itself.
+ */
+export function listRunningTasksWithChosenModel(
   db: DbReader,
   projectId: ProjectId,
 ): TaskWithChosenModel[] {
   return db
     .select({ id: schema.tasks.id, title: schema.tasks.title, setting: schema.tasks.modelSetting })
     .from(schema.tasks)
-    .where(and(eq(schema.tasks.projectId, projectId), eq(schema.tasks.status, TaskStatus.Open)))
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        eq(schema.tasks.status, TaskStatus.Open),
+        isNotNull(schema.tasks.modelSetting),
+        exists(
+          db
+            .select({ id: schema.workstreams.id })
+            .from(schema.workstreams)
+            .where(
+              and(
+                eq(schema.workstreams.taskId, schema.tasks.id),
+                inArray(schema.workstreams.state, [...ACTIVE_STATES]),
+              ),
+            ),
+        ),
+      ),
+    )
     .all()
     .flatMap((row) =>
       row.setting?.kind === 'model'

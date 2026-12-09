@@ -277,9 +277,9 @@ interface ClearModels {
 }
 
 /**
- * The project's fallback cannot run the model some open tasks were given, and 10db never runs a chosen
- * model on another, so it did not move the project. The builder picks: move anyway (those tasks refuse to
- * start there), clear their models and move, or stay.
+ * The project's fallback cannot run the model some tasks in flight were given, and 10db never runs a chosen
+ * model on another, so it did not move the project. The builder picks: move anyway (those tasks wait
+ * there), clear their models and move, or stay.
  */
 export function chosenModelCard(
   project: ProjectDto,
@@ -321,7 +321,7 @@ export function chosenModelCard(
       ),
     },
     title: `${fallback.label} cannot run ${chosen}: ${account.label} ${standing(report, models)}`,
-    body: `${project.name} names ${accountDisplayName(fallback)} as its fallback, but it cannot run the model chosen for ${names}, and 10db never runs a chosen model on another one, so it did not move ${project.name}. Move anyway and those tasks refuse to start on ${fallback.label} until you choose another model; clear their models and 10db picks one on ${fallback.label}; or stay on ${account.label}.`,
+    body: `${project.name} names ${accountDisplayName(fallback)} as its fallback, but it cannot run the model chosen for ${names}, and 10db never runs a chosen model on another one, so it did not move ${project.name}. Move anyway and those tasks wait on ${fallback.label} until you choose another model; clear their models and 10db picks one on ${fallback.label}; or stay on ${account.label}.`,
     foldKey: accountFoldKey(account.id, CHOSEN_MODEL_CARD),
     detail: {
       ...detail(account, null, null, null, {

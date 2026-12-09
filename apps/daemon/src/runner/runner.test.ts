@@ -3119,9 +3119,6 @@ describe('usage thresholds', () => {
     expect(engine.usageReports.map((r) => r.report.utilization)).toEqual([0.96, 0.97]);
   });
 
-  // Value: protects=a chosen model never quietly runs on another account's model; fails_when=a limit moves
-  // the project to a fallback that cannot run it; why_new=accounts' fallback move, a core area;
-  // no_claim=that the card's moves reach a live session.
   it('asks instead of moving the project to a fallback that cannot run a task’s chosen model', async () => {
     engine = await createTestEngine({
       Alpha: [
@@ -3159,14 +3156,23 @@ describe('usage thresholds', () => {
       ]);
     });
     const { task, workstream } = engine.addTask('Alpha');
-    engine.state.write((ctx) =>
-      patchTask(ctx, task.id, { modelSetting: { kind: 'model', model: 'claude-sonnet-5-5' } }),
-    );
+    const chosen = { kind: 'model', model: 'claude-sonnet-5-5' } as const;
+    // A task that has not started names the model too: the move would hold nothing of it, so it is not asked about.
+    const parked = engine.state.write((ctx) => {
+      patchTask(ctx, task.id, { modelSetting: chosen });
+      const waiting = insertTask(ctx, engine.project.id, {
+        title: 'Parked',
+        acceptanceCriteria: ['it works'],
+        areas: ['api'],
+      });
+      return patchTask(ctx, waiting.id, { modelSetting: chosen });
+    });
     engine.launch(workstream.id);
     await engine.runner.idle();
     const ask = listInbox(engine.store.db, { states: ['OPEN'] }).find((c) =>
       c.title.includes('cannot run claude-sonnet-5-5'),
     );
+    expect(ask?.body).not.toContain(parked.title);
     expect(ask?.options.map((o) => o.label)).toEqual([
       expect.stringMatching(/^Move to Second plan.* anyway$/),
       'Clear the model on those tasks and move',
@@ -3178,6 +3184,7 @@ describe('usage thresholds', () => {
     if (!ask) throw new Error('no card');
     engine.inbox.answer(ask.id, { choice: 'Clear the model on those tasks and move' });
     expect(getTask(engine.store.db, task.id).modelSetting).toBeNull();
+    expect(getTask(engine.store.db, parked.id).modelSetting).toEqual(chosen);
     expect(engine.state.db.select().from(schema.projects).get()?.accountId).toBe(fallback.id);
   });
 });

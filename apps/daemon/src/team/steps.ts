@@ -4,6 +4,7 @@ import {
   BatchState,
   EvidenceKind,
   InvalidError,
+  isModelTier,
   lastRevertTold,
   LEFT_OUT_NOTICE_KEY,
   McpToolName,
@@ -131,7 +132,8 @@ export function planForStart(db: DbReader, taskId: TaskId): StepPlanDto {
   const chosen = task.modelSetting;
   if (
     chosen?.kind === 'model' &&
-    plan.steps.some((s) => s.chosenByBuilder && s.profileId === null)
+    // A tier name is no model: nothing was chosen to run. A listed model with no profile still launches.
+    plan.steps.some((s) => s.chosenByBuilder && s.profileId === null && isModelTier(s.model))
   ) {
     const account = getAccountRow(db, getProject(db, task.projectId).accountId);
     throw new InvalidError(

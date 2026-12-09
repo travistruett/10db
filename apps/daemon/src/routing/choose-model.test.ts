@@ -85,6 +85,27 @@ describe('chooseModel: a setting the account cannot honour', () => {
       expect(choice.setting).toEqual(ghost);
       expect(choice.reason).toContain('ghost was chosen for this task');
     }
+    // A model the account lists launches as named even with no profile; one it has marked unusable does not.
+    const listed = (unusable: boolean) =>
+      take({
+        task: task({ modelSetting: ghost }),
+        accountModels: [
+          {
+            accountId: mintId('Account'),
+            model: 'ghost',
+            family: null,
+            launchId: 'ghost',
+            efforts: [],
+            unusable,
+            wordingMarkEndsAt: null,
+            inputPrice: null,
+            outputPrice: null,
+            lastSeenAt: NOW,
+          },
+        ],
+      });
+    expect(listed(false)).toMatchObject({ profile: null, model: 'ghost', fromTask: true });
+    expect(listed(true).model).toBe('balanced');
   });
 
   it('keeps a cell’s one model at the nearest effort it offers, and holds it against a retry', () => {

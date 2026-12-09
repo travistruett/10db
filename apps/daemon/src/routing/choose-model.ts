@@ -1,5 +1,6 @@
 import {
   Effort,
+  isModelTier,
   isPickableModel,
   type AccountModelDto,
   type ModelProfileDto,
@@ -354,20 +355,30 @@ export function chooseModel(input: ChooseInput): ModelChoice {
         return asDefault ? onLadder(setting.tier) : inTier(setting.tier, false, '');
       case 'model': {
         const model = setting.model;
-        const named = input.profiles.filter((p) => p.model === model && isPickableModel(p.status));
-        if (named.length === 0 && asked.source === TASK_SETTING)
+        const described = input.profiles.filter((p) => p.model === model);
+        const named = described.filter((p) => isPickableModel(p.status));
+        if (named.length === 0 && asked.source === TASK_SETTING) {
+          // A model the account lists that no profile describes still launches, as named: `accountCanRun`
+          // says the same, so a start and a fallback move agree with what is chosen here.
+          const listed =
+            described.length === 0 &&
+            !isModelTier(model) &&
+            (input.accountModels ?? []).some((m) => m.model === model && !m.unusable);
           return {
             profile: null,
             // A tier name is never launched: the step has nothing to run on and is refused, not moved.
-            model: rung.tier,
+            model: listed ? model : rung.tier,
             effort,
             tier: rung.tier,
             setting,
-            reason: `${model} was chosen for this task and is not offered by this account, so no other model was substituted`,
+            reason: listed
+              ? `${source}${model}, which this account lists`
+              : `${model} was chosen for this task and is not offered by this account, so no other model was substituted`,
             overBudget: false,
             pinned: false,
             ladder: false,
           };
+        }
         if (named.length === 0)
           return inTier(
             rung.tier,

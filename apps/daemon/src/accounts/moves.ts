@@ -19,7 +19,7 @@ import {
   getProject,
   listAccounts,
   listActiveProjects,
-  listOpenTasksWithChosenModel,
+  listRunningTasksWithChosenModel,
   listWorkstreams,
   patchProject,
   setMoveBack,
@@ -121,8 +121,9 @@ export function usableFallback(
 }
 
 /**
- * The project's open tasks whose chosen model `fallback` cannot run. A task that names a model is never
- * moved onto another, so a move there would hold those tasks; the builder is asked first.
+ * The project's tasks in flight whose chosen model `fallback` cannot run. A task that names a model is never
+ * moved onto another, so a move there would hold those tasks; the builder is asked first. A task that has not
+ * started holds nothing: its start refuses on an account that cannot run its model.
  */
 export function fallbackCannotRun(
   db: DbReader,
@@ -132,7 +133,7 @@ export function fallbackCannotRun(
   const harness = projectHarness(project, fallback);
   if (harness === null) return [];
   const { profiles, accountModels = [] } = routingInputs(db, { accountId: fallback.id, harness });
-  return listOpenTasksWithChosenModel(db, project.id).filter(
+  return listRunningTasksWithChosenModel(db, project.id).filter(
     (t) => !accountCanRun({ kind: 'model', model: t.model }, profiles, accountModels),
   );
 }
