@@ -27,8 +27,8 @@ export interface PageListProps {
   readonly onTicks: (ticks: PickTicks) => void;
   /** Now, in epoch milliseconds: when each page's files last changed is said from here. */
   readonly now: number;
-  /** Reads the repository again and opens the setup to review what it found. */
-  readonly onScan?: () => void;
+  /** Reads the repository again and opens the setup to review what it found; told which button asked. */
+  readonly onScan?: (opener: HTMLElement) => void;
   /** What sits between the Pages heading and its table: the pages found in the code. */
   readonly found?: ReactNode;
 }
@@ -316,7 +316,13 @@ export function PageList({
             />
           ) : null}
           {onScan === undefined ? null : (
-            <Button variant="default" size="xs" onClick={onScan}>
+            <Button
+              variant="default"
+              size="xs"
+              onClick={(event) => {
+                onScan(event.currentTarget);
+              }}
+            >
               Scan for Pages
             </Button>
           )}

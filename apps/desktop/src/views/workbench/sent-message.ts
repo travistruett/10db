@@ -1,3 +1,5 @@
+import { PICKS_GUIDANCE, PICKS_ONLY_WORDS } from './pick-message';
+
 // What a Send made of picks and a reviewer's notes (`picksMessage`, `reviewNotesMessage`), read back for the
 // thread: the typed words, then a row a pick or note. The fenced blocks are the message the agent got and
 // stay as they are; anything this cannot read as exactly those blocks reads as null and is drawn as it is.
@@ -88,5 +90,29 @@ export function parseSentMessage(sent: string): SentMessage | null {
     else if (reviewer !== undefined) rows.push(...noteRows(body, reviewer));
     else return null;
   }
-  return rows.length === 0 ? null : { words: text.slice(0, first.index).trim(), rows };
+  // 10db's guidance, and the older filler for a Send with no typed words, are the agent's, not the builder's:
+  // the thread shows only what was typed.
+  const words = text.slice(0, first.index).trim().replace(PICKS_GUIDANCE, '').trim();
+  return rows.length === 0 ? null : { words: words === PICKS_ONLY_WORDS ? '' : words, rows };
+}
+
+/** What an element's tag is, in the builder's words. */
+function tagWord(tag: string): string {
+  if (tag === 'a') return 'Link';
+  if (tag === 'button') return 'Button';
+  if (tag === 'img') return 'Image';
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return 'Field';
+  if (/^h[1-6]$/.test(tag)) return 'Heading';
+  if (tag === 'p' || tag === 'span' || tag === 'label') return 'Text';
+  return 'Element';
+}
+
+/**
+ * A row's element as the thread names it: `a “Example Advisory”` reads "Link · Example Advisory", a bare tag
+ * its word; anything else (an area, several elements, the whole page) as it is.
+ */
+export function rowLabel(title: string): string {
+  const named = /^([a-z][a-z0-9-]*) “(.*)”$/.exec(title);
+  if (named !== null) return `${tagWord(named[1] ?? '')} · ${named[2] ?? ''}`;
+  return /^[a-z][a-z0-9-]*$/.test(title) ? tagWord(title) : title;
 }

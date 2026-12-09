@@ -213,8 +213,15 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
     setLastPass(current);
     setClosed(closeFinished(lastPass, current) ?? (current === null ? closed : null));
   }
+  // Scan for Pages: the button that opened the setup, which gets focus back when it closes. A click does not
+  // focus a button in WebKit, so Mantine's own return would land on the page.
+  const scanOpener = useRef<HTMLElement | null>(null);
   const closeDialog = () => {
     setDialog(null);
+  };
+  const closeSetup = () => {
+    setDialog(null);
+    scanOpener.current?.focus();
   };
   const opening = useMutation({
     mutationFn: (request: PassOpenRequest) => actions.start(request),
@@ -271,12 +278,7 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
       <Stack gap="md">
         <StartPageHeader project={project.name} app={project} />
         <HeldNoteAsk project={project} />
-        <WorkbenchSetupModal
-          project={project}
-          opened={dialog === 'setup'}
-          onClose={closeDialog}
-          returnFocus
-        />
+        <WorkbenchSetupModal project={project} opened={dialog === 'setup'} onClose={closeSetup} />
         {closed === null ? null : (
           <Text size="sm" role="status">
             {`${closed.name} finished; its work is on ${closed.returnBranch}.`}
@@ -308,7 +310,8 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
             error={opening.error?.message ?? null}
             setUp={{
               newPages,
-              onScan: () => {
+              onScan: (opener) => {
+                scanOpener.current = opener;
                 void actions.findPages();
                 setDialog('setup');
               },

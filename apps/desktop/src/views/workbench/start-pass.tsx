@@ -38,8 +38,8 @@ export interface StartPassProps {
   readonly setUp?: {
     /** The pages the repository has that the project lacks and the builder has not left out. */
     readonly newPages: readonly PageRow[];
-    /** Reads the repository again and opens the setup to review it. */
-    readonly onScan: () => void;
+    /** Reads the repository again and opens the setup to review it; `opener` gets focus back when it closes. */
+    readonly onScan: (opener: HTMLElement) => void;
   } | null;
 }
 

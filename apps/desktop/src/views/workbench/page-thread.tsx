@@ -74,8 +74,6 @@ function MessagePicture({
         width: 'auto',
         maxWidth: THUMBNAIL_MAX_WIDTH,
         objectFit: 'cover',
-        border: '1px solid var(--mantine-color-default-border)',
-        borderRadius: 'var(--mantine-radius-sm)',
       }}
     />
   );

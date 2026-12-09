@@ -14,7 +14,7 @@
   start bar's lines (App Preview health, Work It Out, the lacks) share one `LineGrid` (`shell/line-grid.tsx`), so
   their links line up.
 - Scan for Pages (on the Pages table's head, only with page areas and no pass holding tasks) runs
-  `WorkbenchActions.findPages`, which has the setup read again, and opens the setup modal (`returnFocus`, since the
+  `WorkbenchActions.findPages`, which has the setup read again, and opens the setup modal (focus goes back to the button itself, since WebKit does not focus a clicked button, and the
   button stays); nothing is saved before Apply. With page areas, a setup with nothing to suggest reads "No new
   pages", one that offers only settings says "No new pages found.", and an empty result being read again shows the
   loader instead. A page with no route shows the daemon's reason (`PassStartPageDto.noRouteReason`) on its row in

@@ -57,8 +57,6 @@ export function ScreenPicture({
         width,
         maxWidth: '100%',
         height: 'auto',
-        border: '1px solid var(--mantine-color-default-border)',
-        borderRadius: 'var(--mantine-radius-sm)',
       }}
     />
   );

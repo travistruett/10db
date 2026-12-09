@@ -18,6 +18,7 @@ import {
   useOnboardingFile,
   useOnboardingPicture,
 } from '../../daemon/onboarding-queries';
+import { pictureFrameClass } from '../../conversation';
 import { CodeSpans } from '../../shell/code-spans';
 
 /** What the proof worked out, in the order the builder reads it, as a bordered table beside the picture. */
@@ -103,13 +104,7 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
         <Facts proof={proof} />
         <Stack gap={4}>
           <AspectRatio ratio={16 / 10}>
-            <Box
-              style={{
-                border: '1px solid var(--mantine-color-default-border)',
-                borderRadius: 'var(--mantine-radius-sm)',
-                overflow: 'hidden',
-              }}
-            >
+            <Box className={pictureFrameClass}>
               {picture.data !== undefined ? (
                 <Image
                   src={picture.data}

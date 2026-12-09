@@ -1,13 +1,17 @@
 import { Modal, UnstyledButton } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import type { CSSProperties } from 'react';
+import classes from './picture-frame.module.css';
+
+/** The frame every picture of the builder's app sits in: a hairline border, rounded, no resting shadow. */
+export const pictureFrameClass = classes['frame'];
 
 export interface ZoomablePictureProps {
   /** The picture, a data URL read with the UI token. */
   readonly src: string;
   /** Names the picture, its Enlarge control and the dialog that shows it. */
   readonly alt: string;
-  /** How the picture is drawn in the thread: a thumbnail or a fixed width. */
+  /** How the picture is drawn in the thread: a thumbnail or a fixed width. The frame is the button's. */
   readonly style: CSSProperties;
   /**
    * Told when the dialog opens and closes. A drawer or modal around the picture turns its own Esc off
@@ -30,7 +34,7 @@ export function ZoomablePicture({ src, alt, style, onOpenChange }: ZoomablePictu
       <UnstyledButton
         aria-label={`Enlarge ${alt}`}
         onClick={open}
-        style={{ display: 'block', maxWidth: '100%', cursor: 'zoom-in' }}
+        className={`${classes['frame'] ?? ''} ${classes['zoomable'] ?? ''}`}
       >
         <img src={src} alt={alt} title={alt} style={style} />
       </UnstyledButton>
