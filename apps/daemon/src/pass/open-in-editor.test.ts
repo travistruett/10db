@@ -1,21 +1,32 @@
-import { InvalidError } from '@10db/contracts';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ConflictError, InvalidError } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { fileInCopy } from './open-in-editor';
 
 // Value: protects=Open in Editor on a turn's file opens only a file inside the pass's copy;
-// fails_when=a path that is absolute or climbs out with `..` is opened; why_new=core: the sandbox's
-// edge, a builder-facing route that names a path; no_claim=the editor opens or honours the line.
+// fails_when=a path that is absolute, climbs out with `..` or links out is opened, or a deleted file is sent on;
+// why_new=core: the sandbox's edge, a builder-facing route that names a path;
+// no_claim=the editor opens or honours the line.
 describe('fileInCopy', () => {
-  const copy = '/Users/b/.10db/copies/amber-fox';
+  const root = mkdtempSync(join(tmpdir(), 'file-in-copy-'));
+  const copy = join(root, 'copy');
+  mkdirSync(join(copy, 'src'), { recursive: true });
+  writeFileSync(join(copy, 'src', 'card.tsx'), 'x');
+  writeFileSync(join(root, 'secret.env'), 'x');
+  symlinkSync(join(root, 'secret.env'), join(copy, 'src', 'link.env'));
 
-  it('resolves a relative path inside the copy', () => {
-    expect(fileInCopy(copy, 'src/views/settings/card.tsx')).toBe(
-      '/Users/b/.10db/copies/amber-fox/src/views/settings/card.tsx',
-    );
+  it('resolves a relative path to a file inside the copy', () => {
+    expect(fileInCopy(copy, 'src/card.tsx')).toBe(join(copy, 'src', 'card.tsx'));
   });
 
-  it('refuses a path outside the copy', () => {
-    for (const path of ['../other/secret.env', 'src/../../x', '/etc/passwd', '', '.'])
+  it('refuses a path outside the copy, or a link that leads out', () => {
+    for (const path of ['../secret.env', 'src/../../x', '/etc/passwd', '', '.', 'src/link.env'])
       expect(() => fileInCopy(copy, path)).toThrow(InvalidError);
+  });
+
+  it('says a file that is gone is gone', () => {
+    expect(() => fileInCopy(copy, 'src/deleted.tsx')).toThrow(ConflictError);
   });
 });

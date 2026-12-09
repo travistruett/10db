@@ -94,6 +94,13 @@ function FileDiff({
   );
 }
 
+/**
+ * A file the turn removed: lines gone, none added, and no line on the new side to go to. It is no longer in the
+ * copy, so its row is text, not a link to the editor.
+ */
+const wasDeleted = (file: PassFileChange): boolean =>
+  file.added === 0 && file.removed > 0 && file.firstLine === null;
+
 /** The files a turn changed, one quiet row each, with a head line when there are several. */
 export function TurnFiles({
   files,
@@ -127,7 +134,7 @@ export function TurnFiles({
             type="button"
             size="xs"
             onClick={() => {
-              open(files);
+              open(files.filter((file) => !wasDeleted(file)));
             }}
           >
             Open All
@@ -143,6 +150,40 @@ export function TurnFiles({
       >
         {files.map((file) => {
           const { dir, name } = splitPath(file.path);
+          if (wasDeleted(file))
+            return (
+              <li key={file.path}>
+                <Group
+                  gap={8}
+                  wrap="nowrap"
+                  className={classes['row']}
+                  title="Deleted in this turn"
+                >
+                  <Text
+                    size="xs"
+                    ff="monospace"
+                    c="dimmed"
+                    td="line-through"
+                    style={{ flex: 'none' }}
+                  >
+                    {name}
+                  </Text>
+                  <Text
+                    size="xs"
+                    ff="monospace"
+                    c="dimmed"
+                    truncate="start"
+                    style={{ minWidth: 0 }}
+                  >
+                    {dir}
+                  </Text>
+                  <Box style={{ flex: 1 }} />
+                  <Text size="xs" c="dimmed" ff="monospace" style={{ flex: 'none' }}>
+                    deleted
+                  </Text>
+                </Group>
+              </li>
+            );
           return (
             <li key={file.path}>
               <UnstyledButton

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -99,7 +99,9 @@ export function openCommand(
   if (editor !== undefined) {
     const cli = editorCli(app, editor.cli, home);
     if (cli !== null) return { command: cli, args: [folder, '--goto', at] };
-    return { command: '/usr/bin/open', args: [`${editor.scheme}://file${encodeURI(at)}`] };
+    // `#` and `?` are part of a file name here, not a fragment or a query.
+    const encoded = at.split('/').map(encodeURIComponent).join('/');
+    return { command: '/usr/bin/open', args: [`${editor.scheme}://file${encoded}`] };
   }
   return { command: '/usr/bin/open', args: ['-a', app, file.path] };
 }
@@ -271,16 +273,24 @@ export async function openPassInEditor(
 }
 
 /**
- * The absolute path of `path` inside the copy `folder`: a relative path to a file, with no `..` step, that
- * stays inside the copy once resolved. Anything else is refused, so the route opens nothing outside the copy.
+ * The absolute path of `path` inside the copy `folder`: a relative path to a file that exists, with no `..` step,
+ * whose real path (a link followed) stays inside the copy's real path. Anything else is refused, so the route
+ * opens nothing outside the copy: 400 for a path outside it, 409 for a file that is gone.
  */
 export function fileInCopy(folder: string, path: string): string {
+  const outside = () => new InvalidError("The file must be a path inside the pass's copy.");
   const steps = path.split(/[\\/]/);
-  if (path === '' || isAbsolute(path) || steps.includes('..'))
-    throw new InvalidError("The file must be a path inside the pass's copy.");
+  if (path === '' || isAbsolute(path) || steps.includes('..')) throw outside();
   const root = resolve(folder);
   const file = resolve(root, path);
-  if (file === root || !file.startsWith(`${root}${sep}`))
-    throw new InvalidError("The file must be a path inside the pass's copy.");
+  if (file === root || !file.startsWith(`${root}${sep}`)) throw outside();
+  let real: string;
+  try {
+    real = realpathSync(file);
+  } catch {
+    throw new ConflictError("That file isn't in the copy anymore.");
+  }
+  const realRoot = realpathSync(root);
+  if (!real.startsWith(`${realRoot}${sep}`)) throw outside();
   return file;
 }

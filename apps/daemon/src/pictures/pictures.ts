@@ -69,6 +69,7 @@ import {
   type TaskScreenId,
   type TaskScreensDto,
   type BrowserSignInDto,
+  NO_DEV_LOGIN_PROBLEM,
   type CopyId,
   type PreviewSignInDto,
   type TaskPreviewDto,
@@ -3368,8 +3369,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (found.kind === 'problem') return { ok: false, problem: found.problem };
     if (found.kind === 'signedOut') return { ok: false, problem: found.because };
     const { project, copy, site } = found;
-    if (!canSignIn(project, copy))
-      return { ok: false, problem: 'The project has no dev login command' };
+    if (!canSignIn(project, copy)) return { ok: false, problem: NO_DEV_LOGIN_PROBLEM };
     const abort = new AbortController();
     nowRuns.add(abort);
     try {

@@ -1,6 +1,7 @@
 import { AreaRole, SettingField, type AreaDef, type WorkbenchSetupDto } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import {
+  addPagesPatch,
   areasChanged,
   areasSummary,
   leftOutAfter,
@@ -263,5 +264,19 @@ describe('settledSetup', () => {
       leftOutPages: [],
     });
     expect(notMade.areas.pages.map((page) => page.name)).toEqual(['board', 'inbox']);
+  });
+});
+
+// Value: protects=Add on a found page changes only the project's areas by that page;
+// fails_when=Add sends the setup's whole rebuild (shared areas, other pages) with it;
+// why_new=escaped bug in a data write the builder can't see before it lands; no_claim=the setup dialog's rebuild.
+describe('addPagesPatch', () => {
+  it('keeps the current areas and adds only the named page', () => {
+    const patch = addPagesPatch(SETUP, CURRENT, ['board']);
+    expect(patch?.areas).toEqual([...CURRENT, PROPOSED[1]]);
+  });
+
+  it('sends nothing when the page is already an area as proposed', () => {
+    expect(addPagesPatch(SETUP, [...CURRENT, ...PROPOSED.slice(1, 2)], ['board'])).toBeNull();
   });
 });

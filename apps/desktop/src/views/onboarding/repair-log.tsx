@@ -20,9 +20,18 @@ export function RepairLog({ steps }: { readonly steps: readonly string[] }) {
         <ToolRow
           key={`${String(folded.length - shown.length + index)}:${step.verb}:${step.target ?? ''}`}
           icon={step.icon}
-          verb={step.verb}
-          target={step.target}
-          meta={step.count > 1 ? `×${String(step.count)}` : null}
+          // The count follows the words it counts, not the row's far edge.
+          verb={
+            step.target === null && step.count > 1
+              ? `${step.verb} ×${String(step.count)}`
+              : step.verb
+          }
+          target={
+            step.target !== null && step.count > 1
+              ? `${step.target} ×${String(step.count)}`
+              : step.target
+          }
+          meta={null}
           name={
             step.count > 1
               ? `${step.verb} ${step.target ?? ''}, ${String(step.count)} times`.replace('  ', ' ')

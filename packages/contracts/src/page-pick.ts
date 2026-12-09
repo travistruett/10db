@@ -130,6 +130,9 @@ export type BrowserSignInBody = z.infer<typeof BrowserSignInBody>;
  * A one-use link that signs the builder's own browser in and lands on the page: the dev login's printed
  * address with the route as its `next` parameter. It holds a token, so it is opened, never logged or copied.
  */
+/** The problem a sign-in link answers for a project with no dev login: no failure, the bare address opens. */
+export const NO_DEV_LOGIN_PROBLEM = 'The project has no dev login command';
+
 export const BrowserSignInDto = z.discriminatedUnion('ok', [
   z.strictObject({ ok: z.literal(true), url: z.string().max(4096) }),
   z.strictObject({ ok: z.literal(false), problem: z.string() }),

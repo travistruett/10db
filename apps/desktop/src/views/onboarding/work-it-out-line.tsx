@@ -1,15 +1,31 @@
-import { AppPreviewHealthState, OnboardingState, type ProjectId } from '@10db/contracts';
+import {
+  AppPreviewHealthState,
+  OnboardingState,
+  OnboardingWhy,
+  type ProjectId,
+} from '@10db/contracts';
 import { Button, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
-import { isRunning, useAppStatuses } from '../../daemon/onboarding-queries';
+import { isRunning, useAppStatuses, useOnboarding } from '../../daemon/onboarding-queries';
 import { GridLine } from '../../shell/line-grid';
 
-/** Whether the project's app still needs setting up before a pass can start: no run, a running one or a failed one. */
+/** The daemon's own re-proofs of an app that was set up: they run in the background and never gate a pass. */
+const REPROOF: ReadonlySet<OnboardingWhy> = new Set([
+  OnboardingWhy.FileChanged,
+  OnboardingWhy.BaseMoved,
+]);
+
+/**
+ * Whether the project's app was never set up, so a pass must wait: a first run that works or failed, or no run
+ * with failing or unchecked health. A re-proof (`why`) of an app that was set up does not gate, even when it fails.
+ */
 export function appNeedsSetup(
   state: OnboardingState | null,
   health: AppPreviewHealthState,
+  why: OnboardingWhy | null = null,
 ): boolean {
-  if (isRunning(state) || state === OnboardingState.Failed) return true;
+  if (isRunning(state) || state === OnboardingState.Failed)
+    return why === null || !REPROOF.has(why);
   if (state !== null) return false;
   return health === AppPreviewHealthState.Failing || health === AppPreviewHealthState.Unchecked;
 }
@@ -48,10 +64,11 @@ export function WorkItOutLine({
 }) {
   const navigate = useNavigate();
   const status = useAppStatuses().data?.find((s) => s.projectId === projectId);
+  const why = useOnboarding(projectId).data?.why ?? null;
   const found = status === undefined ? null : workItOutLine(status.state, status.health);
   // While the checklist is open its card says it all, and closes itself.
   if (found === null || open) return null;
-  if (card && status !== undefined && appNeedsSetup(status.state, status.health)) return null;
+  if (card && status !== undefined && appNeedsSetup(status.state, status.health, why)) return null;
   const line = found;
   return (
     <GridLine

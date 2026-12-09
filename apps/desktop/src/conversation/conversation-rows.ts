@@ -108,7 +108,6 @@ export function conversationRows(
   return rows;
 }
 
-/** A call 10db itself records (`10db.<name>`, such as Plan's lines) is an outcome, never work. */
 /**
  * A call that ended, well or not: it folds into the run. A failed call says "failed" on its own row and the run
  * counts it; a denied one, which needs the builder, stays out.

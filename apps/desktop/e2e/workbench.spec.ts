@@ -549,9 +549,17 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await page.evaluate(() => {
     const opened: string[] = [];
     Object.assign(window, { opened });
+    // The tab opens blank from the click and is pointed at the address once it is known.
     window.open = (url) => {
-      opened.push(String(url));
-      return {} as Window;
+      if (String(url) !== 'about:blank') opened.push(String(url));
+      return {
+        location: {
+          set href(address: string) {
+            opened.push(address);
+          },
+        },
+        close: () => undefined,
+      } as unknown as Window;
     };
   });
   await row(page, 'Settings').getByRole('button', { name: 'Open Settings in Browser' }).click();

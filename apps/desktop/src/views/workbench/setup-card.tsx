@@ -15,7 +15,8 @@ import type { ProjectViewDto } from '@10db/contracts';
 /** Whether a project's app still needs setting up, read live: false until the statuses are read. */
 export function useAppNeedsSetup(project: ProjectViewDto): boolean {
   const status = useAppStatuses().data?.find((s) => s.projectId === project.id);
-  return status !== undefined && appNeedsSetup(status.state, status.health);
+  const why = useOnboarding(project.id).data?.why ?? null;
+  return status !== undefined && appNeedsSetup(status.state, status.health, why);
 }
 
 /** The step that works now, else the last one that did. */

@@ -181,7 +181,7 @@ export function Rows({ run }: { readonly run: OnboardingRunDto }) {
                   <CodeSpans text={summaryOf(row, run)} />
                 </Text>
               </Group>
-              <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0 }}>
+              <Text size="xs" c="dimmed" ff="monospace" mr={8} style={{ flexShrink: 0 }}>
                 {row.elapsedMs === null ? '' : elapsedWords(row.elapsedMs)}
               </Text>
             </Group>
