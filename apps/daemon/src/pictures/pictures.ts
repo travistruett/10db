@@ -17,6 +17,8 @@ import {
   EventType,
   NotFoundError,
   PassId,
+  type AppVerdict,
+  type PassDto,
   type AppAnswer,
   PictureFormat,
   PassState,
@@ -186,7 +188,13 @@ import {
 } from '../app-verify';
 import { firstRoutedPage, uncheckedReport } from './sign-in-check';
 import { startSignInSchedule, type SignInSchedule } from './sign-in-schedule';
-import { signInRecordOf, type SignInReporter } from './sign-in-record';
+import {
+  IN_A_COPY,
+  isCopyRecord,
+  signInRecordOf,
+  SignInWhere,
+  type SignInReporter,
+} from './sign-in-record';
 import { markRepairPending, markSentUp, signInRepairLedgerOf } from './sign-in-repair-ledger';
 import { SignInRepairVerdict, signInRepairLine, signInRepairVerdict } from './sign-in-repair-rule';
 import { cutToApp, forgetStorageState, readStorageState, type StorageState } from './storage-state';
@@ -622,6 +630,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
   const devLogins = new Map<ProjectId, string | null>();
   const copyApps = new Map<ProjectId, string | null>();
   const passStates = new Map<PassId, PassState>();
+  /** The last verdict each pass's app check was seen with: when it was made, and whether it was blocked. */
+  const passVerdicts = new Map<PassId, { readonly at: string; readonly blocked: boolean }>();
   /** A rehearsal's waiter by its request: answered or noted exactly once. */
   interface StoryWaiter {
     readonly route: string;
@@ -1803,6 +1813,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const stopped = { ok: false, why: null, warn: false } as const;
     // Read as a call: an await may abort it between two reads.
     const aborted = (): boolean => signal.aborted;
+    // A pass whose app's check is blocked takes no pictures: they come back once a check passes.
+    const blocked = passId === null ? null : (findPass(db, passId)?.copy.verdict ?? null);
+    if (blocked !== null && blocked.failed !== null)
+      return { ok: false, why: `Pictures blocked: ${verdictSentence(blocked)}`, warn: false };
     const site = await resolveSite(kind, task.id, passId, project, port, signal);
     if (aborted()) return stopped;
     if (site === null) return { ok: false, why: 'there is no app to shoot', warn: false };
@@ -2472,6 +2486,81 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (!holding && held) apply({ kind: 'pass_released', passId });
     if (pass.state === PassState.Open)
       for (const task of listPassTasks(db, passId)) askBefore(task, passId);
+    followVerdict(pass);
+    pump();
+  }
+
+  /** What a new verdict of the pass's app check means for the pictures and for the project's sign-in record. */
+  function followVerdict(pass: PassDto): void {
+    const { verdict } = pass.copy;
+    if (verdict === null) return;
+    const seen = passVerdicts.get(pass.id);
+    if (seen?.at === verdict.at) return;
+    const blocked = verdict.failed !== null;
+    passVerdicts.set(pass.id, { at: verdict.at, blocked });
+    if (pass.state !== PassState.Open) return;
+    if (seen?.blocked === true && !blocked) askAgain(pass.id);
+    if (verdict.failed !== null && failsSignIn(verdict.failed)) {
+      countCopyFailure(pass.projectId, verdict).catch((error: unknown) => {
+        log.warn(
+          { projectId: pass.projectId, err: errorText(error) },
+          'a copy sign-in not recorded',
+        );
+      });
+    } else if (verdict.failed === null) {
+      try {
+        deps.signInReporter.succeeded(pass.projectId, SignInWhere.Copy);
+      } catch (error) {
+        log.warn(
+          { projectId: pass.projectId, err: errorText(error) },
+          'a copy sign-in not cleared',
+        );
+      }
+    }
+  }
+
+  /**
+   * A dev login that fails in a pass's copy while the project's own folder check passed: counted once per check
+   * with the folder's repair, its words leading with where it failed.
+   */
+  async function countCopyFailure(projectId: ProjectId, verdict: AppVerdict): Promise<void> {
+    const kept = signInRecordOf(db, projectId);
+    if (kept !== null && !isCopyRecord(kept)) return;
+    const project = getProject(db, projectId);
+    const stack = await probeStack(project);
+    const counted = countFailedCheck(
+      projectId,
+      {
+        state: SignInCheckState.Failed,
+        at: verdict.at,
+        problem: `${IN_A_COPY}${verdictSentence(verdict)}`,
+        exitCode: verdict.exitCode,
+        output: verdict.tail,
+        route: null,
+        picture: null,
+      },
+      stack,
+    );
+    if (counted.task !== null) deps.signInRepair?.start(counted.task);
+  }
+
+  /** Asks again the before and the last Ready turn of each of the pass's pages, as a new app address does. */
+  function askAgain(passId: PassId): void {
+    const pass = findPass(db, passId);
+    if (pass === undefined || pass.state !== PassState.Open) return;
+    for (const task of listPassTasks(db, passId)) {
+      askBefore(task, passId);
+      const ready = listTaskTurns(db, task.id).filter((t) => t.ending === PassTurnEnding.Ready);
+      const last = ready[ready.length - 1];
+      if (last !== undefined && openPassTurn(db, task.id) === undefined)
+        ask({
+          kind: ScreenKind.Turn,
+          projectId: pass.projectId,
+          passId,
+          taskId: task.id,
+          turnId: last.id,
+        });
+    }
     pump();
   }
 
@@ -2516,7 +2605,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       // The new address or command is checked at once, not when a picture is wanted.
       schedule?.changed(projectId);
       try {
-        deps.signInReporter.succeeded(projectId);
+        deps.signInReporter.succeeded(projectId, SignInWhere.Any);
       } catch (error) {
         log.warn({ projectId, err: errorText(error) }, 'a picture sign-in failure not withdrawn');
       }
@@ -3149,6 +3238,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
     // A pass with a copy that is not up yet has no app to sign in to: Your folder's is not its own.
     if (open !== undefined && copy === null && passCopyFacts(db, open.id).copyId !== null)
       return { ok: false, problem: "The pass's app is starting" };
+    // A copy whose dev login failed its check opens signed out, with the check's words: the sign-in is not
+    // run again here.
+    const verdict = open?.copy.verdict ?? null;
+    if (verdict?.failed != null && failsSignIn(verdict.failed) && copy?.appUrl != null)
+      return {
+        ok: true,
+        signedIn: false,
+        copyId: copy.copyId,
+        signedOutBecause: verdictSentence(verdict),
+      };
     if (copy?.appUrl == null) {
       if (project.appUrl === null) return { ok: false, problem: 'The project has no app address' };
       if (shootableAddress(project.id, port) === null)
@@ -3156,14 +3255,15 @@ export function startPictures(deps: PicturesDeps): Pictures {
     } else if (onDaemon(copy.appUrl, port)) return { ok: false, problem: APP_URL_IS_DAEMON };
     const copyId = copy?.copyId ?? null;
     const site = copy?.appUrl == null ? undefined : { appUrl: copy.appUrl, copy };
-    if (project.devLoginCommand === null) return { ok: true, signedIn: false, copyId };
+    if (project.devLoginCommand === null)
+      return { ok: true, signedIn: false, copyId, signedOutBecause: null };
     if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
-      return { ok: true, signedIn: true, copyId };
+      return { ok: true, signedIn: true, copyId, signedOutBecause: null };
     const abort = new AbortController();
     nowRuns.add(abort);
     try {
       const state = await runSignIn(project, abort.signal, site);
-      if (state !== null) return { ok: true, signedIn: true, copyId };
+      if (state !== null) return { ok: true, signedIn: true, copyId, signedOutBecause: null };
       return {
         ok: false,
         problem: abort.signal.aborted

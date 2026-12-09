@@ -554,7 +554,6 @@ import {
   createBrowserHost,
   createBrowserLaunches,
   createPlaywrightCamera,
-  createFirstLoad,
   createSignedInLoad,
   createSignInReporter,
   createSignInRepairStarter,
@@ -3777,12 +3776,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     dataDir: opts.dataDir,
     daemonPort: () => listenPort ?? opts.port,
-    signedInLoad: passAppSignedInLoad,
-    firstLoad: createFirstLoad({
-      camera: passAppCamera,
-      project: (projectId) => getProject(state.db, projectId),
-    }),
     signIn: passAppSignIn,
+    camera: passAppCamera,
+    budget: copyAppRuntime,
     git,
     ledgers:
       ledgerSweep && sandboxRoots
@@ -3824,7 +3820,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     setup: copySetup,
     stopCaptures: (passId) => pictures?.dropPass(passId) ?? Promise.resolve(),
   };
-  const passAppsStopped = new AbortController();
   const passCopies = createPassCopyRuns(delivery, passCopyDeps);
   const passOpenDeps: PassOpenWithCopyDeps = {
     leaseMs: opts.leaseMs ?? DEFAULTS.leaseMs,
@@ -4782,8 +4777,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     takeOut: (input) => takeOut(passTakeOuts, input),
     abandonPass: (passId) => startAbandon(passAbandons, passId),
     openPassInEditor: (passId, signal) => openPassInEditor(passEditorOpens, passId, signal),
-    retryPassCopy: (passId) => {
-      retryPassCopy(delivery, passCopies, passId);
+    retryPassCopy: (passId, answer) => {
+      retryPassCopy(delivery, passCopies, passId, answer);
     },
     joinPass: (passId, input) => joinPass(delivery, passId, input, passOpenDeps),
     discardKeptWork: (taskId) => discardKeptWork(passWork, taskId),
@@ -5596,12 +5591,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const port = (server.address() as AddressInfo).port;
   listenPort = port;
   listening.resolve(port);
-  // A pass whose copy was ready has no app running after a restart: each starts again, keeping its port when free.
+  // A pass whose copy was ready has no app running after a restart: each starts again, keeping its port when
+  // free, and its sign-in and first page are checked again.
   for (const pass of listLivePasses(state.db))
-    if (pass.copy.state === PassCopyState.Ready)
-      void passApps.ensure(pass.id, passAppsStopped.signal).catch((error: unknown) => {
-        logger.warn({ passId: pass.id, err: error }, 'a pass app could not be started again');
-      });
+    if (pass.copy.state === PassCopyState.Ready) passCopies.verify(pass.id);
   // A move the restart interrupted finishes now that the server answers; its starts were held meanwhile.
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;
@@ -5807,7 +5800,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // The copy runs and the app starts are aborted before each app stops, so a start cut short by
       // shutdown reads as stopped, not failed, and goes on after the restart (spec §10).
       passCopies.stopAll();
-      passAppsStopped.abort();
       // Every app it holds, not only a live pass's: an abandoned or closed pass's app is still running.
       await passApps.stopAll();
       await worktreePreviews.stop();

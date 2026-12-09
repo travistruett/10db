@@ -34,7 +34,7 @@ export {
 export { DeadlineError, withDeadline } from './deadline';
 export { launchChromium } from './playwright';
 export { createPlaywrightCamera } from './playwright-camera';
-export { copyOfTask, taskInLocalCopy, taskInPicturedCopy } from './copy-task';
+export { copyOfTask, passOfTask, taskInLocalCopy, taskInPicturedCopy } from './copy-task';
 export { afterMayFollowChange, pageRouteLoads, takesPictures } from './picture-routes';
 export { isUnshownFile } from './unshown-file';
 export { startPruning } from './prune';
@@ -44,9 +44,9 @@ export { checkShotsOf, missingLines } from './design-shots';
 export { realAccountProblem } from './fictional-account';
 export { loginOutputTail, maskedProse } from './sign-in-output';
 export { parseLoginUrl, runDevLogin, signIn } from './sign-in';
-export type { PictureSite, SignInDeps, SignInProject, SignInResult, SignInStep } from './sign-in';
+export type { SignInDeps, SignInProject, SignInResult, SignInStep } from './sign-in';
 export type { TaskCopy } from './copy-task';
-export { createFirstLoad, createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';
+export { createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';
 export { runCopyApp } from './copy-app';
 export { runSetupAction } from './copy-setup-action';
 export {

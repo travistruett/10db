@@ -2,6 +2,7 @@ import {
   AreaRole,
   PassState,
   passHoldsTasks,
+  type AppAnswer,
   type InboxItemDto,
   type PageRow,
   type PassJoinRequest,
@@ -115,7 +116,7 @@ export interface WorkbenchActions {
   /** Abandons the open pass. */
   readonly abandon: () => Promise<unknown>;
   /** Goes on with the pass's copy from where it stopped: `POST /passes/:passId/copy/retry`. */
-  readonly retryCopy: () => Promise<unknown>;
+  readonly retryCopy: (answer?: AppAnswer) => Promise<unknown>;
   /** Turns Allow Localhost on for the project: `PATCH /projects/:projectId`. */
   readonly allowLocalhost: () => Promise<unknown>;
   /** Reads the repository for pages again: `POST /projects/:projectId/workbench-setup`. */
@@ -294,6 +295,7 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
         onAbandon={() => {
           setDialog('abandon');
         }}
+        onRetryCopy={actions.retryCopy}
       />
       <HeaderNotices view={live} inbox={inbox} />
       {renderWorkspace({
@@ -411,7 +413,8 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
     start: (request) => opening.mutateAsync(request),
     addPages: (request) => adding.mutateAsync({ passId: passId(), request }),
     abandon: () => abandoning.mutateAsync(passId()),
-    retryCopy: () => retrying.mutateAsync(passId()),
+    retryCopy: (answer) =>
+      retrying.mutateAsync({ passId: passId(), ...(answer === undefined ? {} : { answer }) }),
     allowLocalhost: () => patching.mutateAsync({ sandboxLoopback: true }),
     findPages: () => queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) }),
   };
