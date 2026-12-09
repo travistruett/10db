@@ -488,6 +488,9 @@
           "fullAccess": {
             "type": "boolean"
           },
+          "fullAccessPending": {
+            "type": "boolean"
+          },
           "from": {
             "anyOf": [
               {
@@ -553,6 +556,7 @@
           "planWaiting",
           "planning",
           "fullAccess",
+          "fullAccessPending",
           "from"
         ]
       }

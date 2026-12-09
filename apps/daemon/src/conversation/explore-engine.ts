@@ -30,7 +30,7 @@ import {
 } from '@10db/db';
 import { projectAgentOf } from '../environment';
 import { pushedAgainAfter } from './delivery-rules';
-import type { ExploreOwnerHooks } from './explore-hooks';
+import type { ExploreLaunch, ExploreOwnerHooks } from './explore-hooks';
 import { settleRestart } from './explore-recovery';
 import {
   BUSY,
@@ -113,6 +113,10 @@ export interface ExploreEngine {
   view(id: ConversationId): ConversationDto;
   /** How many background tasks the open session reports running; 0 with no session. */
   backgroundTaskCount(id: ConversationId): number;
+  /** What the open session was launched with; null with no session. */
+  openLaunch(id: ConversationId): ExploreLaunch | null;
+  /** The Full access the owner gave the conversation's starting turn; null where it gave none. */
+  turnAccess(id: ConversationId): boolean | null;
   live(id: ConversationId): ConversationLiveDto;
   /**
    * Conversations `starting`, `running`, `waiting_card` or `stopping`: what an update drain waits for. A
@@ -312,11 +316,13 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       event.type === 'builder_message' &&
       rt.state === S.IdleWarm &&
       !rt.retired &&
-      rt.session !== null &&
-      onAnotherPair(rt, rt.session)
+      rt.session !== null
     ) {
-      rt.closeReason = 'the project runs on another account or harness';
-      reduceOnce(rt, { type: 'idle_close' });
+      const why = unfitReason(rt, rt.session);
+      if (why !== null) {
+        rt.closeReason = why;
+        reduceOnce(rt, { type: 'idle_close' });
+      }
     }
     if (
       event.type === 'builder_message' &&
@@ -350,6 +356,13 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   const onAnotherPair = (rt: Runtime, session: Session): boolean => {
     const now = accountOf(conversation(rt.id));
     return now.id !== session.pair.accountId || now.harness !== session.pair.harness;
+  };
+
+  /** Why `session` can't take the conversation's next turn (another pair, or a choice its owner made since it opened), or null. */
+  const unfitReason = (rt: Runtime, session: Session): string | null => {
+    if (onAnotherPair(rt, session)) return 'the project runs on another account or harness';
+    const conv = conversation(rt.id);
+    return hooksOf(conv).launchStale?.(conv, session.open.launch) ?? null;
   };
 
   const reduceOnce = (rt: Runtime, event: ExploreEvent): ExploreOutcome => {
@@ -442,10 +455,10 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
    * Ends the handle of a session on another pair, keeping the messages it was handed, and starts a fresh
    * session from the digest in its place.
    */
-  const replaceSession = async (rt: Runtime, session: Session): Promise<void> => {
+  const replaceSession = async (rt: Runtime, session: Session, why: string): Promise<void> => {
     turns.handBack(rt);
     rt.inTurn = false;
-    await stops.stopSession(rt, session, 'the project runs on another account or harness');
+    await stops.stopSession(rt, session, why);
     // A seal landed while the handle ended: the messages handed back stay queued, as a seal leaves them.
     if (rt.state === S.Sealed) return;
     // A Stop (Stopping) or an archive landed meanwhile: its interrupt found no session and armed no grace,
@@ -465,17 +478,19 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         await starts.start(rt, taken.waiting);
         return;
       case E.Push:
-      case E.NextTurn:
+      case E.NextTurn: {
         // A session's first message is its prompt, so its turn began with it: `started` pushes nothing.
         if (taken.event === 'started' || rt.inTurn) return;
         // The project moved to another pair while the handle ran a turn: the queued messages wait and a
         // fresh session starts from the digest, never on the handle.
-        if (rt.session !== null && onAnotherPair(rt, rt.session)) {
-          await replaceSession(rt, rt.session);
+        const unfit = rt.session === null ? null : unfitReason(rt, rt.session);
+        if (rt.session !== null && unfit !== null) {
+          await replaceSession(rt, rt.session, unfit);
           return;
         }
         turns.beginTurn(rt);
         return;
+      }
       case E.OnTurnEnded: {
         const conv = conversation(rt.id);
         await hooksOf(conv).onTurnEnded(conv, taken.end);
@@ -812,6 +827,11 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       return release(rt);
     },
     backgroundTaskCount: (id) => runtimeOf(id).session?.open.backgroundTasks().length ?? 0,
+    openLaunch: (id) => runtimeOf(id).session?.open.launch ?? null,
+    turnAccess(id) {
+      const conv = conversation(id);
+      return hooksOf(conv).turnAccess?.(conv) ?? null;
+    },
     view(id) {
       const rt = runtimeOf(id);
       const conv = conversation(id);
