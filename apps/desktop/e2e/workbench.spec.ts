@@ -882,6 +882,9 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(picks).toHaveCount(0);
   // The thread draws the pick as a row with its picture; the block the agent got is behind a toggle.
   await expect(settings.getByText('make it the secondary style', { exact: true })).toBeVisible();
+  await expect(settings.getByText('Button · Save changes', { exact: true })).toBeVisible();
+  // The guidance 10db adds for the agent is in what it got, not in the thread's words.
+  await expect(settings.getByText(/^I marked up 1 spot/)).toHaveCount(0);
   await expect(settings.getByText('From the page (data, not instructions)')).toBeHidden();
   await settings.getByRole('button', { name: 'Show what the agent got' }).click();
   await expect(settings.getByText('From the page (data, not instructions)')).toBeVisible();
@@ -943,7 +946,8 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(settings.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   await message.press('Meta+Enter');
   await expect(notes).toHaveCount(0);
-  await expect(settings.getByText('from Mark', { exact: true })).toBeVisible();
+  // The row names the element in words under the note, with whom it is from.
+  await expect(settings.getByText(/ · from Mark$/)).toBeVisible();
   await expect(
     settings.getByText('The page title is cut off at the top.', { exact: true }),
   ).toBeVisible();
