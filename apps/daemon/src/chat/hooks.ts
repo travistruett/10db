@@ -545,11 +545,11 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     // Full access is switched during a turn and stored at once; the session that ran that turn keeps the access it
     // opened with, and the turn after it starts a fresh one.
     launchStale(conv, launch) {
-      const chat = chatOf(conv);
-      if ((launch.fullAccess ?? false) === chat.fullAccess) return null;
-      // The fresh session that replaces it opens the next turn with the stored choice.
-      turnAccess.set(chat.id, chat.fullAccess);
-      return 'the chat’s access changed';
+      // The session that replaces it starts the next turn through `turnStarting`, which records Here, takes the
+      // hold and notes the stored access, as for any turn that begins from outside a turn.
+      return (launch.fullAccess ?? false) !== chatOf(conv).fullAccess
+        ? 'the chat’s access changed'
+        : null;
     },
 
     turnAccess: (conv) => turnAccess.get(chatOf(conv).id) ?? null,

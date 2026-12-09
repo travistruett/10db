@@ -44,6 +44,8 @@ describe('Full access switched during a turn', () => {
     await w.engine.settled(chat.conversationId);
     expect(w.chat.get(chat.id).fullAccessPending).toBe(false);
     expect(w.engine.openLaunch(chat.conversationId)?.fullAccess).toBe(true);
+    // The queued turn began as any turn does, so a reading chat now works Here.
+    expect(w.chat.get(chat.id).work?.place).toBe('here');
   });
 
   it('leaves a turn that is still starting with the access it was given', async () => {
