@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AppUrl,
@@ -13,9 +13,11 @@ import { latestWorkstreamOf, listEvidence, listWorkstreams, openOnboardingTasks 
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import type { FakeScriptBook } from '../sessions';
+import { FakeGh } from '../../test/fake-gh';
 import { FAKE_SRT, homeOutsideTemp, isolatedGitEnv, type TempDir } from '../../test/fixtures';
 import { ShotOutcome } from '../pictures';
 import type { AppHeld, AppRuntime } from '../app-runtime';
+import { DEFAULT_DELIVERY_LIMITS } from '../delivery';
 import { createFolderHold } from '../folder-hold';
 import { createGit, memoryPinStore } from '../git';
 import { silentLogger } from '../log';
@@ -212,10 +214,10 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
         dataDir: live.dataDir,
         repair,
         delivery: {
-          gh: {} as never,
+          gh: new FakeGh(),
           folderHold: createFolderHold({ state: live.state, bus: live.bus }),
           networkEnv: () => ({}),
-          limits: { networkTimeoutMs: 1_000 } as never,
+          limits: DEFAULT_DELIVERY_LIMITS,
         },
         runtime,
         prover: createProver({
@@ -233,7 +235,10 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
       }
 
       // No gate ran for the session.
-      while (openOnboardingTasks(live.store.db, live.project.id).length > 0) {
+      while (
+        openOnboardingTasks(live.store.db, live.project.id).length > 0 ||
+        git$(live.repoPath, 'worktree', 'list', '--porcelain').includes('work-out-app')
+      ) {
         if (Date.now() > deadline + 10_000) throw new Error('the session did not end');
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
@@ -250,8 +255,10 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
       expect(git$(live.repoPath, 'show', `${onboardingRef(live.project.id)}:Makefile`)).toContain(
         'dev-login:',
       );
+      // The session's worktree is gone and its branch stays, at the commit that was proved.
+      expect(git$(live.repoPath, 'worktree', 'list', '--porcelain')).not.toContain('work-out-app');
+      expect(git$(live.repoPath, 'rev-parse', '10db/work-out-app')).toBe(record?.tip);
       await onboarding.stop();
-      expect(existsSync(join(worktreeRoot))).toBe(true);
     });
   },
 );

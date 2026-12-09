@@ -8,6 +8,7 @@ import {
   mintId,
   type BatchId,
   type OnboardingFailure,
+  type Provider,
   type ProjectFileActions,
   type ProjectId,
   type QueueWait,
@@ -58,8 +59,12 @@ export interface Repair {
   steps(taskId: TaskId): readonly string[];
   wait(taskId: TaskId): string | null;
   end(taskId: TaskId): Promise<void>;
-  /** Waits until the session is over on its own: its lane ended, its time ran out, or `signal` aborted. */
-  over(taskId: TaskId, signal: AbortSignal): Promise<RepairOver>;
+  /**
+   * Waits until the session is over on its own: its lane ended, its time ran out, or `signal` aborted. The time
+   * is the session's own: not a wait in the queue, a hold, a park out of usage, a question to the builder, or a
+   * proof that `proving` says is running.
+   */
+  over(taskId: TaskId, signal: AbortSignal, proving?: () => boolean): Promise<RepairOver>;
 }
 
 /** How a session ended without a tool's word. */
@@ -88,6 +93,8 @@ export interface RepairDeps {
   readonly waitOf: (id: WorkstreamId) => QueueWait | undefined;
   /** Asks the scheduler to look at its queue. */
   readonly onWorkQueued: () => void;
+  /** Whether the harness's tool is installed and ready (a Codex copy is fetched); absent, every one is. */
+  readonly toolReady?: (harness: Provider) => boolean;
   /** Where 10db's worktrees live. */
   readonly worktreeRoot: string;
   readonly clock: Clock;
@@ -103,7 +110,6 @@ export interface RepairDeps {
 const LANE_OVER: readonly WorkstreamState[] = [
   WorkstreamState.Verifying,
   WorkstreamState.Done,
-  WorkstreamState.WaitingHuman,
   WorkstreamState.Held,
   WorkstreamState.Failed,
   WorkstreamState.Cancelled,
@@ -210,11 +216,14 @@ export function createRepair(deps: RepairDeps): Repair {
       const none = noRepairArea(project);
       if (none !== null) return none;
       const account = getAccountRow(db, project.accountId);
+      let harness: Provider;
       try {
-        projectAgentOf(project, account);
+        harness = projectAgentOf(project, account).harness;
       } catch (error) {
         return `10db can't run a setup session on ${account.label} yet (${wordsOf(error)})`;
       }
+      if (deps.toolReady?.(harness) === false)
+        return `The ${harness} tool isn't installed and ready on this Mac yet, so no setup session can run on ${account.label}`;
       const paused = deps.accounts.pauseOf(account.id);
       if (paused !== null)
         return `${account.label} is paused (${paused.reason.replaceAll('_', ' ')}), so no setup session can run now`;
@@ -238,9 +247,15 @@ export function createRepair(deps: RepairDeps): Repair {
     wait(taskId) {
       const run = latestWorkstreamOf(db, taskId);
       if (run === undefined || isTerminal(run.state)) return null;
-      return deps.waitOf(run.id)?.line ?? null;
+      const waits = deps.waitOf(run.id)?.line;
+      if (waits !== undefined) return waits;
+      if (run.state === WorkstreamState.PausedLimit)
+        return "The setup session is paused: the account's usage limit is reached. It goes on when the limit resets.";
+      if (run.state === WorkstreamState.WaitingHuman)
+        return 'The setup session is waiting for you: its question or permission is in the Inbox.';
+      return null;
     },
-    async over(taskId, signal) {
+    async over(taskId, signal, proving) {
       try {
         await cuts.get(taskId);
       } catch (error) {
@@ -253,8 +268,9 @@ export function createRepair(deps: RepairDeps): Repair {
         const ws = latestWorkstreamOf(db, taskId);
         const running =
           ws !== undefined &&
-          ws.state !== WorkstreamState.Queued &&
-          deps.waitsAtHold?.(ws.id) !== true;
+          (ws.state === WorkstreamState.Starting || ws.state === WorkstreamState.Running) &&
+          deps.waitsAtHold?.(ws.id) !== true &&
+          proving?.() !== true;
         used = chargeSetupClock(used, deps.clock.now().getTime(), running);
         if (used.usedMs > budgetMs) return { kind: 'spent' };
         if (ws !== undefined && LANE_OVER.includes(ws.state)) return { kind: 'ended' };

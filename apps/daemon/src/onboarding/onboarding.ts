@@ -416,13 +416,11 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     if (current === null || current.state !== OnboardingState.Proving) return;
     const ended = now();
     if (!result.ok) {
-      const repairBlocked = current.repairAllowed
-        ? (deps.repair?.blocked(projectId) ?? null)
-        : null;
+      // A failure the machine or 10db's environment causes is not the project's to fix: it fails as it is.
+      const repairs = current.repairAllowed && !result.environment;
+      const repairBlocked = repairs ? (deps.repair?.blocked(projectId) ?? null) : null;
       const taskId =
-        current.repairAllowed && repairBlocked === null
-          ? startRepair(projectId, current, result)
-          : null;
+        repairs && repairBlocked === null ? startRepair(projectId, current, result) : null;
       if (taskId !== null) {
         await repairing(projectId, taskId, signal);
         return;
@@ -567,12 +565,18 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const stop = (): void => {
       watching.abort();
     };
+    // Read as a call: the awaits below may have run past a stop.
+    const stopped = (): boolean => signal.aborted;
     signal.addEventListener('abort', stop, { once: true });
     try {
-      const ended = await Promise.race([woken.promise, repair.over(taskId, watching.signal)]);
+      const ended = await Promise.race([
+        woken.promise,
+        repair.over(taskId, watching.signal, () => laneProofs.has(projectId)),
+      ]);
       if (signal.aborted || ended.kind === 'stopped') return;
       laneProofs.get(projectId)?.controller.abort();
       await repair.end(taskId);
+      if (stopped()) return;
       switch (ended.kind) {
         case 'proved':
           return;
@@ -631,7 +635,12 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       return failedWords(result.failure);
     }
     const project = getProject(deps.state.db, projectId);
-    const files = await deps.git.filesChangedBetween(project.repoPath, current.sha, head);
+    const base = current.sha;
+    const files = await deps.git.filesChangedBetween(project.repoPath, base, head);
+    // A Stop or a spent clock that landed during the read stands: the record is read again.
+    const latest = readRecord(deps.state.db, projectId);
+    if (latest?.state !== OnboardingState.Repairing || latest.repair?.taskId !== taskId)
+      return LANE_ENDED_WORDS;
     const unchanged = files.length === 0;
     const ended = now();
     const proved = rows.reduce<RecordRow[]>(
@@ -639,14 +648,14 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         all.map((row) =>
           row.step === update.step ? { ...row, state: update.state, lastLine: '' } : row,
         ),
-      current.rows.map((row) =>
+      latest.rows.map((row) =>
         row.state === OnboardingRowState.Fixing
           ? { ...row, state: OnboardingRowState.Passed }
           : row,
       ),
     );
     save({
-      ...current,
+      ...latest,
       state: unchanged ? OnboardingState.Committed : OnboardingState.Proved,
       endedAt: ended,
       wait: null,
@@ -935,8 +944,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     if (record?.state === OnboardingState.Repairing && fileChanged && live.has(projectId)) {
       const base = await baseFile(projectId);
       if (record.baseSha === base.sha) return;
-      await endRepair(projectId);
+      // The run stops first: a lane ended under a run still watching it would read as one that ended on its own.
       await abortRun(projectId);
+      await endRepair(projectId);
       api.start(projectId, OnboardingWhy.FileChanged, { repair: record.repairAllowed });
       api.background(projectId);
       return;
@@ -1024,6 +1034,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         tip: null,
         tookOver: false,
         notNow: false,
+        openedTask: null,
         pending: null,
         // A branch an earlier commit left on origin is still 10db's: the next push leases its tip.
         closedSha: found?.commit?.sha ?? found?.closedSha ?? null,
@@ -1039,9 +1050,17 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       const record = readRecord(deps.state.db, projectId);
       if (record?.failure == null)
         throw new ConflictError('There is no failed run to open as a task.');
+      if (record.state === OnboardingState.Repairing)
+        throw new ConflictError('A setup session is still working on it.');
+      // One task a run: a second click finds the first.
+      if (record.openedTask !== null) return record.openedTask;
       const project = getProject(deps.state.db, projectId);
       const input = openedTask({ project, failure: record.failure, draft: record.draft });
-      return deps.state.write((ctx) => insertTask(ctx, projectId, input).id);
+      return deps.state.write((ctx) => {
+        const id = insertTask(ctx, projectId, input).id;
+        writeRecord(ctx, { ...record, openedTask: id });
+        return id;
+      });
     },
     proveLane,
     cannot: cannotWorkOut,
@@ -1066,9 +1085,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     async halt(projectId) {
       const found = readRecord(deps.state.db, projectId);
       if (found === null || !IN_FLIGHT.includes(found.state)) return null;
+      const entry = await abortRun(projectId);
       if (found.state === OnboardingState.Repairing && found.repair !== null)
         await deps.repair?.end(found.repair.taskId);
-      const entry = await abortRun(projectId);
       const target = targetOf(found);
       if (entry !== undefined && target !== null) await deps.runtime.retire(target);
       const stopped = readRecord(deps.state.db, projectId);
@@ -1269,9 +1288,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     },
     async forget(projectId) {
       const record = readRecord(deps.state.db, projectId);
+      await abortRun(projectId);
       if (record?.state === OnboardingState.Repairing && record.repair !== null)
         await deps.repair?.end(record.repair.taskId);
-      await abortRun(projectId);
       const target = record === null ? null : targetOf(record);
       if (target !== null) await deps.runtime.retire(target);
       try {

@@ -1,5 +1,6 @@
 import {
   TaskStatus,
+  type BatchId,
   type ProjectId,
   type TaskDto,
   type TaskId,
@@ -44,6 +45,21 @@ export function isSetupTask(db: DbReader, taskId: TaskId): boolean {
   return copySetupPassOf(db, taskId) !== null || onboardingProjectOf(db, taskId) !== null;
 }
 
+/** Whether the batch is an onboarding repair's: a run of such a task works in it. */
+export function isOnboardingBatch(db: DbReader, batchId: BatchId): boolean {
+  return (
+    db
+      .select({ id: schema.tasks.id })
+      .from(schema.workstreams)
+      .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+      .where(
+        and(eq(schema.workstreams.batchId, batchId), isNotNull(schema.tasks.onboardingProjectId)),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
+}
+
 /** The project's open repair tasks (a restart may leave one), newest first. */
 export function openOnboardingTasks(db: DbReader, projectId: ProjectId): TaskId[] {
   return db
@@ -52,7 +68,6 @@ export function openOnboardingTasks(db: DbReader, projectId: ProjectId): TaskId[
     .where(
       and(
         eq(schema.tasks.onboardingProjectId, projectId),
-        isNotNull(schema.tasks.onboardingProjectId),
         eq(schema.tasks.status, TaskStatus.Open),
       ),
     )

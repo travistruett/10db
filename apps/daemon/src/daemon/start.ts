@@ -4664,6 +4664,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     git,
     runner: { cancel: (id) => createdRunner.cancel(id) },
     accounts,
+    toolReady: projectQuestions.toolReady,
     waitOf: (id) => queueWaits.get(id),
     onWorkQueued: () => {
       delivery.onWorkQueued();

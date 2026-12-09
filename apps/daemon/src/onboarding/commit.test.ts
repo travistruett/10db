@@ -67,6 +67,7 @@ async function provedRun(baseSha: string, patch: Partial<OnboardingRecord> = {})
     tip: made.tip,
     tookOver: false,
     notNow: false,
+    openedTask: null,
     pending: null,
     closedSha: null,
     ...patch,

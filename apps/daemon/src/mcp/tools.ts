@@ -145,7 +145,7 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { judgeToolUse, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
-import type { SetupHandOver } from '../copy-setup';
+import { projectScopedHazards, type SetupHandOver } from '../copy-setup';
 import type { onboardingTools } from '../onboarding';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
@@ -1849,7 +1849,11 @@ export function createToolHandlers(
           areas: project.areas,
           // An onboarding repair edits the project's own setup files, which sit in no area.
           ...(onboardingProjectOf(db, task.id) === null ? {} : { editsUnowned: true }),
-          hazards: project.hazards,
+          // A repair is judged as its session is: by the hazards scoped to the whole project.
+          hazards:
+            onboardingProjectOf(db, task.id) === null
+              ? project.hazards
+              : projectScopedHazards(project.hazards),
           claims,
           readOnly: false,
           protectedPaths: deps.protectedPaths,

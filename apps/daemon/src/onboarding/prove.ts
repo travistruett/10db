@@ -22,7 +22,8 @@ import {
 import { verdictSentence } from '../app-verify';
 import type { AppRuntime, RetiredCopy } from '../app-runtime';
 import type { Clock } from '../clock';
-import { loginOutputTail, maskedProse, ShotOutcome } from '../pictures';
+import { loginOutputTail, maskedProse, NO_LEDGER_PROBLEM, ShotOutcome } from '../pictures';
+import { DOCKER_REFUSAL } from '../sandbox';
 import type { TakeoverWatch } from './takeover';
 
 // The proof of a draft 10db.json: the app starts in a throwaway copy the runtime cuts, signs in, loads its first
@@ -55,6 +56,8 @@ export type Proved =
       readonly verdict: AppVerdict | null;
       /** Set when the start took over a stack of the builder's, which no repair may try again as it was. */
       readonly tookOver: boolean;
+      /** Set when the project's files can't fix it: the machine or 10db's own environment (no browser, no Docker). */
+      readonly environment: boolean;
     };
 
 export interface Prover {
@@ -227,6 +230,11 @@ export function createProver(deps: ProverDeps): Prover {
       if (step !== OnboardingStep.Page && !named) return '';
       return ` This page may need ${variant.adds.join(' and ')}: ${fence(variant.command)} starts them.`;
     };
+    /** A failure the project's own files can't fix: no browser roots, or Docker refused to a sandboxed command. */
+    const environmental = (text: string): boolean =>
+      text.includes(NO_LEDGER_PROBLEM) ||
+      text.includes(DOCKER_REFUSAL) ||
+      text.includes('Allow Docker in Settings');
     const failed = (
       step: OnboardingStep,
       sentence: string,
@@ -242,6 +250,7 @@ export function createProver(deps: ProverDeps): Prover {
       ),
       verdict,
       tookOver,
+      environment: environmental(`${sentence}\n${tail}${verdict?.problem ?? ''}`),
     });
 
     say(OnboardingStep.Copy, OnboardingRowState.Running);
