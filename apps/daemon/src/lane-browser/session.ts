@@ -1,5 +1,6 @@
 import type { ProjectId, SessionId, TaskId, WorkstreamId } from '@10db/contracts';
 import type { BuilderApp } from './builder-app';
+import type { RuntimeApp } from './runtime-app';
 import type { FileAccessContext, ProcessMember } from '../sandbox';
 
 /** What a lane session lends its browser; the runner builds it from the session's sandbox. */
@@ -18,6 +19,8 @@ export interface LaneBrowserSession {
   readonly docker: boolean;
   /** A QA step in the builder's folder: their running app, fixed at session start; null otherwise. */
   readonly builderApp: BuilderApp | null;
+  /** A QA step in a copy: the app 10db's runtime started for it, fixed at session start; null otherwise. */
+  readonly runtimeApp: RuntimeApp | null;
   /** The session's process ledger as it reads now. */
   members(): readonly ProcessMember[];
 }

@@ -223,7 +223,12 @@ describe('shipping a worktree batch', () => {
       insertLocalCopy(c, { batchId: plain.batch.id, teardownCommand: '' });
     });
     const qaCommand = (batchId: BatchDto['id']) =>
-      qaAppCommandFor(h.store.db, { role: StepRole.Qa, projectId: h.project.id, batchId });
+      qaAppCommandFor(h.store.db, {
+        role: StepRole.Qa,
+        projectId: h.project.id,
+        batchId,
+        runtimeHolds: false,
+      });
     expect([qaCommand(batch.id), qaCommand(plain.batch.id)]).toEqual(['serve', 'serve']);
     await commitIn(h, batch, 'src/api/alpha.txt');
     h.settle(ws.id, 'DONE');
@@ -290,6 +295,7 @@ describe('shipping a worktree batch', () => {
       clock: new ManualClock(),
       logger: silentLogger,
       devUi: null,
+      picturesNeed: () => null,
     });
     late.pictures = pictures;
     try {

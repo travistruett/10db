@@ -129,6 +129,10 @@ export interface PortSession {
   readonly builderAppPort: number | null;
   /** `${pid}:${startedAt}` of every process in any lane session's ledger, this one's and the others'. */
   readonly laneMembers: ReadonlySet<string>;
+  /** A QA step in a copy: the app 10db's runtime started for it, fixed at session start; null otherwise. */
+  readonly runtimeApp: { readonly port: number; readonly ledgerPath: string } | null;
+  /** `${pid}:${startedAt}` of every process the runtime app's ledger names now; empty off its port. */
+  readonly runtimeMembers: ReadonlySet<string>;
 }
 
 export type PortVerdict =
@@ -155,6 +159,9 @@ export function fixedPortRefusal(
   if (proxyPorts.has(port)) return `${String(port)} is a lane browser's proxy`;
   return null;
 }
+
+/** A listener's or acceptor's process and its ancestors, nearest first. */
+type Chain = readonly { readonly pid: number; readonly startedAt: string }[];
 
 function bare(address: string): string {
   return address.startsWith('[') && address.endsWith(']') ? address.slice(1, -1) : address;
@@ -186,10 +193,22 @@ export function portVerdict(input: {
   }
   if (listeners.length === 0) return { kind: 'refused', why: `nothing listens on ${String(port)}` };
 
-  const ownedByLedger = (chain: (typeof listeners)[number]['chain']): boolean =>
+  const ownedByLedger = (chain: Chain): boolean =>
     chain.some((p) => session.members.has(`${String(p.pid)}:${p.startedAt}`)) &&
     !chain.some((p) => session.browserPids.has(p.pid));
-  const accepted = (connectTo: '127.0.0.1' | '::1', byLane: boolean): PortJudgement => {
+  // A lane's own server may accept through a child of its listener (a node cluster, pm2): the ledger's
+  // chain says it is the lane's. A compose stack's, or the builder's, acceptor must itself be an lsof listener.
+  const listenerPids = new Set(
+    listeners.flatMap((l) => (l.chain[0]?.pid === undefined ? [] : [l.chain[0].pid])),
+  );
+  const isListener = (chain: Chain): boolean => listenerPids.has(chain[0]?.pid ?? -1);
+  const ownedByRuntime = (chain: Chain): boolean =>
+    chain.some((p) => session.runtimeMembers.has(`${String(p.pid)}:${p.startedAt}`)) &&
+    !chain.some((p) => session.browserPids.has(p.pid));
+  const accepted = (
+    connectTo: '127.0.0.1' | '::1',
+    owns: (chain: Chain) => boolean,
+  ): PortJudgement => {
     if (acceptors === 'pending') return { kind: 'probe', connectTo };
     if (acceptors === 'unread') {
       return { kind: 'refused', why: `the process answering on ${String(port)} could not be read` };
@@ -197,14 +216,7 @@ export function portVerdict(input: {
     if (acceptors === 'unaccepted') {
       return { kind: 'refused', why: `${String(port)} did not accept in time` };
     }
-    // A lane's own server may accept through a child of its listener (a node cluster, pm2): the ledger's
-    // chain says it is the lane's. A compose stack's acceptor must itself be an lsof listener.
-    const listenerPids = new Set(
-      listeners.flatMap((l) => (l.chain[0]?.pid === undefined ? [] : [l.chain[0].pid])),
-    );
-    const answers = acceptors.every((a) =>
-      byLane ? ownedByLedger(a.chain) : listenerPids.has(a.chain[0]?.pid ?? -1),
-    );
+    const answers = acceptors.every((a) => owns(a.chain));
     if (acceptors.length === 0 || !answers) {
       return { kind: 'refused', why: `another process answers on port ${String(port)}` };
     }
@@ -217,7 +229,19 @@ export function portVerdict(input: {
     if (connectTo === null) {
       return { kind: 'refused', why: `${String(port)} is not bound to loopback` };
     }
-    return accepted(connectTo, true);
+    return accepted(connectTo, ownedByLedger);
+  }
+
+  // The app the runtime started for this QA step's copy: every listener belongs to a process its ledger names,
+  // whatever the project's localhost switch says, since the lane starts nothing.
+  if (session.runtimeApp !== null && port === session.runtimeApp.port) {
+    if (listeners.every((l) => ownedByRuntime(l.chain))) {
+      const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
+      if (connectTo === null) {
+        return { kind: 'refused', why: `${String(port)} is not bound to loopback` };
+      }
+      return accepted(connectTo, ownedByRuntime);
+    }
   }
 
   // The builder's own app: whoever started it, but it must bind loopback and the process that accepts
@@ -238,7 +262,7 @@ export function portVerdict(input: {
     if (connectTo === null) {
       return { kind: 'refused', why: `${String(port)} is not bound to loopback` };
     }
-    return accepted(connectTo, false);
+    return accepted(connectTo, isListener);
   }
 
   const pubs: NonNullable<Exclude<PortReadings['compose'], 'unanswered'>> =
@@ -257,7 +281,7 @@ export function portVerdict(input: {
           why: `${String(port)} is published on :: only; 127.0.0.1:${String(port)} may be another server's`,
         };
       }
-      return accepted('127.0.0.1', false);
+      return accepted('127.0.0.1', isListener);
     }
   }
 

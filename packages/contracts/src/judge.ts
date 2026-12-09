@@ -43,6 +43,8 @@ export const JudgeDecision = {
   TaskRigor: 'task_rigor',
   /** Sizing: whether a task touches one kind of work, asked once per kind. */
   TaskKinds: 'task_kinds',
+  /** Sizing: whether a task needs pictures: none, a before and an after, or those and a recording. */
+  TaskPictures: 'task_pictures',
   /** Sizing: which of the project's areas a new task works in, when the builder named none. */
   TaskArea: 'task_area',
   /** Trust: does a tool call cross one of the four limits, where Claude Code's auto mode doesn't judge it? */
@@ -174,6 +176,7 @@ export const JudgeConfig = z.object({
     [JudgeDecision.ReplyKind]: shapeDecision(),
     [JudgeDecision.TaskRigor]: shapeDecision(),
     [JudgeDecision.TaskKinds]: shapeDecision(),
+    [JudgeDecision.TaskPictures]: shapeDecision(),
     [JudgeDecision.TaskArea]: JudgeDecisionConfig.default({ ...TASK_AREA_DECISION }),
     [JudgeDecision.CrossesLimit]: shapeDecision(),
     [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfig.default({ ...SECOND_OPINION_DECISION }),
@@ -212,6 +215,7 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.ReplyKind]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskRigor]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskKinds]: { ...DEFAULT_DECISION },
+    [JudgeDecision.TaskPictures]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskArea]: { ...TASK_AREA_DECISION },
     [JudgeDecision.CrossesLimit]: { ...DEFAULT_DECISION, floor: LIMITS_FLOOR },
     [JudgeDecision.CrossesLimitSecond]: { ...SECOND_OPINION_DECISION },
@@ -300,6 +304,7 @@ export const JudgeConfigPatch = z
         [JudgeDecision.ReplyKind]: JudgeDecisionConfigPatch,
         [JudgeDecision.TaskRigor]: JudgeDecisionConfigPatch,
         [JudgeDecision.TaskKinds]: JudgeDecisionConfigPatch,
+        [JudgeDecision.TaskPictures]: JudgeDecisionConfigPatch,
         [JudgeDecision.TaskArea]: JudgeDecisionConfigPatch,
         [JudgeDecision.CrossesLimit]: JudgeDecisionConfigPatch,
         [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfigPatch,

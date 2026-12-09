@@ -35,11 +35,10 @@
   gets its after only when its batch is SHIPPED, once the change is in the project (a copy with its own app is
   below), and start-up catches up the befores and last hour's afters that are missing. Which tasks and routes: `picture-routes.ts` (a pass page,
   or a Your-folder or `taskInPicturedCopy` task naming a page area whose route loads, no `[`/`:` segment; every route × the project's
-  matrix). The before rule (`before-rule.ts`): a before is asked only while the task has no pass turn (a pass
-  page) or no session (any other task) and no kept work, and dropped when a session of the task reported a
-  Write, Edit, MultiEdit, NotebookEdit or any Bash call (Codex's `command` and `apply_patch`) at or before the shot's end, or when a Codex session of the task started by then (Codex reports a call only once it ran); the write check runs when the before is asked too, so none that could never be kept is asked or waited on. A task's first launch
-  waits for its before at most `BEFORE_WAIT_MS` (20 s) through `RunnerOptions.awaitBeforePicture`, before its
-  session exists; a stop ends the wait. Files (`picture-files.ts`): `<data dir>/screens/<2 hex>/<sha256>.png`,
+  matrix). The before rule (`before-rule.ts`): a before is asked only while no task of its pass has a turn or
+  put-back work (a pass page) or the task has no session (any other), no kept work, no judge `none` (`readTaskPicturesNeed`); a copy task needs `pictures`, or no answer and `takesPictures`. It is dropped when a session of the task reported a
+  Write, Edit, MultiEdit, NotebookEdit or any Bash call (Codex's `command` and `apply_patch`) at or before the shot's end, or when a Codex session of the task started by then (Codex reports a call only once it ran); the write check runs when it is asked too. A task's first launch
+  waits for its before through `RunnerOptions.awaitBeforePicture`, before its session exists, at most `BEFORE_WAIT_MS` (20 s); a copy task's with its own copy app waits 25 min (`BEFORE_HOLD_MAX_MS`), a pass page's for every before of its pass; a stop ends the before. Files (`picture-files.ts`): `<data dir>/screens/<2 hex>/<sha256>.png`,
   0600 (directories 0700), written under a temporary name and renamed before the row; a turn picture the store
   does not keep (the same hash as the last) leaves no file. The dev login (`sign-in.ts`) runs the project's
   command through the unslotted gate runner under the gate sandbox with no project id, so it never turns Docker
@@ -147,8 +146,8 @@
   or another project's copy is never in it.
 - A separate copy's own app (`decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`): a project whose
   copies serve an app turns on Copies Run Their Own App (`copiesRunApp`), and its `appStartCommand` then runs in
-  copies too (`copyStartCommand`, the one reader every copy path uses). `resolveSite` (`pictures.ts`) gives every picture but a before of a
-  task whose copy stands (`copyOfTask`, `copy-task.ts`: local or pull-request, not landed or retired, with a
+  copies too (`copyStartCommand`, the one reader every copy path uses). `resolveSite` (`pictures.ts`) gives every picture of a
+  task whose copy stands, a copy task's before included, (`copyOfTask`, `copy-task.ts`: local or pull-request, not landed or retired, with a
   worktree) the copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
   the copy's id, for at most 20 minutes (a start may rebuild a template; a timeout names its last line), its log kept as the dev login's is, and `copyAppAddress`
   takes its last line as a loopback origin off the daemon's port and not the shared address. The command is told
@@ -162,7 +161,7 @@
   a command that fails logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
   pull-request copy never does (`holdCopy`;
   `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`). A copy task keeps one after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
-  it), shoots a copy task in its copy's app, and holds no preview for it. Befores stay on the shared app. Given
+  it), shoots a copy task in its copy's app, and holds no preview for it. A copy task's before is shot in the shared app only where copies run no app. Given
   `appUrl` (a worktree's own preview, from `check_design`), it shoots there with the project's shared sign-in and
   holds, starts and copies nothing; it refuses the daemon's own port.
 - Open Preview (`copy-preview.ts`, `/tasks/:taskId/preview`; its header says how): the sign-in address it returns
@@ -208,9 +207,7 @@
   decides; `outlook` answers `wait` for a queued after only when the task names a page, so nothing waits on a
   backend task's capture, and answers a failed change-followed after's own reason (`afterFailedWhy`) as `skipped`.
   Such a task's brief carries the pictures rule too. Befores, turn pictures and a pass
-  page's after still take every page area the task names. A local copy's late
-  before (asked at Done, from the shared app that still runs the old code) also takes the run's reported routes,
-  a QA step's flows included, and is asked while any of its routes has no settled before. `report_pages` is
+  page's after still take every page area the task names. `report_pages` is
   accepted for any task that takes pictures, a task in a local copy included.
 - The verdict (`verdict.ts` `taskVerdicts`, run by `judgeAfter` in `pictures.ts` when an After capture that kept
   pictures ends, written to `task_picture_verdicts`): per route, in the viewport and theme it was first pictured

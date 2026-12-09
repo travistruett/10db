@@ -30,6 +30,7 @@ const BLOCKED: ReadonlySet<string> = new Set([
   QueueWaitKind.Checkout,
   QueueWaitKind.Parked,
   QueueWaitKind.Turn,
+  QueueWaitKind.Before,
 ]);
 const NO_WAIT = 'none';
 

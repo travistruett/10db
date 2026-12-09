@@ -69,6 +69,7 @@ async function runChecks(command: string, camera: FakeCamera) {
     clock,
     logger: silentLogger,
     devUi: null,
+    picturesNeed: () => null,
   });
   const record = () => signInRecordOf(h.state.db, h.project.id);
   await waitFor(() => record() ?? false);

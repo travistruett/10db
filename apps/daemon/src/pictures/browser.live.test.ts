@@ -946,6 +946,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       loopback: true,
       docker: false,
       builderApp: null,
+      runtimeApp: null,
       members: () => [{ pid: own.pid, startedAt: ownRow.startedAt, pgid: ownRow.pgid }],
     };
     const call = <T>(fn: Parameters<typeof browsers.use<T>>[2]) =>

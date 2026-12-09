@@ -55,6 +55,8 @@ import {
   type PicturesStatusDto,
   type ProjectDto,
   type ScreenViewport,
+  PicturesNeed,
+  PICTURES_NEED_SENTENCE,
   type SignInCheckDto,
   type RouteSteps,
   type StoryAnswer,
@@ -121,7 +123,13 @@ import type { Clock, Timer } from '../clock';
 import type { EventBus, StateStore } from '../events';
 import type { Git } from '../git';
 import type { Logger } from '../log';
-import { beforeAllowed, wroteBefore, type TaskActivity } from './before-rule';
+import {
+  beforeAllowed,
+  beforeHoldsSession,
+  wroteBefore,
+  type BeforeFacts,
+  type TaskActivity,
+} from './before-rule';
 import type { PageCamera, Shot, StoryPlay } from './camera';
 import { isAppNotReady } from './page-ready';
 import {
@@ -216,6 +224,9 @@ const UNREPORTING_PROVIDERS: readonly Provider[] = Object.values(Provider).filte
 
 /** The longest a task's first launch waits for its before. */
 const BEFORE_WAIT_MS = 20_000;
+
+/** The longest a copy task's first session waits for the before shot in its copy's own app. */
+const BEFORE_HOLD_MAX_MS = 25 * 60_000;
 
 /** How long a page of an after or a turn picture gets to become ready after it loads. */
 const SETTLE_MS = 15_000;
@@ -327,6 +338,11 @@ export interface PicturesDeps {
    * names is pictured. A pass page is pictured whole, whatever it changed.
    */
   readonly changedFiles?: (taskId: TaskId) => Promise<readonly string[] | null>;
+  /**
+   * What the judge read the task needs in pictures; null when it gave no answer. A reported story's
+   * recording is made only for `pictures_and_gif` or no answer; the after always follows the change.
+   */
+  readonly picturesNeed: (taskId: TaskId) => PicturesNeed | null;
   /** Told when a load found nothing answering at a project 10db runs the preview of. */
   readonly onNoAnswer?: (projectId: ProjectId) => void;
   /**
@@ -415,8 +431,10 @@ export type PicturesOutlook =
 
 export interface Pictures {
   /**
-   * A task's first launch: asks its before, under the before rule, and waits for it at most
-   * `BEFORE_WAIT_MS`. Resolves at once for a task that takes no pictures or has started.
+   * A task's first launch: asks its before, under the before rule, and waits for it (a pass page, for every
+   * before of its pass) at most `BEFORE_WAIT_MS`; a copy task whose copy runs an app waits up to
+   * `BEFORE_HOLD_MAX_MS` instead. A stop ends the wait and the before. Resolves at once for a task that
+   * takes no pictures or has started.
    */
   awaitBefore(task: TaskDto, signal: AbortSignal): Promise<void>;
   /** Settings › App Preview's status line for a project. */
@@ -557,8 +575,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
   const notReadyTimers = new Map<TaskId, Timer>();
   /** When a task's after capture, or its first try when it was retried, started: its verdict judges what was shot since. */
   const afterWindow = new Map<TaskId, string>();
-  /** Copy tasks whose before was asked at done, once. */
-  const lateBefores = new Set<TaskId>();
+  /** Tasks whose skipped before has been logged, once. */
+  const skippedBefores = new Set<TaskId>();
   /** Tasks whose after did not settle once: the next capture of their after is the last. */
   const afterTried = new Set<TaskId>();
   /** Tasks whose after capture just ended unsettled and is to be asked once more. */
@@ -731,6 +749,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         return 'the page was signed off';
       case 'taken_out':
         return 'the task left the page';
+      case 'before_stopped':
+        return 'the launch was stopped';
       case 'copy_dropped':
         return "the task's copy is being removed";
       case 'app_changed':
@@ -1121,7 +1141,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   /** A waiting launch goes on once no before of its task waits or loads. */
   function releaseBeforeWaiters(): void {
     for (const [taskId, waiters] of beforeWaiters) {
-      if (beforePending(taskId)) continue;
+      if (beforeAwaited(taskId)) continue;
       beforeWaiters.delete(taskId);
       for (const release of waiters) release();
     }
@@ -1131,6 +1151,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
     r !== null && r.kind === ScreenKind.Before && r.taskId === taskId;
   const beforePending = (taskId: TaskId): boolean =>
     queue.waiting.some(isBeforeOf(taskId)) || isBeforeOf(taskId)(queue.loading);
+  /**
+   * Whether the task's first launch still waits: its own before waits or loads, or, for a pass page, any
+   * before of its pass does, since a page's first session may write what a later page's before would show.
+   */
+  function beforeAwaited(taskId: TaskId): boolean {
+    const passId = getTask(db, taskId).passId ?? null;
+    if (passId === null) return beforePending(taskId);
+    const ofPass = (r: CaptureRequest | null): boolean =>
+      r !== null && r.kind === ScreenKind.Before && r.passId === passId;
+    return queue.waiting.some(ofPass) || ofPass(queue.loading);
+  }
 
   /** Follows the browser's readiness: a fetch holds befores and afters back and drops turn pictures. */
   function syncBrowser(): void {
@@ -1336,9 +1367,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
   }
 
   /** What the task's sessions did up to `until`, as the before rule reads it. */
-  const activityOf = (taskId: TaskId, until: string): TaskActivity => ({
-    calls: listTaskToolCalls(db, taskId, until),
-    unreportedStarts: listTaskSessionStarts(db, taskId, UNREPORTING_PROVIDERS),
+  const activityOf = (taskId: TaskId, until: string, inBatch?: BatchId): TaskActivity => ({
+    calls: listTaskToolCalls(db, taskId, until, inBatch),
+    unreportedStarts: listTaskSessionStarts(db, taskId, UNREPORTING_PROVIDERS, inBatch),
   });
 
   const inLocalCopy = (task: TaskDto): boolean => taskInLocalCopy(db, task.id);
@@ -1389,60 +1420,68 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
   }
 
-  /**
-   * A copy task's work is done and it has no usable before: the shared app still runs the old code until the
-   * copy lands, so a before taken now is the back-to-back pair of its after, outside the before rule (the
-   * task has written, but not to the shared app). A copy task whose own app serves the after may hold its own
-   * data, so that pair can show data drift the change did not make; a local copy's pair is from one app.
-   */
-  function lateBeforeRefusal(task: TaskDto): string | null {
-    const batchId = latestWorkstreamOf(db, task.id)?.batchId ?? null;
-    if (batchId !== null && getBatch(db, batchId).state === BatchState.Shipped)
-      return 'its copy has landed, so the shared app runs the change';
-    if (listPairedScreenRows(db, task.id).some((r) => r.kind === ScreenKind.After))
-      return 'the task has its after';
-    return null;
+  /** What the before rule reads of the task: its own starts, its pass's, and the judge's answer. */
+  function beforeFactsOf(task: TaskDto, passId: PassId | null): BeforeFacts {
+    const project = getProject(db, task.projectId);
+    const inPass = passId !== null;
+    const inCopy = !inPass && inPicturedCopy(task);
+    const passTasks = inPass ? listPassTasks(db, passId) : [];
+    // Only what happened in this pass's own runs: a page added from Your folder or an earlier pass may
+    // have turns and writes of its own that the pass's copy never saw.
+    const batchId = inPass ? passBatchOf(passId) : undefined;
+    const starts = passTasks.map((t) => taskStartFacts(db, t.id, batchId));
+    return {
+      inPass,
+      inCopy,
+      ...taskStartFacts(db, task.id),
+      passTurns: starts.reduce((sum, f) => sum + f.turns, 0),
+      passKeptWork: starts.some((f) => f.keptWorkSha !== null),
+      need: inPass ? null : deps.picturesNeed(task.id),
+      copyRunsApp: copyStartCommand(project) !== null,
+      ruleSaysPictures: takesPictures(project, task, [], inCopy),
+    };
   }
 
-  function askLateBefore(task: TaskDto): void {
-    const project = getProject(db, task.projectId);
-    const reported = reportedFor(ScreenKind.Before, task, null, false, true);
-    if (project.appUrl === null || !takesPictures(project, task, reported, true)) return;
-    if (task.passId != null) return;
-    if (pictureRoutes(project, task, reported).length === 0 || lateBefores.has(task.id)) return;
-    const refusal = lateBeforeRefusal(task);
-    if (refusal !== null) {
-      log.info({ taskId: task.id, why: refusal }, 'no late before asked');
-      return;
-    }
-    // A route a step reported after the launch's before (a QA step's flow) still needs a before of its own.
-    const befores = new Set(
-      listPairedScreenRows(db, task.id)
-        .filter((r) => r.kind === ScreenKind.Before && r.settled)
-        .map((r) => r.route),
-    );
-    if (pictureRoutes(project, task, reported).every((t) => befores.has(t.route))) return;
-    lateBefores.add(task.id);
-    ask({
-      kind: ScreenKind.Before,
-      projectId: project.id,
-      passId: null,
-      taskId: task.id,
-      turnId: null,
-      late: true,
-    });
+  const passBatchOf = (passId: PassId): BatchId | undefined =>
+    findPass(db, passId)?.batchId ?? undefined;
+
+  /** Why the before rule refuses the task's before, for the log; null when the task is not one that takes one. */
+  function beforeRefusal(facts: BeforeFacts): string | null {
+    if (facts.need === PicturesNeed.None) return PICTURES_NEED_SENTENCE[PicturesNeed.None];
+    if (facts.inPass) return 'a page of its pass has started its work';
+    return facts.ruleSaysPictures || facts.inCopy ? 'the task has started its work' : null;
+  }
+
+  /** Whether the task, or any task in its pass, may have written by `until`. */
+  function wroteBy(task: TaskDto, passId: PassId | null, until: string): boolean {
+    const tasks = passId === null ? [task] : listPassTasks(db, passId);
+    const batchId = passId === null ? undefined : passBatchOf(passId);
+    return tasks.some((t) => wroteBefore(activityOf(t.id, until, batchId), until));
   }
 
   /** Asks a before for the task when it takes pictures, has none, and has started nothing. */
   function askBefore(task: TaskDto, passId: PassId | null): void {
     const project = getProject(db, task.projectId);
-    if (project.appUrl === null || !takesPictures(project, task, [], inPicturedCopy(task))) return;
-    if (pictureRoutes(project, task).length === 0) return;
+    if (project.appUrl === null || pictureRoutes(project, task).length === 0) return;
     if (hasTaskScreen(db, task.id, ScreenKind.Before)) return;
-    if (!beforeAllowed({ inPass: passId !== null, ...taskStartFacts(db, task.id) })) return;
+    const facts = beforeFactsOf(task, passId);
+    if (!beforeAllowed(facts)) {
+      const why = beforeRefusal(facts);
+      if (why !== null && !skippedBefores.has(task.id)) {
+        skippedBefores.add(task.id);
+        log.info({ taskId: task.id, why }, 'no before asked');
+      }
+      return;
+    }
     // A before taken now would be dropped at its end: the task has written already.
     const now = deps.state.now();
-    if (wroteBefore(activityOf(task.id, now), now)) return;
+    if (wroteBy(task, passId, now)) {
+      if (!skippedBefores.has(task.id)) {
+        skippedBefores.add(task.id);
+        log.info({ taskId: task.id }, 'no before asked: the work has written already');
+      }
+      return;
+    }
     ask({ kind: ScreenKind.Before, projectId: project.id, passId, taskId: task.id, turnId: null });
   }
 
@@ -1467,8 +1506,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /**
    * The routes the task's agent reported for a picture of `kind`: a turn picture's are its turn's; a
-   * pass page's after takes its last turn's, any other task's after its run's. A copy task's late before
-   * takes its run's too, so a route its QA step drove has a before to pair with its after. Each is
+   * pass page's after takes its last turn's, any other task's after its run's. Each is
    * matched again against the project's page areas as they are now, so a route whose page area went is
    * not loaded.
    */
@@ -1477,13 +1515,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
     task: TaskDto,
     turnId: PassTurnId | null,
     inPass: boolean,
-    late = false,
   ): string[] {
     const lastTurn = inPass ? latestPassTurn(db, task.id) : undefined;
     const rows =
       kind === ScreenKind.Turn && turnId !== null
         ? listTaskPageReports(db, { taskId: task.id, turnId })
-        : kind !== ScreenKind.After && !(kind === ScreenKind.Before && late)
+        : kind !== ScreenKind.After
           ? []
           : lastTurn !== undefined
             ? listTaskPageReports(db, { taskId: task.id, turnId: lastTurn.id })
@@ -1690,14 +1727,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
   }
 
-  /**
-   * Where a task's pictures other than its before are taken: a separate copy's own app when the task
-   * works in one and the project's copy app command prints its address, else the shared app. A before
-   * shows the page before the change, so it is always the shared app's. Null when there is nowhere to
-   * shoot: no shared address; a copy whose app did not come up (a local copy's after comes once it
-   * lands, a pull-request copy gets none); or a pull-request copy that is held for teardown or gone,
-   * whose work the shared app does not run.
-   */
   /** The app leases each capture holds until it ends. */
   const captureHolds = new WeakMap<AbortSignal, (() => void)[]>();
   function releaseHolds(signal: AbortSignal): void {
@@ -1705,6 +1734,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
     captureHolds.delete(signal);
   }
 
+  /**
+   * Where a task's pictures are taken: a pass page's, its pass's copy; a copy task's, its own copy's app
+   * when the project's copy app command prints its address, before included; else the shared app (a copy
+   * task's before in a project whose copies run no app is the shared app's too: it shows the page before
+   * the change). Null when there is nowhere to shoot: no shared address; a copy whose app did not come up
+   * (a local copy's after comes once it lands, a pull-request copy gets none, a before is skipped); or a
+   * pull-request copy that is held for teardown or gone, whose work the shared app does not run.
+   */
   async function resolveSite(
     kind: ScreenKind,
     taskId: TaskId | null,
@@ -1721,11 +1758,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     const shared = shootableAddress(project.id, port);
     const sharedSite = shared === null ? null : { appUrl: shared, copy: null };
-    if (kind === ScreenKind.Before || taskId === null || copyStartCommand(project) === null)
-      return sharedSite;
+    // A copy task's before is of its own copy's app, as its after is; the shared app only where copies run none.
+    const copyTask = taskId !== null && inPicturedCopy(getTask(db, taskId));
+    if (kind === ScreenKind.Before && !copyTask) return sharedSite;
+    if (taskId === null || copyStartCommand(project) === null) return sharedSite;
     if (heldForTeardown(taskId)) return null;
     const copy = copyOfTask(db, taskId);
-    if (copy === null) return taskInPrCopy(db, taskId) ? null : sharedSite;
+    if (copy === null)
+      return (kind === ScreenKind.Before && copyTask) || taskInPrCopy(db, taskId)
+        ? null
+        : sharedSite;
     // The lease is kept until the capture that asked ends (`releaseHolds`), so a stop for memory never takes the
     // app from under a picture; a retire waits for the capture (`holdCopy`).
     const held = await deps.appRuntime.hold(
@@ -1758,9 +1800,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
           problem: held.problem,
           output: held.output,
         },
-        taskInPrCopy(db, taskId)
-          ? "could not reach the copy's own app: a pull-request copy gets no picture without it"
-          : "could not reach the copy's own app: its after is taken once the copy lands",
+        kind === ScreenKind.Before
+          ? "could not reach the copy's own app: its before is skipped"
+          : taskInPrCopy(db, taskId)
+            ? "could not reach the copy's own app: a pull-request copy gets no picture without it"
+            : "could not reach the copy's own app: its after is taken once the copy lands",
       );
     return null;
   }
@@ -1873,24 +1917,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
     // A copy task's after may be asked when it is done and again when its copy ships: one is kept.
     if (request.kind === ScreenKind.After && inLocalCopy(task) && !afterOwed(task.id))
       return skip('the task has its after already');
-    const inPass = request.passId !== null;
-    if (request.kind === ScreenKind.Before && request.late === true) {
-      const refusal = lateBeforeRefusal(task);
-      if (refusal !== null) return skip(`no late before: ${refusal}`);
+    if (request.kind === ScreenKind.Before) {
+      const facts = beforeFactsOf(task, request.passId);
+      if (!beforeAllowed(facts)) return skip(beforeRefusal(facts) ?? 'the before rule refuses it');
     }
-    if (
-      request.kind === ScreenKind.Before &&
-      request.late !== true &&
-      !beforeAllowed({ inPass, ...taskStartFacts(db, task.id) })
-    )
-      return skip('the task has started its work');
-    const reportedRoutes = reportedFor(
-      request.kind,
-      task,
-      request.turnId,
-      request.passId !== null,
-      request.late === true,
-    );
+    const reportedRoutes = reportedFor(request.kind, task, request.turnId, request.passId !== null);
     // An after follows the change: the page areas a changed file falls in, and the routes reported.
     const readChanged = deps.changedFiles;
     const changed =
@@ -2026,11 +2057,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     if (stopped()) return 0;
     const end = deps.state.now();
-    if (
-      request.kind === ScreenKind.Before &&
-      request.late !== true &&
-      wroteBefore(activityOf(task.id, end), end)
-    ) {
+    if (request.kind === ScreenKind.Before && wroteBy(task, request.passId, end)) {
       log.info({ taskId: task.id }, 'dropped a before picture: the task wrote before it was taken');
       return 0;
     }
@@ -2331,7 +2358,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
         if (!abort.signal.aborted)
           log.warn({ taskId, err: errorText(error) }, 'no composite was made');
       }
-      if (stories.length > 0 && !abort.signal.aborted) {
+      const need = deps.picturesNeed(taskId);
+      const recording = need === null || need === PicturesNeed.PicturesAndGif;
+      if (recording && stories.length > 0 && !abort.signal.aborted) {
         const end = await replayStories(getTask(db, taskId), stories, abort.signal);
         if (end === null) superseded = !abort.signal.aborted;
         else if (end.kind === 'played') replayed = [...end.routes];
@@ -2688,7 +2717,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (!runId.success) return;
       const run = getWorkstream(db, runId.data);
       const task = getTask(db, run.taskId);
-      if (run.batchId !== null && isLocalCopy(db, run.batchId)) askLateBefore(task);
       // A copy task's after is taken in the copy's own app when the project serves one per copy; with
       // none it waits for the batch to ship, when its change is in the shared app.
       if (
@@ -3417,17 +3445,26 @@ export function startPictures(deps: PicturesDeps): Pictures {
       }
     },
     async awaitBefore(task, signal) {
-      askBefore(task, task.passId ?? null);
-      if (!beforePending(task.id)) return;
+      const passId = task.passId ?? null;
+      askBefore(task, passId);
+      if (!beforeAwaited(task.id)) return;
+      // A copy task's before waits for its copy's app, up to a longer cap than the others'.
+      const holds = beforeHoldsSession(beforeFactsOf(task, passId));
       await new Promise<void>((resolve) => {
         let timer: Timer | null = null;
         const finish = (): void => {
           timer?.cancel();
-          signal.removeEventListener('abort', finish);
+          signal.removeEventListener('abort', stopped);
           resolve();
         };
-        timer = deps.clock.setTimeout(finish, BEFORE_WAIT_MS);
-        signal.addEventListener('abort', finish, { once: true });
+        // A stop ends the before too: its capture would start the stopped task's copy app.
+        function stopped(): void {
+          apply({ kind: 'before_stopped', taskId: task.id });
+          finish();
+        }
+        timer = deps.clock.setTimeout(finish, holds ? BEFORE_HOLD_MAX_MS : BEFORE_WAIT_MS);
+        signal.addEventListener('abort', stopped, { once: true });
+        if (signal.aborted) stopped();
         beforeWaiters.set(task.id, [...(beforeWaiters.get(task.id) ?? []), finish]);
       });
     },

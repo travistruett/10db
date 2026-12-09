@@ -179,6 +179,7 @@ it('a lane browser reaches the server its lane started and is refused one that i
     loopback: true,
     docker: false,
     builderApp: null,
+    runtimeApp: null,
     members: () => [{ pid: LANE_PID, startedAt: STARTED, pgid: LANE_PID }],
   };
   const openFor = (lane: LaneBrowserSession) => {
