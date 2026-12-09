@@ -56,6 +56,8 @@ export interface ExploreLaunch {
    * where absent. A warm session whose answer differs from the next turn's is closed first.
    */
   readonly writes?: boolean;
+  /** Whether the session was opened with Full access; false where absent. */
+  readonly fullAccess?: boolean;
   /** Ends what the session was prepared with; runs once, however often it is called. */
   release(): Promise<void>;
   /** Watches what runs under the agent's process, whose pid its start reports. */
@@ -151,6 +153,12 @@ export interface ExploreOwnerHooks {
    * every such reduce begins a turn, so `onState` releases what this took.
    */
   turnStarting?(conv: ConversationRow): { readonly writes: boolean };
+  /**
+   * Why a session opened with `launch` no longer fits the conversation (a choice made during its turn, such as
+   * Full access), or null while it does. Asked before a turn is pushed to a warm session; a session that no longer
+   * fits is closed and the turn starts a fresh one from the digest.
+   */
+  launchStale?(conv: ConversationRow, launch: ExploreLaunch): string | null;
   /**
    * Told after every reduce, a transition or not. Outside a turn (`starting`, `running`, `waiting_card` and
    * `stopping`) the owner gives back what `turnStarting` took.

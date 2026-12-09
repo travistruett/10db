@@ -534,6 +534,14 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       return { writes: true };
     },
 
+    // Full access is switched during a turn and stored at once; the session that ran that turn keeps the access it
+    // opened with, and the turn after it starts a fresh one.
+    launchStale(conv, launch) {
+      return (launch.fullAccess ?? false) !== chatOf(conv).fullAccess
+        ? 'the chat’s access changed'
+        : null;
+    },
+
     onState(conv, to) {
       const chat = chatOf(conv);
       if (BUSY.has(to)) {
@@ -1114,6 +1122,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         },
         limits,
         writes: writable,
+        fullAccess: chat.fullAccess,
         expiresAt: ready?.credentialsExpireAt ?? null,
         accountId: launch.account.accountId,
         model: launch.modelId,
