@@ -29,7 +29,7 @@ import {
 import type { StateStore } from '../events';
 import { GitError, type Git } from '../git';
 import { hunksOfPatch } from '../sessions';
-import { fileInCopy } from './open-in-editor';
+import { pathInFolder } from './open-in-editor';
 import { pageMatcher } from './kept-work';
 import { sharedKeptIn } from './turn-holds';
 
@@ -215,7 +215,7 @@ export async function turnFileDiff(
 ): Promise<PassTurnFileDiffDto> {
   const task = getTask(deps.db, taskId);
   const project = getProject(deps.db, task.projectId);
-  fileInCopy(project.repoPath, path);
+  pathInFolder(project.repoPath, path);
   const turns = listTaskTurns(deps.db, taskId);
   const turn = turns.find((t) => t.id === turnId);
   if (turn === undefined) throw new NotFoundError("This page's turn", turnId);

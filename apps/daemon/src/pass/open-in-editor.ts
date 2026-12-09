@@ -99,9 +99,12 @@ export function openCommand(
   if (editor !== undefined) {
     const cli = editorCli(app, editor.cli, home);
     if (cli !== null) return { command: cli, args: [folder, '--goto', at] };
-    // `#` and `?` are part of a file name here, not a fragment or a query.
-    const encoded = at.split('/').map(encodeURIComponent).join('/');
-    return { command: '/usr/bin/open', args: [`${editor.scheme}://file${encoded}`] };
+    // `#` and `?` are part of a file name here, not a fragment or a query; the `:line` stays as it is.
+    const encoded = file.path.split('/').map(encodeURIComponent).join('/');
+    return {
+      command: '/usr/bin/open',
+      args: [`${editor.scheme}://file${encoded}:${String(file.line ?? 1)}`],
+    };
   }
   return { command: '/usr/bin/open', args: ['-a', app, file.path] };
 }
@@ -273,24 +276,32 @@ export async function openPassInEditor(
 }
 
 /**
- * The absolute path of `path` inside the copy `folder`: a relative path to a file that exists, with no `..` step,
- * whose real path (a link followed) stays inside the copy's real path. Anything else is refused, so the route
- * opens nothing outside the copy: 400 for a path outside it, 409 for a file that is gone.
+ * The absolute path of `path` inside `folder`, by its words alone (no disk read): a relative path to something
+ * below the folder, with no `..` step. Anything else is refused (400).
  */
-export function fileInCopy(folder: string, path: string): string {
+export function pathInFolder(folder: string, path: string): string {
   const outside = () => new InvalidError("The file must be a path inside the pass's copy.");
   const steps = path.split(/[\\/]/);
   if (path === '' || isAbsolute(path) || steps.includes('..')) throw outside();
   const root = resolve(folder);
   const file = resolve(root, path);
   if (file === root || !file.startsWith(`${root}${sep}`)) throw outside();
+  return file;
+}
+
+/**
+ * The file to open: `pathInFolder`, and the file must exist and, a link followed, stay inside the copy's real
+ * path. Outside the copy is 400, a file that is gone is 409.
+ */
+export function fileInCopy(folder: string, path: string): string {
+  const file = pathInFolder(folder, path);
   let real: string;
   try {
     real = realpathSync(file);
   } catch {
     throw new ConflictError("That file isn't in the copy anymore.");
   }
-  const realRoot = realpathSync(root);
-  if (!real.startsWith(`${realRoot}${sep}`)) throw outside();
+  if (!real.startsWith(`${realpathSync(resolve(folder))}${sep}`))
+    throw new InvalidError("The file must be a path inside the pass's copy.");
   return file;
 }
