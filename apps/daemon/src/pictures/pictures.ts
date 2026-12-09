@@ -1467,7 +1467,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     // A before taken now would be dropped at its end: the task has written already.
     const now = deps.state.now();
     if (wroteBy(task, passId, now)) {
-      log.info({ taskId: task.id }, 'no before asked: the work has written already');
+      if (!skippedBefores.has(task.id)) {
+        skippedBefores.add(task.id);
+        log.info({ taskId: task.id }, 'no before asked: the work has written already');
+      }
       return;
     }
     ask({ kind: ScreenKind.Before, projectId: project.id, passId, taskId: task.id, turnId: null });
@@ -1746,7 +1749,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     const shared = shootableAddress(project.id, port);
     const sharedSite = shared === null ? null : { appUrl: shared, copy: null };
-    // A copy task's before is of its own copy's app, as its after is: never the shared app.
+    // A copy task's before is of its own copy's app, as its after is; the shared app only where copies run none.
     const copyTask = taskId !== null && inPicturedCopy(getTask(db, taskId));
     if (kind === ScreenKind.Before && !copyTask) return sharedSite;
     if (taskId === null || copyStartCommand(project) === null) return sharedSite;

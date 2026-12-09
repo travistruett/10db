@@ -182,7 +182,7 @@ export function createQueueWaits(deps: {
       recordGate(id, queueWait.pictureBefore());
     },
     endPictureBefore(id) {
-      if (gates.get(id)?.kind !== QueueWaitKind.Copy) return;
+      if (gates.get(id)?.kind !== QueueWaitKind.Before) return;
       gates.delete(id);
       if (gateShown.has(id)) gateChanged.add(id);
       else gateChanged.delete(id);
@@ -471,7 +471,7 @@ export const queueWait = {
   }),
   /** Its first session waits while 10db takes the before picture of the page it will change. */
   pictureBefore: (): FoundWait => ({
-    kind: QueueWaitKind.Copy,
+    kind: QueueWaitKind.Before,
     line: 'for its before picture to be taken before its first session starts',
     endless: false,
     on: null,

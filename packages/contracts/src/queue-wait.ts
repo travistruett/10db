@@ -38,6 +38,8 @@ export const QueueWaitKind = {
    * gate. A run held by an overloaded Mac says `Machine`, queued or under way.
    */
   Update: 'update',
+  /** A run's first session waits while 10db takes the before picture of the page it will change. */
+  Before: 'before',
 } as const;
 export type QueueWaitKind = (typeof QueueWaitKind)[keyof typeof QueueWaitKind];
 

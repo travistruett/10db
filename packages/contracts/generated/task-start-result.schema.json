@@ -1228,7 +1228,8 @@
                     "turn",
                     "ceiling",
                     "gate",
-                    "update"
+                    "update",
+                    "before"
                   ]
                 },
                 "line": {

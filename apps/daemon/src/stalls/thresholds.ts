@@ -39,4 +39,5 @@ export const UNCOUNTED_WAITS: ReadonlySet<QueueWaitKind> = new Set([
   QueueWaitKind.Copy,
   QueueWaitKind.Claim,
   QueueWaitKind.Dependency,
+  QueueWaitKind.Before,
 ]);
