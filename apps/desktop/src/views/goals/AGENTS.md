@@ -45,7 +45,7 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
 - `task-goal-link.tsx` is "Goal · <title>" under a task drawer's title, a link to the goal's page.
 - Ways in: the rail; a goal's row in Factory (the row is the link); the Board's goal line (Open Goal); a Plan's accepted goal
   row (Open Goal); the Accept modal, which stays open when the Accept made a goal, names it and offers Open
-  Goal; and a task drawer's goal line. `e2e/sessions.spec.ts` (New Plan) walks Accept, the list, the page and
+  Goal; and a task drawer's goal line. `e2e/sessions-plan.spec.ts` (New Plan) walks Accept, the list, the page and
   a task's drawer.
 - `goal-edit-form.tsx` reports unsaved words to the frame's guard (`useReportUnsaved`), so a rail click or
   link while editing asks before it discards them; the form is keyed by the goal, so it never saves onto
