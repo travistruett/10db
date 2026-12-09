@@ -570,6 +570,7 @@ import {
   launchChromium,
   refusedCamera,
   MISSED_AFTER_MS,
+  routedPages,
   startPictures,
   startPruning,
   type PageCamera,
@@ -2323,6 +2324,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'sizing' }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
     classifyCriteria: { byRules: markByRules, byJudge: markByJudge },
+    routedPages: (taskId) => {
+      const task = getTask(state.db, taskId);
+      return routedPages(getProject(state.db, task.projectId), task);
+    },
   });
   answerStartCard = createStartCardAnswers({ state, starter });
   answerLostMigrationsCard = createLostMigrationsAnswers(delivery);

@@ -35,6 +35,29 @@ export const pageRouteLoads = (route: string): boolean =>
     ?.split('/')
     .some((segment) => segment.includes('[') || segment.startsWith(':'));
 
+/** A page area the task names, with the route a picture of it loads. */
+export interface RoutedPage {
+  readonly area: string;
+  readonly route: string;
+}
+
+/**
+ * The page areas the task names whose route loads, in the order it names them; none for a project with no
+ * app address, which takes no pictures.
+ */
+export function routedPages(
+  project: RoutedProject,
+  task: Pick<TaskDto, 'areas'>,
+): readonly RoutedPage[] {
+  if (project.appUrl === null) return [];
+  return task.areas.flatMap((name) => {
+    const area = project.areas.find((a) => a.name === name && a.role === AreaRole.Page);
+    return area?.route !== undefined && pageRouteLoads(area.route)
+      ? [{ area: name, route: area.route }]
+      : [];
+  });
+}
+
 /**
  * The files a task changed: the paths it touched, or null when they could not be read. An after follows
  * them to its pages (`pictureRoutes`).

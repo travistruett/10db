@@ -38,6 +38,7 @@ import {
   readTaskSizing,
   recordJudgeOutcome,
   deleteAppSetting,
+  getAppSetting,
   setAppSetting,
   setCriterionMarks,
   type DbReader,
@@ -59,7 +60,14 @@ import {
   type CriteriaClassifier,
   type CriteriaTask,
 } from './judge-criteria';
-import { picturesNeedKey, picturesRequest, readPicturesNeed } from './judge-pictures';
+import {
+  picturesNeedKey,
+  picturesRequest,
+  readPicturesNeed,
+  routedPagesLine,
+  sweepPicturesNeeds,
+  type RoutedPageText,
+} from './judge-pictures';
 import { kindRequest, readKind, readRigor, rigorRequest, sizingState } from './judge-sizing';
 import { sizeByRules } from './rules';
 
@@ -78,6 +86,8 @@ export interface SizingDeps {
   readonly joiningProblem: (taskId: TaskId) => string | null;
   /** Marks each acceptance criterion with who checks it and when; built by the daemon from `acceptance/`. */
   readonly classifyCriteria: CriteriaClassifier;
+  /** The page areas the task names whose route a picture can load; built by the daemon from `pictures/`. */
+  readonly routedPages: (taskId: TaskId) => readonly RoutedPageText[];
 }
 
 export interface SizingService {
@@ -315,12 +325,19 @@ export function createSizingService(deps: SizingDeps): SizingService {
       taskId: job.taskId,
       signal: job.controller.signal,
     };
+    // Pictures are of pages: the judge also sees which of the task's areas are routed pages.
+    const picturesText = askPictures
+      ? {
+          ...text,
+          state: sizingState(asked, goal, [routedPagesLine(deps.routedPages(job.taskId))]),
+        }
+      : text;
     const [rigorAnswer, picturesAnswer, ...kindAnswers] = await Promise.all([
       askRigor
         ? limited(job.controller.signal, () => deps.judge.choose(rigorRequest(text)))
         : Promise.resolve(null),
       askPictures
-        ? limited(job.controller.signal, () => deps.judge.choose(picturesRequest(text)))
+        ? limited(job.controller.signal, () => deps.judge.choose(picturesRequest(picturesText)))
         : Promise.resolve(null),
       ...askKinds.map((kind) =>
         limited(job.controller.signal, () => deps.judge.choose(kindRequest(kind, text))),
@@ -612,6 +629,12 @@ export function createSizingService(deps: SizingDeps): SizingService {
     const id = TaskId.safeParse(event.entityId);
     if (!id.success) return;
     try {
+      // A closed task's stored pictures answer is of no use: it is dropped as the task closes.
+      const closed = readTaskSizing(deps.state.db, id.data)?.status !== TaskStatus.Open;
+      if (closed && getAppSetting(deps.state.db, picturesNeedKey(id.data)) !== undefined)
+        deps.state.write((ctx) => {
+          deleteAppSetting(ctx, picturesNeedKey(id.data));
+        });
       // A pass copy's setup task is planned as it is made; no judge sizes it.
       if (isSetupTask(deps.state.db, id.data)) return;
       const judge = judgeAvailable(id.data);
@@ -638,6 +661,12 @@ export function createSizingService(deps: SizingDeps): SizingService {
     },
     askAgain,
     sweep() {
+      // Answers kept for tasks that closed while the daemon was down, or before answers were dropped on close.
+      try {
+        deps.state.write(sweepPicturesNeeds);
+      } catch (error) {
+        deps.log.error({ err: error }, 'could not sweep the stored pictures answers');
+      }
       const since = deps.clock.now().getTime() - SWEEP_JUDGES_WITHIN_MS;
       for (const { id, createdAt } of listUnsizedTasks(deps.state.db)) {
         try {
