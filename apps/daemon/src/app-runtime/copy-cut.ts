@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { CopyId, copyNameFor, type ProjectDto } from '@10db/contracts';
+import { composeProjectFor, CopyId, copyNameFor, type ProjectDto } from '@10db/contracts';
 import { deleteAppSetting, getProject, setAppSetting } from '@10db/db';
 import {
   copyJournalKey,
@@ -15,14 +15,23 @@ import {
 } from '../delivery';
 import { WORKTREE_LOCK_PREFIX } from '../git';
 import { forgetCopyStorageState } from '../pictures';
-import { copyAppPort } from '../sandbox';
+import { CardTier } from '../inbox';
+import { copyAppPort, removeCopyStack } from '../sandbox';
 
 // A copy the runtime makes for an app no lane or pass has a copy for: a worktree cut at a commit, installed,
 // and journalled before it is made so a daemon that dies part way leaves a record the start-up sweep retires.
 
 export type CutDeps = Pick<
   DeliveryContext,
-  'state' | 'git' | 'logger' | 'dependencies' | 'worktreeRoot' | 'copyTeardown'
+  | 'state'
+  | 'git'
+  | 'logger'
+  | 'dependencies'
+  | 'worktreeRoot'
+  | 'copyTeardown'
+  | 'copyStacks'
+  | 'composeEngine'
+  | 'inbox'
 > & { readonly dataDir: string };
 
 export interface CutInput {
@@ -94,7 +103,9 @@ export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
 
 /**
  * Tears a journalled copy down (when it ran an app) and removes it; the journal goes only once the copy has.
- * `aborted` when the signal ended the teardown, which then runs again at the next start.
+ * A copy profile's stack is removed first, by its labels. `aborted` when the signal ended the teardown, which
+ * then runs again at the next start; `kept` when the stack could not be removed, so the journal and folder
+ * stay and the sweep tries again.
  */
 export async function retireCut(
   deps: CutDeps,
@@ -105,7 +116,7 @@ export async function retireCut(
     /** False for a teardown that is not a run of the project's own command; absent is true. */
     readonly recorded?: boolean;
   },
-): Promise<'removed' | 'aborted'> {
+): Promise<'removed' | 'aborted' | 'kept'> {
   let project: ProjectDto | null = null;
   try {
     project = getProject(deps.state.db, journal.projectId);
@@ -116,6 +127,36 @@ export async function retireCut(
     );
   }
   if (project !== null) {
+    if (
+      options.tearDown &&
+      project.repoFile?.copy != null &&
+      deps.copyStacks !== undefined &&
+      deps.composeEngine !== undefined
+    ) {
+      const removed = await removeCopyStack(
+        { stacks: deps.copyStacks, compose: deps.composeEngine },
+        {
+          project: composeProjectFor(journal.copyId, journal.copyName),
+          folder: journal.path,
+        },
+      );
+      if (removed.kind === 'failed') {
+        deps.logger.warn(
+          { copyId: journal.copyId, failures: removed.failures },
+          'a made copy’s stack was not removed',
+        );
+        deps.inbox.notice({
+          projectId: project.id,
+          tier: CardTier.Notice,
+          taskId: null,
+          key: `copy-stack-not-removed:${journal.copyId}`,
+          tone: 'warning',
+          line: `${journal.copyName}'s Docker stack was not removed`,
+          body: `10db kept the copy and will try again at its next start:\n${removed.failures.map((f) => `- ${f}`).join('\n')}`,
+        });
+        return 'kept';
+      }
+    }
     if (options.tearDown && journal.teardownCommand !== null && existsSync(journal.path)) {
       try {
         const torn = await deps.copyTeardown.run({

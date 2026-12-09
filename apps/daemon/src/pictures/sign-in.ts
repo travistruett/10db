@@ -18,8 +18,9 @@ import {
   AppUrl,
   type PermissionRuleDto,
   type ProjectDto,
+  visibleLine,
 } from '@10db/contracts';
-import type { CopyNameOf, CopyStacks } from '../sandbox';
+import { realOrSelf, strayWorkingDir, type CopyNameOf, type CopyStacks } from '../sandbox';
 import type { GateResult, GateRunner } from '../verify';
 import type { PageCamera } from './camera';
 import type { CommandRecorder } from './command-runs';
@@ -94,7 +95,10 @@ export type SignInProject = Pick<
   | 'appUrl'
   | 'devLoginCommand'
   | 'repoFile'
->;
+> & {
+  /** Names the project in a sentence that is about it. */
+  readonly name?: string | undefined;
+};
 
 export interface SignInDeps {
   /** The unslotted gate runner, as a worktree's install uses. */
@@ -264,7 +268,8 @@ export async function signIn(
   signal: AbortSignal,
   site?: PictureSite,
 ): Promise<SignInResult> {
-  const result = await signInOnce(deps, project, signal, site);
+  const first = await signInOnce(deps, project, signal, site);
+  const result = first.ok || site?.copy ? first : await withStrayCheckout(deps, project, first);
   const command = site?.copy ? copySignInCommand(project) : project.devLoginCommand;
   if (command !== null && !signal.aborted && (result.ok || result.step !== SignInStep.Setup))
     deps.ran?.(project.id, AppCommandIntent.SignIn, command, {
@@ -274,6 +279,39 @@ export async function signIn(
       output: result.ok ? '' : result.output,
     });
   return result;
+}
+
+/** The longest folder a stray-checkout sentence names. */
+const STRAY_PATH_CHARS = 120;
+
+/**
+ * A failed sign-in at the shared app, when the stack answering its port runs files from another checkout
+ * than the builder's folder: the sentence says so, since that is why the sign-in can't work.
+ */
+async function withStrayCheckout(
+  deps: SignInDeps,
+  project: SignInProject,
+  failure: SignInFailure,
+): Promise<SignInFailure> {
+  if (project.appUrl === null) return failure;
+  const port = Number(new URL(project.appUrl).port);
+  if (!Number.isInteger(port) || port <= 0) return failure;
+  try {
+    const stray = strayWorkingDir(await deps.stacks.stackOnPort(port), [
+      project.repoPath,
+      realOrSelf(project.repoPath),
+    ]);
+    if (stray === null) return failure;
+    const shown = stray.length > STRAY_PATH_CHARS ? `${stray.slice(0, STRAY_PATH_CHARS)}…` : stray;
+    return {
+      ...failure,
+      problem: visibleLine(
+        `${project.name ?? 'The project'}'s shared app runs files from ${shown}${existsSync(stray) ? '' : ', a folder that is gone'}, not your folder; start it again from your folder`,
+      ),
+    };
+  } catch {
+    return failure;
+  }
 }
 
 async function signInOnce(

@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { removeComposeStack, type ComposeEngine } from './compose-stacks';
 import { ContainerEngineError, distinctSockets, engineCall, isNoEngine } from './engine-call';
 import { COMPOSE_PROJECT, LIST_TIMEOUT_MS } from './lane-containers';
 import { isEqualOrUnder } from './protected-reads';
+import { realOrSelf } from './real-or-self';
 
 /**
  * A copy's compose stack as the engine reports it, read over each socket with no docker CLI: its
@@ -153,4 +155,75 @@ export function webBinding(
     ok: false,
     problem: `${service} publishes ${String(stray.privatePort)} on ${stray.ip}:${String(stray.publicPort ?? '')}, not ${expected}`,
   };
+}
+
+export type StackRemoved =
+  | { readonly kind: 'removed'; readonly ids: readonly string[] }
+  | { readonly kind: 'none' | 'engine_down' }
+  | { readonly kind: 'failed'; readonly failures: readonly string[] };
+
+/**
+ * Removes the copy's compose stack by its labels: containers, networks and volumes of `project` whose
+ * compose folder is the copy's (or its real path). With no `folder` (a copy whose worktree is gone), the
+ * project's containers are taken when they all share one folder. Never rejects.
+ */
+export async function removeCopyStack(
+  deps: { readonly stacks: CopyStacks; readonly compose: ComposeEngine },
+  copy: { readonly project: string; readonly folder: string | null },
+): Promise<StackRemoved> {
+  let listing: Awaited<ReturnType<CopyStacks['containersOf']>>;
+  try {
+    listing = await deps.stacks.containersOf(copy.project);
+  } catch (error) {
+    return {
+      kind: 'failed',
+      failures: [
+        `listing ${copy.project}: ${error instanceof Error ? error.message : String(error)}`,
+      ],
+    };
+  }
+  if (listing.engineDown) return { kind: 'engine_down' };
+  let mine: readonly StackContainer[];
+  if (copy.folder === null) {
+    const dirs = new Set(listing.containers.map((c) => c.workingDir));
+    if (dirs.size > 1)
+      return { kind: 'failed', failures: [`${copy.project} runs from more than one folder`] };
+    mine = listing.containers;
+  } else {
+    const roots = [copy.folder, realOrSelf(copy.folder)];
+    mine = listing.containers.filter(
+      (c) =>
+        c.workingDir !== null && roots.some((root) => isEqualOrUnder(c.workingDir ?? '', root)),
+    );
+  }
+  if (mine.length === 0) return { kind: 'none' };
+  const groups = new Map<string, { socket: string; workingDir: string }>();
+  for (const c of mine)
+    if (c.workingDir !== null)
+      groups.set(`${c.socket}\n${c.workingDir}`, { socket: c.socket, workingDir: c.workingDir });
+  const failures: string[] = [];
+  for (const { socket, workingDir } of groups.values()) {
+    const done = await removeComposeStack(deps.compose, {
+      project: copy.project,
+      workingDir,
+      socket,
+    });
+    failures.push(...done.failures);
+  }
+  return failures.length > 0
+    ? { kind: 'failed', failures }
+    : { kind: 'removed', ids: mine.map((c) => c.id) };
+}
+
+/** The compose folder of a container in `list` that is not under any of `folders`; null when all are. */
+export function strayWorkingDir(
+  list: readonly StackContainer[],
+  folders: readonly string[],
+): string | null {
+  for (const c of list) {
+    if (!c.running || c.workingDir === null) continue;
+    const dir = c.workingDir;
+    if (!folders.some((folder) => isEqualOrUnder(dir, folder))) return dir;
+  }
+  return null;
 }

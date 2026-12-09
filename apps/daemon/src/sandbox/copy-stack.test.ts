@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { webBinding, type StackContainer } from './copy-stack';
+import { strayWorkingDir, webBinding, type StackContainer } from './copy-stack';
 
 const FOLDER = '/Users/me/.10db/worktrees/abc/copy';
 const want = {
@@ -69,5 +69,18 @@ describe('the copy stack web binding', () => {
     expect(no([container({ ports: [{ ...web, protocol: 'udp' }] })])).toBe(
       "proxy doesn't publish port 80; the compose file publishes it on 127.0.0.1:${PORT}",
     );
+  });
+});
+
+describe('the checkout a shared app runs from', () => {
+  it('names the folder of a running container that is not under the builder folder', () => {
+    const folders = ['/Users/me/Projects/amps', '/private/Users/me/Projects/amps'];
+    const at = (workingDir: string | null, running = true) => container({ workingDir, running });
+    expect(strayWorkingDir([at('/Users/me/Projects/amps')], folders)).toBeNull();
+    expect(strayWorkingDir([at('/private/Users/me/Projects/amps/e2e')], folders)).toBeNull();
+    expect(strayWorkingDir([at(null), at('/elsewhere', false)], folders)).toBeNull();
+    expect(
+      strayWorkingDir([at('/Users/me/Projects/amps'), at('/Users/me/.10db/worktrees/x')], folders),
+    ).toBe('/Users/me/.10db/worktrees/x');
   });
 });

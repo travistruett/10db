@@ -1,15 +1,18 @@
 import {
   BatchState,
   BuilderOwns,
+  composeProjectFor,
   CopyStep,
   type BatchId,
   type CopyId,
   Urgency,
   type BatchDto,
   type LocalCopyDto,
+  type ProjectDto,
 } from '@10db/contracts';
 import {
   getBatch,
+  getCopyName,
   getLocalCopy,
   getProject,
   getPullRequestCopy,
@@ -20,12 +23,12 @@ import {
   type PullRequestCopy,
 } from '@10db/db';
 import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
-import { copyAppPort } from '../sandbox';
+import { copyAppPort, removeCopyStack } from '../sandbox';
 import { worktreeOffer, type Card } from './cards';
 import { projectAtCheckout } from './checkout';
-import { withdraw, raise, type DeliveryContext } from './context';
+import { post, withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
-import { stopCopyStack, wakeCopyStack } from './copy-stack-park';
+import { forgetParked, stopCopyStack, wakeCopyStack } from './copy-stack-park';
 import { clearShipCheck } from './gate-fix';
 import { writeCopy as writePassCopy } from './pass-copy-write';
 import { removeScratch, SCRATCH_PREFIX } from './scratch-gate';
@@ -74,7 +77,20 @@ export async function skipTeardown(ctx: DeliveryContext, batchId: BatchId): Prom
       else if (local !== null) patchLocalCopy(w, batchId, { teardownSha: null });
       else skipPullRequestCopyTeardown(w, batchId);
     });
-    withdraw(ctx.state, ctx.inbox, getBatch(db, batchId).projectId, [teardownFoldKey(batchId)]);
+    const batch = getBatch(db, batchId);
+    withdraw(ctx.state, ctx.inbox, batch.projectId, [teardownFoldKey(batchId)]);
+    if (getProject(db, batch.projectId).repoFile?.copy != null) {
+      const copyId = local?.copyId ?? getPullRequestCopy(db, batchId)?.copyId ?? null;
+      const name = (copyId === null ? null : getCopyName(db, copyId)) ?? batch.title;
+      post(ctx.inbox, batch.projectId, {
+        tier: CardTier.Notice,
+        taskId: null,
+        key: `copy-left-running:${batchId}`,
+        tone: 'warning',
+        line: `${name} was left running`,
+        body: `Remove anyway skips its containers: ${name}'s Docker stack and what it holds stay until you remove them yourself.`,
+      });
+    }
     return Promise.resolve();
   });
 }
@@ -299,6 +315,54 @@ export async function runPinnedTeardown(
   );
 }
 
+/**
+ * Removes the copy's compose stack by its labels before its pinned command runs: Ampsio wants its app gone
+ * before its databases. Only a project with a copy profile has one. False when the removal failed (the
+ * card is raised); what it took away is forgotten from the park record so a wake starts only the rest.
+ */
+async function removeStack(
+  ctx: DeliveryContext,
+  batch: BatchDto,
+  copy: PinnedTeardown,
+  project: ProjectDto,
+): Promise<boolean> {
+  if (project.repoFile?.copy == null) return true;
+  if (ctx.copyStacks === undefined || ctx.composeEngine === undefined) return true;
+  const name = getCopyName(ctx.state.db, copy.copyId);
+  const label = name ?? batch.title;
+  const removed = await removeCopyStack(
+    { stacks: ctx.copyStacks, compose: ctx.composeEngine },
+    { project: composeProjectFor(copy.copyId, name), folder: batch.worktreePath },
+  );
+  switch (removed.kind) {
+    case 'removed':
+      await forgetParked(ctx, { kind: 'batch', batchId: batch.id }, removed.ids);
+      return true;
+    case 'none':
+      return true;
+    case 'engine_down':
+      post(ctx.inbox, batch.projectId, {
+        tier: CardTier.Notice,
+        taskId: null,
+        key: `copy-stack-engine-down:${batch.id}`,
+        tone: 'warning',
+        line: `Docker wasn't running, so 10db removed none of ${label}'s containers`,
+        body: `${label}'s Docker stack was not removed. Start Docker and remove it yourself if it is still there.`,
+      });
+      return true;
+    case 'failed':
+      raise(
+        ctx.inbox,
+        batch.projectId,
+        teardownFailed(
+          batch,
+          `10db could not remove ${label}'s Docker stack:\n${removed.failures.map((f) => `- ${f}`).join('\n')}`,
+        ),
+      );
+      return false;
+  }
+}
+
 async function runTeardown(
   ctx: DeliveryContext,
   batch: BatchDto,
@@ -319,6 +383,7 @@ async function runTeardown(
       startPoint: copy.teardownSha,
       lockReason: worktreeLockReason(batch.id),
     });
+    if (!(await removeStack(ctx, batch, copy, project))) return false;
     // A teardown may run a command inside the copy's containers, which a failed check stopped.
     woke = await wakeCopyStack(ctx, { kind: 'batch', batchId: batch.id }, signal);
     const result = await ctx.copyTeardown.run({

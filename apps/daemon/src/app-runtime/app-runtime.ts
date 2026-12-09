@@ -316,6 +316,9 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     dependencies: delivery.dependencies,
     worktreeRoot: delivery.worktreeRoot,
     copyTeardown: delivery.copyTeardown,
+    copyStacks: delivery.copyStacks,
+    composeEngine: delivery.composeEngine,
+    inbox: delivery.inbox,
     dataDir: deps.dataDir,
   };
   // The verifier records a sign-in's run itself, once, with the step it failed at.
@@ -1510,7 +1513,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           entry.target.kind === AppTargetKind.Onboarding && entry.target.file !== undefined
         ),
       });
-      if (result !== 'removed') return null;
+      if (result !== 'removed') return null; // 'aborted' and 'kept' leave the copy for the sweep
       forget(entry);
       return {
         folder: journal.path,
