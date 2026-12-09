@@ -252,7 +252,10 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await taskDialog
     .getByLabel('Acceptance Criteria', { exact: true })
     .fill('src/greeting/hello.txt exists');
-  // The form sets an effort for the task, and the drawer shows the saved choice.
+  // The form sets a model and an effort for the task, Fable offered by the project's Claude plan account, and
+  // the drawer shows the saved choices.
+  await taskDialog.getByLabel('Model', { exact: true }).click();
+  await page.getByRole('option', { name: 'Claude Fable 5.1', exact: true }).click();
   await taskDialog.getByLabel('Effort', { exact: true }).click();
   await page.getByRole('option', { name: 'high', exact: true }).click();
   await taskDialog.getByRole('button', { name: 'Create Task' }).click();
@@ -260,6 +263,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // Creating a task opens its drawer, since the card lands at the foot of its column.
   const createdDrawer = page.getByRole('dialog', { name: 'Task' });
   await expect(createdDrawer.getByText(OTHER, { exact: true }).first()).toBeVisible();
+  await expect(createdDrawer.getByLabel('Model', { exact: true })).toHaveValue('Claude Fable 5.1');
   await expect(createdDrawer.getByLabel('Effort', { exact: true })).toHaveValue('high');
   await page.keyboard.press('Escape');
   await expect(createdDrawer).toBeHidden();
