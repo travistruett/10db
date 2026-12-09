@@ -8,7 +8,9 @@ import {
   BedrockSettings,
   BuilderOwns,
   HARNESS_LABEL,
+  type CardBrief,
   type CardDecision,
+  clipText,
   needsSecret,
   signInHarnessOf,
   signsInWithLogin,
@@ -44,6 +46,7 @@ export interface AccountCard {
   readonly foldKey: string;
   readonly detail: Record<string, Json>;
   readonly options?: readonly InboxOption[];
+  readonly brief?: CardBrief;
 }
 
 /** Cards about an account fold per project on what they are about. */
@@ -301,6 +304,22 @@ export function chosenModelCard(
       when: 'the project moves or usage drops below the threshold (limits)',
     },
     decision: decidedByBuilder(BuilderOwns.Money),
+    brief: {
+      happened: clipText(
+        `${project.name} stayed on ${account.label}: ${fallback.label} cannot run ${chosen}, chosen for ${tasks.length === 1 ? 'one task' : `${String(tasks.length)} tasks`}.`,
+        200,
+      ),
+      yours:
+        'You chose the model and the account is your billing line, so only you can say whether to keep the model, change it, or wait.',
+      did: [
+        clipText(`Checked ${fallback.label}'s models: ${chosen} is not among them.`, 200),
+        `Left ${project.name} on ${account.label}.`,
+      ],
+      ifLeft: clipText(
+        `${project.name} stays on ${account.label}, and its work waits while that account is at its limit.`,
+        200,
+      ),
+    },
     title: `${fallback.label} cannot run ${chosen}: ${account.label} ${standing(report, models)}`,
     body: `${project.name} names ${accountDisplayName(fallback)} as its fallback, but it cannot run the model chosen for ${names}, and 10db never runs a chosen model on another one, so it did not move ${project.name}. Move anyway and those tasks refuse to start on ${fallback.label} until you choose another model; clear their models and 10db picks one on ${fallback.label}; or stay on ${account.label}.`,
     foldKey: accountFoldKey(account.id, CHOSEN_MODEL_CARD),

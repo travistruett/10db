@@ -70,6 +70,7 @@ export function createAccountLimits(opts: {
       detail: card.detail,
       foldKey: card.foldKey,
       ...(card.options ? { options: card.options } : {}),
+      ...(card.brief ? { brief: card.brief } : {}),
     });
   };
 
