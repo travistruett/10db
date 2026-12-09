@@ -5,12 +5,24 @@ import {
   type OnboardingRunDto,
   type ProjectId,
 } from '@10db/contracts';
-import { Box, Button, Code, Group, Loader, Stack, Text, VisuallyHidden } from '@mantine/core';
+import {
+  Accordion,
+  Box,
+  Button,
+  Code,
+  Group,
+  Loader,
+  Stack,
+  Text,
+  VisuallyHidden,
+} from '@mantine/core';
 import { IconCheck, IconMinus, IconTool, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useOnboardingLog } from '../../daemon/onboarding-queries';
 import { CodeSpans } from '../../shell/code-spans';
 import { elapsedWords } from './elapsed-words';
+import { RepairLog } from './repair-log';
+import { stepSentence, foldedSteps } from './repair-words';
 
 const MARK = 18;
 
@@ -78,93 +90,109 @@ function Log({ projectId }: { readonly projectId: ProjectId }) {
   );
 }
 
-function Row({
-  row,
-  facts,
-  projectId,
-}: {
-  readonly row: OnboardingRow;
-  readonly facts: OnboardingRunDto['facts'];
-  readonly projectId: ProjectId;
-}) {
+/** What shows in the step's one line under its name: the fact it found, what it does now, or what failed. */
+function summaryOf(row: OnboardingRow, run: OnboardingRunDto): string {
+  if (row.state === OnboardingRowState.Fixing) {
+    const last = foldedSteps(row.repairSteps).at(-1);
+    const count = `${String(row.repairSteps.length)} ${row.repairSteps.length === 1 ? 'step' : 'steps'}`;
+    return last === undefined ? 'Repairing' : `Repairing · ${count} · last: ${stepSentence(last)}`;
+  }
+  if (row.state === OnboardingRowState.Failed && run.failure?.step === row.step)
+    return run.failure.sentence;
+  if (row.state === OnboardingRowState.Running && row.lastLine !== '') return row.lastLine;
+  if (row.step === OnboardingStep.Read && run.facts.length > 0)
+    return run.facts.map((fact) => fact.line).join(' · ');
+  return '';
+}
+
+/** Whether the step's panel opens by itself: a step that works or failed, until the builder says otherwise. */
+const opensItself = (state: OnboardingRowState): boolean =>
+  state === OnboardingRowState.Running ||
+  state === OnboardingRowState.Fixing ||
+  state === OnboardingRowState.Failed;
+
+function Panel({ row, run }: { readonly row: OnboardingRow; readonly run: OnboardingRunDto }) {
   const [shown, setShown] = useState(false);
   const running = row.state === OnboardingRowState.Running;
   const reading = row.step === OnboardingStep.Read;
   return (
-    <Group
-      component="li"
-      align="flex-start"
-      wrap="nowrap"
-      gap="sm"
-      py="xs"
-      style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
-      data-step={row.step}
-      data-state={row.state}
-    >
-      <Box pt={1} style={{ flexShrink: 0 }}>
-        <Mark state={row.state} />
-      </Box>
-      <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
-        <Text size="sm" fw={500}>
-          {row.label}
-          <VisuallyHidden>{` (${STATE_WORDS[row.state]})`}</VisuallyHidden>
-        </Text>
-        {reading && facts.length > 0 ? (
-          <Stack component="ul" gap={2} m={0} p={0} style={{ listStyle: 'none' }}>
-            {facts.map((fact) => (
-              <Text component="li" size="xs" c="dimmed" key={fact.line}>
-                <CodeSpans text={fact.line} />
-              </Text>
-            ))}
-          </Stack>
-        ) : null}
-        {running && row.lastLine !== '' ? (
-          <Code block fz="xs" data-last-line>
-            {row.lastLine}
-          </Code>
-        ) : null}
-        {running ? (
-          <Button
-            variant="subtle"
-            size="compact-xs"
-            style={{ alignSelf: 'flex-start' }}
-            onClick={() => {
-              setShown(!shown);
-            }}
-          >
-            {shown ? "Hide What It's Doing" : "Show What It's Doing"}
-          </Button>
-        ) : null}
-        {running && shown ? <Log projectId={projectId} /> : null}
-        {row.state === OnboardingRowState.Fixing && row.repairSteps.length > 0 ? (
-          <Stack
-            gap={2}
-            pl="sm"
-            style={{ borderLeft: '2px solid var(--mantine-color-violet-6)' }}
-            aria-label="Recent steps of the setup session"
-          >
-            {row.repairSteps.map((step) => (
-              <Text size="xs" key={step}>
-                <CodeSpans text={step} />
-              </Text>
-            ))}
-          </Stack>
-        ) : null}
-      </Stack>
-      <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0 }}>
-        {row.elapsedMs === null ? '' : elapsedWords(row.elapsedMs)}
-      </Text>
-    </Group>
+    <Stack gap={4}>
+      {reading && run.facts.length > 0 ? (
+        <Stack component="ul" gap={2} m={0} p={0} style={{ listStyle: 'none' }}>
+          {run.facts.map((fact) => (
+            <Text component="li" size="xs" c="dimmed" key={fact.line}>
+              <CodeSpans text={fact.line} />
+            </Text>
+          ))}
+        </Stack>
+      ) : null}
+      {running && row.lastLine !== '' ? (
+        <Code block fz="xs" data-last-line>
+          {row.lastLine}
+        </Code>
+      ) : null}
+      {running ? (
+        <Button
+          variant="subtle"
+          size="compact-xs"
+          style={{ alignSelf: 'flex-start' }}
+          onClick={() => {
+            setShown(!shown);
+          }}
+        >
+          {shown ? "Hide What It's Doing" : "Show What It's Doing"}
+        </Button>
+      ) : null}
+      {running && shown ? <Log projectId={run.projectId} /> : null}
+      {row.state === OnboardingRowState.Fixing && row.repairSteps.length > 0 ? (
+        <RepairLog steps={row.repairSteps} />
+      ) : null}
+    </Stack>
   );
 }
 
-/** The run's steps in order, each with its mark, its live line and its time. */
+/**
+ * The run's steps in order as an accordion: each control has its mark, name, one line and time; the panel the
+ * detail. A step that works or failed is open, a done one closed, and what the builder opened or closed stays so
+ * through every refetch (keyed by step).
+ */
 export function Rows({ run }: { readonly run: OnboardingRunDto }) {
+  const [chosen, setChosen] = useState<Readonly<Partial<Record<OnboardingStep, boolean>>>>({});
+  const isOpen = (row: OnboardingRow) => chosen[row.step] ?? opensItself(row.state);
   return (
-    <Stack component="ol" gap={0} m={0} p={0} style={{ listStyle: 'none' }} aria-label="Steps">
+    <Accordion
+      multiple
+      chevronPosition="right"
+      variant="default"
+      aria-label="Steps"
+      value={run.rows.filter(isOpen).map((row) => row.step)}
+      onChange={(values) => {
+        setChosen(Object.fromEntries(run.rows.map((row) => [row.step, values.includes(row.step)])));
+      }}
+    >
       {run.rows.map((row) => (
-        <Row key={row.step} row={row} facts={run.facts} projectId={run.projectId} />
+        <Accordion.Item key={row.step} value={row.step} data-step={row.step} data-state={row.state}>
+          <Accordion.Control icon={<Mark state={row.state} />}>
+            <Group gap="sm" wrap="nowrap" justify="space-between">
+              <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+                <Text size="sm" fw={500} style={{ flexShrink: 0 }}>
+                  {row.label}
+                  <VisuallyHidden>{` (${STATE_WORDS[row.state]})`}</VisuallyHidden>
+                </Text>
+                <Text size="xs" c="dimmed" truncate="end" style={{ minWidth: 0 }}>
+                  <CodeSpans text={summaryOf(row, run)} />
+                </Text>
+              </Group>
+              <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0 }}>
+                {row.elapsedMs === null ? '' : elapsedWords(row.elapsedMs)}
+              </Text>
+            </Group>
+          </Accordion.Control>
+          <Accordion.Panel>
+            <Panel row={row} run={run} />
+          </Accordion.Panel>
+        </Accordion.Item>
       ))}
-    </Stack>
+    </Accordion>
   );
 }
