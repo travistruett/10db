@@ -263,6 +263,8 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // Creating a task opens its drawer, since the card lands at the foot of its column.
   const createdDrawer = page.getByRole('dialog', { name: 'Task' });
   await expect(createdDrawer.getByText(OTHER, { exact: true }).first()).toBeVisible();
+  // The model and effort are fields of the Edit tab, which is not mounted until it is opened.
+  await createdDrawer.getByRole('tab', { name: 'Edit' }).click();
   await expect(createdDrawer.getByLabel('Model', { exact: true })).toHaveValue('Claude Fable 5.1');
   await expect(createdDrawer.getByLabel('Effort', { exact: true })).toHaveValue('high');
   await page.keyboard.press('Escape');
