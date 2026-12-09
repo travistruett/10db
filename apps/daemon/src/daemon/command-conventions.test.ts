@@ -78,6 +78,8 @@ describe('projectFileFor', () => {
         teardown: { name: 'Remove the copy', command: 'make copy-teardown' },
       },
       problem: null,
+      from: 'base',
+      proposal: null,
     });
   });
 
