@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { isSandboxPath } from './profile';
+import { realOrSelf } from './real-or-self';
 
 /**
  * What a project's Docker switch opens for its gate and lanes. Docker can mount any host folder into
@@ -91,9 +92,12 @@ export function dockerAccess(home: string, env: Readonly<Record<string, string>>
     // Docker Desktop's user install links its CLIs here, into its bundle.
     join(docker, 'bin'),
   ].flatMap(withRealPath);
+  // A config the CLI hasn't made yet (before a first `docker login`) opens under a linked ~/.docker's
+  // real path too, so the credential-store deny of that spelling is lifted with the written one.
+  const config = realOrSelf(join(docker, 'config.json'));
   return {
     sockets: [...new Set(sockets)],
-    reads: [...new Set([...reads.filter(isSandboxPath), ...writes])],
+    reads: [...new Set([...[...reads, config].filter(isSandboxPath), ...writes])],
     writes,
   };
 }

@@ -1,6 +1,6 @@
 import { existsSync, realpathSync, type Dirent } from 'node:fs';
 import { readdir, realpath } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import type { PermissionRuleDto, ProjectDto } from '@10db/contracts';
 import { pinnedToolsRoot } from '../environment';
 import { foldPathCase, isEnvTemplateName, isSecretFileName } from '../guard';
@@ -135,8 +135,29 @@ const ENV_NAMES: EnvNames = {
 };
 
 /**
- * Every `.env*` file under `root` but a template, with every such link and the real path it leads to
- * (`secrets`), and the `.env*` templates (`templates`); `names` widens what counts, as an open chat's
+ * A template entry: a file, or a link to another template, stays a template. A link to anything else
+ * (`.env.example` -> `.env`) is a secret, the link and the real path it leads to: a sandbox resolves the
+ * link, so opening the template would open its target. A link that can't be resolved names nothing.
+ */
+async function linkedTemplate(
+  path: string,
+  entry: Dirent,
+  names: EnvNames,
+): Promise<'template' | string[]> {
+  if (!entry.isSymbolicLink()) return 'template';
+  let real: string;
+  try {
+    real = await realpath(path);
+  } catch {
+    return [];
+  }
+  return names.template(basename(real)) ? 'template' : [path, real];
+}
+
+/**
+ * Every `.env*` file under `root` but a template, with every such link and the real path it leads to, and
+ * every template that links to something but a template (`secrets`), and the `.env*` templates
+ * (`templates`); `names` widens what counts, as an open chat's
  * walk adds `.dev.vars*`. Directories in `UNWALKED_DIRECTORIES` and links are not entered. The walk is
  * asynchronous, as a checkout can hold a large build tree. A directory that vanished mid-walk is skipped;
  * one that can't be listed for any other reason could hide a secret file, so the walk refuses, naming it.
@@ -168,7 +189,9 @@ export async function envFilesIn(
       } else if (names.secret(entry.name)) {
         for (const secret of await secretPathsOf(path, entry)) found.add(secret);
       } else if (names.template(entry.name)) {
-        templates.add(path);
+        const linked = await linkedTemplate(path, entry, names);
+        if (linked === 'template') templates.add(path);
+        else for (const secret of linked) found.add(secret);
       }
     }
   }
