@@ -315,5 +315,6 @@ export function currentStep(ws: StepPosition): WorkstreamStep {
     result: null,
     earlier: [],
     sentBack: 0,
+    chosenByBuilder: false,
   };
 }

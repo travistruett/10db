@@ -4592,7 +4592,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         until: null,
         refusal: {
           problem: AccountProblem.NoUsableModel,
-          message: `${account.label} offers no model 10db may run for the ${launchStep.model} tier`,
+          message:
+            launchStep.chosenByBuilder && task.modelSetting?.kind === 'model'
+              ? `${task.modelSetting.model} was chosen for this task and ${account.label} cannot run it. Choose another model, or leave routing to decide.`
+              : `${account.label} offers no model 10db may run for the ${launchStep.model} tier`,
           seenIdentity: null,
         },
         providerSessionId: null,

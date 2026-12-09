@@ -165,6 +165,7 @@ const flowStep = (role: 'plan' | 'implement' | 'review', sessionFloor: number): 
   earlier: [],
   sentBack: 0,
   setting: null,
+  chosenByBuilder: false,
 });
 
 /**

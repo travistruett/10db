@@ -128,6 +128,16 @@ export function planForStart(db: DbReader, taskId: TaskId): StepPlanDto {
     );
   }
   if (plan.steps.length === 0) throw new InvalidError('The plan resolved to no steps');
+  const chosen = task.modelSetting;
+  if (
+    chosen?.kind === 'model' &&
+    plan.steps.some((s) => s.chosenByBuilder && s.profileId === null)
+  ) {
+    const account = getAccountRow(db, getProject(db, task.projectId).accountId);
+    throw new InvalidError(
+      `${chosen.model} was chosen for this task and ${account.label} cannot run it. Choose another model, or leave routing to decide.`,
+    );
+  }
   return plan;
 }
 
