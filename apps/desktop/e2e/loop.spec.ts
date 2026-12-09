@@ -252,11 +252,15 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await taskDialog
     .getByLabel('Acceptance Criteria', { exact: true })
     .fill('src/greeting/hello.txt exists');
+  // The form sets an effort for the task, and the drawer shows the saved choice.
+  await taskDialog.getByLabel('Effort', { exact: true }).click();
+  await page.getByRole('option', { name: 'high', exact: true }).click();
   await taskDialog.getByRole('button', { name: 'Create Task' }).click();
   await expect(taskDialog).toBeHidden();
   // Creating a task opens its drawer, since the card lands at the foot of its column.
   const createdDrawer = page.getByRole('dialog', { name: 'Task' });
   await expect(createdDrawer.getByText(OTHER, { exact: true }).first()).toBeVisible();
+  await expect(createdDrawer.getByLabel('Effort', { exact: true })).toHaveValue('high');
   await page.keyboard.press('Escape');
   await expect(createdDrawer).toBeHidden();
   const linked = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
