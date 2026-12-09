@@ -173,6 +173,14 @@ function laneTools(
       );
     }
   }
+  // An onboarding repair's lane is offered the two tools that prove its fix or end it.
+  for (const tool of deps.onboardingTools?.(workstreamId) ?? [])
+    tools.push({
+      name: tool.name,
+      description: tool.description,
+      schema: tool.schema,
+      run: (input) => tool.run(input),
+    });
   // A lane with a sandbox can ask the builder to read a folder outside its copy, in a read-only step too.
   const readRequest = deps.readRequestFor?.(sessionId);
   if (readRequest !== undefined) tools.push(requestReadTool(readRequest));

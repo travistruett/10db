@@ -3375,6 +3375,11 @@ export function createApp(deps: ApiDeps) {
         ),
       ),
     )
+    .post('/projects/:projectId/onboarding/task', (c) =>
+      c.json({
+        taskId: deps.services.openOnboardingAsTask(ProjectId.parse(c.req.param('projectId'))),
+      }),
+    )
     .post('/projects/:projectId/onboarding/commit', async (c) =>
       c.json(
         OnboardingRunDto.parse(

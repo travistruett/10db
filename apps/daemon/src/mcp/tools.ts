@@ -145,6 +145,7 @@ import type { Git } from '../git';
 import { judgeToolUse, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
 import type { SetupHandOver } from '../copy-setup';
+import type { onboardingTools } from '../onboarding';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
   CardTier,
@@ -369,6 +370,11 @@ export interface McpDeps {
   readonly signInSetup?: SignInSetup;
   /** What `save_copy_setup` and `cannot_set_up_copy` hand to the copy setup; absent, no lane is offered them. */
   readonly copySetup?: SetupHandOver;
+  /**
+   * `prove_app` and `cannot_work_out` for the lane of a workstream (`onboardingTools` over the onboarding run);
+   * none for any other lane. Absent, no lane is offered them.
+   */
+  readonly onboardingTools?: (workstreamId: WorkstreamId) => ReturnType<typeof onboardingTools>;
   /** The data directory, where the lane browser keeps its screenshots; absent, no browser tools are offered. */
   readonly dataDir?: string;
   /** Each lane session's browser; absent, a lane is not offered the browser tools. */

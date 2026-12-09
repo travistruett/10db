@@ -737,6 +737,13 @@ export const tasks = sqliteTable(
     copySetupPassId: text('copy_setup_pass_id')
       .$type<PassId>()
       .references((): AnySQLiteColumn => passes.id),
+    /**
+     * The project whose onboarding this task repairs: a task 10db makes and runs itself, in a worktree on the
+     * onboarding branch, never listed on the Board. Null for every other task.
+     */
+    onboardingProjectId: text('onboarding_project_id')
+      .$type<ProjectId>()
+      .references((): AnySQLiteColumn => projects.id),
     /** The tracker the task's issue is in (`ExternalKind`); null for a task made by hand. */
     externalKind: text('external_kind').$type<ExternalKind>(),
     /** The issue's readable id (AMP-119). */

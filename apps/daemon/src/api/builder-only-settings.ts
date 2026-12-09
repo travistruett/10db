@@ -23,6 +23,8 @@ export const BUILDER_ONLY_SETTINGS = {
   'PUT /projects/:projectId/repo-mcp-servers/:name':
     "a project's own MCP servers sessions may load",
   'PUT /projects/:projectId/live-systems': 'which live systems agents may write to',
+  'POST /projects/:projectId/onboarding/commit':
+    'the 10db.json committed to a project, which sets what its copies run',
   'POST /projects/:projectId/precedents/answer': 'a standing approval for a kind of call',
   'POST /projects/:projectId/network-hosts': 'a network host sessions may reach',
   'PATCH /projects/:projectId/precedents/:precedentId': 'a standing approval for a kind of call',

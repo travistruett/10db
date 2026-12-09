@@ -14,6 +14,10 @@ export const onboardingRef = (projectId: ProjectId): string => `refs/10db/onboar
 export const abandonedRef = (projectId: ProjectId, attempt: number): string =>
   `refs/10db/abandoned/onboarding-${projectId}-${String(attempt)}`;
 
+/** Where a repair session's branch is put aside when a new session starts from somewhere else. */
+export const abandonedLaneRef = (projectId: ProjectId, sha: string): string =>
+  `refs/10db/abandoned/work-out-app-${projectId}-${sha.slice(0, 12)}`;
+
 /**
  * The text of the draft as a `10db.json`. Written over the base's own file (`over`), it keeps every key of it
  * but `actions`, such as a `copy` section: Commit changes what the draft names and nothing else.

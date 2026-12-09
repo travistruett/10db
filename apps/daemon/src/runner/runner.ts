@@ -165,6 +165,8 @@ import {
   getSessionByProviderId,
   listProjects,
   copySetupPassOf,
+  isSetupTask,
+  onboardingProjectOf,
   getTask,
   passCopyFacts,
   getPassTurn,
@@ -4292,7 +4294,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     qaLease: { release: () => void },
   ): Promise<Outcome> {
     const row = withFreshFixEscalated(id, ctl);
-    const project = getProject(db, row.projectId);
+    // An onboarding repair's session reaches no Docker: its sandbox and its judge are told the project has none on,
+    // so a `docker` call is refused. It proves only through `prove_app`, which runs in a copy of the runtime's.
+    const repairs = onboardingProjectOf(db, row.taskId) !== null;
+    const recorded = getProject(db, row.projectId);
+    const project = repairs ? { ...recorded, sandboxDocker: false } : recorded;
     const checkout = checkoutOf(db, row);
     const task = getTask(db, row.taskId);
     // A page of a pass (Workbench spec §6.2): its session runs turn after turn, each from a builder message.
@@ -4300,9 +4306,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     // A copy's setup session is a short errand in a throwaway copy, not an implementer's task: it runs the
     // app's commands on the port 10db picked for the pass and is briefed with no craft skills or role text.
     const setupPass = copySetupPassOf(db, task.id);
+    // The same errand rules hold for an onboarding repair: a short session with no craft skills, persona text or
+    // watchpoints, on the guard's project-scoped hazards, handing off at the high ceiling.
+    const setupLane = setupPass !== null || repairs;
     // What the builder watches in a pass (its pages and its copy's setup) starts on an overloaded Mac, as
     // the scheduler lets it: only an update's drain holds such a lane.
-    const startHold = startHoldFor(opts, { watched: pass !== null || setupPass !== null });
+    const startHold = startHoldFor(opts, { watched: pass !== null || setupLane });
     // What a shared checkout held uncommitted before the task first ran is someone else's work. Once
     // any session has run for the task (a pass page's, or one from before the record existed), what
     // the checkout holds may be the task's own, and a checkout that can't be read is not known to
@@ -4545,10 +4554,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     const harnessSettings = harnessSettingsOf(project, provider);
     // The persona's craft skills, then those of the task's kinds, so every step of such a task loads them.
     const plansFirst = step.plansFirst === true;
-    const skills =
-      setupPass === null
-        ? stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst })
-        : [];
+    const skills = !setupLane
+      ? stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst })
+      : [];
     // A builder message to act on (Workbench spec §6.3): a resumed session is handed it, and a fresh
     // one starts from the handoff, then the thread's digest, then the message. Its pictures go as
     // blocks while they fit the account's limits and what the thread's budget has left.
@@ -4686,7 +4694,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       qaRuntime !== null &&
       step.role === StepRole.Qa &&
       pass === null &&
-      setupPass === null &&
+      !setupLane &&
       opts.laneSandbox &&
       opts.endLaneBrowser !== undefined &&
       qaStartsApp(db, row)
@@ -5272,7 +5280,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         count: Math.max(row.steps.length, 1),
         role: step.role,
         personaName: step.personaName,
-        instructions: setupPass === null ? (persona?.instructions ?? null) : null,
+        instructions: !setupLane ? (persona?.instructions ?? null) : null,
         skills,
         // A session with no plugin to load a skill from is handed the skill bodies.
         ...(HARNESS_TRAITS[provider].skills === 'inline'
@@ -5299,7 +5307,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       earlierResults: step.earlier,
       testValue,
       acceptance,
-      watchpoints: setupPass === null ? watchpointBuild : null,
+      watchpoints: !setupLane ? watchpointBuild : null,
       // Only an implement step is told: a reviewer cannot redo the work.
       overrides: step.role === StepRole.Implement ? pendingOverrideNotes(db, task.id) : [],
       watchpointReview,
@@ -5498,7 +5506,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         !takesBand({
           learns: learnsBand(project),
           maxTokens,
-          pass: pass !== null || setupPass !== null,
+          pass: pass !== null || setupLane,
         })
       )
         return true;
@@ -5781,7 +5789,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         // The setup session works in a copy that is restored and never committed, so a hazard scoped to
         // the copy protects nothing and only makes it wait. Project-scoped ones (a shared dev database's
         // migrations) stay: its app command may touch what other lanes share.
-        hazards: setupPass === null ? live.hazards : projectScopedHazards(live.hazards),
+        hazards: !setupLane ? live.hazards : projectScopedHazards(live.hazards),
         claims: claims(),
         readOnly,
         ...(qaAppCommand === null ? {} : { appCommand: qaAppCommand }),
@@ -5967,8 +5975,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               ? {
                   sandbox: {
                     fileAccess: laneSession.fileAccess,
-                    hazards:
-                      setupPass === null ? project.hazards : projectScopedHazards(project.hazards),
+                    hazards: !setupLane ? project.hazards : projectScopedHazards(project.hazards),
                     ...(laneSession.secretReadsDir === null
                       ? {}
                       : { secretReadsDir: laneSession.secretReadsDir }),
@@ -6021,7 +6028,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // thinking and its calls are the conversation's items, stored by the library as they finish.
     let items: { readonly recorder: ItemRecorder; readonly unserve: () => void } | null = null;
     // A copy's setup session streams into its task's conversation too: the calls it ran are read back from it.
-    if (pass || setupPass !== null) {
+    if (pass || setupLane) {
       const conversationId = opts.state.write((ctx) => ensureTaskConversation(ctx, task.id).id);
       const recorder = createItemRecorder({
         state: opts.state,
@@ -6520,7 +6527,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               // has its working room measured from the baseline; a resumed session hands off where
               // the conversation it continues would.
               const { handoffAt, nudgeAt } =
-                setupPass === null && !relaxed
+                !setupLane && !relaxed
                   ? handoffLines(project, st.briefingBaselinePct)
                   : SETUP_LANE_LINES;
               if (!st.handoffRequested && event.percentage >= handoffAt) {
@@ -7336,7 +7343,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const batchId = row.batchId;
     if (batchId === null || currentStep(row).role !== StepRole.Implement) return false;
     // A setup lane's copy takes no base (see `baseFirst`).
-    if (copySetupPassOf(db, row.taskId) !== null) return false;
+    if (isSetupTask(db, row.taskId)) return false;
     if (stopRequested(ctl) !== null) return false;
     const abort = new AbortController();
     ctl.gateAbort = abort;
@@ -8018,7 +8025,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         baseTipBefore =
           gateLane === null ? null : await opts.git.branchTip(checkout, gateLane.base);
         // A setup lane's copy stays at the pass's start commit, which its teardown is pinned to.
-        if (batchId === null || copySetupPassOf(db, row.taskId) !== null) return true;
+        if (batchId === null || isSetupTask(db, row.taskId)) return true;
         // A task's gate has a session to send when the base's conflicts need one.
         const update = await opts.baseUpdates.beforeGate(batchId, gateAbort.signal, {
           inSession: true,
@@ -8956,7 +8963,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (row.batchId === null) return false;
     // A setup session commits nothing and its copy stays at the pass's start commit, which the copy's
     // teardown is pinned to; merging the base in would move the copy off it.
-    if (copySetupPassOf(db, row.taskId) !== null) return false;
+    if (isSetupTask(db, row.taskId)) return false;
     const waited = waitedOnPrerequisite(id);
     if (row.baseHead !== null && !waited) return false;
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
@@ -9065,7 +9072,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const row = getWorkstreamRow(db, id);
     // A setup session commits nothing, so numbering its migrations after the base is moot; sending it to
     // merge or dropping its claim would only put back the refusal the claim is there to prevent.
-    if (copySetupPassOf(db, row.taskId) !== null) return false;
+    if (isSetupTask(db, row.taskId)) return false;
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
     const claim = activeClaims(db, id).find(
       (c) => c.kind === ClaimKind.Hazard && c.name === MIGRATIONS_HAZARD,
