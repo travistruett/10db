@@ -453,6 +453,7 @@ function RowView({
         <WorkRow
           id={row.id}
           steps={row.steps}
+          failed={row.failed}
           // A Why? that points into the run opens it, so the marked row is there to be seen.
           defaultOpen={idsOf(row).some((id) => marked.has(id))}
         >

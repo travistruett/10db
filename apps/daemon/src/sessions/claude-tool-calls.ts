@@ -207,6 +207,7 @@ type Common = Pick<
   | 'deniedBy'
   | 'limit'
   | 'soft'
+  | 'failure'
 >;
 
 /** Takes an edit's whole patch when its hunks were cut. */
@@ -460,6 +461,7 @@ export function claudeToolCall(
     deniedBy: null,
     limit: null,
     soft: null,
+    failure: null,
   };
   return titled(untitled(use, common, ctx.before, ctx.patch ?? (() => undefined)));
 }
@@ -532,7 +534,8 @@ export function claudeToolResult(
     case 'subagent':
     case 'web':
     case 'other':
-      return { ...call, ...ended };
+      // A failed call's result is its error: kept so its row can say why.
+      return { ...call, ...ended, failure: result.isError && denial === null ? tail(text) : null };
   }
 }
 

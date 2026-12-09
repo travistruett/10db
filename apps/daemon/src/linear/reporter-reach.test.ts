@@ -39,6 +39,7 @@ const mcp = (
   deniedBy: null,
   limit: null,
   soft: null,
+  failure: null,
   kind: 'mcp',
   server,
   tool,

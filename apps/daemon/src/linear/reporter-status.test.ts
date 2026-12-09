@@ -437,6 +437,7 @@ describe('pickStatusMove', () => {
       deniedBy: null,
       limit: null,
       soft: null,
+      failure: null,
       kind: 'mcp',
       server,
       tool: 'save_issue',

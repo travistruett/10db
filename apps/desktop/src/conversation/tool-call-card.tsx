@@ -6,6 +6,7 @@ import {
   CommandBody,
   EditBody,
   EditPeek,
+  FailureText,
   McpBody,
   PreviewBody,
   ReadDetail,
@@ -92,13 +93,42 @@ function Body({
         return <PreviewBody text={call.inputPreview} />;
     }
   })();
-  if (refusal === null && body === null) return null;
+  // A command shows its own output and an MCP call its own error; any other kind says why it failed here.
+  const failure =
+    call.failure !== null && call.kind !== 'command' && call.kind !== 'mcp' ? (
+      <FailureText text={call.failure} />
+    ) : null;
+  if (refusal === null && body === null && failure === null) return null;
   return (
     <Stack gap={4} pl={28} pb={4}>
       {refusal}
       {body}
+      {failure}
     </Stack>
   );
+}
+
+/** Whether `Body` draws anything for the call: a row with nothing to open has no chevron. */
+function hasBody(call: ToolCallView, nested: readonly ToolEntry[]): boolean {
+  if (call.status === 'denied' && call.refusal !== null) return true;
+  if (call.failure !== null && call.kind !== 'command' && call.kind !== 'mcp') return true;
+  switch (call.kind) {
+    case 'command':
+    case 'edit':
+      return true;
+    case 'read':
+      return call.range !== null;
+    case 'search':
+      return false;
+    case 'mcp':
+      return call.argumentsPreview !== '' || call.error !== null || call.resultTail !== null;
+    case 'subagent':
+      return nested.length > 0;
+    case 'web':
+      return (call.url ?? call.query ?? '') !== '';
+    case 'other':
+      return call.inputPreview !== '';
+  }
 }
 
 export interface ToolCallCardProps {
@@ -111,7 +141,7 @@ export interface ToolCallCardProps {
   readonly onAllow?: (call: ToolCallView) => void;
 }
 
-/** One tool call's row. A failed command opens by itself to its last lines; an edit peeks while closed. */
+/** One tool call's row, closed until the builder opens it; an edit peeks while closed. */
 export function ToolCallCard(props: ToolCallCardProps) {
   return <CallRow {...props} peek />;
 }
@@ -130,9 +160,9 @@ function CallRow({
   readonly callCount?: number;
 }) {
   const { call } = entry;
-  const failedCommand = call.kind === 'command' && call.status === 'failed';
-  // A failed command opens by itself to its last lines; opened by hand it shows its whole tail.
-  const [open, setOpen] = useRowOpen(call.id, failedCommand ? 'peek' : 'closed');
+  // Every row starts closed, a failed command's too: its "failed" says enough until it is opened.
+  const [open, setOpen] = useRowOpen(call.id, 'closed');
+  const openable = hasBody(call, nested);
   const [allowed, allow] = useAllowed(call.id);
   const words = toolRowWords(call, callCount ?? nested.length);
   const canAllow =
@@ -147,7 +177,8 @@ function CallRow({
           <ToolRow
             {...words}
             running={call.status === 'running'}
-            open={open !== 'closed'}
+            open={open !== 'closed' && openable}
+            openable={openable}
             onToggle={() => {
               setOpen(open === 'closed' ? 'open' : 'closed');
             }}
@@ -171,7 +202,7 @@ function CallRow({
           </Text>
         )}
       </Group>
-      {open !== 'closed' ? (
+      {open !== 'closed' && openable ? (
         <Body
           call={call}
           nested={nested}

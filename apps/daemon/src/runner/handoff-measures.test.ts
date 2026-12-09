@@ -15,6 +15,7 @@ const common = {
   deniedBy: null,
   limit: null,
   soft: null,
+  failure: null,
 } as const;
 
 const edit: ToolCallView = {
