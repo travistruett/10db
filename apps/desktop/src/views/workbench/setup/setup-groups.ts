@@ -1,4 +1,11 @@
-import { AreaRole, globsOverlap, pageLabel, type AreaDef, type PageRow } from '@10db/contracts';
+import {
+  AreaRole,
+  globsOverlap,
+  pageLabel,
+  titleCase,
+  type AreaDef,
+  type PageRow,
+} from '@10db/contracts';
 
 // Workbench setup: how the new pages are grouped and described in words. Pure, so the modal only draws.
 
@@ -11,18 +18,12 @@ export interface PageGroup {
   readonly pages: readonly PageRow[];
 }
 
-const SITE = 'Site';
-const OTHER = 'Other';
-
-const words = (slug: string): string =>
-  slug
-    .split(/[-_\s]+/u)
-    .filter((w) => w !== '')
-    .map((w) => `${w.charAt(0).toUpperCase()}${w.slice(1)}`)
-    .join(' ');
+/** The built-in groups are keyed apart from a route segment that is named alike. */
+const SITE = ':site';
+const OTHER = ':other';
 
 const segmentsOf = (route: string): string[] =>
-  route.split('/').filter((s) => s !== '' && !s.startsWith('['));
+  route.split('/').filter((s) => s !== '' && !s.startsWith('[') && !s.startsWith('('));
 
 /**
  * The pages gathered by where they live: the first segment of their route when two or more pages sit
@@ -39,10 +40,10 @@ export function groupPages(pages: readonly PageRow[]): PageGroup[] {
     const [first, second] = segmentsOf(page.route ?? '');
     const own =
       page.route === undefined
-        ? { key: OTHER, title: OTHER, prefix: null }
+        ? { key: OTHER, title: 'Other', prefix: null }
         : first !== undefined && second !== undefined && (below.get(first) ?? 0) > 1
-          ? { key: first, title: words(first), prefix: `/${first}/…` }
-          : { key: SITE, title: SITE, prefix: null };
+          ? { key: first, title: titleCase(first), prefix: `/${first}/…` }
+          : { key: SITE, title: 'Site', prefix: null };
     const group = groups.get(own.key) ?? { title: own.title, prefix: own.prefix, pages: [] };
     group.pages.push(page);
     groups.set(own.key, group);
@@ -106,12 +107,19 @@ export function changeSentence(
       );
       return into.length === 0
         ? []
-        : [`${words(area.name)} becomes its ${plural(into.length, 'page', 'pages')}.`];
+        : [`${titleCase(area.name)} becomes its ${plural(into.length, 'page', 'pages')}.`];
     });
   parts.push(...replaced.slice(0, SHOWN_REPLACED));
   if (replaced.length > SHOWN_REPLACED)
     parts.push(`${String(replaced.length - SHOWN_REPLACED)} more areas are replaced the same way.`);
   const renamed = renamesOf(current, next).length;
   if (renamed > 0) parts.push(`Renames ${plural(renamed, 'page', 'pages')}.`);
+  const shape = (a: AreaDef) =>
+    JSON.stringify([[...a.globs].sort(), a.role, a.route, a.label, a.catchAll]);
+  const updated = next.filter((a) => {
+    const was = current.find((c) => c.name === a.name);
+    return was !== undefined && shape(was) !== shape(a);
+  }).length;
+  if (parts.length === 0 && updated > 0) parts.push(`Updates ${plural(updated, 'area', 'areas')}.`);
   return parts.join(' ');
 }

@@ -112,7 +112,7 @@ function PageTable({
               </Text>
               {more === 0 ? null : (
                 <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
-                  {`+${String(more)} ${more === 1 ? 'file' : 'files'}`}
+                  {`+${String(more)} more`}
                 </Text>
               )}
             </Group>

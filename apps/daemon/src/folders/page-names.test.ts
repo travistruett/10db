@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { pageLabels, titleCase } from './page-names';
+import { titleCase } from '@10db/contracts';
+import { pageLabels } from './page-names';
 
 describe('page names', () => {
   it('title-cases the words of a slug', () => {
@@ -27,6 +28,21 @@ describe('page names', () => {
       'Select Firm',
       'Blueprint · /blueprint',
       'Blueprint (2)',
+    ]);
+  });
+
+  it('keeps every label within 40 characters', () => {
+    const long = 'a-very-long-page-name-that-goes-well-past-the-limit-of-forty';
+    const same = Array.from({ length: 12 }, (_, i) => ({ name: `long-${String(i)}`, stem: long }));
+    const labels = pageLabels([{ name: long }, ...same], []);
+    expect(labels.every((l) => l.length <= 40)).toBe(true);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels[0]).toMatch(/…$/u);
+  });
+
+  it('compares labels past case and hyphens', () => {
+    expect(pageLabels([{ name: 'signin', label: 'Sign-in' }], ['sign in'])).toEqual([
+      'Sign-in (2)',
     ]);
   });
 });

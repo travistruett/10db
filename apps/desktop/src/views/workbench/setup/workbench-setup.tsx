@@ -161,6 +161,7 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
     ? setup.areas.pages.map((page) => page.name).filter((name) => !unticked.includes(name))
     : [];
   const renames = areasOn ? renamesOf(project.areas, result) : [];
+  const sentence = areasOn ? changeSentence(project.areas, result, addedPages) : '';
   const nothing = !offered && suggestions.length === 0;
   // An earlier read that found nothing says nothing about the one under way.
   if (nothing && reading) return readingScreen;
@@ -213,9 +214,7 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
         <Stack gap="sm">
           {rebuildOffered ? (
             <Stack gap={6}>
-              {areasOn ? (
-                <Text size="sm">{changeSentence(project.areas, result, addedPages)}</Text>
-              ) : null}
+              {areasOn && sentence !== '' ? <Text size="sm">{sentence}</Text> : null}
               {hasPages ? (
                 <Checkbox
                   checked={rebuild}

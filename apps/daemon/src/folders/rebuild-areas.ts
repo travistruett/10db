@@ -222,7 +222,7 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
     const route = page.route ?? own?.route;
     pages.push(
       withLabel(route === undefined ? area : { ...area, route }, {
-        label: own?.label ?? page.label ?? shown(name, labelled[at]),
+        label: own?.label ?? shown(name, labelled[at]) ?? page.label,
       }),
     );
   }
@@ -250,7 +250,9 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
   let proposed = [...kept, ...pages, ...others];
   let problem = setupAreasProblem(proposed, input.hazards);
   while (problem !== null) {
-    const last = pages.pop();
+    // The page a problem names goes first, else the last.
+    const named = pages.findIndex((p) => problem?.includes(`"${p.name}"`) === true);
+    const last = pages.splice(named < 0 ? pages.length - 1 : named, 1)[0];
     if (last === undefined) break;
     skipped.push({ name: last.name, reason: problem });
     proposed = withoutPages(proposed, [last.name]).filter((area) => {
