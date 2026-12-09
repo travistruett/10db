@@ -136,6 +136,7 @@ export async function refreshProjectFile(
     stored.repoFile?.from === ProjectFileFrom.Proposed
       ? {
           actions: stored.repoFile.actions,
+          copy: stored.repoFile.copy,
           problem: stored.repoFile.problem,
           from: stored.repoFile.from,
           proposal: stored.repoFile.proposal,
@@ -181,6 +182,7 @@ function proposalSnapshot(
   const { sha, url, onlyFile } = proposed;
   return {
     actions: proposed.usable ? proposed.actions : {},
+    copy: null,
     problem: proposed.usable ? null : WAITS_FOR_MERGE,
     from: ProjectFileFrom.Proposed,
     proposal: { sha, url, onlyFile },

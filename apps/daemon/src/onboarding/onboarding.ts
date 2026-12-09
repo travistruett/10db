@@ -240,11 +240,12 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const read = withRow(record.rows, OnboardingStep.Read, { state: OnboardingRowState.Passed });
     const found: Pick<
       OnboardingRecord,
-      'baseSha' | 'sha' | 'draft' | 'variant' | 'reads' | 'fixedComposeName' | 'noApp'
+      'baseSha' | 'sha' | 'draft' | 'profile' | 'variant' | 'reads' | 'fixedComposeName' | 'noApp'
     > = {
       baseSha: sha,
       sha,
       draft: draft.actions,
+      profile: draft.profile,
       variant: draft.variant,
       reads: [...draft.reads],
       fixedComposeName: draft.fixedComposeName,
@@ -324,6 +325,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         project,
         sha: record.sha,
         file: record.draft,
+        profile: record.profile,
         variant: record.variant,
         fixedComposeName: record.fixedComposeName,
         background: () => readRecord(deps.state.db, projectId)?.background ?? false,
@@ -456,6 +458,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
           projectId: record.projectId,
           sha: record.sha,
           file: record.draft,
+          ...(record.profile === null ? {} : { profile: record.profile }),
         };
 
   const lineOf = (text: string): string =>
@@ -591,6 +594,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         facts: [],
         rows: initialRows(started),
         draft: {},
+        profile: null,
         branchChanges: [],
         variant: null,
         proof: null,

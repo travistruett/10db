@@ -6,6 +6,7 @@ import {
   AppTargetKind,
   HoldFor,
   copyStartCommand,
+  hasCopySignIn,
   overlayProjectFile,
   ProjectFileFrom,
   ScreenTheme,
@@ -18,6 +19,7 @@ import {
   type AppVerdict,
   type CopyId,
   type CopyName,
+  type CopyProfile,
   type ProjectDto,
   type PassId,
   type ProjectId,
@@ -43,6 +45,7 @@ import {
 } from '../app-verify';
 import {
   stopCopyStack,
+  forgetParked,
   wakeCopyStack,
   type CopyJournal,
   type CopyOwner,
@@ -102,6 +105,12 @@ export interface HoldOptions {
   readonly onLog?: (path: string) => void;
   /** Told once the copy a hold runs in exists, a made copy only: the hold may fail after it. */
   readonly onPlaced?: (copy: RetiredCopy) => void;
+}
+
+/** The profile without its sign-in, for a proof that was handed another sign-in command. */
+function withoutSignIn(profile: CopyProfile): CopyProfile {
+  const { signIn: _signIn, ...rest } = profile;
+  return rest;
 }
 
 /** A copy the runtime made and removed: what a check of what it left behind needs. */
@@ -311,6 +320,9 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     dependencies: delivery.dependencies,
     worktreeRoot: delivery.worktreeRoot,
     copyTeardown: delivery.copyTeardown,
+    copyStacks: delivery.copyStacks,
+    composeEngine: delivery.composeEngine,
+    inbox: delivery.inbox,
     dataDir: deps.dataDir,
   };
   // The verifier records a sign-in's run itself, once, with the step it failed at.
@@ -365,6 +377,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     };
     const snapshot = {
       actions: target.file ?? {},
+      copy: target.profile ?? null,
       problem: null,
       from: ProjectFileFrom.Base,
       proposal: null,
@@ -377,8 +390,17 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
             ...overlayProjectFile(settings, snapshot),
             repoFile: { ...snapshot, settings },
           };
+    // A command handed over takes the place of what the profile would run, so the profile gives it up.
+    const copy = drafted.repoFile?.copy ?? null;
+    const handed =
+      copy === null || commands.start !== undefined
+        ? null
+        : commands.signIn === undefined
+          ? copy
+          : withoutSignIn(copy);
     return {
       ...drafted,
+      ...(drafted.repoFile == null ? {} : { repoFile: { ...drafted.repoFile, copy: handed } }),
       copiesRunApp: true,
       appStartCommand: commands.start ?? drafted.appStartCommand,
       devLoginCommand: commands.signIn ?? drafted.devLoginCommand,
@@ -787,7 +809,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     const saved = getProject(db, target.projectId);
     const project: ProjectDto =
       target.kind === AppTargetKind.Onboarding ? onboardingProject(target, saved) : saved;
-    if (project.appStartCommand === null && target.kind === AppTargetKind.Onboarding)
+    if (copyStartCommand(project) === null && target.kind === AppTargetKind.Onboarding)
       return unplaced('The project has no app start command');
     if (copyStartCommand(project) === null) return unplaced(NO_APP);
     const head = await delivery.git.head(saved.repoPath);
@@ -1455,7 +1477,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const project = runProject(entry);
       const plain = new URL('/', appUrl).href;
       const base = { copyId: entry.copyId, notesTo: null } as const;
-      if (project.devLoginCommand === null)
+      if (!hasCopySignIn(project))
         return { ok: true, url: plain, signedIn: false, signedOutBecause: null, ...base };
       // A dev login that fails still leaves the app to open, as the builder's own sign-in.
       const login = await runDevLogin(commandDeps(entry, true), project, signal, {
@@ -1491,18 +1513,25 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         forget(entry);
         return null;
       }
-      // A teardown may run a command inside the containers a stop parked.
-      if (entry.parked) await wakeCopyStack(delivery, entry.owner, stopping.signal);
       const { journal } = entry;
       const result = await retireCut(cutDeps, journal, {
         tearDown: entry.everStarted && teardown,
         signal: stopping.signal,
+        ...(entry.parked
+          ? {
+              parked: {
+                forget: (ids: readonly string[]) => forgetParked(delivery, entry.owner, ids),
+                // A teardown may run a command inside the containers a stop parked.
+                wake: () => wakeCopyStack(delivery, entry.owner, stopping.signal),
+              },
+            }
+          : {}),
         // A draft's teardown is not a run of the project's own.
         recorded: !(
           entry.target.kind === AppTargetKind.Onboarding && entry.target.file !== undefined
         ),
       });
-      if (result !== 'removed') return null;
+      if (result !== 'removed') return null; // 'aborted' and 'kept' leave the copy for the sweep
       forget(entry);
       return {
         folder: journal.path,

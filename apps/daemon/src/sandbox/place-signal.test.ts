@@ -1,6 +1,12 @@
-import { CopyId } from '@10db/contracts';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  CopyId,
+  CopyName,
+  CopyProfile,
+  profileSignInCommand,
+  profileStartCommand,
+} from '@10db/contracts';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -67,5 +73,98 @@ describe('the place a project command is told', () => {
     expect
       .soft(consumers(inCopy), 'copy')
       .toEqual({ makefile: 'copy', unset: 'copy', place: 'copy' });
+  });
+});
+
+const PILOT = CopyProfile.parse({
+  compose: {
+    files: ['amps/frontend/e2e/compose.copy.yml'],
+    envFile: '.env.example',
+    web: { service: 'proxy', port: 80 },
+    health: ['/health'],
+  },
+  prepare: { name: 'Prepare', command: "echo 'a;b' # not a comment to 10db" },
+  signIn: { name: 'Sign in', service: 'backend', command: "python manage.py dev_login 'x y'" },
+  teardown: { name: 'Teardown', command: 'make copy-teardown' },
+});
+
+/** Runs `command` through `sh` with a stub `docker` first on PATH that prints its argv, one per line. */
+function runWithStubDocker(command: string, env: Record<string, string>) {
+  const bin = join(dir, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(bin, 'docker'),
+    '#!/bin/sh\nfor a in "$@"; do printf "docker:%s\\n" "$a"; done\n',
+  );
+  chmodSync(join(bin, 'docker'), 0o755);
+  return spawnSync('sh', ['-c', command], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { PATH: `${bin}:/usr/bin:/bin`, ...env },
+  });
+}
+
+describe('the compose commands 10db builds from a copy profile', () => {
+  const copyId = CopyId.parse('0123456789ab');
+  const named = withRunTarget({}, { appPort: 4100, copyId }, () =>
+    CopyName.parse('ampsio-10db-x-0123'),
+  );
+
+  it('start prepares, then brings the stack up under the copy name', () => {
+    const run = runWithStubDocker(profileStartCommand(PILOT), named);
+    expect(run.status).toBe(0);
+    expect(run.stdout.split('\n').filter((line) => line !== '')).toEqual([
+      'a;b',
+      'docker:compose',
+      'docker:-p',
+      'docker:ampsio-10db-x-0123',
+      'docker:--project-directory',
+      `docker:${dir}`,
+      'docker:--env-file',
+      'docker:.env.example',
+      'docker:-f',
+      'docker:amps/frontend/e2e/compose.copy.yml',
+      'docker:up',
+      'docker:-d',
+      'docker:--remove-orphans',
+    ]);
+  });
+
+  it('start and sign-in refuse outside a copy, before anything runs', () => {
+    // An inherited project name must not stand in for the copy's.
+    const outside = withRunTarget({ TENDB_COMPOSE_PROJECT: 'amps' }, {}, noCopyName);
+    for (const command of [profileStartCommand(PILOT), profileSignInCommand(PILOT) ?? '']) {
+      const run = runWithStubDocker(command, outside);
+      expect.soft(run.status).not.toBe(0);
+      expect.soft(run.stdout).toBe('');
+      expect.soft(run.stderr).toContain('this runs only in a copy');
+    }
+  });
+
+  it('sign-in runs its command inside the named service with the place variables', () => {
+    const command = profileSignInCommand(PILOT);
+    expect(command).not.toBeNull();
+    const run = runWithStubDocker(command ?? '', named);
+    expect(run.status).toBe(0);
+    expect(run.stdout.split('\n').filter((line) => line !== '')).toEqual([
+      'docker:compose',
+      'docker:-p',
+      'docker:ampsio-10db-x-0123',
+      'docker:--project-directory',
+      `docker:${dir}`,
+      'docker:--env-file',
+      'docker:.env.example',
+      'docker:-f',
+      'docker:amps/frontend/e2e/compose.copy.yml',
+      'docker:exec',
+      'docker:-T',
+      ...['TENDB_APP_URL', 'TENDB_COPY_ID', 'TENDB_COPY_NAME', 'TENDB_PLACE', 'PORT'].flatMap(
+        (name) => ['docker:-e', `docker:${name}`],
+      ),
+      'docker:backend',
+      'docker:sh',
+      'docker:-c',
+      "docker:python manage.py dev_login 'x y'",
+    ]);
   });
 });

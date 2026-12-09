@@ -36,7 +36,7 @@ the file and records it on the project
   and clears the proposal. A reader that passes no `proposal` leaves a proposed snapshot as it is, so a pass
   opening between sweeps never drops it.
 - **`baseRead`** tells the onboarding run what the base did since the last read: its file changed (the first
-  look at a base that has one counts), or it moved over these paths (`Git.filesChangedBetween`). The run
+  look after a start does not count), or it moved over these paths (`Git.filesChangedBetween`). The run
   marks its commit merged when the base's file holds the draft, and proves again in the background when
   another file is there or a path it reads moved.
 - **`propose-pr.ts`** is the one push and pull-request half: the first proposal
@@ -44,3 +44,8 @@ the file and records it on the project
   end there. The branch is `10db/add-10db-json`.
 - A project the onboarding has a run for is never proposed a file by `project-file-proposal.ts`; the sweep
   reads its commit's pull request instead (merged, or closed unmerged).
+- The `copy` profile (`@10db/contracts` `copy-profile.ts`) rides in `ProjectFileSnapshot.copy` (a JSON column
+  with a null default, no migration). `copyStartCommand` and `copySignInCommand` build a copy's commands from
+  it, so a caller passes the project with its `repoFile`; the folder's commands never read it. A profile's
+  `teardown` is `copyTeardownCommand`, and a profile turns copies running the app on
+  (`decisions/2026-12-08-10db-names-starts-and-removes-a-copys-compose-stack.md`).

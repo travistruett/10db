@@ -138,6 +138,7 @@ describe('draftProjectFile', () => {
       facts({
         file: {
           actions: { app: { name: 'Run it', command: 'make serve' } },
+          copy: null,
           problem: null,
           from: 'base',
           proposal: null,
@@ -158,6 +159,7 @@ describe('draftProjectFile', () => {
         facts({
           file: {
             actions: { app: { name: 'Run it', command: 'make serve' } },
+            copy: null,
             problem: null,
             from: 'base',
             proposal: null,
@@ -171,7 +173,13 @@ describe('draftProjectFile', () => {
     // A file 10db can't read falls back to Settings, and the problem is a fact.
     const unusable = draftProjectFile(
       facts({
-        file: { actions: {}, problem: 'It is not valid JSON.', from: 'base', proposal: null },
+        file: {
+          actions: {},
+          copy: null,
+          problem: 'It is not valid JSON.',
+          from: 'base',
+          proposal: null,
+        },
         settings: {
           appStartCommand: 'make dev',
           devLoginCommand: null,

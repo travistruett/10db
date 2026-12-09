@@ -51,6 +51,12 @@ async function runChecks(command: string, camera: FakeCamera) {
       rules: () => [],
       checkouts: () => [],
       answers: () => Promise.resolve(true),
+      stacks: {
+        containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
+        stackOnPort: () => Promise.resolve([]),
+      },
+      copyName: () => null,
+      statusAt: () => Promise.resolve(200),
     },
     appAnswers: () => Promise.resolve(true),
     appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),

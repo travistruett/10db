@@ -138,6 +138,8 @@ export function saveDevLoginTool(
       if (real !== null) return `Not saved, and not run. ${real}`;
       const project = getProject(db, task.projectId);
       // The file's command would shadow one saved beside it.
+      if (project.repoFile?.copy?.signIn !== undefined)
+        return `Not saved, and not run. ${project.name}'s copies sign in through the copy profile in ${PROJECT_FILE_NAME}, so change copy.signIn there and commit it; it applies once this task's work lands.`;
       if (project.repoFile?.actions.signIn !== undefined)
         return `Not saved, and not run. ${project.name}'s sign-in command comes from ${PROJECT_FILE_NAME}, so change actions.signIn.command there and commit it; it applies once this task's work lands.`;
       if (copyStartCommand(project) !== null) {

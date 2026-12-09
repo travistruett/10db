@@ -585,6 +585,7 @@ import {
 } from '../lane-browser';
 import {
   appAnswers,
+  appStatusAt,
   createPassApps,
   createWorktreePreviews,
   openPreviewLedger,
@@ -666,6 +667,7 @@ import {
   sweepSystemTempFiles,
   type SweepReport,
   socketComposeEngine,
+  socketCopyStacks,
   socketParkEngine,
   systemProcessTable,
   tmutilExclusion,
@@ -2024,6 +2026,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // has no row; its name comes from the test, made further on.
   const copyName = (copyId: CopyId) =>
     getCopyName(state.db, copyId) ?? readCopyJournal(state.db, copyId)?.copyName ?? null;
+  const copyStacks = socketCopyStacks(() => dockerAccess(homedir(), launcher.projectEnv()).sockets);
   // Built once delivery and the browser exist; delivery reaches it through this.
   let appRuntime: AppRuntime | null = null;
   // Every lane session and every gate runs in one of these; over a refused root both refuse.
@@ -2267,6 +2270,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keptRoot: keptRoot(),
     composeEngine: socketComposeEngine(),
     copyContainers: socketParkEngine(() => dockerAccess(homedir(), launcher.projectEnv()).sockets),
+    copyStacks,
     // Not behind the gate slots: waiting out a long gate would hold the cut. A cut whose lockfile has
     // a template clones it; the first cut of a lockfile downloads the whole tree (the run's store is
     // empty), so several such cuts at once are several downloads.
@@ -3749,6 +3753,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     checkouts: () => allCheckouts(state.db),
     answers: appAnswers,
     ran: commandRan,
+    stacks: copyStacks,
+    copyName,
+    statusAt: appStatusAt,
   };
   // Every copy app that is not a pass's runs here: a task's Preview, a lane's pictures, a command test.
   const copyAppRuntime = createAppRuntime({
@@ -4063,6 +4070,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       checkouts: () => allCheckouts(state.db),
       answers: appAnswers,
       ran: commandRan,
+      stacks: copyStacks,
+      copyName,
+      statusAt: appStatusAt,
     },
     dataDir: opts.dataDir,
     clock,

@@ -35,6 +35,12 @@ export function copyAppRuntime(
     rules: () => [],
     checkouts: () => [h.repo],
     answers: () => Promise.resolve(true),
+    stacks: {
+      containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
+      stackOnPort: () => Promise.resolve([]),
+    },
+    copyName: () => null,
+    statusAt: () => Promise.resolve(200),
     ran,
   };
   const runtime = createAppRuntime({

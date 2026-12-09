@@ -1,6 +1,7 @@
 import {
   AppCommandIntent,
   CommandRunPlace,
+  copySignInCommand,
   VerifyStep,
   VerifyThrough,
   type AppUrl,
@@ -147,7 +148,9 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
     const project = unsaved
       ? { ...saved, devLoginCommand: request.devLoginCommand ?? null }
       : saved;
-    const command = project.devLoginCommand;
+    // A copy signs in with what its profile builds; a candidate login being tried stands alone.
+    const command =
+      request.copy === null || unsaved ? project.devLoginCommand : copySignInCommand(project);
     const where = request.copy === null ? CommandRunPlace.Folder : CommandRunPlace.Copy;
     // A dev login that only runs in a copy has not run in the folder: that is no sign-in, so nothing is noted.
     let signInRan = command !== null;

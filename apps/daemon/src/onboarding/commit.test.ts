@@ -62,6 +62,7 @@ async function provedRun(baseSha: string, patch: Partial<OnboardingRecord> = {})
     wait: null,
     reads: [],
     fixedComposeName: null,
+    profile: null,
     noApp: false,
     tip: made.tip,
     tookOver: false,

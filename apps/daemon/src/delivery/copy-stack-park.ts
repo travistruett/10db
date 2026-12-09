@@ -142,6 +142,22 @@ async function stopIn(ctx: DeliveryContext, subject: Subject, path: string): Pro
   post(ctx.inbox, subject.projectId, parkNotices.stillRunning(subject, left));
 }
 
+/** Forgets parked containers a removal took away, so a wake starts only what is left. */
+export function forgetParked(
+  ctx: DeliveryContext,
+  owner: CopyOwner,
+  removed: readonly string[],
+): Promise<void> {
+  const key = keyOf(owner);
+  return withContainerLock(key, () => {
+    const left = parkedContainers(ctx.state.db, key).filter((one) => !removed.includes(one.id));
+    ctx.state.write((w) => {
+      keepParked(w, key, left);
+    });
+    return Promise.resolve();
+  });
+}
+
 /**
  * Starts what was stopped for the batch, oldest first, then waits a bounded while for health checks to
  * settle. True when anything started. A batch with nothing recorded returns at once.

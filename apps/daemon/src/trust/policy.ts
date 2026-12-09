@@ -1,8 +1,10 @@
 import {
+  COMPOSE_PROJECT_VARIABLE,
   COPY_ID_VARIABLE,
   COPY_NAME_VARIABLE,
   type CopyId,
   type CopyName,
+  composeProjectFor,
   LimitName,
   SkipKind,
   TrustPolicy,
@@ -128,7 +130,7 @@ function copyMarks(copyId: CopyId, copyName: CopyName | null) {
   const id = quotedValue(copyId);
   if (copyName === null)
     return {
-      variables: `${COPY_ID_VARIABLE}=${id}`,
+      variables: `${COPY_ID_VARIABLE}=${id} and ${COMPOSE_PROJECT_VARIABLE}=${quotedValue(composeProjectFor(copyId, null))}`,
       reads: 'that id',
       marks: id,
       own: "the copy's own name",
@@ -136,7 +138,7 @@ function copyMarks(copyId: CopyId, copyName: CopyName | null) {
     };
   const name = quotedValue(copyName);
   return {
-    variables: `${COPY_ID_VARIABLE}=${id} and ${COPY_NAME_VARIABLE}=${name}`,
+    variables: `${COPY_ID_VARIABLE}=${id}, ${COPY_NAME_VARIABLE}=${name} and ${COMPOSE_PROJECT_VARIABLE}=${name}`,
     reads: 'those',
     marks: `${id} or the full name ${name} (a database may write its dashes as underscores)`,
     own: "the copy's id or full name",

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CopyProfile } from './copy-profile';
 import { ProjectId, TaskId, PassId } from './ids';
 import { ProjectFileActions } from './project-file';
 
@@ -30,6 +31,8 @@ export const AppTarget = z.discriminatedUnion('kind', [
       .optional(),
     /** A draft 10db.json laid over the project's for this copy: its setup, app (url too), sign-in, teardown. */
     file: ProjectFileActions.optional(),
+    /** The draft's compose profile, laid over the project's for this copy. */
+    profile: CopyProfile.optional(),
   }),
 ]);
 export type AppTarget = z.infer<typeof AppTarget>;

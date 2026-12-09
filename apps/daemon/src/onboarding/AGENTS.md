@@ -54,3 +54,4 @@ What 10db works out of a project's app when it is added: one run per project, ke
 - The record keeps `pending` (what a restart looks for) and `closedSha` (the tip of a closed pull request's branch,
   which the next push leases). The minute sweep (`watchCommit`) reads the pull request: merged marks the commit
   merged, closed unmerged takes the run back to proved with an Inbox item saying so.
+- **A base file's `copy` profile is the draft's `profile`**, kept as it is (Notice drafts none): it makes `fromFile` true and `noApp` false, `fixedComposeName` null, and rides the proof through `AppTarget`'s `profile`, which `runProject` lays on `repoFile.copy`. A start or sign-in command a repair hands over drops the profile's own.
