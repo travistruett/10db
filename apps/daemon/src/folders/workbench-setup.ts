@@ -28,6 +28,8 @@ import { rebuildAreas, type PlannedPage } from './rebuild-areas';
 /** A page of an app as the setup plans it: a screen folder, or an index page's own file. */
 interface GroupPage {
   name: string;
+  /** The name before a clash numbered it. */
+  stem?: string;
   readonly folder?: string;
   readonly files?: readonly string[];
   readonly route: string | undefined;
@@ -401,6 +403,8 @@ export async function proposeSetupAreas(
     signal?.throwIfAborted();
     const names = new Set<string>();
     for (const page of group.pages) {
+      const stem = page.name;
+      page.stem = stem;
       let name = page.name;
       for (let n = 2; names.has(name); n += 1) name = `${page.name}-${String(n)}`;
       names.add(name);
@@ -423,6 +427,7 @@ export async function proposeSetupAreas(
         name: page.name,
         routeGlobs: page.routeGlobs,
         takenGlobs: found.taken.get(page.name) ?? [],
+        ...(page.stem === undefined ? {} : { stem: page.stem }),
       };
       planned.push({
         ...base,
