@@ -45,4 +45,26 @@ describe('Full access switched during a turn', () => {
     expect(w.chat.get(chat.id).fullAccessPending).toBe(false);
     expect(w.engine.openLaunch(chat.conversationId)?.fullAccess).toBe(true);
   });
+
+  it('leaves a turn that is still starting with the access it was given', async () => {
+    w = chatWorld();
+    const chat = w.open();
+    // The turn is `starting` the moment the message is sent: its session is not launched yet.
+    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] });
+    expect(w.engine.openLaunch(chat.conversationId)).toBeNull();
+
+    const on = await w.chat.patch(chat.id, { fullAccess: true });
+    expect(on.fullAccess).toBe(true);
+    expect(on.fullAccessPending).toBe(true);
+
+    await w.engine.settled(chat.conversationId);
+    // The turn that was starting ran sandboxed; the switch waits for the next message.
+    expect(w.engine.openLaunch(chat.conversationId)?.fullAccess ?? false).toBe(false);
+    expect(w.chat.get(chat.id).fullAccessPending).toBe(true);
+
+    w.chat.send(chat.conversationId, { text: 'two', mentions: [], pictures: [] });
+    await w.engine.settled(chat.conversationId);
+    expect(w.engine.openLaunch(chat.conversationId)?.fullAccess).toBe(true);
+    expect(w.chat.get(chat.id).fullAccessPending).toBe(false);
+  });
 });

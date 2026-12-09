@@ -115,6 +115,8 @@ export interface ExploreEngine {
   backgroundTaskCount(id: ConversationId): number;
   /** What the open session was launched with; null with no session. */
   openLaunch(id: ConversationId): ExploreLaunch | null;
+  /** The Full access the owner gave the conversation's starting turn; null where it gave none. */
+  turnAccess(id: ConversationId): boolean | null;
   live(id: ConversationId): ConversationLiveDto;
   /**
    * Conversations `starting`, `running`, `waiting_card` or `stopping`: what an update drain waits for. A
@@ -826,6 +828,10 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     },
     backgroundTaskCount: (id) => runtimeOf(id).session?.open.backgroundTasks().length ?? 0,
     openLaunch: (id) => runtimeOf(id).session?.open.launch ?? null,
+    turnAccess(id) {
+      const conv = conversation(id);
+      return hooksOf(conv).turnAccess?.(conv) ?? null;
+    },
     view(id) {
       const rt = runtimeOf(id);
       const conv = conversation(id);

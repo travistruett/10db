@@ -107,8 +107,8 @@ export function ChatAccessControl({
           </Text>
           {chat.fullAccessPending ? (
             <Text size="xs" c="dimmed">
-              {on ? 'Full access' : 'Sandboxed'} starts with your next message; the running turn
-              keeps its access.
+              {on ? 'Full access' : 'Sandboxed'} starts with your next message; the turn that is
+              running keeps its access.
             </Text>
           ) : null}
           {waiting === null ? null : (

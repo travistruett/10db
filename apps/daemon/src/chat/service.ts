@@ -366,9 +366,11 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
   };
   // A change is pending while the session that runs the turn was opened with other access than the stored choice.
   const accessPending = (chat: ChatRow): boolean => {
-    if (!isBusy(chat.conversationId)) return false;
+    // The open session says what the turn runs with; before one opens, what the turn was given as it started.
     const launch = engine.openLaunch(chat.conversationId);
-    return launch !== null && (launch.fullAccess ?? false) !== chat.fullAccess;
+    const running =
+      launch === null ? engine.turnAccess(chat.conversationId) : (launch.fullAccess ?? false);
+    return running !== null && running !== chat.fullAccess;
   };
   const refuseFullAccessChange = (chat: ReturnType<typeof getChat>, on: boolean): void => {
     const conv = getConversation(state.db, chat.conversationId);

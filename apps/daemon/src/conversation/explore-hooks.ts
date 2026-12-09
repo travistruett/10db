@@ -160,6 +160,11 @@ export interface ExploreOwnerHooks {
    */
   launchStale?(conv: ConversationRow, launch: ExploreLaunch): string | null;
   /**
+   * The Full access the conversation's starting turn was given, or null outside a turn. Read where no session is
+   * open yet to say what the turn runs with.
+   */
+  turnAccess?(conv: ConversationRow): boolean | null;
+  /**
    * Told after every reduce, a transition or not. Outside a turn (`starting`, `running`, `waiting_card` and
    * `stopping`) the owner gives back what `turnStarting` took.
    */

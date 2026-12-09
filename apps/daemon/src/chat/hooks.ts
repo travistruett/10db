@@ -449,6 +449,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   const pendingReleases = new Map<ChatId, { cancelled: boolean }>();
   // How each conversation's open session is closed, for a job that would not stop.
   const sessionClosers = new Map<ConversationId, () => Promise<void>>();
+  // The access each chat's starting turn was given, as `turnStarting` decided its hold and writes. Full access
+  // can be switched meanwhile and only applies from the next turn, so the session that turn opens reads this,
+  // not the chat's row. Dropped when the chat's turns end.
+  const turnAccess = new Map<ChatId, boolean>();
   // How each chat's open session forgets the commands the builder allowed again outside the sandbox: when its
   // turn ends, and when another chat's turn joins it in the checkout.
   const outsideForget = new Map<
@@ -484,6 +488,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       // Full access switched on during the previous turn records a reading session as Here now that its turn is over.
       if (chatOf(conv).fullAccess) enterHere(state, chatOf(conv).id);
       const chat = chatOf(conv);
+      turnAccess.set(chat.id, chat.fullAccess);
       const waiting = pendingReleases.get(chat.id);
       if (waiting !== undefined) {
         waiting.cancelled = true;
@@ -540,10 +545,14 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     // Full access is switched during a turn and stored at once; the session that ran that turn keeps the access it
     // opened with, and the turn after it starts a fresh one.
     launchStale(conv, launch) {
-      return (launch.fullAccess ?? false) !== chatOf(conv).fullAccess
-        ? 'the chat’s access changed'
-        : null;
+      const chat = chatOf(conv);
+      if ((launch.fullAccess ?? false) === chat.fullAccess) return null;
+      // The fresh session that replaces it opens the next turn with the stored choice.
+      turnAccess.set(chat.id, chat.fullAccess);
+      return 'the chat’s access changed';
     },
+
+    turnAccess: (conv) => turnAccess.get(chatOf(conv).id) ?? null,
 
     onState(conv, to) {
       const chat = chatOf(conv);
@@ -560,6 +569,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       notices.delete(chat.id);
       toldOthers.delete(chat.id);
       running.delete(chat.id);
+      turnAccess.delete(chat.id);
       // A release already waits for this chat's jobs: a later change outside a turn (an idle close) joins it, so the
       // chat's next turn has one release to cancel and no earlier one outlives the cancel.
       if (pendingReleases.has(chat.id)) return;
@@ -603,7 +613,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const project = getProject(state.db, conv.projectId);
       const { root } = chatRoot(withWorktreeOnDisk(chat), { repoPath: launch.cwd });
       const harness = launch.account.harness;
-      const fullWay = chat.fullAccess ? fullAccessWayOf(harness) : null;
+      const fullAccess = turnAccess.get(chat.id) ?? chat.fullAccess;
+      const fullWay = fullAccess ? fullAccessWayOf(harness) : null;
       // Full access in the terminal's way runs as Claude Code does in a terminal.
       const fullInputs =
         fullWay === FullAccessWay.Terminal ? (launch.fullAccess?.() ?? FULL_ACCESS_DEFAULTS) : null;
@@ -1125,7 +1136,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         },
         limits,
         writes: writable,
-        fullAccess: chat.fullAccess,
+        fullAccess,
         expiresAt: ready?.credentialsExpireAt ?? null,
         accountId: launch.account.accountId,
         model: launch.modelId,
