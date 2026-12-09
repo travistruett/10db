@@ -15,6 +15,13 @@ import { browserDir } from './storage-state';
 /** The longest a setup action may run: an install or a database template takes minutes. */
 const SETUP_ACTION_TIMEOUT_MS = 20 * 60_000;
 
+/** How a copy's setup action runs: the copy app's port, its tracked env files and where to show its log. */
+export interface ServingSetup {
+  readonly port?: number;
+  readonly envFiles?: readonly string[];
+  readonly onLog?: (path: string) => void;
+}
+
 export type SetupActionResult =
   | { readonly ok: true }
   | {
@@ -35,7 +42,7 @@ export async function runSetupAction(
   action: NonNullable<ProjectFileActions['setup']>,
   copy: TaskCopy,
   signal: AbortSignal,
-  serving: { readonly port?: number; readonly onLog?: (path: string) => void } = {},
+  serving: ServingSetup = {},
 ): Promise<SetupActionResult> {
   const result = await runInCopy(deps, project, action, copy, signal, serving);
   if (!signal.aborted)
@@ -54,7 +61,7 @@ async function runInCopy(
   action: NonNullable<ProjectFileActions['setup']>,
   copy: TaskCopy,
   signal: AbortSignal,
-  serving: { readonly port?: number; readonly onLog?: (path: string) => void },
+  serving: ServingSetup,
 ): Promise<SetupActionResult> {
   const named = `The setup action "${action.name}" in 10db.json`;
   const dir = browserDir(deps.dataDir, project.id);
@@ -78,6 +85,7 @@ async function runInCopy(
       checkouts: deps.checkouts(),
       copyId: copy.copyId,
       appPort: serving.port ?? copyAppPort(copy.copyId),
+      ...(serving.envFiles === undefined ? {} : { dotEnvReadable: serving.envFiles }),
       signal,
     });
     if (result.aborted) return { ok: false, problem: `${named} was stopped`, output: '' };

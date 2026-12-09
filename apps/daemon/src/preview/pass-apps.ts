@@ -1,5 +1,4 @@
-import { lstatSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import {
   AppUrl,
   AreaRole,
@@ -44,7 +43,7 @@ import type { Clock } from '../clock';
 import { withDraftFile } from '../project-file';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
-import { areaMatches, isSecretFileName } from '../guard';
+import { areaMatches } from '../guard';
 import { CardTier, postNotice } from '../inbox';
 import type { Logger } from '../log';
 import {
@@ -55,6 +54,7 @@ import {
   runCopyApp,
   runSetupAction,
   signIn,
+  trackedEnvFiles,
   type PageCamera,
   type SignInDeps,
 } from '../pictures';
@@ -490,18 +490,6 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   }
 
   // What to run.
-
-  /** The copy's `.env*` files that were tracked at the start commit and are still plain files there. */
-  function trackedEnvFiles(files: readonly string[], folder: string): string[] {
-    return files.filter((file) => {
-      if (!isSecretFileName(basename(file))) return false;
-      try {
-        return lstatSync(join(folder, file)).isFile();
-      } catch {
-        return false;
-      }
-    });
-  }
 
   /**
    * Saves the command a served copy ran, once it was healthy, as the project's preview command, with one
