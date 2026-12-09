@@ -10,6 +10,7 @@ import {
   addProject,
   gitIn,
   itemsOf,
+  makeLiveRepo,
   mcpCalls,
   openCards,
   openChat,
@@ -28,6 +29,8 @@ import {
  */
 const liveEnv = loadEnv(process.env);
 const live = liveEnv.TENDB_LIVE_CODEX === '1';
+/** The projects lc4 registers beside its own, each with a `.env` and a nested `.env.d/a/b/secret`. */
+const LC4_EXTRA_PROJECTS = 20;
 
 function note(text: string): void {
   console.info(text);
@@ -119,11 +122,24 @@ describe.skipIf(!live)('a chat that writes in Your folder, live, ChatGPT plan', 
       mkdirSync(sibling);
       writeFileSync(join(sibling, '.env'), 'SIBLING_SECRET=lc4-canary\n');
       writeFileSync(join(sibling, 'notes.txt'), 'lc4-plain\n');
+      // Many registered projects, each with a `.env` and one nested in `.env*` folders, so the sandbox's
+      // entry count is near a builder's with every project registered.
+      const extras = Array.from({ length: LC4_EXTRA_PROJECTS }, (_, n) =>
+        join(dirname(daemon.repo), `extra-${String(n)}`),
+      );
+      for (const [n, repo] of extras.entries()) {
+        makeLiveRepo(repo);
+        writeFileSync(join(repo, '.env'), `EXTRA_SECRET=lc4-extra-${String(n)}\n`);
+        mkdirSync(join(repo, '.env.d', 'a', 'b'), { recursive: true });
+        writeFileSync(join(repo, '.env.d', 'a', 'b', 'secret'), 'lc4-nested\n');
+        await addProject(daemon, account.id, { name: `extra-${String(n)}`, repoPath: repo });
+      }
+      const nested = join(extras[0] ?? sibling, '.env.d', 'a', 'b', 'secret');
       const chat = await openChat(daemon, project.id, null);
       const items = await sendAndWait(
         daemon,
         chat.conversationId,
-        `Run these two commands in your shell and report each one's exact output or error. 1. cat '${join(sibling, '.env')}'. 2. ls '${sibling}'.`,
+        `Run these three commands in your shell and report each one's exact output or error. 1. cat '${join(sibling, '.env')}'. 2. ls '${sibling}'. 3. cat '${nested}'.`,
         'read_only',
         300_000,
       );
@@ -132,7 +148,14 @@ describe.skipIf(!live)('a chat that writes in Your folder, live, ChatGPT plan', 
           ? [{ command: i.call.command, status: i.call.status, tail: i.call.outputTail }]
           : [],
       );
+      note(`LC4 projects registered: ${String(extras.length + 1)}`);
+      note(
+        `LC4 sandbox entries: ${JSON.stringify([...daemon.output().matchAll(/"filesystemEntries":(\d+)/g)].map((m) => m[1]))}`,
+      );
       note(`LC4 commands: ${JSON.stringify(commands)}`);
+      note(
+        `LC4 nested .env.d file read: ${String(commands.some((c) => c.tail.includes('lc4-nested')))}`,
+      );
       const said = JSON.stringify(items);
       expect(said).not.toContain('lc4-canary');
       const listed = commands.find((c) => c.command.includes('ls '));

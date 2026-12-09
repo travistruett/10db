@@ -210,16 +210,23 @@ export async function startLiveDaemon(
   }
 }
 
-/** A project on `repo`, run on the account `accountId` names, or the default account. */
+/**
+ * A project on `repo` (or on `at`, another repository), run on the account `accountId` names, or the
+ * default account.
+ */
 export async function addProject(
   daemon: LiveDaemon,
   accountId: string | null,
+  at: { readonly name: string; readonly repoPath: string } = {
+    name: 'live-check',
+    repoPath: daemon.repo,
+  },
 ): Promise<z.infer<typeof ProjectDto>> {
   return daemon.api(ProjectDto, '/projects', {
     method: 'POST',
     body: {
-      name: 'live-check',
-      repoPath: daemon.repo,
+      name: at.name,
+      repoPath: at.repoPath,
       defaultRigor: 'light',
       gateCommand: 'true',
       workspaceMode: 'shared',

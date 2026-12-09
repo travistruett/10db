@@ -77,6 +77,7 @@ import {
   LOADED_SETTINGS_WAIT_MS,
   openReadsProblem,
   readLoadedSettings,
+  SettingsProblemKind,
 } from './claude-settings-loaded';
 import {
   canUseToolBridge,
@@ -1161,20 +1162,27 @@ function startSession(
       if (problem !== null && openReads !== null && laneSandbox.closedSettings !== null) {
         // Nothing has been sent: start again on today's closed profile, with the same resume id.
         log.warn(
-          { reason: problem },
+          { reason: problem.text },
           'claude did not take the open read profile; starting again on the closed profile',
         );
         closedForRetry = true;
         end(SessionEndReason.Error, null);
         void settleWithin(clock, q.interrupt(), graceMs);
         abortController.abort();
-        attempt.fellBack(problem, unsent);
+        attempt.fellBack(problem.text, unsent);
         return;
       }
       if (problem !== null) {
+        // A slow or unreadable answer says nothing about the builder's harness settings, so it doesn't point there.
+        const said =
+          problem.kind === SettingsProblemKind.Unanswered
+            ? `10db could not confirm this session's sandbox: ${problem.text}. ${rules.unsent}`
+            : `The lane's settings, which carry its sandbox and ask rules, are not in force: ${problem.text}. ${rules.unsent}`;
         refuse(
           SessionEndReason.SandboxRefused,
-          `The lane's settings, which carry its sandbox and ask rules, are not in force: ${problem}. ${rules.unsent} ${HARNESS_SETTINGS_HINT}`,
+          harnessSettings && problem.kind === SettingsProblemKind.Skipped
+            ? `${said} ${HARNESS_SETTINGS_HINT}`
+            : said,
         );
         return;
       }
