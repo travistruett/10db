@@ -17,7 +17,13 @@
       "ignoreDependencies": ["@anthropic-ai/sandbox-runtime"]
     },
     "apps/desktop": {
-      "entry": ["scripts/*.ts", "e2e/*.spec.ts", "e2e/fake-tailscale.mjs", "served-public/sw.js"]
+      "entry": [
+        "scripts/*.ts",
+        "e2e/*.spec.ts",
+        "e2e/fake-tailscale.mjs",
+        "served-public/sw.js",
+        "src/views/settings/mockups/main.tsx"
+      ]
     },
     "apps/router": {
       "entry": ["scripts/*.ts", "src/shell/client.ts"]
