@@ -10,4 +10,8 @@ export const tryItTasks = {
     opened.add(taskId);
   },
   has: (taskId: TaskId): boolean => opened.has(taskId),
+  // A task put in a pass is a pass page: its notes belong to the Workbench from then on.
+  forget: (taskId: TaskId): void => {
+    opened.delete(taskId);
+  },
 } as const;
