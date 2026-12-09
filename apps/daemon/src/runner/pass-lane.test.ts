@@ -455,7 +455,7 @@ describe("a builder message's hand-over to a warm session", () => {
     await waitFor(isReady(id, 2));
     expect(engine.adapter.prompts[1]?.prompt).toContain('Bigger please');
     expect(engine.adapter.prompts[1]?.prompt).toContain(
-      `The builder edited these files by hand since your last turn. Keep their changes:\n- ${PAGE_FILE}`,
+      `Since your last turn I edited these files by hand; keep my changes:\n- ${PAGE_FILE}`,
     );
   });
 
@@ -568,10 +568,10 @@ describe('a message to a page whose sign-off waits', () => {
 });
 
 describe("the builder's hand edits before a turn that starts a session", () => {
-  const note = 'The builder edited these files by hand since your last turn. Keep their changes:';
+  const note = 'Since your last turn I edited these files by hand; keep my changes:';
   const handNotices = (task: TaskDto) =>
     listTaskThread(engine.store.db, task.id).filter(
-      (m) => m.author === 'system' && m.body.startsWith('You edited 1 file by hand'),
+      (m) => m.author === 'system' && m.body.startsWith('You edited `'),
     );
 
   it('folds an edit made before the first turn into the page, and leads the next session with the note when the launch that folded it went no further', async () => {
@@ -1347,11 +1347,11 @@ describe("a pass task's warm session", () => {
     );
     // The edit is folded into the page and leads the message, with one notice on the thread.
     expect(engine.adapter.prompts[1]?.prompt).toContain(
-      `The builder edited these files by hand since your last turn. Keep their changes:\n- ${PAGE_FILE} +1 −1`,
+      `Since your last turn I edited these files by hand; keep my changes:\n- ${PAGE_FILE} +1 −1`,
     );
     expect(
       listTaskThread(engine.store.db, task.id).filter(
-        (m) => m.author === 'system' && m.body.startsWith('You edited 1 file by hand'),
+        (m) => m.author === 'system' && m.body.startsWith('You edited `'),
       ),
     ).toHaveLength(1);
   });
