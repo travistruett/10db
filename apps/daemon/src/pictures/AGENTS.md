@@ -136,7 +136,7 @@
   the copy `ready`, with its folder and `appUrl`); one whose copy is not ready takes none, and `siteStands`
   holds only while the copy stays ready at that address. A closing pass's afters are taken in its copy, which
   stands until the close ends; the retire drops (`dropPass`, the queue's `pass_dropped`) any such capture still
-  queued and aborts the one running, waiting for it at most 15 s, before it removes the copy. The Preview window's sign-in (`signInForPreview`) signs
+  queued and aborts the one running, waiting for it at most 15 s, before it removes the copy. Open in Browser's link (`browserSignIn`, `POST /projects/:projectId/browser-sign-in`, refused to screens like the Preview's sign-in) picks the same app as the Preview (`previewSiteOf`: the open pass's copy, else the project's), runs the dev login once with no kept state, and answers its printed address with the page's route set as `next`; the link holds a token, so it is never logged or kept, and a failure answers only the login's one-sentence problem. The Preview window's sign-in (`signInForPreview`) signs
   in at the live pass's copy, under its own storage state. `laneSignIn` hands a QA lane the shared app's state,
   cut to the app's host cookies and origin (`cutToApp`); when none is kept it runs the dev login once per
   project, shared by every lane. Its problems are a closed set (`laneSignInProblem`), and the shared app's dev

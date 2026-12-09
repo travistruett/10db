@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ProjectId, TaskId } from './ids';
 import { CopyId } from './local-copy';
+import { PageRoute } from './task-screens';
 
 // Pick on Page spec ~/Agents/notes/10db/specs/2026-11-25-10db-pick-on-page-design.md §3-§5: a pick made in
 // a project's Preview window. It is built by a page running agent-written code, checked by the shell,
@@ -120,3 +121,17 @@ export const PreviewSignInDto = z.discriminatedUnion('ok', [
   z.strictObject({ ok: z.literal(false), problem: z.string() }),
 ]);
 export type PreviewSignInDto = z.infer<typeof PreviewSignInDto>;
+
+/** What a page's browser sign-in asks for: the page's route on the app. */
+export const BrowserSignInBody = z.strictObject({ route: PageRoute });
+export type BrowserSignInBody = z.infer<typeof BrowserSignInBody>;
+
+/**
+ * A one-use link that signs the builder's own browser in and lands on the page: the dev login's printed
+ * address with the route as its `next` parameter. It holds a token, so it is opened, never logged or copied.
+ */
+export const BrowserSignInDto = z.discriminatedUnion('ok', [
+  z.strictObject({ ok: z.literal(true), url: z.string().max(4096) }),
+  z.strictObject({ ok: z.literal(false), problem: z.string() }),
+]);
+export type BrowserSignInDto = z.infer<typeof BrowserSignInDto>;

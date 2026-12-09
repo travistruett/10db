@@ -1732,6 +1732,10 @@ export function createServices(deps: {
       getProject(db, projectId);
       return deps.pictures.signInForPreview(projectId);
     },
+    browserSignIn: (projectId, route) => {
+      getProject(db, projectId);
+      return deps.pictures.browserSignIn(projectId, route);
+    },
     taskPreview: (taskId) => {
       getTask(db, taskId);
       return deps.pictures.previewOfTask(taskId);
