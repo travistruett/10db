@@ -55,6 +55,7 @@ export {
   createProcessLedger,
   LaneProcessFailure,
   LedgerKind,
+  ledgerFileMemberKeys,
   ledgerMemberKeys,
   reapLaneProcessLedgers,
   removeProcessLedger,

@@ -100,6 +100,8 @@ export interface AppLease {
   readonly appUrl: AppUrl;
   readonly copy: TaskCopy;
   readonly port: number;
+  /** The ledger naming what the runtime started for the app; null where something else runs it. */
+  readonly ledgerPath: string | null;
   readonly verdict: AppVerdict;
   /** Whether the check's browser is signed in; false for a project with no dev login. */
   readonly signedIn: boolean;
@@ -1286,6 +1288,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       appUrl: acquired.appUrl,
       copy: entry.copy,
       port: entry.port,
+      ledgerPath: entry.ledger?.file ?? null,
       verdict,
       signedIn: acquired.held?.signedIn ?? false,
       shot: acquired.held?.shot ?? null,
