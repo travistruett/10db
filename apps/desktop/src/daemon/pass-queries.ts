@@ -16,6 +16,7 @@ import {
   type DaemonEvent,
   type GoalId,
   type InboxItemId,
+  type AppAnswer,
   type PassId,
   type PassJoinRequest,
   type PassOpenRequest,
@@ -273,13 +274,20 @@ export function useAddPages() {
   });
 }
 
-/** Try Again on a copy that failed, and the start after Allow Localhost is turned on: `202`, then the copy goes on. */
+/**
+ * Try Again on a copy that failed or whose pictures are blocked, the start after Allow Localhost is turned on,
+ * and an answer to the memory ask a copy shows: `202`, then the copy goes on.
+ */
 export function useRetryPassCopy() {
   const { client } = useDaemon();
   const refetch = useRefetchAfter();
   return useMutation({
-    mutationFn: async (passId: PassId) => {
-      const res = await client.passes[':passId'].copy.retry.$post({ param: { passId } });
+    mutationFn: async ({ passId, answer }: { passId: PassId; answer?: AppAnswer }) => {
+      // The route reads an optional body itself, so the typed client has no `json` for it.
+      const res = await client.passes[':passId'].copy.retry.$post(
+        { param: { passId } },
+        { init: { body: JSON.stringify(answer === undefined ? {} : { answer }) } },
+      );
       // The type knows only the 202; the daemon's refusals arrive too.
       const status: number = res.status;
       if (status !== 202) refuse(status, await res.json().catch(() => null));

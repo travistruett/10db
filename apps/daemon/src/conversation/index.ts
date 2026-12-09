@@ -36,6 +36,7 @@ export { settleKept } from './kept-file';
 export { receiveToPart } from './kept-stream';
 export { taskFilesDir } from './task-files';
 export { createTaskThread, type TaskThread } from './task-thread';
+export { windDown, type WindDown } from './wind-down';
 export { readImageHeader, readImageSize } from './image-check';
 export {
   FRESH_START_LINE,

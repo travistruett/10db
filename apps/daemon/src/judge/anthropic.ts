@@ -23,7 +23,8 @@ import { reach, transientOf } from './transient';
  */
 const MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2026-10-21';
-const MAX_TOKENS = 200;
+/** Room for the answer and for the thinking current Claude models do by default, which counts toward the cap. */
+const MAX_TOKENS = 4096;
 /** How much of a provider's error message a JudgeCallError keeps. */
 export const ERROR_DETAIL_CHARS = 200;
 

@@ -337,6 +337,29 @@ function isEndlessFile(path: string, cwd: string): boolean {
 }
 
 /**
+ * Whether a line of read-only commands (`laneReadOnlyWords`' segments) reads a file that never ends.
+ * Each word is read from where its command runs: `cwd`, moved by every `cd` before it on the line.
+ */
+export function readsEndlessFile(segments: readonly (readonly string[])[], cwd: string): boolean {
+  let at = cwd;
+  for (const [cmd = '', ...args] of segments) {
+    if (cmd === 'cd') {
+      const to = args.find((word) => !word.startsWith('-'));
+      // A bare `cd` goes home and `cd -` goes back: neither is a directory this can follow.
+      if (to === undefined || to.startsWith('~')) return true;
+      at = resolve(at, to);
+      continue;
+    }
+    for (const word of args) {
+      const paths = pathsOf(word);
+      if (paths === null) return true;
+      if (paths.some((path) => path !== '' && isEndlessFile(path, at))) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Whether a sandboxed lane's Bash command is made only of read-only commands and names no path a
  * lane may never read. It has no `cd` (a relative path would then mean another directory; one from
  * an earlier call is already in the hook's `cwd`, which every relative word is judged from) and

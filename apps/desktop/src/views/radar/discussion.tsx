@@ -39,6 +39,7 @@ import {
 import { EdgeShadows, ScrollPane } from '../../shell/scroll-edges';
 import { px, storedWidth } from '../../shell/stored-width';
 import type { HiddenEdges } from '../../shell/use-hidden-edges';
+import { AccessRefusal, ChatAccessControl } from '../sessions/full-access';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { DockedModel } from './topic-conversation';
 import { useDiscussionHidden } from './discussion-hidden';
@@ -110,6 +111,7 @@ export function DiscussionThread({
 }) {
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const [, setHidden] = useDiscussionHidden(chat.id);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const { items } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
   const open = useConversationCards(chat.conversationId);
@@ -148,59 +150,84 @@ export function DiscussionThread({
   const tool = last?.kind === 'tool_call' && last.call !== null ? toolDoing(last.call) : undefined;
   const body = (
     <Box className={classes['thread']} role="region" aria-label="Discussion">
-      <Group justify="space-between" px="md" h={36} wrap="nowrap">
-        <Text size="xs" c="dimmed">
-          Discussion
-        </Text>
-        <Group gap="xs" wrap="nowrap">
-          <Anchor
-            component="button"
-            type="button"
-            fz={12}
-            onClick={() => {
-              openSession(chat.id);
-            }}
-          >
-            Open in Sessions
-          </Anchor>
-          <Tooltip label="Hide discussion" openDelay={300}>
-            <ActionIcon
-              variant="subtle"
-              color="gray"
-              size="sm"
-              aria-label="Hide discussion"
+      <Box className={classes['bar']}>
+        <Group
+          justify="space-between"
+          {...(column ? {} : { px: 'md' })}
+          h={36}
+          wrap="nowrap"
+          className={column ? classes['barColumn'] : undefined}
+          style={
+            column ? { paddingInline: 'var(--shell-content-padding-inline, 24px)' } : undefined
+          }
+        >
+          <Text size="xs" c="dimmed">
+            Discussion
+          </Text>
+          <Group gap="sm" wrap="nowrap">
+            <ChatAccessControl
+              chat={chat}
+              conversation={conversation}
+              onFailed={setAccessError}
+              compact
+            />
+            <Anchor
+              component="button"
+              type="button"
+              fz={12}
               onClick={() => {
-                setHidden(true);
+                openSession(chat.id);
               }}
             >
-              <IconX size={14} />
-            </ActionIcon>
-          </Tooltip>
+              Open in Sessions
+            </Anchor>
+            <Tooltip label="Hide discussion" openDelay={300}>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                size="sm"
+                aria-label="Hide discussion"
+                onClick={() => {
+                  setHidden(true);
+                }}
+              >
+                <IconX size={14} />
+              </ActionIcon>
+            </Tooltip>
+          </Group>
         </Group>
-      </Group>
-      {notice}
-      <Box
-        pos="relative"
-        style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
-      >
-        <ConversationList
-          entries={entries}
-          highlight={null}
-          agentLabel={caps.label}
-          busy={streaming !== null}
-          onEdges={setEdges}
-        />
-        <EdgeShadows edges={edges} />
       </Box>
-      <WorkingLine
-        conversation={conversation}
-        streaming={streaming}
-        starting="Working…"
-        {...(tool === undefined ? {} : { tool })}
+      <AccessRefusal
+        message={accessError}
+        onClose={() => {
+          setAccessError(null);
+        }}
       />
+      <Box className={column ? classes['column'] : classes['rest']}>
+        {notice}
+        <Box
+          pos="relative"
+          style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+        >
+          <ConversationList
+            entries={entries}
+            highlight={null}
+            agentLabel={caps.label}
+            busy={streaming !== null}
+            onEdges={setEdges}
+          />
+          <EdgeShadows edges={edges} />
+        </Box>
+        <WorkingLine
+          conversation={conversation}
+          streaming={streaming}
+          starting="Working…"
+          {...(tool === undefined ? {} : { tool })}
+        />
+      </Box>
     </Box>
   );
-  return column ? <Box className={classes['column']}>{body}</Box> : body;
+  return body;
 }
 
 const WORKING: ReadonlySet<string> = new Set([

@@ -41,7 +41,14 @@ import {
   type ConversationRow,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
-import { BUSY, type ExploreEngine, type ExploreUsage, type TurnEnd } from '../conversation';
+import {
+  BUSY,
+  windDown,
+  type ExploreEngine,
+  type ExploreUsage,
+  type TurnEnd,
+  type WindDown,
+} from '../conversation';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { radarStarterLine } from './first-message';
@@ -72,6 +79,8 @@ interface Flight {
   tokens: number;
   /** When the count was last written, so a run's many usage reports write at most once in a few seconds. */
   countedAt: number;
+  /** Set from the filed report until its turn ends. */
+  windDown: WindDown | null;
 }
 
 /** What starts a run: a Check box, a topic's rhythm, or Run Now. */
@@ -263,6 +272,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
       seen: 0,
       tokens: 0,
       countedAt: 0,
+      windDown: null,
     };
     flights.set(conversationId, flight);
     flight.deadline = clock.setTimeout(() => {
@@ -322,7 +332,9 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
       flight.deadline?.cancel();
       countTokens(flight);
       notify(flight.runId);
-      retireAfter(flight);
+      flight.windDown = windDown(clock, () => {
+        retireAfter(flight);
+      });
       return { filed: true, findings: input.findings.length };
     },
 
@@ -345,6 +357,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
     turnEnded(conv, end) {
       const flight = flights.get(conv.id);
       if (flight === undefined) return;
+      flight.windDown?.turnOver();
       settle(
         flight,
         flight.error ??
@@ -377,7 +390,10 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
 
     stop() {
       stopped = true;
-      for (const flight of flights.values()) flight.deadline?.cancel();
+      for (const flight of flights.values()) {
+        flight.deadline?.cancel();
+        flight.windDown?.cancel();
+      }
     },
   };
 }

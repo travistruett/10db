@@ -72,6 +72,12 @@ only process that writes the database.
   `decisions/2026-12-03-a-gates-timeout-history-reads-through-a-partial-index.md`), and only through the literal
   term `isFinishedGate`. It is partial for the same reason as `events_notice_idx`: no ANALYZE runs, so a full
   index on `type` could draw by-entity readers off `events_entity_idx`.
+- `listRunningSecondOpinionItems` (`src/store/conversation-items.ts`), the daemon's boot recovery, reads the
+  second opinions still Running through the partial index `conversation_items_second_opinion_idx`
+  (`conversation_items(created_at, seq) WHERE kind = 'second_opinion'`, migration 0178), and only through the
+  literal term `isSecondOpinionItem`; the Running state is a `json_extract` over those rows, so the read grows with
+  second opinions, not with every item. A read of one conversation's items by a bound kind (`listItemsOfKind`)
+  stays on `conversation_items_seq_unique` (checked with EXPLAIN QUERY PLAN).
 - A project patch with `areaSplits` (`store/projects.ts`) splits an area in the same write as the new area list:
   it is refused while a claim names the split area, and every open task that names it names each of its parts
   instead, written to `tasks.areas` directly (not through `patchTask`, whose guards would refuse a superset that

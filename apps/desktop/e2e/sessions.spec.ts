@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { ConversationItemsPage, ConversationOwnerKind } from '@10db/contracts';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { WINDOW_CSP } from '../window-csp';
@@ -29,6 +31,19 @@ const FILES: Readonly<Record<string, string>> = {
 
 const Tasks = z.array(z.looseObject({ id: z.string(), title: z.string() }));
 const Workstreams = z.array(z.looseObject({ id: z.string(), projectId: z.string() }));
+
+/** The tool calls in a project's second opinion reviewer conversation, which no screen lists. */
+async function reviewerCalls(request: APIRequestContext, projectId: string) {
+  const db = new DatabaseSync(join(E2E_DATA, '10db.sqlite'), { readOnly: true });
+  const row = db
+    .prepare('SELECT id FROM conversations WHERE project_id = ? AND owner_kind = ?')
+    .get(projectId, ConversationOwnerKind.SecondOpinion);
+  db.close();
+  const { id } = z.object({ id: z.string() }).parse(row);
+  const answer = await request.get(`${daemonUrl}/conversations/${id}/items`, { headers: auth });
+  const { items } = ConversationItemsPage.parse(await answer.json());
+  return items.filter((item) => item.kind === 'tool_call');
+}
 
 async function setScheme(page: Page, scheme: 'dark' | 'light'): Promise<void> {
   const html = page.locator('html');
@@ -308,20 +323,16 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(sessionRow(page, /Login fails after sleep/)).toBeVisible();
   await scan(page, [480], 'the conversation at 480');
 
-  // Full access: on from the ⋯ menu after its confirmation, the badge survives a reload, off from the badge.
+  // Full access: the header toggle is off, one click turns it on, a reload keeps it and one click turns it off.
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByRole('button', { name: 'More session actions' }).click();
-  await page.getByRole('menuitem', { name: 'Turn On Full Access' }).click();
-  await expect(
-    page.getByText('This project’s own settings, hooks and MCP servers load and run too.'),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Turn On Full Access' }).click();
-  await expect(page.getByRole('button', { name: 'Full access' })).toBeVisible();
+  const access = page.getByRole('button', { name: 'Full access', exact: true });
+  await expect(access).toHaveAttribute('aria-pressed', 'false');
+  await access.click();
+  await expect(access).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Full access' })).toBeVisible();
-  await page.getByRole('button', { name: 'Full access' }).click();
-  await page.getByRole('menuitem', { name: 'Turn Off Full Access' }).click();
-  await expect(page.getByRole('button', { name: 'Full access' })).toHaveCount(0);
+  await expect(access).toHaveAttribute('aria-pressed', 'true');
+  await access.click();
+  await expect(access).toHaveAttribute('aria-pressed', 'false');
 
   // Archive, from the ⋯ menu: the row is gone.
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -1319,9 +1330,39 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
     opinionCard.getByText('Density has no check that cards stay readable.'),
   ).toBeVisible();
   await expect(opinionCard.getByText('added to Compact card density')).toBeVisible();
+  // The reviewer's turn ends after its answer, and the card then says what it used.
+  await expect(opinionCard.getByText('1.2K tokens · the provider reports no cost')).toBeVisible();
+  // The reviewer's own conversation holds the call that gave the answer as succeeded, not cut off.
+  expect(await reviewerCalls(request, projectId)).toMatchObject([
+    { partial: false, call: { tool: 'finish_second_opinion', status: 'done' } },
+  ]);
   await expect(page.getByText('A second opinion came back').first()).toBeVisible({
     timeout: 60_000,
   });
+  // The card reads in time order: under the reply that drafted its brief and over what came after, the same
+  // after a reload.
+  const cardFollowsItsDraft = async (): Promise<void> => {
+    await expect(async () => {
+      const [draft, card, next] = await Promise.all(
+        [
+          page.getByText('The brief is ready.', { exact: true }),
+          opinionCard,
+          page.getByText('A second opinion came back', { exact: true }),
+        ].map(async (part) => (await part.boundingBox())?.y ?? Number.NaN),
+      );
+      expect(card).toBeGreaterThan(draft ?? Number.NaN);
+      expect(next).toBeGreaterThan(card ?? Number.NaN);
+    }).toPass();
+  };
+  await cardFollowsItsDraft();
+  await page.reload();
+  await cardFollowsItsDraft();
+  // The reviewer ran two sentences together; the full reply draws each as its own paragraph.
+  await opinionCard.getByRole('button', { name: 'Read Full Reply' }).click();
+  await expect(opinion.getByText('The order holds.', { exact: true })).toBeVisible();
+  await expect(opinion.getByText('Nothing else moves.', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opinion).toHaveCount(0);
 
   // The builder switched Planning off: the panel hides and the menu offers Show Plan Tasks.
   await page.getByRole('button', { name: 'More session actions' }).click();

@@ -9,7 +9,6 @@ import {
   PROJECT_COMMAND_MAX_CHARS,
   Rigor,
   SAVE_COPY_SETUP_TOOL,
-  unfoldCommand,
   type ProjectDto,
   type TaskInput,
 } from '@10db/contracts';
@@ -45,28 +44,8 @@ function stackAddress(appUrl: ProjectDto['appUrl']): string {
     : `which answers at ${appUrl} (the project's App Address).`;
 }
 
-/**
- * Whether copies already start and tear down their own app and the dev login has nothing of its own for a
- * copy: the setup is then only about the sign-in, and the saved app and teardown are handed back as they are.
- */
-export function isSignInOnly(
-  project: Pick<
-    ProjectDto,
-    'appStartCommand' | 'copiesRunApp' | 'copyTeardownCommand' | 'devLoginCommand'
-  >,
-): boolean {
-  return (
-    copyStartCommand(project) !== null &&
-    project.copyTeardownCommand !== null &&
-    project.devLoginCommand !== null &&
-    unfoldCommand(project.devLoginCommand) === null
-  );
-}
-
 /** What the brief is built from. */
 export interface CopySetupBrief {
-  /** The failure that sent the pass to setup was the dev login not signing in, not the app starting. */
-  readonly signInFailure?: boolean;
   readonly project: Pick<
     ProjectDto,
     | 'name'
@@ -105,20 +84,14 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
     `Run the app command until the app answers, then its teardown, then the app command once more, and hand over what worked. You have ${String(SETUP_BUDGET_MS / 60_000)} minutes.`,
     `Call ${SAVE_COPY_SETUP_TOOL} with appCommand and teardownCommand, and copyDevLoginCommand when you wrote one. Each is at most ${String(PROJECT_COMMAND_MAX_CHARS)} characters, so keep any proxy or script inside it short. Each must be exactly a command you ran that exited 0, run from the copy's root (not from a folder you moved into), the app command run after the teardown's latest run. If no way works, call ${CANNOT_SET_UP_COPY_TOOL} with what you tried and what stopped you, in plain sentences with no commands.`,
   ];
-  const signInOnly = brief.signInFailure === true && isSignInOnly(project);
   const saved = copyStartCommand(project);
   if (saved !== null) {
-    if (signInOnly)
-      paragraphs.push(
-        `10db already saved an app command and a teardown for ${project.name}'s copies, and the only thing missing is a sign-in that works in a copy. Don't repeat the app, teardown, app sequence: start the saved app once if your login needs it, write and run the copy dev login below, then hand over the saved commands unchanged as appCommand and teardownCommand and your login as copyDevLoginCommand. 10db starts the app itself and checks the sign-in before it saves anything. The saved app command:\n${saved}\nThe saved teardown:\n${project.copyTeardownCommand ?? ''}`,
-      );
     // Read before anything else: the saved command is the first thing to try, whatever the failure was.
-    else
-      paragraphs.splice(
-        1,
-        0,
-        `10db already saved an app command for ${project.name}'s copies. Before anything below, run it exactly as it is and let it take the time it needs: it may build a database, which takes minutes. A tool call has its own time limit (a shell tool may stop a call after two minutes by default): give the call the longest timeout the tool allows, so the exact command is the call that exits 0, and if it still stops, run it in the background with its output going to a log file under ${COPY_RUN_FOLDER_PREFIX}$TENDB_COPY_ID and read that log until the app answers or the command exits. Never judge the command failed because your own tool call timed out. If it brings the app up, keep it and its teardown unchanged: run the teardown and it again as below, and hand them over as they are. Change it only for a failure it shows, and say what you changed and why in your last message.\n${saved}`,
-      );
+    paragraphs.splice(
+      1,
+      0,
+      `10db already saved an app command for ${project.name}'s copies. Before anything below, run it exactly as it is and let it take the time it needs: it may build a database, which takes minutes. A tool call has its own time limit (a shell tool may stop a call after two minutes by default): give the call the longest timeout the tool allows, so the exact command is the call that exits 0, and if it still stops, run it in the background with its output going to a log file under ${COPY_RUN_FOLDER_PREFIX}$TENDB_COPY_ID and read that log until the app answers or the command exits. Never judge the command failed because your own tool call timed out. If it brings the app up, keep it and its teardown unchanged: run the teardown and it again as below, and hand them over as they are. Change it only for a failure it shows, and say what you changed and why in your last message.\n${saved}`,
+    );
   }
   if (project.devLoginCommand !== null) {
     paragraphs.push(

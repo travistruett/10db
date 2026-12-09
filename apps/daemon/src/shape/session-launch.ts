@@ -77,6 +77,11 @@ export interface ShapePrepareInput {
    * sandbox roots there, and the checkout is denied to it.
    */
   readonly checkout?: string;
+  /**
+   * The folder the session works in is one of 10db's own, not a repository (a second opinion's context folder
+   * with Repository unticked): no git dirs are read, and the builder's setup isn't opened. Read-only only.
+   */
+  readonly repository?: false;
   /** The limits 10db's judge stopped calls at, which the broker asks with the trust line's three answers. */
   readonly limits?: LimitNotes;
   /** A chat's session: the builder's no reaches it as a chat's denial text, which invites another way. */

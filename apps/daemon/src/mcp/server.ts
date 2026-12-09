@@ -47,7 +47,7 @@ import { ClaimWaits } from './claim-wait';
 import { CHAT_TOOL_DESCRIPTIONS } from './chat-tools';
 
 const SECOND_OPINION_TOOL_DESCRIPTION =
-  'Finish the second opinion and end the run: a verdict of one line, your findings (severity, text, and the plan row key when the finding is about a row, else null) and your full reply in Markdown. Call it once, last.';
+  'Finish the second opinion and end the run: a verdict of one line, your findings (severity, text, and the plan row key when the finding is about a row, else null) and your full reply in Markdown, with a blank line between paragraphs. Call it once, last.';
 import { SHAPE_TOOL_DESCRIPTIONS } from './shape-tools';
 import { browserTools } from './browser-tools';
 import { checkDesignTool, offersDesignCheck } from './design-check-tool';

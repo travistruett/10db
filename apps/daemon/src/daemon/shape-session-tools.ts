@@ -417,12 +417,14 @@ export function createShapePreparer(
     const opensReads = input.chat === true && input.relayOnly !== true;
     try {
       session = await deps.laneSandbox.forSession({
-        setup: setupPlan.input,
+        // A session sent no repository gets none of the builder's skill folders either.
+        ...(input.repository === false ? { repository: false } : { setup: setupPlan.input }),
         project:
           input.checkout === undefined ? project : projectAtCheckout(project, input.checkout),
         env: input.env,
-        // A conversation has no workstream: only the project's own rules hold.
-        rules: listPermissionRules(state.db, project.id, null),
+        // A conversation has no workstream: only the project's own rules hold. A session sent no
+        // repository gets none: a stored read path or host is the project's, not its context folder's.
+        rules: input.repository === false ? [] : listPermissionRules(state.db, project.id, null),
         resumeProviderSessionId: input.resumeProviderSessionId,
         configDir: sessionConfigDir(input.harness, input.env, homedir()),
         checkouts: allCheckouts(state.db),
