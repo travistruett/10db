@@ -36,28 +36,6 @@ export interface HandedSetup {
   readonly copyDevLoginCommand: string | null;
 }
 
-/** The app and teardown commands the project already saved for its copies. */
-export interface SavedCommands {
-  readonly appCommand: string;
-  readonly teardownCommand: string;
-}
-
-/**
- * Whether the handed app and teardown are, both unchanged, the pair the project saved, in a setup that is
- * only about the sign-in: they need no run of the session's own, because 10db's check starts the app itself
- * before it saves anything. One of them changed, and each is held to the session having run it.
- */
-function handsSavedPair(
-  input: { readonly appCommand: string; readonly teardownCommand: string },
-  saved: SavedCommands | null,
-): boolean {
-  return (
-    saved !== null &&
-    input.appCommand.trim() === saved.appCommand.trim() &&
-    input.teardownCommand.trim() === saved.teardownCommand.trim()
-  );
-}
-
 /** The project's commands as they stand, which a copy's are folded into. */
 export interface CurrentCommands {
   readonly appStartCommand: string | null;
@@ -91,7 +69,6 @@ export function takeHandOver(
   ran: readonly RanCommand[],
   input: SaveCopySetupInput,
   current: CurrentCommands,
-  saved: SavedCommands | null = null,
 ):
   | { readonly ok: true; readonly handed: HandedSetup }
   | { readonly ok: false; readonly refusal: string } {
@@ -106,7 +83,6 @@ export function takeHandOver(
     const real = realAccountProblem(copyDevLoginCommand);
     if (real !== null) return { ok: false, refusal: `Not saved. ${real}` };
   }
-  const savedPair = handsSavedPair({ appCommand, teardownCommand }, saved);
   const unrun = (
     [
       ['appCommand', appCommand],
@@ -116,17 +92,14 @@ export function takeHandOver(
         : [['copyDevLoginCommand', copyDevLoginCommand] as const]),
     ] as const
   )
-    .filter(
-      ([name, command]) =>
-        !(savedPair && name !== 'copyDevLoginCommand') && lastCleanRun(ran, command) < 0,
-    )
+    .filter(([, command]) => lastCleanRun(ran, command) < 0)
     .map(([name]) => name);
   if (unrun.length > 0)
     return {
       ok: false,
       refusal: `Not saved. ${unrun.join(' and ')} must be exactly a Bash command you ran in this session that exited 0. Run it as you will hand it over, then call ${SAVE_COPY_SETUP_TOOL} again.`,
     };
-  if (!savedPair && lastCleanRun(ran, appCommand) < lastRun(ran, teardownCommand))
+  if (lastCleanRun(ran, appCommand) < lastRun(ran, teardownCommand))
     return {
       ok: false,
       refusal: `Not saved. The teardown ran after the app command's latest clean run. Run the app command again after the teardown, then call ${SAVE_COPY_SETUP_TOOL} again.`,
@@ -178,8 +151,6 @@ export function cannotWords(
 export interface SetupHandOver {
   /** The session's recorded Bash calls. */
   commands(taskId: TaskId): readonly RanCommand[];
-  /** The project's saved app and teardown, when this setup is only for the copy's sign-in; else null. */
-  signInOnly(taskId: TaskId): SavedCommands | null;
   /** The commands of the setup task's project. */
   current(taskId: TaskId): CurrentCommands;
   /** Ends the session with commands to check; false when no session of that task is running. */
@@ -206,12 +177,7 @@ export function saveCopySetupTool(
     description: SAVE_COPY_SETUP_DESCRIPTION,
     schema: SaveCopySetupInput,
     run(input) {
-      const taken = takeHandOver(
-        handOver.commands(taskId),
-        input,
-        handOver.current(taskId),
-        handOver.signInOnly(taskId),
-      );
+      const taken = takeHandOver(handOver.commands(taskId), input, handOver.current(taskId));
       if (!taken.ok) return taken.refusal;
       if (!handOver.save(taskId, taken.handed))
         return 'The setup this session was part of has ended, so nothing was taken.';

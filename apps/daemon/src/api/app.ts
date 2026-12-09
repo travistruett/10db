@@ -2309,8 +2309,9 @@ export function createApp(deps: ApiDeps) {
     .post('/passes/:passId/abandon', async (c) =>
       c.json(await deps.services.abandonPass(PassId.parse(c.req.param('passId')))),
     )
-    .post('/passes/:passId/copy/retry', (c) => {
-      deps.services.retryPassCopy(PassId.parse(c.req.param('passId')));
+    .post('/passes/:passId/copy/retry', async (c) => {
+      const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));
+      deps.services.retryPassCopy(PassId.parse(c.req.param('passId')), body.answer);
       return c.body(null, 202);
     })
     .post('/passes/:passId/open-in-editor', async (c) => {

@@ -159,6 +159,7 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
       landed: [],
       startedAt: null,
       finishedAt: null,
+      usage: null,
     };
   };
 
@@ -357,6 +358,7 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
         landed: [],
         startedAt: deps.now().toISOString(),
         finishedAt: null,
+        usage: null,
       };
       state.write((ctx) => {
         for (const stored of earlier)

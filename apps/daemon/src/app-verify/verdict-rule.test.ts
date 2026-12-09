@@ -1,4 +1,4 @@
-import { SignInCheckState, VerifyStep, type AppVerdict } from '@10db/contracts';
+import { SignInCheckState, VerifyStep, verdictSentence, type AppVerdict } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ShotOutcome } from '../pictures';
 import {
@@ -9,7 +9,6 @@ import {
   shotStep,
   signInCheckStateOf,
   signInFailStep,
-  verdictSentence,
 } from './verdict-rule';
 
 // Value: protects=which step of an app's check failed, whether it blocks a pass's start, and how

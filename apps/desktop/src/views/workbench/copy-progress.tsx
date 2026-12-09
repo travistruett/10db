@@ -1,6 +1,9 @@
 import {
   PassCopyState,
   PassCopyStep,
+  AppStartChoice,
+  PassCopyWaitKind,
+  type AppAnswer,
   type PassDto,
   type ProjectViewDto,
   type QueueWait,
@@ -9,6 +12,7 @@ import { Button, Code, Collapse, Group, Paper, Stack, Text } from '@mantine/core
 import { useState } from 'react';
 import { withoutTerminalCodes } from '../../conversation';
 import { usePassCopyLog } from '../../daemon/pass-queries';
+import { AppBudgetAskView } from '../../shell/app-budget-ask';
 import { useNow } from '../../shell/relative';
 import {
   COPY_STEPS,
@@ -28,7 +32,7 @@ export interface CopyProgressProps {
   /** The 10db.json setup action running in the copy now (`PassViewDto.copySetupAction`); null for none. */
   readonly setupAction: string | null;
   /** Try Again, and the start after Allow Localhost is on: the copy goes on from where it stopped. */
-  readonly onRetry: () => Promise<unknown>;
+  readonly onRetry: (answer?: AppAnswer) => Promise<unknown>;
   /** Allow Localhost on for the project (`PATCH /projects/:id`). */
   readonly onAllowLocalhost: () => Promise<unknown>;
   /** Discards the pass. */
@@ -38,23 +42,6 @@ export interface CopyProgressProps {
 /** A failure before the app is started: its own sentence says all there is to say. */
 const isOwnSentence = (step: PassCopyStep | null): boolean =>
   step === PassCopyStep.Cut || step === PassCopyStep.Install || step === PassCopyStep.SetupAction;
-
-/**
- * When each state of the copy was first drawn, or its stage within the state last changed (it stopped
- * waiting in the queue, or its setup action gave way to its app), so the running one says how long it
- * has worked, never how long it waited.
- */
-function useStateSince(state: PassCopyState, stage: string, now: number) {
-  const [seen, setSeen] = useState<{
-    state: PassCopyState;
-    stage: string;
-    at: number;
-    went: ReadonlySet<PassCopyState>;
-  }>({ state, stage, at: now, went: new Set([state]) });
-  if (seen.state !== state || seen.stage !== stage)
-    setSeen({ state, stage, at: now, went: new Set(seen.went).add(state) });
-  return seen;
-}
 
 /**
  * The start page's card while a pass's copy is made ready (spec §8): a line for each state reached with the
@@ -67,11 +54,9 @@ export function CopyProgress(props: CopyProgressProps) {
   const now = useNow(1000);
   // The setup action runs while the copy reads `starting`; any other state has left it behind.
   const inSetup = copy.state === PassCopyState.Starting ? setupAction : null;
-  const { at: since, went } = useStateSince(
-    copy.state,
-    `${wait === null ? 'working' : 'waiting'}:${inSetup === null ? 'step' : 'setup'}`,
-    now,
-  );
+  // The daemon says when the copy entered its state, so reopening the Workbench never restarts the clock.
+  const since = Date.parse(copy.phaseAt ?? copy.startedAt ?? '') || now;
+  const memory = copy.wait?.kind === PassCopyWaitKind.Memory ? copy.wait : null;
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (job: () => Promise<unknown>) => {
@@ -161,17 +146,22 @@ export function CopyProgress(props: CopyProgressProps) {
   }
   const current = stepIndexOf(copy.state);
   // A step the queue holds says how long it has waited, not how long it has run.
-  const waited = wait === null ? null : elapsedWords(now - Date.parse(wait.since));
+  const waitSince = wait?.since ?? memory?.since ?? null;
+  const waited = waitSince === null ? null : elapsedWords(now - Date.parse(waitSince));
   const elapsed =
-    wait === null ? elapsedWords(now - since) : waited === null ? 'waiting' : `waiting ${waited}`;
+    wait === null && memory === null
+      ? elapsedWords(now - since)
+      : waited === null
+        ? 'waiting'
+        : `waiting ${waited}`;
   const usual = usualWords(copy, project.name, now);
   // A copy shows the setup and the put-back only when it reaches them; the rest always, then Ready.
   const shown = COPY_STEPS.filter(
     (step, n) =>
       (step.state !== PassCopyState.SettingUp && step.state !== PassCopyState.PuttingBack) ||
-      n <= current ||
-      went.has(step.state),
+      n === current,
   );
+
   const at = shown.findIndex((step) => step.state === COPY_STEPS[current]?.state);
   const stateSteps: Step[] = shown.map((step, n) => ({
     key: step.state,
@@ -181,7 +171,7 @@ export function CopyProgress(props: CopyProgressProps) {
         ? StepState.Done
         : n > at || inSetup !== null
           ? StepState.Todo
-          : wait === null
+          : wait === null && memory === null
             ? StepState.Running
             : StepState.Waiting,
     detail: n === at && inSetup === null ? elapsed : null,
@@ -216,11 +206,37 @@ export function CopyProgress(props: CopyProgressProps) {
         <Text size="sm" role="status">
           {inSetup !== null
             ? SETUP_ACTION_STEP.words(inSetup)
-            : wait === null
-              ? COPY_STEPS[current]?.words(project.name, copy.dependencies)
-              : copyWaitWords(wait, project.name)}
+            : memory !== null
+              ? `Waiting for memory: ${memory.ask?.sentence ?? 'starting when another copy app stops or memory frees up.'}`
+              : wait === null
+                ? COPY_STEPS[current]?.words(project.name, copy.dependencies)
+                : copyWaitWords(wait, project.name)}
         </Text>
-        {usual === null || wait !== null ? null : (
+        {memory !== null && memory.ask === null ? (
+          <Button
+            variant="default"
+            size="xs"
+            loading={busy}
+            onClick={() => {
+              void run(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
+            }}
+          >
+            Cancel
+          </Button>
+        ) : null}
+        {memory?.ask == null ? null : (
+          <AppBudgetAskView
+            ask={memory.ask}
+            busy={busy}
+            onAnswer={(answer) => {
+              void run(() => onRetry(answer));
+            }}
+            onCancel={() => {
+              void run(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
+            }}
+          />
+        )}
+        {usual === null || wait !== null || memory !== null ? null : (
           <Text size="xs" c="dimmed">
             {usual}
           </Text>

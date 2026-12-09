@@ -29,8 +29,12 @@ let project: ProjectDto;
 let flags: { title: string }[];
 let notices: { line: string }[];
 
+let clock: ManualClock;
+let retired: ConversationId[];
+
 beforeEach(() => {
-  const clock = new ManualClock();
+  clock = new ManualClock();
+  retired = [];
   ({ store, close: closeStore } = createTestStore(() => clock.now()));
   state = createStateStore(store, createEventBus());
   project = seedProject(store);
@@ -43,7 +47,10 @@ beforeEach(() => {
     engine: {
       queued: () => undefined,
       unretire: () => undefined,
-      retire: () => Promise.resolve(),
+      retire: (id) => {
+        retired.push(id);
+        return Promise.resolve();
+      },
       stop: () => Promise.resolve(),
     },
     inbox: {
@@ -105,6 +112,15 @@ describe('a Radar run', () => {
       FindingState.Open,
     ]);
     expect(() => runs.fileReport(conversationId, reportOf())).toThrow(/already ended/);
+    // The filing call is inside the turn whose result carries the session's usage: retired once it ends.
+    clock.advance(0);
+    expect(retired).toEqual([]);
+    const conv = conversationOf(state.db, { kind: ConversationOwnerKind.Radar, id: started.id });
+    if (conv === null) throw new Error('no conversation');
+    runs.turnEnded(conv, { how: 'complete', starters: [] });
+    clock.advance(0);
+    expect(retired).toEqual([conversationId]);
+    expect(runs.run(started.id).state).toBe(ResearchRunState.Filed);
   });
 
   it('fails a run whose turn ends without a report', () => {

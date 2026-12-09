@@ -39,7 +39,12 @@ import {
   type SandboxedMcpServer,
   type StdioMcpServer,
 } from './mcp-sandbox';
-import { buildLaneProfile, readListOverSandboxRoots, type LaneSandboxSettings } from './profile';
+import {
+  buildLaneProfile,
+  readListOverSandboxRoots,
+  SandboxProfileError,
+  type LaneSandboxSettings,
+} from './profile';
 import {
   laneRootsOf,
   projectAccess,
@@ -234,6 +239,11 @@ export interface LaneSessionInput {
    * It never gets the Docker socket, whatever the project's switch says.
    */
   readonly readOnly?: boolean;
+  /**
+   * The project's folder is one of 10db's own, not a repository (a second opinion's context folder): no git
+   * dirs are read for it. Only a read-only session may ask for it, so nothing in it is written.
+   */
+  readonly repository?: false;
   /** A chat's session may run a command outside its sandbox when the hook and the builder allow it. */
   readonly allowUnsandboxedCommands?: boolean;
   /**
@@ -505,6 +515,12 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
   const ledgers = deps.ledgers ?? createLedgerSweep(filesRoot, processDeps);
   return {
     async forSession(input) {
+      // Its git state goes unread, so nothing may write the folder.
+      if (input.repository === false && input.readOnly !== true)
+        throw new SandboxProfileError(
+          'checkout',
+          `a folder that is not a repository is opened only to a read-only session: ${input.project.repoPath}`,
+        );
       const now = (): number => deps.clock?.now().getTime() ?? Date.now();
       // A container that last started before this is never the session's.
       const sessionStart = now();
@@ -519,6 +535,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           rules: input.rules,
           configDirs: [input.configDir],
           checkouts: input.checkouts,
+          ...(input.repository === false ? { repository: false } : {}),
         },
       );
       const { checkout, toolchain, readList } = access;
