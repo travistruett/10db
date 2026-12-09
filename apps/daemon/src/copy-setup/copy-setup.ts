@@ -52,11 +52,11 @@ import {
 } from '../preview';
 import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
-import { copySetupTask, isSignInOnly, SETUP_BUDGET_MS } from './brief';
+import { copySetupTask, SETUP_BUDGET_MS } from './brief';
 import { restoreCopyToStart, seededByTheCut } from './restore';
 import { chargeSetupClock, SETUP_CLOCK_START, type SetupClock } from './setup-clock';
 import { ranCommands, type RanCommand } from './session-calls';
-import { cannotWords, type HandedSetup, type SavedCommands, type SetupHandOver } from './tools';
+import { cannotWords, type HandedSetup, type SetupHandOver } from './tools';
 
 // The seam between a pass's copy and the session that works out how to start a stack project's app in it
 // (spec §5.3). `run` makes the setup task, runs its lane in the pass's copy, and, whatever the lane did, puts
@@ -64,8 +64,6 @@ import { cannotWords, type HandedSetup, type SavedCommands, type SetupHandOver }
 // them in that fresh copy.
 
 export interface CopySetupStart {
-  /** The failure was the dev login not signing in at an app that answers; false when the app did not start. */
-  readonly signIn?: boolean;
   readonly failure: { readonly problem: string; readonly tail: string } | null;
 }
 
@@ -211,8 +209,6 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
   const statusAt = deps.statusAt ?? appStatusAt;
   /** The sessions in flight: what each one's tool call ends it with. */
   const sessions = new Map<TaskId, (ended: Ended) => void>();
-  /** Per setup task, the saved commands it may hand back as they are: set when only the sign-in is missing. */
-  const signInOnly = new Map<TaskId, SavedCommands>();
 
   function end(taskId: TaskId, ended: Ended): boolean {
     const finish = sessions.get(taskId);
@@ -382,7 +378,6 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       project,
       port,
       failure: start.failure,
-      signInFailure: start.signIn === true,
     });
     if (task === null) return cannot(`${project.name} has no area for a setup session to work in`);
     const made = deps.state.write((w) => {
@@ -406,25 +401,10 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       );
       return row.id;
     });
-    if (
-      start.signIn === true &&
-      isSignInOnly(project) &&
-      project.appStartCommand !== null &&
-      project.copyTeardownCommand !== null
-    )
-      signInOnly.set(made, {
-        appCommand: project.appStartCommand,
-        teardownCommand: project.copyTeardownCommand,
-      });
     deps.onWorkQueued();
     deps.logger.info({ passId, taskId: made }, 'copy setup session started');
 
-    let ended: Ended;
-    try {
-      ended = await sessionEnded(made, signal);
-    } finally {
-      signInOnly.delete(made);
-    }
+    const ended = await sessionEnded(made, signal);
     // Read before the lane is dropped: what it ran is what the outcome is decided from.
     const ran = ranCommands(db, made);
     await dropTask(made);
@@ -620,7 +600,6 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
   return {
     run,
     commands: (taskId) => ranCommands(db, taskId),
-    signInOnly: (taskId) => signInOnly.get(taskId) ?? null,
     current: (taskId) => getProject(db, getTask(db, taskId).projectId),
     save: (taskId, handed) => end(taskId, { kind: 'saved', input: handed }),
     cannot: (taskId, input) => end(taskId, { kind: 'cannot', input }),

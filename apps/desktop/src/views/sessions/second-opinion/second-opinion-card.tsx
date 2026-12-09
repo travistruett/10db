@@ -7,6 +7,7 @@ import {
   useAskSecondOpinionAgain,
   useCancelSecondOpinion,
 } from '../../../daemon/second-opinion-queries';
+import { formatTokens, formatUsd } from '../../settings/accounts/usage-text';
 import classes from './second-opinion-card.module.css';
 import { LENS_LABEL, leftOutLine, opinionTitle } from './second-opinion-words';
 
@@ -60,6 +61,16 @@ function Facts({
       {[accountLabel, at === null ? null : dayjs(at).format('HH:mm'), LENS_LABEL[opinion.lens]]
         .filter((part) => part !== null)
         .join(' · ')}
+    </Text>
+  );
+}
+
+/** What the answer used; a plan bills no dollars, and the line says so rather than showing a cost of nothing. */
+function Usage({ usage }: { readonly usage: NonNullable<SecondOpinionBody['usage']> }) {
+  return (
+    <Text size="xs" c="dimmed" mt="xs">
+      {formatTokens(usage.tokens)} tokens ·{' '}
+      {usage.costUsd === null ? 'the provider reports no cost' : formatUsd(usage.costUsd)}
     </Text>
   );
 }
@@ -244,6 +255,7 @@ export function SecondOpinionCard({
               {left}
             </Text>
           )}
+          {opinion.usage === null ? null : <Usage usage={opinion.usage} />}
           <Group gap="xs" mt="sm" align="flex-start" wrap="nowrap">
             {opinion.reply === null ? null : <FullReply reply={opinion.reply} />}
             <AskAgain opinion={opinion} />

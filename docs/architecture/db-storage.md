@@ -79,6 +79,9 @@ these stores. Add a line here when a migration adds or changes a store.
   `putItem` stores an item under a caller's id, or updates it there. The explore queue is read from rows:
   `listQueuedTurnStarters` (builder messages and prompted presses neither pushed nor delivered) and
   `listPushedTurnStarters` (handed to a session, not taken); `openTurnMarker` is the open "Send now" line.
+  Migration 0178 (generated) adds the partial index `conversation_items_second_opinion_idx`
+  (`created_at, seq WHERE kind = 'second_opinion'`), read at boot by `listRunningSecondOpinionItems` for the second
+  opinions a restart left Running.
 - Skipped calls, migration 0081 (generated; trust line §5, T4): `skipped_actions` (what an unattended lane skipped
   or was answered at once: tool, tool use id, `call_key`, summary and whether it was cut, `SkipKind`, `limit_name`
   rather than the reserved `limit`, reason, source; a record) keeps one row per `tool_use_id` in a run through a
@@ -376,3 +379,4 @@ Built (migration 0176, custom; `decisions/2026-12-08-an-update-waits-behind-a-bu
   so an install that updated by itself keeps doing so. A fresh database gets no row, and a stored choice is
   left as it is.
 - Second opinions (no migration; decision `decisions/2026-12-08-a-second-opinion-runs-read-only-on-the-account-the-builder-picks.md`): a `second_opinion` conversation item (`ConversationItemKind.SecondOpinion`) in the asking chat's conversation holds the opinion's `SecondOpinionBody` as JSON and is updated in place as it moves; its id is the `SecondOpinionId`. The reviewer's conversation has owner kind `second_opinion` (`ConversationOwnerKind.SecondOpinion`) and the same id as `ownerId`, is accounted to the account the builder picked, and is retired when the run settles. Both columns are free text with no CHECK.
+- A pass's copy check, migration 0178 (generated; `decisions/2026-12-08-a-pass-is-ready-when-its-app-answers.md`): `passes.copy_verdict` (json `AppVerdict`, the check of the app after it answers; null while one runs or none has), `copy_phase_at` (when the copy entered its state; written on insert and by `patchPassCopy` when the state changes) and `copy_wait` (json `PassCopyWait`: `cut_queue`, `localhost` or `memory` with its ask). `copy_verdict` and `copy_wait` are read through zod: a value that does not parse reads as null. Three added columns, no index and no backfill.

@@ -2,6 +2,7 @@ import {
   AreaRole,
   PassState,
   passHoldsTasks,
+  type AppAnswer,
   type InboxItemDto,
   type PageRow,
   type PassJoinRequest,
@@ -13,7 +14,7 @@ import {
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
-import { ActionIcon, Button, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -53,6 +54,8 @@ import type { PassWorkspaceProps } from './pass-workspace-props';
 import { WorkbenchSetup } from './setup/workbench-setup';
 import { WorkbenchSetupModal } from './setup/setup-modal';
 import { newPagesOf } from './setup/setup-rules';
+import { WorkItOut } from '../onboarding/work-it-out';
+import { WorkItOutLine } from '../onboarding/work-it-out-line';
 import { StartPass } from './start-pass';
 import type { WorkbenchSearch } from './workbench-search';
 
@@ -115,7 +118,7 @@ export interface WorkbenchActions {
   /** Abandons the open pass. */
   readonly abandon: () => Promise<unknown>;
   /** Goes on with the pass's copy from where it stopped: `POST /passes/:passId/copy/retry`. */
-  readonly retryCopy: () => Promise<unknown>;
+  readonly retryCopy: (answer?: AppAnswer) => Promise<unknown>;
   /** Turns Allow Localhost on for the project: `PATCH /projects/:projectId`. */
   readonly allowLocalhost: () => Promise<unknown>;
   /** Reads the repository for pages again: `POST /projects/:projectId/workbench-setup`. */
@@ -166,6 +169,21 @@ function closeFinished(before: PassDto | null, after: PassDto | null): PassDto |
  * while no pass is open, else the pass's header over its workspace.
  */
 export function WorkbenchScreen(props: WorkbenchScreenProps) {
+  // The checklist follows the address, above whichever state the Workbench is in: a notification, a card or the
+  // start page's line opens it, whether or not a pass is open.
+  return (
+    <>
+      {props.search.workItOut === true ? (
+        <Paper withBorder radius="md" px="md" py="sm" mb="md" aria-label="Work It Out">
+          <WorkItOut projectId={props.project.id} place="workbench" />
+        </Paper>
+      ) : null}
+      <WorkbenchBody {...props} />
+    </>
+  );
+}
+
+function WorkbenchBody(props: WorkbenchScreenProps) {
   const { project, live, start, tasks, inbox, search, goalPages, now, newPages } = props;
   const { onSelect, renderWorkspace, actions } = props;
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -188,7 +206,13 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
   const loading = <PageLoading shape={PageLoadingShape.List} label="Loading the pages" />;
   // A pass already open, a task's pass of one among them, is shown even where the project names no page.
   const holding = live != null && passHoldsTasks(live.pass.state);
-  if (!hasPages && !holding) return <WorkbenchSetup project={project} />;
+  if (!hasPages && !holding)
+    return (
+      <Stack gap="md">
+        <WorkItOutLine projectId={project.id} open={search.workItOut === true} />
+        <WorkbenchSetup project={project} />
+      </Stack>
+    );
   // The header is known before the data, so it draws while the pass is read.
   if (live === undefined)
     return (
@@ -263,6 +287,7 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
             tasks={tasks}
             initial={{ pages: goalPages, taskIds: search.tasks ?? [] }}
             goalId={search.goal ?? null}
+            workItOut={search.workItOut === true}
             now={now}
             onStart={(request) => {
               opening.mutate(request);
@@ -294,6 +319,7 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
         onAbandon={() => {
           setDialog('abandon');
         }}
+        onRetryCopy={actions.retryCopy}
       />
       <HeaderNotices view={live} inbox={inbox} />
       {renderWorkspace({
@@ -411,7 +437,8 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
     start: (request) => opening.mutateAsync(request),
     addPages: (request) => adding.mutateAsync({ passId: passId(), request }),
     abandon: () => abandoning.mutateAsync(passId()),
-    retryCopy: () => retrying.mutateAsync(passId()),
+    retryCopy: (answer) =>
+      retrying.mutateAsync({ passId: passId(), ...(answer === undefined ? {} : { answer }) }),
     allowLocalhost: () => patching.mutateAsync({ sandboxLoopback: true }),
     findPages: () => queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) }),
   };

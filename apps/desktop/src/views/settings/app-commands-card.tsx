@@ -15,6 +15,7 @@ import {
 } from '../../daemon/screen-queries';
 import { AppBudgetAskView } from '../../shell/app-budget-ask';
 import { fromNow, useNow } from '../../shell/relative';
+import { WorkItOut } from '../onboarding/work-it-out';
 import { AppPreviewHealthLine } from './app-preview-health-line';
 import { settingsCommands } from './general-values';
 import { MONO_INPUT, type useProjectFields } from './project-fields-state';
@@ -279,6 +280,9 @@ export function AppCommandsCard({
       title="App Commands"
       description="One command each to start your app, sign in and tear a copy down."
     >
+      <Box px="md" py="sm">
+        <WorkItOut projectId={project.id} place="settings" />
+      </Box>
       <Box px="md" py="sm">
         <AppPreviewHealthLine projectId={project.id} />
       </Box>

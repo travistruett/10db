@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "projectId": {
+      "type": "string",
+      "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "running": {
+      "type": "boolean"
+    },
+    "state": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "noticing",
+            "proving",
+            "repairing",
+            "proved",
+            "failed",
+            "committed",
+            "no_app"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "health": {
+      "type": "string",
+      "enum": [
+        "working",
+        "failing",
+        "unchecked",
+        "off"
+      ]
+    }
+  },
+  "required": [
+    "projectId",
+    "running",
+    "state",
+    "health"
+  ],
+  "additionalProperties": false
+}

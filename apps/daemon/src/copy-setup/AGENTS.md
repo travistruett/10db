@@ -85,10 +85,5 @@ commands once and 10db saves them after checking them itself.
   so the lane the scheduler launched does not park at the load guard. The setup clock does not charge a lane
   parked at a hold (`waitsAtHold`). A self-update does not drain while a pass copy is making, setting up or
   starting (`self-update/AGENTS.md`).
-- **A sign-in-only setup** (`isSignInOnly`: a start command copies run (`copyStartCommand`) and a teardown, a project
-  dev login with no copy branch (`unfoldCommand`), and the failure that sent the pass to setup was the dev login not signing in at an app that answered,
-  `CopySetupStart.signIn`; a setup resumed after a restart is briefed as for an app that did not start) hands the saved app and teardown back unchanged: `takeHandOver` relaxes the run and order checks only when the
-  handed app and teardown both equal the saved pair, else each needs a clean run of the session's own; the copy dev
-  login always does, and 10db's own check starts the app and verifies the sign-in before saving anything.
 - `session-calls.ts` reads a command by both harnesses' names: Claude Code records `Bash`, Codex records `command` (`CODEX_COMMAND`, whose script `unwrapShell` unwraps). A new harness adds its own command tool's name.
 - A setup lane's launch brings no base into the copy (`baseFirst` skips it): the copy stays at the pass's start commit, which its teardown is pinned to, and Discard's teardown fails once the copy has moved off it.

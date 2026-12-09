@@ -1,5 +1,7 @@
+import type { ProjectDto } from '@10db/contracts';
 import { Box } from '@mantine/core';
 import { Outlet, useNavigate } from '@tanstack/react-router';
+import { useState } from 'react';
 import { useNewSessionKey } from './use-new-session-key';
 import { usePreviewBeat } from './use-preview-beat';
 import { useDaemonStatus } from '../daemon/provider';
@@ -26,14 +28,24 @@ function FullLayout() {
   const status = useDaemonStatus();
   const { projects, select } = useSelectedProject();
   const navigate = useNavigate();
+  const [created, setCreated] = useState<ProjectDto | null>(null);
   // The first run replaces the shell only once the list has loaded empty on a live connection; while
   // it loads, or the daemon connects or reconnects, the shell shows (the title row's pill says it is reconnecting).
-  if (status.kind === 'connected' && projects.isSuccess && projects.data.length === 0) {
+  // The first run also stays while it shows the checklist of the project it just added.
+  if (
+    created !== null ||
+    (status.kind === 'connected' && projects.isSuccess && projects.data.length === 0)
+  ) {
     return (
       <>
         <FirstRun
+          created={created}
           onCreated={(project) => {
             select(project.id);
+            setCreated(project);
+          }}
+          onDone={() => {
+            setCreated(null);
             void navigate({ to: '/board' });
           }}
         />

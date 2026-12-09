@@ -15,6 +15,14 @@
   Because 10db inlines them, a lane's env sets `CLAUDE_CODE_DISABLE_CLAUDE_MDS`
   (`sessions/claude-query-options.ts`), so an unsandboxed lane, which loads `project` settings, does not
   load CLAUDE.md and the rules a second time.
+- A chat's instructions expand `@path` imports as Claude Code does (`imports.ts`; `readChatInstructions`); a lane's,
+  reviewer's, Radar's and reporter's pass no `imports` and stay byte-identical. One judge, `importRefusal`, takes the
+  chat's own `FileAccessContext` (a Full access relay's is the judging-only `ShapePrepared.importAccess`), so an import
+  reads what the chat's Read would and never a secret, a protected file or a toolchain secret; only the builder's
+  `~/.claude/**.md` is read whatever else is closed. A file in lane-writable ground imports only from inside its own
+  checkout, a repo file only from inside its project, and a link into lane-writable ground is left out. Depth is
+  `IMPORT_MAX_DEPTH`, each real file once per text, and each target counts against the prompt's size cap. What is
+  left out becomes one `(10db left out @path: why)` line. Trust's list shows files without their imports.
 - The builder's own MCP servers (`your-mcp-*.ts`): `readYourMcpConfig` reads `~/.claude.json`, `~/.codex/config.toml`
   and the enabled plugins' servers; `yourMcpConfigHash` is what an approval covers (secret-named env values and
   URLs with userinfo are masked); `planYourMcp` and `yourMcpForSession` plan one session's servers from the

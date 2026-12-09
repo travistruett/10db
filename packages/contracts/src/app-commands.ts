@@ -9,7 +9,7 @@ import { inOwnShell } from './own-shell';
 // which copy it runs for (`TENDB_COPY_ID`, unset in the builder's own folder), where the app answers
 // (`TENDB_APP_URL`) and the port (`PORT`), and adapts by itself.
 
-export { PROJECT_COMMAND_MAX_CHARS } from './project-file-action';
+export { PROJECT_COMMAND_MAX_CHARS } from './project-command-length';
 
 /**
  * What each of a project's commands is for: its three app commands, and the setup action only the

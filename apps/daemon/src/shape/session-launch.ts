@@ -8,7 +8,7 @@ import type {
 } from '@10db/contracts';
 import type { AccountExpectation } from '../environment';
 import type { LimitNotes, ReadRequest, WaitObserver } from '../inbox';
-import type { LaneSandboxSpec, SessionSetup } from '../sandbox';
+import type { FileAccessContext, LaneSandboxSpec, OpenReads, SessionSetup } from '../sandbox';
 import type { SessionMcpServer, ToolDecision, ToolRequest, YourSessionServer } from '../sessions';
 import type { ShapeAccess } from './confinement';
 
@@ -77,10 +77,21 @@ export interface ShapePrepareInput {
    * sandbox roots there, and the checkout is denied to it.
    */
   readonly checkout?: string;
+  /**
+   * The folder the session works in is one of 10db's own, not a repository (a second opinion's context folder
+   * with Repository unticked): no git dirs are read, and the builder's setup isn't opened. Read-only only.
+   */
+  readonly repository?: false;
   /** The limits 10db's judge stopped calls at, which the broker asks with the trust line's three answers. */
   readonly limits?: LimitNotes;
   /** A chat's session: the builder's no reaches it as a chat's denial text, which invites another way. */
   readonly chat?: true;
+  /**
+   * A Full access chat's relay: the sandbox is built only to launch the builder's servers and copy their plugins,
+   * so no open read profile is made. The walk still runs, to judge the relayed instructions' imports on the
+   * same read set as a sandboxed chat's (`ShapePrepared.importAccess`).
+   */
+  readonly relayOnly?: true;
   /**
    * Set only by a chat that is not Full access: its sandbox lets a command ask to run outside it, the
    * broker asks the builder, and `mayRun` says why the call may not (null: it may) at the call and at the yes.
@@ -112,6 +123,21 @@ export interface ShapePrepareInput {
 export interface ShapePrepared {
   /** Null when the sandbox could not be built: the session then runs no command and has no project server. */
   readonly sandbox: LaneSandboxSpec | null;
+  /** The read set the session's commands open (an attended chat's open base), or null: a closed profile. */
+  readonly openReads: OpenReads | null;
+  /**
+   * With `openReads`, the secrets the sandbox closes that the open set doesn't list: the toolchain's secret files
+   * and the patterns for versions installed later. The chat's file tools close them as its commands are.
+   */
+  readonly openReadsSecrets?: {
+    readonly files: readonly string[];
+    readonly patterns: readonly string[];
+  };
+  /**
+   * A Full access relay's judging-only context: the session's file-tool context with the open read set, for the
+   * imports of its relayed instructions. Absent everywhere else, where `canUseTool` and the sandbox judge.
+   */
+  readonly importAccess?: FileAccessContext;
   /** How the PreToolUse hook judges the session's commands; present with the sandbox. */
   readonly commands?: NonNullable<ShapeAccess['commands']>;
   readonly projectMcpServers: Readonly<Record<string, SessionMcpServer>>;

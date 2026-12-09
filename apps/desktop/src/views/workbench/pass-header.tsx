@@ -6,6 +6,7 @@ import {
   PassNoticeKind,
   PassSignOff,
   PassState,
+  type AppAnswer,
   type InboxItemDto,
   type PassViewDto,
   type ProjectViewDto,
@@ -22,6 +23,7 @@ import { PageStatus, pageStatus } from './page-status';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { TitleRow } from '../../shell/title-row';
 import { passTitle } from './pass-title';
+import { PicturesLine } from './pictures-line';
 import { medianTurnMinutes, timingLine } from './timing';
 import classes from './pass-header.module.css';
 
@@ -68,6 +70,8 @@ export interface PassHeaderProps extends PassActions {
   readonly now: number;
   /** Open Pull Request, shown once a page is signed off; without it there is none. */
   readonly pullRequest?: ReactNode;
+  /** Checks the copy's app again, or answers the memory ask the header shows. */
+  readonly onRetryCopy: (answer?: AppAnswer) => Promise<unknown>;
 }
 
 /** When each open question or permission of the pass's pages was raised. */
@@ -231,6 +235,7 @@ export function PassHeader(props: PassHeaderProps) {
           stopped: view.notices.some((notice) => notice.kind === PassNoticeKind.Close),
         }}
       />
+      <PicturesLine pass={view.pass} onRetry={props.onRetryCopy} />
       {hint === null ? null : (
         <Text size="xs" c="dimmed">
           {hint}

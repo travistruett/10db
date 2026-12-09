@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ACTIVE_STATES,
+  type AppAnswer,
   AreaRole,
   endedOnBranch,
   JudgeDecision,
@@ -78,6 +79,7 @@ import {
   requireProjectHarness,
   harnessesOf,
   signInHarnessOf,
+  OnboardingWhy,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -261,6 +263,7 @@ import type { Git } from '../git';
 import { coverageSubjects, sumCoverage, type WatchpointCoverageReader } from '../watchpoints';
 import { hazardAssessmentDto, type HazardAssessor } from '../hazards';
 import {
+  clearOnboardingCard,
   clearUnprovenSignInCard,
   createActivityActions,
   earlierMcpApproval,
@@ -319,6 +322,7 @@ import {
   startTaskWithPlan,
 } from '../team';
 import { lastCommandRuns, readProofShot, type Pictures } from '../pictures';
+import type { Onboarding } from '../onboarding';
 import type { Preview, RunningPassApps } from '../preview';
 import { refreshProjectFile } from '../project-file';
 import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
@@ -499,6 +503,8 @@ export function createServices(deps: {
   readonly appRuntime: Pick<AppRuntime, 'resources' | 'seen'>;
   /** A project's App Preview health line. */
   readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
+  /** What 10db works out of a project's app: its run, started when a project is added. */
+  readonly onboarding: Onboarding;
   readonly dataDir: string;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
@@ -523,8 +529,8 @@ export function createServices(deps: {
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
   readonly abandonPass: (passId: PassId) => Promise<PassAbandonedDto>;
   readonly openPassInEditor: (passId: PassId, signal: AbortSignal) => Promise<void>;
-  /** Try Again on a pass whose copy failed: queues the copy again from the step that failed. */
-  readonly retryPassCopy: (passId: PassId) => void;
+  /** Try Again on a pass's copy: queues it again from the step that failed, answers its ask or checks it again. */
+  readonly retryPassCopy: (passId: PassId, answer?: AppAnswer) => void;
   /** Adds pages to an open pass in the project's delivery queue (`joinPass` with its lease and put-back). */
   readonly joinPass: (passId: PassId, input: PassJoinRequest) => Promise<PassJoined>;
   /** Discards a task's saved Workbench work in its project's delivery queue. */
@@ -861,6 +867,10 @@ export function createServices(deps: {
       deps.state.write((ctx) => {
         archiveProject(ctx, projectId);
       });
+      // Its run, copy, picture and record go with it.
+      deps.onboarding.forget(projectId).catch((error: unknown) => {
+        deps.log.warn({ err: error, projectId }, 'onboarding could not forget an archived project');
+      });
       // A live eval is the builder's spend in this checkout: it ends with the project's work, its stop command run
       // in the background. Both always run, so a sweep that fails to stop never leaves its live run going; each
       // settles on its own and its failure is the stop's own to record.
@@ -920,6 +930,8 @@ export function createServices(deps: {
       await refreshProjectFile(projectFiles, project.id);
       // The registries the project's own files name are allowed from the start; reading them runs nothing.
       allowFoundHosts(deps.state, project.id, await findRegistryHosts(project.repoPath));
+      // Add Project finishes at once: the run reads the repository behind it.
+      deps.onboarding.start(project.id, OnboardingWhy.AddProject, { repair: true });
       return getProject(db, project.id);
     },
     listTasks: (projectId) => listTasks(db, projectId),
@@ -1125,8 +1137,8 @@ export function createServices(deps: {
       return deps.abandonPass(passId);
     },
     openPassInEditor: (passId, signal) => deps.openPassInEditor(passId, signal),
-    retryPassCopy: (passId) => {
-      deps.retryPassCopy(passId);
+    retryPassCopy: (passId, answer) => {
+      deps.retryPassCopy(passId, answer);
     },
     livePasses: () => livePassViews(db, waitOf, setupActionOf),
     passStart: (projectId) =>
@@ -1617,6 +1629,52 @@ export function createServices(deps: {
       if (shot === null) throw new NotFoundError('signed-in picture', projectId);
       return new Uint8Array(shot.png);
     },
+    onboardingRun: (projectId) => {
+      getProject(db, projectId);
+      return deps.onboarding.get(projectId);
+    },
+    startOnboarding: (projectId, body) => {
+      getProject(db, projectId);
+      return deps.onboarding.start(projectId, OnboardingWhy.WorkItOut, body);
+    },
+    backgroundOnboarding: (projectId) => {
+      getProject(db, projectId);
+      deps.onboarding.background(projectId);
+    },
+    retryOnboarding: (projectId) => {
+      getProject(db, projectId);
+      return deps.onboarding.retry(projectId);
+    },
+    notNowOnboarding: (projectId) => {
+      getProject(db, projectId);
+      deps.onboarding.notNow(projectId);
+      clearOnboardingCard({ state: deps.state, inbox: deps.inbox }, projectId, 'Not now');
+    },
+    stopOnboarding: (projectId) => {
+      getProject(db, projectId);
+      return deps.onboarding.halt(projectId);
+    },
+    speedUpOnboarding: async (projectId, stops) => {
+      getProject(db, projectId);
+      await deps.onboarding.speedUp(projectId, stops);
+    },
+    onboardingPicture: (projectId) => {
+      getProject(db, projectId);
+      const picture = deps.onboarding.picture(projectId);
+      if (picture === null) throw new NotFoundError('onboarding picture', projectId);
+      return new Uint8Array(picture);
+    },
+    onboardingFile: async (projectId) => {
+      getProject(db, projectId);
+      const file = await deps.onboarding.file(projectId);
+      if (file === null) throw new NotFoundError('onboarding file', projectId);
+      return file;
+    },
+    onboardingLog: (projectId) => {
+      getProject(db, projectId);
+      return { text: deps.onboarding.log(projectId) };
+    },
+    appStatuses: () => [...deps.onboarding.statuses()],
     testProjectCommands: (projectId, answer) => {
       getProject(db, projectId);
       // The run's progress and its end are read from `projectCommands`.

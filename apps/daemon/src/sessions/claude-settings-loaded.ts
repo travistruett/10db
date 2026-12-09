@@ -15,6 +15,7 @@ const LoadedSettings = z.object({
 });
 
 const SandboxOn = z.object({ enabled: z.literal(true) });
+const DeniedReads = z.object({ filesystem: z.object({ denyRead: z.array(z.string()) }) });
 const AskRules = z.object({ ask: z.array(z.string()) });
 
 /**
@@ -53,4 +54,28 @@ export function laneSettingsProblem(answer: unknown, askRules: readonly string[]
   return said.length === 0
     ? 'Claude Code reported no sandbox or not every ask rule'
     : `Claude Code skipped them (${said.join('; ')})`;
+}
+
+/**
+ * Why an open chat's read profile isn't in force, or null. It is `laneSettingsProblem`'s answer first. Then each
+ * of `globs` (the name denies a `machine` profile carries) must be in the effective `sandbox.filesystem.denyRead`
+ * as written: a release that lists no glob, or lists one it doesn't enforce, is caught by the release check
+ * (`agent-cli-check.yml`), and one that drops the glob from what it reports is caught here.
+ */
+export function openReadsProblem(
+  answer: unknown,
+  askRules: readonly string[],
+  globs: readonly string[],
+): string | null {
+  const problem = laneSettingsProblem(answer, askRules);
+  if (problem !== null) return problem;
+  const loaded = LoadedSettings.safeParse(answer);
+  const denied = DeniedReads.safeParse(
+    loaded.success ? loaded.data.effective['sandbox'] : undefined,
+  );
+  const present = denied.success ? denied.data.filesystem.denyRead : [];
+  const missing = globs.filter((glob) => !present.includes(glob));
+  return missing.length === 0
+    ? null
+    : `Claude Code reported its sandbox without the read denies ${missing.join(', ')}`;
 }

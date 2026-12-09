@@ -27,6 +27,8 @@ export interface CopyTeardown {
     readonly command: string;
     /** The port the copy's app had, set as `PORT` as it was for the app; null when the copy never had one. */
     readonly appPort?: number | null;
+    /** False when the run is not the project's own teardown (a draft's): it is not kept as its last run. */
+    readonly recorded?: boolean;
     readonly signal: AbortSignal;
   }): Promise<GateResult>;
 }
@@ -68,7 +70,7 @@ export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
         checkouts: deps.checkouts(),
         signal: input.signal,
       });
-      if (!result.aborted) {
+      if (!result.aborted && input.recorded !== false) {
         const ok = result.exitCode === 0 && !result.timedOut;
         deps.ran?.(input.project.id, AppCommandIntent.Teardown, input.command, {
           ok,

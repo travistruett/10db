@@ -30,6 +30,7 @@ import {
 } from '../environment';
 import type { Logger } from '../log';
 import { atPriority } from '../priority';
+import { ENV_NAME_DENIES, OpenReadsScope } from '../sandbox';
 import {
   checkAccount,
   checkInitCredentials,
@@ -74,6 +75,7 @@ import { unknownClaudeSettingsKeys } from './claude-settings-keys';
 import {
   laneSettingsProblem,
   LOADED_SETTINGS_WAIT_MS,
+  openReadsProblem,
   readLoadedSettings,
 } from './claude-settings-loaded';
 import {
@@ -729,6 +731,17 @@ interface StartAttempt {
    * what it printed, and the messages sent to it that never reached claude.
    */
   readonly unanswered: (printed: string, unsent: readonly HeldMessage[]) => void;
+  /**
+   * Set on the start that follows a fallback: why the open read profile was dropped. This start runs on the
+   * closed twin of the same sandbox and tells the chat so in its first message.
+   */
+  readonly closedBecause?: string;
+  /**
+   * An open chat's start found Claude Code not running its open read profile (nothing was sent): this start is
+   * closed without an `ended` event, so the session starts again on the closed twin. The problem, and the messages
+   * sent to it that never reached claude.
+   */
+  readonly fellBack: (problem: string, unsent: readonly HeldMessage[]) => void;
 }
 
 /** A session that ends at once with its one `ended` event. */
@@ -1126,13 +1139,36 @@ function startSession(
     // The builder's harness settings share one `--settings` object with 10db's sandbox and ask rules, and a
     // value Claude Code refuses makes it skip the object whole. With none, 10db wrote every value itself.
     const laneSandbox = spec.sandbox ?? null;
-    if (harnessSettings && laneSandbox !== null) {
-      const problem = laneSettingsProblem(
-        await settleWithin(clock, readLoadedSettings(q), LOADED_SETTINGS_WAIT_MS),
-        laneSandbox.askRules,
-      );
+    // An open chat's read profile is checked whatever else it carries, and so is the closed twin it falls back to.
+    const openReads = laneSandbox?.openReads ?? null;
+    if (
+      laneSandbox !== null &&
+      (harnessSettings || openReads !== null || attempt.closedBecause !== undefined)
+    ) {
+      const loaded = await settleWithin(clock, readLoadedSettings(q), LOADED_SETTINGS_WAIT_MS);
+      const problem =
+        openReads === null
+          ? laneSettingsProblem(loaded, laneSandbox.askRules)
+          : openReadsProblem(
+              loaded,
+              laneSandbox.askRules,
+              openReads.scope === OpenReadsScope.Machine ? ENV_NAME_DENIES : [],
+            );
       if (halted()) {
         resolvePreflight(false);
+        return;
+      }
+      if (problem !== null && openReads !== null && laneSandbox.closedSettings !== null) {
+        // Nothing has been sent: start again on today's closed profile, with the same resume id.
+        log.warn(
+          { reason: problem },
+          'claude did not take the open read profile; starting again on the closed profile',
+        );
+        closedForRetry = true;
+        end(SessionEndReason.Error, null);
+        void settleWithin(clock, q.interrupt(), graceMs);
+        abortController.abort();
+        attempt.fellBack(problem, unsent);
         return;
       }
       if (problem !== null) {
@@ -1246,6 +1282,11 @@ function startSession(
     if (logged.length > 0) log.warn({ servers: logged }, rules.failedServersLog);
     if (yourNeedAuth.length > 0) log.warn({ servers: yourNeedAuth }, 'your mcp servers need OAuth');
     const notes = [
+      ...(attempt.closedBecause === undefined
+        ? []
+        : [
+            `Note from 10db: This session's commands read only the project: Claude Code didn't take 10db's read settings (${attempt.closedBecause}).`,
+          ]),
       ...(repoLeftOut.length > 0 ? [rules.failedServersNote(repoLeftOut)] : []),
       ...(connectorsMissing || connectorsNeedAuth.length > 0 || connectorsTurnedOff.length > 0
         ? [
@@ -1564,6 +1605,24 @@ function logInit(log: Logger, init: SDKSystemMessage, account: AccountInfo | und
 }
 
 /**
+ * The session on the closed twin of its sandbox profile: what an open chat falls back to when Claude Code
+ * doesn't report the open one in force. A session with no twin is returned as it is.
+ */
+function onClosedProfile(session: ClaudeSession): ClaudeSession {
+  const sandbox = session.spec.sandbox;
+  if (sandbox === null || sandbox.closedSettings === null) return session;
+  const closed = {
+    ...sandbox,
+    settings: sandbox.closedSettings,
+    openReads: null,
+    closedSettings: null,
+  };
+  return session.profile === 'lane'
+    ? { ...session, spec: { ...session.spec, sandbox: closed } }
+    : { ...session, spec: { ...session.spec, sandbox: closed } };
+}
+
+/**
  * A session that starts Claude Code again when a start gets no account from it, up to one start per
  * wait in `starts`. A slow start (a lane runs at background priority) is not a signed-out account: only
  * the last start's silence is refused. A start that closes for another emits no event, so the caller
@@ -1581,6 +1640,8 @@ export function startClaudeSession(
   const events = createChannel<SessionEvent>();
   /** What each start that got no account printed. */
   const printed: string[] = [];
+  /** Why the open read profile was dropped, once a start found Claude Code not running it; later starts are closed. */
+  let closedBecause: string | undefined;
   /** Set by a start that closed for another; its unsent messages grow while the next one is made. */
   let pending: { readonly unsent: HeldMessage[] } | null = null;
   let stopRequested = false;
@@ -1601,23 +1662,45 @@ export function startClaudeSession(
     });
   const settled = (async () => {
     let carried: readonly HeldMessage[] = [];
+    let closedStarts = 0;
     for (let number = 1; number <= attempts; number += 1) {
       pending = null;
-      const handle = startSession(session, deps, runQuery, {
-        earlier: [...printed],
-        waitedMs: starts.waitsMs.slice(0, number),
-        waitMs: starts.waitsMs[number - 1] ?? 0,
-        last: number === attempts,
-        unanswered: (text, unsent) => {
-          printed.push(text);
-          pending = { unsent: [...unsent] };
+      const handle = startSession(
+        closedBecause === undefined ? session : onClosedProfile(session),
+        deps,
+        runQuery,
+        {
+          ...(closedBecause === undefined ? {} : { closedBecause }),
+          fellBack: (problem, unsent) => {
+            closedBecause = problem;
+            pending = { unsent: [...unsent] };
+          },
+          earlier: [...printed],
+          waitedMs: starts.waitsMs.slice(0, number),
+          waitMs: starts.waitsMs[number - 1] ?? 0,
+          last: number === attempts,
+          unanswered: (text, unsent) => {
+            printed.push(text);
+            pending = { unsent: [...unsent] };
+          },
         },
-      });
+      );
       current = handle;
       for (const held of carried) handle.send(held.text, held.images, held.uuid);
       for await (const event of handle.events) events.push(event);
       const closed = closedStart();
       if (!closed) break;
+      if (closedBecause !== undefined && closedStarts === 0) {
+        // The fallback is one more start, not a retry: nothing waited on an account, so no pause and no count.
+        closedStarts += 1;
+        number -= 1;
+        if (stopAsked()) {
+          events.push({ type: 'ended', reason: SessionEndReason.Stopped, message: null });
+          break;
+        }
+        carried = closed.unsent;
+        continue;
+      }
       if (!stopAsked()) {
         // Back off before the next start: a Mac that is too loaded to start Claude Code in time needs a moment.
         log.info({ starts: number }, 'claude session starts again');

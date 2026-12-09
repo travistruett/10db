@@ -49,6 +49,7 @@ import {
 } from './people';
 import { radarKeys } from './radar-queries';
 import { reviewLinkKeys } from './review-link-queries';
+import { onboardingKeys } from './onboarding-queries';
 import { passKeys, writePassActivity } from './pass-queries';
 import { folderKeys } from './project-folder-queries';
 import { queryKeys, writeWorkstreamContext } from './queries';
@@ -247,7 +248,9 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   routing_rules: [CANDIDATES, ROUTING_RULES_KEY, QUESTION_ROUTES_KEY],
   benchmarks: [CANDIDATES],
   // A project's App Preview health line, in Settings and on the Workbench start page.
-  app_preview_health: [projectCommandsKeys.all],
+  app_preview_health: [projectCommandsKeys.all, onboardingKeys.statuses],
+  // A project's app was worked out a step further: its checklist and the sidebar's mark read it again.
+  onboarding: [onboardingKeys.all],
   // The holds the rail's status line shows: the daemon says when the shown set changes.
   app: [statusKeys.all],
 };

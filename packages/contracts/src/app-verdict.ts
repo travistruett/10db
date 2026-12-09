@@ -41,3 +41,33 @@ export const AppVerdict = z.object({
   at: z.iso.datetime(),
 });
 export type AppVerdict = z.infer<typeof AppVerdict>;
+
+/** A verdict in a sentence for the builder. It names no command, address or token: the verdict holds none. */
+export function verdictSentence(verdict: AppVerdict): string {
+  const page = verdict.route ?? 'the first page';
+  const because = (lead: string): string =>
+    verdict.problem === null ? `${lead}.` : `${lead}: ${verdict.problem}`;
+  if (verdict.failed === null) return `The app starts, signs in and loads ${page}.`;
+  switch (verdict.failed) {
+    case VerifyStep.AppStart:
+      return because('The app did not start');
+    case VerifyStep.AppTimeout:
+      return because('The app started but did not answer in time');
+    case VerifyStep.AppAnswer:
+      return because('The app stopped answering');
+    case VerifyStep.SignInCommand:
+      return verdict.problem ?? 'The dev login failed.';
+    case VerifyStep.SignInOrigin:
+      return verdict.problem ?? 'The dev login signs in to another app than this one.';
+    case VerifyStep.SignInRedirect:
+      return verdict.problem ?? `The browser signed in, but ${page} sent it to another page.`;
+    case VerifyStep.PageNotFound:
+      return `${page} was not found (the app answered 404).`;
+    case VerifyStep.PageOverlay:
+      return because(`${page} shows the app's error overlay`);
+    case VerifyStep.PageFailed:
+      return because(`${page} could not be loaded`);
+    case VerifyStep.Picture:
+      return because('The picture could not be taken');
+  }
+}

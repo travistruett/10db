@@ -7,6 +7,7 @@ import {
   NotFoundError,
   noticeText,
   parseItemBody,
+  SecondOpinionState,
   type ConversationId,
   type ConversationItemId,
   type PassTurnId,
@@ -196,15 +197,23 @@ export function listItemsOfKind(
     .all();
 }
 
-/** Every item of `kind` in any conversation, oldest first: what a start reads to find work a restart cut off. */
-export function listAllItemsOfKind(
-  db: DbReader,
-  kind: ConversationItemKind,
-): ConversationItemRow[] {
+/**
+ * `kind = 'second_opinion'` as a literal, the WHERE of the partial `conversation_items_second_opinion_idx`.
+ * With the literal SQLite matches the index when it prepares the statement; no other reader's kind can match it.
+ */
+const isSecondOpinionItem = sql`${schema.conversationItems.kind} = ${sql.raw(`'${ConversationItemKind.SecondOpinion}'`)}`;
+
+/** Every second opinion still Running, in any conversation, oldest first: what a restart cut off. */
+export function listRunningSecondOpinionItems(db: DbReader): ConversationItemRow[] {
   return db
     .select()
     .from(schema.conversationItems)
-    .where(eq(schema.conversationItems.kind, kind))
+    .where(
+      and(
+        isSecondOpinionItem,
+        sql`json_extract(${schema.conversationItems.body}, '$.state') = ${SecondOpinionState.Running}`,
+      ),
+    )
     .orderBy(asc(schema.conversationItems.createdAt), bySeq)
     .all();
 }

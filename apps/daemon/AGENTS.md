@@ -200,7 +200,9 @@ write a module's notes there, not here. This file keeps what crosses modules.
 - **The security rule.** No process outside a sandbox acts on lane-writable input (a file in a checkout, a
   `PATH` entry or tool variable that names one, a lockfile). Remove a capability rather than check for its
   misuse. Never deny individual secrets inside an otherwise open tree: open only what is needed. Its
-  exceptions are what the builder approved or installed: the builder's own MCP servers (`~/.claude.json`,
+  one exception is an attended chat's open read base (`sandbox/open-reads.ts`,
+  `decisions/2026-12-08-an-attended-chat-reads-like-claude-code.md`), which reads the Mac but the secrets it names; its
+  other exceptions are what the builder approved or installed: the builder's own MCP servers (`~/.claude.json`,
   `~/.codex/config.toml`, their plugins), which run outside the sandbox from the home once approved, and only
   after `sandbox/your-mcp-launch.ts` finds no lane-writable path in them; and a pass's plain commit, push or merge the builder allowed on a card,
   which 10db runs once as the builder would (`git/run-as-builder.ts`: in the checkout's own git dir, a commit or merge inside the gate's

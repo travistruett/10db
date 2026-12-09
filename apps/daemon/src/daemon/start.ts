@@ -61,6 +61,7 @@ import {
   type CopyId,
   harnessesOf,
   SecondOpinionState,
+  OnboardingState,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -446,8 +447,10 @@ import {
   raiseNoSignInOffer,
   raisePassLocalhostCard,
   raisePictureSignInCard,
+  clearOnboardingCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
+  raiseOnboardingCard,
   signInNotNowFor,
   settleEndedSignInSetup,
   unprovenSignInCard,
@@ -554,7 +557,6 @@ import {
   createBrowserHost,
   createBrowserLaunches,
   createPlaywrightCamera,
-  createFirstLoad,
   createSignedInLoad,
   createSignInReporter,
   createSignInRepairStarter,
@@ -781,6 +783,14 @@ import {
   subscribeEvalAssessment,
 } from '../evals';
 import { droppingEdgeWrite, droppingWrite } from './release-dependents';
+import { runLsof } from '../lsof';
+import {
+  createOnboarding,
+  createProver,
+  leftoversOf,
+  STOPPED_SENTENCE,
+  watchStacks,
+} from '../onboarding';
 import { createServices } from './services';
 import {
   allSandboxRootsOf,
@@ -2922,7 +2932,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       );
     },
     dropContexts: async (row) => {
-      // A Running opinion's reviewer still reads its folder.
+      // A Running opinion's reviewer still reads its folder; its run deletes it when it ends.
       for (const opinion of opinionsOf(db, row.conversationId).filter(
         (o) => o.state !== SecondOpinionState.Running,
       ))
@@ -2933,13 +2943,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       shape.heard(conversationId, itemId);
     },
   });
+  const secondOpinionLog = logger.child({ component: 'second-opinion' });
   const secondOpinionRuns = createSecondOpinionRuns({
     state,
     clock,
-    log: logger.child({ component: 'second-opinion' }),
+    log: secondOpinionLog,
     engine: exploreEngine,
-    ret: createSecondOpinionReturn({ state, clock, chat }),
-    contextDir: (id) => contextDirOf(opts.dataDir, id),
+    ret: createSecondOpinionReturn({ state, clock, log: secondOpinionLog, chat }),
+    dataDir: opts.dataDir,
     context: {
       db,
       shapesDir,
@@ -3777,12 +3788,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     dataDir: opts.dataDir,
     daemonPort: () => listenPort ?? opts.port,
-    signedInLoad: passAppSignedInLoad,
-    firstLoad: createFirstLoad({
-      camera: passAppCamera,
-      project: (projectId) => getProject(state.db, projectId),
-    }),
     signIn: passAppSignIn,
+    camera: passAppCamera,
+    budget: copyAppRuntime,
     git,
     ledgers:
       ledgerSweep && sandboxRoots
@@ -3824,7 +3832,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     setup: copySetup,
     stopCaptures: (passId) => pictures?.dropPass(passId) ?? Promise.resolve(),
   };
-  const passAppsStopped = new AbortController();
   const passCopies = createPassCopyRuns(delivery, passCopyDeps);
   const passOpenDeps: PassOpenWithCopyDeps = {
     leaseMs: opts.leaseMs ?? DEFAULTS.leaseMs,
@@ -3911,7 +3918,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   beginTurnChecks();
   // What a dead daemon left journalled (a made copy, a command test's) is torn down and removed, without
   // holding the start.
-  void copyAppRuntime.sweep();
+  const copiesSwept = copyAppRuntime.sweep();
   // Pictures of the builder's app (Workbench spec §10): after recovery, so a page recovery made Ready
   // is not shot half settled. The dev login runs through the unslotted gate runner, as an install does.
   // The pinned browser is launched only with a ledger to hold its processes: with the sandbox's roots
@@ -4578,8 +4585,48 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'linear-issue-match' }),
   });
   const linearImport = createLinearImport({ state, chat, signIns: linearSignIns });
+  const onboarding = createOnboarding({
+    state,
+    git,
+    clock,
+    logger: logger.child({ component: 'onboarding' }),
+    dataDir: opts.dataDir,
+    runtime: copyAppRuntime,
+    // The Inbox item follows the run's end: a proof or a failure raises it, anything else closes it.
+    ended: (projectId, run) => {
+      const cards = { state, inbox };
+      if (run === null) {
+        clearOnboardingCard(cards, projectId, 'The project was removed');
+        return;
+      }
+      // A run the builder stopped leaves no card: it only closes an earlier outcome's.
+      const stopped = run.failure?.sentence === STOPPED_SENTENCE;
+      if (
+        run.state === OnboardingState.Proved ||
+        (run.state === OnboardingState.Failed && !stopped)
+      )
+        raiseOnboardingCard(cards, run, getProject(db, projectId).name);
+      else clearOnboardingCard(cards, projectId, 'A newer run has ended');
+    },
+    prover: createProver({
+      runtime: copyAppRuntime,
+      leftovers: (copy) => leftoversOf({ lsof: runLsof, engine: delivery.copyContainers }, copy),
+      stacks: (roots) => watchStacks(delivery.copyContainers, roots),
+      clock,
+    }),
+  });
+  // A run a dead daemon left picks up once the runtime has torn down the copies it journalled.
+  void copiesSwept
+    .catch((error: unknown) => {
+      logger.warn({ err: error }, 'the copy sweep failed before onboarding recovered its runs');
+    })
+    .then(() => onboarding.recover())
+    .catch((error: unknown) => {
+      logger.warn({ err: error }, 'onboarding could not recover its runs');
+    });
   const services = createServices({
     state,
+    onboarding,
     watchpointCoverage,
     slackConnections,
     landingProtections,
@@ -4781,8 +4828,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     takeOut: (input) => takeOut(passTakeOuts, input),
     abandonPass: (passId) => startAbandon(passAbandons, passId),
     openPassInEditor: (passId, signal) => openPassInEditor(passEditorOpens, passId, signal),
-    retryPassCopy: (passId) => {
-      retryPassCopy(delivery, passCopies, passId);
+    retryPassCopy: (passId, answer) => {
+      retryPassCopy(delivery, passCopies, passId, answer);
     },
     joinPass: (passId, input) => joinPass(delivery, passId, input, passOpenDeps),
     discardKeptWork: (taskId) => discardKeptWork(passWork, taskId),
@@ -5595,12 +5642,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const port = (server.address() as AddressInfo).port;
   listenPort = port;
   listening.resolve(port);
-  // A pass whose copy was ready has no app running after a restart: each starts again, keeping its port when free.
+  // A pass whose copy was ready has no app running after a restart: each starts again, keeping its port when
+  // free, and its sign-in and first page are checked again.
   for (const pass of listLivePasses(state.db))
-    if (pass.copy.state === PassCopyState.Ready)
-      void passApps.ensure(pass.id, passAppsStopped.signal).catch((error: unknown) => {
-        logger.warn({ passId: pass.id, err: error }, 'a pass app could not be started again');
-      });
+    if (pass.copy.state === PassCopyState.Ready) passCopies.verify(pass.id);
   // A move the restart interrupted finishes now that the server answers; its starts were held meanwhile.
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;
@@ -5806,7 +5851,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // The copy runs and the app starts are aborted before each app stops, so a start cut short by
       // shutdown reads as stopped, not failed, and goes on after the restart (spec §10).
       passCopies.stopAll();
-      passAppsStopped.abort();
       // Every app it holds, not only a live pass's: an abandoned or closed pass's app is still running.
       await passApps.stopAll();
       await worktreePreviews.stop();
@@ -5822,6 +5866,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       gateSlots.close();
       // A command test ends its commands; what it had not torn down is the next start's.
       await commandTests.stop();
+      // A run reading a repository stops with the daemon; Task 2's recover() starts it again.
+      await onboarding.stop();
       copyAppRuntime.stopAll();
       // Aborts a shipping gate and any git or gh child; the batch stays SHIPPING for recovery.
       // Before the delivery jobs: a takeover's open or opener ends, so nothing waits on the terminal.

@@ -1,6 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { SecondOpinionId } from '@10db/contracts';
 import {
   ConversationItemAuthor,
   ConversationItemKind,
@@ -9,6 +8,7 @@ import {
   ConversationState,
   InvalidError,
   parseItemBody,
+  SecondOpinionId,
   SecondOpinionLens,
   SecondOpinionState,
   type ConversationId,
@@ -18,25 +18,31 @@ import {
 } from '@10db/contracts';
 import {
   conversationOf,
+  getSession,
   insertConversation,
   insertItem,
   lastItems,
-  listAllItemsOfKind,
-  listConversationsOfProfile,
+  listRunningSecondOpinionItems,
   patchConversation,
   type ChatRow,
   type ConversationRow,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
-import { BUSY, type ExploreEngine, type TurnEnd } from '../conversation';
+import { BUSY, windDown, type ExploreEngine, type TurnEnd, type WindDown } from '../conversation';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
-import { repositoryRootOf, writeContext, type ContextDeps } from './context-folder';
+import {
+  dropContextIfOver,
+  repositoryRootOf,
+  writeContext,
+  type ContextDeps,
+} from './context-folder';
 import type { SecondOpinionReturn } from './return';
 import { readOpinion, saveOpinion } from './store';
 
 // The reviewer session of an asked opinion: its own conversation on the account the builder picked, started only
-// while a live run in this process holds it, so a restart never sends anything again. A run settles once.
+// while a live run in this process holds it, so a restart never sends anything again. A run settles once; an
+// answered one keeps its session until the turn ends, which is when its usage is known.
 
 /** How long one reviewer session may run before 10db stops it. */
 const RUN_DEADLINE_MS = 15 * 60_000;
@@ -55,7 +61,10 @@ export interface SecondOpinionRuns {
   begin(conversationId: ConversationId, sessionId: SessionId): SecondOpinionBody;
   /** `finish_second_opinion` from the session; InvalidError unless it is the Running opinion's session. */
   finish(sessionId: SessionId, input: FinishSecondOpinionInput): void;
-  /** Fails what a restart left Running and retires its conversation; nothing is sent again. */
+  /**
+   * Fails what a restart left Running and retires only its reviewer conversation; nothing is sent again. Then
+   * deletes the folders of archived chats' opinions.
+   */
   recover(): Promise<void>;
   startFailed(conversationId: ConversationId, message: string): void;
   turnEnded(conv: ConversationRow, end: TurnEnd): void;
@@ -71,8 +80,8 @@ export interface SecondOpinionRunsDeps {
   readonly engine: Pick<ExploreEngine, 'queued' | 'unretire' | 'retire' | 'stop'>;
   readonly ret: SecondOpinionReturn;
   readonly context: ContextDeps;
-  /** The folder an opinion's reviewer reads. */
-  readonly contextDir: (id: SecondOpinionId) => string;
+  /** 10db's data folder, which holds the folders the reviewers read. */
+  readonly dataDir: string;
 }
 
 interface Run {
@@ -83,6 +92,8 @@ interface Run {
   busySeen: boolean;
   settled: boolean;
   error: string | null;
+  /** Set from the reviewer's answer until its turn ends. */
+  windDown: WindDown | null;
 }
 
 const LENS_WORDS: Readonly<Record<SecondOpinionLens, string>> = {
@@ -93,7 +104,7 @@ const LENS_WORDS: Readonly<Record<SecondOpinionLens, string>> = {
   [SecondOpinionLens.Question]: 'Answer the question in brief.md, using what the folder holds.',
 };
 
-/** The reviewer's first message: where it reads, what it is for, and how it ends. */
+/** What opens each ask: where the reviewer reads, what it is for, and how it ends. */
 export function firstMessage(opinion: SecondOpinionBody, dir: string, root: string): string {
   const reads =
     root === dir ? 'only that folder' : `that folder and the project's checkout at ${root}`;
@@ -105,25 +116,53 @@ export function firstMessage(opinion: SecondOpinionBody, dir: string, root: stri
   ].join('\n\n');
 }
 
+/**
+ * The message of an ask after the first. It repeats the opening whole: a resume that fails sends this stored message
+ * alone to a new session, which has nothing else to go on.
+ */
+function againMessage(opening: string, followUp: string | null): string {
+  return [
+    opening,
+    followUp === null || followUp.trim() === ''
+      ? 'The builder asks you to look again at the same folder.'
+      : `A follow-up from the builder: ${followUp}`,
+    'Call finish_second_opinion for this ask when you are done, even if you called it before.',
+  ].join('\n\n');
+}
+
 export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpinionRuns {
   const { state, clock, engine, log } = deps;
   const byId = new Map<SecondOpinionId, Run>();
   const byConversation = new Map<ConversationId, Run>();
   const bySession = new Map<SessionId, Run>();
+  /** Answered opinions whose reviewer isn't retired yet: their next run waits, so it never joins that turn. */
+  const ending = new Map<SecondOpinionId, Promise<void>>();
   let closed = false;
 
   const forget = (run: Run): void => {
     run.deadline?.cancel();
+    run.windDown?.cancel();
     if (run.sessionId !== null) bySession.delete(run.sessionId);
   };
 
+  const drop = (id: SecondOpinionId): void => {
+    try {
+      dropContextIfOver(state.db, id, contextDirOf(deps.dataDir, id));
+    } catch (error) {
+      log.warn({ err: error, opinionId: id }, "a second opinion's folder was not deleted");
+    }
+  };
+
   /** Retires the conversation once the run is over, so nothing sent to it later starts a session. */
-  const retireAfter = (run: Run): void => {
+  const retireAfter = (run: Run, retired?: () => void): void => {
     clock.setTimeout(() => {
       const id = run.conversationId;
       const done = (): void => {
         if (byId.get(run.opinionId) === run) byId.delete(run.opinionId);
         if (id !== null && byConversation.get(id) === run) byConversation.delete(id);
+        // A later run of the same opinion owns the folder now.
+        if (!closed && !byId.has(run.opinionId)) drop(run.opinionId);
+        retired?.();
       };
       if (id === null) {
         done();
@@ -139,6 +178,36 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
         })
         .finally(done);
     }, 0);
+  };
+
+  /** Puts the answer's tokens and cost on its card, from the session row its turn's end wrote. */
+  const showUsage = (opinionId: SecondOpinionId, sessionId: SessionId): void => {
+    const session = getSession(state.db, sessionId);
+    const tokens = session.inputTokens + session.cachedTokens + session.outputTokens;
+    if (tokens === 0) return;
+    // A plan's session has no cost, and Codex gives no dollars of its own: both read as none reported.
+    const costUsd = session.costUsd !== null && session.costUsd > 0 ? session.costUsd : null;
+    state.write((ctx) => {
+      const { body } = readOpinion(ctx.tx, opinionId);
+      // Asked again meanwhile: the card is the new run's.
+      if (body.state === SecondOpinionState.Done)
+        saveOpinion(ctx, { ...body, usage: { tokens, costUsd } });
+    });
+  };
+
+  /** Retires an answered run once its reviewer's turn has ended. */
+  const retireAtTurnEnd = (run: Run, sessionId: SessionId): void => {
+    const retired = new Promise<void>((resolve) => {
+      run.windDown = windDown(clock, () => {
+        run.windDown = null;
+        showUsage(run.opinionId, sessionId);
+        retireAfter(run, () => {
+          if (ending.get(run.opinionId) === retired) ending.delete(run.opinionId);
+          resolve();
+        });
+      });
+    });
+    ending.set(run.opinionId, retired);
   };
 
   /** Ends the run once, as Failed. */
@@ -182,14 +251,20 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     chat: ChatRow,
     followUp: string | null,
   ): Promise<void> => {
-    const dir = deps.contextDir(opinion.id);
+    await ending.get(opinion.id);
+    const dir = contextDirOf(deps.dataDir, opinion.id);
     const owner = { kind: ConversationOwnerKind.SecondOpinion, id: opinion.id };
     const existing = conversationOf(state.db, owner);
-    const again = existing !== null;
     if (opinion.accountId === null) throw new InvalidError('Pick an account to ask.');
     const { accountId } = opinion;
-    if (!again || !existsSync(dir)) {
-      const omitted = await writeContext(deps.context, opinion, chat, dir);
+    if (existing === null || !existsSync(dir)) {
+      let omitted: string[];
+      try {
+        omitted = await writeContext(deps.context, opinion, chat, dir);
+      } finally {
+        // A run that ended during the write may have had its folder deleted, and the write made it again.
+        if (run.settled && !closed) drop(opinion.id);
+      }
       if (run.settled) return;
       state.write((ctx) => {
         const { body } = readOpinion(ctx.tx, opinion.id);
@@ -197,9 +272,8 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
       });
     }
     const root = repositoryRootOf(state.db, chat, opinion, dir);
-    const text = again
-      ? `${followUp === null || followUp.trim() === '' ? 'The builder asks you to look again at the same folder.' : `A follow-up from the builder: ${followUp}`}\n\nCall finish_second_opinion again when you are done.`
-      : firstMessage(opinion, dir, root);
+    const opening = firstMessage(opinion, dir, root);
+    const text = existing === null ? opening : againMessage(opening, followUp);
     const conversationId = state.write((ctx) => {
       const conv =
         existing === null
@@ -239,6 +313,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
         busySeen: false,
         settled: false,
         error: null,
+        windDown: null,
       };
       byId.set(opinion.id, run);
       run.deadline = clock.setTimeout(() => {
@@ -252,6 +327,11 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     async stop(id) {
       const run = byId.get(id);
       if (run === undefined) return;
+      // An answered run only waits for its turn to end: stopping it retires it now.
+      if (run.windDown !== null) {
+        run.windDown.turnOver();
+        return;
+      }
       run.settled = true;
       forget(run);
       if (run.conversationId !== null)
@@ -280,28 +360,41 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
       run.settled = true;
       forget(run);
       deps.ret.finished(run.opinionId, input);
-      retireAfter(run);
+      retireAtTurnEnd(run, sessionId);
     },
 
     async recover() {
-      // Every Running opinion, whether or not its reviewer conversation was made before the restart.
-      for (const item of listAllItemsOfKind(state.db, ConversationItemKind.SecondOpinion)) {
+      // Every Running opinion, whether or not its reviewer conversation was made before the restart. A
+      // settled one's reviewer needs no retire: no live run holds it, so it can never start a session.
+      for (const item of listRunningSecondOpinionItems(state.db)) {
+        let id: SecondOpinionId;
         try {
-          const body = parseItemBody(ConversationItemKind.SecondOpinion, item.body);
-          if (body.state === SecondOpinionState.Running) deps.ret.failed(body.id, RESTARTED);
+          id = parseItemBody(ConversationItemKind.SecondOpinion, item.body).id;
         } catch (error) {
           log.warn({ err: error, itemId: item.id }, 'a second opinion could not be recovered');
+          continue;
         }
-      }
-      for (const conv of listConversationsOfProfile(state.db, ConversationProfile.Explore)) {
-        if (conv.ownerKind !== ConversationOwnerKind.SecondOpinion) continue;
-        // Retired whatever it held, so the engine's own recovery never starts it.
+        try {
+          deps.ret.failed(id, RESTARTED);
+        } catch (error) {
+          log.warn({ err: error, opinionId: id }, 'a second opinion could not be recovered');
+        }
+        const conv = conversationOf(state.db, { kind: ConversationOwnerKind.SecondOpinion, id });
+        if (conv === null) continue;
+        // Retired so nothing sent to it later starts a turn until Ask Again unretires it.
         await engine.retire(conv.id).catch((error: unknown) => {
           log.warn(
             { err: error, conversationId: conv.id },
             'a reviewer conversation did not retire',
           );
         });
+      }
+      // The folders on disk, so what an archive left is found without reading every archived chat.
+      const folders = contextsDirOf(deps.dataDir);
+      if (!existsSync(folders)) return;
+      for (const name of readdirSync(folders)) {
+        const id = SecondOpinionId.safeParse(name);
+        if (id.success) drop(id.data);
       }
     },
 
@@ -312,6 +405,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
 
     turnEnded(conv, end) {
       const run = byConversation.get(conv.id);
+      run?.windDown?.turnOver();
       if (run === undefined || run.settled) return;
       if (end.how === 'complete') fail(run, NO_ANSWER, lastWords(conv.id));
       else
@@ -340,7 +434,9 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
 
     close() {
       closed = true;
-      for (const run of byId.values()) forget(run);
+      // An answered run another has replaced in `byId` is still found by its conversation.
+      for (const run of [...byId.values(), ...byConversation.values()]) forget(run);
+      ending.clear();
       byId.clear();
       byConversation.clear();
       bySession.clear();
@@ -348,5 +444,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
   };
 }
 
+const contextsDirOf = (dataDir: string): string => join(dataDir, 'second-opinions');
+
 export const contextDirOf = (dataDir: string, id: SecondOpinionId): string =>
-  join(dataDir, 'second-opinions', id);
+  join(contextsDirOf(dataDir), id);

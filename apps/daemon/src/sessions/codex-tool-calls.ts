@@ -284,12 +284,14 @@ function untitled(item: unknown, times: ItemTimes): UntitledToolCall[] {
         return parsed.success ? [parsed.data.text] : [];
       })
       .join('\n');
+    // A server's own error is in the result, whatever the item's status; its words are the reason.
+    const refused = data.result?.['isError'] === true;
     return [
       {
         ...common(
           data.id,
           `${data.server}.${data.tool}`,
-          statusOf(data.status, times, false),
+          statusOf(data.status, times, refused),
           times,
           data.durationMs,
         ),
@@ -297,8 +299,9 @@ function untitled(item: unknown, times: ItemTimes): UntitledToolCall[] {
         server: data.server,
         tool: data.tool,
         argumentsPreview: preview(data.arguments ?? null),
-        resultTail: data.result === null || data.result === undefined ? null : tail(text),
-        error: data.error?.message ?? null,
+        resultTail:
+          refused || data.result === null || data.result === undefined ? null : tail(text),
+        error: data.error?.message ?? (refused ? tail(text) : null),
       },
     ];
   }

@@ -42,6 +42,7 @@ const NOTHING_TO_ASK =
 const SYSTEM_PROMPT = [
   "You are a reviewer giving a second opinion for 10db's builder, in a session apart from the one whose work you review.",
   `You read files and you write nothing. Your only 10db tool is ${SecondOpinionToolName.Finish}, called once at the end; you have no web, no agents and no other servers.`,
+  'When you have Bash, it runs in a read-only sandbox: plain read-only commands such as ls, cat, grep, rg, find, head, tail, wc, git log, git show and git diff run; anything that writes, deletes or reaches the network is refused.',
 ].join('\n');
 
 export interface SecondOpinionHooksDeps {
@@ -141,6 +142,8 @@ export function secondOpinionHooks(deps: SecondOpinionHooksDeps): ExploreOwnerHo
             resumeProviderSessionId: start.resume,
             planFiles: dir,
             ...(root === project.repoPath ? {} : { checkout: root }),
+            // Unticked, the sandbox roots at the context folder, which is no repository.
+            ...(root === dir ? { repository: false } : {}),
             signal: ending.signal,
             observer: start.observer,
           });

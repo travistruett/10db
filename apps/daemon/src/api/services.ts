@@ -1,4 +1,10 @@
 import type {
+  OnboardingRunDto,
+  OnboardingStartBody,
+  OnboardingFileDto,
+  OnboardingLogDto,
+  AppTarget,
+  ProjectAppStatusDto,
   AdmissionDto,
   AppAnswer,
   AppResourcesDto,
@@ -582,8 +588,11 @@ export interface ApiServices extends PlanRecordServices {
   abandonPass(passId: PassId): Promise<PassAbandonedDto>;
   /** Opens the pass's copy in the builder's editor; refused (409) while no copy stands, 502 when the app fails. */
   openPassInEditor(passId: PassId, signal: AbortSignal): Promise<void>;
-  /** Try Again: makes the pass's copy again from the step that failed; refused (409) unless the copy failed. */
-  retryPassCopy(passId: PassId): void;
+  /**
+   * Try Again: makes the pass's copy again from the step that failed, answers the memory ask it shows, or checks
+   * a ready copy's app again; refused (409) while a check runs or when the copy waits for nothing.
+   */
+  retryPassCopy(passId: PassId, answer?: AppAnswer): void;
   /** Every live pass as the Workbench reads it: open, closing, abandoning, or closed and not settled. */
   livePasses(): PassViewDto[];
   /** What Start Pass shows before a pass opens on the project; reads the folder with git. */
@@ -836,6 +845,28 @@ export interface ApiServices extends PlanRecordServices {
   projectCommands(projectId: ProjectId): Promise<ProjectCommandsDto>;
   /** The picture of the signed-in page the last sign-in took; NotFoundError when there is none. */
   projectCommandsShot(projectId: ProjectId): Uint8Array<ArrayBuffer>;
+  /** The project's onboarding run; null when it has none. */
+  onboardingRun(projectId: ProjectId): OnboardingRunDto | null;
+  /** Work It Out: starts the run, or joins the one in flight. */
+  startOnboarding(projectId: ProjectId, body: OnboardingStartBody): OnboardingRunDto;
+  /** Keep Going in the Background. */
+  backgroundOnboarding(projectId: ProjectId): void;
+  /** Try Again: the next attempt of a run that failed; a run in flight is a conflict. */
+  retryOnboarding(projectId: ProjectId): OnboardingRunDto;
+  /** Not Now on the proof: closes the project's Inbox item; the start page keeps offering the review. */
+  notNowOnboarding(projectId: ProjectId): void;
+  /** Stop: ends the run in flight, its copy torn down. */
+  stopOnboarding(projectId: ProjectId): Promise<OnboardingRunDto | null>;
+  /** Stops another copy's app so a proof waiting for room goes on. */
+  speedUpOnboarding(projectId: ProjectId, stops: AppTarget): Promise<void>;
+  /** The proof's picture; NotFoundError when there is none. */
+  onboardingPicture(projectId: ProjectId): Uint8Array<ArrayBuffer>;
+  /** The draft as a file, and its change to the base's; NotFoundError when there is no draft. */
+  onboardingFile(projectId: ProjectId): Promise<OnboardingFileDto>;
+  /** The masked last lines of the log of what runs now. */
+  onboardingLog(projectId: ProjectId): OnboardingLogDto;
+  /** Every live project's app status: whether a run is going, its state and the health line's. */
+  appStatuses(): ProjectAppStatusDto[];
   /** Test in a Copy: starts the run and returns at once. */
   testProjectCommands(projectId: ProjectId, answer?: AppAnswer): void;
   /** Pick on Page spec §2: the project signed in for its Preview window; never a credential. */

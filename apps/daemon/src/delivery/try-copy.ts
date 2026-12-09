@@ -84,6 +84,7 @@ const failed = (
 
 const phaseStep = {
   [AppPhase.Cut]: CommandTestStep.Copy,
+  [AppPhase.Setup]: CommandTestStep.Start,
   [AppPhase.Start]: CommandTestStep.Start,
   [AppPhase.SignIn]: CommandTestStep.SignIn,
   [AppPhase.Wait]: CommandTestStep.Wait,

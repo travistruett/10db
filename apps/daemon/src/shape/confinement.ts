@@ -1,12 +1,14 @@
 import { isIP } from 'node:net';
 import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { JudgeKind, ShapeToolName } from '@10db/contracts';
 import { z } from 'zod';
 import {
   isOverLongPath,
   judgePreToolUse,
+  laneReadOnlyWords,
   OVER_LONG_PATH_REFUSAL,
+  readsEndlessFile,
   runsInBackground,
   splitCommand,
   stringField,
@@ -14,7 +16,14 @@ import {
   type GuardVerdict,
   type ProtectedPath,
 } from '../guard';
-import { readAccess, readPathsOf, type FileAccessContext } from '../sandbox';
+import {
+  expandHome,
+  isEqualOrUnder,
+  readAccess,
+  readPathsOf,
+  type FileAccessContext,
+  type OpenReads,
+} from '../sandbox';
 import type { ShapeVerdict } from '../sessions';
 
 // Shape spec §5.2. A Shape session's file tools read the project's checkout and its conversation's
@@ -22,6 +31,11 @@ import type { ShapeVerdict } from '../sessions';
 // sandbox it also runs commands: a read-only one without asking, any other through the lanes'
 // permission broker (`ask`); a call to an MCP server's tool goes to the session's judge, and asks only
 // without one. The sandbox, not this judge, keeps every command from writing the checkout.
+//
+// An attended chat on the open read base (`access.openReads`) reads the Mac as its commands do: any file
+// but a secret (by name, or a link to or from one), a credential store or a protected path. Names list
+// freely (Glob, LS), a closed region (`~/Library`, `/Volumes`) is refused with a pointer to `request_read`,
+// and Grep searches only the project and the conversation's folders, since it can't skip every secret file.
 
 /** What each of Plan's agents' names starts with; the stored reviewer is the rest. */
 const AGENT_PREFIX = 'tendb-';
@@ -65,6 +79,13 @@ export interface ShapeAccess {
   readonly protectedReads: readonly string[];
   /** The checkout's secret files by exact real path. */
   readonly secretFiles?: readonly string[];
+  /**
+   * An attended chat's open read set: its file tools read the Mac but for secrets, credential stores and
+   * closed regions (`readAccess`). Absent, they read the checkout and the conversation's files only.
+   */
+  readonly openReads?: OpenReads;
+  /** Secret patterns (`FileAccessContext.secretPatterns`) closed alongside `openReads`. */
+  readonly secretPatterns?: readonly string[];
   /** The conversation's dropped files (§5.4). */
   readonly filesDir: string;
   /** A plan's folder, readable as `filesDir` is; absent for a session with no plan. */
@@ -242,6 +263,8 @@ function fileAccessContext(access: ShapeAccess): FileAccessContext {
     home: access.home,
     protectedReads: access.protectedReads,
     ...(access.secretFiles === undefined ? {} : { secretFiles: access.secretFiles }),
+    ...(access.openReads === undefined ? {} : { openReads: access.openReads }),
+    ...(access.secretPatterns === undefined ? {} : { secretPatterns: access.secretPatterns }),
     readList: [access.filesDir],
     // Nothing of Claude Code's is readable: a large result is read back through a narrower search.
     configDir: join(NOWHERE, 'no-claude-config'),
@@ -270,17 +293,62 @@ function openedReads(access: ShapeAccess): string[] {
   return reads;
 }
 
+/** What a Grep outside the chat's own folders is refused with on the open base. */
+const GREP_OUTSIDE =
+  "Grep reads file contents outside the sandbox and can't skip every secret file on this Mac. Search outside this project with rg in a command; the sandbox keeps secret files closed to it.";
+
+/**
+ * Whether a Grep of `spelled` stays in the chat's own folders on every reading of it: as written, with its
+ * links resolved, and as the kernel opens it (a `..` after a link leads elsewhere).
+ */
+function isGrepScope(spelled: string, access: ShapeAccess): boolean {
+  const roots = [access.checkout, access.filesDir, ...openedReads(access)].flatMap((root) => {
+    try {
+      return [root, realpathSync(root)];
+    } catch {
+      return [root];
+    }
+  });
+  const expanded = expandHome(spelled, access.home);
+  const lexical = resolve(access.checkout, expanded);
+  const raw = isAbsolute(expanded) ? expanded : `${access.checkout}${sep}${expanded}`;
+  // The native call resolves a link before the `..` after it, as the kernel does; the JS one reads `..` as text.
+  const resolved = (path: string): string => {
+    try {
+      return realpathSync.native(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  const readings = [lexical, resolved(lexical), resolved(raw)];
+  return readings.every((reading) => roots.some((root) => isEqualOrUnder(reading, root)));
+}
+
 function judgeRead(call: ShapeCall, access: ShapeAccess): GuardVerdict {
   const ctx = fileAccessContext(access);
   const paths = readPathsOf(call.toolName, call.toolInput);
   if (paths.length === 0) return deny(`${call.toolName} named no path 10db could read.`);
+  const open = access.openReads !== undefined;
+  const lists = call.toolName === 'Glob' || call.toolName === 'LS';
   let current = call.toolName;
   try {
     for (current of paths) {
       if (isOverLongPath(current)) return deny(OVER_LONG_PATH_REFUSAL);
       const { access: where } = readAccess(current, ctx, call.toolName !== 'Read');
       // `allowed` is the read list, which holds only the conversation's files directory here.
-      if (where === 'inside' || where === 'allowed') continue;
+      if (where === 'inside' || where === 'allowed') {
+        if (open && call.toolName === 'Grep' && !isGrepScope(current, access))
+          return deny(GREP_OUTSIDE);
+        continue;
+      }
+      // Names are listed freely on the open base, so a folder that holds a protected path lists.
+      if (open && lists && where === 'contains-protected') continue;
+      if (open && where === 'ask')
+        return deny(`${current} is closed to this chat; ask for it with request_read.`);
+      if (open && where === 'protected')
+        return deny(
+          `${current} is a secret or a protected path; 10db keeps it closed to every session.`,
+        );
       return deny(
         where === 'contains-protected'
           ? `${current} holds a protected path, so a search of it is refused. Search a narrower directory.`
@@ -474,11 +542,36 @@ const REVIEWER_SESSION_TOOL = `${MCP_PREFIX}${ShapeToolName.ReportFinding}`;
 /** Codex's picture tool, which only shows a file to the model. */
 const IMAGE_TOOL = 'view_image';
 
+/** Why a reviewer's read-only command line runs without a judge: nothing it runs can write or reach out. */
+const REVIEWER_READS =
+  "Every part of the reviewer's command only reads, and it runs in a read-only sandbox.";
+
+/** What a reviewer's command that would wait on the builder is refused with: what does run instead. */
+const REVIEWER_COMMAND_REFUSAL =
+  'A reviewer asks nothing, so it runs only plain read-only commands: ls, cat, grep, rg, find, head, tail, wc, and git log, show, diff, grep, blame or status, joined by &&, ; or a pipe, with no redirection to a file, no variables and no substitutions. Use one of those or the file tools.';
+
 /**
- * The PreToolUse answer for a call from a Plan reviewer session 10db started (a session that runs no subagents
- * has its reviewers there). It reads the project as the plan's session does, and calls report_finding and
- * nothing else of 10db's; no agent, no skill, no web and no project server. Nothing waits on the builder: what
- * would ask is refused.
+ * Whether a reviewer's command line, which the guard would put to the builder, is one its read-only sandbox
+ * runs as is: every part a read-only command (a `cd` among them), in the foreground and in the sandbox. The
+ * kernel, not the guard's path check, confines where it reads; a file that never ends (`/dev/zero`) is one
+ * the kernel opens, so the line is checked for those here.
+ */
+function reviewerReads(call: ShapeCall, checkout: string): boolean {
+  if (!COMMAND_TOOLS.has(call.toolName)) return false;
+  if (flagged(call.toolInput, 'run_in_background')) return false;
+  if (flagged(call.toolInput, 'dangerouslyDisableSandbox')) return false;
+  const command = stringField(call.toolInput, 'command');
+  const segments = command === null ? null : laneReadOnlyWords(command);
+  return segments !== null && !readsEndlessFile(segments, call.cwd ?? checkout);
+}
+
+/**
+ * The PreToolUse answer for a call from a reviewer session 10db started: a Plan reviewer (a session that runs
+ * no subagents has its reviewers there) or a second opinion's. It reads the project as the plan's session
+ * does, and calls its finishing tool and nothing else of 10db's; no agent, no skill, no web and no project
+ * server. Nothing waits on the builder: a command line made only of read-only commands runs settled in the
+ * session's read-only sandbox, `cd` included, and anything else that would ask is refused. What the guard
+ * refuses stays refused.
  */
 export function judgeReviewerCall(
   call: ShapeCall,
@@ -489,11 +582,14 @@ export function judgeReviewerCall(
   if (call.toolName === IMAGE_TOOL) return ALLOW;
   if (READ_TOOLS.has(call.toolName) || COMMAND_TOOLS.has(call.toolName)) {
     const verdict = judgeShapeCall(call, access);
-    return verdict.decision === 'ask'
-      ? deny(
-          `${call.toolName} would wait on the builder, and a reviewer asks nothing: use a read-only command or the file tools.`,
-        )
-      : verdict;
+    if (verdict.decision !== 'ask') return verdict;
+    if (access.commands !== undefined && reviewerReads(call, access.checkout))
+      return { decision: 'allow', settled: REVIEWER_READS };
+    return deny(
+      COMMAND_TOOLS.has(call.toolName)
+        ? REVIEWER_COMMAND_REFUSAL
+        : `${call.toolName} would wait on the builder, and a reviewer asks nothing: use a read-only command or the file tools.`,
+    );
   }
   return deny(
     `${call.toolName} is not available to a reviewer: it reads the project and reports, nothing else.`,

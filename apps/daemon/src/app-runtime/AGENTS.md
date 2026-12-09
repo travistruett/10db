@@ -18,6 +18,16 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass's own app is Task
   - `quiesce` ends a start under way, waits out every lease, stops the app and its containers, and refuses
     holds until `resume`; delivery calls it around a copy's retirement. `retire` tears a made copy down and
     removes it.
+  - An onboarding target carries `file`, a draft 10db.json laid over the project's for that copy (`onboardingProject`):
+    its setup, app, sign-in and teardown. Its commands are not recorded as the project's runs, and an earlier copy
+    never serves it (`placeMade` retires one first). No compose project name is set for its commands: a copy-aware
+    start may rely on the file's own `name:`; Notice's guard and the takeover check are what protect the builder's stack.
+  - A made copy runs `repoFile.actions.setup` once per cut, before its app first starts (`AppPhase.Setup`); a failed
+    setup fails the hold at that phase. `HoldOptions.onLog` is told the log of the setup and of the start, and
+    `onPlaced` the made copy as soon as it exists, so a caller can look at it when the hold fails.
+  - `retire` answers the `RetiredCopy` it removed (null when none, or when its removal was cut short): what a
+    check of what it left behind needs. `{ teardown: false }` removes the copy without its teardown. A copy counts
+    as started from the moment its setup runs, so a failed or stopped setup is torn down too.
   - `sweep` retires every journal a dead daemon left (`app-copy:` and the older `try-copy:<projectId>`).
 - `copy-cut.ts` makes and removes a made copy; `batch-busy.ts` says whether a lane, gate or ship check of a batch
   runs, which keeps its app from being stopped.
@@ -31,3 +41,4 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass's own app is Task
   minutes as the project's `app-cost:` setting. `app-idle.ts` says when an app has gone unseen long enough and words
   the one notice a stop leaves. A Preview window is reported through `seen` each minute; `refusesStop` names why an
   app is not stopped (lease, Preview, a live run of its batch).
+- `admitPass` / `releasePass` are the budget's door for a pass's own app, which the pass runs but the runtime counts: an admitted start reserves its expected bytes in `inUseBytes` until the pass's app stops. A task of a pass is shown in the pass's app wherever it answers now (an entry follows the pass's `app_url`) and never starts a second one.
