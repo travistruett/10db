@@ -64,7 +64,7 @@ export function laneSettingsProblem(
       kind: SettingsProblemKind.Unanswered,
       text:
         answer === undefined
-          ? `Claude Code did not say within ${LOADED_SETTINGS_WAIT_MS / 1_000} seconds which settings it loaded`
+          ? `Claude Code did not say within ${String(LOADED_SETTINGS_WAIT_MS / 1_000)} seconds which settings it loaded`
           : 'Claude Code did not say which settings it loaded in a form 10db reads',
     };
   }

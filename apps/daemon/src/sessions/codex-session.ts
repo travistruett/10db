@@ -32,6 +32,7 @@ import {
   codexThreadConfig,
   LANE_PROFILE,
 } from './codex-lane-config';
+import { laneFilesystemEntries } from './codex-lane-permissions';
 import { CODEX_MCP_STATUS_BOUND_MS, McpAuthState, readCodexMcpAuth } from './codex-mcp-auth';
 import { refusedToolCalls } from './codex-refused-calls';
 import { codexMcpResult } from './codex-tool-calls';
@@ -630,6 +631,16 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       config: codexThreadConfig(at, secretFiles, knownFeatures),
       ...(developerInstructions === null ? {} : { developerInstructions }),
     };
+    // macOS's sandbox compiler has a size limit, and a profile past it runs no command: the count shows how near one is.
+    const laneSandbox = at.sandbox ?? null;
+    if (laneSandbox !== null && !fullAccess)
+      log.info(
+        {
+          filesystemEntries: laneFilesystemEntries(laneSandbox),
+          openReads: laneSandbox.openReads?.scope ?? null,
+        },
+        'codex sandbox entries',
+      );
     const resumeId = spec.resumeProviderSessionId;
     let thread;
     try {

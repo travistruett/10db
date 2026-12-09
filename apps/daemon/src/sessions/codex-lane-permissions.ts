@@ -254,6 +254,14 @@ function filesystemOf(sandbox: LaneSandboxSpec): Record<string, Access> {
 }
 
 /**
+ * How many entries `permissions.lane.filesystem` holds for `sandbox`: logged at thread start, since a list
+ * that outgrows macOS's sandbox compiler runs no command.
+ */
+export function laneFilesystemEntries(sandbox: LaneSandboxSpec): number {
+  return Object.keys(filesystemOf(sandbox)).length;
+}
+
+/**
  * The lane profile as Codex's `permissions.lane`. An empty host list still sends `enabled: true`,
  * which blocks every host without cutting DNS, as `enabled: false` would. The profile's Mach lookups
  * have no Codex match and are left out.

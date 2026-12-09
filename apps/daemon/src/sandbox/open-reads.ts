@@ -266,11 +266,16 @@ export async function withGrantedSecrets(
       );
     }
   }
+  // Compared by real path on both sides, so a store's real-path twin goes with it (a linked ~/.docker).
+  const named = withRealSpellings(input.reads);
   return {
     ...reads,
     secretFiles: [...secrets].sort(),
     credentialStores: reads.credentialStores.filter(
-      (store) => !input.reads.some((read) => isEqualOrUnder(read, store)),
+      (store) =>
+        !named.some(
+          (read) => isEqualOrUnder(read, store) || isEqualOrUnder(read, realOrSelf(store)),
+        ),
     ),
   };
 }
