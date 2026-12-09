@@ -928,6 +928,12 @@ describe('a task whose page looks the same', () => {
         rules: () => [],
         checkouts: () => [],
         answers: () => Promise.resolve(true),
+        stacks: {
+          containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
+          stackOnPort: () => Promise.resolve([]),
+        },
+        copyName: () => null,
+        statusAt: () => Promise.resolve(200),
       },
       signInReporter: createSignInReporter({ state: h.ctx.state }),
       appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),

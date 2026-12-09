@@ -277,6 +277,12 @@ describe('shipping a worktree batch', () => {
         rules: () => [],
         checkouts: () => [],
         answers: () => Promise.resolve(true),
+        stacks: {
+          containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
+          stackOnPort: () => Promise.resolve([]),
+        },
+        copyName: () => null,
+        statusAt: () => Promise.resolve(200),
       },
       signInReporter: createSignInReporter({ state: h.state }),
       appPreviewHealth: (projectId) => readAppPreviewHealth(h.state.db, projectId),

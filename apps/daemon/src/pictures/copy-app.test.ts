@@ -83,6 +83,12 @@ describe('runCopyApp', () => {
           asked.push(url);
           return Promise.resolve(true);
         },
+        stacks: {
+          containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
+          stackOnPort: () => Promise.resolve([]),
+        },
+        copyName: () => null,
+        statusAt: () => Promise.resolve(200),
       },
       {
         id: mintId('Project'),
@@ -147,6 +153,12 @@ describe('runCopyApp timeout', () => {
           rules: () => [],
           checkouts: () => [],
           answers: () => Promise.resolve(false),
+          stacks: {
+            containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
+            stackOnPort: () => Promise.resolve([]),
+          },
+          copyName: () => null,
+          statusAt: () => Promise.resolve(200),
         },
         {
           id: mintId('Project'),

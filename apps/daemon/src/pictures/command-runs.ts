@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import {
   AppCommandIntent,
   CommandRunDto,
+  copySignInCommand,
+  copyStartCommand,
   type ProjectCommandsDto,
   type ProjectDto,
   type ProjectId,
@@ -76,26 +78,43 @@ export function createCommandRecorder(
   };
 }
 
-/** Each intent's last run of the command as it is saved now; null when that command has not run. */
+/**
+ * Each intent's last run of the command as it is saved now, or as a copy runs it (a copy profile builds its
+ * own); null when that command has not run.
+ */
 export function lastCommandRuns(
   db: TendbDatabase,
   project: Pick<
     ProjectDto,
-    'id' | 'appUrl' | 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand' | 'repoFile'
+    | 'id'
+    | 'appUrl'
+    | 'appStartCommand'
+    | 'devLoginCommand'
+    | 'copyTeardownCommand'
+    | 'copiesRunApp'
+    | 'repoFile'
   >,
 ): ProjectCommandsDto['runs'] {
-  const read = (intent: AppCommandIntent, command: string | null): CommandRunDto | null => {
-    if (command === null) return null;
+  const read = (
+    intent: AppCommandIntent,
+    ...commands: readonly (string | null)[]
+  ): CommandRunDto | null => {
     const stored = Stored.safeParse(getAppSetting(db, keyOf(project.id, intent)));
-    if (!stored.success || stored.data.commandHash !== hashOf(intent, command, project.appUrl))
+    if (
+      !stored.success ||
+      !commands.some(
+        (command) =>
+          command !== null && stored.data.commandHash === hashOf(intent, command, project.appUrl),
+      )
+    )
       return null;
     const { ok, at, where, problem, output, step, sha } = stored.data;
     return { ok, at, where, problem, output, step, sha };
   };
   return {
     setup: read(AppCommandIntent.Setup, project.repoFile?.actions.setup?.command ?? null),
-    start: read(AppCommandIntent.Start, project.appStartCommand),
-    signIn: read(AppCommandIntent.SignIn, project.devLoginCommand),
+    start: read(AppCommandIntent.Start, project.appStartCommand, copyStartCommand(project)),
+    signIn: read(AppCommandIntent.SignIn, project.devLoginCommand, copySignInCommand(project)),
     teardown: read(AppCommandIntent.Teardown, project.copyTeardownCommand),
   };
 }

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import {
   AppCommandIntent,
   CommandRunPlace,
+  copySignInCommand,
   folderCommand,
   PageRoute,
   routeUrl,
@@ -18,6 +19,7 @@ import {
   type PermissionRuleDto,
   type ProjectDto,
 } from '@10db/contracts';
+import type { CopyNameOf, CopyStacks } from '../sandbox';
 import type { GateResult, GateRunner } from '../verify';
 import type { PageCamera } from './camera';
 import type { CommandRecorder } from './command-runs';
@@ -110,6 +112,12 @@ export interface SignInDeps {
   readonly answers: (appUrl: string) => Promise<boolean>;
   /** Keeps how a command went, for Settings. */
   readonly ran?: CommandRecorder;
+  /** The compose stacks a profile starts, as the engine lists them. */
+  readonly stacks: CopyStacks;
+  /** A copy's readable name, which its compose project takes. */
+  readonly copyName: CopyNameOf;
+  /** The status a page answers with; null when nothing answers. `preview/`'s probe, given in so the modules form no cycle. */
+  readonly statusAt: (appUrl: string, route: string) => Promise<number | null>;
 }
 
 /**
@@ -188,7 +196,7 @@ export async function runDevLogin(
   const appUrl = site?.appUrl ?? project.appUrl;
   const copy = site?.copy ?? null;
   const devLoginCommand =
-    copy === null ? folderCommand(project.devLoginCommand) : project.devLoginCommand;
+    copy === null ? folderCommand(project.devLoginCommand) : copySignInCommand(project);
   if (appUrl === null) return failed(SignInStep.Setup, 'The project has no app address');
   if (devLoginCommand === null)
     return failed(SignInStep.Setup, 'The project has no dev login command');
@@ -253,7 +261,7 @@ export async function signIn(
   site?: PictureSite,
 ): Promise<SignInResult> {
   const result = await signInOnce(deps, project, signal, site);
-  const command = project.devLoginCommand;
+  const command = site?.copy ? copySignInCommand(project) : project.devLoginCommand;
   if (command !== null && !signal.aborted && (result.ok || result.step !== SignInStep.Setup))
     deps.ran?.(project.id, AppCommandIntent.SignIn, command, {
       ok: result.ok,
