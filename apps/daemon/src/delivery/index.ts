@@ -45,6 +45,7 @@ export {
   type PassCopyDeps,
   type PassCopyRuns,
 } from './pass-copy';
+export type { PassOnboarding } from './work-it-out-gate';
 export { keptRoot } from './kept-files';
 export { chatWorktreeLosses } from './chat-worktree-losses';
 export { madeWorktreeRoot, worktreePathFor } from './worktree-path';

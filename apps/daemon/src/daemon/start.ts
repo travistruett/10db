@@ -51,6 +51,8 @@ import {
   BatchId,
   BatchState,
   PassCopyState,
+  PassCopyWaitKind,
+  PassState,
   QueueWaitKind,
   type PassId,
   type ProjectId,
@@ -351,6 +353,7 @@ import {
   type DeliveryContext,
   type DeliveryLimits,
   type PassCopyDeps,
+  type PassOnboarding,
   type PassOpenWithCopyDeps,
   type SkipFollowUpDeps,
 } from '../delivery';
@@ -3840,9 +3843,27 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
         : null,
   });
+  // What a pass's copy reads of the project's onboarding run, which is built further on.
+  const passOnboarding: PassOnboarding = {
+    get: (projectId) => onboardingOfFiles?.get(projectId) ?? null,
+    start: (projectId, why, options) => {
+      if (onboardingOfFiles === null) throw new Error('Onboarding has not started yet');
+      return onboardingOfFiles.start(projectId, why, options);
+    },
+    retry: (projectId) => {
+      if (onboardingOfFiles === null) throw new Error('Onboarding has not started yet');
+      return onboardingOfFiles.retry(projectId);
+    },
+    isWorkedOut: (projectId) => onboardingOfFiles?.isWorkedOut(projectId) ?? true,
+    passDraft: (projectId) => onboardingOfFiles?.passDraft(projectId) ?? null,
+  };
   const passCopyDeps: PassCopyDeps = {
     apps: passApps,
     setup: copySetup,
+    onboarding: passOnboarding,
+    askAgain: (passId) => {
+      pictures?.askAgain(passId);
+    },
     stopCaptures: (passId) => pictures?.dropPass(passId) ?? Promise.resolve(),
   };
   const passCopies = createPassCopyRuns(delivery, passCopyDeps);
@@ -4036,6 +4057,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     // The same failure twice, with the app and Docker answering, starts the setup task by itself.
     signInRepair: {
+      // A run that edits the project's setup owns its sign-in meanwhile.
+      onboardingRunning: (projectId) => {
+        const state = onboardingOfFiles?.get(projectId)?.state;
+        return (
+          state === OnboardingState.Noticing ||
+          state === OnboardingState.Proving ||
+          state === OnboardingState.Repairing
+        );
+      },
       // The engine is asked only when the dev login calls Docker: a project that does not is not held up by it.
       dockerAnswers: async (project) =>
         (await commandCallsDocker(git, project, project.devLoginCommand).catch(() => false))
@@ -4689,6 +4719,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
   });
   onboardingOfFiles = onboarding;
+  // A project's run moving, or its file being read, lets each pass of it that waits on Work It Out pick its app up.
+  const unsubscribePassPickups = bus.subscribe((event) => {
+    if (event.type !== EventType.OnboardingChanged && event.type !== EventType.ProjectChanged)
+      return;
+    for (const pass of listLivePasses(state.db))
+      if (
+        pass.projectId === event.entityId &&
+        pass.state === PassState.Open &&
+        pass.copy.state === PassCopyState.Ready &&
+        pass.copy.wait?.kind === PassCopyWaitKind.WorkItOut
+      )
+        passCopies.pickUp(pass.id);
+  });
   // A run a dead daemon left picks up once the runtime has torn down the copies it journalled.
   void copiesSwept
     .catch((error: unknown) => {
@@ -5719,8 +5762,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   listening.resolve(port);
   // A pass whose copy was ready has no app running after a restart: each starts again, keeping its port when
   // free, and its sign-in and first page are checked again.
-  for (const pass of listLivePasses(state.db))
-    if (pass.copy.state === PassCopyState.Ready) passCopies.verify(pass.id);
+  // A copy whose app waits on Work It Out is checked only once it can pick its app up.
+  for (const pass of listLivePasses(state.db)) {
+    if (pass.copy.state !== PassCopyState.Ready) continue;
+    if (pass.copy.wait?.kind === PassCopyWaitKind.WorkItOut) {
+      passCopies.pickUp(pass.id);
+      continue;
+    }
+    // The draft a pass ran is its own; the project's file stands in for it once it is merged.
+    const draft = onboarding.passDraft(pass.projectId);
+    if (draft !== null) passApps.useDraft(pass.id, draft);
+    passCopies.verify(pass.id);
+  }
   // A move the restart interrupted finishes now that the server answers; its starts were held meanwhile.
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;
@@ -5898,6 +5951,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribePassSettles();
       sizing.stop();
       unsubscribeSignOffWaits();
+      unsubscribePassPickups();
       unsubscribeMergedPasses();
       unsubscribeKeptWork();
       unsubscribeLaneSweep();
