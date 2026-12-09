@@ -24,7 +24,7 @@ export const PICTURES_NEED_SENTENCE: Readonly<Record<PicturesNeed, string>> = {
 
 /** The app setting `task-pictures:<taskId>` holds this. */
 export const StoredPicturesNeed = z.object({
-  need: z.enum([PicturesNeed.None, PicturesNeed.Pictures, PicturesNeed.PicturesAndGif]),
+  need: z.enum(PicturesNeed),
   callId: JudgeCallId,
   at: z.string(),
 });

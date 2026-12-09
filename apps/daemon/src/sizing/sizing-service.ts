@@ -37,6 +37,7 @@ import {
   placementRuleMoves,
   readTaskSizing,
   recordJudgeOutcome,
+  deleteAppSetting,
   setAppSetting,
   setCriterionMarks,
   type DbReader,
@@ -221,6 +222,8 @@ export function createSizingService(deps: SizingDeps): SizingService {
       ? task.kinds.filter((k) => k.source === TaskKindSource.Judge)
       : [];
     const applied = deps.state.write((ctx) => {
+      // The judge's answer about the old text no longer holds.
+      deleteAppSetting(ctx, picturesNeedKey(taskId));
       const sizing = sizeByRules({
         task,
         kinds: listKinds(ctx.tx),
@@ -357,16 +360,23 @@ export function createSizingService(deps: SizingDeps): SizingService {
         rigorAnswer === null
           ? null
           : readRigor(rigorAnswer, config.decisions[JudgeDecision.TaskRigor].floor);
-      const need =
-        picturesAnswer === null
-          ? null
-          : readPicturesNeed(picturesAnswer, config.decisions[JudgeDecision.TaskPictures].floor);
-      if (need !== null && picturesAnswer?.kind === 'answered')
-        setAppSetting(ctx, picturesNeedKey(job.taskId), {
-          need,
-          callId: picturesAnswer.callId,
-          at: ctx.now,
-        });
+      if (picturesAnswer?.kind === 'answered') {
+        const need = readPicturesNeed(
+          picturesAnswer,
+          config.decisions[JudgeDecision.TaskPictures].floor,
+        );
+        if (need !== null)
+          setAppSetting(ctx, picturesNeedKey(job.taskId), {
+            need,
+            callId: picturesAnswer.callId,
+            at: ctx.now,
+          });
+      }
+      // Only pictures were asked: the kinds the judge added earlier stay.
+      if (!askRigor && askKinds.length === 0) {
+        clearSizingOwed(ctx, job.taskId, job.fingerprint);
+        return;
+      }
       const judged: TaskKind[] = [];
       const calls: Record<string, JudgeCallId> = {};
       askKinds.forEach((kind, i) => {
