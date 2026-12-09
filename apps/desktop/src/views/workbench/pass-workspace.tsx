@@ -196,7 +196,7 @@ export function PassWorkspace(props: PassWorkspaceProps) {
   // The pass's actions sit on their own bar over the queue, wherever the queue is drawn.
   const actionsBar =
     view.pages.length > 0 && passActions !== undefined ? (
-      <PassCard view={view} rows={rows} now={now} actions={passActions} inPanel={panelShown} />
+      <PassCard view={view} rows={rows} now={now} actions={passActions} />
     ) : null;
 
   return (

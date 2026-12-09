@@ -1,7 +1,6 @@
-/* The pass's card at the top of the rail: as tall as the shown page's row of actions beside it (`top-row.ts`),
-   so the two read as one band across the divider. */
+/* The pass's card at the top of the rail: its progress bar, one sentence, then the pull request's action. */
 .card {
-  padding: 0 4px 0 12px;
+  padding: var(--mantine-spacing-md);
   margin-bottom: 8px;
   border-radius: var(--mantine-radius-md);
   border: 1px solid var(--mantine-color-default-border);
@@ -13,15 +12,47 @@
   outline-offset: 1px;
 }
 
-.dot {
-  box-sizing: border-box;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1.5px solid var(--mantine-color-dimmed);
+/* A page's share of the bar: equal widths, filling the card. */
+.segment {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--mantine-color-default-border);
 }
 
-.dot[data-committed] {
-  border-color: var(--mantine-color-green-filled);
+.segment[data-committed] {
   background: var(--mantine-color-green-filled);
+}
+
+.line {
+  margin-top: 8px;
+}
+
+.actions {
+  margin-top: 12px;
+}
+
+/* A short window keeps the card compact: the sentence and the actions share a row under the bar, so the
+   thread's composer stays on screen. */
+@media (max-height: 560px) {
+  .card {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: var(--mantine-spacing-xs);
+    padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  }
+
+  .segments {
+    grid-column: 1 / -1;
+  }
+
+  .line,
+  .actions {
+    margin-top: 6px;
+  }
+
+  .card [role='alert'] {
+    grid-column: 1 / -1;
+  }
 }

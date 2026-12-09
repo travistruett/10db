@@ -532,10 +532,9 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // Commit, on the page's bar: "Committing…", then green "Committed".
   await settings.getByRole('button', { name: 'Commit', exact: true }).click();
   await expect(row(page, 'Settings')).toContainText('Committed');
-  await expect(row(page, 'Settings').getByTestId('status-dot')).toHaveAttribute(
-    'data-color',
-    'green',
-  );
+  // A committed page's row swaps its dot for a check.
+  await expect(row(page, 'Settings').getByTestId('status-dot')).toHaveCount(0);
+  await expect(row(page, 'Settings').locator('svg.tabler-icon-check')).toHaveCount(1);
   const seen = await recorded(page);
   expect(seen.rowLines.some((line) => line.includes('Committing…'))).toBe(true);
   announced.push(...seen.announced);
@@ -563,9 +562,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // The project has no origin, so no pull request can be opened: no Open PR is drawn anywhere, and
   // the foot of the committed page, where the builder is, says how the pass lands instead. The header
   // fits at every width.
-  await expect(
-    page.getByText(/^Committed\. .+ has no GitHub remote: Merge to main lands the pass\.$/),
-  ).toBeVisible();
+  await expect(page.getByText(/Committed.* · lands with Merge to main$/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open PR' })).toHaveCount(0);
   await panelHeadFits(page, 1280);
   for (const width of [900, 520, 420]) await headerFits(page, width);

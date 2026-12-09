@@ -35,7 +35,6 @@ import { SignOffLine } from './sign-off-line';
 import { TurnLogDrawer } from './turn-log-drawer';
 import { focusIsPreviews } from './preview-focus';
 import { useOpenTurnFiles } from './turn-files';
-import { TOP_ROW_HEIGHT } from './top-row';
 import { useWorkbenchKeys } from './use-workbench-keys';
 import { WorkbenchKey } from './workbench-keys';
 
@@ -182,11 +181,9 @@ export function PagePane(props: PagePaneProps) {
           header ?? (
             <Group
               px="md"
-              mih={panelShown ? TOP_ROW_HEIGHT : undefined}
-              pb={panelShown ? 0 : 'sm'}
+              pb="sm"
               gap="xs"
               justify={panelShown ? 'flex-end' : 'space-between'}
-              align="center"
               wrap="wrap"
               // In line with the thread's column, not the pane's far edge.
               maw={CONVERSATION_WIDTH}
