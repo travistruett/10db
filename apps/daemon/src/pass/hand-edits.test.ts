@@ -64,7 +64,7 @@ describe('foldHandEdits', () => {
         '- src/settings/page.tsx +1 −0',
     ]);
     expect(fold.agentNote).toMatch(
-      /^Since your last turn I edited these files by hand; keep my changes:\n- src\/settings\/old\.tsx \+0 −1\n- src\/settings\/page\.tsx \+1 −0\n\n```diff\ndiff --git a\/src\/settings\/old\.tsx/,
+      /^Since your last turn I edited these files by hand; keep my changes:\n- src\/settings\/old\.tsx \+0 −1\n- src\/settings\/page\.tsx \+1 −0\n\n`````diff\ndiff --git a\/src\/settings\/old\.tsx/,
     );
     expect(fold.agentNote).toContain('+and by hand');
     expect(fold.agentNote).not.toContain('.env.local');

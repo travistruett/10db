@@ -49,6 +49,39 @@ const lines = (files: readonly FileChange[]): string =>
 
 /** The most patch lines the agent's note carries. */
 const PATCH_LINES = 200;
+/** The most patch bytes the note carries, and what one file's patch may take of them. */
+const PATCH_BYTES = 16_384;
+const FILE_PATCH_BYTES = 4_096;
+/** The longest patch line kept whole; a data URI or minified file's line is cut. */
+const LINE_CHARS = 400;
+/** The most files whose patch is read. */
+const PATCH_FILES = 20;
+
+/** The patches cut to the note's budget, and whether anything was cut. */
+function cutPatch(patches: readonly string[]): { readonly text: string; readonly cut: boolean } {
+  const out: string[] = [];
+  let bytes = 0;
+  let cut = false;
+  for (const patch of patches) {
+    for (const line of patch.trimEnd().split('\n')) {
+      if (line === '') continue;
+      const shown = line.length > LINE_CHARS ? `${line.slice(0, LINE_CHARS)}…` : line;
+      bytes += Buffer.byteLength(shown) + 1;
+      if (out.length >= PATCH_LINES || bytes > PATCH_BYTES)
+        return { text: out.join('\n'), cut: true };
+      out.push(shown);
+    }
+    // A file's patch read to its cap was cut by the read.
+    if (Buffer.byteLength(patch) >= FILE_PATCH_BYTES) cut = true;
+  }
+  return { text: out.join('\n'), cut };
+}
+
+/** A fence longer than any run of backticks in the patch, so the patch can't close it. */
+function fenceFor(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
+  return '`'.repeat(Math.max(5, longest + 1));
+}
 
 const count = (n: number): string => `${String(n)} file${n === 1 ? '' : 's'}`;
 
@@ -82,13 +115,21 @@ function noticeOf(fold: HandEditFold): string {
 }
 
 /** What the agent is told of a fold, ahead of the builder's message. */
-function agentNoteOf(fold: Omit<HandEditFold, 'agentNote'>, patch: string): string {
+function agentNoteOf(
+  fold: Omit<HandEditFold, 'agentNote'>,
+  patches: readonly string[],
+  moreFiles: boolean,
+): string {
   const parts: string[] = [];
   if (fold.byHand.length > 0) {
-    const all = patch.trimEnd().split('\n');
-    const shown = all.slice(0, PATCH_LINES).join('\n');
+    const { text, cut } = cutPatch(patches);
+    const fence = fenceFor(text);
+    const diff =
+      text === ''
+        ? ''
+        : `\n\n${fence}diff\n${text}\n${cut || moreFiles ? '…and more\n' : ''}${fence}`;
     parts.push(
-      `Since your last turn I edited these files by hand; keep my changes:\n${lines(fold.byHand)}\n\n\`\`\`diff\n${shown}\n${all.length > PATCH_LINES ? '…and more\n' : ''}\`\`\``,
+      `Since your last turn I edited these files by hand; keep my changes:\n${lines(fold.byHand)}${diff}`,
     );
   }
   if (fold.whileWorking)
@@ -159,11 +200,16 @@ export async function foldHandEdits(
       for (const w of during) lanes.add(w.taskId);
     }
   }
-  const patch = await git.pageDiff(
-    place.repo,
-    last ?? tip,
-    byHand.map((file) => file.path),
-  );
+  // The patch is a courtesy: a read that fails leaves the note with the file list alone.
+  const patched = byHand.slice(0, PATCH_FILES);
+  const patches = await git
+    .pageDiff(
+      place.repo,
+      last ?? tip,
+      patched.map((file) => file.path),
+      FILE_PATCH_BYTES,
+    )
+    .catch((): string[] => []);
   const kept = await keepTurnWork(deps, { workstreamId: input.workstreamId, turnId: null });
   const found = {
     kept,
@@ -173,7 +219,10 @@ export async function foldHandEdits(
         ? null
         : { lanes: [...lanes].map((id) => getTask(db, id).title).sort(), files: whileWorking },
   };
-  const fold: HandEditFold = { ...found, agentNote: agentNoteOf(found, patch) };
+  const fold: HandEditFold = {
+    ...found,
+    agentNote: agentNoteOf(found, patches, byHand.length > patched.length),
+  };
   deps.state.write((ctx) => insertSystemNotice(ctx, taskId, noticeOf(fold)));
   return fold;
 }
