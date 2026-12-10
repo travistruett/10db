@@ -1,15 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OnboardingState, OnboardingWhy, ProjectFileActions } from '@10db/contracts';
-import { getAppSetting, listAppSettings } from '@10db/db';
+import { getAppSetting, listAppSettings, listPermissionRules } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
 import { tempDir } from '../../test/fixtures';
 import { createFolderHold } from '../folder-hold';
+import type { GateRunner } from '../verify';
 import { silentLogger } from '../log';
-import { createOnboarding, createProver, leftoversOf } from './index';
+import { baseHasFile, createOnboarding, createProver, createRunHosts, leftoversOf } from './index';
 import { onboardingRef } from './branch';
 import { readRecord } from './run-record';
 
@@ -60,9 +61,41 @@ const worktrees = (): string[] =>
 /** What each daemon told of the runs that ended: told after the picture and the ref are kept. */
 const ended: string[] = [];
 
+/**
+ * Stands in for the sandbox's proxy: a command that names one of the `hosts` fails, refused it, unless the
+ * run's rules allow the host. Everything else runs as it is.
+ */
+function sandboxRefusing(inner: GateRunner, hosts: string[]): GateRunner {
+  return {
+    run: async (request) => {
+      const refused = hosts.filter(
+        (host) =>
+          request.command.includes(host) &&
+          !request.rules.some(
+            (rule) => rule.toolName === 'SandboxNetworkAccess' && rule.pattern === host,
+          ),
+      );
+      if (refused.length === 0) return inner.run(request);
+      return {
+        blockedHosts: refused,
+        exitCode: 3,
+        durationMs: 1,
+        tail: '',
+        logPath: request.logPath,
+        timedOut: false,
+        aborted: false,
+      };
+    },
+  };
+}
+
 /** Services over the harness's store, as one daemon start builds them. */
-function daemon(camera: FakeCamera, takenOver: string | null = null) {
-  const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), { camera });
+function daemon(camera: FakeCamera, takenOver: string | null = null, refused: string[] = []) {
+  const runHosts = createRunHosts();
+  const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
+    camera,
+    wrapGate: (inner) => runHosts.gate(sandboxRefusing(inner, refused)),
+  });
   const onboarding = createOnboarding({
     state: h.state,
     git: h.git,
@@ -80,6 +113,8 @@ function daemon(camera: FakeCamera, takenOver: string | null = null) {
     },
     runtime,
     prover: createProver({
+      runHosts,
+      baseHas: (project) => baseHasFile(h.git, project),
       runtime,
       // The Mac's processes are not ours: nothing is listening and nothing works in the copy.
       leftovers: (copy) => leftoversOf({ lsof: () => Promise.resolve('') }, copy),
@@ -198,5 +233,37 @@ describe('Prove through the real runtime and a real repository', () => {
     expect(existsSync(join(notes, 'torn'))).toBe(false);
     expect(worktrees()).toHaveLength(1);
     expect(readRecord(h.store.db, h.project.id)?.tookOver).toBe(true);
+  });
+});
+
+describe('A copy refused a host', () => {
+  const HUB = 'registry-1.docker.io';
+
+  it('allows the public download for this run only and proves again, storing no rule', async () => {
+    seedFile(`echo pulling ${HUB}`);
+    h.teammatePush('main', 'Dockerfile', 'FROM node\n');
+    h.git$('fetch', 'origin');
+    const { onboarding } = daemon(new FakeCamera(), null, [HUB]);
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Proved), 'the proof');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.runHosts.map((host) => host.host)).toContain(HUB);
+    expect(run?.runHosts.every((host) => host.family === 'Docker Hub')).toBe(true);
+    // The allowance lasted the run: no stored rule names it.
+    expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
+  });
+
+  it('fails a host no family covers, with the host named and nothing allowed or stored', async () => {
+    seedFile('echo pulling evil.example.com');
+    h.git$('fetch', 'origin');
+    const { onboarding } = daemon(new FakeCamera(), null, ['evil.example.com']);
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Failed), 'the failure');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.failure?.blockedHosts).toEqual(['evil.example.com']);
+    expect(run?.runHosts).toEqual([]);
+    expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
   });
 });

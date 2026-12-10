@@ -5,3 +5,5 @@ export { createProver } from './prove';
 export { leftoversOf } from './leftovers';
 export { watchStacks } from './takeover';
 export { readRecord, runDto, writeRecord } from './run-record';
+export { baseHasFile } from './base-commit';
+export { createRunHosts, type RunHosts } from './run-hosts';
