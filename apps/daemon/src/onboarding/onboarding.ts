@@ -70,6 +70,7 @@ import {
   deleteRecord,
   readRecord,
   runDto,
+  wasSetUp,
   withRow,
   writeRecord,
   type OnboardingRecord,
@@ -1038,6 +1039,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         pending: null,
         // A branch an earlier commit left on origin is still 10db's: the next push leases its tip.
         closedSha: found?.commit?.sha ?? found?.closedSha ?? null,
+        setUpBefore: wasSetUp(found, readAppPreviewHealth(deps.state.db, projectId).state),
       };
       // The last proof's picture is not this run's.
       rmSync(picturePath(projectId), { force: true });
@@ -1140,12 +1142,17 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       };
     },
     statuses() {
-      return listActiveProjects(deps.state.db).map((project) => ({
-        projectId: project.id,
-        running: live.has(project.id),
-        state: readRecord(deps.state.db, project.id)?.state ?? null,
-        health: readAppPreviewHealth(deps.state.db, project.id).state,
-      }));
+      return listActiveProjects(deps.state.db).map((project) => {
+        const record = readRecord(deps.state.db, project.id);
+        const health = readAppPreviewHealth(deps.state.db, project.id).state;
+        return {
+          projectId: project.id,
+          running: live.has(project.id),
+          state: record?.state ?? null,
+          health,
+          setUpBefore: wasSetUp(record, health),
+        };
+      });
     },
     isWorkedOut(projectId) {
       const record = readRecord(deps.state.db, projectId);

@@ -159,5 +159,7 @@ export const ProjectAppStatusDto = z.strictObject({
   running: z.boolean(),
   state: z.enum(OnboardingState).nullable(),
   health: z.enum(AppPreviewHealthState),
+  /** The app has been set up at least once, whatever the latest run does. */
+  setUpBefore: z.boolean(),
 });
 export type ProjectAppStatusDto = z.infer<typeof ProjectAppStatusDto>;
