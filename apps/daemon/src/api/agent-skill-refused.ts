@@ -259,6 +259,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /projects/:projectId/evals/:suiteKey/live/billing',
   'GET /projects/:projectId/evals/:suiteKey/sweeps/latest',
   'GET /projects/:projectId/evals/live/runs',
+  'GET /projects/:projectId/branches',
   'GET /projects/:projectId/evals/sweeps/:sweepId',
   'GET /projects/:projectId/folder',
   'GET /projects/:projectId/hazard-assessment',

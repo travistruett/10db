@@ -191,6 +191,7 @@ import {
   NewTaskInput,
   PlacementMoveRequest,
   OnboardingRunDto,
+  ProjectBranchesDto,
   OnboardingStartBody,
   OnboardingSpeedUpBody,
   OnboardingFileDto,
@@ -3372,6 +3373,13 @@ export function createApp(deps: ApiDeps) {
         200,
         // Each sign-in replaces the picture at this one address.
         { ...PICTURE_HEADERS, 'cache-control': 'private, no-store' },
+      ),
+    )
+    .get('/projects/:projectId/branches', async (c) =>
+      c.json(
+        ProjectBranchesDto.parse(
+          await deps.services.projectBranches(ProjectId.parse(c.req.param('projectId'))),
+        ),
       ),
     )
     .get('/projects/:projectId/onboarding', (c) => {

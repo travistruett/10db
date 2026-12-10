@@ -18,7 +18,7 @@ export function ProjectArchiveCard({ project }: { readonly project: ProjectDto }
   // The confirmation sits outside the card: the card draws a hairline between its children.
   return (
     <>
-      <SettingsCard title="Archive">
+      <SettingsCard title="Manage Project">
         <SettingRow
           label="Archive This Project"
           description="Hides this project everywhere and stops its activity. Nothing is deleted; restore it from Settings › Overview."

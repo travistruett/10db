@@ -16,13 +16,11 @@ import {
   Stack,
   Switch,
   TagsInput,
-  Text,
   TextInput,
 } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useTasks } from '../../daemon/queries';
 import type { GuideOpener } from '../../shell/page-guide';
-import { FOLDER_EXPERIMENTAL_LINE } from '../board/placement';
 import { FIELD_HOMES } from './general-field-homes';
 import { useFocusTarget } from './focus-target';
 import { shownWorkspaceMode } from './general-values';
@@ -31,6 +29,7 @@ import { asNumber, MONO_INPUT, useProjectFields } from './project-fields-state';
 import { ProjectArchiveCard } from './project-archive-card';
 import { ProjectIconRow } from './project-icon-row';
 import { ProjectLandingLine } from './project-landing-line';
+import { BranchSelect } from './branch-select';
 import { HiddenFieldAlert } from './hidden-field-alert';
 import { SettingRow, SettingsCard } from './setting-row';
 import { whereTasksWorkText } from './where-tasks-work-text';
@@ -229,23 +228,14 @@ export function ProjectGeneralForm({
                 ? 'Pull requests start from and merge into this branch.'
                 : 'Copies are cut from this branch and land on it.'
             }
-            below={
-              showPrFields ? (
-                <ProjectLandingLine
-                  projectId={project.id}
-                  protection={project.landingProtection}
-                  base={project.baseBranch}
-                />
-              ) : undefined
-            }
           >
-            <TextInput
-              aria-label="Base Branch"
-              styles={MONO_INPUT}
+            <BranchSelect
+              projectId={project.id}
+              label="Base Branch"
               value={values.baseBranch}
               error={errors.baseBranch}
-              onChange={(e) => {
-                set({ baseBranch: e.currentTarget.value });
+              onChange={(baseBranch) => {
+                set({ baseBranch });
               }}
             />
           </SettingRow>
@@ -262,6 +252,17 @@ export function ProjectGeneralForm({
               values.landing === ProjectLanding.Hold
                 ? 'A task can choose to merge.'
                 : `GitHub merges each pull request into ${(values.landing === ProjectLanding.Branch ? values.landingBranch.trim() : values.baseBranch.trim()) || 'the base branch'} by itself once its required checks pass. A task can choose another branch, or hold.`
+            }
+            below={
+              // How the saved base lands pull requests matters only when GitHub merges into it.
+              values.landing === ProjectLanding.Merge &&
+              values.baseBranch === project.baseBranch ? (
+                <ProjectLandingLine
+                  projectId={project.id}
+                  protection={project.landingProtection}
+                  base={project.baseBranch}
+                />
+              ) : undefined
             }
           >
             <Select
@@ -289,14 +290,13 @@ export function ProjectGeneralForm({
             description="A branch on origin where new tasks land."
             help="A branch on origin, such as an integration branch. Each new task starts out landing there; a task can choose another place."
           >
-            <TextInput
-              aria-label="New Tasks Land In"
-              placeholder="next"
-              styles={MONO_INPUT}
+            <BranchSelect
+              projectId={project.id}
+              label="New Tasks Land In"
               value={values.landingBranch}
               error={errors.landingBranch}
-              onChange={(e) => {
-                set({ landingBranch: e.currentTarget.value });
+              onChange={(landingBranch) => {
+                set({ landingBranch });
               }}
             />
           </SettingRow>
@@ -425,10 +425,12 @@ export function ProjectGeneralForm({
             }}
           >
             <Stack gap="xs">
-              <Radio value={WorkspaceMode.Worktree} label="Separate Copies" disabled={needsGate} />
-              <Text size="xs" c="dimmed">
-                Advanced
-              </Text>
+              <Radio
+                value={WorkspaceMode.Worktree}
+                label="Separate Copies"
+                description="Several at once, each on its own branch."
+                disabled={needsGate}
+              />
               <Radio
                 value={WorkspaceMode.Shared}
                 label={
@@ -439,7 +441,7 @@ export function ProjectGeneralForm({
                     </Badge>
                   </Group>
                 }
-                description={FOLDER_EXPERIMENTAL_LINE}
+                description="One at a time, in your checkout."
               />
             </Stack>
           </Radio.Group>

@@ -87,3 +87,9 @@ export const AreaProposalResult = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(false), message: z.string() }),
 ]);
 export type AreaProposalResult = z.infer<typeof AreaProposalResult>;
+
+/** `GET /projects/:projectId/branches`: the project's branches, origin's first, for its base branch picker. */
+export const ProjectBranchesDto = z.object({
+  branches: z.array(z.object({ name: z.string(), remote: z.boolean() })),
+});
+export type ProjectBranchesDto = z.infer<typeof ProjectBranchesDto>;
