@@ -3,7 +3,7 @@ import { Button, Code, Group, Stack, Text } from '@mantine/core';
 import { useOnboardingActions } from '../../daemon/onboarding-queries';
 import { CodeSpans } from '../../shell/code-spans';
 
-/** A failed run: the step, a sentence, the masked tail and Try Again. */
+/** A failed run: the step, a sentence, the masked tail and Set Up Again. */
 export function Failure({ run }: { readonly run: OnboardingRunDto }) {
   const actions = useOnboardingActions(run.projectId);
   const { failure } = run;
@@ -35,7 +35,7 @@ export function Failure({ run }: { readonly run: OnboardingRunDto }) {
             actions.retry.mutate();
           }}
         >
-          Try Again
+          Set Up Again
         </Button>
         {actions.retry.error === null ? null : (
           <Text size="xs" c="red" role="alert">

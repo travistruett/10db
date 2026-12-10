@@ -3,7 +3,8 @@ import type { PageStatus } from './page-status';
 import { queueRank } from './queue-order';
 
 // Workbench spec §4.3, §4.6: J and K move through the queue and Enter selects; N goes to the next page
-// that waits on the builder; ⌘L copies the shown page's link; Escape leaves the composer for the queue.
+// that waits on the builder; ⌘L copies the shown page's link; ⌘E opens the latest turn's files in the
+// builder's editor; Escape leaves the composer for the queue.
 // Letters typed into the composer are text, and a region marked with `KEYS_IGNORE_ATTRIBUTE` keeps its
 // own keys. Enter and Shift+Enter are the composer's.
 
@@ -15,6 +16,8 @@ export const WorkbenchKey = {
   Previous: 'previous',
   NextWaiting: 'next_waiting',
   CopyLink: 'copy_link',
+  /** ⌘E: the latest turn's files in the builder's editor. */
+  OpenFiles: 'open_files',
   LeaveField: 'leave_field',
 } as const;
 export type WorkbenchKey = (typeof WorkbenchKey)[keyof typeof WorkbenchKey];
@@ -51,6 +54,8 @@ export function workbenchKey(press: KeyPress, place: KeyPlace): WorkbenchKey | n
   // ⌘L types nothing, so it copies from the composer too.
   if (command && !press.shiftKey && !press.altKey && press.key.toLowerCase() === 'l')
     return WorkbenchKey.CopyLink;
+  if (command && !press.shiftKey && !press.altKey && press.key.toLowerCase() === 'e')
+    return WorkbenchKey.OpenFiles;
   if (command || press.altKey || press.shiftKey) return null;
   if (place.editing) return press.key === 'Escape' ? WorkbenchKey.LeaveField : null;
   return LETTERS[press.key] ?? null;

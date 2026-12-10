@@ -55,6 +55,7 @@ const command = (status: ToolCallStatus): ToolCallView => ({
   deniedBy: null,
   limit: null,
   soft: null,
+  failure: null,
   command: 'pnpm test',
   cwd: null,
   outputTail: OUTPUT.slice(-200),

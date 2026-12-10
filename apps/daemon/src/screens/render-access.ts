@@ -189,6 +189,8 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/goals/:goalId/pass-pages': "A goal's pass pages are read from its tasks' commits with git.",
   '/tasks/:taskId/turns':
     "A page's turns list the files each changed, read from its kept commits with git.",
+  '/tasks/:taskId/turns/:turnId/diff':
+    "A turn's file diff is the code it changed, read from its kept commits with git.",
   '/projects/:projectId/pass-start':
     "Start Pass's preview reads Your folder with git: its changed files, its branch and the base.",
   '/passes/:passId/tasks/:taskId/take-out':

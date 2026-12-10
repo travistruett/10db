@@ -6,7 +6,7 @@ import {
   type AppBudgetAsk,
   type ProjectViewDto,
 } from '@10db/contracts';
-import { Button, Group, Select, Stack, Text } from '@mantine/core';
+import { Box, Button, Code, Group, Popover, Select, Stack, Text, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -19,8 +19,9 @@ import { scratchApps, useHeldNotes } from './scratch-app';
 import { placeScratchNote } from './scratch-note';
 
 /**
- * Open the App, on the start page: the project's app at its base branch, run in a scratch copy and shown in the
- * Preview, with what starting it costs under the button. Its first note opens a pass on the page it marks.
+ * Preview <base branch>, on the start page: the project's app at its base branch, run in a scratch copy and shown in
+ * the Preview, with what it does and what starting it costs in the button's tooltip, so the header stays one row. Its first note opens a
+ * pass on the page it marks. A memory ask, when starting needs one, opens under the button.
  */
 export function OpenTheApp({ project }: { readonly project: ProjectViewDto }) {
   const app = useProjectApp(project.id);
@@ -68,38 +69,78 @@ export function OpenTheApp({ project }: { readonly project: ProjectViewDto }) {
       });
     });
   };
-  return (
-    <Stack gap={2} align="flex-start">
-      <Button
-        variant="default"
-        size="xs"
-        disabled={open.isPending || waiting}
-        onClick={() => {
-          run();
-        }}
-      >
-        {waiting ? 'Waiting for memory…' : open.isPending ? 'Opening the App…' : 'Open the App'}
-      </Button>
-      {ask === null && state === TaskPreviewState.Stopped && app.data?.expect != null ? (
-        <Text size="xs" c="dimmed" data-testid="open-app-cost">
-          {app.data.expect.sentence} · at {app.data.baseBranch}
-        </Text>
-      ) : null}
-      {ask === null ? null : (
-        <AppBudgetAskView
-          ask={ask}
-          busy={open.isPending}
-          onAnswer={run}
-          onCancel={() => {
-            setAsk(null);
-          }}
-        />
+  const branch = app.data?.baseBranch ?? '';
+  const cost =
+    state === TaskPreviewState.Stopped && app.data?.expect != null
+      ? ` (${app.data.expect.sentence.charAt(0).toLowerCase()}${app.data.expect.sentence.slice(1)})`
+      : '';
+  const what =
+    branch === ''
+      ? `Runs the app in a fresh copy${cost} and opens it in the Preview. Mark up any page to start a pass on it.`
+      : `Runs ${branch} in a fresh copy${cost} and opens it in the Preview. Mark up any page to start a pass on it.`;
+  const button = (
+    <Button
+      variant="default"
+      size="xs"
+      disabled={open.isPending || waiting}
+      onClick={() => {
+        run();
+      }}
+    >
+      {waiting ? (
+        'Waiting for memory…'
+      ) : open.isPending ? (
+        'Opening…'
+      ) : branch === '' ? (
+        'Preview the App'
+      ) : (
+        <>
+          Preview&nbsp;
+          <Code bg="transparent" p={0} fz="inherit">
+            {branch}
+          </Code>
+        </>
       )}
-    </Stack>
+    </Button>
+  );
+  return (
+    <Tooltip
+      label={<span data-testid="open-app-cost">{what}</span>}
+      disabled={ask !== null}
+      withArrow
+      multiline
+      w={300}
+    >
+      <Box component="span" display="inline-flex">
+        <Popover
+          opened={ask !== null}
+          onChange={(opened) => {
+            if (!opened) setAsk(null);
+          }}
+          position="bottom-end"
+          withArrow
+          width={320}
+        >
+          <Popover.Target>{button}</Popover.Target>
+          <Popover.Dropdown>
+            {ask === null ? null : (
+              <AppBudgetAskView
+                ask={ask}
+                busy={open.isPending}
+                onAnswer={run}
+                onCancel={() => {
+                  setAsk(null);
+                }}
+              />
+            )}
+          </Popover.Dropdown>
+        </Popover>
+      </Box>
+    </Tooltip>
   );
 }
 
-/** A note made in Open the App whose route matches no page: it asks which page the note is for. */
+/** A note made in Preview the App whose route matches no page: it asks which page the note is for. */
 export function HeldNoteAsk({ project }: { readonly project: ProjectViewDto }) {
   const held = useHeldNotes().find((note) => note.projectId === project.id);
   const { client } = useDaemon();

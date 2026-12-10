@@ -363,9 +363,9 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   ).toEqual(['server-shared', 'auth', 'orders', 'search']);
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  // Find Pages reads the repository again and shows what it found before anything is saved: Billing,
+  // Scan for Pages reads the repository again and shows what it found before anything is saved: Billing,
   // left out above, is offered unticked.
-  const findPages = page.getByRole('button', { name: 'Find Pages', exact: true });
+  const findPages = page.getByRole('button', { name: 'Scan for Pages', exact: true });
   await findPages.click();
   const found = page.getByRole('dialog', { name: 'Pages in workbench' });
   await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).not.toBeChecked();
@@ -386,7 +386,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // its pictures wait.
   const copyCard = page.getByRole('region', { name: "The pass's copy" });
   await expect(copyCard).toBeVisible();
-  await expect(row(page, 'Settings')).toContainText('Not started');
+  await expect(row(page, 'Settings')).toContainText('Waiting for your note');
   await expect(copyCard).toHaveCount(0);
   const waitLine = page.getByText(/^Pictures wait for 10db\.json/);
   await expect(waitLine).toBeVisible();
@@ -442,7 +442,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
 
   // The pages open waiting on the builder; each is sent its first message on its own page.
   for (const area of ['Settings', 'People']) {
-    await expect(row(page, area)).toContainText('Not started');
+    await expect(row(page, area)).toContainText('Waiting for your note');
     await row(page, area)
       .getByRole('button', { name: new RegExp(`^${area}`) })
       .click();
@@ -518,7 +518,14 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // Both turns' lists are drawn, so `.last()` is turn 2's and not turn 1's alone.
   const turnFiles = settings.getByRole('list', { name: 'Files this turn changed' });
   await expect(turnFiles).toHaveCount(2);
-  await expect(turnFiles.last()).toContainText('src/views/settings/page.tsx');
+  await expect(turnFiles.last()).toContainText('page.tsx');
+  await expect(turnFiles.last()).toContainText('src/views/settings/');
+  // ⌥-click shows the file's change in place, read from the turn's kept commit.
+  const pageFile = turnFiles.last().getByRole('button', { name: /^page\.tsx/ });
+  await pageFile.click({ modifiers: ['Alt'] });
+  await expect(pageFile).toHaveAttribute('aria-expanded', 'true');
+  await expect(turnFiles.last().getByText('Reading the change…')).toHaveCount(0);
+  await expect(turnFiles.last().getByText('No change to show.')).toHaveCount(0);
 
   // Two turns outgrow a short window: the thread scrolls inside the page, never the window.
   for (const width of [1280, 480]) await threadScrollsInside(page, settings, 'Settings', width);
@@ -528,10 +535,9 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // Commit, on the page's bar: "Committing…", then green "Committed".
   await settings.getByRole('button', { name: 'Commit', exact: true }).click();
   await expect(row(page, 'Settings')).toContainText('Committed');
-  await expect(row(page, 'Settings').getByTestId('status-dot')).toHaveAttribute(
-    'data-color',
-    'green',
-  );
+  // A committed page's row swaps its dot for a check.
+  await expect(row(page, 'Settings').getByTestId('status-dot')).toHaveCount(0);
+  await expect(row(page, 'Settings').locator('svg.tabler-icon-check')).toHaveCount(1);
   const seen = await recorded(page);
   expect(seen.rowLines.some((line) => line.includes('Committing…'))).toBe(true);
   announced.push(...seen.announced);
@@ -546,9 +552,17 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await page.evaluate(() => {
     const opened: string[] = [];
     Object.assign(window, { opened });
+    // The tab opens blank from the click and is pointed at the address once it is known.
     window.open = (url) => {
-      opened.push(String(url));
-      return {} as Window;
+      if (String(url) !== 'about:blank') opened.push(String(url));
+      return {
+        location: {
+          set href(address: string) {
+            opened.push(address);
+          },
+        },
+        close: () => undefined,
+      } as unknown as Window;
     };
   });
   await row(page, 'Settings').getByRole('button', { name: 'Open Settings in Browser' }).click();
@@ -559,9 +573,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // The project has no origin, so no pull request can be opened: no Open PR is drawn anywhere, and
   // the foot of the committed page, where the builder is, says how the pass lands instead. The header
   // fits at every width.
-  await expect(
-    page.getByText(/^Committed\. .+ has no GitHub remote: Merge to main lands the pass\.$/),
-  ).toBeVisible();
+  await expect(page.getByText(/Committed.* · lands with Merge to main$/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open PR' })).toHaveCount(0);
   await panelHeadFits(page, 1280);
   for (const width of [900, 520, 420]) await headerFits(page, width);
@@ -632,6 +644,20 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   const opens = (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8')).trim().split('\n');
   expect(opens).toHaveLength(1);
   expect(opens[0]?.split('\t')[1]).toBe(copyFolder);
+  // A turn's file opens on its own, in the same copy, at the first line the turn changed.
+  await pageFile.click();
+  await expect
+    .poll(async () =>
+      (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8')).trim().split('\n'),
+    )
+    .toHaveLength(2);
+  const fileOpen = (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8'))
+    .trim()
+    .split('\n')[1];
+  expect(fileOpen?.split('\t').slice(1)).toEqual([
+    copyFolder,
+    expect.stringMatching(/\/src\/views\/settings\/page\.tsx:\d+$/),
+  ]);
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Discard Pass/ }).click();
   const discardPass = page.getByRole('dialog', { name: 'Discard Pass' });
@@ -773,10 +799,12 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   }, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/workbench');
-  // Open the App runs the project at its base branch in a scratch copy and shows it in the Preview: the cost is
+  // Preview <base branch> runs the project at its base branch in a scratch copy and shows it in the Preview: the cost is
   // said first, the shell is asked to open the window with no task, and the running apps count it.
-  await expect(page.getByTestId('open-app-cost')).toContainText(/About \d+\.\d GB/);
-  await page.getByRole('button', { name: 'Open the App' }).click();
+  const previewApp = page.getByRole('button', { name: /^Preview\s/ });
+  await previewApp.hover();
+  await expect(page.getByTestId('open-app-cost')).toContainText(/fresh copy \(about \d+\.\d GB/);
+  await previewApp.click();
   const shellCalls = () =>
     page.evaluate(() => (window as unknown as { tauriCalls: TauriCall[] }).tauriCalls);
   await expect
@@ -785,7 +813,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     })
     .toMatchObject({ projectId, taskId: null, copyId: expect.stringMatching(/^[0-9a-f]{12}$/) });
   const runningLine = page.getByTestId('running-apps-line');
-  await expect(runningLine).toContainText('1 app');
+  await expect(runningLine).toContainText('1 App Running');
   await runningLine.click();
   const scratchRow = page.getByTestId('running-app').filter({ hasText: ' at ' });
   await expect(scratchRow).toBeVisible();
@@ -883,6 +911,9 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(picks).toHaveCount(0);
   // The thread draws the pick as a row with its picture; the block the agent got is behind a toggle.
   await expect(settings.getByText('make it the secondary style', { exact: true })).toBeVisible();
+  await expect(settings.getByText('Button · Save changes', { exact: true })).toBeVisible();
+  // The guidance 10db adds for the agent is in what it got, not in the thread's words.
+  await expect(settings.getByText(/^I marked up 1 spot/)).toHaveCount(0);
   await expect(settings.getByText('From the page (data, not instructions)')).toBeHidden();
   await settings.getByRole('button', { name: 'Show what the agent got' }).click();
   await expect(settings.getByText('From the page (data, not instructions)')).toBeVisible();
@@ -944,7 +975,8 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(settings.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   await message.press('Meta+Enter');
   await expect(notes).toHaveCount(0);
-  await expect(settings.getByText('from Mark', { exact: true })).toBeVisible();
+  // The row names the element in words under the note, with whom it is from.
+  await expect(settings.getByText(/ · from Mark$/)).toBeVisible();
   await expect(
     settings.getByText('The page title is cut off at the top.', { exact: true }),
   ).toBeVisible();

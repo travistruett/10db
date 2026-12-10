@@ -26,6 +26,7 @@ const PHASE: Readonly<Record<PageStatus, PagePhase>> = {
   [PageStatus.Waiting]: PagePhase.Signing,
   [PageStatus.Asks]: PagePhase.Other,
   [PageStatus.Failed]: PagePhase.Other,
+  [PageStatus.AwaitingNote]: PagePhase.Other,
   [PageStatus.NotStarted]: PagePhase.Other,
   [PageStatus.SignedOff]: PagePhase.Other,
 };

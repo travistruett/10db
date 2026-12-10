@@ -2,7 +2,7 @@ import { PageStatus } from './page-status';
 
 // Workbench spec §4.3, §8.2: the queue's order. Rank 1, an agent stalled (a question, a permission, a
 // failed turn); rank 2, a Ready page whose turn broke the preview; rank 3, Ready pages, the longest
-// waiting first; rank 4, dimmed, the pages that need nothing.
+// waiting first, then pages waiting for their first note; rank 4, dimmed, the pages that need nothing.
 
 export type QueueRank = 1 | 2 | 3 | 4;
 
@@ -22,6 +22,7 @@ const PLACE: Readonly<Record<PageStatus, { readonly rank: QueueRank; readonly wi
   [PageStatus.Failed]: { rank: 1, within: 0 },
   [PageStatus.PreviewBroken]: { rank: 2, within: 0 },
   [PageStatus.Ready]: { rank: 3, within: 0 },
+  [PageStatus.AwaitingNote]: { rank: 3, within: 1 },
   [PageStatus.SigningOff]: { rank: 4, within: 0 },
   [PageStatus.Waiting]: { rank: 4, within: 0 },
   [PageStatus.Working]: { rank: 4, within: 1 },

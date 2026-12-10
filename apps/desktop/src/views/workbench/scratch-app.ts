@@ -1,7 +1,7 @@
 import type { CopyId, PickArrived, ProjectId, TaskId } from '@10db/contracts';
 import { useSyncExternalStore } from 'react';
 
-// Open the App's Preview belongs to no task: what it shows, and the first note made in it, wait here until a
+// Preview the App's Preview belongs to no task: what it shows, and the first note made in it, wait here until a
 // page is known for the note.
 
 export interface ScratchApp {

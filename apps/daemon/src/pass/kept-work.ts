@@ -195,7 +195,7 @@ async function filesBetween(
   const { files } = await git.diffSince(repo, from, to, 0);
   return files
     .filter((f) => mine(f.path))
-    .map((f) => ({ path: f.path, added: f.added ?? 0, removed: f.removed ?? 0 }));
+    .map((f) => ({ path: f.path, added: f.added ?? 0, removed: f.removed ?? 0, firstLine: null }));
 }
 
 /** The facts of a kept commit: the files it changed since `previous`, and the page against the tip. */

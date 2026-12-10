@@ -141,6 +141,18 @@
                           "null"
                         ]
                       },
+                      "failure": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4096
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "kind": {
                         "type": "string",
                         "const": "command"
@@ -288,6 +300,18 @@
                         "type": [
                           "boolean",
                           "null"
+                        ]
+                      },
+                      "failure": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4096
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "kind": {
@@ -485,6 +509,18 @@
                           "null"
                         ]
                       },
+                      "failure": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4096
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "kind": {
                         "type": "string",
                         "const": "read"
@@ -638,6 +674,18 @@
                           "null"
                         ]
                       },
+                      "failure": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4096
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "kind": {
                         "type": "string",
                         "const": "search"
@@ -781,6 +829,18 @@
                         "type": [
                           "boolean",
                           "null"
+                        ]
+                      },
+                      "failure": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4096
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "kind": {
@@ -929,6 +989,18 @@
                           "null"
                         ]
                       },
+                      "failure": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4096
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "kind": {
                         "type": "string",
                         "const": "subagent"
@@ -1059,6 +1131,18 @@
                           "null"
                         ]
                       },
+                      "failure": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4096
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "kind": {
                         "type": "string",
                         "const": "web"
@@ -1185,6 +1269,18 @@
                         "type": [
                           "boolean",
                           "null"
+                        ]
+                      },
+                      "failure": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4096
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "kind": {

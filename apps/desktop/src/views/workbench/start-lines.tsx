@@ -1,7 +1,9 @@
 import { PassLackKind, type PassLackDto, type PassStartDto } from '@10db/contracts';
-import { Anchor, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Text } from '@mantine/core';
+import { IconAlertTriangle } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useRemoteHost } from '../../hosts/remote-host';
+import { GridLine } from '../../shell/line-grid';
 import { SettingsSectionKey } from '../settings/sections';
 
 export interface StartLinesProps {
@@ -39,17 +41,9 @@ function lackLine(lack: PassLackDto): {
   }
 }
 
-function Line({ children }: { readonly children: React.ReactNode }) {
-  return (
-    <Text size="sm" c="dimmed">
-      {children}
-    </Text>
-  );
-}
-
 /**
- * What Start Pass says above its button (Workbench spec §4.2), only when the project lacks something
- * (none blocks the pass).
+ * What Start Pass says beside its button (Workbench spec §4.2), only when the project lacks something
+ * (none blocks the pass): one `LineGrid` line each, a warning mark, the sentence and the link to its fix.
  */
 export function StartLines({ start }: StartLinesProps) {
   // A window showing another Mac has no Open in Browser, so a missing app address takes nothing from it.
@@ -59,22 +53,37 @@ export function StartLines({ start }: StartLinesProps) {
     .map((lack) => lackLine(lack));
   if (lacks.length === 0) return null;
   return (
-    <Stack gap={4}>
+    <>
       {lacks.map((lack) => (
-        <Group key={lack.text} gap="xs" wrap="nowrap">
-          <Line>{lack.text}</Line>
-          {lack.section !== null ? (
-            <Anchor
-              size="sm"
-              renderRoot={(props) => (
-                <Link {...props} to="/settings/$section" params={{ section: lack.section }} />
-              )}
-            >
-              {lack.fix}
-            </Anchor>
-          ) : null}
-        </Group>
+        <GridLine
+          key={lack.text}
+          mark={
+            <IconAlertTriangle
+              size={14}
+              stroke={1.5}
+              color="var(--mantine-color-dimmed)"
+              aria-hidden
+            />
+          }
+          text={
+            <Text size="sm" c="dimmed">
+              {lack.text}
+            </Text>
+          }
+          link={
+            lack.section === null ? undefined : (
+              <Anchor
+                size="sm"
+                renderRoot={(props) => (
+                  <Link {...props} to="/settings/$section" params={{ section: lack.section }} />
+                )}
+              >
+                {lack.fix}
+              </Anchor>
+            )
+          }
+        />
       ))}
-    </Stack>
+    </>
   );
 }

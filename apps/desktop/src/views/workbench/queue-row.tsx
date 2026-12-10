@@ -1,6 +1,8 @@
 import { Badge, Group, Text, UnstyledButton } from '@mantine/core';
+import { IconCheck } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { StatusDot } from '../factory/status-dot';
+import { PageStatus } from './page-status';
 import { draftKey, useSessionDraft } from '../sessions/session-drafts';
 import type { QueueRow as Row } from './queue-rows';
 import { CodeSpans } from '../../shell/code-spans';
@@ -18,7 +20,7 @@ export interface QueueRowProps {
 }
 
 /**
- * One page of the queue, drawn as an Inbox row: a status dot, the page's name, heavier when it waits on the
+ * One page of the queue, drawn as an Inbox row: a status dot (a green check once committed), the page's name, heavier when it waits on the
  * builder, its "n notes" badge while reviewer's notes wait in its draft, and its state line under the name. A hairline parts it from the next; the page shown is on the
  * selected fill; its menu and link to the page in the browser show on hover, on the shown row and with focus; a row that needs nothing is dimmed.
  */
@@ -41,7 +43,19 @@ export function QueueRow({ row, current, onSelect, menu }: QueueRowProps) {
         }}
       >
         <Group gap="sm" wrap="nowrap" align="center">
-          <StatusDot color={row.state.color} />
+          {row.status === PageStatus.SignedOff ? (
+            // A committed page has nothing left to do: a check, not a dot, so it reads as done at a glance.
+            <IconCheck
+              aria-hidden
+              size={12}
+              stroke={3}
+              color="var(--mantine-color-green-filled)"
+              // 12 px wide with 2 px off each side: the dot's 8 px column, so the names line up.
+              style={{ flex: 'none', margin: '0 -2px' }}
+            />
+          ) : (
+            <StatusDot color={row.state.color} />
+          )}
           <Text
             component="span"
             size="sm"

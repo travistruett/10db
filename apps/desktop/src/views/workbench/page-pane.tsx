@@ -34,6 +34,7 @@ import { PageThread } from './page-thread';
 import { SignOffLine } from './sign-off-line';
 import { TurnLogDrawer } from './turn-log-drawer';
 import { focusIsPreviews } from './preview-focus';
+import { useOpenTurnFiles } from './turn-files';
 import { useWorkbenchKeys } from './use-workbench-keys';
 import { WorkbenchKey } from './workbench-keys';
 
@@ -55,8 +56,8 @@ export interface PagePaneProps {
   readonly composerFocus: number;
   readonly draft: Draft;
   readonly onDraft: (change: DraftChange) => void;
-  /** The pass's pull request control, shown under a signed-off page as its next step. */
-  readonly pullRequest?: ReactNode;
+  /** The foot of a committed page: what was committed and where it ships. */
+  readonly committedFoot?: ReactNode;
   /** The pane's own header, in place of the page's label. */
   readonly header?: ReactNode;
 }
@@ -66,7 +67,7 @@ export interface PagePaneProps {
  * composer fixed at the foot. What the page's session streams reaches it live.
  */
 export function PagePane(props: PagePaneProps) {
-  const { passId, appUrl, row, passOpen, openedAt, composerFocus, draft, onDraft, pullRequest } =
+  const { passId, appUrl, row, passOpen, openedAt, composerFocus, draft, onDraft, committedFoot } =
     props;
   const { header, projectId, repoPath, picksFocus } = props;
   const { panelShown } = useFrameSlots();
@@ -131,9 +132,14 @@ export function PagePane(props: PagePaneProps) {
       }}
     />
   );
+  const openFiles = useOpenTurnFiles(passId);
   useWorkbenchKeys({
     [WorkbenchKey.CopyLink]: () => {
       void open.copy();
+    },
+    [WorkbenchKey.OpenFiles]: () => {
+      const latest = turns.findLast((turn) => turn.files.length > 0);
+      if (latest !== undefined) openFiles(latest.files);
     },
   });
   // The cursor goes to the composer of each page the builder shows, so they can paste and type at
@@ -259,10 +265,7 @@ export function PagePane(props: PagePaneProps) {
                 waiting={passOpen && status === PageStatus.Waiting}
               />
             ) : null}
-            {passOpen && status === PageStatus.SignedOff && pullRequest !== undefined
-              ? // The next step sits where the builder committed, as the page's steps to its pull request.
-                pullRequest
-              : null}
+            {passOpen && status === PageStatus.SignedOff ? committedFoot : null}
             {open.refusal === null ? null : (
               <Group px="md" pb="xs">
                 <OpenPageRefusal refusal={open.refusal} />
@@ -297,6 +300,7 @@ export function PagePane(props: PagePaneProps) {
           live={live}
           busy={streaming.streaming === 'text'}
           canSend={passOpen}
+          editFiles={{ passId, taskId: page.taskId, working: status === PageStatus.Working }}
           onAllow={(call: ToolCallView) => {
             void actions.send({ text: `Go ahead: ${call.title}`, mentions: [], pictures: [] });
           }}

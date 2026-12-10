@@ -14,7 +14,7 @@ import {
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
-import { ActionIcon, Button, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -49,7 +49,6 @@ import { copyBeforeReady } from './copy-state';
 import { HeaderNotices } from './header-notices';
 import { PassHeader } from './pass-header';
 import { PassWorkspace } from './pass-workspace';
-import { PrControl } from './pr-button';
 import { queueRows } from './queue-rows';
 import type { PassWorkspaceProps } from './pass-workspace-props';
 import { WorkbenchSetup } from './setup/workbench-setup';
@@ -68,13 +67,10 @@ import type { WorkbenchSearch } from './workbench-search';
  */
 function StartPageHeader({
   project,
-  onFindPages,
   app,
 }: {
   /** The project's name, which the icons-only rail does not show. */ readonly project?: string;
-  /** Draws Find Pages; given only where the project's pages are listed. */
-  readonly onFindPages?: () => void;
-  /** Draws Open the App; given only where the project's start page is. */
+  /** Draws Preview the App; given only where the project's start page is. */
   readonly app?: ProjectViewDto;
 }) {
   return (
@@ -87,11 +83,11 @@ function StartPageHeader({
         description="Work through pages with the agents, live."
         actions={
           <>
-            {app === undefined ? null : <OpenTheApp project={app} />}
-            {onFindPages === undefined ? null : (
-              <Button variant="default" size="xs" onClick={onFindPages}>
-                Find Pages
-              </Button>
+            {app === undefined ? null : (
+              <>
+                <RunningApps />
+                <OpenTheApp project={app} />
+              </>
             )}
             <Tooltip label="App Preview Settings" withArrow>
               <ActionIcon
@@ -176,13 +172,26 @@ function closeFinished(before: PassDto | null, after: PassDto | null): PassDto |
  * while no pass is open, else the pass's header over its workspace.
  */
 export function WorkbenchScreen(props: WorkbenchScreenProps) {
+  const navigate = useNavigate();
   // The checklist follows the address, above whichever state the Workbench is in: a notification, a card or the
-  // start page's line opens it, whether or not a pass is open.
+  // start page's line opens it, whether or not a pass is open; its own close takes it out of the address.
   return (
     <>
       {props.search.workItOut === true ? (
-        <Paper withBorder radius="md" px="md" py="sm" mb="md" aria-label="Work It Out">
-          <WorkItOut projectId={props.project.id} place="workbench" />
+        <Paper withBorder radius="md" p="md" mb="md" aria-label="App Setup">
+          <WorkItOut
+            projectId={props.project.id}
+            place="workbench"
+            onHide={() => {
+              void navigate({
+                to: '/workbench',
+                search: (prev) => {
+                  const { workItOut: _shown, ...rest } = prev;
+                  return rest;
+                },
+              });
+            }}
+          />
         </Paper>
       ) : null}
       <WorkbenchBody {...props} />
@@ -203,8 +212,15 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
     setLastPass(current);
     setClosed(closeFinished(lastPass, current) ?? (current === null ? closed : null));
   }
+  // Scan for Pages: the button that opened the setup, which gets focus back when it closes. A click does not
+  // focus a button in WebKit, so Mantine's own return would land on the page.
+  const scanOpener = useRef<HTMLElement | null>(null);
   const closeDialog = () => {
     setDialog(null);
+  };
+  const closeSetup = () => {
+    setDialog(null);
+    scanOpener.current?.focus();
   };
   const opening = useMutation({
     mutationFn: (request: PassOpenRequest) => actions.start(request),
@@ -259,22 +275,9 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
   if (live === null || !passHoldsTasks(live.pass.state))
     return (
       <Stack gap="md">
-        <StartPageHeader
-          project={project.name}
-          app={project}
-          onFindPages={() => {
-            void actions.findPages();
-            setDialog('setup');
-          }}
-        />
-        <RunningApps />
+        <StartPageHeader project={project.name} app={project} />
         <HeldNoteAsk project={project} />
-        <WorkbenchSetupModal
-          project={project}
-          opened={dialog === 'setup'}
-          onClose={closeDialog}
-          returnFocus
-        />
+        <WorkbenchSetupModal project={project} opened={dialog === 'setup'} onClose={closeSetup} />
         {closed === null ? null : (
           <Text size="sm" role="status">
             {`${closed.name} finished; its work is on ${closed.returnBranch}.`}
@@ -306,7 +309,9 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
             error={opening.error?.message ?? null}
             setUp={{
               newPages,
-              onOpen: () => {
+              onScan: (opener) => {
+                scanOpener.current = opener;
+                void actions.findPages();
                 setDialog('setup');
               },
             }}
@@ -322,7 +327,6 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
         view={live}
         inbox={inbox}
         now={now}
-        pullRequest={<PrControl view={live} now={now} />}
         onClose={() => {
           setDialog('close');
         }}

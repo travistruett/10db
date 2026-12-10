@@ -228,7 +228,7 @@ export function FirstRun({
             {created !== null ? (
               <Stack gap="lg">
                 <Title order={2} mb="xs">
-                  {`Working out ${created.name}'s app`}
+                  {`Setting up ${created.name}'s app`}
                 </Title>
                 <WorkItOut projectId={created.id} place="add_project" onBackground={onDone} />
               </Stack>

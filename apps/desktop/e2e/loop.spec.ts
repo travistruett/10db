@@ -964,26 +964,24 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await copySheet.getByRole('button', { name: 'Start 1 task' }).click();
   await expect(copySheet).toBeHidden();
 
-  // A task holding a page offers Try It, with what starting its app costs under it; the button runs the project's
-  // start command and opens the address it prints in a new tab (the browser has no Preview window).
-  const tryIt = page.getByRole('button', { name: 'Try It', exact: true });
+  // A task holding a page offers Try It in its drawer, with what starting its app costs under it; the button runs the
+  // project's start command and opens the address it prints in a new tab (the browser has no Preview window).
+  await page.getByRole('button', { name: COPY_TASK, exact: true }).click();
+  const tryIt = taskDrawer.getByRole('button', { name: 'Try It', exact: true });
   await expect(tryIt).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText(/^About \d+\.\d GB/)).toBeVisible();
+  await expect(taskDrawer.getByText(/^About \d+\.\d GB/)).toBeVisible();
   const startedTab = page.waitForEvent('popup');
   await tryIt.click();
   await expect.poll(async () => (await startedTab).url(), { timeout: 30_000 }).toBe(copyAppUrl);
   await expect(tryIt).toBeEnabled({ timeout: 30_000 });
-  const openedTab = page.waitForEvent('popup');
-  await tryIt.click();
-  await expect.poll(async () => (await openedTab).url(), { timeout: 30_000 }).toBe(copyAppUrl);
-  // A task holding no page has none: only the copy task's card offers Try It, and its drawer the same.
-  await expect(page.getByRole('button', { name: 'Try It', exact: true })).toHaveCount(1);
-  await page.getByRole('button', { name: COPY_TASK, exact: true }).click();
-  await expect(
-    page.getByRole('dialog', { name: 'Task' }).getByRole('button', { name: 'Try It' }),
-  ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(taskDrawer).toBeHidden();
+  // The card face has no Try It; its ⋯ menu has, and opens the same app.
+  await expect(page.getByRole('button', { name: 'Try It', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: `Actions for ${COPY_TASK}` }).click();
+  const openedTab = page.waitForEvent('popup');
+  await page.getByRole('menuitem', { name: 'Try It', exact: true }).click();
+  await expect.poll(async () => (await openedTab).url(), { timeout: 30_000 }).toBe(copyAppUrl);
   writeFileSync(gateRelease, '');
   await new Promise<void>((done) => {
     copyApp.close(() => {

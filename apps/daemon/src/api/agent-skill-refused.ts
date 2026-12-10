@@ -151,6 +151,8 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /projects/:projectId/passes',
   'POST /projects/:projectId/preview/restart',
   'POST /projects/:projectId/preview/sign-in',
+  // Answers a one-use sign-in link, which holds a token.
+  'POST /projects/:projectId/browser-sign-in',
   // Open Preview runs the copy's app and dev login commands and answers the sign-in address, which holds a token.
   'GET /tasks/:taskId/preview',
   'POST /tasks/:taskId/preview',
@@ -332,6 +334,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /tasks/:taskId/shape',
   'GET /tasks/:taskId/step-plan',
   'GET /tasks/:taskId/turns',
+  'GET /tasks/:taskId/turns/:turnId/diff',
   'GET /workstreams/:id/changes',
   'GET /workstreams/:id/watchpoint-hits',
   'PATCH /board-columns/:columnId',

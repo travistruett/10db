@@ -55,8 +55,6 @@ function KeptScreenshot({ shapeId, screen }: ScreenshotProps) {
           maxWidth: '100%',
           aspectRatio: `${String(screen.width)} / ${String(screen.height)}`,
           height: 'auto',
-          border: '1px solid var(--mantine-color-default-border)',
-          borderRadius: 'var(--mantine-radius-sm)',
         }}
       />
     </Box>

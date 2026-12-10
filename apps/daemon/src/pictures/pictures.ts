@@ -68,6 +68,9 @@ import {
   type TaskPageReportId,
   type TaskScreenId,
   type TaskScreensDto,
+  type BrowserSignInDto,
+  NO_DEV_LOGIN_PROBLEM,
+  type CopyId,
   type PreviewSignInDto,
   type TaskPreviewDto,
   type TaskPreviewOpenDto,
@@ -162,6 +165,7 @@ import {
   taskInLocalCopy,
   taskInPicturedCopy,
   taskInPrCopy,
+  type TaskCopy,
 } from './copy-task';
 import { keptRoute, pageAreaRoutes } from './kept-route';
 import {
@@ -174,6 +178,7 @@ import {
 } from './picture-routes';
 import { judgePreview, routeLoad, type RouteShot } from './preview-marks';
 import {
+  runDevLogin,
   signIn,
   SignInStep,
   sweepLoginLogs,
@@ -473,6 +478,11 @@ export interface Pictures {
    * dev login when none is. The shell reads the kept cookies itself; this answers no credential.
    */
   signInForPreview(projectId: ProjectId): Promise<PreviewSignInDto>;
+  /**
+   * The link that signs the builder's own browser in and lands on `route`: the dev login run against the
+   * app the Preview would open, its printed address with `route` as `next`. Holds a token; never logged.
+   */
+  browserSignIn(projectId: ProjectId, route: string): Promise<BrowserSignInDto>;
   /** Where the task's own copy app stands (Open Preview on its card); starts nothing. */
   previewOfTask(taskId: TaskId): Promise<TaskPreviewDto>;
   /**
@@ -3273,34 +3283,61 @@ export function startPictures(deps: PicturesDeps): Pictures {
     };
   }
 
-  async function signInForPreview(projectId: ProjectId): Promise<PreviewSignInDto> {
-    whileRunning();
+  /**
+   * The app a Preview or a browser sign-in is for: the open pass's copy, else the project's own. A copy
+   * whose dev login failed its check is `signedOut` with the check's words: the sign-in is not run again.
+   */
+  function previewSiteOf(
+    projectId: ProjectId,
+    port: number,
+  ):
+    | { readonly kind: 'problem'; readonly problem: string }
+    | { readonly kind: 'signedOut'; readonly copyId: CopyId; readonly because: string }
+    | {
+        readonly kind: 'site';
+        readonly project: ProjectDto;
+        readonly copy: TaskCopy | null;
+        readonly site: PictureSite | undefined;
+      } {
     const project = getProject(db, projectId);
-    const port = listenPort ?? (await deps.daemonPort);
     // A live pass works in its own copy, so the Preview window signs in there; Your folder's app is
     // the shared one.
     const open = findOpenPass(db, projectId);
     const copy = open === undefined ? null : copyOfPass(db, open.id);
     // A pass with a copy that is not up yet has no app to sign in to: Your folder's is not its own.
     if (open !== undefined && copy === null && passCopyFacts(db, open.id).copyId !== null)
-      return { ok: false, problem: "The pass's app is starting" };
-    // A copy whose dev login failed its check opens signed out, with the check's words: the sign-in is not
-    // run again here.
+      return { kind: 'problem', problem: "The pass's app is starting" };
     const verdict = open?.copy.verdict ?? null;
     if (verdict?.failed != null && failsSignIn(verdict.failed) && copy?.appUrl != null)
+      return { kind: 'signedOut', copyId: copy.copyId, because: verdictSentence(verdict) };
+    if (copy?.appUrl == null) {
+      if (project.appUrl === null)
+        return { kind: 'problem', problem: 'The project has no app address' };
+      if (shootableAddress(project.id, port) === null)
+        return { kind: 'problem', problem: APP_URL_IS_DAEMON };
+    } else if (onDaemon(copy.appUrl, port)) return { kind: 'problem', problem: APP_URL_IS_DAEMON };
+    return {
+      kind: 'site',
+      project,
+      copy,
+      site: copy?.appUrl == null ? undefined : { appUrl: copy.appUrl, copy },
+    };
+  }
+
+  async function signInForPreview(projectId: ProjectId): Promise<PreviewSignInDto> {
+    whileRunning();
+    const port = listenPort ?? (await deps.daemonPort);
+    const found = previewSiteOf(projectId, port);
+    if (found.kind === 'problem') return { ok: false, problem: found.problem };
+    if (found.kind === 'signedOut')
       return {
         ok: true,
         signedIn: false,
-        copyId: copy.copyId,
-        signedOutBecause: verdictSentence(verdict),
+        copyId: found.copyId,
+        signedOutBecause: found.because,
       };
-    if (copy?.appUrl == null) {
-      if (project.appUrl === null) return { ok: false, problem: 'The project has no app address' };
-      if (shootableAddress(project.id, port) === null)
-        return { ok: false, problem: APP_URL_IS_DAEMON };
-    } else if (onDaemon(copy.appUrl, port)) return { ok: false, problem: APP_URL_IS_DAEMON };
+    const { project, copy, site } = found;
     const copyId = copy?.copyId ?? null;
-    const site = copy?.appUrl == null ? undefined : { appUrl: copy.appUrl, copy };
     if (!canSignIn(project, copy))
       return { ok: true, signedIn: false, copyId, signedOutBecause: null };
     if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
@@ -3316,6 +3353,42 @@ export function startPictures(deps: PicturesDeps): Pictures {
           ? 'the daemon is stopping'
           : (signIns.get(project.id)?.problem ?? 'The dev login did not sign in'),
       };
+    } finally {
+      nowRuns.delete(abort);
+    }
+  }
+
+  /**
+   * A fresh one-use sign-in link for one page of the app the Preview would open, for the builder's own
+   * browser. The link holds a token: it is returned to the caller and never logged or kept.
+   */
+  async function browserSignIn(projectId: ProjectId, route: string): Promise<BrowserSignInDto> {
+    whileRunning();
+    const port = listenPort ?? (await deps.daemonPort);
+    const found = previewSiteOf(projectId, port);
+    if (found.kind === 'problem') return { ok: false, problem: found.problem };
+    if (found.kind === 'signedOut') return { ok: false, problem: found.because };
+    const { project, copy, site } = found;
+    if (!canSignIn(project, copy)) return { ok: false, problem: NO_DEV_LOGIN_PROBLEM };
+    const abort = new AbortController();
+    nowRuns.add(abort);
+    try {
+      const up = await appUp(project.id, abort.signal, site);
+      if (!up.up) return { ok: false, problem: `The app did not start: ${up.why}` };
+      const login = await runDevLogin(
+        { ...deps.signIn, camera: deps.camera },
+        project,
+        abort.signal,
+        site,
+      );
+      if (!login.ok)
+        return {
+          ok: false,
+          problem: abort.signal.aborted ? 'the daemon is stopping' : login.problem,
+        };
+      const url = new URL(login.url);
+      url.searchParams.set('next', route);
+      return { ok: true, url: url.href };
     } finally {
       nowRuns.delete(abort);
     }
@@ -3451,6 +3524,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     shootNow,
     drawMockup,
     signInForPreview,
+    browserSignIn,
     previewOfTask: (taskId) => copyPreview.stateOf(taskId),
     openTaskPreview,
     laneSignIn,

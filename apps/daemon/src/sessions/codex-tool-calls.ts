@@ -143,6 +143,7 @@ type Common = Pick<
   | 'deniedBy'
   | 'limit'
   | 'soft'
+  | 'failure'
 >;
 
 function common(
@@ -166,6 +167,7 @@ function common(
     deniedBy: null,
     limit: null,
     soft: null,
+    failure: null,
   };
 }
 
@@ -206,6 +208,18 @@ function changeOf(kind: { type: string; move_path?: string | null | undefined })
     : EditChange.Update;
 }
 
+/** A failed command's words: its output's tail, or its exit code when it printed nothing. */
+function failureOf(data: {
+  readonly aggregatedOutput?: string | null | undefined;
+  readonly exitCode?: number | null | undefined;
+}): string {
+  const output = (data.aggregatedOutput ?? '').trim();
+  if (output !== '') return tail(output);
+  return data.exitCode == null
+    ? 'It failed and printed nothing.'
+    : `Exit code ${String(data.exitCode)}`;
+}
+
 function untitled(item: unknown, times: ItemTimes): UntitledToolCall[] {
   const cmd = CommandItem.safeParse(item);
   if (cmd.success) {
@@ -220,8 +234,12 @@ function untitled(item: unknown, times: ItemTimes): UntitledToolCall[] {
     );
     const actions = data.commandActions ?? [];
     const only = actions.length === 1 ? actions[0] : undefined;
+    // A read or search Codex ran as a command keeps what the command printed when it failed, so its row
+    // can say why.
     const read = ReadAction.safeParse(only);
-    if (read.success) return [{ ...base, kind: 'read', path: read.data.path, range: null }];
+    const said = base.status === ToolCallStatus.Failed ? failureOf(data) : null;
+    if (read.success)
+      return [{ ...base, failure: said, kind: 'read', path: read.data.path, range: null }];
     const search = SearchAction.safeParse(only);
     if (search.success) {
       const query = search.data.query ?? '';
@@ -229,6 +247,7 @@ function untitled(item: unknown, times: ItemTimes): UntitledToolCall[] {
       return [
         {
           ...base,
+          failure: said,
           kind: 'search',
           pattern: query === '' ? data.command : query,
           paths: path === '' ? null : [path],

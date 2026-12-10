@@ -1,15 +1,28 @@
 import { OnboardingState, type OnboardingRunDto } from '@10db/contracts';
-import { Button, Code, Group, Image, SimpleGrid, Stack, Text } from '@mantine/core';
+import {
+  AspectRatio,
+  Box,
+  Button,
+  Code,
+  Group,
+  Image,
+  Paper,
+  SimpleGrid,
+  Skeleton,
+  Stack,
+  Table,
+  Text,
+} from '@mantine/core';
 import { useState } from 'react';
 import {
   useOnboardingActions,
   useOnboardingFile,
   useOnboardingPicture,
 } from '../../daemon/onboarding-queries';
+import { pictureFrameClass } from '../../conversation';
 import { CodeSpans } from '../../shell/code-spans';
-import { elapsedWords } from './elapsed-words';
 
-/** What the proof worked out, in the order the builder reads it. */
+/** What the proof worked out, in the order the builder reads it, as a bordered table beside the picture. */
 function Facts({ proof }: { readonly proof: NonNullable<OnboardingRunDto['proof']> }) {
   const rows: readonly (readonly [string, string])[] = [
     ['App', proof.worked.app],
@@ -19,19 +32,38 @@ function Facts({ proof }: { readonly proof: NonNullable<OnboardingRunDto['proof'
     ['Clean-up', proof.worked.cleanUp],
   ];
   return (
-    <Stack component="dl" gap="xs" m={0} aria-label="What 10db worked out">
-      {rows.map(([label, text]) => (
-        <Group key={label} gap="md" align="flex-start" wrap="nowrap">
-          <Text component="dt" size="sm" c="dimmed" w={72} style={{ flexShrink: 0 }}>
-            {label}
-          </Text>
-          <Text component="dd" size="sm" m={0}>
-            <CodeSpans text={text} />
-          </Text>
-        </Group>
-      ))}
-    </Stack>
+    // Rounded as the picture frame beside it is; the box draws the border, so the table's own is off.
+    <Paper withBorder radius="sm" style={{ overflow: 'hidden' }}>
+      <Table
+        variant="vertical"
+        layout="fixed"
+        fz="sm"
+        verticalSpacing="xs"
+        aria-label="What 10db set up"
+      >
+        <Table.Tbody>
+          {rows.map(([label, text]) => (
+            <Table.Tr key={label}>
+              <Table.Th w={120} c="dimmed" fw={400}>
+                {label}
+              </Table.Th>
+              <Table.Td>
+                <CodeSpans text={text} />
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Paper>
   );
+}
+
+/** Where the picture was taken, in words: "Home page · copy amber-fox at 843f148". */
+function pictureCaption(proof: NonNullable<OnboardingRunDto['proof']>): string {
+  const page = proof.route === null ? null : proof.route === '/' ? 'Home page' : proof.route;
+  return [page, `copy ${proof.copyName} at ${proof.sha.slice(0, 7)}`]
+    .filter((part) => part !== null)
+    .join(' · ');
 }
 
 /** The file the draft would make and what it changes of the base's, read when asked. */
@@ -68,90 +100,98 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
   const actions = useOnboardingActions(run.projectId);
   const [file, setFile] = useState(false);
   if (proof === null) return null;
+  const proved = run.state === OnboardingState.Proved;
   return (
     <Stack gap="md" data-onboarding-proof>
-      <Text size="sm" c="dimmed">
-        {`Proved in ${elapsedWords(proof.elapsedMs)}.`}
-      </Text>
-      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg" style={{ alignItems: 'start' }}>
+        <Facts proof={proof} />
         <Stack gap={4}>
-          {picture.data === undefined ? (
-            <Text size="sm" c="dimmed">
-              {picture.isError ? "The picture couldn't be read." : 'Loading the picture…'}
-            </Text>
-          ) : (
-            <Image
-              src={picture.data}
-              alt="The app's first page, signed in"
-              radius="sm"
-              style={{ border: '1px solid var(--mantine-color-default-border)' }}
-            />
-          )}
+          <AspectRatio ratio={16 / 10}>
+            <Box className={pictureFrameClass}>
+              {picture.data !== undefined ? (
+                <Image
+                  src={picture.data}
+                  alt="The app's first page, signed in"
+                  h="100%"
+                  fit="cover"
+                  style={{ objectPosition: 'top' }}
+                />
+              ) : picture.isError ? (
+                <Text size="sm" c="dimmed" p="sm">
+                  The picture couldn&apos;t be read.
+                </Text>
+              ) : (
+                <Skeleton h="100%" radius={0} aria-label="Loading the picture" />
+              )}
+            </Box>
+          </AspectRatio>
           <Text size="xs" c="dimmed">
-            {[proof.route, `from copy ${proof.copyName} at ${proof.sha.slice(0, 7)}`]
-              .filter((part) => part !== null)
-              .join(' · ')}
+            {pictureCaption(proof)}
           </Text>
         </Stack>
-        <Facts proof={proof} />
       </SimpleGrid>
-      <Group gap="sm">
-        <Button
-          variant="default"
-          onClick={() => {
-            setFile(!file);
-          }}
-        >
-          {file ? 'Hide the File' : 'See the File'}
-        </Button>
-        {run.state === OnboardingState.Proved ? (
-          <Button
-            loading={actions.commit.isPending}
-            onClick={() => {
-              actions.commit.mutate();
-            }}
-          >
-            Commit 10db.json
-          </Button>
-        ) : null}
-        {run.state === OnboardingState.Proved ? (
-          <Button
-            variant="subtle"
-            loading={actions.notNow.isPending}
-            disabled={actions.notNow.isSuccess}
-            onClick={() => {
-              actions.notNow.mutate();
-            }}
-          >
-            Not Now
-          </Button>
-        ) : null}
-        {actions.notNow.isSuccess ? (
-          <Text size="xs" c="dimmed">
-            Left for later; the start page keeps the review.
-          </Text>
-        ) : null}
-        {actions.commit.error === null ? null : (
-          <Text size="xs" c="red" role="alert">
-            {actions.commit.error.message}
-          </Text>
-        )}
-        {run.state === OnboardingState.Committed && run.commit !== null ? (
-          <Text size="xs" c="dimmed">
-            {run.commit.merged
-              ? '10db.json is in the project.'
-              : run.commit.url === null
-                ? '10db.json is committed to your folder.'
-                : `10db.json is in a pull request: ${run.commit.url}`}
-          </Text>
-        ) : null}
-        {actions.notNow.error === null ? null : (
-          <Text size="xs" c="red" role="alert">
-            {actions.notNow.error.message}
-          </Text>
-        )}
-      </Group>
       {file ? <DraftFile run={run} /> : null}
+      <Group justify="space-between" align="center" gap="sm" wrap="nowrap">
+        <Box style={{ minWidth: 0 }}>
+          {actions.commit.error !== null ? (
+            <Text size="xs" c="red" role="alert">
+              {actions.commit.error.message}
+            </Text>
+          ) : actions.notNow.error !== null ? (
+            <Text size="xs" c="red" role="alert">
+              {actions.notNow.error.message}
+            </Text>
+          ) : actions.notNow.isSuccess ? (
+            <Text size="xs" c="dimmed">
+              Left for later; the start page keeps the review.
+            </Text>
+          ) : run.state === OnboardingState.Committed && run.commit !== null ? (
+            <Text size="xs" c="dimmed">
+              {run.commit.merged
+                ? '10db.json is in the project.'
+                : run.commit.url === null
+                  ? '10db.json is committed to your folder.'
+                  : `10db.json is in a pull request: ${run.commit.url}`}
+            </Text>
+          ) : proved ? (
+            <Text size="xs" c="dimmed">
+              Not committed yet.
+            </Text>
+          ) : null}
+        </Box>
+        <Group gap="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
+          {proved ? (
+            <Button
+              variant="subtle"
+              loading={actions.notNow.isPending}
+              disabled={actions.notNow.isSuccess}
+              onClick={() => {
+                actions.notNow.mutate();
+              }}
+            >
+              Not Now
+            </Button>
+          ) : null}
+          <Button
+            variant="default"
+            onClick={() => {
+              setFile(!file);
+            }}
+          >
+            {file ? 'Hide the File' : 'See the File'}
+          </Button>
+          {proved ? (
+            <Button
+              loading={actions.commit.isPending}
+              onClick={() => {
+                actions.commit.mutate();
+              }}
+            >
+              Commit 10db.json
+            </Button>
+          ) : null}
+        </Group>
+      </Group>
     </Stack>
   );
 }

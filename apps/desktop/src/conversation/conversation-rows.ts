@@ -16,6 +16,8 @@ export type ConversationRow =
       readonly rows: readonly ConversationRow[];
       /** The tool calls inside, counting a subagent's. */
       readonly steps: number;
+      /** How many of those failed. */
+      readonly failed: number;
     };
 
 type Fold = 'tool_group' | 'edit_group';
@@ -106,16 +108,16 @@ export function conversationRows(
   return rows;
 }
 
-/** A call 10db itself records (`10db.<name>`, such as Plan's lines) is an outcome, never work. */
-const TENDB_RECORD = '10db.';
-
-/** A call that ended well and that the agent made. */
+/**
+ * A call that ended, well or not: it folds into the run. A failed call says "failed" on its own row and the run
+ * counts it; a denied one, which needs the builder, stays out.
+ */
 function settled(entry: ToolEntry): boolean {
-  return entry.call.status === 'done' && !entry.call.harnessTool.startsWith(TENDB_RECORD);
+  return entry.call.status === 'done' || entry.call.status === 'failed';
 }
 
 /**
- * Whether the row is the agent's settled work: reasoning, and a finished call. A running call stays
+ * Whether the row is the agent's settled work: reasoning, and a call that ended. A running call stays
  * out of the fold, so what the agent is doing now is always in view.
  */
 function isWork(row: ConversationRow): boolean {
@@ -129,6 +131,23 @@ function isWork(row: ConversationRow): boolean {
       return row.entries.every(settled);
     case 'work':
       return false;
+  }
+}
+
+const failedIn = (entries: readonly ToolEntry[]): number =>
+  entries.filter((entry) => entry.call.status === 'failed').length;
+
+function failedOf(row: ConversationRow): number {
+  switch (row.kind) {
+    case 'entry':
+      return 0;
+    case 'tool':
+      return failedIn([row.entry, ...row.nested]);
+    case 'tool_group':
+    case 'edit_group':
+      return failedIn(row.entries);
+    case 'work':
+      return row.failed;
   }
 }
 
@@ -148,7 +167,7 @@ function stepsOf(row: ConversationRow): number {
 
 /**
  * Each run of consecutive work rows becomes one closed row, so the replies and what needs the builder
- * (a call that failed or was denied, a notice, a screen's own row) stay in view among them. Every
+ * (a denied call, a notice, a screen's own row) stay in view among them; a failed call folds, counted. Every
  * screen that draws a conversation gets it, so a long turn reads as the messages between builder and
  * agent with the work behind a click.
  */
@@ -165,6 +184,7 @@ export function collapseWork(rows: readonly ConversationRow[]): readonly Convers
         id: `work:${rowId(first)}`,
         rows: run,
         steps: run.reduce((sum, row) => sum + stepsOf(row), 0),
+        failed: run.reduce((sum, row) => sum + failedOf(row), 0),
       });
     run = [];
   };

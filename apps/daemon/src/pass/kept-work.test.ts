@@ -91,9 +91,9 @@ describe('keepTurnWork', () => {
     expect(kept).toMatchObject({ keptBaseSha: tip, made: true });
     expect(kept.keptSha).toBe(w.git$('rev-parse', ref));
     expect(kept.turnFiles).toEqual([
-      { path: 'src/settings/new.tsx', added: 1, removed: 0 },
-      { path: 'src/settings/old.tsx', added: 0, removed: 1 },
-      { path: 'src/settings/page.tsx', added: 1, removed: 0 },
+      { path: 'src/settings/new.tsx', added: 1, removed: 0, firstLine: null },
+      { path: 'src/settings/old.tsx', added: 0, removed: 1, firstLine: null },
+      { path: 'src/settings/page.tsx', added: 1, removed: 0, firstLine: null },
     ]);
     expect(kept.pageFiles).toEqual(kept.turnFiles);
     // The neighbour's page and the shared file are not this task's work; the branch did not move.
@@ -142,7 +142,9 @@ describe('keepTurnWork', () => {
     write('src/settings/page.tsx', 'edited again\n');
     const after = await keepTurnWork(deps(), { workstreamId, turnId: null });
     expect(after.made).toBe(true);
-    expect(after.turnFiles).toEqual([{ path: 'src/settings/page.tsx', added: 1, removed: 1 }]);
+    expect(after.turnFiles).toEqual([
+      { path: 'src/settings/page.tsx', added: 1, removed: 1, firstLine: null },
+    ]);
     expect(paths(after.pageFiles)).toEqual(['pnpm-lock.yaml', 'src/settings/page.tsx']);
   });
 

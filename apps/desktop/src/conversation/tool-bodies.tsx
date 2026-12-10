@@ -246,7 +246,7 @@ export function McpBody({ call }: { readonly call: Call<'mcp'> }) {
     <Stack gap={4}>
       {call.argumentsPreview !== '' && <Output>{call.argumentsPreview}</Output>}
       {call.error !== null ? (
-        <Text size="xs" c="red">
+        <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           {call.error}
         </Text>
       ) : (
@@ -259,4 +259,13 @@ export function McpBody({ call }: { readonly call: Call<'mcp'> }) {
 export function PreviewBody({ text }: { readonly text: string | null }) {
   if (text === null || text === '') return null;
   return <Output>{text}</Output>;
+}
+
+/** What a failed call said, quiet as the row's own "failed": a read's error, or the command it read through. */
+export function FailureText({ text }: { readonly text: string }) {
+  return (
+    <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+      {text}
+    </Text>
+  );
 }

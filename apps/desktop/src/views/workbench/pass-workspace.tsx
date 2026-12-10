@@ -11,10 +11,10 @@ import { hasContent } from '../../conversation/drafts';
 import { draftKey, sessionDrafts, useSessionDraft } from '../sessions/session-drafts';
 import { focusTarget } from './focus-target';
 import { focusIsPreviews, onPicksFocus, pendingPicksFocus } from './preview-focus';
+import { CommittedFoot } from './committed-foot';
 import { DiscardPageModal } from './discard-page-modal';
 import { PagePane } from './page-pane';
-import { PassActionsBar } from './pass-actions-bar';
-import { PageSteps } from './page-steps';
+import { PassCard } from './pass-card';
 import type { PassWorkspaceProps } from './pass-workspace-props';
 import { QueueList } from './queue-list';
 import { ROW_ATTRIBUTE } from './queue-row';
@@ -196,7 +196,7 @@ export function PassWorkspace(props: PassWorkspaceProps) {
   // The pass's actions sit on their own bar over the queue, wherever the queue is drawn.
   const actionsBar =
     view.pages.length > 0 && passActions !== undefined ? (
-      <PassActionsBar view={view} now={now} actions={passActions} />
+      <PassCard view={view} rows={rows} now={now} actions={passActions} />
     ) : null;
 
   return (
@@ -236,7 +236,7 @@ export function PassWorkspace(props: PassWorkspaceProps) {
           composerFocus={composerFocus}
           draft={draft}
           onDraft={setDraft}
-          pullRequest={<PageSteps view={view} now={now} />}
+          committedFoot={<CommittedFoot view={view} taskId={shown.page.taskId} />}
         />
       )}
       {discarding === null ? null : (

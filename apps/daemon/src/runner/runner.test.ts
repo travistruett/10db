@@ -4835,6 +4835,7 @@ describe('a step that ends with changes in its claims', () => {
                 deniedBy: null,
                 limit: null,
                 soft: null,
+                failure: null,
                 kind: ToolCallKind.Command,
                 command: 'git status --short',
                 cwd: null,

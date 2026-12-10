@@ -12,6 +12,8 @@ export function workLabel(steps: number): string {
 export interface WorkRowProps {
   readonly id: string;
   readonly steps: number;
+  /** How many of the steps failed, said dimmed after the count. */
+  readonly failed: number;
   /** Open from the start, for a run holding a row the builder was sent to. */
   readonly defaultOpen: boolean;
   /** The run's own rows, drawn only while it is open. */
@@ -22,7 +24,7 @@ export interface WorkRowProps {
  * The agent's settled work as one row, closed until the builder opens it. Whether it is open is the
  * list's row state, so a windowed list that scrolls it away and back keeps it as it was left.
  */
-export function WorkRow({ id, steps, defaultOpen, children }: WorkRowProps) {
+export function WorkRow({ id, steps, failed, defaultOpen, children }: WorkRowProps) {
   const [opened, setOpened] = useRowOpen(id, defaultOpen ? 'open' : 'closed');
   const open = opened !== 'closed';
   return (
@@ -37,6 +39,7 @@ export function WorkRow({ id, steps, defaultOpen, children }: WorkRowProps) {
         <Group gap={8} wrap="nowrap" px={4}>
           <Text size="sm" c="dimmed">
             {workLabel(steps)}
+            {failed === 0 ? '' : ` · ${String(failed)} failed`}
           </Text>
           <IconChevronRight
             size={14}

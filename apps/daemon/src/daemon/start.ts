@@ -4958,7 +4958,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     openPass: (input) => openPass(delivery, input, passOpenDeps),
     takeOut: (input) => takeOut(passTakeOuts, input),
     abandonPass: (passId) => startAbandon(passAbandons, passId),
-    openPassInEditor: (passId, signal) => openPassInEditor(passEditorOpens, passId, signal),
+    openPassInEditor: (passId, signal, target) =>
+      openPassInEditor(
+        passEditorOpens,
+        passId,
+        signal,
+        target?.path === undefined
+          ? undefined
+          : { path: target.path, ...(target.line === undefined ? {} : { line: target.line }) },
+      ),
     retryPassCopy: (passId, answer) => {
       retryPassCopy(delivery, passCopies, passId, answer);
     },

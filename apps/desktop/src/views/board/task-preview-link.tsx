@@ -34,40 +34,43 @@ class AskedError extends Error {
   override readonly name = 'AskedError';
 }
 
-/** Whether the task's card has a Try It to leave room for: it holds a page and 10db can run its app. */
-export function useHasPreview(
-  task: Pick<TaskDto, 'id'>,
-  batch: Pick<BatchDto, 'passId'> | undefined,
-): boolean {
-  const preview = useTaskPreview(previewTaskOf(task, batch));
-  return preview.data !== undefined && preview.data.state !== TaskPreviewState.None;
+/** Try It for one task: whether it is offered, how it reads now, and the memory ask a start raised. */
+export interface TryIt {
+  /** Whether the task holds a page and 10db can run its app. */
+  readonly offered: boolean;
+  readonly label: string;
+  readonly disabled: boolean;
+  /** Starts it, or answers the memory ask with the builder's choice. */
+  readonly run: (answer?: AppAnswer) => void;
+  /** What the daemon asked when the start did not fit the memory budget; null otherwise. */
+  readonly ask: AppBudgetAsk | null;
+  readonly busy: boolean;
+  readonly dismissAsk: () => void;
+  /** What starting it costs, said before it starts ("About 1.0 GB · estimate"); null when it runs or can't say. */
+  readonly cost: string | null;
+  readonly waiting: boolean;
 }
 
 /**
- * Try It on a task's card and drawer: the task's own app, at its work, in the Preview on the task's page
- * (in the browser where there is no Preview). It runs the task's standing copy, or cuts one at its branch.
- * The line under it says what that costs before the builder starts it.
+ * Try It's state and action: the task's own app, at its work, in the Preview on the task's page (in the browser
+ * where there is no Preview). It runs the task's standing copy, or cuts one at its branch. The card's menu and
+ * the task drawer both use it.
  */
-export function TaskPreviewLink({
-  task,
-  batch,
-  size = 'xs',
-}: {
-  readonly task: Pick<TaskDto, 'id' | 'projectId'>;
-  readonly batch: Pick<BatchDto, 'passId'> | undefined;
-  readonly size?: 'xs' | 'sm';
-}) {
+export function useTryIt(
+  task: Pick<TaskDto, 'id' | 'projectId'>,
+  batch: Pick<BatchDto, 'passId'> | undefined,
+): TryIt {
   const taskId = previewTaskOf(task, batch);
   const preview = useTaskPreview(taskId);
   const open = useOpenTaskPreview();
   const projects = useProjects();
   const [ask, setAsk] = useState<AppBudgetAsk | null>(null);
   const state = preview.data?.state;
-  if (taskId === null || state === undefined || state === TaskPreviewState.None) return null;
   const page = preview.data?.page ?? null;
   const repoPath = projects.data?.find((one) => one.id === task.projectId)?.repoPath ?? null;
   const inPreview = previewAvailable() && page !== null && repoPath !== null;
   const act = (answer?: AppAnswer): void => {
+    if (taskId === null) return;
     setAsk(null);
     const start = async (): Promise<Extract<TaskPreviewOpenDto, { ok: true }>> => {
       const opened = await open.mutateAsync({
@@ -76,7 +79,7 @@ export function TaskPreviewLink({
         ...(answer === undefined ? {} : { answer }),
       });
       if (!opened.ok) {
-        // A start that does not fit the memory budget is asked about here, not failed.
+        // A start that does not fit the memory budget is asked about, not failed.
         if (opened.ask !== null) {
           setAsk(opened.ask);
           throw new AskedError(opened.problem);
@@ -119,6 +122,37 @@ export function TaskPreviewLink({
   };
   const waiting = state === TaskPreviewState.Waiting;
   const expect = preview.data?.expect ?? null;
+  return {
+    offered: taskId !== null && state !== undefined && state !== TaskPreviewState.None,
+    label: open.isPending && !waiting ? 'Trying It…' : waiting ? 'Waiting for memory…' : 'Try It',
+    disabled: open.isPending || waiting,
+    run: act,
+    ask,
+    busy: open.isPending,
+    dismissAsk: () => {
+      setAsk(null);
+    },
+    cost:
+      ask === null && !waiting && state === TaskPreviewState.Stopped && expect !== null
+        ? `${expect.sentence}${preview.data?.committedOnly === true ? ' · committed work only' : ''}`
+        : null,
+    waiting,
+  };
+}
+
+/** Try It in the task drawer, with what starting it costs under it and the memory ask when a start raises one. */
+export function TaskPreviewLink({
+  task,
+  batch,
+  size = 'xs',
+}: {
+  readonly task: Pick<TaskDto, 'id' | 'projectId'>;
+  readonly batch: Pick<BatchDto, 'passId'> | undefined;
+  readonly size?: 'xs' | 'sm';
+}) {
+  const tryIt = useTryIt(task, batch);
+  if (!tryIt.offered) return null;
+  const { ask, waiting } = tryIt;
   return (
     <Stack gap={2} align="flex-start">
       <Anchor
@@ -126,27 +160,24 @@ export function TaskPreviewLink({
         type="button"
         size={size}
         underline="hover"
-        disabled={open.isPending || waiting}
+        disabled={tryIt.disabled}
         onClick={() => {
-          act();
+          tryIt.run();
         }}
       >
-        {open.isPending && !waiting ? 'Trying It…' : waiting ? 'Waiting for memory…' : 'Try It'}
+        {tryIt.label}
       </Anchor>
-      {ask === null && !waiting && state === TaskPreviewState.Stopped && expect !== null ? (
+      {tryIt.cost === null ? null : (
         <Text size="xs" c="dimmed">
-          {expect.sentence}
-          {preview.data?.committedOnly === true ? ' · committed work only' : ''}
+          {tryIt.cost}
         </Text>
-      ) : null}
+      )}
       {ask === null ? null : (
         <AppBudgetAskView
           ask={ask}
-          busy={open.isPending}
-          onAnswer={act}
-          onCancel={() => {
-            setAsk(null);
-          }}
+          busy={tryIt.busy}
+          onAnswer={tryIt.run}
+          onCancel={tryIt.dismissAsk}
         />
       )}
       {ask === null && waiting ? (

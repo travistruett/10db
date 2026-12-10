@@ -240,8 +240,8 @@ async function readyPage() {
       turnId: turn.id,
       keptSha,
       keptBaseSha: startSha,
-      turnFiles: [{ path: 'src/settings/page.tsx', added: 1, removed: 0 }],
-      pageFiles: [{ path: 'src/settings/page.tsx', added: 1, removed: 0 }],
+      turnFiles: [{ path: 'src/settings/page.tsx', added: 1, removed: 0, firstLine: null }],
+      pageFiles: [{ path: 'src/settings/page.tsx', added: 1, removed: 0, firstLine: null }],
     };
     const item = insertInboxItem(ctx, {
       projectId: project.id,

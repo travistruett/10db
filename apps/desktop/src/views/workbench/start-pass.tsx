@@ -1,19 +1,20 @@
-import {
-  pageLabel,
-  type GoalId,
-  type PageRow,
-  type PassOpenRequest,
-  type PassStartDto,
-  type ProjectViewDto,
-  type TaskDto,
-  type TaskId,
+import type {
+  GoalId,
+  PageRow,
+  PassOpenRequest,
+  PassStartDto,
+  ProjectViewDto,
+  TaskDto,
+  TaskId,
 } from '@10db/contracts';
-import { Button, Code, Divider, Group, Paper, Stack, Text } from '@mantine/core';
-import { IconSparkles } from '@tabler/icons-react';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Button, Divider, Group, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
+import { LineGrid } from '../../shell/line-grid';
 import { AppPreviewHealthLine } from '../settings/app-preview-health-line';
 import { WorkItOutLine } from '../onboarding/work-it-out-line';
+import { FoundPages } from './found-pages';
 import { PageList } from './page-list';
+import { SetupCard, useAppNeedsSetup } from './setup-card';
 import { StartLines } from './start-lines';
 import { joinableTasks, openRequest, tickedWords, type PickTicks } from './start-pass-rules';
 
@@ -29,43 +30,18 @@ export interface StartPassProps {
   /** Now, in epoch milliseconds. */
   readonly now: number;
   readonly onStart: (request: PassOpenRequest) => void;
-  /** Whether the Work It Out checklist is open above the page (the address says so). */
+  /** Whether the app-setup checklist is open above the page (the address says so). */
   readonly workItOut: boolean;
   readonly starting: boolean;
   /** Why the daemon refused the last Start Pass; said beside the button. */
   readonly error: string | null;
-  /** What the setup found, and how to open it; null when there is no setup to open. */
+  /** What the setup found, and how to scan again; null when there is no setup to open. */
   readonly setUp?: {
     /** The pages the repository has that the project lacks and the builder has not left out. */
     readonly newPages: readonly PageRow[];
-    readonly onOpen: () => void;
+    /** Reads the repository again and opens the setup to review it; `opener` gets focus back when it closes. */
+    readonly onScan: (opener: HTMLElement) => void;
   } | null;
-}
-
-/** How many found pages the line names; the rest are counted. */
-const FOUND_PAGES_SHOWN = 3;
-
-/** "Sessions /sessions are in the code but not in the project yet", the first few of several and a count of the rest. */
-function foundPagesLine(pages: readonly PageRow[]): ReactNode {
-  const shown = pages.slice(0, FOUND_PAGES_SHOWN).map((page, i) => (
-    <Fragment key={page.name}>
-      {i === 0 ? '' : ', '}
-      {pageLabel(page)}
-      {page.route === undefined ? null : (
-        <>
-          {' '}
-          <Code>{page.route}</Code>
-        </>
-      )}
-    </Fragment>
-  ));
-  const more = pages.length - FOUND_PAGES_SHOWN;
-  return (
-    <>
-      {shown}
-      {more > 0 ? ` and ${String(more)} more` : null} are in the code but not in the project yet.
-    </>
-  );
 }
 
 /**
@@ -82,8 +58,11 @@ export function StartPass(props: StartPassProps) {
   }));
   const count = ticks.pages.length + ticks.tasks.length;
   const refusal = error ?? start.refusal?.message ?? null;
+  // Getting the app ready belongs to its setup, not to a pass: Start Pass waits for it.
+  const needsSetup = useAppNeedsSetup(project);
   return (
     <Stack gap="lg">
+      <SetupCard project={project} open={open} />
       <PageList
         pages={start.pages}
         tasks={joinable}
@@ -91,20 +70,13 @@ export function StartPass(props: StartPassProps) {
         ticks={ticks}
         onTicks={setTicks}
         now={now}
+        {...(setUp == null
+          ? {}
+          : {
+              onScan: setUp.onScan,
+              found: <FoundPages project={project} pages={setUp.newPages} />,
+            })}
       />
-      {setUp == null || setUp.newPages.length === 0 ? null : (
-        <Paper withBorder radius="md" px="md" py="sm" role="status">
-          <Group justify="space-between" gap="md" wrap="nowrap">
-            <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-              <IconSparkles size={16} stroke={1.5} style={{ flexShrink: 0 }} aria-hidden />
-              <Text size="sm">{foundPagesLine(setUp.newPages)}</Text>
-            </Group>
-            <Button variant="default" size="xs" onClick={setUp.onOpen} style={{ flexShrink: 0 }}>
-              Review
-            </Button>
-          </Group>
-        </Paper>
-      )}
       <Stack
         gap="lg"
         // The bar stays at the panel's foot while the lists scroll under it, so Start Pass is always in view.
@@ -120,9 +92,11 @@ export function StartPass(props: StartPassProps) {
         <Divider />
         <Group justify="space-between" align="center" gap="lg" wrap="nowrap" data-start-bar>
           <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
-            <AppPreviewHealthLine projectId={project.id} linkToSettings hideWhenOff />
-            <WorkItOutLine projectId={project.id} open={open} />
-            <StartLines start={start} />
+            <LineGrid>
+              <AppPreviewHealthLine projectId={project.id} linkToSettings hideWhenOff inGrid />
+              <WorkItOutLine projectId={project.id} open={open} card />
+              <StartLines start={start} />
+            </LineGrid>
             {refusal === null ? null : (
               <Text size="sm" c="red" role="alert">
                 {refusal}
@@ -131,11 +105,11 @@ export function StartPass(props: StartPassProps) {
           </Stack>
           <Group gap="md" wrap="nowrap" style={{ flexShrink: 0 }}>
             <Text size="sm" c="dimmed">
-              {tickedWords(ticks)}
+              {needsSetup ? 'Set up the app first.' : tickedWords(ticks)}
             </Text>
             <Button
               // The daemon would refuse to open now, for the reason beside the button.
-              disabled={count === 0 || start.refusal !== null}
+              disabled={count === 0 || start.refusal !== null || needsSetup}
               loading={starting}
               onClick={() => {
                 onStart(openRequest(ticks, goalId, project.areas));

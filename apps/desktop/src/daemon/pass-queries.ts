@@ -24,6 +24,7 @@ import {
   type ProjectId,
   type SharedChoice,
   type TaskId,
+  PassTurnFileDiffDto,
 } from '@10db/contracts';
 import {
   queryOptions,
@@ -52,6 +53,8 @@ export const passKeys = {
   turnsAll: ['passes', 'turns'],
   /** `GET /tasks/:taskId/turns`. */
   turns: (taskId: TaskId) => ['passes', 'turns', taskId] as const,
+  /** `GET /tasks/:taskId/turns/:turnId/diff?path=`: one file's change in one turn; a turn's kept commit never moves. */
+  fileDiff: (turnId: PassTurnId, path: string) => ['passes', 'file-diff', turnId, path] as const,
   /** `GET /pass-turns/:turnId/activity`: a turn's log. */
   activity: (turnId: PassTurnId) => ['passes', 'activity', turnId] as const,
   /** `GET /passes/:passId/copy-log`: what the copy's app command has printed so far. */
@@ -202,6 +205,29 @@ export function useTurns(taskId: TaskId) {
   });
 }
 
+/** What one turn changed in one file, as hunks; read only while `enabled` (the file's diff is open). */
+export function useTurnFileDiff(
+  taskId: TaskId,
+  turnId: PassTurnId,
+  path: string,
+  enabled: boolean,
+) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: passKeys.fileDiff(turnId, path),
+    queryFn: async () =>
+      readJson(
+        await client.tasks[':taskId'].turns[':turnId'].diff.$get({
+          param: { taskId, turnId },
+          query: { path },
+        }),
+        PassTurnFileDiffDto,
+      ),
+    enabled,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
 /** A turn's log, oldest first: what its session did. Read only while `enabled` (the log is open). */
 export function useTurnActivity(turnId: PassTurnId, enabled: boolean) {
   const { client } = useDaemon();
@@ -300,8 +326,15 @@ export function useRetryPassCopy() {
 export function useOpenInEditor() {
   const { client } = useDaemon();
   return useMutation({
-    mutationFn: async (passId: PassId) => {
-      const res = await client.passes[':passId']['open-in-editor'].$post({ param: { passId } });
+    /** The pass's copy, or one file of it (relative to the copy) at a line. */
+    mutationFn: async (
+      target: PassId | { readonly passId: PassId; readonly path: string; readonly line?: number },
+    ) => {
+      const { passId, ...file } = typeof target === 'string' ? { passId: target } : target;
+      const res = await client.passes[':passId']['open-in-editor'].$post({
+        param: { passId },
+        json: file,
+      });
       // The type knows only the 204; the daemon's refusals arrive too.
       const status: number = res.status;
       if (status !== 204) refuse(status, await res.json().catch(() => null));

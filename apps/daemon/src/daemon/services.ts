@@ -83,6 +83,7 @@ import {
   OnboardingWhy,
   StopRefusal,
   type AppTarget,
+  type PassOpenInEditorRequest,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -289,6 +290,7 @@ import {
   sharedUnlanded,
   TakeOutWithin,
   taskTurns,
+  turnFileDiff,
   turnLog,
   type PassCloses,
   type PassJoined,
@@ -558,7 +560,11 @@ export function createServices(deps: {
   readonly takeOut: (input: TakeOutInput) => Promise<TakeOutResultDto>;
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
   readonly abandonPass: (passId: PassId) => Promise<PassAbandonedDto>;
-  readonly openPassInEditor: (passId: PassId, signal: AbortSignal) => Promise<void>;
+  readonly openPassInEditor: (
+    passId: PassId,
+    signal: AbortSignal,
+    target?: PassOpenInEditorRequest,
+  ) => Promise<void>;
   /** Try Again on a pass's copy: queues it again from the step that failed, answers its ask or checks it again. */
   readonly retryPassCopy: (passId: PassId, answer?: AppAnswer) => void;
   /** Adds pages to an open pass in the project's delivery queue (`joinPass` with its lease and put-back). */
@@ -1167,7 +1173,7 @@ export function createServices(deps: {
         );
       return deps.abandonPass(passId);
     },
-    openPassInEditor: (passId, signal) => deps.openPassInEditor(passId, signal),
+    openPassInEditor: (passId, signal, target) => deps.openPassInEditor(passId, signal, target),
     retryPassCopy: (passId, answer) => {
       deps.retryPassCopy(passId, answer);
     },
@@ -1186,6 +1192,8 @@ export function createServices(deps: {
     discardKeptWork: (taskId) => deps.discardKeptWork(taskId),
     goalPassPages: (goalId) => goalPassPages({ db, git: deps.git }, goalId),
     taskTurns: (taskId) => taskTurns({ db, git: deps.git, files: turnFiles }, taskId),
+    turnFileDiff: (taskId, turnId, path) =>
+      turnFileDiff({ db, git: deps.git }, taskId, turnId, path),
     turnActivity: (turnId) => turnLog(db, turnId),
     passCopyLog: async (passId) => {
       const { state } = getPass(db, passId).copy;
@@ -1731,6 +1739,10 @@ export function createServices(deps: {
     previewSignIn: (projectId) => {
       getProject(db, projectId);
       return deps.pictures.signInForPreview(projectId);
+    },
+    browserSignIn: (projectId, route) => {
+      getProject(db, projectId);
+      return deps.pictures.browserSignIn(projectId, route);
     },
     taskPreview: (taskId) => {
       getTask(db, taskId);

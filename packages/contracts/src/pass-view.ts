@@ -3,6 +3,7 @@ import { Title } from './entities';
 import { TaskId } from './ids';
 import { PASS_PAGE_CAP_MAX, PassFileChange, PassTurnDto } from './passes';
 import { TASK_MESSAGE_MAX_CHARS } from './task-thread';
+import { ToolCallHunk } from './tool-call-view';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §4.2, §4.3: what the
 // Workbench reads before a pass opens, the pages it adds to one, and a page's turns.
@@ -68,6 +69,16 @@ export type PassJoinRequest = z.infer<typeof PassJoinRequest>;
 export const PassRename = z.object({ name: Title });
 export type PassRename = z.infer<typeof PassRename>;
 
+/**
+ * `POST /passes/:passId/open-in-editor`: with a file, that file of the copy (a path relative to it), at
+ * `line` where the editor can go there; with none, the whole copy.
+ */
+export const PassOpenInEditorRequest = z.object({
+  path: z.string().min(1).max(1024).optional(),
+  line: z.int().positive().optional(),
+});
+export type PassOpenInEditorRequest = z.infer<typeof PassOpenInEditorRequest>;
+
 /** `GET /goals/:goalId/pass-pages`: the page areas a goal's tasks committed in, and those tasks. */
 export const GoalPassPagesDto = z.object({
   pages: z.array(z.string()),
@@ -78,3 +89,11 @@ export type GoalPassPagesDto = z.infer<typeof GoalPassPagesDto>;
 /** `GET /tasks/:taskId/turns`: a turn with the files it changed against the previous kept commit. */
 export const PassTurnWithFilesDto = PassTurnDto.extend({ files: z.array(PassFileChange) });
 export type PassTurnWithFilesDto = z.infer<typeof PassTurnWithFilesDto>;
+
+/** `GET /tasks/:taskId/turns/:turnId/diff?path=`: what one turn changed in one file, as hunks. */
+export const PassTurnFileDiffDto = z.object({
+  hunks: z.array(ToolCallHunk),
+  /** The diff was cut, or a hunk left lines out. */
+  truncated: z.boolean(),
+});
+export type PassTurnFileDiffDto = z.infer<typeof PassTurnFileDiffDto>;

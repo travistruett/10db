@@ -15,6 +15,7 @@ export function ExternalLink({
   inText = false,
   icon,
   asButton = false,
+  buttonSize,
 }: {
   readonly url: string;
   readonly label: string;
@@ -25,6 +26,8 @@ export function ExternalLink({
   readonly icon?: ReactNode;
   /** Drawn as a default button, for an Inbox card's bar. */
   readonly asButton?: boolean;
+  /** The button's size; Mantine's default when unset. */
+  readonly buttonSize?: 'xs' | 'sm';
 }) {
   const [openFailure, setOpenFailure] = useState<string | null>(null);
   const open = (event: MouseEvent<HTMLAnchorElement>): void => {
@@ -47,6 +50,7 @@ export function ExternalLink({
           target="_blank"
           rel="noreferrer"
           variant="default"
+          {...(buttonSize === undefined ? {} : { size: buttonSize })}
           onClick={open}
         >
           {label}

@@ -23,7 +23,7 @@ function Working({
     <FormModal
       opened
       onClose={close}
-      title={`Working out ${project.name}'s app`}
+      title={`Setting up ${project.name}'s app`}
       actions={<Button onClick={close}>Close</Button>}
     >
       <WorkItOut projectId={project.id} place="add_project" onBackground={onClose} />

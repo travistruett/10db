@@ -70,6 +70,11 @@ const common = {
   limit: z.enum(LimitName).nullable(),
   /** Whether the builder's go-ahead clears the judge's denial; set only when the judge denied it. */
   soft: z.boolean().nullable(),
+  /**
+   * What a failed call said, its tail: a read's or edit's error, or the output of the command an agent read
+   * through. Null for a call that did not fail, and for one stored before this was kept.
+   */
+  failure: z.string().max(4_096).nullable().default(null),
 };
 
 const Preview = z.string().max(PREVIEW_CHARS);

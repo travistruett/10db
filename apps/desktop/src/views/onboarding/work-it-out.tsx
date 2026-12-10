@@ -1,8 +1,10 @@
 import { OnboardingState, type ProjectId } from '@10db/contracts';
-import { Button, Group, Loader, Stack, Text } from '@mantine/core';
+import { Button, CloseButton, Group, Loader, Stack, Text } from '@mantine/core';
+import { IconCircleCheckFilled } from '@tabler/icons-react';
 import { useEffect } from 'react';
 import { showChecklist } from '../../desktop/notify-onboarding';
 import { isRunning, useOnboarding, useOnboardingActions } from '../../daemon/onboarding-queries';
+import { elapsedWords } from './elapsed-words';
 import { Failure } from './failure';
 import { NoApp } from './no-app';
 import { Proof } from './proof';
@@ -14,15 +16,17 @@ export interface WorkItOutProps {
   readonly place: 'add_project' | 'workbench' | 'settings';
   /** Told when the builder presses Keep Going in the Background, so a dialog can close. */
   readonly onBackground?: () => void;
+  /** Puts the checklist away; given where it is drawn inline, so the card closes itself. */
+  readonly onHide?: () => void;
 }
 
 const HEADINGS: Readonly<Record<OnboardingState, string>> = {
-  [OnboardingState.Noticing]: 'Working out the app',
-  [OnboardingState.Proving]: 'Working out the app',
+  [OnboardingState.Noticing]: 'Setting up the app',
+  [OnboardingState.Proving]: 'Setting up the app',
   [OnboardingState.Repairing]: "Fixing the app's setup",
-  [OnboardingState.Proved]: 'The app works in a copy',
-  [OnboardingState.Failed]: "Couldn't work out the app",
-  [OnboardingState.Committed]: 'The app is worked out',
+  [OnboardingState.Proved]: 'The app is set up',
+  [OnboardingState.Failed]: 'App setup failed',
+  [OnboardingState.Committed]: 'The app is set up',
   [OnboardingState.NoApp]: 'No app to work out',
 };
 
@@ -31,7 +35,7 @@ const HEADINGS: Readonly<Record<OnboardingState, string>> = {
  * line, then the proof or why it failed. It never blocks: Keep Going in the Background leaves the run to the
  * sidebar, the Inbox and a notification.
  */
-export function WorkItOut({ projectId, place, onBackground }: WorkItOutProps) {
+export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutProps) {
   const run = useOnboarding(projectId);
   const actions = useOnboardingActions(projectId);
   // While this checklist is drawn, the run's end is not also told by a toast.
@@ -49,7 +53,7 @@ export function WorkItOut({ projectId, place, onBackground }: WorkItOutProps) {
     return (
       <Stack gap="xs" align="flex-start" data-place={place}>
         <Text size="sm" c="dimmed">
-          10db hasn't worked out this project's app yet.
+          10db hasn't set up this project's app yet.
         </Text>
         <Button
           loading={actions.start.isPending}
@@ -57,23 +61,45 @@ export function WorkItOut({ projectId, place, onBackground }: WorkItOutProps) {
             actions.start.mutate(true);
           }}
         >
-          Work It Out
+          Set Up the App
         </Button>
       </Stack>
     );
   const running = isRunning(current.state);
   const ask = current.wait?.ask ?? null;
+  const proved =
+    current.state === OnboardingState.Proved || current.state === OnboardingState.Committed;
   return (
     <Stack gap="md" data-place={place} data-onboarding-state={current.state}>
-      <Text fw={600} component="h3" m={0} size="md">
-        {HEADINGS[current.state]}
-      </Text>
+      <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
+        <Group gap="xs" align="center" wrap="nowrap" style={{ minWidth: 0 }}>
+          {proved ? (
+            <IconCircleCheckFilled
+              size={20}
+              color="var(--mantine-color-green-6)"
+              style={{ flexShrink: 0 }}
+              aria-hidden
+            />
+          ) : null}
+          <Text fw={600} component="h3" m={0} size="md">
+            {HEADINGS[current.state]}
+          </Text>
+          {proved && current.proof !== null ? (
+            <Text size="sm" c="dimmed">
+              {`Proved in ${elapsedWords(current.proof.elapsedMs)}`}
+            </Text>
+          ) : null}
+        </Group>
+        {onHide === undefined ? null : (
+          <CloseButton size="sm" aria-label="Hide App Setup" onClick={onHide} />
+        )}
+      </Group>
       {running ? (
         <Text size="sm" c="dimmed">
           You can close this. 10db keeps going and shows the result on the project.
         </Text>
       ) : null}
-      {current.state === OnboardingState.Proved || current.state === OnboardingState.Committed ? (
+      {proved ? (
         <Proof run={current} />
       ) : current.state === OnboardingState.NoApp ? (
         <NoApp run={current} />
@@ -141,7 +167,7 @@ export function WorkItOut({ projectId, place, onBackground }: WorkItOutProps) {
               actions.start.mutate(false);
             }}
           >
-            Work It Out Again
+            Set Up Again
           </Button>
         </Group>
       ) : null}

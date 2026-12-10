@@ -1,0 +1,58 @@
+/* The pass's card at the top of the rail: its progress bar, one sentence, then the pull request's action. */
+.card {
+  padding: var(--mantine-spacing-md);
+  margin-bottom: 8px;
+  border-radius: var(--mantine-radius-md);
+  border: 1px solid var(--mantine-color-default-border);
+  outline: none;
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+/* A page's share of the bar: equal widths, filling the card. */
+.segment {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--mantine-color-default-border);
+}
+
+.segment[data-committed] {
+  background: var(--mantine-color-green-filled);
+}
+
+.line {
+  margin-top: 8px;
+}
+
+.actions {
+  margin-top: 12px;
+}
+
+/* A short window keeps the card compact: the sentence and the actions share a row under the bar, so the
+   thread's composer stays on screen. */
+@media (max-height: 560px) {
+  .card {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: var(--mantine-spacing-xs);
+    padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  }
+
+  .segments {
+    grid-column: 1 / -1;
+  }
+
+  .line,
+  .actions {
+    margin-top: 6px;
+  }
+
+  .card [role='alert'] {
+    grid-column: 1 / -1;
+  }
+}

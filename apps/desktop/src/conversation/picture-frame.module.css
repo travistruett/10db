@@ -1,0 +1,20 @@
+/* A picture of the builder's app, wherever it shows: a hairline frame, rounded, no resting shadow. */
+.frame {
+  display: block;
+  max-width: 100%;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  overflow: hidden;
+}
+
+/* A picture a click enlarges lifts on hover only, so the thread rests flat. */
+.zoomable {
+  /* As wide as its picture, so the frame hugs it. */
+  width: fit-content;
+  cursor: zoom-in;
+  transition: box-shadow 120ms ease;
+}
+
+.zoomable:hover {
+  box-shadow: var(--mantine-shadow-sm);
+}

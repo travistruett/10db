@@ -11,7 +11,7 @@ export const projectAppKeys = {
 /** How often the scratch app is asked again whether it runs. */
 const POLL_MS = 15_000;
 
-/** Where the project's scratch app (Open the App) stands, and what starting it costs. */
+/** Where the project's scratch app (Preview the App) stands, and what starting it costs. */
 export function useProjectApp(projectId: ProjectId | null) {
   const { client } = useDaemon();
   return useQuery({

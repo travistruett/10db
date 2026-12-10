@@ -7,12 +7,21 @@ buttons.
 
 - **One component, three places.** `WorkItOut place=add_project|workbench|settings`: the New Project modal after Create
   (`shell/new-project-modal.tsx`: closing it posts `background`), the Workbench start page inline (`work-it-out-line.tsx`
-  is its line: Work It Out, Review, Show Checklist; `?workItOut=true` opens it), and the top of Settings › App Preview.
-- **Rows** (`rows.tsx`) draw each step with its live last line and time. Show What It's Doing reads `…/log` every 2 s
-  only while open. A `fixing` row lists the setup session's recent steps. Facts sit under Read the repository.
-- **Proof** (`proof.tsx`): the picture, the five worked-out lines, See the File and Not Now (a proved run only).
-  Commit joins them when the draft can be committed. **Failure** (`failure.tsx`): the step, a sentence, the masked tail
-  and Try Again. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
+  is its line: Set Up the App, Review, Show App Setup; `?workItOut=true` opens it), and the top of Settings › App Preview.
+- **Rows** (`rows.tsx`) are a Mantine `Accordion` (multiple, chevron right): each control has the step's mark, name, a
+  one-line dimmed summary and its time; the panel holds the detail (facts under Read the repository, the live last line,
+  Show What It's Doing, which reads `…/log` every 2 s only while open). A running, fixing or failed step opens by
+  itself, a done one stays closed, and what the builder opens or closes is kept by step so a refetch never resets it.
+  A `fixing` row's setup-session steps (`repair-log.tsx`) are worded as the conversation words tools
+  (`repair-words.ts` parses the daemon's `Tool: subject` lines with zod, paths inside the copy, repeats folded, the
+  latest five and Show All; an unknown line stays as written).
+- **Proof** (`proof.tsx`): the heading row has a green check, the heading and "Proved in 9 s"; under it the five
+  worked-out lines as a bordered vertical table, beside the picture in a bordered 16:10 frame (a skeleton while it
+  loads) with its caption ("Home page · copy amber-fox at 843f148"); then a footer with the commit state on the left and
+  Not Now, See the File and Commit 10db.json on the right (Not Now and Commit on a proved run only). Inline on the
+  Workbench the card closes itself (`onHide`, the ✕ named Hide App Setup), so the start bar's line shows only while
+  it is closed. **Failure** (`failure.tsx`): the step, a sentence, the masked tail
+  and Set Up Again. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
 - **Never blocking.** Keep Going in the Background posts `background`; the end reaches the sidebar mark
   (`shell/app-status-mark.tsx`, from `GET /app-status`), one Inbox item (`opens.to === 'onboarding'` opens the start
   page's checklist) and `desktop/notify-onboarding.ts` (a toast in front, a macOS notification behind, nothing while the

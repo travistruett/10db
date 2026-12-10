@@ -1,4 +1,6 @@
 import {
+  BrowserSignInDto,
+  NO_DEV_LOGIN_PROBLEM,
   DevUiConnectionDto,
   handOffTo,
   PreviewSignInDto,
@@ -16,7 +18,7 @@ import { useDaemon, useDaemonStatus } from '../../daemon/provider';
 import { readLinkUrl } from '../../daemon/review-link-queries';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { openPreview, previewAvailable } from '../../desktop/preview';
-import { appPageUrl, openAppPage } from '../../desktop/tauri';
+import { appPageUrl, openAppPageLater } from '../../desktop/tauri';
 import type { ShareTarget } from './share-form';
 
 // Workbench spec §4.3, design review D18: Open in Browser's first click for a page in a pass opens it
@@ -203,22 +205,54 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
   };
   const copy = ({ appUrl, route }: Address) =>
     navigator.clipboard.writeText(appPageUrl(appUrl, route));
+  const about = target.preview;
+  /**
+   * A fresh sign-in link for the page from the project's dev login, or why there is none. The link
+   * holds a token: it is opened and dropped, never copied or kept.
+   */
+  const signedInLink = async (
+    route: string,
+  ): Promise<{ readonly url: string } | { readonly problem: string }> => {
+    if (about === undefined) return { problem: "the page's project isn't known" };
+    try {
+      const answer = await readJson(
+        // The route reads its body itself, so the typed client has no `json` for it.
+        await client.projects[':projectId']['browser-sign-in'].$post(
+          { param: { projectId: about.projectId } },
+          { init: { body: JSON.stringify({ route }) } },
+        ),
+        BrowserSignInDto,
+      );
+      return answer.ok ? { url: answer.url } : { problem: answer.problem };
+    } catch (error) {
+      return { problem: error instanceof Error ? error.message : String(error) };
+    }
+  };
   const launch = () =>
     attempt(OpenAction.Launch, "Couldn't open the page in your browser", async (address) => {
-      // 10db's own dev UI gets the daemon's read-only dev UI token in the fragment, never the app's
-      // own; a copied link carries neither.
-      const handed = devUi
-        ? await readJson(await client['dev-ui'].connection.$get(), DevUiConnectionDto)
-        : null;
-      await openAppPage(address.appUrl, address.route, (url) =>
-        handed === null
+      // The tab opens from the click and is pointed at the address once it is known, so a browser doesn't take
+      // it for a pop-up. 10db's own dev UI gets the daemon's read-only dev UI token in the fragment, never the
+      // app's own; a copied link carries neither. Any other app signs the builder in with its dev login, so the
+      // page opens signed in; the bare address opens when there is no dev login, and with the reason said when
+      // it fails.
+      const signedOut = { because: null as string | null };
+      await openAppPageLater(async () => {
+        const handed = devUi
+          ? await readJson(await client['dev-ui'].connection.$get(), DevUiConnectionDto)
+          : null;
+        const link = devUi ? null : await signedInLink(address.route);
+        if (link !== null && 'url' in link) return link.url;
+        if (link !== null && link.problem !== NO_DEV_LOGIN_PROBLEM)
+          signedOut.because = link.problem;
+        const url = appPageUrl(address.appUrl, address.route);
+        return handed === null
           ? url
-          : handOffTo(url, appOrigin, { url: connection.url, token: handed.token }),
-      );
+          : handOffTo(url, appOrigin, { url: connection.url, token: handed.token });
+      });
       rememberOpened(target.passId, target.taskId);
       setOpenedHere((held) => new Set(held).add(key));
+      if (signedOut.because !== null) throw new SignedOutError(signedOut.because);
     });
-  const about = target.preview;
   const copyReviewLink = async (shown: HostRef): Promise<void> => {
     if (about === undefined) {
       setRefused({

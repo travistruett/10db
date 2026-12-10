@@ -14,6 +14,7 @@ const common = {
   deniedBy: null,
   limit: null,
   soft: null,
+  failure: null,
 };
 const at = (ms: number): string => new Date(ms).toISOString();
 const edit = (

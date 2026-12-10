@@ -1,10 +1,10 @@
 import type { ConversationFileDto } from '@10db/contracts';
-import { Badge, Code, Collapse, Group, Stack, Text, UnstyledButton } from '@mantine/core';
+import { Code, Collapse, Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
-import type { SentMessage, SentRow } from './sent-message';
+import { rowLabel, type SentMessage, type SentRow } from './sent-message';
 
 // A message that holds picks or a reviewer's notes, drawn under the builder's words as one row each: the
-// picture 10db took, the element and the words. The fenced block the agent got is behind a quiet toggle.
+// picture 10db took on the left, then the words and, under them, the element they point at. The fenced block the agent got is behind a quiet toggle.
 // Every word here is the page's or the reviewer's: drawn as text.
 
 export interface SentRowsProps {
@@ -43,21 +43,15 @@ function Row({
     <Group wrap="nowrap" align="flex-start" gap="sm">
       {file === undefined ? null : picture(file)}
       <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
-        <Group gap={6}>
-          <Badge size="sm" variant="light" color="gray" style={{ textTransform: 'none' }}>
-            {row.title}
-          </Badge>
-          {row.from === null ? null : (
-            <Text size="xs" c="dimmed">
-              from {row.from}
-            </Text>
-          )}
-        </Group>
         {row.words === '' ? null : (
           <Text size="sm" c="bright" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {row.words}
           </Text>
         )}
+        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+          {rowLabel(row.title)}
+          {row.from === null ? '' : ` · from ${row.from}`}
+        </Text>
       </Stack>
     </Group>
   );
