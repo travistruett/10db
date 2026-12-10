@@ -1860,6 +1860,8 @@ export const PermissionRuleDto = z.object({
   sourceInboxId: InboxItemId.nullable(),
   /** The project file whose scan allowed the host (such as `Cargo.lock`); null for any other source. */
   foundIn: z.string().nullable(),
+  /** What made a rule 10db wrote on its own (`setup`); null for a card's or the builder's. */
+  source: z.string().nullable(),
   createdAt: Timestamp,
 });
 export type PermissionRuleDto = z.infer<typeof PermissionRuleDto>;

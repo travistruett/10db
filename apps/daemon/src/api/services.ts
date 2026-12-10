@@ -1,5 +1,7 @@
 import type {
   OnboardingRunDto,
+  OnboardingAllowHostsBody,
+  OnboardingCommitBody,
   OnboardingStartBody,
   OnboardingFileDto,
   OnboardingLogDto,
@@ -870,7 +872,16 @@ export interface ApiServices extends PlanRecordServices {
   /** Open as a Task: a Board task of the failed run, with its brief and log in its description. */
   openOnboardingAsTask(projectId: ProjectId): TaskId;
   /** Commit 10db.json: a pull request, or a landing in the folder. A refusal is a conflict with its sentence. */
-  commitOnboarding(projectId: ProjectId, signal: AbortSignal): Promise<OnboardingRunDto>;
+  commitOnboarding(
+    projectId: ProjectId,
+    signal: AbortSignal,
+    body: OnboardingCommitBody,
+  ): Promise<OnboardingRunDto>;
+  /**
+   * Allow and Set Up Again: stores the hosts a failed setup was refused as the builder's project rules and
+   * starts the next attempt; a run in flight is a conflict.
+   */
+  allowOnboardingHosts(projectId: ProjectId, body: OnboardingAllowHostsBody): OnboardingRunDto;
   /** Not Now on the proof: closes the project's Inbox item; the start page keeps offering the review. */
   notNowOnboarding(projectId: ProjectId): void;
   /** Stop: ends the run in flight, its copy torn down. */

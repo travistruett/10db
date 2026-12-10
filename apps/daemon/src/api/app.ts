@@ -191,6 +191,8 @@ import {
   NewTaskInput,
   PlacementMoveRequest,
   OnboardingRunDto,
+  OnboardingAllowHostsBody,
+  OnboardingCommitBody,
   OnboardingStartBody,
   OnboardingSpeedUpBody,
   OnboardingFileDto,
@@ -3415,9 +3417,24 @@ export function createApp(deps: ApiDeps) {
           await deps.services.commitOnboarding(
             ProjectId.parse(c.req.param('projectId')),
             c.req.raw.signal,
+            // A click with no body keeps the hosts, as it always has.
+            OnboardingCommitBody.parse(commitBody(await c.req.text())),
           ),
         ),
       ),
+    )
+    .post(
+      '/projects/:projectId/onboarding/allow-hosts',
+      validator('json', (value): OnboardingAllowHostsBody => OnboardingAllowHostsBody.parse(value)),
+      (c) =>
+        c.json(
+          OnboardingRunDto.parse(
+            deps.services.allowOnboardingHosts(
+              ProjectId.parse(c.req.param('projectId')),
+              c.req.valid('json'),
+            ),
+          ),
+        ),
     )
     .post('/projects/:projectId/onboarding/not-now', (c) => {
       deps.services.notNowOnboarding(ProjectId.parse(c.req.param('projectId')));
@@ -4002,3 +4019,8 @@ export function createApp(deps: ApiDeps) {
 }
 
 export type AppType = ReturnType<typeof createApp>;
+
+/** A commit request's JSON body; an empty one is the defaults. */
+function commitBody(text: string): unknown {
+  return text.trim() === '' ? {} : JSON.parse(text);
+}

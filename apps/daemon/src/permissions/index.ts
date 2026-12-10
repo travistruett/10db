@@ -1,9 +1,12 @@
 export { foundHostFile, writeFoundHostsIfNone } from './found-hosts';
 export {
   allowFoundHosts,
+  allowHostsForBuilder,
   allowNetworkHost,
   checkConcreteHost,
+  keepSetupHosts,
   listNetworkHosts,
+  removedNetworkHosts,
   removeNetworkHost,
   unallowedFoundHosts,
 } from './network-hosts';
