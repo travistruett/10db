@@ -11,7 +11,7 @@ import { createFolderHold } from '../folder-hold';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import { onboardingRef } from './branch';
-import { createOnboarding, createProver, createRepair, leftoversOf } from './index';
+import { createOnboarding, createProver, createRunHosts, createRepair, leftoversOf } from './index';
 import { readRecord } from './run-record';
 
 let h: DeliveryHarness;
@@ -70,6 +70,8 @@ function daemon() {
     },
     runtime,
     prover: createProver({
+      runHosts: createRunHosts(),
+      baseHas: () => Promise.resolve(() => false),
       runtime,
       leftovers: (copy) => leftoversOf({ lsof: () => Promise.resolve('') }, copy),
       stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(null) }),

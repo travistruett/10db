@@ -58,6 +58,7 @@ import {
   makeDraftCommit,
   onboardingRef,
 } from './branch';
+import { baseCommitOf } from './base-commit';
 import { commitOnboarding, type CommitDeps } from './commit';
 import { openedTask, REPAIR_BRANCH } from './brief';
 import { draftProjectFile, type Draft } from './draft-rule';
@@ -259,16 +260,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
 
   /** The commit Notice reads: origin's base branch, else the local one when there is no origin. */
   async function baseCommit(projectId: ProjectId): Promise<string> {
-    const { repoPath, baseBranch } = getProject(deps.state.db, projectId);
-    // The local branch is read only for a project with no origin: with one, a file committed in the folder
-    // and not pushed is not the base's, and the remote-tracking ref is what every other reader trusts.
-    const remote = await deps.git.remoteTrackingCommit(repoPath, baseBranch);
-    const commit =
-      remote ??
-      ((await deps.git.remoteUrl(repoPath, 'origin')) === null
-        ? await deps.git.branchTip(repoPath, baseBranch)
-        : null);
-    if (commit === null) throw new BaseUnreadableError(`there is no branch ${baseBranch} to read`);
+    const project = getProject(deps.state.db, projectId);
+    const commit = await baseCommitOf(deps.git, project);
+    if (commit === null)
+      throw new BaseUnreadableError(`there is no branch ${project.baseBranch} to read`);
     return commit;
   }
 
@@ -408,6 +403,11 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         },
         onLog: (path) => {
           if (entry !== undefined) entry.logPath = path;
+        },
+        onRunHosts: (runHosts) => {
+          const current = readRecord(deps.state.db, projectId);
+          if (current !== null && current.state === OnboardingState.Proving)
+            save({ ...current, runHosts });
         },
       },
       signal,
@@ -741,6 +741,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
             },
             onLog: (path) => {
               entry.logPath = path;
+            },
+            onRunHosts: (runHosts) => {
+              const current = readRecord(deps.state.db, projectId);
+              if (current?.state === OnboardingState.Repairing) save({ ...current, runHosts });
             },
           },
           controller.signal,

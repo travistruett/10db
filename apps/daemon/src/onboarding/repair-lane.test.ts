@@ -23,7 +23,13 @@ import { createGit, memoryPinStore } from '../git';
 import { silentLogger } from '../log';
 import { createLaneSandbox, type LaneSessionInput } from '../sandbox';
 import { onboardingRef } from './branch';
-import { createOnboarding, createProver, createRepair, onboardingTools } from './index';
+import {
+  createOnboarding,
+  createProver,
+  createRunHosts,
+  createRepair,
+  onboardingTools,
+} from './index';
 import { readRecord } from './run-record';
 
 const verdict = (failed: VerifyStep | null): AppVerdict => ({
@@ -221,6 +227,8 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
         },
         runtime,
         prover: createProver({
+          runHosts: createRunHosts(),
+          baseHas: () => Promise.resolve(() => false),
           runtime,
           leftovers: () => Promise.resolve([]),
           stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(null) }),

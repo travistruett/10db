@@ -22,15 +22,18 @@ export function copyAppRuntime(
     readonly camera?: Parameters<typeof createAppRuntime>[0]['camera'];
     /** Told each command the runtime runs, as the gate runner receives it. */
     readonly onGate?: (request: GateRequest) => void;
+    /** Wraps the gate every command goes through: a stand-in for the sandbox that refuses hosts, or a registry of allowed ones. */
+    readonly wrapGate?: (inner: GateRunner) => GateRunner;
   } = {},
 ): AppRuntime & { readonly signInDeps: SignInDeps } {
   const real = createGateRunner({ sandbox: null, logger: silentLogger });
-  const gate: GateRunner = {
+  const counted: GateRunner = {
     run: (request) => {
       extra.onGate?.(request);
       return real.run(request);
     },
   };
+  const gate = extra.wrapGate?.(counted) ?? counted;
   const sessionEnv = () => ({ PATH: '/usr/bin:/bin' });
   const ran = createCommandRecorder(h.state, silentLogger);
   const unused = () => Promise.reject(new Error('no page is loaded here'));
