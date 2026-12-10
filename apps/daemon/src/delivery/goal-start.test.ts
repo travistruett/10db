@@ -14,9 +14,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { isolatedGitEnv } from '../../test/fixtures';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 
-// A task ships with its goal when its row says so, none of its kinds has its own copy, and it works in
-// a copy: tasks of one goal started together share a batch, and one started later joins the goal's open
-// batch when it can, else starts its own. A start is never refused for it.
+// A task shares a pull request when its row says so, none of its kinds has its own copy, and it works
+// in a copy: such tasks started together share a batch, and one with a goal started later joins the
+// goal's open batch when it can, else starts its own. A start is never refused for it.
 
 let h: DeliveryHarness;
 beforeEach(() => {
@@ -218,11 +218,11 @@ describe('tasks of a goal that ship with it', () => {
     expect(listBatches(h.store.db)).toHaveLength(2);
   });
 
-  it('tasks with no goal start apart, as before', async () => {
+  it('unrelated tasks with no goal started together share one batch', async () => {
     const a = h.addTask('Alpha');
     const b = h.addTask('Beta');
     const started = start(a, b);
     await h.jobs.idle();
-    expect(started.map(members)).toEqual([[a.id], [b.id]]);
+    expect(started.map(members)).toEqual([[a.id, b.id]]);
   });
 });

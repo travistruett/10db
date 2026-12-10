@@ -13,8 +13,8 @@ export function whereTasksWorkText(delivery: Delivery, mode: WorkspaceMode): Whe
     case Delivery.PullRequest:
       return mode === WorkspaceMode.Worktree
         ? {
-            description: 'Each task works in its own copy and opens a pull request.',
-            help: 'Separate Copies: each task works in its own git worktree on its own branch, and 10db opens a pull request. Your folder is left alone; you see the work in its pull request. As many tasks run together as the Most Tasks at Once setting allows.',
+            description: 'Tasks work in separate copies and open pull requests.',
+            help: 'Separate Copies: tasks work in git worktrees on their own branches, and tasks you start together can share one and its pull request. Your folder is left alone; you see the work in its pull request. As many tasks run together as the Most Tasks at Once setting allows.',
           }
         : {
             description: 'Tasks work in your folder on a new branch, one at a time.',
