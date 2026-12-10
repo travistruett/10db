@@ -24,6 +24,24 @@ class WaitingFiles<T> {
     else this.lists.set(key, next);
     for (const listener of this.listeners) listener();
   };
+
+  /**
+   * Sends the files waiting under `key`. They stop waiting as the send starts, so a message sent before this one
+   * is answered does not carry them again; a send that fails has them waiting again, ahead of any added since.
+   */
+  readonly sendWith = async (
+    key: string,
+    deliver: (files: readonly T[]) => Promise<unknown>,
+  ): Promise<void> => {
+    const files = this.get(key);
+    this.change(key, (now) => now.filter((file) => !files.includes(file)));
+    try {
+      await deliver(files);
+    } catch (error) {
+      this.change(key, (now) => [...files, ...now]);
+      throw error;
+    }
+  };
 }
 
 /** A chat's stored files, by chat id. */

@@ -107,8 +107,10 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(page).toHaveURL(/\/sessions\?chat=/);
   await expect(panel.getByText('notes.md')).toBeVisible();
   await sendLine(page, 'Make the cards denser. Thin out the scrollbars');
-  await expect(page.getByText('I have notes.md.')).toBeVisible();
-  await expect(page.getByText('I have scores.csv.')).toBeVisible();
+  // One reply, the first message's, says the agent has the files.
+  await expect(
+    page.getByText(/^Noted \d+ things?\. I have notes\.md\. I have scores\.csv\.$/),
+  ).toBeVisible();
   await expect(panel.getByText('Heard So Far')).toBeVisible();
   await expect(panel.getByText('scores.csv')).toBeVisible();
 
