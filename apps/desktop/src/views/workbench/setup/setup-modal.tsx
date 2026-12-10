@@ -22,7 +22,7 @@ export function WorkbenchSetupModal({
     <Modal
       opened={opened}
       onClose={onClose}
-      title={`Suggestions for ${project.name}`}
+      title={`Pages in ${project.name}`}
       size="xl"
       returnFocus={returnFocus}
       scrollAreaComponent={ScrollArea.Autosize}

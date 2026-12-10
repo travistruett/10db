@@ -38,6 +38,15 @@ export function pageLabel(area: {
   return area.label ?? `${area.name.charAt(0).toUpperCase()}${area.name.slice(1)}`;
 }
 
+/** The words of a slug, each capitalised: `my-settings` is `My Settings`. */
+export function titleCase(slug: string): string {
+  return slug
+    .split(/[-_\s]+/u)
+    .filter((word) => word !== '')
+    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .join(' ');
+}
+
 /** What the page rules read of an area. */
 interface RoledArea {
   readonly name: string;
