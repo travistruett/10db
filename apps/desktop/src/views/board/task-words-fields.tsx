@@ -9,10 +9,16 @@ interface FieldProps {
   readonly onChange: (value: string) => void;
 }
 
+interface TitleFieldProps extends FieldProps {
+  /** Marks the field as the one a modal's focus trap focuses when it opens, in place of the close button. */
+  readonly focusOnOpen?: boolean;
+}
+
 /** The task's one name: the plain-words what, shown everywhere and the pull request's title. */
-export function TitleField({ value, onChange }: FieldProps) {
+export function TitleField({ value, onChange, focusOnOpen = false }: TitleFieldProps) {
   return (
     <TextInput
+      {...(focusOnOpen ? { 'data-autofocus': true } : {})}
       label="Title"
       description="What it does, in a few plain words."
       placeholder="Such as “Odd files can't freeze 10db”"
