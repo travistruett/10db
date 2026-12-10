@@ -6,15 +6,18 @@ import {
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
+import { groupByDependency } from './grouping';
 import { batchLanding, same } from './landing';
 import { batchPlacement } from './placement';
 
 /**
- * What decides whether a task ships with its goal, which the caller reads from the playbook and the
- * kinds: `ships` is true for a task with a goal whose row ships with its goal and none of whose kinds
- * has its own copy; `target` is where the task lands.
+ * What decides whether a task shares a pull request, which the caller reads from the playbook and the
+ * kinds: `groups` is true for a task whose row ships with others and none of whose kinds has its own
+ * copy; `ships` is true for such a task that also has a goal, so a later start can join the goal's open
+ * batch; `target` is where the task lands.
  */
 export interface GoalShipping {
+  groups(task: TaskDto): boolean;
   ships(task: TaskDto): boolean;
   target(task: TaskDto): LandingTarget;
 }
@@ -32,22 +35,26 @@ const inLandingGroup = (task: TaskDto): boolean =>
   task.landingGroupId !== null && task.landingGroupId !== undefined;
 
 /**
- * The links a start adds between tasks of one goal that ship with it, as pairs for `groupByDependency`:
- * each such task outside a landing group is linked to the first earlier one of its goal that lands the same way. Tasks that
- * land differently stay apart, so sharing a batch never refuses a start.
+ * The links that put the tasks of one start in a shared batch, as pairs for `groupByDependency`,
+ * whatever their goals or areas. A dependency chain shares as one, and only when each of its tasks
+ * groups and none is in a landing group, so a task that ships alone takes no unrelated task along. Each
+ * such chain is linked to the first earlier one that lands the same way: chains that land differently
+ * stay apart, so sharing a batch never refuses a start.
  */
-export function goalPairs(
+export function startPairs(
   tasks: readonly TaskDto[],
   shipping: GoalShipping,
 ): (readonly [TaskId, TaskId])[] {
   const pairs: (readonly [TaskId, TaskId])[] = [];
-  const firstOf: { task: TaskDto; target: LandingTarget }[] = [];
-  for (const task of tasks) {
-    if (!shipping.ships(task) || inLandingGroup(task)) continue;
-    const target = shipping.target(task);
-    const first = firstOf.find((f) => f.task.goalId === task.goalId && same(f.target, target));
-    if (first === undefined) firstOf.push({ task, target });
-    else pairs.push([task.id, first.task.id]);
+  const firstOf: { id: TaskId; target: LandingTarget }[] = [];
+  for (const chain of groupByDependency(tasks)) {
+    const [head] = chain.tasks;
+    if (head === undefined) continue;
+    if (!chain.tasks.every((t) => shipping.groups(t) && !inLandingGroup(t))) continue;
+    const target = shipping.target(head);
+    const first = firstOf.find((f) => same(f.target, target));
+    if (first === undefined) firstOf.push({ id: head.id, target });
+    else pairs.push([head.id, first.id]);
   }
   return pairs;
 }
