@@ -10,8 +10,8 @@ export type SheetMode =
   | { readonly kind: 'busy'; readonly title: string; readonly reason: string };
 
 /**
- * `placements` are the ticked tasks' placements. A start of separate copies makes a batch per
- * task, so the shared batch never gets in its way; a mix follows the shared batch for the tasks
+ * `placements` are the ticked tasks' placements. A start of separate copies makes batches of its
+ * own, so the shared batch never gets in its way; a mix follows the shared batch for the tasks
  * that go in Your folder, and `currentBatch` is that shared batch.
  */
 export function sheetMode(
@@ -55,7 +55,7 @@ export function sheetMode(
 const tasks = (n: number, word = 'task') => `${String(n)} ${word}${n === 1 ? '' : 's'}`;
 
 const inCopies = (n: number) =>
-  n === 1 ? '1 task in a separate copy' : `${String(n)} tasks in separate copies`;
+  n === 1 ? '1 task in a separate copy' : `${String(n)} tasks in copies`;
 
 const withCopies = (label: string, copies: number) =>
   copies === 0 ? label : `${label} and start ${inCopies(copies)}`;
@@ -66,7 +66,8 @@ export function submitLabel(mode: SheetMode, count: number, copies = 0): string 
     case 'local':
       return `Start ${tasks(count)}`;
     case 'worktrees':
-      return `Start ${inCopies(count)}`;
+      // Several may share one copy, so the button doesn't promise a copy each.
+      return count === 1 ? `Start ${inCopies(count)}` : `Start ${tasks(count)}`;
     case 'new_batch':
       return withCopies(`Start a batch of ${tasks(count - copies)}`, copies);
     case 'join':

@@ -48,7 +48,7 @@ function batchTitleOf(
     case 'join':
     case 'fix':
       return mode.title;
-    // The daemon titles each worktree batch after its task; the request still needs one title.
+    // The daemon titles each worktree batch after one of its tasks; the request still needs a title.
     case 'worktrees':
       return tasks[0]?.title ?? title.trim();
   }
@@ -58,8 +58,8 @@ function batchTitleOf(
  * Starts the ticked tasks in the sheet's order, which the daemon keeps as launch order. In a
  * pull-request project that is one batch request: it starts a new batch, joins the open one or
  * reopens the failed one, and ignores the title unless the batch is new; the tasks placed in a
- * separate copy get a batch each from the same request. A local project has no batch, so each task starts on
- * its own.
+ * separate copy get batches of their own from the same request, shared where they can be. A local
+ * project has no batch, so each task starts on its own.
  */
 export function useStartWork(projectId: ProjectId) {
   const { client } = useDaemon();

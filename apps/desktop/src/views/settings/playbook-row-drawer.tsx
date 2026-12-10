@@ -100,8 +100,8 @@ function ProcessField({
 
 /**
  * A rigor's process: the steps it runs, how many rounds a reviewer may send work back, what fixes a send-back,
- * whether the builder approves the plan, whether the Build session writes it, and how its tasks ship: with the rest of their goal in one pull request,
- * or alone. A change saves at once, and only the field changed is sent, in this
+ * whether the builder approves the plan, whether the Build session writes it, and how its tasks ship: in one pull request with those they start with
+ * or their goal's open batch, or alone. A change saves at once, and only the field changed is sent, in this
  * scope; a field's Reset (Use global, in a project) hands only that field back to the scope above.
  */
 export function PlaybookRowDrawer({
@@ -256,7 +256,7 @@ export function PlaybookRowDrawer({
             source={row.ships.source}
             scope={scope}
             busy={set.isPending}
-            note="With its goal, tasks of one goal that start together share a pull request; kinds with their own copy always ship alone."
+            note="With its goal, tasks that start together share a pull request, and a later one joins its goal's open batch; kinds with their own copy always ship alone."
             onReset={() => {
               set.mutate({ rows: [{ rigor: row.rigor, ships: null }] });
             }}
