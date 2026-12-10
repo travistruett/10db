@@ -1,3 +1,5 @@
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { openHolds } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
@@ -41,14 +43,41 @@ describe("a page's turns", () => {
       [
         shared.id,
         [
-          { path: 'src/settings/page.tsx', added: 1, removed: 1, firstLine: 1 },
-          { path: 'src/button.ts', added: 2, removed: 0, firstLine: 1 },
+          { path: 'src/settings/page.tsx', added: 1, removed: 1, firstLine: 1, deleted: false },
+          { path: 'src/button.ts', added: 2, removed: 0, firstLine: 1, deleted: false },
         ],
       ],
-      [later.id, [{ path: 'src/settings/page.tsx', added: 1, removed: 1, firstLine: 1 }]],
+      [
+        later.id,
+        [{ path: 'src/settings/page.tsx', added: 1, removed: 1, firstLine: 1, deleted: false }],
+      ],
     ]);
     expect((await taskTurns(deps, w.people.id)).map((t) => t.files)).toEqual([
-      [{ path: 'src/people/page.tsx', added: 1, removed: 1, firstLine: 1 }],
+      [{ path: 'src/people/page.tsx', added: 1, removed: 1, firstLine: 1, deleted: false }],
+    ]);
+  });
+
+  it('marks a file the turn deleted, and gives a file it only removed lines from its first changed line, quoted or past the patch read', async () => {
+    w = await openPassWorld();
+    // Git quotes the first name; the last sorts after a change larger than one patch read.
+    w.commit('src/settings/a é.tsx', 'one\ntwo\nthree\n');
+    w.commit('src/settings/big.tsx', 'big\n');
+    w.commit('src/settings/z.tsx', 'one\ntwo\nthree\n');
+    const turn = w.startTurn(w.settings);
+    w.write('src/settings/a é.tsx', 'one\nthree\n');
+    w.write('src/settings/big.tsx', 'line\n'.repeat(60_000));
+    rmSync(join(w.copy, 'src/settings/old.tsx'));
+    w.write('src/settings/z.tsx', 'one\nthree\n');
+    w.endTurn(turn);
+    await keepTurnWork(w.deps, { workstreamId: w.runOf(w.settings), turnId: turn.id });
+
+    const deps = { db: w.h.store.db, git: w.h.git, files: createTurnFiles(w.h.git) };
+    const [listed] = await taskTurns(deps, w.settings.id);
+    expect(listed?.files.map((f) => [f.path, f.deleted, f.firstLine])).toEqual([
+      ['src/settings/a é.tsx', false, 2],
+      ['src/settings/big.tsx', false, 1],
+      ['src/settings/old.tsx', true, null],
+      ['src/settings/z.tsx', false, 2],
     ]);
   });
 });

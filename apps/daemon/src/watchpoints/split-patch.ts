@@ -1,4 +1,5 @@
 import { WatchpointFileStatus } from '@10db/contracts';
+import { unquotePath } from '../git';
 
 /** One file's part of a unified diff: its header and hunks, cut to a size cap. */
 export interface PatchSection {
@@ -12,37 +13,6 @@ export interface PatchSection {
 const HEADER = 'diff --git ';
 const MODE_LINES = 12;
 
-/** What `\x` stands for in a path git quotes. */
-const ESCAPES: Readonly<Record<string, string>> = {
-  a: '\x07',
-  b: '\b',
-  f: '\f',
-  n: '\n',
-  r: '\r',
-  t: '\t',
-  v: '\v',
-};
-
-/** A C-style quoted path (git quotes names with unusual bytes), as the UTF-8 text it spells. */
-function unquote(quoted: string): string {
-  const bytes: number[] = [];
-  const inner = quoted.slice(1, -1);
-  for (let i = 0; i < inner.length; i++) {
-    const ch = inner.charAt(i);
-    if (ch !== '\\') {
-      bytes.push(...Buffer.from(ch, 'utf8'));
-      continue;
-    }
-    const next = inner.charAt(++i);
-    const octal = /^[0-7]{3}/.exec(inner.slice(i, i + 3));
-    if (octal !== null) {
-      bytes.push(Number.parseInt(octal[0], 8));
-      i += 2;
-    } else bytes.push(...Buffer.from(ESCAPES[next] ?? next, 'utf8'));
-  }
-  return Buffer.from(bytes).toString('utf8');
-}
-
 /**
  * The path a `diff --git a/<p> b/<p>` line names. Diffs are read without renames, so both sides name one path.
  * Null for a line that doesn't fit that shape.
@@ -52,7 +22,7 @@ function headerPath(line: string): string | null {
   if (rest.startsWith('"')) {
     const end = rest.indexOf('" "b/');
     if (end < 0) return null;
-    const first = unquote(rest.slice(0, end + 1));
+    const first = unquotePath(rest.slice(0, end + 1));
     return first.startsWith('a/') ? first.slice(2) : null;
   }
   const half = (rest.length - 1) / 2;
