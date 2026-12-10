@@ -5,6 +5,7 @@ import {
   getBatchRow,
   getWorkstreamRow,
   hasAnsweredByFoldKey,
+  hasAppNoticeKey,
   listBatches,
   listPassCheckPids,
   listProjects,
@@ -17,8 +18,7 @@ import type { StateStore } from '../events';
 import { CardTier, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { STATUS_HYSTERESIS_MS, type StatusService } from '../status';
-import { projectForMachineCard } from './card-project';
-import { GATEKEEPER_FOLD_KEY, gatekeeperFlag } from './gatekeeper-card';
+import { GATEKEEPER_FOLD_KEY, gatekeeperNotice } from './gatekeeper-card';
 import { busiestNames, OVERLOAD_FOLD_KEY, overloadStatus, type ProgramScan } from './card';
 import {
   findCulprits,
@@ -113,7 +113,7 @@ export interface LoadMonitorOptions extends Partial<
 > {
   readonly state: StateStore;
   /** Withdraws the card an earlier run raised for the overload, posts the notice when a hold ends, and raises the Gatekeeper card. */
-  readonly inbox: Pick<InboxService, 'withdraw' | 'notice' | 'flag'>;
+  readonly inbox: Pick<InboxService, 'withdraw' | 'notice'>;
   readonly status: Pick<StatusService, 'hold' | 'release' | 'busy'>;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -184,41 +184,35 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
     files: (pids) => processes.files(pids),
   };
 
-  // The Developer Tools card is raised once, on one project, however many the builder has: an answer or an
-  // open card on any of them ends the offer. Once it ends nothing is read again until a restart.
+  // The Developer Tools notice is posted once per install: a notice posted, or an older card of it answered
+  // on any project, ends the offer. Once it ends nothing is read again until a restart.
   let offerEnded = false;
   let offerFailureLogged = false;
-  function openOffer(): boolean {
-    return listProjects(db).some(
-      (p) => findOpenByFoldKey(db, p.id, GATEKEEPER_FOLD_KEY) !== undefined,
+  function offerMade(): boolean {
+    return (
+      hasAppNoticeKey(db, GATEKEEPER_FOLD_KEY) ||
+      listProjects(db).some((p) => hasAnsweredByFoldKey(db, p.id, GATEKEEPER_FOLD_KEY))
     );
   }
   function programScan(): ProgramScan | null {
     if (scanCpu < PROGRAM_SCAN_MIN_CPU) return null;
-    return { cpu: scanCpu, offered: openOffer() };
+    return { cpu: scanCpu, offered: offerMade() };
   }
   function suggestDeveloperTools(scan: ProgramScan | null): void {
     if (offerEnded || scan === null) return;
     try {
-      const projects = listProjects(db);
-      if (projects.some((p) => hasAnsweredByFoldKey(db, p.id, GATEKEEPER_FOLD_KEY))) {
-        offerEnded = true;
-        return;
-      }
       if (scan.offered) {
         offerEnded = true;
         return;
       }
-      const projectId = projectForMachineCard(db);
-      if (projectId === null) return;
-      opts.inbox.flag(gatekeeperFlag(projectId, scan.cpu));
+      opts.inbox.notice(gatekeeperNotice(scan.cpu));
       offerEnded = true;
     } catch (error) {
       if (offerFailureLogged) return;
       offerFailureLogged = true;
       opts.logger.error(
         { err: error instanceof Error ? error.message : String(error) },
-        'could not raise the Developer Tools card',
+        'could not post the Developer Tools notice',
       );
     }
   }

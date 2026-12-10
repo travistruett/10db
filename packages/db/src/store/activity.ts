@@ -186,6 +186,24 @@ export function hasNoticeKey(db: DbReader, projectId: ProjectId, key: string): b
   );
 }
 
+/** Whether the app has a notice with this key posted under it: the marker a once-per-install notice leaves. */
+export function hasAppNoticeKey(db: DbReader, key: string): boolean {
+  return (
+    db
+      .select({ seq: events.seq })
+      .from(events)
+      .where(
+        and(
+          eq(events.entityType, 'app'),
+          isPostedNoticeByEntity,
+          sql`json_extract(${events.data}, '$.key') = ${key}`,
+        ),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
+}
+
 /** The body of the newest notice with this key posted under the project, or null when there is none. */
 export function latestProjectNoticeBody(
   db: DbReader,

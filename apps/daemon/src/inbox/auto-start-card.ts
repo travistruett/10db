@@ -1,93 +1,52 @@
-import { BuilderOwns, Urgency, type ProjectDto, type ProjectId } from '@10db/contracts';
-import {
-  hasCardByFoldKey,
-  listOpenByFoldKeyPrefix,
-  markActivityAttention,
-  type Json,
-} from '@10db/db';
+import type { ProjectDto } from '@10db/contracts';
+import { hasNoticeKey } from '@10db/db';
 import type { StateStore } from '../events';
-import { CardTier, decidedByBuilder } from './card-tier';
+import { CardTier } from './card-tier';
 import { postNotice } from './notice';
-import { flagCard, type InboxService } from './service';
 
 const FOLD_PREFIX = 'auto-start-limit:';
 
-const projectPrefix = (projectId: ProjectId): string => `${FOLD_PREFIX}${projectId}:`;
+/** One notice for each project, day and limit: reaching a raised limit the same day is a new one. */
+const keyOf = (project: Pick<ProjectDto, 'id' | 'autoStartPerDay'>, day: string): string =>
+  `${FOLD_PREFIX}${project.id}:${day}:${String(project.autoStartPerDay)}`;
 
-/** One card for each project, day and limit: reaching a raised limit the same day is a new card. */
-const foldKeyOf = (project: Pick<ProjectDto, 'id' | 'autoStartPerDay'>, day: string): string =>
-  `${projectPrefix(project.id)}${day}:${String(project.autoStartPerDay)}`;
+type NoticeProject = Pick<ProjectDto, 'id' | 'name' | 'autoStartPerDay'>;
 
-type CardProject = Pick<ProjectDto, 'id' | 'name' | 'autoStartPerDay'>;
-
-export interface AutoStartCards {
-  /** Whether the card for the project's limit on this day was ever raised, answered or not. */
-  raised(project: CardProject, day: string): boolean;
+export interface AutoStartNotices {
+  /** Whether the notice for the project's limit on this day was ever posted. */
+  raised(project: NoticeProject, day: string): boolean;
   /** Says once that Auto-start reached the day's limit, with the task it holds back. */
-  raise(project: CardProject, day: string, waiting: string): void;
-  /** Closes the project's open cards, but for the one of the limit still reached on `keepDay`. */
-  close(project: CardProject, keepDay: string | null): void;
+  raise(project: NoticeProject, day: string, waiting: string): void;
 }
 
-export function createAutoStartCards(deps: {
-  readonly state: StateStore;
-  readonly inbox: Pick<InboxService, 'withdraw'>;
-}): AutoStartCards {
+/**
+ * Auto-start reaching its daily limit asks nothing: the limit lifts tomorrow, and the project's
+ * settings or Start on a task go ahead sooner. It is a notice in Activity, not a card.
+ */
+export function createAutoStartNotices(deps: { readonly state: StateStore }): AutoStartNotices {
   const db = deps.state.db;
   return {
-    raised: (project, day) => hasCardByFoldKey(db, project.id, foldKeyOf(project, day)),
+    raised: (project, day) => hasNoticeKey(db, project.id, keyOf(project, day)),
     raise(project, day, waiting) {
-      const foldKey = foldKeyOf(project, day);
-      if (hasCardByFoldKey(db, project.id, foldKey)) return;
+      const key = keyOf(project, day);
+      if (hasNoticeKey(db, project.id, key)) return;
       const limit = project.autoStartPerDay;
       const tasks = `${String(limit)} ${limit === 1 ? 'task' : 'tasks'}`;
-      const happened = `Auto-start started ${tasks} in ${project.name} today, its daily limit.`;
-      const title = `Auto-start reached today's limit in ${project.name}`;
-      const body = [
-        happened,
-        `Next in line: ${waiting}. It starts tomorrow.`,
-        'To start more today, raise Tasks a Day in the project’s settings, or press Start on a task.',
-      ].join(' ');
-      const detail: Record<string, Json> = {};
       deps.state.write((ctx) => {
-        flagCard(ctx, {
-          projectId: project.id,
-          tier: CardTier.Ask,
-          urgency: Urgency.Normal,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'the lane pull closes it once the project is under its limit (scheduler/lane-pull)',
-          },
-          decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-          brief: {
-            happened: happened.slice(0, 200),
-            yours: 'The daily limit is yours: only you can say whether more starts today.',
-            did: ['Stopped starting tasks by itself in this project.'],
-            ifLeft: 'Closes itself tomorrow, when Auto-start starts tasks again.',
-          },
-          workstreamId: null,
-          title,
-          body,
-          options: [],
-          detail,
-          foldKey,
-        });
-        markActivityAttention(ctx);
         postNotice(ctx, {
           tier: CardTier.Notice,
           projectId: project.id,
           taskId: null,
-          key: foldKey,
+          key,
           tone: 'warning',
-          line: title,
-          body,
+          line: `Auto-start reached today's limit in ${project.name}`,
+          body: [
+            `Auto-start started ${tasks} in ${project.name} today, its daily limit.`,
+            `Next in line: ${waiting}. It starts tomorrow.`,
+            'To start more today, raise Tasks a Day in the project’s settings, or press Start on a task.',
+          ].join(' '),
         });
       });
-    },
-    close(project, keepDay) {
-      const keep = keepDay === null ? null : foldKeyOf(project, keepDay);
-      for (const open of listOpenByFoldKeyPrefix(db, projectPrefix(project.id)))
-        if (open.foldKey !== keep) deps.inbox.withdraw(open.id);
     },
   };
 }

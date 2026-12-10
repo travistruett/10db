@@ -27,6 +27,26 @@ describe('noticeTypeOf', () => {
       card('Report ready: caching', 'radar-report:run_1'),
       null,
     ],
+    [
+      'an old Docker-on card is a notice',
+      card('Docker is on for app', 'docker-on:prj_1'),
+      'docker-on',
+    ],
+    [
+      'the Docker-needed card stays an ask',
+      card('app may need Docker', 'docker-needed:prj_1'),
+      null,
+    ],
+    [
+      'an old Auto-start limit card is a notice',
+      card('Auto-start reached today’s limit in app', 'auto-start-limit:prj_1:2026-12-10:2'),
+      'auto-start-limit',
+    ],
+    [
+      'an old Gatekeeper card is a notice',
+      card('Let 10db’s work skip Gatekeeper’s per-program scan', 'machine-gatekeeper-scan'),
+      'gatekeeper-scan',
+    ],
     ['an unrelated card is not swept', card('Stuck: a run', 'stuck:run:wst_1'), null],
   ])('%s', (_name, input, expected) => {
     expect(noticeTypeOf(input)).toBe(expected);

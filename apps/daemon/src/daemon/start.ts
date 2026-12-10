@@ -432,7 +432,7 @@ import {
   clearPictureSignInCard,
   createAutoCeilingAnswers,
   createAutoCeilingCards,
-  createAutoStartCards,
+  createAutoStartNotices,
   createGuardrailAnswers,
   createInboxService,
   createCreditsCard,
@@ -5076,7 +5076,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         autoCeilingCards.raise(projectId, waiting);
       },
     },
-    cards: createAutoStartCards({ state, inbox }),
+    notices: createAutoStartNotices({ state }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
     copyUnfit: (project, task) => starter.copyUnfit(project, task),
     // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.

@@ -1,5 +1,5 @@
 export { gateNote, gigabytes, memoryShortage } from './card';
-export { gatekeeperFlag } from './gatekeeper-card';
+export { gatekeeperNotice } from './gatekeeper-card';
 export { capacitySettings, machineFacts, savedGateSlots, setCapacitySettings } from './capacity';
 export { CLEAR_MARGIN_BYTES, createDiskHold, systemFreeBytes } from './disk';
 export type { DiskHold } from './disk';

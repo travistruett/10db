@@ -64,7 +64,12 @@
   an `ActivityPageDto` from `pageActivity` (`packages/db/src/store/activity.ts`): notices newest first, a repeat of
   one key, project and task within 10 minutes folded into one row with a count (`groupNotices`). A project's page
   includes its tasks' notices. It reads the events table, so it needs no migration.
-- At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the 16 kinds that are notices
+- Three updates that were cards are notices: Docker turned on by 10db (`postDockerOnNotice`, key `docker-on:<project>`;
+  Settings › Sandbox turns it off, and a notice has no Turn It Off action, as that would need a new decision rule and
+  undo move), Auto-start reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the
+  Gatekeeper scan tip (`load/gatekeeper-card.ts`, an app notice once per install; a notice carries no link, so it
+  names the Privacy & Security pane in words). The Docker-needed card stays an ask.
+- At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the 19 kinds that are notices
   now, one write each, with the reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
   body or option count where an ask shares the prefix. A new notice kind that replaces a card adds a row and a
   near-miss row to its table.

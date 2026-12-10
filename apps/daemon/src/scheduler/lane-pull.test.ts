@@ -20,6 +20,7 @@ import {
   insertTask,
   insertWorkstream,
   listInbox,
+  pageActivity,
   listWorkstreams,
   patchProject,
   patchTask,
@@ -32,7 +33,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
 import { createGit } from '../git';
-import { createAutoStartCards } from '../inbox';
+import { createAutoStartNotices } from '../inbox';
 import { silentLogger } from '../log';
 import { createLanePull, createQueueWaits, createScheduler } from '../scheduler';
 import { startTaskWithPlan } from '../team';
@@ -88,7 +89,7 @@ async function pulling(
     held: () => knobs.held,
     accounts: engine.accounts,
     ceiling: { reached: () => null, raise: () => undefined },
-    cards: createAutoStartCards({ state: engine.state, inbox: engine.inbox }),
+    notices: createAutoStartNotices({ state: engine.state }),
     joiningProblem: () => null,
     copyUnfit: (_project, task) => (task.title === knobs.unfit ? 'set a gate command first' : null),
     start: (task) => {
@@ -183,7 +184,7 @@ describe('the lane pull', () => {
     await tick();
     expect(runs()).toMatchObject([{ taskTitle: 'First', state: 'DONE' }]);
 
-    // On again, up to the day's limit of two, with one card however many ticks find it reached.
+    // On again, up to the day's limit of two, with one notice, and no card, however many ticks find it reached.
     knobs.refuse = false;
     turn(true);
     await tick();
@@ -195,7 +196,12 @@ describe('the lane pull', () => {
     const cards = listInbox(engine.store.db, { states: [InboxState.Open] }).filter((c) =>
       c.title.startsWith('Auto-start'),
     );
-    expect(cards).toHaveLength(1);
+    expect(cards).toHaveLength(0);
+    const limitNotices = pageActivity(engine.store.db, {
+      project: engine.project.id,
+      pageSize: 50,
+    }).rows.filter((r) => r.line.startsWith("Auto-start reached today's limit"));
+    expect(limitNotices).toHaveLength(1);
   });
 
   it('sends a task that can’t be a copy to Your folder and leaves it for the builder', async () => {
