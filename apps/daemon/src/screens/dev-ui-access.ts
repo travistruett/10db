@@ -159,6 +159,7 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
     "What a lane skipped holds the commands it tried, which the preview's agent-editable code must not read.",
   '/goals/:goalId/pass-pages': "A goal's pass pages are read from its tasks' commits with git.",
   '/tasks/:taskId/turns': "A page's turns are read from its kept commits with git.",
+  '/tasks/:taskId/turns/:turnId/diff': "A turn's file diff is read from its kept commits with git.",
   '/projects/:projectId/pass-start': "Start Pass's preview reads Your folder with git.",
   '/passes/:passId/tasks/:taskId/take-out': "A take-out's shared changes are read with git.",
   '/passes/:passId/close': "A pass's close lists are read with git.",

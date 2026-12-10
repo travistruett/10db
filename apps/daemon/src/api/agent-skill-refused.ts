@@ -334,6 +334,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /tasks/:taskId/shape',
   'GET /tasks/:taskId/step-plan',
   'GET /tasks/:taskId/turns',
+  'GET /tasks/:taskId/turns/:turnId/diff',
   'GET /workstreams/:id/changes',
   'GET /workstreams/:id/watchpoint-hits',
   'PATCH /board-columns/:columnId',
