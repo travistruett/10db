@@ -2014,6 +2014,10 @@ export function createServices(deps: {
         },
         path,
       ),
+    async projectBranches(projectId) {
+      const facts = await deps.git.inspect(getProject(db, projectId).repoPath);
+      return { branches: 'refused' in facts ? [] : facts.branches.map((b) => ({ ...b })) };
+    },
     proposeAreas: (path, signal) =>
       proposeAreas(
         { git: deps.git, namer: deps.areaNamer, protectedRoots: deps.protectedRoots },

@@ -27,6 +27,8 @@ export const DEV_UI_READS: readonly string[] = [
   // A database read and a kept picture, as a task's pictures are.
   '/projects/:projectId/commands',
   '/projects/:projectId/commands/shot',
+  // A project's branches: one `git for-each-ref` in its folder.
+  '/projects/:projectId/branches',
   // The run Notice and Prove keep, and each project's status: database reads.
   '/projects/:projectId/onboarding',
   '/projects/:projectId/onboarding/picture',

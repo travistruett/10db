@@ -2,7 +2,7 @@ import { LandingProtection } from '@10db/contracts';
 import { Anchor, Text } from '@mantine/core';
 import { useProjects } from '../../daemon/queries';
 
-/** The words under a project's base branch on how that branch lands pull requests. */
+/** The words under When Checks Pass on how the project's base branch lands pull requests. */
 export function landingLineText(protection: LandingProtection, base: string): string {
   switch (protection) {
     case LandingProtection.MergeQueue:
@@ -10,7 +10,7 @@ export function landingLineText(protection: LandingProtection, base: string): st
     case LandingProtection.UpToDate:
       return `Lands one pull request at a time, each tested on the latest ${base}.`;
     case LandingProtection.None:
-      return `Pull requests can land untested against each other. Turn on "Require branches to be up to date" for ${base} in GitHub.`;
+      return `Two pull requests can each pass their checks, then break ${base} together. Turn on "Require branches to be up to date" for ${base} in GitHub.`;
     case LandingProtection.Unknown:
       return `Couldn't read ${base}'s rules.`;
   }
