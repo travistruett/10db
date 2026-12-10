@@ -27,7 +27,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import type { StateStore } from '../events';
-import { GitError, type Git } from '../git';
+import { GitError, unquotePath, type Git } from '../git';
 import { hunksOfPatch } from '../sessions';
 import { pathInFolder } from './open-in-editor';
 import { pageMatcher } from './kept-work';
@@ -36,7 +36,7 @@ import { sharedKeptIn } from './turn-holds';
 // Workbench spec §4.3, §11: a page's turns with the files each changed, a turn's log (Show Log), and
 // when the builder first opened a Ready page, which the pass's timing reads.
 
-/** How much of a turn's patch is read to find where each file's change starts; files past it get no line. */
+/** How much of a turn's patch one read takes to find where each file's change starts. */
 const FIRST_LINES_BYTES = 256 * 1024;
 
 /**
@@ -49,7 +49,9 @@ export function firstChangedLines(diff: string): ReadonlyMap<string, number> {
   let at: number | null = null;
   for (const line of diff.split('\n')) {
     if (line.startsWith('+++ ')) {
-      const named = line.slice(4);
+      // Git ends a name that holds a space with a tab, and quotes one with unusual bytes.
+      const text = line.slice(4).replace(/\t$/, '');
+      const named = text.startsWith('"') ? unquotePath(text) : text;
       path = named.startsWith('b/') ? named.slice(2) : null;
       at = null;
     } else if (line.startsWith('@@ ')) {
@@ -66,6 +68,45 @@ export function firstChangedLines(diff: string): ReadonlyMap<string, number> {
 /** The files `to` changed against `from`, kept by the pair: commits never change, so neither does it. */
 export type TurnFiles = (repo: string, from: string, to: string) => Promise<PassFileChange[]>;
 
+/**
+ * Each file `to` changed, marked when it is gone, else with the line its change starts at. A patch cut
+ * short is read again for the files it did not reach, until each with a changed line has been read.
+ */
+async function readTurnFiles(
+  git: Git,
+  repo: string,
+  from: string,
+  to: string,
+): Promise<PassFileChange[]> {
+  const [first, deleted] = await Promise.all([
+    git.diffSince(repo, from, to, FIRST_LINES_BYTES),
+    git.deletedPaths(repo, from, to),
+  ]);
+  const gone = new Set(deleted);
+  const lines = new Map(firstChangedLines(first.diff));
+  // A binary file, an empty one and a change of mode alone have no changed line to find.
+  let left = first.files
+    .filter((f) => !gone.has(f.path) && (f.added ?? 0) + (f.removed ?? 0) > 0)
+    .map((f) => f.path)
+    .filter((path) => !lines.has(path));
+  let cut = first.truncated;
+  while (cut && left.length > 0) {
+    const next = await git.diffSince(repo, from, to, FIRST_LINES_BYTES, { only: left });
+    for (const [path, line] of firstChangedLines(next.diff)) lines.set(path, line);
+    const still = left.filter((path) => !lines.has(path));
+    // A read that reached none of them is filled by the first one, which is given up on.
+    left = still.length < left.length ? still : still.slice(1);
+    cut = next.truncated;
+  }
+  return first.files.map((f) => ({
+    path: f.path,
+    added: f.added ?? 0,
+    removed: f.removed ?? 0,
+    firstLine: lines.get(f.path) ?? null,
+    deleted: gone.has(f.path),
+  }));
+}
+
 /** A `TurnFiles` over `git` that reads each pair of commits once; a pair git can't read changes nothing. */
 export function createTurnFiles(git: Git): TurnFiles {
   const read = new Map<string, Promise<PassFileChange[]>>();
@@ -73,23 +114,12 @@ export function createTurnFiles(git: Git): TurnFiles {
     const key = `${repo}\0${from}\0${to}`;
     const known = read.get(key);
     if (known) return known;
-    const files = git.diffSince(repo, from, to, FIRST_LINES_BYTES).then(
-      ({ files: changed, diff }) => {
-        const lines = firstChangedLines(diff);
-        return changed.map((f) => ({
-          path: f.path,
-          added: f.added ?? 0,
-          removed: f.removed ?? 0,
-          firstLine: lines.get(f.path) ?? null,
-        }));
-      },
-      (error: unknown) => {
-        // A kept commit a later take-out or close let go is gone: it shows no files, and is asked again.
-        read.delete(key);
-        if (error instanceof GitError) return [];
-        throw error;
-      },
-    );
+    const files = readTurnFiles(git, repo, from, to).catch((error: unknown) => {
+      // A kept commit a later take-out or close let go is gone: it shows no files, and is asked again.
+      read.delete(key);
+      if (error instanceof GitError) return [];
+      throw error;
+    });
     read.set(key, files);
     return files;
   };
