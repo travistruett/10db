@@ -1705,6 +1705,8 @@ export function createServices(deps: {
     },
     allowOnboardingHosts: (projectId, body) => {
       getProject(db, projectId);
+      // Checked first: a refused click writes nothing.
+      if (deps.onboarding.inFlight(projectId)) throw new ConflictError('it is running');
       allowHostsForBuilder(deps.state, projectId, body.hosts);
       return deps.onboarding.retry(projectId);
     },

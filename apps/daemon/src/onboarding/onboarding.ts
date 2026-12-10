@@ -59,6 +59,7 @@ import {
   makeDraftCommit,
   onboardingRef,
 } from './branch';
+import { keepSetupHosts } from '../permissions';
 import { baseCommitOf } from './base-commit';
 import { commitOnboarding, type CommitDeps } from './commit';
 import { openedTask, REPAIR_BRANCH } from './brief';
@@ -128,6 +129,8 @@ export interface Onboarding extends OnboardingToolHost {
   openAsTask(projectId: ProjectId): TaskId;
   /** Lets the run finish without the window: it keeps going, and its end reaches the sidebar and the Inbox. */
   background(projectId: ProjectId): void;
+  /** Whether the project's run is in flight: noticing, proving or repairing. */
+  inFlight(projectId: ProjectId): boolean;
   /** Starts the next attempt of a run that failed or was stopped; a run in flight refuses with a conflict. */
   retry(projectId: ProjectId): OnboardingRunDto;
   /** The builder closed a proved run's Inbox item without committing; the run stays proved. */
@@ -383,6 +386,19 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     });
   }
 
+  /**
+   * A proof that changes nothing is committed with no click to keep the hosts it used on: the setup the
+   * builder already has needed them, so they go to the project's tasks and checks now.
+   */
+  function keepRunHosts(projectId: ProjectId, hosts: readonly { readonly host: string }[]): void {
+    if (hosts.length > 0)
+      keepSetupHosts(
+        deps.state,
+        projectId,
+        hosts.map((entry) => entry.host),
+      );
+  }
+
   /** Writes the proof's picture, readable by this user only. */
   function writePicture(projectId: ProjectId, png: Uint8Array): void {
     const dir = join(deps.dataDir, 'onboarding', projectId);
@@ -437,7 +453,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const ended = now();
     if (!result.ok) {
       // A failure the machine or 10db's environment causes is not the project's to fix: it fails as it is.
-      const repairs = current.repairAllowed && !result.environment;
+      // A step refused hosts goes straight to its Allow button: no session can open a host the sandbox keeps shut.
+      const repairs =
+        current.repairAllowed && !result.environment && result.failure.blockedHosts.length === 0;
       const repairBlocked = repairs ? (deps.repair?.blocked(projectId) ?? null) : null;
       const taskId =
         repairs && repairBlocked === null ? startRepair(projectId, current, result) : null;
@@ -485,6 +503,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         : null,
     });
     writePicture(projectId, result.picture);
+    if (unchanged) keepRunHosts(projectId, current.runHosts);
     if (made.changed) await keepDraftRef(deps.git, project.repoPath, projectId, made.tip);
     // A draft the base's own file now equals leaves no earlier attempt's ref standing as the project's proposal.
     else await abandonDraftCommit(deps.git, project.repoPath, projectId, record.attempt);
@@ -705,6 +724,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         : null,
     });
     writePicture(projectId, result.picture);
+    if (unchanged) keepRunHosts(projectId, latest.runHosts);
     if (!unchanged) await keepDraftRef(deps.git, project.repoPath, projectId, head);
     deps.ended?.(
       projectId,
@@ -1118,6 +1138,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       const found = readRecord(deps.state.db, projectId);
       if (found?.state !== OnboardingState.Proved || found.notNow) return;
       save({ ...found, notNow: true });
+    },
+    inFlight(projectId) {
+      const found = readRecord(deps.state.db, projectId);
+      return found !== null && live.has(projectId) && IN_FLIGHT.includes(found.state);
     },
     retry(projectId) {
       const found = readRecord(deps.state.db, projectId);
