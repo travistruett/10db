@@ -112,7 +112,7 @@ export interface LoadMonitorOptions extends Partial<
   Pick<LoadGuardOptions, 'read' | 'sampleMs' | 'overloadFactor' | 'sustainedMs' | 'clearFactor'>
 > {
   readonly state: StateStore;
-  /** Withdraws the card an earlier run raised for the overload, posts the notice when a hold ends, and raises the Gatekeeper card. */
+  /** Withdraws the card an earlier run raised for the overload, posts the notice when a hold ends, and posts the Gatekeeper notice. */
   readonly inbox: Pick<InboxService, 'withdraw' | 'notice'>;
   readonly status: Pick<StatusService, 'hold' | 'release' | 'busy'>;
   readonly clock: Clock;
@@ -188,24 +188,24 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
   // on any project, ends the offer. Once it ends nothing is read again until a restart.
   let offerEnded = false;
   let offerFailureLogged = false;
-  function offerMade(): boolean {
-    return (
-      hasAppNoticeKey(db, GATEKEEPER_FOLD_KEY) ||
-      listProjects(db).some((p) => hasAnsweredByFoldKey(db, p.id, GATEKEEPER_FOLD_KEY))
-    );
+  let noticePosted = false;
+  function answeredBefore(): boolean {
+    return listProjects(db).some((p) => hasAnsweredByFoldKey(db, p.id, GATEKEEPER_FOLD_KEY));
   }
   function programScan(): ProgramScan | null {
     if (scanCpu < PROGRAM_SCAN_MIN_CPU) return null;
-    return { cpu: scanCpu, offered: offerMade() };
+    if (!offerEnded && !noticePosted) noticePosted = hasAppNoticeKey(db, GATEKEEPER_FOLD_KEY);
+    return { cpu: scanCpu, offered: noticePosted };
   }
   function suggestDeveloperTools(scan: ProgramScan | null): void {
     if (offerEnded || scan === null) return;
     try {
-      if (scan.offered) {
+      if (scan.offered || answeredBefore()) {
         offerEnded = true;
         return;
       }
       opts.inbox.notice(gatekeeperNotice(scan.cpu));
+      noticePosted = true;
       offerEnded = true;
     } catch (error) {
       if (offerFailureLogged) return;
