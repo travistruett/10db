@@ -6,7 +6,7 @@ import { windowConnectSrc } from '../window-csp';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
-import { startNewPlan } from './new-plan-session';
+import { sendLine, startNewPlan } from './new-plan-session';
 import { DESKTOP_DIR } from './paths';
 import { createProject } from './shape-project';
 
@@ -216,8 +216,7 @@ test('a fence highlights under a script policy with no eval or WebAssembly, and 
   await page.evaluate(() => {
     (window as unknown as { cspViolations: string[] }).cspViolations.length = 0;
   });
-  await page.getByRole('textbox', { name: 'Message' }).fill('Please show a fence');
-  await page.keyboard.press('Enter');
+  await sendLine(page, 'Please show a fence');
   const fence = page.locator('pre').filter({ hasText: 'export const retries' });
   await expect(fence).toBeVisible();
 
