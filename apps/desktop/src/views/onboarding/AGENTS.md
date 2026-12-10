@@ -27,3 +27,7 @@ buttons.
   it runs the sidebar shows a ring (`shell/app-status-mark.tsx`, from `GET /app-status`); its end reaches one Inbox item (`opens.to === 'onboarding'` opens the start
   page's checklist) and `desktop/notify-onboarding.ts` (a toast in front, a macOS notification behind, nothing while the
   project's checklist is drawn). Nothing goes in the header.
+- **A set-up app never gates again.** Once an app has been set up (`ProjectAppStatusDto.setUpBefore`), a later run
+  (Set Up Again, or a background re-proof) leaves the start page's pages and Start Pass alone, and
+  `work-it-out-line.tsx` says it is running or that the last setup failed. The daemon keeps the fact (`wasSetUp` in
+  `apps/daemon/src/onboarding/run-record.ts`), because every start makes a fresh record.
