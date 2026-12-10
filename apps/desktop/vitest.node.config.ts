@@ -18,6 +18,7 @@ export const nodeTests = [
   'src/daemon/invalidation-batch.test.ts',
   'src/daemon/inbox-live.test.ts',
   'src/desktop/opener-scope.test.ts',
+  'src/views/sessions/attached-files.test.ts',
 ];
 
 export default defineProject({

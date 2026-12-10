@@ -414,16 +414,11 @@ export function ChatTab({
       ...(chosen === undefined ? {} : { folder: chosen }),
     });
   };
-  // The builder's message takes the waiting files with it and lets go of just those: one added while it was
-  // on its way stays, and so do all of them when the send fails.
-  const withWaitingFiles = async (
+  // The builder's message takes the waiting files with it. They are read from the store when it goes: a Send
+  // pressed during an upload runs after it, from the render at the press.
+  const withWaitingFiles = (
     deliver: (files: readonly ShapeFileDto[]) => Promise<unknown>,
-  ): Promise<void> => {
-    // Read from the store: a Send pressed during an upload runs after it, from the render at the press.
-    const files = attachedFiles.get(chat.id);
-    await deliver(files);
-    holdFiles((now) => now.filter((held) => !files.includes(held)));
-  };
+  ): Promise<void> => attachedFiles.sendWith(chat.id, deliver);
 
   // The composer takes the cursor when the tab is shown (a chat made from a fresh tab keeps typing).
   // The caret goes to the end of what was typed before the tab was a chat, which WebKit leaves at the start.
