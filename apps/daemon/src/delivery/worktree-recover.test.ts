@@ -823,6 +823,16 @@ describe('sweepWorktrees', () => {
       why: 'it has uncommitted changes',
     },
     {
+      // A batch titled "Gate the release" is on `10db/gate-the-release-<8 hex>`: not a scratch branch name.
+      name: 'an untracked file on a batch branch whose slug starts with gate',
+      change: (path) => {
+        gitIn(path, 'branch', '-m', '10db/gate-the-release-1a2b3c4d');
+        writeFileSync(join(path, 'notes.txt'), 'mine\n');
+      },
+      shown: '- notes.txt',
+      why: 'it has uncommitted changes',
+    },
+    {
       name: 'a git-ignored file 10db did not seed',
       change: (path) => {
         writeFileSync(join(h.repo, '.git', 'info', 'exclude'), '.env\n');

@@ -39,7 +39,7 @@ import { keptWorktreeKey, worktreeCards } from './cards';
 import type { ChatMergedCheck } from './chat-worktree-merged';
 import { raise, withdraw } from './context';
 import { dropOrphanStarts } from './start-refs';
-import { SCRATCH_PREFIX } from './scratch-gate';
+import { isScratchBranch } from './scratch-gate';
 import { unseededIgnoredFiles } from './worktree-cleanup';
 import { announceSaved, saveLeftovers, sentUpBy, type Leftovers } from './worktree-save';
 
@@ -332,9 +332,9 @@ async function sweepProject(deps: SweepDeps, project: ProjectDto): Promise<strin
     const orphan = orphanOf(deps.state, entry, deps.root);
     if (orphan === null) continue;
     try {
-      // A scratch worktree (a copy's teardown, a gate) is a checkout of a commit the batch holds, made for one
+      // A worktree on a scratch branch name (a pass's gate, a copy's teardown) is a checkout made for one
       // command: whatever the command wrote in it is not the builder's work, so it goes with no card.
-      const scratch = entry.branch?.startsWith(SCRATCH_PREFIX) === true;
+      const scratch = entry.branch !== null && isScratchBranch(entry.branch);
       const saved = scratch
         ? ({ kind: 'saved', dir: null, saved: [] } as const)
         : await readyToRemove(deps, project, entry.path);
