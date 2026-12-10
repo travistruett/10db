@@ -61,9 +61,13 @@ export function filesOf(page: PageRow): { folder: string; more: number } {
 const plural = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
-/** The primary button: "Add 22 Pages" for the pages ticked, "Apply" when only the settings change. */
-export function applyLabel(ticked: number): string {
-  return ticked === 0 ? 'Apply' : `Add ${plural(ticked, 'Page', 'Pages')}`;
+/**
+ * The primary button: "Add 22 Pages" for the pages ticked, "Rename 3 Pages" when a rename is what is
+ * offered, "Apply" when only splits or settings change.
+ */
+export function applyLabel(added: number, renamed = 0): string {
+  if (added > 0) return `Add ${plural(added, 'Page', 'Pages')}`;
+  return renamed > 0 ? `Rename ${plural(renamed, 'Page', 'Pages')}` : 'Apply';
 }
 
 /** A page the project has whose name the rebuild changes. */

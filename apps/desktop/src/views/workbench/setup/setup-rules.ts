@@ -9,6 +9,7 @@ import {
   type ProjectPatch,
   type WorkbenchSetupDto,
 } from '@10db/contracts';
+import { renamesOf } from './setup-groups';
 
 /** Two areas the same in every field, globs in any order. */
 const sameArea = (one: AreaDef, other: AreaDef): boolean =>
@@ -33,6 +34,29 @@ export function suggestionCount(setup: WorkbenchSetupDto): number {
 /** The pages the repository has that the project lacks, less those the builder left out before. */
 export function newPagesOf(setup: WorkbenchSetupDto, leftOut: readonly string[]): PageRow[] {
   return setup.areas.pages.filter((page) => !leftOut.includes(page.name));
+}
+
+/**
+ * The project's areas with the setup's page labels and nothing else changed, when a rename is all
+ * the rebuild offers: no page it counts as new, and past the pages left out before, no other
+ * difference from `current`. Null when it offers more, or no page reads by another name.
+ */
+export function relabelOf(
+  setup: WorkbenchSetupDto,
+  current: readonly AreaDef[],
+  leftOut: readonly string[],
+): AreaDef[] | null {
+  if (newPagesOf(setup, leftOut).length > 0) return null;
+  const rest = setup.areas.proposed.flatMap((area): AreaDef[] => {
+    const row = setup.areas.pages.find((page) => page.name === area.name);
+    if (row === undefined) return [area];
+    return row.was === undefined ? [] : [row.was];
+  });
+  const renamed = current.map((area) => {
+    const label = rest.find((a) => a.name === area.name)?.label;
+    return label === undefined ? area : { ...area, label };
+  });
+  return areasChanged(renamed, rest) || renamesOf(current, renamed).length === 0 ? null : renamed;
 }
 
 /**
