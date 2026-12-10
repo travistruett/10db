@@ -9,7 +9,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { DecisionRule, mintId, type BatchDto, type BatchId } from '@10db/contracts';
+import {
+  DecisionRule,
+  mintId,
+  type BatchDto,
+  type BatchId,
+  type TaskId,
+  type TaskLanding,
+} from '@10db/contracts';
 import {
   clearWorktreePath,
   deleteAppSetting,
@@ -21,6 +28,7 @@ import {
   listLiveWorktrees,
   listWorkstreams,
   patchBatch,
+  patchTask,
   seedProject,
   setAppSetting,
   setRuleAsking,
@@ -63,6 +71,13 @@ const recover = (git: Git = h.git) =>
     logger: silentLogger,
     worktrees: { ctx: { ...h.ctx, git }, root: h.worktreeRoot },
   });
+
+/** A Careful task ships alone, so one start of two of them makes two batches. */
+function addAlone(title: string, opts: { readonly landing?: TaskLanding } = {}): TaskId {
+  const { id } = h.addTask(title, opts);
+  h.state.write((w) => patchTask(w, id, { rigor: 'careful' }));
+  return id;
+}
 
 /** git in a directory, as a builder's terminal would run it. */
 function gitIn(dir: string, ...args: string[]): string {
@@ -200,7 +215,7 @@ describe('recoverBatches with worktrees', () => {
     const landing = { landing: { kind: 'branch', branch: 'feature/x' } } as const;
     const started = createBatchStarter({ ...h.ctx, jobs: noJobs }).startBatch(h.project.id, {
       title: 'Together',
-      taskIds: [h.addTask('Alpha', landing).id, h.addTask('Beta', landing).id],
+      taskIds: [addAlone('Alpha', landing), addAlone('Beta', landing)],
     });
     expect(started).toHaveLength(2);
 
@@ -253,7 +268,7 @@ describe('recoverBatches with worktrees', () => {
     const { starter, watch, leaked } = startersWatchingSiblings();
     const started = starter.startBatch(h.project.id, {
       title: 'Together',
-      taskIds: [h.addTask('Alpha').id, h.addTask('Beta').id],
+      taskIds: [addAlone('Alpha'), addAlone('Beta')],
     });
     watch(started);
     expect(started).toHaveLength(2);
@@ -269,7 +284,7 @@ describe('recoverBatches with worktrees', () => {
     const landing = { landing: { kind: 'branch', branch: 'feature/missing' } } as const;
     const started = starter.startBatch(h.project.id, {
       title: 'Together',
-      taskIds: [h.addTask('Alpha', landing).id, h.addTask('Beta', landing).id],
+      taskIds: [addAlone('Alpha', landing), addAlone('Beta', landing)],
     });
     watch(started);
     expect(started).toHaveLength(2);

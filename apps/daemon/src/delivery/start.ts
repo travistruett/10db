@@ -82,7 +82,7 @@ import { batchCheckout, lanesInProjectCheckout } from './checkout';
 import { ghCall, networkCall, raise, raiseIn, showNotice, type DeliveryContext } from './context';
 import { copySlots } from './copy-slots';
 import { unfinishedDependencies, unmergedDependencies, type BlockedTask } from './deps';
-import { goalJoin, goalPairs, type OpenGoalBatch } from './goal-batches';
+import { goalJoin, startPairs, type OpenGoalBatch } from './goal-batches';
 import { goalShipping } from './goal-shipping';
 import { groupByDependency } from './grouping';
 import { jobKey, JobQueue } from './jobs';
@@ -117,9 +117,9 @@ export interface StartOptions extends RunOrigin {
 export interface BatchStarter {
   /**
    * Starts the tasks by each one's placement: the tasks in Your folder join the project's OPEN shared
-   * batch (or, as fix tasks, its FAILED one), or else make it; the tasks in separate copies make one
-   * new batch per dependency group. A `batchId` adds every task to that batch instead, in its
-   * placement. Answers at once with the batches made or joined; git and gh checks finish in the
+   * batch (or, as fix tasks, its FAILED one), or else make it; the tasks in separate copies share a
+   * new batch, apart from those that ship alone or land elsewhere (`startPairs`). A `batchId` adds
+   * every task to that batch instead, in its placement. Answers at once with the batches made or joined; git and gh checks finish in the
    * background, and their refusals are cards (batch delivery spec §5, task placement spec §5).
    */
   startBatch(projectId: ProjectId, input: BatchStartInput, opts?: StartOptions): BatchDto[];
@@ -783,9 +783,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   }
 
   /**
-   * Splits the tasks by placement (one shared part, one copy part per dependency group) or, for a
-   * fix task sent with `batchId`, gives them that batch's placement. Each part is checked here; none
-   * writes.
+   * Splits the tasks by placement (one shared part, one copy part per group of tasks that share a
+   * pull request) or, for a fix task sent with `batchId`, gives them that batch's placement. Each part
+   * is checked here; none writes.
    */
   function prepare(
     project: ProjectDto,
@@ -880,7 +880,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           inCopies,
           sameStart,
           landings.titles,
-          goalPairs(inCopies, shipping),
+          startPairs(inCopies, shipping),
         ),
       ],
       placement: (task) => joinedMode.get(task.id) ?? task.workspaceMode,
@@ -1001,19 +1001,19 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   }
 
   /**
-   * One batch per dependency group, so tasks that build on each other share a worktree and the rest
-   * run apart: each inserted CUTTING with its worktree path and its workstreams QUEUED, once every
-   * group passed the request's checks.
+   * One batch per group: tasks that build on each other or that `startLinks` join share a worktree and
+   * a pull request, and the rest run apart. Each is inserted CUTTING with its worktree path and its
+   * workstreams QUEUED, once every group passed the request's checks.
    */
   function prepareWorktrees(
     project: ProjectDto,
     tasks: readonly TaskDto[],
     sameStart: SameStart,
     landingTitles: ReadonlyMap<LandingGroupId, string>,
-    goalLinks: readonly (readonly [TaskId, TaskId])[],
+    startLinks: readonly (readonly [TaskId, TaskId])[],
   ): StartStep[] {
     if (tasks.length === 0) return [];
-    const groups = groupByDependency(tasks, landingTitles, goalLinks);
+    const groups = groupByDependency(tasks, landingTitles, startLinks);
     // Tasks that share a worktree share a pull request, so they must land alike; checked for every
     // group before any batch is made.
     const targets = groups.map((group) => sharedLanding(project, group.tasks, 'worktree'));

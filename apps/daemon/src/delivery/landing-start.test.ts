@@ -42,7 +42,7 @@ function batchOf(task: TaskDto): BatchDto {
 }
 
 describe('starting the tasks of a landing', () => {
-  it('puts two unrelated ready tasks of one landing in one batch, titled after the landing; starts a set of no landing, and a task alone in its landing, as it did, with no notice', async () => {
+  it('puts two unrelated ready tasks of one landing in one batch, titled after the landing; a set of no landing shares one batch, and a task alone in its landing starts with no notice', async () => {
     const [a, b, c] = ['Alpha', 'Beta', 'Gamma'].map((t) => h.addTask(t));
     if (!a || !b || !c) throw new Error('tasks');
     landing('Real areas', [a, c]);
@@ -61,14 +61,20 @@ describe('starting the tasks of a landing', () => {
     ]);
     expect(listWorkstreams(h.store.db, { batchId: alone.id }).map((w) => w.taskId)).toEqual([b.id]);
 
-    // A single-placement set of no landing.
+    // A single-placement set of no landing shares one batch, titled after its first task.
     const plain = ['Delta', 'Epsilon'].map((t) => h.addTask(t));
-    const separate = h.starter.startBatch(h.project.id, {
+    const shared = h.starter.startBatch(h.project.id, {
       title: 'Start',
       taskIds: plain.map((t) => t.id),
     });
-    expect(separate.map((x) => x.title)).toEqual(['Delta', 'Epsilon']);
+    expect(shared.map((x) => x.title)).toEqual(['Delta']);
     await h.jobs.idle();
+    const [together] = shared;
+    if (!together) throw new Error('no shared batch');
+    expect(listWorkstreams(h.store.db, { batchId: together.id }).map((w) => w.taskId)).toEqual(
+      plain.map((t) => t.id),
+    );
+    expect(getBatch(h.store.db, together.id).notices).toEqual([]);
 
     // A task alone in its landing.
     const solo = h.addTask('Zeta');

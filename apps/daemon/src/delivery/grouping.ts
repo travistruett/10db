@@ -12,7 +12,7 @@ export interface TaskGroup {
  * keep the set's order within a group. A group is titled after its first task in set order with no
  * dependency inside the set, unless it holds a task of a landing named in `landingTitles`, which
  * then names it (the first such task's landing). `links` are pairs of tasks that share a group too, as
- * tasks of one goal that ship with it do; a pair naming a task outside the set is ignored. With no landing
+ * tasks started together that share a pull request do; a pair naming a task outside the set is ignored. With no landing
  * groups and no links it groups by dependency alone.
  */
 export function groupByDependency(

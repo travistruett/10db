@@ -79,7 +79,7 @@ function refusal(run: () => unknown): string | null {
 }
 
 describe('starting a mix of placements', () => {
-  it('makes one shared batch and one batch per copy group, and answers all of them', async () => {
+  it('makes one shared batch and one batch for the copies, and answers both', async () => {
     const a = shared('Alpha');
     const b = copy('Beta');
     const c = copy('Gamma');
@@ -87,10 +87,10 @@ describe('starting a mix of placements', () => {
       title: 'Mixed',
       taskIds: ids(a, b, c),
     });
-    expect(answered).toHaveLength(3);
+    expect(answered).toHaveLength(2);
     const kinds = answered.map((batch) => batch.worktreePath !== null);
     expect(kinds.filter((copied) => !copied)).toHaveLength(1);
-    expect(kinds.filter(Boolean)).toHaveLength(2);
+    expect(kinds.filter(Boolean)).toHaveLength(1);
     await h.jobs.idle();
     // A refused cut deletes its batch and raises a card; say which, so a failure names its cause.
     const missing = answered.filter(
@@ -105,7 +105,7 @@ describe('starting a mix of placements', () => {
         )}`,
       );
     const now = answered.map((batch) => getBatch(h.store.db, batch.id));
-    expect(now.map((batch) => batch.state)).toEqual(['OPEN', 'OPEN', 'OPEN']);
+    expect(now.map((batch) => batch.state)).toEqual(['OPEN', 'OPEN']);
     const tasksOf = (batch: BatchDto) =>
       listWorkstreams(h.store.db, { batchId: batch.id }).map((w) => w.taskId);
     const sharedBatch = now.find((batch) => batch.worktreePath === null);

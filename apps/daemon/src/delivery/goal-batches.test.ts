@@ -1,6 +1,6 @@
 import { mintId, TaskDto, type BatchState, type LandingTarget, type TaskId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { goalJoin, goalPairs, type GoalShipping } from './goal-batches';
+import { goalJoin, startPairs, type GoalShipping } from './goal-batches';
 
 const GOAL_A = mintId('Goal');
 const GOAL_B = mintId('Goal');
@@ -13,6 +13,8 @@ interface Spec {
   readonly ships?: boolean;
   readonly target?: LandingTarget;
   readonly landingGroup?: boolean;
+  /** Names of earlier specs this task depends on. */
+  readonly dependsOn?: readonly string[];
 }
 
 /** One task per spec, titled by its name; the shipping policy reads the spec by id. */
@@ -41,7 +43,7 @@ function setup(specs: Record<string, Spec>): {
         status: 'open',
         boardOrder: 0,
         boardColumnId: null,
-        dependsOn: [],
+        dependsOn: (spec.dependsOn ?? []).map((on) => made.get(on)?.task.id),
         boardStatus: 'backlog',
         workstreamId: null,
         modelSetting: null,
@@ -73,6 +75,7 @@ function setup(specs: Record<string, Spec>): {
       return found.task;
     },
     shipping: {
+      groups: (task) => specOf(task).ships !== false,
       ships: (task) => task.goalId != null && specOf(task).ships !== false,
       target: (task) => specOf(task).target ?? MAIN,
     },
@@ -91,20 +94,23 @@ const batch = (over: {
   autoMerge: (over.target ?? MAIN).autoMerge,
 });
 
-describe('goalPairs', () => {
+describe('startPairs', () => {
   it.each<{
     name: string;
     specs: Record<string, Spec>;
     pairs: readonly (readonly [string, string])[];
   }>([
     {
-      name: 'two tasks of one goal that ship with it',
-      specs: { A: {}, B: {} },
-      pairs: [['B', 'A']],
-    },
-    {
       name: 'three tasks pair each with the first',
       specs: { A: {}, B: {}, C: {} },
+      pairs: [
+        ['B', 'A'],
+        ['C', 'A'],
+      ],
+    },
+    {
+      name: 'tasks of different goals and of none share',
+      specs: { A: {}, B: { goal: GOAL_B }, C: { goal: null } },
       pairs: [
         ['B', 'A'],
         ['C', 'A'],
@@ -115,13 +121,21 @@ describe('goalPairs', () => {
       specs: { A: {}, B: { ships: false } },
       pairs: [],
     },
-    { name: 'tasks of different goals', specs: { A: {}, B: { goal: GOAL_B } }, pairs: [] },
     {
       name: 'a task in a Shape landing group keeps that group’s rule',
       specs: { A: {}, B: { landingGroup: true } },
       pairs: [],
     },
-    { name: 'tasks with no goal', specs: { A: { goal: null }, B: { goal: null } }, pairs: [] },
+    {
+      name: 'a chain that holds a task that ships alone takes no other task',
+      specs: { A: {}, B: { ships: false, dependsOn: ['A'] }, C: {} },
+      pairs: [],
+    },
+    {
+      name: 'chains that share are linked through their first tasks',
+      specs: { A: {}, B: { dependsOn: ['A'] }, C: {} },
+      pairs: [['C', 'A']],
+    },
     { name: 'tasks that land differently', specs: { A: {}, B: { target: HELD } }, pairs: [] },
     {
       name: 'a third task that lands like the second pairs with it, not the first',
@@ -130,7 +144,7 @@ describe('goalPairs', () => {
     },
   ])('$name', ({ specs, pairs }) => {
     const { task, shipping } = setup(specs);
-    const got = goalPairs(Object.keys(specs).map(task), shipping);
+    const got = startPairs(Object.keys(specs).map(task), shipping);
     expect(got).toEqual(pairs.map(([a, b]) => [task(a).id, task(b).id]));
   });
 });

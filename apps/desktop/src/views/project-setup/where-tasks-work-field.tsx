@@ -11,7 +11,7 @@ const SEVERAL = 'Several tasks run at the same time.';
 function copyLines(delivery: Delivery, baseBranch: string): readonly [string, string] {
   if (delivery === Delivery.PullRequest)
     return [
-      'Each task works in its own git worktree and opens a pull request. Your folder is left alone.',
+      'Tasks work in git worktrees and open pull requests, shared when started together. Your folder is left alone.',
       SEVERAL,
     ];
   return [
