@@ -38,9 +38,11 @@ import {
   inlineBytesSpent,
   inlineImageIds,
   inlinePictureBytes,
+  liveMessages,
   pathImageReasons,
   pathReasonText,
   pdfTextPath,
+  picturesCarried,
   readAllowance,
   readBytesSpent,
   readCountedLine,
@@ -70,11 +72,13 @@ import { asImage } from './dropped-files';
 import { shapeSystemPrompt, shapeToolset } from './policy';
 import {
   carriedNotice,
+  countRefusal,
   eachFitsAlone,
   isFileUnchanged,
   isTextOnly,
   measuredMediaBytes,
   noticeName,
+  overCountNotice,
   pagesCharged,
   readCeiling,
   readCharge,
@@ -155,6 +159,8 @@ export interface PlanParts {
       readonly provider: Provider;
       /** Picture bytes the turn's own message already sends as blocks, which the one budget counts first. */
       readonly carrying?: number;
+      /** The pictures the same message already sends, which the model's count holds first. */
+      readonly carryingPictures?: number;
     },
   ): PlanIntake;
   /** The read budget's hooks for the session's own Reads (§5.4), after the chat's verdict. */
@@ -173,7 +179,16 @@ export interface PlanParts {
    * are fitted into, the chat's own message included.
    */
   inlineSpent(shapeId: ShapeId, limits: PictureLimits): number;
-  /** False when resuming would resend more pictures than this account takes (carriedTooMuch). */
+  /** The pictures and PDF pages the live session carries, which the model's count holds (`maxPictures`). */
+  picturesHeld(shapeId: ShapeId): number;
+  /** Tells the builder these files reach the agent no more: the model's count is full (§5.4). */
+  noticeOverCount(
+    ctx: WriteContext,
+    shapeId: ShapeId,
+    files: readonly { readonly storedPath: string }[],
+    limits: PictureLimits,
+  ): void;
+  /** False when resuming would resend more pictures than this account or model takes (carriedTooMuch). */
   keepsResume(shapeId: ShapeId, limits: PictureLimits, accountLabel: string): boolean;
   /** The plan's checks at a turn's end: a turn that failed, a rehearsal that didn't read every task. */
   onTurnEnded(shapeId: ShapeId, end: TurnEnd): void;
@@ -198,11 +213,15 @@ interface Budget {
   readonly spent: number;
   /** Picture bytes the turn's own message sends as blocks, which the plan's pictures are fitted after. */
   readonly carrying: number;
+  /** The pictures and PDF pages the request holds before the plan's own pictures join it. */
+  readonly held: number;
 }
 
 /** The images a Read would refuse, and whether Reading any one of them first would be let in. */
 interface Unreadable {
   readonly files: readonly ShapeFileRow[];
+  /** The images the model's count leaves no room for, sent or Read. */
+  readonly overCount: readonly ShapeFileRow[];
   readonly readFirst: boolean;
   readonly leftOut: readonly string[];
   readonly limits: PictureLimits;
@@ -234,7 +253,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     converted: string | null,
     provider: Provider,
   ): string => {
-    const byPath = pathImageReasons(shown, intake.files, budget.spent, budget.limits);
+    const byPath = pathImageReasons(shown, intake.files, budget.spent, budget.limits, budget.held);
     return [
       ...intake.notes.map((note) => `[note] ${note}`),
       ...(converted === null ? [] : [`[note] ${converted}`]),
@@ -242,8 +261,11 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
       ...shown.map((file) => {
         if (file.mediaType === ShapeFileKind.Pdf) return pdfLine(file, provider);
         const reason = byPath.get(file.id);
+        // Past the model's count a Read is refused too, so the agent is not asked to.
         const asked =
-          reason === undefined ? '' : ` — ${pathReasonText(reason, budget.limits)}; Read it`;
+          reason === undefined
+            ? ''
+            : ` — ${pathReasonText(reason, budget.limits)}${reason === 'too-many' ? '' : '; Read it'}`;
         // An image's id is what `attach` takes to pin it as a mock-up.
         const pin = isShapePictureType(file.mediaType) ? ` — file id ${file.id}` : '';
         return `[file] ${file.storedPath} (${file.name})${asked}${pin}`;
@@ -275,12 +297,16 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     fresh: boolean,
   ): Unreadable => {
     const { limits } = budget;
-    const byPath = pathImageReasons(shown, intake.files, budget.spent, limits);
+    const byPath = pathImageReasons(shown, intake.files, budget.spent, limits, budget.held);
     const leftOut = shown
       .filter((file) => byPath.get(file.id) === 'conversation-full')
       .map(noticeName);
-    const paths = shown.filter((file) => byPath.has(file.id));
-    if (paths.length === 0) return { files: [], readFirst: false, leftOut, limits };
+    const named = shown.filter((file) => byPath.has(file.id));
+    // Each Read adds a picture, so only as many of these as the count has left can be read.
+    const countLeft = Math.max(0, limits.maxPictures - budget.held - sentInline.size);
+    const paths = named.slice(0, countLeft);
+    const overCount = named.slice(countLeft);
+    if (paths.length === 0) return { files: [], overCount, readFirst: false, leftOut, limits };
     const inline =
       (fresh ? 0 : inlinePictureBytes(state, deps.filesDir, shapeId, limits)) +
       budget.carrying +
@@ -289,7 +315,24 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     const room = readCeiling(inline, limits) - readBytesSpent(messages);
     const cap = readPictureCap(messages);
     const files = unreadableImages(paths, room, cap);
-    return { files, readFirst: eachFitsAlone(files, room, cap), leftOut, limits };
+    return { files, overCount, readFirst: eachFitsAlone(files, room, cap), leftOut, limits };
+  };
+
+  /**
+   * The model's count ran out for these files (§5.4), told once: the same notice already in the live session
+   * is not written again.
+   */
+  const noticeOverCount = (
+    ctx: WriteContext,
+    shapeId: ShapeId,
+    files: readonly { readonly storedPath: string }[],
+    limits: PictureLimits,
+  ): void => {
+    const body = overCountNotice(files.map(noticeName), limits);
+    const told = liveMessages(listShapeMessages(ctx.tx, shapeId)).some(
+      (m) => m.kind === ShapeMessageKind.Notice && m.body === body,
+    );
+    if (!told) notice(ctx, shapeId, body);
   };
 
   /** The notices for the images `unreadableOf` found, in the write that marks the turn told. */
@@ -302,6 +345,8 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
         `Left out of this message to keep the conversation within ${unreadable.limits.limitText}: ` +
           `${leftOut.join(', ')}. The agent has ${leftOut.length === 1 ? 'its path' : 'their paths'} and can Read ${leftOut.length === 1 ? 'it' : 'them'}.`,
       );
+    if (unreadable.overCount.length > 0)
+      noticeOverCount(ctx, shapeId, unreadable.overCount, unreadable.limits);
     if (unreadable.files.length > 0) {
       notice(
         ctx,
@@ -342,7 +387,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     files: readonly ShapeFileRow[],
     budget: Budget,
   ): { images: ShapeImage[]; ids: ConversationFileId[] } => {
-    const inline = inlineImageIds(files, budget.spent, budget.limits);
+    const inline = inlineImageIds(files, budget.spent, budget.limits, budget.held);
     const sent: { images: ShapeImage[]; ids: ConversationFileId[] } = { images: [], ids: [] };
     for (const file of files) {
       if (!inline.has(file.id)) continue;
@@ -383,6 +428,18 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
       readPictureCap(messages),
     );
     if (charged === null || charged.bytes === 0) return allowed;
+    // A picture is one, a PDF the pages it names; one that names none is refused for that below.
+    const named = charged.kind === 'PDF' ? pagesCharged(stringField(req.input, 'pages')) : 1;
+    const pages = Number.isFinite(named) ? named : 1;
+    const held = picturesCarried(state, shapeId);
+    const overCount = countRefusal(readPath, charged.kind, pages, held, limits);
+    if (overCount !== null) {
+      const target = resolvePath(access.checkout, expandHome(readPath, access.home));
+      state.write((ctx) => {
+        noticeOverCount(ctx, shapeId, [{ storedPath: target }], limits);
+      });
+      return { decision: 'deny', reason: overCount };
+    }
     const refusal = readRefusal(
       readPath,
       charged.bytes,
@@ -391,6 +448,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
       charged.kind,
       allowance,
       limits,
+      limits.maxPictures - held,
     );
     if (refusal !== null) {
       if (charged.kind === 'picture') noticeRefusedImage(shapeId, readPath, access, limits);
@@ -399,7 +457,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     say(
       shapeId,
       ShapeMessageKind.Tool,
-      readCountedLine(readPath, charged.bytes, charged.kind),
+      readCountedLine(readPath, charged.bytes, charged.kind, pages),
       ShapeMessageAuthor.Claude,
     );
     return allowed;
@@ -491,6 +549,8 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
           (session.fresh ? 0 : inlineBytesSpent(state, deps.filesDir, shapeId, session.limits)) +
           (session.carrying ?? 0),
         carrying: session.carrying ?? 0,
+        held:
+          (session.fresh ? 0 : picturesCarried(state, shapeId)) + (session.carryingPictures ?? 0),
       };
       // A session that never heard the conversation is told about every file; the digest already
       // names every mis-sized task and converted row.
@@ -578,6 +638,10 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     },
 
     inlineSpent: (shapeId, limits) => inlineBytesSpent(state, deps.filesDir, shapeId, limits),
+
+    picturesHeld: (shapeId) => picturesCarried(state, shapeId),
+
+    noticeOverCount,
 
     keepsResume(shapeId, limits, accountLabel) {
       // A resumed session resends every earlier picture to the account that resumes it, which is not

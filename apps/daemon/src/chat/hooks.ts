@@ -18,6 +18,7 @@ import {
   Provider,
   ShapeToolName,
   TrustSurface,
+  type AccountId,
   type AccountKind,
   type Effort,
   type ProjectDto,
@@ -50,6 +51,7 @@ import {
   BUSY,
   heldInlineBytes,
   outgoingMessage,
+  pathImageReasons,
   type DeliverableMessage,
   type ExploreOwnerHooks,
   type PictureLimits,
@@ -266,7 +268,10 @@ export interface ChatHooksDeps {
   readonly plan?: PlanParts;
   /** Whether the agent on an account and model runs Plan's agents (`capabilities.subagents`). */
   readonly subagentsOf: (account: AccountAgent, model: string) => boolean;
-  readonly limitsFor: (kind: AccountKind) => PictureLimits;
+  readonly limitsFor: (
+    kind: AccountKind,
+    on?: { readonly accountId: AccountId; readonly launchId: string },
+  ) => PictureLimits;
   /** Who judges a session's calls on an account and model (`capabilities.judge`). */
   readonly judgeOf: (account: AccountAgent, model: string) => JudgeKind;
   /** Whether the agent on an account and model searches the web (`capabilities.webSearch`). */
@@ -481,6 +486,13 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     chatRoot(withWorktreeOnDisk(chat), { repoPath }).writes &&
     (chat.workPlace !== WorkPlace.Here || deps.folderHold.holdsTurn(chat.id));
 
+  /** The picture limits of a session this launch starts: the account's sizes and the model's count. */
+  const limitsOf = (launch: ShapeLaunch): PictureLimits =>
+    deps.limitsFor(launch.account.kind, {
+      accountId: launch.account.accountId,
+      launchId: launch.model,
+    });
+
   return {
     freshAtContextPct: CHAT_FRESH_AT_CONTEXT_PCT,
 
@@ -600,13 +612,13 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     },
 
     limits(conv) {
-      return deps.limitsFor(deps.launch(conv.projectId, conv.model, conv.effort).account.kind);
+      return limitsOf(deps.launch(conv.projectId, conv.model, conv.effort));
     },
 
     async spec(conv, start) {
       const chat = chatOf(conv);
       const launch = deps.launch(conv.projectId, conv.model, conv.effort);
-      const limits = deps.limitsFor(launch.account.kind);
+      const limits = limitsOf(launch);
       // A chat asks for its agent's judge, as Plan does; 10db's judge where it is the account's and ready.
       const tendbReady = (await deps.judge?.ready(JudgeDecision.CrossesLimit)) ?? false;
       const judge = startingJudge(deps.judgeOf(launch.account, launch.modelId), true, tendbReady);
@@ -1168,11 +1180,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         if (error instanceof InvalidError) return true;
         throw error;
       }
-      return deps.plan.keepsResume(
-        shapeId,
-        deps.limitsFor(launch.account.kind),
-        launch.account.label,
-      );
+      return deps.plan.keepsResume(shapeId, limitsOf(launch), launch.account.label);
     },
 
     onParked(conv) {
@@ -1188,13 +1196,23 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         : shapeId !== null && deps.plan !== undefined
           ? deps.plan.inlineSpent(shapeId, session.limits)
           : heldInlineBytes(listFiles(state.db, conv.id), session.limits);
+      // And how many pictures that is, with those of the starters ahead of this one in the same message.
+      const held =
+        session.picturesAhead +
+        (session.fresh
+          ? 0
+          : shapeId !== null && deps.plan !== undefined
+            ? deps.plan.picturesHeld(shapeId)
+            : listFiles(state.db, conv.id).filter((file) => file.inlineSent).length);
+      const message = deliverable(state, item);
       const out = outgoingMessage(
-        deliverable(state, item),
+        message,
         spent,
         session.limits,
         false,
         messageText,
         randomUUID,
+        held,
       );
       const attached =
         item.kind === ConversationItemKind.Message
@@ -1215,7 +1233,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         limits: session.limits,
         provider: providerKnown(conv),
         carrying,
+        carryingPictures: session.picturesAhead + out.images.length,
       });
+      // The message's own pictures that the model's count left out: the builder is told with the send.
+      const unsent = message.files.filter((file) => !file.inlineSent);
+      const reasons = pathImageReasons(unsent, unsent, spent, session.limits, held);
+      const overCount = unsent.filter((file) => reasons.get(file.id) === 'too-many');
       // A session that started before its plan is owed the planning rules: they go first, and are owed no
       // longer once the send has happened, so a send that throws leaves them for the next message.
       const owing = owedRules.get(conv.id);
@@ -1224,13 +1247,15 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         ...(rules === null ? [] : [rules]),
         ...(intake.lines === '' ? [] : [intake.lines]),
       ];
-      const message = withFiles(intake.named);
+      const text = withFiles(intake.named);
       return {
-        text: lines.length === 0 ? message : `${lines.join('\n\n')}\n\n${message}`,
+        text: lines.length === 0 ? text : `${lines.join('\n\n')}\n\n${text}`,
         images: [...out.images, ...intake.images],
         blocks: [...out.blocks, ...intake.blocks],
         sent: (ctx) => {
           intake.sent(ctx);
+          if (overCount.length > 0)
+            deps.plan?.noticeOverCount(ctx, shapeId, overCount, session.limits);
           owing?.take();
         },
       };

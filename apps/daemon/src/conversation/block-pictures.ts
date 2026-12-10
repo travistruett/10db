@@ -26,13 +26,15 @@ export function heldInlineBytes(files: readonly HeldFile[], limits: PictureLimit
 /**
  * The pictures among `files` that go as image blocks: each within the account's per-picture caps,
  * together within what one message carries, and within what the thread's budget has left after
- * `spent` (`heldInlineBytes`). Every other goes as its path.
+ * `spent` (`heldInlineBytes`) and the `held` pictures the request already carries. Every other goes
+ * as its path.
  */
 export function blockPictures<F extends FileSize>(
   files: readonly F[],
   spent: number,
   limits: PictureLimits,
+  held = 0,
 ): Set<F['id']> {
-  const inline = inlineImageIds(files, spent, limits);
+  const inline = inlineImageIds(files, spent, limits, held);
   return new Set(files.filter((file) => inline.has(file.id)).map((file) => file.id));
 }
