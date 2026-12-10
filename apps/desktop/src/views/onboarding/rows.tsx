@@ -16,8 +16,9 @@ import {
   Text,
   VisuallyHidden,
 } from '@mantine/core';
-import { IconCheck, IconMinus, IconTool, IconX } from '@tabler/icons-react';
-import { useState } from 'react';
+import { IconCheck, IconMinus, IconX } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
+import { REPAIR_BRANCH } from './repair-branch';
 import { useOnboardingLog } from '../../daemon/onboarding-queries';
 import { CodeSpans } from '../../shell/code-spans';
 import { elapsedWords } from './elapsed-words';
@@ -38,11 +39,7 @@ export function Mark({ state }: { readonly state: OnboardingRowState }) {
     case OnboardingRowState.Running:
       return <Loader size={MARK - 4} aria-hidden />;
     case OnboardingRowState.Fixing:
-      return (
-        <Box c="violet" display="flex" aria-hidden>
-          <IconTool size={MARK} stroke={1.8} />
-        </Box>
-      );
+      return <Loader size={MARK - 4} color="violet" aria-hidden />;
     case OnboardingRowState.Failed:
       return (
         <Box c="red" display="flex" aria-hidden>
@@ -80,6 +77,28 @@ const STATE_WORDS: Readonly<Record<OnboardingRowState, string>> = {
   [OnboardingRowState.Skipped]: 'skipped',
 };
 
+/** A working row's time, counted from its start every second so it moves between refetches; an ended row's is the daemon's. */
+function Elapsed({ row }: { readonly row: OnboardingRow }) {
+  const working =
+    (row.state === OnboardingRowState.Running || row.state === OnboardingRowState.Fixing) &&
+    row.startedAt !== null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!working) return;
+    const id = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => {
+      clearInterval(id);
+    };
+  }, [working]);
+  const ms =
+    working && row.startedAt !== null
+      ? Math.max(0, now - Date.parse(row.startedAt))
+      : row.elapsedMs;
+  return <>{ms === null ? '' : elapsedWords(ms)}</>;
+}
+
 /** The live log of what runs now, read every 2 s while it is open. */
 function Log({ projectId }: { readonly projectId: ProjectId }) {
   const log = useOnboardingLog(projectId, true);
@@ -106,7 +125,7 @@ export function summaryOf(row: OnboardingRow, run: OnboardingRunDto): string {
 /** Whether the step's panel has anything to show: a step with nothing stays closed and has no chevron. */
 const hasDetail = (row: OnboardingRow, run: OnboardingRunDto): boolean =>
   row.state === OnboardingRowState.Running ||
-  (row.state === OnboardingRowState.Fixing && row.repairSteps.length > 0) ||
+  row.state === OnboardingRowState.Fixing ||
   (row.step === OnboardingStep.Read && run.facts.length > 0);
 
 /** Whether the step's panel opens by itself: a step that works or failed, until the builder says otherwise. */
@@ -148,6 +167,11 @@ function Panel({ row, run }: { readonly row: OnboardingRow; readonly run: Onboar
         </Button>
       ) : null}
       {running && shown ? <Log projectId={run.projectId} /> : null}
+      {row.state === OnboardingRowState.Fixing ? (
+        <Text size="xs" c="dimmed">
+          Working on a copy, branch <Code>{REPAIR_BRANCH}</Code>. Your folder is unchanged.
+        </Text>
+      ) : null}
       {row.state === OnboardingRowState.Fixing && row.repairSteps.length > 0 ? (
         <RepairLog steps={row.repairSteps} />
       ) : null}
@@ -192,7 +216,7 @@ export function Rows({ run }: { readonly run: OnboardingRunDto }) {
                 </Text>
               </Group>
               <Text size="xs" c="dimmed" ff="monospace" mr={8} style={{ flexShrink: 0 }}>
-                {row.elapsedMs === null ? '' : elapsedWords(row.elapsedMs)}
+                <Elapsed row={row} />
               </Text>
             </Group>
           </Accordion.Control>

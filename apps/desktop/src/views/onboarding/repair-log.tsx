@@ -41,6 +41,7 @@ export function RepairLog({ steps }: { readonly steps: readonly string[] }) {
           open={false}
           onToggle={() => undefined}
           openable={false}
+          wrap
         />
       ))}
       {folded.length > LATEST ? (
