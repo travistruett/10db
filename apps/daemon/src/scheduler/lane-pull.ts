@@ -29,7 +29,7 @@ import { dayOf, unready, type AccountRuntime, type AutoCeiling } from '../accoun
 import type { Clock } from '../clock';
 import { awaitsMergedDependency, folderLanding, START_REFUSED_OF_THESE_TASKS } from '../delivery';
 import type { StateStore } from '../events';
-import { cardsResolvedByEvent, type AutoCeilingCards, type AutoStartCards } from '../inbox';
+import { cardsResolvedByEvent, type AutoCeilingCards, type AutoStartNotices } from '../inbox';
 import type { Logger } from '../log';
 import { nextToPull } from '../picker';
 import { proposeCandidates } from '../team';
@@ -56,7 +56,7 @@ export interface LanePullDeps {
   readonly connecting?: () => { readonly accountId: AccountId } | null;
   /** The daily ceiling of the work 10db starts by itself, which a pulled run counts toward. */
   readonly ceiling: Pick<AutoCeiling, 'reached'> & Pick<AutoCeilingCards, 'raise'>;
-  readonly cards: AutoStartCards;
+  readonly notices: AutoStartNotices;
   readonly joiningProblem: (taskId: TaskId) => string | null;
   /** Why a local project's task can't be a separate copy; null when it can. */
   readonly copyUnfit: (project: ProjectDto, task: TaskDto) => string | null;
@@ -209,13 +209,12 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     const { day, start, end } = dayOf(deps.clock.now());
     const pulled = countPulledTasks(db, project.id, start.toISOString(), end.toISOString());
     const spent = pulled >= project.autoStartPerDay;
-    deps.cards.close(project, spent ? day : null);
-    if (spent && deps.cards.raised(project, day)) return false;
+    if (spent && deps.notices.raised(project, day)) return false;
     if (!canTake(project, countLanes(db))) return false;
     const task = nextTask(project);
     if (task === null) return false;
     if (spent) {
-      deps.cards.raise(project, day, task.title);
+      deps.notices.raise(project, day, task.title);
       return false;
     }
     // Over the spend ceiling the run would only wait, so none is made: the ceiling's own card asks.
@@ -246,7 +245,6 @@ export function createLanePull(deps: LanePullDeps): LanePull {
       for (const project of projects) {
         if (project.autoStart) continue;
         tried.delete(project.id);
-        deps.cards.close(project, null);
       }
       if (deps.held()) return;
       for (const project of projects) if (project.autoStart && pull(project)) return;
