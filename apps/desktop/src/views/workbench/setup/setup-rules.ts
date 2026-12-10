@@ -47,11 +47,19 @@ export function relabelOf(
   leftOut: readonly string[],
 ): AreaDef[] | null {
   if (newPagesOf(setup, leftOut).length > 0) return null;
-  const rest = setup.areas.proposed.flatMap((area): AreaDef[] => {
-    const row = setup.areas.pages.find((page) => page.name === area.name);
-    if (row === undefined) return [area];
-    return row.was === undefined ? [] : [row.was];
-  });
+  // A page unticked in setup was saved folded into a plain area, which stays; one dismissed was not.
+  const folded = setup.areas.pages
+    .filter((page) => page.was === undefined)
+    .map((page) => page.name)
+    .filter((name) => current.some((area) => area.name === name && area.role !== AreaRole.Page));
+  const rest = withoutPages(setup.areas.proposed, folded, setup.areas.pages).flatMap(
+    (area): AreaDef[] => {
+      if (folded.includes(area.name)) return [area];
+      const row = setup.areas.pages.find((page) => page.name === area.name);
+      if (row === undefined) return [area];
+      return row.was === undefined ? [] : [row.was];
+    },
+  );
   const renamed = current.map((area) => {
     const label = rest.find((a) => a.name === area.name)?.label;
     return label === undefined ? area : { ...area, label };
