@@ -64,6 +64,9 @@
                 "type": "null"
               }
             ]
+          },
+          "deleted": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -104,6 +107,9 @@
                 "type": "null"
               }
             ]
+          },
+          "deleted": {
+            "type": "boolean"
           }
         },
         "required": [
