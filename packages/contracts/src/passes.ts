@@ -241,8 +241,10 @@ export const PassFileChange = z.object({
   path: z.string().min(1),
   added: z.int().min(0),
   removed: z.int().min(0),
-  /** The first line the turn changed, on the file's new side; null when the diff read did not reach it. */
+  /** The first line the turn changed, on the file's new side; null where there is none to go to. */
   firstLine: z.int().positive().nullable().default(null),
+  /** The change deleted the file. Set on a turn's files only. */
+  deleted: z.boolean().exactOptional(),
 });
 export type PassFileChange = z.infer<typeof PassFileChange>;
 

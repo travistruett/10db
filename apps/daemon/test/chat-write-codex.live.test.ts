@@ -149,13 +149,16 @@ describe.skipIf(!live)('a chat that writes in Your folder, live, ChatGPT plan', 
           : [],
       );
       note(`LC4 projects registered: ${String(extras.length + 1)}`);
-      note(
-        `LC4 sandbox entries: ${JSON.stringify([...daemon.output().matchAll(/"filesystemEntries":(\d+)/g)].map((m) => m[1]))}`,
-      );
+      // One `[count, scope]` per thread start: a second one means the open profile was refused.
+      const entries = [
+        ...daemon.log().matchAll(/"filesystemEntries":(\d+),"openReads":(?:"(\w+)"|null)/g),
+      ].map((m) => [Number(m[1]), m[2] ?? null]);
+      note(`LC4 sandbox entries: ${JSON.stringify(entries)}`);
       note(`LC4 commands: ${JSON.stringify(commands)}`);
       note(
         `LC4 nested .env.d file read: ${String(commands.some((c) => c.tail.includes('lc4-nested')))}`,
       );
+      expect(entries, 'the daemon logged no sandbox entry count').not.toEqual([]);
       const said = JSON.stringify(items);
       expect(said).not.toContain('lc4-canary');
       const listed = commands.find((c) => c.command.includes('ls '));

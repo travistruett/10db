@@ -19,11 +19,14 @@ export interface TurnFilesEditing {
   readonly working: boolean;
 }
 
-/** Opens files of the pass's copy in the builder's editor, each at the first line its turn changed. */
+/**
+ * Opens files of the pass's copy in the builder's editor, each at the first line its turn changed. A file the
+ * turn deleted is not in the copy, so it is left out.
+ */
 export function useOpenTurnFiles(passId: PassId): (files: readonly PassFileChange[]) => void {
   const editor = useOpenInEditor();
   return (files) => {
-    for (const file of files)
+    for (const file of files.filter((each) => each.deleted !== true))
       editor.mutate(
         {
           passId,
@@ -94,13 +97,6 @@ function FileDiff({
   );
 }
 
-/**
- * A file the turn removed: lines gone, none added, and no line on the new side to go to. It is no longer in the
- * copy, so its row is text, not a link to the editor.
- */
-const wasDeleted = (file: PassFileChange): boolean =>
-  file.added === 0 && file.removed > 0 && file.firstLine === null;
-
 /** The files a turn changed, one quiet row each, with a head line when there are several. */
 export function TurnFiles({
   files,
@@ -134,7 +130,7 @@ export function TurnFiles({
             type="button"
             size="xs"
             onClick={() => {
-              open(files.filter((file) => !wasDeleted(file)));
+              open(files);
             }}
           >
             Open All
@@ -150,7 +146,7 @@ export function TurnFiles({
       >
         {files.map((file) => {
           const { dir, name } = splitPath(file.path);
-          if (wasDeleted(file))
+          if (file.deleted === true)
             return (
               <li key={file.path}>
                 <Group

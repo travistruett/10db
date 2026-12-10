@@ -38,7 +38,7 @@
   draft, the Preview opens again on that task and the window goes to `/workbench?task=`. A route that matches no page
   is held (`scratch-app.ts`) and the start page asks which page it is for. The running apps
   (`shell/running-apps.tsx`) are a button left of it, and in the Board's task drawer.
-- A turn's files (`turn-files.tsx`) are quiet rows under its reply. A click opens the file in the builder's editor
-  at `firstLine` with the copy as the workspace (open-in-editor with `{ path, line }`); ⌥-click shows its change
-  (`GET /tasks/:taskId/turns/:turnId/diff`, the kit's `HunkDiff`); Open All and ⌘E open them all. A Working page
-  says an edit may collide. Hand edits in the copy are part of the pass (`foldHandEdits` on the next message).
+- A turn's files (`turn-files.tsx`) are quiet rows under its reply. A click opens one in the builder's editor at
+  `firstLine`, the copy as workspace (open-in-editor `{ path, line }`); ⌥-click shows its change
+  (`GET /tasks/:taskId/turns/:turnId/diff`, `HunkDiff`); Open All and ⌘E open all but `deleted` ones, which are
+  text only. A Working page says an edit may collide. Hand edits in the copy join the pass (`foldHandEdits`).

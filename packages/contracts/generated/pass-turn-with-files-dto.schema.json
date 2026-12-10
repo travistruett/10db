@@ -194,6 +194,9 @@
                 "type": "null"
               }
             ]
+          },
+          "deleted": {
+            "type": "boolean"
           }
         },
         "required": [

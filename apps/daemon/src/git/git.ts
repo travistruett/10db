@@ -1383,6 +1383,11 @@ export interface Git extends ChatGit {
     paths?: DiffPaths,
   ): Promise<DiffSince>;
   /**
+   * The files `base` has and `head` does not, as `diffSince` names them. Renames are not followed, so a
+   * renamed file's old path is one.
+   */
+  deletedPaths(repo: string, base: string, head: string): Promise<string[]>;
+  /**
    * The commit `rev` names now, as a full object id. A caller that reads many folders and files of one
    * `rev` resolves it once and reads each from the id, so the reads cannot span a branch that moves.
    * A `rev` that names no commit is a `GitError`.
@@ -5892,6 +5897,14 @@ export function createGit(opts: GitOptions = {}): Git {
       }
       const cut = cutDiff(Buffer.concat(read), maxBytes);
       return { diff: cut.diff, truncated: cut.truncated || left, files };
+    },
+    async deletedPaths(repo, base, head) {
+      const out = await git(
+        await pinned(repo),
+        ['diff-tree', ...DIFF_FLAGS, '--diff-filter=D', '--name-only', '-z', base, head, '--'],
+        { config: DIFF_CONFIG },
+      );
+      return out.split('\0').filter((path) => path !== '');
     },
     async filtersIn(repo, rev) {
       return filters(await pinned(repo), rev);
