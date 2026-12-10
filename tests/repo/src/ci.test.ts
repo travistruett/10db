@@ -69,8 +69,9 @@ jobs:
 `;
 
 describe('CI workflow', () => {
-  it('has the required checks as jobs, and desktop-scope, which decides desktop', () => {
+  it('has the required checks as jobs, and the two scope jobs, which decide what runs', () => {
     expect(workflowJobNames(CI)).toEqual([
+      'release-scope',
       ...GATE_JOBS,
       'desktop-scope',
       'desktop',
@@ -88,7 +89,7 @@ describe('CI workflow', () => {
     const { jobs } = readWorkflow(CI);
     const job = jobs[RERUN_JOB];
     const others = Object.keys(jobs).filter(
-      (name) => ![RERUN_JOB, 'gate-e2e', ...REPORT_JOBS].includes(name),
+      (name) => ![RERUN_JOB, 'gate-e2e', 'release-scope', ...REPORT_JOBS].includes(name),
     );
     expect([job?.needs].flat().sort()).toEqual(['gate-e2e', ...others].sort());
     const conditions = (job?.if ?? '')
@@ -118,7 +119,7 @@ describe('CI workflow', () => {
 
   it('runs the test report on pull requests only, after a failed shard too, without blocking', () => {
     const { jobs } = readWorkflow(CI);
-    expect(jobs['test-report']?.needs).toBe('gate-test');
+    expect(jobs['test-report']?.needs).toEqual(['gate-test', 'release-scope']);
     expect(jobs['test-report']?.if).toContain("github.event_name == 'pull_request'");
     // It must still report when a shard failed, and a chain of needs skips without !cancelled().
     expect(jobs['test-report']?.if).toContain('!cancelled()');
@@ -286,7 +287,7 @@ describe('CI workflow', () => {
     const limited = Object.entries(parsed.jobs)
       .filter(([name, job]) => job.if !== undefined && !unrequired.includes(name))
       .map(([name]) => name);
-    expect(limited).toEqual(['desktop', 'dependency-review']);
+    expect(limited).toEqual([...GATE_JOBS, 'desktop', 'dependency-review']);
   });
 
   it('skips desktop by the files of the change alone, never by the event kind', () => {
@@ -294,11 +295,11 @@ describe('CI workflow', () => {
     // earlier red desktop result for the same commit. desktop-scope decides from the pull request's
     // files, so a title edit decides as the last push did (see the note at the top of ci.yml).
     const { jobs } = readWorkflow(CI);
-    expect(jobs['desktop']?.needs).toBe('desktop-scope');
+    expect(jobs['desktop']?.needs).toEqual(['desktop-scope', 'release-scope']);
     // !cancelled() lets desktop run when desktop-scope failed, where a plain `if` would skip it
     // with its need; only an explicit 'false' skips.
     expect(jobs['desktop']?.if).toBe(
-      "${{ !cancelled() && needs.desktop-scope.outputs.desktop != 'false' }}",
+      "${{ !cancelled() && needs.desktop-scope.outputs.desktop != 'false' && needs.release-scope.outputs.release_only != 'true' }}",
     );
     expect(jobs['desktop']?.['runs-on']).toBe('macos-15');
     const scope = jobs['desktop-scope'];
