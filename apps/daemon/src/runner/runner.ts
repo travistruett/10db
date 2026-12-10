@@ -1526,6 +1526,9 @@ interface UncommittedAsks {
   unproven: number;
 }
 
+/** Frees one thing a session took. */
+type Release = () => void | Promise<void>;
+
 /** The band a session runs. `kept` is whether its conversation has kept its context once. */
 interface SessionBand {
   readonly lines: BandLines;
@@ -4275,24 +4278,23 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * A QA step's lease on its copy's app outlives the throws between the hold and the session's own cleanup,
-   * so it is released here whatever the session does; releasing is idempotent.
+   * A session takes things before its event loop's `finally` stands to free them: a QA step's lease on
+   * its copy's app, the account's start, the lane's temp dir, the agent's process. Each is added to
+   * `held` as it is taken, and a throw frees them newest first, so the process is gone before its temp
+   * dir is. Each release is safe to run twice and never rejects. A `return` before the loop releases
+   * for itself.
    */
   async function runSession(id: WorkstreamId, ctl: Control): Promise<Outcome> {
-    const qaLease = { release: (): void => undefined };
+    const held: Release[] = [];
     try {
-      return await runSessionBody(id, ctl, qaLease);
+      return await runSessionBody(id, ctl, held);
     } catch (error) {
-      qaLease.release();
+      for (const release of held.reverse()) await release();
       throw error;
     }
   }
 
-  async function runSessionBody(
-    id: WorkstreamId,
-    ctl: Control,
-    qaLease: { release: () => void },
-  ): Promise<Outcome> {
+  async function runSessionBody(id: WorkstreamId, ctl: Control, held: Release[]): Promise<Outcome> {
     const row = withFreshFixEscalated(id, ctl);
     // An onboarding repair's session reaches no Docker: its sandbox and its judge are told the project has none on,
     // so a `docker` call is refused. It proves only through `prove_app`, which runs in a copy of the runtime's.
@@ -4722,7 +4724,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const releaseQaApp = (): void => {
       if (qaApp?.kind === 'held') qaApp.lease.release();
     };
-    qaLease.release = releaseQaApp;
+    held.push(releaseQaApp);
     const stoppedInHold = stopRequested(ctl);
     if (stoppedInHold) {
       releaseQaApp();
@@ -4733,16 +4735,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       return { kind: 'moved' };
     }
     // A subscription's sessions start one at a time until the OAuth refresh race is ruled out.
-    let releaseStart: () => void;
-    try {
-      releaseStart =
-        account.kind === AccountKind.ClaudeSubscription
-          ? await opts.startGate.acquire(account.id)
-          : () => undefined;
-    } catch (error) {
-      releaseQaApp();
-      throw error;
-    }
+    const releaseStart =
+      account.kind === AccountKind.ClaudeSubscription
+        ? await opts.startGate.acquire(account.id)
+        : () => undefined;
+    held.push(releaseStart);
     // Where Claude Code keeps this account's sessions, and with them each one's saved tool results.
     const configDir = sessionConfigDir(agent.harness, launch.env, homedir());
     let laneSession: LaneSession | null = null;
@@ -4834,6 +4831,21 @@ export function createRunner(opts: RunnerOptions): Runner {
         throw error;
       }
     }
+    if (laneSession) opts.laneTempDirs?.set(id, laneSession.tmpDir);
+    /** Never rejects: a temp dir that stays is logged, and the next start's sweep takes it. */
+    const dispose = async (): Promise<void> => {
+      opts.laneTempDirs?.delete(id);
+      releaseQaApp();
+      try {
+        await laneSession?.dispose();
+      } catch (error) {
+        opts.logger.warn(
+          { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+          'the lane temp directory could not be removed',
+        );
+      }
+    };
+    held.push(dispose);
     // A stdio server runs only under the lane sandbox; with none, or with a sandbox it can't have,
     // it is left out and named.
     const sandboxFailures = laneSession?.mcpFailures ?? [];
@@ -5039,20 +5051,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       );
     };
     let saidLeftAutoMode = false;
-    if (laneSession) opts.laneTempDirs?.set(id, laneSession.tmpDir);
-    /** Never rejects: a temp dir that stays is logged, and the next start's sweep takes it. */
-    const dispose = async (): Promise<void> => {
-      opts.laneTempDirs?.delete(id);
-      releaseQaApp();
-      try {
-        await laneSession?.dispose();
-      } catch (error) {
-        opts.logger.warn(
-          { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
-          'the lane temp directory could not be removed',
-        );
-      }
-    };
     const stopping = stopRequested(ctl);
     if (stopping) {
       await dispose();
@@ -6028,6 +6026,13 @@ export function createRunner(opts: RunnerOptions): Runner {
       throw error;
     }
     ctl.handle = handle;
+    held.push(async () => {
+      ctl.handle = null;
+      ctl.requestHandoff = null;
+      ctl.messages = null;
+      await handle.stop().catch(() => undefined);
+      await stopLaneProcesses(laneSession, id, opts.logger);
+    });
     // A page's session streams into its task's conversation (sessions spec §6.1): its replies, its
     // thinking and its calls are the conversation's items, stored by the library as they finish.
     let items: { readonly recorder: ItemRecorder; readonly unserve: () => void } | null = null;
@@ -6953,6 +6958,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       await stopLaneProcesses(laneSession, id, opts.logger);
       // Only once the lane process is gone: a command still running could swap a part of the tree.
       await dispose();
+      // All of it is freed: a throw from here on has nothing left to release.
+      held.length = 0;
       writes.end();
       ctl.handle = null;
       ctl.requestHandoff = null;
