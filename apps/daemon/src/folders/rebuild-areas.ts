@@ -9,7 +9,7 @@ import {
   type WorkbenchSetupAreas,
 } from '@10db/contracts';
 import { globReaches } from './area-candidates';
-import { pageLabels } from './page-names';
+import { withPageLabels, type PageHint } from './page-names';
 
 // Workbench setup: the project's areas rebuilt from the repository, every page with its code, the
 // code pages share marked shared, and only the areas open tasks name kept as they are.
@@ -86,22 +86,12 @@ const sameArea = (one: AreaDef, other: AreaDef): boolean =>
 const sameList = (one: readonly AreaDef[], other: readonly AreaDef[]): boolean =>
   one.length === other.length && one.every((a) => other.some((b) => sameArea(a, b)));
 
-/** `area` with a label when it has none and `from` guesses one; a label already there stays. */
-function withLabel(area: AreaDef, from: { readonly label?: string | undefined }): AreaDef {
-  const label = area.label ?? from.label;
-  return label === undefined ? area : { ...area, label };
-}
-
-const PageLabelMax = 40;
-
-/** A page's label when it differs from its name as pageLabel capitalises it; a label that says no more is left off. */
-function shown(name: string, label: string | undefined): string | undefined {
-  return label === undefined ||
-    label.length > PageLabelMax ||
-    label === `${name.charAt(0).toUpperCase()}${name.slice(1)}`
-    ? undefined
-    : label;
-}
+/** What the found `page` says of the label of the area `name`; its words only when it has that name. */
+const hintOf = (page: PlannedPage, name: string): PageHint => ({
+  stem: page.name === name ? page.stem : undefined,
+  route: page.route,
+  label: page.label,
+});
 
 /** The files of `files` that `area`'s globs match. */
 const filesOf = (area: AreaDef, files: readonly string[]): string[] =>
@@ -121,7 +111,8 @@ function holdsScreen(area: AreaDef, page: PlannedPage, files: readonly string[])
  * folder, is kept as shared code, with the same globs. Then the pages, then the other areas: one with no role whose files kept areas already hold
  * goes, one a page holds whole goes, one a page overlaps is marked shared, and a name a kept area or
  * hazard has is made unique. A list the project would refuse loses its last page, with the words,
- * until it is valid. A list that is the project's own is answered with no page. Pure.
+ * until it is valid. Then the pages left are labelled (`withPageLabels`), kept and new alike, so one
+ * left out holds no name. A list that is the project's own is answered with no page. Pure.
  */
 export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
   // A kept area's split stays a row the builder ticks: its parts' names are reserved, and it is
@@ -139,11 +130,8 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
   }
   const used = new Set([...input.hazards, ...splits.flatMap((row) => row.into.map((a) => a.name))]);
   const skipped = [...input.skipped];
-  /** The page the setup found for a kept page area, by name or route: its guessed label. */
-  const guessFor = (area: AreaDef): { readonly label?: string } =>
-    input.pages.find(
-      (p) => p.name === area.name || (area.route !== undefined && p.route === area.route),
-    ) ?? {};
+  /** What each page's label is made from, by area name. */
+  const hints = new Map<string, PageHint>();
   const keptReasons: { name: string; reason: string }[] = [];
   const kept: AreaDef[] = [];
   const pending = [...input.pages];
@@ -174,7 +162,12 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
     const page =
       area.role === undefined ? pending.find((p) => isRouteFolderOf(area.globs, p)) : undefined;
     if (page === undefined) {
-      kept.push(area.role === AreaRole.Page ? withLabel({ ...area }, guessFor(area)) : { ...area });
+      // The page the setup found for a kept page area, by name or route.
+      const found = input.pages.find(
+        (p) => p.name === area.name || (area.route !== undefined && p.route === area.route),
+      );
+      if (found !== undefined) hints.set(area.name, hintOf(found, area.name));
+      kept.push({ ...area });
       keptReasons.push({ name: area.name, reason });
       continue;
     }
@@ -187,7 +180,8 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
       globs: [...new Set([...area.globs, ...page.takenGlobs])],
       role: AreaRole.Page,
     };
-    kept.push(withLabel(page.route === undefined ? grown : { ...grown, route: page.route }, page));
+    hints.set(area.name, hintOf(page, area.name));
+    kept.push(page.route === undefined ? grown : { ...grown, route: page.route });
     keptReasons.push({
       name: area.name,
       reason: `${reason}; it becomes the page${page.route === undefined ? '' : ` at ${page.route}`}`,
@@ -195,16 +189,8 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
   }
 
   const keptPages = kept.filter((a) => a.role === AreaRole.Page);
-  // What the builder reads a new page by: its words, told apart from every area it could be taken for.
-  const labelled = pageLabels(
-    pending,
-    [...kept, ...input.others]
-      .filter((a) => a.role !== AreaRole.Page)
-      .map((a) => a.name)
-      .concat(keptPages.map((a) => a.label ?? a.name)),
-  );
   const pages: AreaDef[] = [];
-  for (const [at, page] of pending.entries()) {
+  for (const page of pending) {
     const clash = keptPages.find((k) => overlaps(page.routeGlobs, k.globs));
     if (clash !== undefined) {
       skipped.push({
@@ -220,15 +206,16 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
       globs: [...new Set([...page.routeGlobs, ...taken])],
       role: AreaRole.Page,
     };
-    // A label the builder set stays; a page with none gets the guess. So does an address the builder
-    // gave a page whose files show none.
+    // A label the builder set stays, as does an address the builder gave a page whose files show
+    // none.
     const own = input.existing.find((e) => e.role === AreaRole.Page && e.name === name);
     const route = page.route ?? own?.route;
-    pages.push(
-      withLabel(route === undefined ? area : { ...area, route }, {
-        label: own?.label ?? shown(name, labelled[at]) ?? page.label,
-      }),
-    );
+    hints.set(name, { stem: page.stem ?? page.name, route, label: page.label });
+    pages.push({
+      ...area,
+      ...(route === undefined ? {} : { route }),
+      ...(own?.label === undefined ? {} : { label: own.label }),
+    });
   }
 
   const keptFiles = new Set(kept.flatMap((a) => filesOf(a, input.files)));
@@ -268,6 +255,7 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
     });
     problem = setupAreasProblem(proposed, input.hazards);
   }
+  proposed = withPageLabels(proposed, input.existing, hints);
   // A rebuild that finds no page has nothing to offer the Workbench: the project keeps its own list.
   const noPage = !proposed.some((a) => a.role === AreaRole.Page);
   if (problem !== null || noPage || sameList(proposed, input.existing))

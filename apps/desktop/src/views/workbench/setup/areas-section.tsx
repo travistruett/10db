@@ -7,6 +7,7 @@ import {
   type WorkbenchSetupAreas,
 } from '@10db/contracts';
 import {
+  Box,
   Button,
   Checkbox,
   Code,
@@ -265,6 +266,19 @@ export interface AreasSectionProps {
   readonly rebuilding: boolean;
 }
 
+/** A line per page the rebuild reads by another name: "my-settings → My Settings". */
+export function RenameList({ renames }: { readonly renames: readonly Rename[] }) {
+  return (
+    <Stack gap={4}>
+      {renames.map((rename) => (
+        <Text key={rename.from} size="sm" c="dimmed">
+          {`${rename.from} → ${rename.to}`}
+        </Text>
+      ))}
+    </Stack>
+  );
+}
+
 /** One folded list under the changes: its name and count, opened in place. */
 const Fold = {
   Kept: 'kept',
@@ -361,13 +375,9 @@ export function AreasSection({
             </Stack>
           </Collapse>
           <Collapse expanded={open === Fold.Renamed} id={`${id}-${Fold.Renamed}`}>
-            <Stack gap={4} pl="xs">
-              {renames.map((rename) => (
-                <Text key={rename.from} size="sm" c="dimmed">
-                  {`${rename.from} → ${rename.to}`}
-                </Text>
-              ))}
-            </Stack>
+            <Box pl="xs">
+              <RenameList renames={renames} />
+            </Box>
           </Collapse>
           <Collapse expanded={open === Fold.LeftOut} id={`${id}-${Fold.LeftOut}`}>
             <Stack gap={4} pl="xs">

@@ -1,4 +1,10 @@
-import { AreaRole, SettingField, type AreaDef, type WorkbenchSetupDto } from '@10db/contracts';
+import {
+  AreaRole,
+  SettingField,
+  withoutPages,
+  type AreaDef,
+  type WorkbenchSetupDto,
+} from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   addPagesPatch,
@@ -6,6 +12,7 @@ import {
   areasSummary,
   leftOutAfter,
   newPagesOf,
+  relabelOf,
   setUpCount,
   settledSetup,
   setupPatch,
@@ -224,6 +231,23 @@ describe('a label difference', () => {
     expect(areasChanged(PROPOSED, PROPOSED)).toBe(false);
     const setup = { ...SETUP, areas: { ...SETUP.areas, proposed: labelled, pages: [] } };
     expect(setupPatch(setup, PROPOSED, [], {})?.areas).toEqual(labelled);
+  });
+
+  it('is offered alone only when labels are all that would change, past the pages left out', () => {
+    const had = PROPOSED.filter((a) => a.name !== 'inbox');
+    const labelled = PROPOSED.map((a) => (a.name === 'board' ? { ...a, label: 'Work' } : a));
+    const inbox = SETUP.areas.pages.filter((p) => p.name === 'inbox');
+    const setup = { ...SETUP, areas: { ...SETUP.areas, proposed: labelled, pages: inbox } };
+    // The rename alone is saved: the page left out stays out.
+    expect(relabelOf(setup, had, ['inbox'])).toEqual(labelled.filter((a) => a.name !== 'inbox'));
+    // A page unticked in setup was saved folded into a plain area, which stays as it is.
+    const folded = withoutPages(PROPOSED, ['inbox'], inbox);
+    expect(relabelOf(setup, folded, ['inbox'])).toEqual(withoutPages(labelled, ['inbox'], inbox));
+    // A page still to be added, a changed path, or no new label is no rename.
+    expect(relabelOf(setup, had, [])).toBeNull();
+    const moved = had.map((a) => (a.name === 'backend' ? { ...a, globs: ['server/**'] } : a));
+    expect(relabelOf(setup, moved, ['inbox'])).toBeNull();
+    expect(relabelOf({ ...SETUP, areas: { ...SETUP.areas, pages: [] } }, PROPOSED, [])).toBeNull();
   });
 });
 
