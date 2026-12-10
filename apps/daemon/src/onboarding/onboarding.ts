@@ -35,6 +35,7 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
+  autoEnableDocker,
   getBatch,
   getProject,
   insertTask,
@@ -338,10 +339,17 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       if (settled !== null) deps.ended?.(projectId, runDto(settled, deps.clock.now()));
       return;
     }
+    // A compose project needs Docker to start its stack: set up turns it on, unless the builder turned it off.
+    // A repair's go-on is not a setup's start, and the base is what decides.
+    const dockerTurnedOn =
+      !fromBranch &&
+      facts.compose.length > 0 &&
+      deps.state.write((ctx) => autoEnableDocker(ctx, projectId)) !== null;
     // The proof follows at once: the Copy row is the one running.
     save({
       ...record,
       ...found,
+      dockerTurnedOn: record.dockerTurnedOn || dockerTurnedOn,
       state: OnboardingState.Proving,
       facts: [...draft.facts],
       rows: withRow(read, OnboardingStep.Copy, {
@@ -364,7 +372,11 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
               ...row,
               state: update.state,
               startedAt: update.startedAt ?? row.startedAt,
-              lastLine: update.lastLine === '' ? row.lastLine : update.lastLine,
+              // A failed row says what failed, never the line it showed while it ran.
+              lastLine:
+                update.lastLine === '' && update.state !== OnboardingRowState.Failed
+                  ? row.lastLine
+                  : update.lastLine,
             }
           : row,
       ),

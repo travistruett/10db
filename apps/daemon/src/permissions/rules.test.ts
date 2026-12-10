@@ -471,6 +471,7 @@ describe('matchPermissionRule', () => {
     pattern,
     sourceInboxId: null,
     foundIn: null,
+    source: null,
     createdAt: '2026-10-13T12:00:00.000Z',
   });
   const match = (toolName: string, input: unknown, rules: PermissionRuleDto[]): boolean =>
@@ -870,6 +871,7 @@ describe('a project rule for every tool an approved MCP server listed', () => {
     pattern,
     sourceInboxId: null,
     foundIn: null,
+    source: null,
     createdAt: '2026-11-05T12:00:00.000Z',
   });
   const COST = 'mcp__aws-billing__cost-explorer';

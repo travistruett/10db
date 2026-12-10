@@ -97,6 +97,25 @@ export interface UnlistedContext {
   readonly project: ProjectDto;
   readonly step: OnboardingStep;
   readonly sentence: string;
+  /** The command of the step that was refused; empty when the step has none (the copy's cut, the page). */
+  readonly command: string;
+}
+
+/** The command a step runs, as the draft names it. */
+function commandOf(file: ProjectFileActions, step: OnboardingStep): string {
+  switch (step) {
+    case OnboardingStep.Setup:
+      return file.setup?.command ?? '';
+    case OnboardingStep.Start:
+      return file.app?.command ?? '';
+    case OnboardingStep.SignIn:
+      return file.signIn?.command ?? '';
+    case OnboardingStep.Read:
+    case OnboardingStep.Copy:
+    case OnboardingStep.Page:
+    case OnboardingStep.CleanUp:
+      return '';
+  }
 }
 
 /** The automatic retries of a proof whose copy was refused hosts. */
@@ -522,6 +541,7 @@ export function createProver(deps: ProverDeps): Prover {
               project: input.project,
               step: failure.step,
               sentence: failure.sentence,
+              command: commandOf(input.file, failure.step),
             })) ?? []);
       signal.throwIfAborted();
       for (const host of judged)

@@ -8,6 +8,14 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { FakeCamera } from '../../test/fake-camera';
 import { tempDir } from '../../test/fixtures';
 import { createFolderHold } from '../folder-hold';
+import {
+  allowHostsForBuilder,
+  allowNetworkHost,
+  keepSetupHosts,
+  listNetworkHosts,
+  removedNetworkHosts,
+  removeNetworkHost,
+} from '../permissions';
 import type { GateRunner } from '../verify';
 import { silentLogger } from '../log';
 import { baseHasFile, createOnboarding, createProver, createRunHosts, leftoversOf } from './index';
@@ -115,6 +123,7 @@ function daemon(camera: FakeCamera, takenOver: string | null = null, refused: st
     prover: createProver({
       runHosts,
       baseHas: (project) => baseHasFile(h.git, project),
+      removedHosts: (projectId) => removedNetworkHosts(h.store.db, projectId),
       runtime,
       // The Mac's processes are not ours: nothing is listening and nothing works in the copy.
       leftovers: (copy) => leftoversOf({ lsof: () => Promise.resolve('') }, copy),
@@ -265,5 +274,41 @@ describe('A copy refused a host', () => {
     expect(run?.failure?.blockedHosts).toEqual(['evil.example.com']);
     expect(run?.runHosts).toEqual([]);
     expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
+  });
+
+  it('never re-allows a host the builder removed, and shows the failure with it named', async () => {
+    seedFile(`echo pulling ${HUB}`);
+    h.teammatePush('main', 'Dockerfile', 'FROM node\n');
+    h.git$('fetch', 'origin');
+    allowNetworkHost(h.state, h.project.id, HUB);
+    removeNetworkHost(h.state, h.project.id, HUB);
+    const { onboarding } = daemon(new FakeCamera(), null, [HUB]);
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Failed), 'the failure');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.failure?.blockedHosts).toEqual([HUB]);
+    expect(run?.runHosts.map((host) => host.host)).not.toContain(HUB);
+    // The round's line does not stay on the row that failed.
+    expect(run?.rows.find((row) => row.step === 'setup')?.lastLine).toBe('');
+    // The round's line does not stay on the row that failed.
+    expect(run?.rows.find((row) => row.step === 'setup')?.lastLine).toBe('');
+  });
+
+  it('keeps a proved run’s hosts as setup rules, and the builder’s Allow as builder rules that clear a removal', () => {
+    allowNetworkHost(h.state, h.project.id, HUB);
+    removeNetworkHost(h.state, h.project.id, HUB);
+    expect(removedNetworkHosts(h.store.db, h.project.id)).toEqual([HUB]);
+    // Commit's keep skips a host the builder removed.
+    keepSetupHosts(h.state, h.project.id, [HUB, 'auth.docker.io']);
+    expect(listNetworkHosts(h.store.db, h.project.id).map((e) => [e.host, e.source.kind])).toEqual([
+      ['auth.docker.io', 'setup'],
+    ]);
+    // The builder's own Allow is theirs, and brings the host back.
+    allowHostsForBuilder(h.state, h.project.id, [HUB]);
+    expect(removedNetworkHosts(h.store.db, h.project.id)).toEqual([]);
+    expect(
+      listNetworkHosts(h.store.db, h.project.id).find((e) => e.host === HUB)?.source.kind,
+    ).toBe('builder');
   });
 });

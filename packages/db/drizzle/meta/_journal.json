@@ -1268,6 +1268,13 @@
       "when": 1796785918588,
       "tag": "0180_lonely_ted_forrester",
       "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "6",
+      "when": 1796920613684,
+      "tag": "0181_funny_betty_ross",
+      "breakpoints": true
     }
   ]
 }

@@ -792,11 +792,13 @@ import {
 } from '../evals';
 import { droppingEdgeWrite, droppingWrite } from './release-dependents';
 import { runLsof } from '../lsof';
+import { removedNetworkHosts } from '../permissions';
 import {
   createOnboarding,
   baseHasFile,
   createProver,
   createRunHosts,
+  createUnlistedHostJudge,
   createRepair,
   leftoversOf,
   onboardingTools,
@@ -4734,6 +4736,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       clock,
       runHosts: onboardingHosts,
       baseHas: (project) => baseHasFile(git, project),
+      decideUnlisted: createUnlistedHostJudge({ judge }),
+      removedHosts: (projectId) => removedNetworkHosts(state.db, projectId),
     }),
   });
   onboardingOfFiles = onboarding;
