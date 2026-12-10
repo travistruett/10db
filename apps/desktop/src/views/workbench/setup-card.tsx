@@ -10,6 +10,7 @@ import {
 import { elapsedWords } from '../onboarding/elapsed-words';
 import { Mark, summaryOf } from '../onboarding/rows';
 import { appNeedsSetup } from '../onboarding/work-it-out-line';
+import { stoppedAt } from '../onboarding/stopped-at';
 import type { ProjectViewDto } from '@10db/contracts';
 
 /** Whether a project's app still needs setting up, read live: false until the statuses are read. */
@@ -88,20 +89,25 @@ export function SetupCard({
             </Button>
           </Group>
         ) : failed ? (
-          <Group gap="sm" justify="space-between" wrap="nowrap">
-            <Text size="sm" lineClamp={2}>
-              {run.failure?.sentence ?? 'App setup failed.'}
+          <>
+            <Text size="sm" c="dimmed">
+              {stoppedAt(run.failure?.step ?? null)} The checklist has the details.
             </Text>
-            <Button
-              loading={actions.retry.isPending}
-              onClick={() => {
-                actions.retry.mutate();
-                showChecklist();
-              }}
-            >
-              Set Up Again
-            </Button>
-          </Group>
+            <Group gap="sm">
+              <Button
+                loading={actions.retry.isPending}
+                onClick={() => {
+                  actions.retry.mutate();
+                  showChecklist();
+                }}
+              >
+                Set Up Again
+              </Button>
+              <Button variant="default" onClick={showChecklist}>
+                Open Checklist
+              </Button>
+            </Group>
+          </>
         ) : (
           <>
             <Text size="sm" c="dimmed">
