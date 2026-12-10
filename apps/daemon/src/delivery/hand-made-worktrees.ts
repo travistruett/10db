@@ -12,6 +12,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import {
+  existsAsEntry,
   handMadeWorktreeFolders,
   samePath,
   skippedBySpotlightByName,
@@ -21,7 +22,7 @@ import {
 import { githubRepoOf, PrState } from '../github';
 import type { InboxService } from '../inbox';
 import { looseWork } from './build-output';
-import { detailOf, WorktreeChoice } from './cards';
+import { detailOf, keptWorktreeKey, WorktreeChoice } from './cards';
 import { haveCommit } from './branch-sweep';
 import { ghCall, post, raise, withdraw, type DeliveryContext } from './context';
 import {
@@ -141,6 +142,7 @@ export async function offerHandMadeFolders(
   signal: AbortSignal,
 ): Promise<void> {
   closeGoneMergedWorktreeCards(ctx.state.db, ctx.inbox);
+  closeGoneOrphanWorktreeCards(ctx.state.db, ctx.inbox);
   for (const project of listActiveProjects(ctx.state.db)) {
     if (project.delivery !== Delivery.PullRequest || !existsSync(project.repoPath)) continue;
     withdraw(
@@ -258,6 +260,38 @@ export function closeGoneMergedWorktreeCards(
     const paths = mergedCardPaths(getInboxItem(db, row.id));
     if (paths === null || paths.some((path) => existsSync(path))) continue;
     inbox.resolve(row.id, WORKTREES_GONE_REASON);
+    closed += 1;
+  }
+  return closed;
+}
+
+/** The reason an orphaned-worktree card closes by itself. */
+const ORPHAN_GONE_REASON = 'The worktree no longer exists.';
+
+/** The path an orphaned-worktree card's fold key names, or null for any other key. */
+function orphanCardPath(foldKey: string | null): string | null {
+  if (foldKey === null) return null;
+  for (const make of [keptWorktreeKey.orphanChanges, keptWorktreeKey.orphanIgnored]) {
+    const prefix = make('');
+    if (foldKey.startsWith(prefix)) return foldKey.slice(prefix.length);
+  }
+  return null;
+}
+
+/**
+ * Closes each open orphaned-worktree card (changes kept, or git-ignored files kept) whose path is no
+ * longer on disk: the folder was removed outside 10db, so there is nothing left to keep or remove.
+ * Returns how many closed.
+ */
+export function closeGoneOrphanWorktreeCards(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+): number {
+  let closed = 0;
+  for (const row of listOpenFlagRows(db)) {
+    const path = orphanCardPath(row.foldKey);
+    if (path === null || path === '' || existsAsEntry(path)) continue;
+    inbox.resolve(row.id, ORPHAN_GONE_REASON);
     closed += 1;
   }
   return closed;

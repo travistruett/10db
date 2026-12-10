@@ -318,6 +318,7 @@ import {
   keptRoot,
   closeFinishedSkippedCards,
   resolveCoveredFindingCards,
+  resolveFinishedAssumptionCards,
   resolveFinishedFailedCards,
   resolveRerunFailedCards,
   resolveOverBatchCards,
@@ -325,6 +326,7 @@ import {
   settleLeftOutByReviewCards,
   runSecondReviews,
   closeGoneMergedWorktreeCards,
+  closeGoneOrphanWorktreeCards,
   countPrunedBackups,
   createFinishedWorkSweep,
   createHandMadeFolderLook,
@@ -3536,6 +3538,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
       resolveFinishedFailedCards(state.db, inbox);
+      resolveFinishedAssumptionCards(state.db, inbox);
       resolveRerunFailedCards(state.db, inbox);
       resolveCoveredFindingCards(state.db, inbox);
       // A fix task that was cancelled leaves its run's checks with no attempt: that run raises its card now.
@@ -3605,8 +3608,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const closedAtStart =
     closeFinishedSkippedCards(state.db, inbox) +
     closeGoneMergedWorktreeCards(state.db, inbox) +
+    closeGoneOrphanWorktreeCards(state.db, inbox) +
     resolveOverBatchCards(state.db, inbox) +
     resolveFinishedFailedCards(state.db, inbox) +
+    resolveFinishedAssumptionCards(state.db, inbox) +
     resolveRerunFailedCards(state.db, inbox) +
     resolveCoveredFindingCards(state.db, inbox) +
     accounts.closeIdleStartCards(waitsToStart) +

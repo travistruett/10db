@@ -1,5 +1,6 @@
 import {
   AcceptanceDetail,
+  ASSUMED_OPTION_DETAIL,
   AcceptanceVerdict,
   BatchState,
   InboxKind,
@@ -292,6 +293,44 @@ export function resolveRerunFailedCards(
     });
     if (!newer) continue;
     inbox.resolve(item.id, 'The task has a newer run');
+    closed += 1;
+  }
+  return closed;
+}
+
+/**
+ * Closes every open question card whose lane went ahead on an option (`detail.assumedOption`) once the task
+ * of its workstream is done or closed: the work it asked about has landed or is gone, and the builder
+ * overrides by filing a task. A question with no assumed option holds a run and is never touched. Returns
+ * how many it closed.
+ */
+export function resolveFinishedAssumptionCards(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+): number {
+  let closed = 0;
+  for (const item of listInbox(db, { states: [InboxState.Open] })) {
+    if (item.kind !== InboxKind.Question) continue;
+    const assumed = item.detail?.[ASSUMED_OPTION_DETAIL];
+    const target = item.targets[0];
+    if (typeof assumed !== 'string' || target === undefined) continue;
+    let status: TaskStatus;
+    try {
+      status = getTask(db, getWorkstreamRow(db, target.workstreamId).taskId).status;
+    } catch (error) {
+      if (error instanceof NotFoundError) continue;
+      throw error;
+    }
+    switch (status) {
+      case TaskStatus.Open:
+        continue;
+      case TaskStatus.Done:
+        inbox.resolve(item.id, `Landed with "${assumed}"`);
+        break;
+      case TaskStatus.Cancelled:
+        inbox.resolve(item.id, 'The task was closed');
+        break;
+    }
     closed += 1;
   }
   return closed;
