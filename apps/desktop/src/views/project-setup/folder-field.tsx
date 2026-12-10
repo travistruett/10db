@@ -143,9 +143,7 @@ function ChosenFolder({
             <Text ff="monospace" size="sm" style={{ wordBreak: 'break-all' }}>
               {state.kind === 'ready' ? state.root : state.path}
             </Text>
-            {state.kind === 'inspecting' ? (
-              <Loader size="xs" aria-label="Inspecting the folder" />
-            ) : null}
+            {state.kind === 'inspecting' ? <Loader size="xs" aria-hidden /> : null}
             <Button size="xs" variant="default" onClick={choose}>
               Change
             </Button>

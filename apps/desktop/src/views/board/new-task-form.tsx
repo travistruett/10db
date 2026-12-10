@@ -131,7 +131,7 @@ export function NewTaskForm({
     <form id={formId} onSubmit={submit} noValidate>
       <Stack>
         <WhereWorkRuns project={project} tasks={TasksMade.One} />
-        <TitleField value={title} onChange={setTitle} />
+        <TitleField value={title} onChange={setTitle} focusOnOpen />
         <WhyField value={why} onChange={setWhy} />
         <Textarea
           label="Description"

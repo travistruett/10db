@@ -41,7 +41,7 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
   // While this checklist is drawn, the run's end is not also told by a toast.
   useEffect(() => showChecklist(projectId), [projectId]);
 
-  if (run.isPending) return <Loader size="sm" aria-label="Reading the checklist" />;
+  if (run.isPending) return <Loader size="sm" role="status" aria-label="Reading the checklist" />;
   if (run.isError)
     return (
       <Text size="sm" c="red" role="alert">
