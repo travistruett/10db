@@ -193,7 +193,14 @@ const IN_FLIGHT: readonly OnboardingState[] = [
 ];
 
 /** How a repair session's tool ended it. */
-type LaneEnd = { readonly kind: 'proved' } | { readonly kind: 'cannot'; readonly words: string };
+type LaneEnd =
+  | { readonly kind: 'proved' }
+  | {
+      readonly kind: 'cannot';
+      readonly words: string;
+      readonly headline: string;
+      readonly decide: string | null;
+    };
 
 /** Said to a repair session whose run is over, whatever it calls. */
 const LANE_ENDED_WORDS = 'The setup this session was part of has ended, so nothing was taken.';
@@ -522,7 +529,12 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
   }
 
   /** Ends a repairing run with the words the session left, at the row it was fixing. */
-  function failRepair(projectId: ProjectId, taskId: TaskId, sentence: string): void {
+  function failRepair(
+    projectId: ProjectId,
+    taskId: TaskId,
+    sentence: string,
+    said: { readonly headline: string; readonly decide: string | null } | null = null,
+  ): void {
     const record = readRecord(deps.state.db, projectId);
     if (record?.state !== OnboardingState.Repairing || record.repair?.taskId !== taskId) return;
     const step = record.failure?.step ?? OnboardingStep.Start;
@@ -545,8 +557,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         tail: record.failure?.tail ?? '',
         repairBlocked: null,
         blockedHosts: record.failure?.blockedHosts ?? [],
-        headline: null,
-        decide: null,
+        headline: said?.headline ?? null,
+        decide: said?.decide ?? null,
       },
     });
     deps.ended?.(
@@ -585,7 +597,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         case 'proved':
           return;
         case 'cannot':
-          failRepair(projectId, taskId, ended.words);
+          failRepair(projectId, taskId, ended.words, {
+            headline: ended.headline,
+            decide: ended.decide,
+          });
           return;
         case 'refused':
           failRepair(projectId, taskId, ended.words);
@@ -780,12 +795,16 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       wake === undefined
     )
       return LANE_ENDED_WORDS;
-    const words = [input.found, input.decide]
-      .map((text) => maskedProse(text.trim()))
-      .filter((text) => text !== '')
-      .join(' ');
-    wake({ kind: 'cannot', words: words === '' ? NO_PROOF_SENTENCE : words });
-    return 'Recorded. The builder is told what you found and what they decide. Your session ends now.';
+    const found = maskedProse(input.found.trim());
+    const headline = maskedProse(input.headline.trim());
+    const decide = maskedProse((input.decide ?? '').trim());
+    wake({
+      kind: 'cannot',
+      words: found === '' ? (headline === '' ? NO_PROOF_SENTENCE : headline) : found,
+      headline,
+      decide: decide === '' ? null : decide,
+    });
+    return 'Recorded. The builder is told what stopped you and what they decide. Your session ends now.';
   }
 
   /** Ends a repairing run's session whose run is being replaced: the branch and its commits stay. */
