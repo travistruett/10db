@@ -120,7 +120,14 @@ describe('rulesets', () => {
     // pr-title runs in a workflow of its own, so a title edit starts nothing else.
     expect(checks.map((c) => c.context)).toEqual([
       ...workflowCheckNames('.github/workflows/ci.yml').filter(
-        (name) => !['desktop-scope', 'test-report', 'test-report-post', 'rerun-e2e'].includes(name),
+        (name) =>
+          ![
+            'desktop-scope',
+            'release-scope',
+            'test-report',
+            'test-report-post',
+            'rerun-e2e',
+          ].includes(name),
       ),
       ...workflowCheckNames('.github/workflows/pr-title.yml'),
     ]);

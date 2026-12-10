@@ -30,11 +30,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether the change is only release-please's metadata, from the pull request's files and
+  # their patches (scripts/release-scope.mjs; decisions/2026-12-09-a-release-pull-request-skips-the-heavy-ci-jobs.md).
+  # Release-please rewrites its pull request after every merge to main, and each rewrite is a push here.
+  # The heavy jobs (gate-static, the test and e2e shards, desktop) still run, so the ruleset's check names
+  # all report, but skip their steps when this says `true`. A matrix job can't be skipped by its own `if`:
+  # a skipped matrix job reports one check named with the unexpanded expression, never `gate-test-1`, and
+  # the required check would wait forever. An empty output (this job failed) runs everything.
+  release-scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release_only: ${{ steps.scope.outputs.release_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-scope.mjs
+
   # The gate is split so that a pull request gets its first failure in minutes and each job can be
   # rerun alone (decisions/2026-11-06-ci-splits-the-gate-into-required-jobs.md). Each job is a required
   # check of its own, so 10db reads the failing job's log and cancelled state directly. Format and
   # lint run in policy, and Rust in desktop; `make gate` still runs every step in one place.
   gate-static:
+    needs: release-scope
+    # Runs even when release-scope failed, so every check name reports; its steps then run too.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -42,20 +72,27 @@ jobs:
     env:
       GATE_STEPS: typecheck build drift knip
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
         with:
           version: 2026.10.25
           install_args: node pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: bash scripts/gate.sh
-      - if: failure()
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        run: pnpm install --frozen-lockfile
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        run: bash scripts/gate.sh
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' && failure() }}
         run: for f in .gate/*.log; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done
 
   gate-test:
     name: gate-test-${{ matrix.shard }}
+    needs: release-scope
+    # Runs even when release-scope failed, so every check name reports; its steps then run too.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -76,10 +113,12 @@ jobs:
       TENDB_TEST_TIMINGS: .gate/test-timings.json
       TENDB_TEST_MODULE_CACHE: '1'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
         with:
           version: 2026.10.25
           # tests/repo runs here: the hook and policy tests spawn gitleaks, actionlint, zizmor and
@@ -87,19 +126,22 @@ jobs:
           install_args: node pnpm gitleaks actionlint zizmor lefthook
       # Vitest's module cache is keyed by file content and invalidated by the lockfile; a miss only
       # costs the transform it would have done anyway.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vitest-cache
           key: vitest-${{ matrix.shard }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: vitest-${{ matrix.shard }}-${{ hashFiles('pnpm-lock.yaml') }}-
-      - run: pnpm install --frozen-lockfile
-      - run: bash scripts/gate.sh
-      - if: failure()
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        run: pnpm install --frozen-lockfile
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        run: bash scripts/gate.sh
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' && failure() }}
         run: for f in .gate/*.log; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done
       # What test-report reads, on pull requests and, as the baseline, on main. This job is a
       # required check, so an upload that fails must not fail it. overwrite lets a rerun of the
       # job upload again.
-      - if: ${{ !cancelled() }}
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' && !cancelled() }}
         continue-on-error: true
         timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -113,6 +155,9 @@ jobs:
 
   gate-e2e:
     name: gate-e2e-${{ matrix.shard }}
+    needs: release-scope
+    # Runs even when release-scope failed, so every check name reports; its steps then run too.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -137,18 +182,22 @@ jobs:
       GATE_STEPS: e2e
       GATE_E2E_ARGS: --shard=${{ matrix.shard }}/2
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
         with:
           version: 2026.10.25
           install_args: node pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: bash scripts/gate.sh
-      - if: failure()
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        run: pnpm install --frozen-lockfile
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
+        run: bash scripts/gate.sh
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' && failure() }}
         run: for f in .gate/*.log; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done
-      - if: failure()
+      - if: ${{ needs.release-scope.outputs.release_only != 'true' && failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-test-results-${{ matrix.shard }}
@@ -185,12 +234,13 @@ jobs:
         run: node scripts/desktop-scope.mjs
 
   desktop:
-    needs: desktop-scope
+    needs: [desktop-scope, release-scope]
     # The required check. Skipped when no file of the change is one the job tests, which GitHub counts
     # as passing, and without taking a macOS runner. Runs when desktop-scope failed or was skipped
     # (its output is then empty), so a broken decision never hides a build. !cancelled() lets it
-    # evaluate after a failed need, which a plain `if` would not.
-    if: ${{ !cancelled() && needs.desktop-scope.outputs.desktop != 'false' }}
+    # evaluate after a failed need, which a plain `if` would not. A release-please pull request skips it
+    # too: its version bump in the Rust crate is checked by cargo-deny's `cargo metadata --locked`.
+    if: ${{ !cancelled() && needs.desktop-scope.outputs.desktop != 'false' && needs.release-scope.outputs.release_only != 'true' }}
     runs-on: macos-15
     # A cold Rust cache rebuilds the Tauri crate and its dependencies.
     timeout-minutes: 30
@@ -277,6 +327,9 @@ jobs:
         with:
           version: 2026.10.25
           install_args: rust cargo-deny
+      # A release-please pull request skips desktop, which would catch a Cargo.lock that its Cargo.toml
+      # version bump left out of step; this does, without building the crate.
+      - run: cargo metadata --locked --format-version 1 --manifest-path apps/desktop/src-tauri/Cargo.toml > /dev/null
       - run: make deny
 
   # Asks for the failed e2e jobs of a push to main to run once more, so a flaky browser test doesn't
@@ -327,9 +380,10 @@ jobs:
   # the code this job runs: it gets a read-only token, and the one job with write access runs
   # nothing from the checkout. A fork's token could not comment.
   test-report:
-    needs: gate-test
-    # An edit to a merged pull request runs on main's ref, where HEAD^1 is not its base.
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: [gate-test, release-scope]
+    # An edit to a merged pull request runs on main's ref, where HEAD^1 is not its base. A release-please
+    # pull request runs no tests, so it has no timings to report.
+    if: ${{ !cancelled() && needs.release-scope.outputs.release_only != 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
