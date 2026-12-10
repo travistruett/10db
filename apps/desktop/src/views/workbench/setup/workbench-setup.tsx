@@ -173,6 +173,7 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
   // A rebuild that changes nothing is not offered: no rebuild line, Apply for splits and settings alone.
   const rebuildOffered = areasChanged(setup.areas.proposed, project.areas);
   const splits = setup.areas.splits;
+  const splitsTicked = splits.filter((row) => !unticked.includes(row.from)).length;
   const offered = rebuildOffered || splits.length > 0;
   const areasOn = rebuildOffered && rebuild;
   const result = areasAfter(setup, project.areas, unticked, areasOn);
@@ -255,7 +256,11 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
                   setRenameOn(event.currentTarget.checked);
                 }}
                 label={`Rename ${renameCount}`}
-                description="Only their names change: your areas and tasks stay as they are."
+                description={
+                  splitsTicked === 0
+                    ? 'Only their names change: your areas and tasks stay as they are.'
+                    : `Their names change, and ${splitsTicked === 1 ? 'the split ticked below is' : `the ${String(splitsTicked)} splits ticked below are`} saved too, moving open tasks to the new areas.`
+                }
               />
               <ScrollArea.Autosize mah={200} pl={32}>
                 <RenameList renames={renames} />
@@ -335,7 +340,11 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
           >
             {reading
               ? 'Reading…'
-              : applyLabel(addedPages.length, renaming !== null && areasOn ? renames.length : 0)}
+              : applyLabel(
+                  addedPages.length,
+                  // With a split ticked Apply does more than rename, so it reads Apply.
+                  renaming !== null && areasOn && splitsTicked === 0 ? renames.length : 0,
+                )}
           </Button>
         </Group>
       </Stack>
