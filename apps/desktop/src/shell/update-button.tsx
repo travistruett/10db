@@ -10,6 +10,7 @@ import {
   updateDeadline,
   updateWaitsFor,
 } from '../views/settings/update-waits-for';
+import { ControlSize, TOOLBAR_CONTROL_PX } from './control-size';
 import { clockTime } from './relative';
 import { restingPointerRef } from './resting-pointer';
 
@@ -138,15 +139,25 @@ export function UpdateButton() {
         <HoverCard.Target>
           {note.press === Press.Control ? (
             <Button
-              size="compact-sm"
+              size={ControlSize.Toolbar}
+              variant="default"
               radius="xl"
-              color={note.color}
               loading={installNow.isPending}
               leftSection={
                 note.color === 'red' ? (
-                  <IconAlertCircle size={14} stroke={1.8} aria-hidden />
+                  <IconAlertCircle
+                    size={14}
+                    stroke={1.8}
+                    color="var(--mantine-color-red-6)"
+                    aria-hidden
+                  />
                 ) : (
-                  <IconDownload size={14} stroke={1.8} aria-hidden />
+                  <IconDownload
+                    size={14}
+                    stroke={1.8}
+                    color="var(--mantine-color-blue-5)"
+                    aria-hidden
+                  />
                 )
               }
               onClick={install}
@@ -161,7 +172,8 @@ export function UpdateButton() {
               aria-label={note.label}
               variant="light"
               color={note.color}
-              size="lg"
+              h={TOOLBAR_CONTROL_PX}
+              size="md"
               radius="xl"
               tt="none"
               fw={500}

@@ -14,7 +14,7 @@ export interface WorkItOutProps {
   readonly projectId: ProjectId;
   /** Where the checklist is drawn; the sentence under the heading follows it. */
   readonly place: 'add_project' | 'workbench' | 'settings';
-  /** Told when the builder presses Keep Going in the Background, so a dialog can close. */
+  /** Told when the builder presses Continue on a new project, so the dialog can close while setup runs on. */
   readonly onBackground?: () => void;
   /** Puts the checklist away; given where it is drawn inline, so the card closes itself. */
   readonly onHide?: () => void;
@@ -32,8 +32,8 @@ const HEADINGS: Readonly<Record<OnboardingState, string>> = {
 
 /**
  * The checklist for a project's app: what 10db read, each step of proving it in a throwaway copy with its live
- * line, then the proof or why it failed. It never blocks: Keep Going in the Background leaves the run to the
- * sidebar, the Inbox and a notification.
+ * line, then the proof or why it failed. It never blocks: setup runs on when the checklist closes, and a new
+ * project's Continue leaves it to the sidebar, the Inbox and a notification.
  */
 export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutProps) {
   const run = useOnboarding(projectId);
@@ -94,11 +94,7 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
           <CloseButton size="sm" aria-label="Hide App Setup" onClick={onHide} />
         )}
       </Group>
-      {running ? (
-        <Text size="sm" c="dimmed">
-          You can close this. 10db keeps going and shows the result on the project.
-        </Text>
-      ) : null}
+
       {proved ? (
         <Proof run={current} />
       ) : current.state === OnboardingState.NoApp ? (
@@ -135,19 +131,21 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
       {current.state === OnboardingState.Failed ? <Failure run={current} /> : null}
       {running ? (
         <Group gap="sm">
-          <Button
-            variant="default"
-            loading={actions.background.isPending}
-            onClick={() => {
-              actions.background.mutate();
-              onBackground?.();
-            }}
-          >
-            Keep Going in the Background
-          </Button>
+          {place === 'add_project' ? (
+            <Button
+              variant="default"
+              loading={actions.background.isPending}
+              onClick={() => {
+                actions.background.mutate();
+                onBackground?.();
+              }}
+            >
+              Continue
+            </Button>
+          ) : null}
           <Button
             variant="subtle"
-            color="red"
+            color="gray"
             loading={actions.stop.isPending}
             onClick={() => {
               actions.stop.mutate();

@@ -65,6 +65,12 @@ function join(words: readonly string[]): string {
 
 const sentenceCase = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
+/** "The app start hasn't been tried yet. Run Test in a Copy to try it.", or "them" for several. */
+function untriedSentence(intents: readonly AppCommandIntent[]): string {
+  const many = intents.length > 1;
+  return `The ${join(intents.map((i) => STEP_NOUN[i]))} ${many ? "haven't" : "hasn't"} been tried yet. Run Test in a Copy to try ${many ? 'them' : 'it'}.`;
+}
+
 function failing(
   step: AppPreviewStep,
   problem: string | null,
@@ -136,7 +142,7 @@ export function appPreviewHealth(inputs: AppPreviewHealthInputs): AppPreviewHeal
     return {
       state: AppPreviewHealthState.Unchecked,
       step: null,
-      sentence: `Not checked yet: ${join((waiting.length > 0 ? waiting : saved).map((i) => STEP_NOUN[i]))}. Test in a Copy checks them.`,
+      sentence: untriedSentence(waiting.length > 0 ? waiting : saved),
       tail: '',
       at: null,
     };

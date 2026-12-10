@@ -59,6 +59,8 @@ import { WorkItOutLine } from '../onboarding/work-it-out-line';
 import { HeldNoteAsk, OpenTheApp } from './open-app';
 import { RunningApps } from '../../shell/running-apps';
 import { StartPass } from './start-pass';
+import { SetupCard, useAppNeedsSetup } from './setup-card';
+import { useOnboarding } from '../../daemon/onboarding-queries';
 import type { WorkbenchSearch } from './workbench-search';
 
 /**
@@ -225,6 +227,8 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
   const opening = useMutation({
     mutationFn: (request: PassOpenRequest) => actions.start(request),
   });
+  const needsSetup = useAppNeedsSetup(project);
+  const setupRun = useOnboarding(project.id).data ?? null;
   const hasPages = project.areas.some((area) => area.role === AreaRole.Page);
   const loading = <PageLoading shape={PageLoadingShape.List} label="Loading the pages" />;
   // A pass already open, a task's pass of one among them, is shown even where the project names no page.
@@ -270,6 +274,21 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
           />
         ) : null}
       </Stack>
+    );
+  // Until the app is set up the start page is its setup and nothing else: no pass can start, so the pages wait. Once
+  // a setup has run, its checklist shows in full; before that, the card that starts it.
+  if (needsSetup && (live === null || !passHoldsTasks(live.pass.state)))
+    return (
+      <>
+        <TitleRow title="UI Workbench" meta={<ScopeBadge name={project.name} />} />
+        {search.workItOut === true ? null : setupRun === null ? (
+          <SetupCard project={project} open={false} />
+        ) : (
+          <Paper withBorder radius="md" p="md" aria-label="App Setup">
+            <WorkItOut projectId={project.id} place="workbench" />
+          </Paper>
+        )}
+      </>
     );
   // A pass that has closed and not settled is one line above the picker: the next pass may stack on it.
   if (live === null || !passHoldsTasks(live.pass.state))

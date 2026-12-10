@@ -77,11 +77,11 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await create.click();
 
   // Create returned at once and the step turned into the checklist: what 10db read shows while the app is
-  // being proved. Keep Going in the Background (still there, so the run has not ended) leaves the first run.
+  // being proved. Continue (still there, so the run has not ended) leaves the first run.
   const firstChecklist = page.locator('[data-onboarding-state]');
   await expect(firstChecklist.getByText('Read the repository')).toBeVisible();
   await expect(firstChecklist.getByText(/drafted one from the above/).first()).toBeVisible();
-  const keepGoing = firstChecklist.getByRole('button', { name: 'Keep Going in the Background' });
+  const keepGoing = firstChecklist.getByRole('button', { name: 'Continue', exact: true });
   await expect(keepGoing).toBeVisible();
   const posted = page.waitForResponse(
     (res) => res.request().method() === 'POST' && res.url().endsWith('/onboarding/background'),
@@ -102,11 +102,11 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   );
   await expect(page.getByRole('heading', { name: 'Welcome to 10db' })).toBeHidden();
 
-  // The run goes on behind the Board: the sidebar's ring shows it, then the red ring of its failure.
-  await expect(page.getByRole('img', { name: 'Setting up the app' })).toBeVisible();
-  await expect(page.getByRole('img', { name: "The app doesn't work" })).toBeVisible({
-    timeout: 120_000,
-  });
+  // The run goes on behind the Board: the sidebar's ring shows it and goes when the run ends. Its failure leaves no
+  // mark there, only the Inbox item below and the Workbench's start page.
+  const ring = page.getByRole('img', { name: 'Setting up the app' });
+  await expect(ring).toBeVisible();
+  await expect(ring).toHaveCount(0, { timeout: 120_000 });
   await page.goto('/settings/pages-and-pictures');
   const checklist = page.locator('[data-onboarding-state]');
   // The e2e daemon runs no browser, so the run ends at its start with a sentence and one Inbox item.

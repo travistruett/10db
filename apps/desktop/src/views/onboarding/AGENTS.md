@@ -20,9 +20,10 @@ buttons.
   loads) with its caption ("Home page · copy amber-fox at 843f148"); then a footer with the commit state on the left and
   Not Now, See the File and Commit 10db.json on the right (Not Now and Commit on a proved run only). Inline on the
   Workbench the card closes itself (`onHide`, the ✕ named Hide App Setup), so the start bar's line shows only while
-  it is closed. **Failure** (`failure.tsx`): the step, a sentence, the masked tail
-  and Set Up Again. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
-- **Never blocking.** Keep Going in the Background posts `background`; the end reaches the sidebar mark
-  (`shell/app-status-mark.tsx`, from `GET /app-status`), one Inbox item (`opens.to === 'onboarding'` opens the start
+  it is closed. **Failure** (`failure.tsx`): where it stopped in a few words
+  (`stopped-at.ts`, which the start page's setup card shares), the full sentence dimmed, the masked tail and Set Up
+  Again. A step whose panel has nothing to show stays closed and has no chevron. **NoApp** (`no-app.tsx`): the sentence and a link to App Commands.
+- **Never blocking.** Setup runs on when the checklist closes; a new project's Continue posts `background`. While
+  it runs the sidebar shows a ring (`shell/app-status-mark.tsx`, from `GET /app-status`); its end reaches one Inbox item (`opens.to === 'onboarding'` opens the start
   page's checklist) and `desktop/notify-onboarding.ts` (a toast in front, a macOS notification behind, nothing while the
   project's checklist is drawn). Nothing goes in the header.

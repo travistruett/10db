@@ -31,7 +31,7 @@ export function Mark({ state }: { readonly state: OnboardingRowState }) {
   switch (state) {
     case OnboardingRowState.Passed:
       return (
-        <Box c="green" aria-hidden>
+        <Box c="green" display="flex" aria-hidden>
           <IconCheck size={MARK} stroke={2} />
         </Box>
       );
@@ -39,19 +39,19 @@ export function Mark({ state }: { readonly state: OnboardingRowState }) {
       return <Loader size={MARK - 4} aria-hidden />;
     case OnboardingRowState.Fixing:
       return (
-        <Box c="violet" aria-hidden>
+        <Box c="violet" display="flex" aria-hidden>
           <IconTool size={MARK} stroke={1.8} />
         </Box>
       );
     case OnboardingRowState.Failed:
       return (
-        <Box c="red" aria-hidden>
+        <Box c="red" display="flex" aria-hidden>
           <IconX size={MARK} stroke={2} />
         </Box>
       );
     case OnboardingRowState.Skipped:
       return (
-        <Box c="dimmed" aria-hidden>
+        <Box c="dimmed" display="flex" aria-hidden>
           <IconMinus size={MARK} stroke={1.5} />
         </Box>
       );
@@ -102,6 +102,12 @@ export function summaryOf(row: OnboardingRow, run: OnboardingRunDto): string {
     return run.facts.map((fact) => fact.line).join(' · ');
   return '';
 }
+
+/** Whether the step's panel has anything to show: a step with nothing stays closed and has no chevron. */
+const hasDetail = (row: OnboardingRow, run: OnboardingRunDto): boolean =>
+  row.state === OnboardingRowState.Running ||
+  (row.state === OnboardingRowState.Fixing && row.repairSteps.length > 0) ||
+  (row.step === OnboardingStep.Read && run.facts.length > 0);
 
 /** Whether the step's panel opens by itself: a step that works or failed, until the builder says otherwise. */
 const opensItself = (state: OnboardingRowState): boolean =>
@@ -156,7 +162,8 @@ function Panel({ row, run }: { readonly row: OnboardingRow; readonly run: Onboar
  */
 export function Rows({ run }: { readonly run: OnboardingRunDto }) {
   const [chosen, setChosen] = useState<Readonly<Partial<Record<OnboardingStep, boolean>>>>({});
-  const isOpen = (row: OnboardingRow) => chosen[row.step] ?? opensItself(row.state);
+  const isOpen = (row: OnboardingRow) =>
+    hasDetail(row, run) && (chosen[row.step] ?? opensItself(row.state));
   return (
     <Accordion
       multiple
@@ -170,7 +177,10 @@ export function Rows({ run }: { readonly run: OnboardingRunDto }) {
     >
       {run.rows.map((row) => (
         <Accordion.Item key={row.step} value={row.step} data-step={row.step} data-state={row.state}>
-          <Accordion.Control icon={<Mark state={row.state} />}>
+          <Accordion.Control
+            icon={<Mark state={row.state} />}
+            chevron={hasDetail(row, run) ? undefined : <span />}
+          >
             <Group gap="sm" wrap="nowrap" justify="space-between">
               <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
                 <Text size="sm" fw={500} style={{ flexShrink: 0 }}>

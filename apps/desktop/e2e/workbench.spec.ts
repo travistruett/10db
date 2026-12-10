@@ -343,6 +343,9 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
     page.getByRole('checkbox', { name: 'Split server into 4 areas, one per package' }),
   ).toBeChecked();
   await page.getByRole('button', { name: APPLY }).click();
+  // The project's run proved a file but changed more than it: the app isn't worked out until the commit, and the
+  // start page shows its pages, which wait behind setup until a proof lands.
+  await seedProof(request, projectId, ['10db.json', 'server/start.sh']);
 
   // The start page's list of pages, narrow and dark, then wide.
   await page.setViewportSize({ width: 480, height: 900 });
@@ -379,8 +382,6 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
       headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
       data: { devLoginCommand: command },
     });
-  // The project's run proved a file but changed more than it: the app isn't worked out until the commit.
-  await seedProof(request, projectId, ['10db.json', 'server/start.sh']);
   await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
   // The start page shows the copy's progress, and the workspace opens at once: the pass opens for page edits and
   // its pictures wait.
@@ -792,6 +793,8 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     },
   });
   expect(patched.ok()).toBe(true);
+  // The app is set up: the start page shows its pages and Preview only once a proof has landed.
+  await seedProof(request, projectId);
   await claudeIsInstalled(page);
   await page.addInitScript(fakeTauriWindow, { url: daemonUrl, token: E2E_TOKEN });
   await page.addInitScript((id) => {

@@ -6,7 +6,7 @@ import { useProjectSetup } from '../views/project-setup/project-setup';
 import { WorkItOut } from '../views/onboarding/work-it-out';
 import { FormModal } from './form-modal';
 
-/** The checklist that follows Create Project: closing it, or Keep Going, leaves the run to the background. */
+/** The checklist that follows Create Project: closing it, or Continue, leaves the run to the background. */
 function Working({
   project,
   onClose,
