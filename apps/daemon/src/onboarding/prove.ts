@@ -221,6 +221,9 @@ export function createProver(deps: ProverDeps): Prover {
       sentence: maskedProse(sentence),
       tail: loginOutputTail(tail),
       repairBlocked: null,
+      blockedHosts: [],
+      headline: null,
+      decide: null,
     });
     const variantNote = (text: string, step: OnboardingStep): string => {
       const { variant } = input;

@@ -544,6 +544,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         sentence: maskedProse(sentence),
         tail: record.failure?.tail ?? '',
         repairBlocked: null,
+        blockedHosts: record.failure?.blockedHosts ?? [],
+        headline: null,
+        decide: null,
       },
     });
     deps.ended?.(
@@ -813,6 +816,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         ),
         tail: '',
         repairBlocked: null,
+        blockedHosts: [],
+        headline: null,
+        decide: null,
       },
     });
   }
@@ -1013,6 +1019,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         why,
         attempt: (found?.attempt ?? 0) + 1,
         background: false,
+        runHosts: [],
+        dockerTurnedOn: false,
         repairAllowed: options.repair,
         startedAt: started,
         endedAt: null,
@@ -1110,7 +1118,15 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
               ? { ...row, state: OnboardingRowState.Skipped }
               : row,
         ),
-        failure: { step, sentence: STOPPED_SENTENCE, tail: '', repairBlocked: null },
+        failure: {
+          step,
+          sentence: STOPPED_SENTENCE,
+          tail: '',
+          repairBlocked: null,
+          blockedHosts: [],
+          headline: null,
+          decide: null,
+        },
       });
       const ended = runDto(readRecord(deps.state.db, projectId) ?? stopped, deps.clock.now());
       deps.ended?.(projectId, ended);

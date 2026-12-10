@@ -45,6 +45,8 @@ async function provedRun(baseSha: string, patch: Partial<OnboardingRecord> = {})
     why: OnboardingWhy.AddProject,
     attempt: 1,
     background: false,
+    runHosts: [],
+    dockerTurnedOn: false,
     repairAllowed: false,
     startedAt: '2026-12-08T10:00:00.000Z',
     endedAt: '2026-12-08T10:05:00.000Z',

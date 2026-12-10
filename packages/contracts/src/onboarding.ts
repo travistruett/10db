@@ -101,6 +101,12 @@ export const OnboardingFailure = z.strictObject({
   tail: z.string(),
   /** Why Repair can't run here (paused account, no harness); null when it can. */
   repairBlocked: z.string().nullable(),
+  /** Hosts the sandbox refused on the failed step that no automatic round allowed; the checklist offers them. */
+  blockedHosts: z.array(z.string()).default([]),
+  /** A repair's few words on what stopped it; null for 10db's own failures, whose sentence is short. */
+  headline: z.string().nullable().default(null),
+  /** The one thing a repair needs the builder to decide; null when nothing. */
+  decide: z.string().nullable().default(null),
 });
 export type OnboardingFailure = z.infer<typeof OnboardingFailure>;
 
@@ -112,6 +118,23 @@ export const OnboardingCommit = z.strictObject({
   merged: z.boolean(),
 });
 export type OnboardingCommit = z.infer<typeof OnboardingCommit>;
+
+/** Why a setup run let a host through without the builder: a public download family, or the judge. */
+export const RunHostReason = {
+  PublicDownload: 'public_download',
+  Judge: 'judge',
+  Builder: 'builder',
+} as const;
+export type RunHostReason = (typeof RunHostReason)[keyof typeof RunHostReason];
+
+/** A host a setup run allowed for itself, and why; Commit can keep it for the project. */
+export const RunHost = z.strictObject({
+  host: z.string(),
+  reason: z.enum(RunHostReason),
+  /** The family's name for a public download ("Docker Hub"), else null. */
+  family: z.string().nullable(),
+});
+export type RunHost = z.infer<typeof RunHost>;
 
 export const OnboardingRunDto = z.strictObject({
   projectId: ProjectId,
@@ -136,6 +159,10 @@ export const OnboardingRunDto = z.strictObject({
   repair: z.strictObject({ taskId: TaskId, wait: z.string().nullable() }).nullable(),
   commit: OnboardingCommit.nullable(),
   wait: z.strictObject({ sentence: z.string(), ask: AppBudgetAsk.nullable() }).nullable(),
+  /** Hosts this run allowed for itself, in the order it allowed them. */
+  runHosts: z.array(RunHost).default([]),
+  /** Whether this run turned the project's Docker on because origin's base has a compose file. */
+  dockerTurnedOn: z.boolean().default(false),
 });
 export type OnboardingRunDto = z.infer<typeof OnboardingRunDto>;
 
@@ -153,6 +180,14 @@ export type OnboardingFileDto = z.infer<typeof OnboardingFileDto>;
 export const OnboardingLogDto = z.strictObject({ text: z.string() });
 export type OnboardingLogDto = z.infer<typeof OnboardingLogDto>;
 export type OnboardingStartBody = z.infer<typeof OnboardingStartBody>;
+
+/** The builder allows hosts a failed run was refused, for the project, and sets up again. */
+export const OnboardingAllowHostsBody = z.strictObject({ hosts: z.array(z.string()).min(1) });
+export type OnboardingAllowHostsBody = z.infer<typeof OnboardingAllowHostsBody>;
+
+/** Commit's choices: whether the hosts the run allowed for itself are kept for the project's tasks and checks. */
+export const OnboardingCommitBody = z.strictObject({ keepHosts: z.boolean().default(true) });
+export type OnboardingCommitBody = z.infer<typeof OnboardingCommitBody>;
 
 export const ProjectAppStatusDto = z.strictObject({
   projectId: ProjectId,
