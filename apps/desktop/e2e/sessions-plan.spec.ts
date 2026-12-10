@@ -35,6 +35,16 @@ async function reviewerCalls(request: APIRequestContext, projectId: string) {
 /** The composer's file input; the empty panel's drop zone and the fresh tab's picker have their own. */
 const composerFiles = (page: Page) => page.getByLabel('Choose files', { exact: true });
 
+/**
+ * A whole reply, in the transcript only. Assert it with toHaveCount(1): that waits out a copy that is only
+ * passing, where toBeVisible fails on the second match, and still fails on a copy that stays.
+ */
+const replyIn = (page: Page, reply: RegExp) =>
+  page
+    .getByRole('group', { name: 'Messages', exact: true })
+    .getByText(reply)
+    .filter({ visible: true });
+
 test('New Plan: a dropped file and a message fill the panel, a pinned row survives a round, Accept writes the Board, Remove Draft Goal takes it back, and a plain session grows a plan by Show Plan Tasks or by proposing', async ({
   page,
   request,
@@ -109,8 +119,8 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await sendLine(page, 'Make the cards denser. Thin out the scrollbars');
   // One reply, the first message's, says the agent has the files.
   await expect(
-    page.getByText(/^Noted \d+ things?\. I have notes\.md\. I have scores\.csv\.$/),
-  ).toBeVisible();
+    replyIn(page, /^Noted \d+ things?\. I have notes\.md\. I have scores\.csv\.$/),
+  ).toHaveCount(1);
   await expect(panel.getByText('Heard So Far')).toBeVisible();
   await expect(panel.getByText('scores.csv')).toBeVisible();
 
@@ -618,7 +628,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await archive();
   await newTab();
   await sendLine(page, 'Make the cards denser');
-  await expect(page.getByText('Noted 1 thing.', { exact: true })).toBeVisible();
+  await expect(replyIn(page, /^Noted 1 thing\.$/)).toHaveCount(1);
   await expect(page).toHaveURL(/\/sessions\?chat=/);
   expect(await plan()).toBeNull();
   await expect(page.getByRole('complementary', { name: 'Plan Tasks' })).toHaveCount(0);
@@ -661,7 +671,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
     buffer: Buffer.from('# Notes\nMake the cards denser\n'),
   });
   await sendLine(page, 'Thin out the scrollbars');
-  await expect(page.getByText(/^Noted \d+ things?\. I have notes\.md\.$/)).toBeVisible();
+  await expect(replyIn(page, /^Noted \d+ things?\. I have notes\.md\.$/)).toHaveCount(1);
   await expect(plain.getByText('Heard So Far')).toBeVisible();
 
   // A proposal fills the panel. It is the first round, where every row is new, so none is marked New.
@@ -750,7 +760,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   // the same chat would list the file.
   await newTab();
   await sendLine(page, 'Make the cards denser');
-  await expect(page.getByText('Noted 1 thing.', { exact: true })).toBeVisible();
+  await expect(replyIn(page, /^Noted 1 thing\.$/)).toHaveCount(1);
   const attach = (name: string): Promise<void> =>
     composerFiles(page).setInputFiles({
       name,
@@ -779,7 +789,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await thisSession.click();
   await expect(leaveOut('brief.md')).toBeVisible();
   await sendLine(page, 'Keep this beside the cards');
-  await expect(page.getByText(/^Noted \d+ things?\. I have brief\.md\.$/)).toBeVisible();
+  await expect(replyIn(page, /^Noted \d+ things?\. I have brief\.md\.$/)).toHaveCount(1);
   const sentWithFile = page
     .locator('[data-panel]')
     .filter({ hasText: 'Keep this beside the cards' });
