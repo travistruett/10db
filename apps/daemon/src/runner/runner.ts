@@ -2138,8 +2138,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
       const cause = failureCauseLine(kind ?? null, blocked?.setup === true);
+      const taskTitle = getTask(ctx.tx, row.taskId).title;
       const said = builtNothingKind
-        ? `"${getTask(ctx.tx, row.taskId).title}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
+        ? `${blocker === null ? '' : `${blocker}\n\n`}"${taskTitle}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
         : cause === null
           ? reason
           : `${reason}\n\n${cause}`;
@@ -2149,7 +2150,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (attempt !== null && row.batchId !== null) markResolveCarded(ctx, row.batchId);
       flagFailedRun(ctx, row, {
         body: attempt === null ? said : `${attempt}\n\n${said}`,
-        ...(builtNothingKind ? { title: reason } : {}),
+        ...(builtNothingKind ? { title: `Nothing was built: ${taskTitle}` } : {}),
         ...(words === undefined ? {} : { happened: words.happened }),
         ...(advised === null ? {} : { recommendation: advised.choice }),
         ...(options ? { options } : {}),
