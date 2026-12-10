@@ -45,6 +45,19 @@ export function Failure({ run }: { readonly run: OnboardingRunDto }) {
             ? `Allow ${String(hosts.length)} ${hosts.length === 1 ? 'Host' : 'Hosts'} and Set Up Again`
             : 'Set Up Again'}
         </Button>
+        {hosts.length === 0 ? null : (
+          // A retry without allowing anything stays in reach, whatever the hosts turn out to be.
+          <Button
+            variant="subtle"
+            color="gray"
+            loading={actions.retry.isPending}
+            onClick={() => {
+              actions.retry.mutate();
+            }}
+          >
+            Set Up Again
+          </Button>
+        )}
         {pending.error === null ? null : (
           <Text size="xs" c="red" role="alert">
             {pending.error.message}
