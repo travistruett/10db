@@ -13,6 +13,8 @@ import { hostOfUrl } from './host-of-url';
 export interface FolderContext {
   /** True when an `.npmrc` or `.yarnrc.yml` in this folder or the project root names a registry. */
   readonly npmRegistryNamed: boolean;
+  /** True when this folder's or the project root's `package.json` depends on `next`. */
+  readonly usesNext: boolean;
 }
 
 /** One kind of file that names hosts, read as text and never run. */
@@ -286,4 +288,135 @@ export const LOCK_FORMATS: readonly PackageFileFormat[] = [
  */
 export function namesNpmRegistry(text: string): boolean {
   return NPMRC_DEFAULT_REGISTRY.test(text) || YARNRC_DEFAULT_REGISTRY.test(text);
+}
+
+/** A kind of file known by a pattern in its name, not one fixed name, read as text and never run. */
+export interface NamedFileFormat {
+  matches(name: string): boolean;
+  /** The hosts the file's own settings name: allowed when the builder adds the project. */
+  hosts(text: string, folder: FolderContext): string[];
+  /**
+   * The hosts a script in the file downloads from (a `RUN curl` line). They are shown, never allowed:
+   * anyone who edits the file would pick them.
+   */
+  downloads(text: string): string[];
+}
+
+const DOCKER_HUB_HOSTS = [
+  'auth.docker.io',
+  'registry-1.docker.io',
+  'production.cloudflare.docker.com',
+  'production.cloudfront.docker.com',
+] as const;
+const GHCR_HOSTS = ['ghcr.io', 'pkg-containers.githubusercontent.com'] as const;
+const QUAY_HOSTS = ['quay.io', 'cdn.quay.io'] as const;
+const GOOGLE_FONTS_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'] as const;
+const DOCKER_HUB_NAMES: ReadonlySet<string> = new Set([
+  'docker.io',
+  'index.docker.io',
+  'registry-1.docker.io',
+]);
+
+/** The hosts an image reference is pulled through: its registry's family, or Docker Hub with no registry. */
+function imageHosts(reference: string): string[] {
+  const parts = reference.split('/');
+  const first = parts[0];
+  if (parts.length > 1 && first !== undefined && /[.:]|^localhost$/.test(first)) {
+    const registry = first.replace(/:\d+$/, '').toLowerCase();
+    if (DOCKER_HUB_NAMES.has(registry)) return [...DOCKER_HUB_HOSTS];
+    if (registry === 'ghcr.io') return [...GHCR_HOSTS];
+    if (registry === 'quay.io') return [...QUAY_HOSTS];
+    return [registry];
+  }
+  return [...DOCKER_HUB_HOSTS];
+}
+
+/** `${NAME}`, `${NAME:-default}` and `$NAME` replaced by the variable's default; unknown ones stay. */
+function expandVariables(text: string, defaults: ReadonlyMap<string, string>): string {
+  return text.replace(
+    /\$\{(\w+)(?::?-([^}]*))?\}|\$(\w+)/g,
+    (whole, braced?: string, fallback?: string, bare?: string) =>
+      defaults.get(braced ?? bare ?? '') ?? fallback ?? whole,
+  );
+}
+
+const unquoted = (value: string): string => value.replace(/^["']|["']$/g, '');
+
+/** A reference that names a real image: no variable left to expand and no name of an earlier stage. */
+function pullable(reference: string | undefined, stages: ReadonlySet<string>): boolean {
+  return (
+    reference !== undefined &&
+    reference !== '' &&
+    !reference.includes('$') &&
+    reference.toLowerCase() !== 'scratch' &&
+    !stages.has(reference.toLowerCase())
+  );
+}
+
+const URL_IN_TEXT = /https?:\/\/[^\s"'\\)|;&<>]+/gi;
+
+/** What a Dockerfile pulls images from, and the hosts its `curl` and `wget` lines name. */
+function readDockerfile(text: string): { images: string[]; downloads: string[] } {
+  const images: string[] = [];
+  const downloads: string[] = [];
+  const defaults = new Map<string, string>();
+  const stages = new Set<string>();
+  for (const line of text.replace(/\\\r?\n/g, ' ').split(/\r?\n/)) {
+    const keyword = /^[ \t]*(FROM|ARG|RUN)\b/i.exec(line);
+    if (keyword?.[1] === undefined) continue;
+    const rest = line.slice(keyword[0].length).trim();
+    switch (keyword[1].toUpperCase()) {
+      case 'ARG': {
+        const [name, ...value] = (rest.split(/\s+/)[0] ?? '').split('=');
+        if (name !== undefined && name !== '' && value.length > 0) {
+          defaults.set(name, unquoted(value.join('=')));
+        }
+        break;
+      }
+      case 'FROM': {
+        const words = rest.split(/\s+/).filter((word) => !word.startsWith('--'));
+        const image = expandVariables(words[0] ?? '', defaults);
+        if (pullable(image, stages)) images.push(image);
+        if (words[1]?.toUpperCase() === 'AS' && words[2] !== undefined) {
+          stages.add(words[2].toLowerCase());
+        }
+        break;
+      }
+      default:
+        if (/\b(?:curl|wget)\b/.test(rest)) downloads.push(...(rest.match(URL_IN_TEXT) ?? []));
+    }
+  }
+  return { images, downloads: hostsOfUrls(downloads) };
+}
+
+const COMPOSE_IMAGE = /^[ \t]*image[ \t]*:[ \t]*["']?([^\s"'#]+)/gm;
+
+/** The files that name hosts by a pattern in their name: Dockerfiles, compose files, Next.js sources. */
+export const NAMED_FORMATS: readonly NamedFileFormat[] = [
+  {
+    matches: (name) =>
+      name === 'Dockerfile' || name.startsWith('Dockerfile.') || name.endsWith('.Dockerfile'),
+    hosts: (text) => readDockerfile(text).images.flatMap(imageHosts),
+    downloads: (text) => readDockerfile(text).downloads,
+  },
+  {
+    matches: (name) => /^(?:docker-)?compose[\w.-]*\.ya?ml$/.test(name),
+    hosts: (text) =>
+      captures(text, COMPOSE_IMAGE)
+        .map((image) => expandVariables(image, new Map()))
+        .filter((image) => pullable(image, new Set()))
+        .flatMap(imageHosts),
+    downloads: () => [],
+  },
+  {
+    matches: (name) => /\.(?:[cm]?[jt]sx?)$/.test(name),
+    hosts: (text, folder) =>
+      folder.usesNext && text.includes('next/font/google') ? [...GOOGLE_FONTS_HOSTS] : [],
+    downloads: () => [],
+  },
+];
+
+/** True when the text of a `package.json` lists `next` as a dependency. */
+export function dependsOnNext(text: string): boolean {
+  return /"next"[ \t]*:/.test(text);
 }
