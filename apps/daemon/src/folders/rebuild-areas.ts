@@ -9,6 +9,7 @@ import {
   type WorkbenchSetupAreas,
 } from '@10db/contracts';
 import { globReaches } from './area-candidates';
+import { pageLabels } from './page-names';
 
 // Workbench setup: the project's areas rebuilt from the repository, every page with its code, the
 // code pages share marked shared, and only the areas open tasks name kept as they are.
@@ -19,6 +20,8 @@ export interface PlannedPage {
   readonly route?: string;
   /** What the app's nav calls the page, when it names one. */
   readonly label?: string;
+  /** The page's name before a clash numbered it; its label's words come from it. */
+  readonly stem?: string;
   readonly routeGlobs: readonly string[];
   readonly takenGlobs: readonly string[];
 }
@@ -87,6 +90,17 @@ const sameList = (one: readonly AreaDef[], other: readonly AreaDef[]): boolean =
 function withLabel(area: AreaDef, from: { readonly label?: string | undefined }): AreaDef {
   const label = area.label ?? from.label;
   return label === undefined ? area : { ...area, label };
+}
+
+const PageLabelMax = 40;
+
+/** A page's label when it differs from its name as pageLabel capitalises it; a label that says no more is left off. */
+function shown(name: string, label: string | undefined): string | undefined {
+  return label === undefined ||
+    label.length > PageLabelMax ||
+    label === `${name.charAt(0).toUpperCase()}${name.slice(1)}`
+    ? undefined
+    : label;
 }
 
 /** The files of `files` that `area`'s globs match. */
@@ -181,8 +195,16 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
   }
 
   const keptPages = kept.filter((a) => a.role === AreaRole.Page);
+  // What the builder reads a new page by: its words, told apart from every area it could be taken for.
+  const labelled = pageLabels(
+    pending,
+    [...kept, ...input.others]
+      .filter((a) => a.role !== AreaRole.Page)
+      .map((a) => a.name)
+      .concat(keptPages.map((a) => a.label ?? a.name)),
+  );
   const pages: AreaDef[] = [];
-  for (const page of pending) {
+  for (const [at, page] of pending.entries()) {
     const clash = keptPages.find((k) => overlaps(page.routeGlobs, k.globs));
     if (clash !== undefined) {
       skipped.push({
@@ -204,7 +226,7 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
     const route = page.route ?? own?.route;
     pages.push(
       withLabel(route === undefined ? area : { ...area, route }, {
-        label: own?.label ?? page.label,
+        label: own?.label ?? shown(name, labelled[at]) ?? page.label,
       }),
     );
   }
@@ -232,7 +254,9 @@ export function rebuildAreas(input: RebuildInput): WorkbenchSetupAreas {
   let proposed = [...kept, ...pages, ...others];
   let problem = setupAreasProblem(proposed, input.hazards);
   while (problem !== null) {
-    const last = pages.pop();
+    // The page a problem names goes first, else the last.
+    const named = pages.findIndex((p) => problem?.includes(`"${p.name}"`) === true);
+    const last = pages.splice(named < 0 ? pages.length - 1 : named, 1)[0];
     if (last === undefined) break;
     skipped.push({ name: last.name, reason: problem });
     proposed = withoutPages(proposed, [last.name]).filter((area) => {

@@ -897,6 +897,17 @@ export interface Git extends ChatGit {
    */
   pageChanges(repo: string, tip: string, pages: readonly string[]): Promise<LineChange[]>;
   /**
+   * The patch of each of `pages` between commit `tip` and the folder, in order, each cut at `capBytes`
+   * (the call is stopped once it has printed them) and empty for a file the same in both. Read through
+   * a private index, as `pageChanges` is: nothing is written.
+   */
+  pageDiff(
+    repo: string,
+    tip: string,
+    pages: readonly string[],
+    capBytes: number,
+  ): Promise<string[]>;
+  /**
    * The blob and mode each of `paths` holds in the folder now, sorted by path; null for one that is
    * not there. Read through a private index: nothing is written.
    */
@@ -3170,6 +3181,44 @@ export function createGit(opts: GitOptions = {}): Git {
       .filter((file) => asked.has(file.path))
       .map((file) => ({ path: file.path, added: file.added ?? 0, removed: file.removed ?? 0 }))
       .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  }
+
+  async function pageDiff(
+    repo: string,
+    tip: string,
+    pages: readonly string[],
+    capBytes: number,
+  ): Promise<string[]> {
+    const named = pages.map(checkPathName);
+    if (named.length === 0) return [];
+    const c = await pinned(repo);
+    return withPrivateIndex(c, tip, async (env) => {
+      await indexAsOnDisk(c, env, named);
+      // One call per file, so each has its own budget and a big one hides no other.
+      const patches: string[] = [];
+      for (const path of named)
+        patches.push(
+          (
+            await gitCapped(
+              c,
+              [
+                'diff-index',
+                '--cached',
+                '-p',
+                '--no-color',
+                '--no-ext-diff',
+                '--no-renames',
+                tip,
+                '--',
+                path,
+              ],
+              capBytes,
+              { env },
+            )
+          ).toString('utf8'),
+        );
+      return patches;
+    });
   }
 
   async function secretPaths(repo: string, paths: readonly string[]): Promise<string[]> {
@@ -5859,6 +5908,7 @@ export function createGit(opts: GitOptions = {}): Git {
     keepWork,
     keepReview,
     pageChanges,
+    pageDiff,
     hashOnDisk,
     secretPaths,
     restoreFiles,

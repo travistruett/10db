@@ -74,6 +74,9 @@ const Live = z.array(
 const TaskIds = z.array(z.looseObject({ id: z.string() }));
 const TaskAreas = z.array(z.looseObject({ title: z.string(), areas: z.array(z.string()) }));
 
+/** Setup's primary button: "Add 3 Pages" while pages are ticked, "Apply" when only settings change. */
+const APPLY = /^(Apply|Add \d+ Pages?)$/;
+
 /** Where the thread checks save a screenshot per width, when set. */
 const SHOTS = process.env['E2E_SCREENSHOT_DIR'];
 
@@ -339,7 +342,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(
     page.getByRole('checkbox', { name: 'Split server into 4 areas, one per package' }),
   ).toBeChecked();
-  await page.getByRole('button', { name: 'Apply' }).click();
+  await page.getByRole('button', { name: APPLY }).click();
 
   // The start page's list of pages, narrow and dark, then wide.
   await page.setViewportSize({ width: 480, height: 900 });
@@ -364,7 +367,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // left out above, is offered unticked.
   const findPages = page.getByRole('button', { name: 'Scan for Pages', exact: true });
   await findPages.click();
-  const found = page.getByRole('dialog', { name: 'Suggestions for workbench' });
+  const found = page.getByRole('dialog', { name: 'Pages in workbench' });
   await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).not.toBeChecked();
   await found.getByRole('button', { name: 'Cancel' }).click();
   await expect(found).toHaveCount(0);
@@ -1042,16 +1045,16 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
 
   // A save makes the setup's cached proposal old: it shows while the repository is read again, and
   // Apply waits for that read. The app is moved by its links, since a page load empties the cache.
-  const suggestions = page.getByRole('dialog', { name: /^Suggestions for/ });
+  const suggestions = page.getByRole('dialog', { name: /^Pages in / });
   const suggest = async () => {
     await page.getByRole('link', { name: 'Areas and Hazards' }).click();
     await page.getByRole('button', { name: 'More ways to add areas' }).click();
     await page.getByRole('menuitem', { name: /^Suggest from the Repository/ }).click();
   };
   await suggest();
-  await expect(suggestions.getByRole('button', { name: 'Apply' })).toBeEnabled();
-  // With Rebuild areas off no page row reads as one Apply will make, and ticking one turns it on.
-  const rebuild = suggestions.getByRole('checkbox', { name: /^Rebuild areas/ });
+  await expect(suggestions.getByRole('button', { name: APPLY })).toBeEnabled();
+  // With the split off no page row reads as one Apply will make, and ticking one turns it on.
+  const rebuild = suggestions.getByRole('checkbox', { name: 'Split folders into their pages' });
   const newPeople = suggestions.getByRole('checkbox', { name: 'People', exact: true });
   const newBilling = suggestions.getByRole('checkbox', { name: 'Billing', exact: true });
   await expect(rebuild).toBeChecked();
@@ -1078,7 +1081,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await suggest();
   await expect(suggestions.getByRole('button', { name: 'Reading…' })).toBeDisabled();
   letReadsThrough();
-  await expect(suggestions.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await expect(suggestions.getByRole('button', { name: APPLY })).toBeEnabled();
 
   // A read still on its way at a save saw the project before it: the repository is read once more.
   // Every read from here is left unanswered, and the dev build may start one twice, so they are

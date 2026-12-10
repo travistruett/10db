@@ -83,8 +83,8 @@ export interface GateRunInput {
    */
   readonly packageInstall?: boolean;
   /**
-   * Checkout-relative env files open for reading, never writing (a Docker live eval run only, whose
-   * compose reads them). Every other `.env*` stays closed.
+   * Checkout-relative env files open for reading, never writing: a Docker live eval run's, whose compose
+   * reads them, and a copy's tracked ones (`trackedEnvFiles`). Every other `.env*` stays closed.
    */
   readonly dotEnvReadable?: readonly string[];
   /** The copy the gate's batch runs in (`copyIdForBatch`); absent or null for any other gate. */

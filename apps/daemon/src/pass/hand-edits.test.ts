@@ -1,4 +1,4 @@
-import { unlinkSync } from 'node:fs';
+import { readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { listTaskThreadRows } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -38,6 +38,8 @@ describe('foldHandEdits', () => {
     unlinkSync(join(w.copy, 'src/settings/old.tsx'));
     // A secret file in the page is never kept, so the fold does not name it.
     w.write('src/settings/.env.local', 'TOKEN=1\n');
+    const indexFile = join(w.git$('rev-parse', '--absolute-git-dir'), 'index');
+    const indexBefore = readFileSync(indexFile);
 
     const fold = await foldHandEdits(w.deps, { workstreamId: w.runOf(w.settings) });
 
@@ -53,16 +55,19 @@ describe('foldHandEdits', () => {
     expect(w.git$('show', `${ref}:src/settings/page.tsx`)).toBe(
       'settings\nby the agent\nand by hand',
     );
+    // Reading the edits never touches the copy's own index.
+    expect(readFileSync(indexFile).equals(indexBefore)).toBe(true);
+    expect(w.git$('diff', '--cached', '--name-only')).toBe('');
     expect(notices(w)).toEqual([
-      'You edited 2 files by hand; they are kept with this page:\n' +
+      'You edited 2 files by hand:\n' +
         '- src/settings/old.tsx +0 −1\n' +
         '- src/settings/page.tsx +1 −0',
     ]);
-    expect(fold.agentNote).toBe(
-      'The builder edited these files by hand since your last turn. Keep their changes:\n' +
-        '- src/settings/old.tsx +0 −1\n' +
-        '- src/settings/page.tsx +1 −0',
+    expect(fold.agentNote).toMatch(
+      /^Since your last turn I edited these files by hand; keep my changes:\n- src\/settings\/old\.tsx \+0 −1\n- src\/settings\/page\.tsx \+1 −0\n\n`````diff\ndiff --git a\/src\/settings\/old\.tsx/,
     );
+    expect(fold.agentNote).toContain('+and by hand');
+    expect(fold.agentNote).not.toContain('.env.local');
   });
 
   it('does nothing when nothing changed since the last turn', async () => {

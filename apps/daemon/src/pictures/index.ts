@@ -55,6 +55,7 @@ export type { TaskCopy } from './copy-task';
 export { createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';
 export { runCopyApp } from './copy-app';
 export { runSetupAction } from './copy-setup-action';
+export { trackedEnvFiles, trackedEnvFilesAt } from './tracked-env-files';
 export {
   createCommandRecorder,
   lastCommandRuns,

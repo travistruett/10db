@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AppTargetKind,
@@ -18,6 +18,7 @@ import {
   setAppSetting,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { GateRequest } from '../verify';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { tempDir } from '../../test/fixtures';
@@ -48,6 +49,39 @@ const worktrees = (): string[] =>
   [...h.git$('worktree', 'list', '--porcelain').matchAll(/^worktree (.+)$/gm)].map(
     (m) => m[1] ?? '',
   );
+
+// Value: protects=a copy's own start, setup and teardown read the env files its commit tracks (Compose reads the
+// root .env) and never an untracked one; fails_when=the runtime hands its commands no readable env file, so
+// Compose dies on "operation not permitted"; why_new=sandbox: an escaped bug (Work It Out's proof of a project
+// with a tracked .env failed at start); no_claim=a real sandbox lets the file through.
+describe('the env files of a copy that its commands may read', () => {
+  it('names the tracked .env to the start and the teardown, and not an untracked one', async () => {
+    h.commit('.env', 'A=1\n');
+    const seen: GateRequest[] = [];
+    const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
+      onGate: (request) => {
+        seen.push(request);
+        // An untracked secret in the copy, as a seeded or written one would be.
+        writeFileSync(join(request.project.repoPath, '.env.local'), 'SECRET=1\n');
+      },
+    });
+    const target = { kind: AppTargetKind.Onboarding, projectId: h.project.id } as const;
+    const held = await runtime.hold(
+      target,
+      { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null },
+      new AbortController().signal,
+    );
+    if (!held.ok) throw new Error(held.problem);
+    expect(existsSync(join(held.lease.copy.folder, '.env.local'))).toBe(true);
+    held.lease.release();
+    await runtime.retire(target);
+
+    const start = seen.find((request) => request.command === 'echo http://127.0.0.1:9999');
+    const teardown = seen.find((request) => request.command.startsWith('printf'));
+    expect(start?.dotEnvReadable).toEqual(['.env']);
+    expect(teardown?.dotEnvReadable).toEqual(['.env']);
+  });
+});
 
 describe('the app runtime over real worktrees', () => {
   it('cuts a task with no standing copy at its branch tip, waits out a hold before it quiesces, and sweeps a left test copy', async () => {

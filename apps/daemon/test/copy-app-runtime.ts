@@ -4,7 +4,7 @@ import type { DeliveryContext } from '../src/delivery';
 import { createCopyTeardown } from '../src/delivery';
 import { silentLogger } from '../src/log';
 import { createCommandRecorder, type SignInDeps } from '../src/pictures';
-import { createGateRunner } from '../src/verify';
+import { createGateRunner, type GateRequest, type GateRunner } from '../src/verify';
 import type { DeliveryHarness } from './delivery-harness';
 
 /**
@@ -20,9 +20,17 @@ export function copyAppRuntime(
     readonly memory?: Parameters<typeof createAppRuntime>[0]['memory'];
     /** The browser that takes the first page's picture; absent, a picture is refused. */
     readonly camera?: Parameters<typeof createAppRuntime>[0]['camera'];
+    /** Told each command the runtime runs, as the gate runner receives it. */
+    readonly onGate?: (request: GateRequest) => void;
   } = {},
 ): AppRuntime & { readonly signInDeps: SignInDeps } {
-  const gate = createGateRunner({ sandbox: null, logger: silentLogger });
+  const real = createGateRunner({ sandbox: null, logger: silentLogger });
+  const gate: GateRunner = {
+    run: (request) => {
+      extra.onGate?.(request);
+      return real.run(request);
+    },
+  };
   const sessionEnv = () => ({ PATH: '/usr/bin:/bin' });
   const ran = createCommandRecorder(h.state, silentLogger);
   const unused = () => Promise.reject(new Error('no page is loaded here'));

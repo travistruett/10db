@@ -63,6 +63,7 @@ import {
   runDevLogin,
   runSetupAction,
   signIn,
+  trackedEnvFilesAt,
   type PageCamera,
   type Shot,
   type SignInDeps,
@@ -591,6 +592,14 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.state = EntryState.Stopped;
         return { up: false, why: AppStartWhy.Error, problem: NO_APP, tail: '' };
       }
+      // The copy's tracked `.env*` files, which its own commands may read (Compose reads the root `.env`).
+      const envFiles = await trackedEnvFilesAt(
+        delivery.git,
+        entry.copy.folder,
+        // A standing copy has no cut commit: its own HEAD (`trackedEnvFilesAt` says why that is safe).
+        entry.journal?.sha ?? 'HEAD',
+        entry.copy.folder,
+      );
       const setup = project.repoFile?.actions.setup;
       // A made copy is set up once per cut, before its app first starts in it.
       if (entry.journal !== null && setup !== undefined && !entry.setupDone) {
@@ -605,6 +614,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           signal,
           {
             port: entry.port,
+            envFiles,
             ...(entry.onLog === undefined ? {} : { onLog: entry.onLog }),
           },
         );
@@ -626,7 +636,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         signal,
         {
           port: entry.port,
-          envFiles: [],
+          envFiles,
           ...(entry.onLog === undefined ? {} : { onLog: entry.onLog }),
           // Left running only when something can end it.
           ...(ledger === null

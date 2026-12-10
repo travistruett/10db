@@ -23,6 +23,7 @@ import {
   type SettingDraft,
 } from './setting-drafts';
 import { SettingRows, type SettingChange } from './setting-rows';
+import { applyLabel, changeSentence, renamesOf } from './setup-groups';
 import { areasAfter, areasChanged, newPagesOf, settledSetup, setupPatch } from './setup-rules';
 import { CONTENT_WIDTH_PX, ContentWidth } from '../../../shell/content-width';
 
@@ -78,13 +79,13 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
       <>
         <TitleRow title={`Set up ${project.name} for the UI Workbench`} />
         <Text>
-          Work through pages with the agents, live. 10db read the repository and suggests what
-          follows; untick anything you don&apos;t want.
+          Work through pages with the agents, live. 10db read the code and found these pages. Untick
+          any you don&apos;t want.
         </Text>
       </>
     ) : (
       <Text size="sm">
-        10db read the repository and suggests what follows; untick anything you don&apos;t want.
+        10db read the code and found these pages. Untick any you don&apos;t want.
       </Text>
     );
 
@@ -151,6 +152,16 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
     if (on && !areasOn && setup.areas.pages.some((page) => page.name === name))
       setRebuildEdit(true);
   };
+  const onTickMany = (names: readonly string[], on: boolean) => {
+    setTickEdits((edits) => ({ ...edits, ...Object.fromEntries(names.map((n) => [n, on])) }));
+    if (on && !areasOn && names.some((n) => setup.areas.pages.some((page) => page.name === n)))
+      setRebuildEdit(true);
+  };
+  const addedPages = areasOn
+    ? setup.areas.pages.map((page) => page.name).filter((name) => !unticked.includes(name))
+    : [];
+  const renames = areasOn ? renamesOf(project.areas, result) : [];
+  const sentence = areasOn ? changeSentence(project.areas, result, addedPages) : '';
   const nothing = !offered && suggestions.length === 0;
   // An earlier read that found nothing says nothing about the one under way.
   if (nothing && reading) return readingScreen;
@@ -201,31 +212,35 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
         <Text size="sm">No new pages found.</Text>
       ) : (
         <Stack gap="sm">
-          {hasPages && rebuildOffered ? (
-            <Checkbox
-              checked={rebuild}
-              onChange={(event) => {
-                setRebuildEdit(event.currentTarget.checked);
-              }}
-              label={`Rebuild areas: ${String(setup.areas.pages.length)} new ${
-                setup.areas.pages.length === 1 ? 'page' : 'pages'
-              }, ${String(project.areas.length)} → ${String(result.length)} ${result.length === 1 ? 'area' : 'areas'}`}
-            />
+          {rebuildOffered ? (
+            <Stack gap={6}>
+              {areasOn && sentence !== '' ? <Text size="sm">{sentence}</Text> : null}
+              {hasPages ? (
+                <Checkbox
+                  checked={rebuild}
+                  onChange={(event) => {
+                    setRebuildEdit(event.currentTarget.checked);
+                  }}
+                  label="Split folders into their pages"
+                  description="Turns a folder that holds several screens into one page for each."
+                />
+              ) : null}
+            </Stack>
           ) : null}
           <AreasSection
-            project={project}
             areas={setup.areas}
             result={result}
             unticked={unticked}
             onTick={onTick}
-            summarized={hasPages}
+            onTickMany={onTickMany}
+            renames={renames}
             rebuilding={areasOn}
           />
         </Stack>
       )}
       {drafts.length === 0 ? null : (
         <Stack gap="sm" component="section" aria-label="Settings">
-          <Title order={3}>Settings</Title>
+          <Title order={5}>Settings</Title>
           <SettingRows
             drafts={drafts}
             onChange={(field, change) => {
@@ -234,7 +249,15 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
           />
         </Stack>
       )}
-      <Stack gap="xs">
+      <Stack
+        gap="xs"
+        pos="sticky"
+        bottom={onCancel === undefined ? 0 : 'calc(-1 * var(--mantine-spacing-md))'}
+        bg="var(--mantine-color-body)"
+        pt="sm"
+        pb={onCancel === undefined ? 'sm' : 'md'}
+        style={{ borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 2 }}
+      >
         {problem === null && apply.error === null ? null : (
           <Text size="sm" c="red" role="alert">
             {problem ?? apply.error?.message}
@@ -261,7 +284,7 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
               });
             }}
           >
-            {reading ? 'Reading…' : 'Apply'}
+            {reading ? 'Reading…' : applyLabel(addedPages.length)}
           </Button>
         </Group>
       </Stack>

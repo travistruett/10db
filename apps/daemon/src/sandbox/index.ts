@@ -70,7 +70,7 @@ export {
   type ProcessMember,
   type LedgerSweep,
 } from './lane-processes';
-export { secretFilesIn } from './project-access';
+export { secretFilesIn, UNWALKED_DIRECTORIES } from './project-access';
 export {
   ENV_NAME_DENIES,
   isOpenBaseSecretName,
