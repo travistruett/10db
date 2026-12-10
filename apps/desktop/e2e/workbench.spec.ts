@@ -11,6 +11,7 @@ import { test } from './routed-test';
 import { inConversationColumn } from './conversation-column';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
+import { FIXTURE_APP_FILES } from './fixture-app';
 import { E2E_DATA, E2E_TOKEN } from './paths';
 import { resizePage } from './resize-page';
 import { seedProof } from './seed-proof';
@@ -758,6 +759,34 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
       return Live.parse(await live.json()).filter((view) => view.pass.projectId === failingId);
     })
     .toEqual([]);
+
+  // Set Up Again on an app that was set up fails, since the e2e daemon runs no browser: the start page says so
+  // and a pass can still start. The repository serves a page, so its run fails and does not end with no app.
+  const againId = await createProject(
+    request,
+    'workbench-again',
+    [
+      { name: 'repo', globs: ['**'], catchAll: true },
+      { name: 'settings', globs: ['src/views/settings/**'], role: 'page', route: '/settings' },
+    ],
+    {
+      ...FIXTURE_APP_FILES,
+      'src/views/settings/settings-view.tsx': 'export const SettingsView = () => null;\n',
+    },
+  );
+  await seedProof(request, againId);
+  const again = await request.post(`${daemonUrl}/projects/${againId}/onboarding`, {
+    headers: auth,
+    data: { repair: false },
+  });
+  expect(again.ok()).toBe(true);
+  await page.evaluate((id) => {
+    window.localStorage.setItem('tendb.project', JSON.stringify(id));
+  }, againId);
+  await page.reload();
+  await expect(page.getByText('App setup failed.')).toBeVisible({ timeout: 120_000 });
+  await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
+  await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeEnabled();
 });
 
 // Pick on Page spec §4, §5: in the desktop app a page's Preview hands its picks to the page's draft.

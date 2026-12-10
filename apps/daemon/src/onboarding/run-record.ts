@@ -1,9 +1,12 @@
 import {
+  AppPreviewHealthState,
   EventType,
   OnboardingRow,
   OnboardingRowState,
   OnboardingRunDto,
+  OnboardingState,
   OnboardingStep,
+  OnboardingWhy,
   TaskId,
   type ProjectId,
 } from '@10db/contracts';
@@ -54,8 +57,27 @@ export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
     .default(null),
   /** The tip the proposal's branch held when its pull request was closed unmerged; the next push leases it. */
   closedSha: z.string().nullable().default(null),
+  /** The app was set up when this run began. Absent from a record stored without it. */
+  setUpBefore: z.boolean().optional(),
 });
 export type OnboardingRecord = z.infer<typeof OnboardingRecord>;
+
+/** The daemon's own re-proofs, which it starts for an app that is set up. */
+const REPROOFS: ReadonlySet<OnboardingWhy> = new Set([
+  OnboardingWhy.FileChanged,
+  OnboardingWhy.BaseMoved,
+]);
+
+/**
+ * Whether the project's app has been set up at least once: its run proved or was committed, or an earlier one
+ * did. A project that works with no run counts. A record that does not say is read from why it ran.
+ */
+export function wasSetUp(record: OnboardingRecord | null, health: AppPreviewHealthState): boolean {
+  if (record === null) return health === AppPreviewHealthState.Working;
+  if (record.state === OnboardingState.Proved || record.state === OnboardingState.Committed)
+    return true;
+  return record.setUpBefore ?? REPROOFS.has(record.why);
+}
 
 const ROW_LABELS: Readonly<Record<OnboardingStep, string>> = {
   [OnboardingStep.Read]: 'Read the repository',
@@ -134,6 +156,7 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
     openedTask: _openedTask,
     pending: _pending,
     closedSha: _closedSha,
+    setUpBefore: _setUpBefore,
     ...run
   } = record;
   const rows = record.rows.map((row, at) => {
