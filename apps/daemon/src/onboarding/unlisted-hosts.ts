@@ -39,22 +39,25 @@ export function createUnlistedHostJudge(deps: {
 }): (hosts: readonly string[], context: UnlistedContext) => Promise<string[]> {
   return async (hosts, context) => {
     const project: ProjectDto = context.project;
-    const answer = await deps.judge.assess({
-      decision: JudgeDecision.CrossesLimit,
-      state: {
-        call: {
-          what: 'A command 10db runs to set up the project in a throwaway copy tried to reach hosts that are not on the allowed list. Allowing them lets this one setup run connect to them.',
-          command: context.command,
-          hosts,
+    // The judge never throws by its contract; a call that does is no pass.
+    const answer = await deps.judge
+      .assess({
+        decision: JudgeDecision.CrossesLimit,
+        state: {
+          call: {
+            what: 'A command 10db runs to set up the project in a throwaway copy tried to reach hosts that are not on the allowed list. Allowing them lets this one setup run connect to them.',
+            command: context.command,
+            hosts,
+          },
+          project: { name: project.name },
         },
-        project: { name: project.name },
-      },
-      questions: { [LimitName.SendsDataOut]: LIMIT_QUESTIONS[LimitName.SendsDataOut] },
-      read: reading,
-      budget: JudgeBudget.Unattended,
-      projectId: project.id,
-    });
-    if (answer.kind !== 'answered') return [];
+        questions: { [LimitName.SendsDataOut]: LIMIT_QUESTIONS[LimitName.SendsDataOut] },
+        read: reading,
+        budget: JudgeBudget.Unattended,
+        projectId: project.id,
+      })
+      .catch(() => null);
+    if (answer === null || answer.kind !== 'answered') return [];
     return clearPass(answer.probabilities, answer.floor) ? [...hosts] : [];
   };
 }

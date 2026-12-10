@@ -41,4 +41,4 @@ export {
   matchPermissionRule,
   storableRule,
 } from './rules';
-export { familiesFor } from './public-downloads';
+export { familiesFor, PUBLIC_DOWNLOAD_FAMILIES } from './public-downloads';

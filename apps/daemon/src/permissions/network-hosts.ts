@@ -18,6 +18,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
+import { z } from 'zod';
 import type { StateStore } from '../events';
 import { isSandboxDomain } from '../sandbox';
 import { writeFoundHosts } from './found-hosts';
@@ -138,6 +139,8 @@ export function checkConcreteHost(raw: string): string {
 /** The rule source a kept setup host carries. */
 const SETUP_SOURCE = 'setup';
 
+const RemovedHosts = z.array(z.string());
+
 const removedKey = (projectId: ProjectId): string => `network-hosts-removed:${projectId}`;
 
 /**
@@ -145,8 +148,8 @@ const removedKey = (projectId: ProjectId): string => `network-hosts-removed:${pr
  * run's rounds skip them, and the builder allowing one again clears it.
  */
 export function removedNetworkHosts(db: DbReader, projectId: ProjectId): string[] {
-  const stored = getAppSetting(db, removedKey(projectId));
-  return Array.isArray(stored) ? stored.filter((h): h is string => typeof h === 'string') : [];
+  const stored = RemovedHosts.safeParse(getAppSetting(db, removedKey(projectId)));
+  return stored.success ? stored.data : [];
 }
 
 function writeRemoved(ctx: WriteContext, projectId: ProjectId, hosts: readonly string[]): void {
@@ -327,7 +330,7 @@ export function removeNetworkHost(
  * tombstone; a setup run's kept hosts (`SETUP_SOURCE`) skip a host the builder removed.
  */
 function storeHosts(
-  state: StateStore,
+  state: Pick<StateStore, 'write'>,
   projectId: ProjectId,
   raws: readonly string[],
   source: typeof SETUP_SOURCE | null,
@@ -370,7 +373,7 @@ function storeHosts(
 
 /** The builder's Allow of hosts a setup run was refused: project rules from the builder, tombstones cleared. */
 export function allowHostsForBuilder(
-  state: StateStore,
+  state: Pick<StateStore, 'write'>,
   projectId: ProjectId,
   hosts: readonly string[],
 ): string[] {
@@ -379,7 +382,7 @@ export function allowHostsForBuilder(
 
 /** Commit's keep: the hosts a proved setup used, as project rules with source `setup`. */
 export function keepSetupHosts(
-  state: StateStore,
+  state: Pick<StateStore, 'write'>,
   projectId: ProjectId,
   hosts: readonly string[],
 ): string[] {

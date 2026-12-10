@@ -17,6 +17,7 @@ import {
   removeNetworkHost,
 } from '../permissions';
 import type { GateRunner } from '../verify';
+import type { Repair } from './repair';
 import { silentLogger } from '../log';
 import { baseHasFile, createOnboarding, createProver, createRunHosts, leftoversOf } from './index';
 import { onboardingRef } from './branch';
@@ -98,7 +99,12 @@ function sandboxRefusing(inner: GateRunner, hosts: string[]): GateRunner {
 }
 
 /** Services over the harness's store, as one daemon start builds them. */
-function daemon(camera: FakeCamera, takenOver: string | null = null, refused: string[] = []) {
+function daemon(
+  camera: FakeCamera,
+  takenOver: string | null = null,
+  refused: string[] = [],
+  repair?: Repair,
+) {
   const runHosts = createRunHosts();
   const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
     camera,
@@ -120,6 +126,7 @@ function daemon(camera: FakeCamera, takenOver: string | null = null, refused: st
       if (run !== null) ended.push(run.state);
     },
     runtime,
+    ...(repair === undefined ? {} : { repair }),
     prover: createProver({
       runHosts,
       baseHas: (project) => baseHasFile(h.git, project),
@@ -263,16 +270,36 @@ describe('A copy refused a host', () => {
     expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
   });
 
-  it('fails a host no family covers, with the host named and nothing allowed or stored', async () => {
-    seedFile('echo pulling evil.example.com');
+  it('fails a host no family covers at once: named for the button, never allowed, never sent to a repair', async () => {
+    // This machine is no host a project can be given, so no button is offered for it.
+    seedFile('echo pulling evil.example.com localhost');
     h.git$('fetch', 'origin');
-    const { onboarding } = daemon(new FakeCamera(), null, ['evil.example.com']);
-    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    let began = 0;
+    // The setup session is a model lane, the boundary: it only counts that one was asked for.
+    const repair: Repair = {
+      blocked: () => null,
+      begin: () => {
+        began += 1;
+        throw new Error('no session in this test');
+      },
+      steps: () => [],
+      wait: () => null,
+      end: () => Promise.resolve(),
+      over: () => Promise.resolve({ kind: 'ended' }),
+    };
+    const { onboarding } = daemon(
+      new FakeCamera(),
+      null,
+      ['evil.example.com', 'localhost'],
+      repair,
+    );
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: true });
     await until(() => ended.includes(OnboardingState.Failed), 'the failure');
 
     const run = onboarding.get(h.project.id);
     expect(run?.failure?.blockedHosts).toEqual(['evil.example.com']);
     expect(run?.runHosts).toEqual([]);
+    expect(began).toBe(0);
     expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
   });
 

@@ -4022,5 +4022,11 @@ export type AppType = ReturnType<typeof createApp>;
 
 /** A commit request's JSON body; an empty one is the defaults. */
 function commitBody(text: string): unknown {
-  return text.trim() === '' ? {} : JSON.parse(text);
+  if (text.trim() === '') return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Not JSON: the schema refuses it, so the caller gets the same 400 as any other bad body.
+    return undefined;
+  }
 }

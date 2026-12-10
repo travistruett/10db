@@ -13,7 +13,10 @@ export interface RunHosts {
    * runs are refused are noted from then on.
    */
   allowForCopy(copyId: CopyId, hosts: readonly string[]): void;
-  /** Stops watching `copyId` and answers the hosts its runs were refused, in the order first refused. */
+  /**
+   * Stops watching `copyId` and answers the hosts its latest run was refused, in the order first refused: the
+   * proof's steps run one after another, so the last command to run is the failed step's.
+   */
   release(copyId: CopyId): readonly string[];
   /** A gate that applies this registry to the runs of the copies it watches. */
   gate(inner: GateRunner): GateRunner;
@@ -21,7 +24,7 @@ export interface RunHosts {
 
 interface Watched {
   readonly allowed: Set<string>;
-  readonly refused: string[];
+  refused: string[];
 }
 
 export function createRunHosts(): RunHosts {
@@ -52,8 +55,7 @@ export function createRunHosts(): RunHosts {
             rules: [...request.rules, ...extra],
             reportEveryBlockedHost: true,
           });
-          for (const host of result.blockedHosts)
-            if (!entry.refused.includes(host)) entry.refused.push(host);
+          entry.refused = [...result.blockedHosts];
           return result;
         },
       };
