@@ -24,7 +24,10 @@
 - Getting the app ready is the project's app setup, not a pass's. While the app isn't set up (`appNeedsSetup`) and no
   pass holds pages, the start page is the setup and nothing else: no intro, pages or Start Pass. Before any setup run
   it is `SetupCard` (`setup-card.tsx`, Set Up the App); once one has run, the checklist inline (`WorkItOut`), whose
-  failure leads with a few words of where it stopped (`onboarding/stopped-at.ts`).
+  failure leads with a few words of where it stopped (`onboarding/stopped-at.ts`). Once an app has been set up
+  (`ProjectAppStatusDto.setUpBefore`), a later run never gates: the start page keeps its pages and Start Pass, and
+  the bar's line says it is running or failed. The daemon keeps the fact (`wasSetUp` in
+  `apps/daemon/src/onboarding/run-record.ts`), because every start makes a fresh record.
   The daemon still accepts `POST /projects/:projectId/passes` on an unproved app, and such a pass keeps the wait above.
 - While a pass's copy is made ready the start page is `CopyProgress` (`copy-progress.tsx`): a `StepsBar` of Copy, Start app (Setup and Saved work only while they run), then Ready, with the running step's time, its sentence (`COPY_STEPS`) saying what it does, and, once the project has two starts on record, its usual time (`usualWords`, from `copy.usualReadyMs`), which says so when this start runs past twice that and at least 30 s more. While the queue holds the run a copy step waits on (`PassViewDto.copyWait`, from `copyWaitOf` in `pass/copy-wait.ts`), the running step is grey with "waiting" and how long, and the sentence is the scheduler's own (`copyWaitWords`); once the wait ends, the step's time counts from then. A page whose message is on its way shows the working line's "Waking up the session…" before its turn starts, and its thread holds the before picture's place while one is taken (`TaskScreensDto.beforePending`). While the copy starts or is set up, a collapsed "Show what it's doing" (`LiveLog`) reads `GET /passes/:passId/copy-log` every 2 s, only while open, and shows the daemon's masked last lines of the app command's output.
 - Once the pass a project's Preview showed ends (discarded or closed), `ProjectWorkbench` closes that Preview
