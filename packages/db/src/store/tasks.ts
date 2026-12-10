@@ -846,6 +846,7 @@ export function followUpSourceTask(db: DbReader, taskId: TaskId): TaskId | null 
   return row?.source ?? retryLimitSourceOf(db, taskId)?.id ?? null;
 }
 
+const ACCEPTANCE_TITLE_PREFIX = 'Meet the acceptance criteria of ';
 const ACCEPTANCE_FOLLOW_UP_LEAD = 'Sent back from the acceptance check of the task ';
 
 /**
@@ -860,7 +861,10 @@ export function insertAcceptanceFollowUp(
 ): TaskDto {
   const source = getTask(ctx.tx, sourceId);
   const project = getProject(ctx.tx, source.projectId);
-  const title = `Meet the acceptance criteria of ${source.title}`;
+  // A follow-up of a follow-up keeps one prefix.
+  const title = source.title.startsWith(ACCEPTANCE_TITLE_PREFIX)
+    ? source.title
+    : `${ACCEPTANCE_TITLE_PREFIX}${source.title}`;
   const filed = writeTask(ctx, source.projectId, {
     landing: taskLandingFor(project),
     workspaceMode: placementFor(project, undefined),
