@@ -678,6 +678,31 @@ describe('sweepWorktrees', () => {
       pinKept: false,
     },
     {
+      // A copy's teardown scratch worktree holds what the command wrote; it is not the builder's work.
+      name: "a copy's teardown scratch worktree holding uncommitted files",
+      entry: () => {
+        const batch = mintId('Batch');
+        const name = `gate-teardown-${batch.slice(-6)}`;
+        const path = under(name);
+        mkdirSync(dirname(path), { recursive: true });
+        h.git$(
+          'worktree',
+          'add',
+          '-q',
+          '--lock',
+          '--reason',
+          ours(batch),
+          '-b',
+          `10db/${name}`,
+          path,
+        );
+        writeFileSync(join(path, 'written-by-teardown.txt'), 'x\n');
+        return path;
+      },
+      removed: true,
+      pinKept: false,
+    },
+    {
       name: 'a 10db-locked orphan whose directory was deleted',
       entry: () => {
         const path = worktreeAt(under('deleted'), ours(mintId('Batch')));
@@ -792,6 +817,16 @@ describe('sweepWorktrees', () => {
     {
       name: 'an untracked file',
       change: (path) => {
+        writeFileSync(join(path, 'notes.txt'), 'mine\n');
+      },
+      shown: '- notes.txt',
+      why: 'it has uncommitted changes',
+    },
+    {
+      // A batch titled "Gate the release" is on `10db/gate-the-release-<8 hex>`: not a scratch branch name.
+      name: 'an untracked file on a batch branch whose slug starts with gate',
+      change: (path) => {
+        gitIn(path, 'branch', '-m', '10db/gate-the-release-1a2b3c4d');
         writeFileSync(join(path, 'notes.txt'), 'mine\n');
       },
       shown: '- notes.txt',

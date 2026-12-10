@@ -119,6 +119,12 @@
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`
   writes and the card closes) or, with none open, records the same verdict itself. A hash that is no longer current is
   a `ConflictError`.
+- A question card whose lane went ahead on an option (`detail.assumedOption`) is resolved by `resolveFinishedAssumptionCards`
+  (`delivery/stale-cards.ts`, at start and on `task.changed`) once its task is done (`Landed with "<option>"`) or closed;
+  the builder then overrides by filing a task. An unassumed question holds a run and is never touched; the assumption
+  row settles `unanswered` through `settleClosedAssumptions`. An orphaned-worktree card (`worktree-orphan:<path>`,
+  `worktree-orphan-ignored:<path>`) closes at start and on each hand-made folder look once its path is gone
+  (`closeGoneOrphanWorktreeCards`).
 - A skipped-calls card (`closeFinishedSkippedCards`) closes when its task is done or abandoned; a later run of the task finishing makes it done. The calls it listed stay in the task's drawer, whose Run These Now (`POST /workstreams/:id/skips/run`, `runSkippedCalls`) makes the follow-up the card's answer makes. A finished task's run raises a card only for config it wrote (`detail.listsConfig`), which waits on the builder's approval, or for doubts its lane was refused a hold on (`wasDoubtBlocked`); either card outlasts the task. A guardrail config path (`guardrailOf` not null) is left off the card only while the guardrail hold card (`guardrail-hold:<root>`) of the run's pull request is open; otherwise (local copy, failed run, pull request not read yet) every config path is listed. When the hold card is raised, `dropHeldConfigFromSkippedCards` takes those paths off the open skipped cards of the batches that ship into it, and resolves one left with nothing. It keeps Dismiss, also when it rides on a failed run's card.
 - The precedent card (`precedent-card.ts`) is one per project. `refreshPrecedentCard` drops each candidate that
   already has a `trust_precedents` row, read inside its write, and `precedent-service.ts` computes the candidates

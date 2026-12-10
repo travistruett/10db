@@ -196,6 +196,7 @@ export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards, resumeRestoredBatch } from './branch-ready';
 export {
   resolveCoveredFindingCards,
+  resolveFinishedAssumptionCards,
   resolveFinishedFailedCards,
   resolveRerunFailedCards,
   resolveOverBatchCards,
@@ -212,7 +213,11 @@ export {
 } from './branch-sweep';
 export { createFinishedWorkSweep } from './finished-work-sweep';
 export { countPrunedBackups, readCleanupReport } from './cleanup-report';
-export { closeGoneMergedWorktreeCards, createHandMadeFolderLook } from './hand-made-worktrees';
+export {
+  closeGoneMergedWorktreeCards,
+  closeGoneOrphanWorktreeCards,
+  createHandMadeFolderLook,
+} from './hand-made-worktrees';
 export { undoHandMadeRemoval } from './hand-made-undo';
 export {
   batchLaunchVerdict,

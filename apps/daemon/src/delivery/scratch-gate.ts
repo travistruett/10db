@@ -1,4 +1,10 @@
-import { BRANCH_PREFIX, type BatchDto, type PassId, type ProjectDto } from '@10db/contracts';
+import {
+  BRANCH_PREFIX,
+  type BatchDto,
+  type BatchId,
+  type PassId,
+  type ProjectDto,
+} from '@10db/contracts';
 import { listActiveProjects } from '@10db/db';
 import { existsSync } from 'node:fs';
 import { existsAsEntry } from '../git';
@@ -18,6 +24,17 @@ export const SCRATCH_PREFIX = `${BRANCH_PREFIX}gate-`;
 
 /** The branch a pass's scratch worktree is on: `10db/gate-<6 hex of the pass id>`. */
 export const scratchBranchName = (passId: PassId): string => `${SCRATCH_PREFIX}${passId.slice(-6)}`;
+
+/** The branch a copy's teardown scratch worktree is on: `10db/gate-teardown-<6 hex of the batch id>`. */
+export const teardownScratchBranchName = (batchId: BatchId): string =>
+  `${SCRATCH_PREFIX}teardown-${batchId.slice(-6)}`;
+
+/**
+ * Whether `branch` is exactly a scratch branch's name: `10db/gate-<6 hex>` or `10db/gate-teardown-<6 hex>`.
+ * A batch's own branch (`10db/<slug>-<8 hex>`) never matches, even when its title starts with "gate".
+ */
+export const isScratchBranch = (branch: string): boolean =>
+  new RegExp(`^${SCRATCH_PREFIX}(teardown-)?[0-9a-f]{6}$`).test(branch);
 
 export type ScratchGateDeps = ShipGateDeps & Pick<DeliveryContext, 'worktreeRoot' | 'dependencies'>;
 
@@ -121,7 +138,7 @@ export async function removeScratchLeftovers(
     try {
       // git lists refs by whole path parts, so the scratch branches are picked from all of 10db's.
       for (const { name, sha } of await ctx.git.localBranches(project.repoPath, BRANCH_PREFIX)) {
-        if (!name.startsWith(SCRATCH_PREFIX)) continue;
+        if (!isScratchBranch(name)) continue;
         if ((await ctx.git.branchInUse(project.repoPath, name)) !== null) continue;
         if (await ctx.git.deleteBranchIfAt(project.repoPath, name, sha)) removed.push(name);
       }

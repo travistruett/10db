@@ -31,7 +31,7 @@ import { teardownRef } from './copy-refs';
 import { forgetParked, stopCopyStack, wakeCopyStack } from './copy-stack-park';
 import { clearShipCheck } from './gate-fix';
 import { writeCopy as writePassCopy } from './pass-copy-write';
-import { removeScratch, SCRATCH_PREFIX } from './scratch-gate';
+import { removeScratch, teardownScratchBranchName } from './scratch-gate';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
 import { worktreeLockReason } from './worktree-cut';
 import { withTeardownLock } from './worktree-lock';
@@ -372,7 +372,7 @@ async function runTeardown(
 ): Promise<boolean> {
   const project = getProject(ctx.state.db, batch.projectId);
   const main = project.repoPath;
-  const branch = `${SCRATCH_PREFIX}teardown-${batch.id.slice(-6)}`;
+  const branch = teardownScratchBranchName(batch.id);
   const path = worktreePathFor(madeWorktreeRoot(ctx.worktreeRoot), project, branch);
   let woke = false;
   try {

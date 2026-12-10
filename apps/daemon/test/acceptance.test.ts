@@ -229,12 +229,14 @@ describe('§1.3 with the fake adapter', () => {
       ).map((s) => [s.toolName, s.kind]);
     expect(kept('Beta')).toEqual([['Bash', 'default_mode_card']]);
     expect(kept('Gamma')).toEqual([]);
-    // Only the lane's ask_human raised a card, and it went ahead on its own option.
-    expect(
-      listInbox(daemon.state.db, { states: ['OPEN'] })
+    // Only the lane's ask_human raised a card, it went ahead on its own option, and the card closed once
+    // its task was done.
+    const asks = (states: ('OPEN' | 'RESOLVED')[]) =>
+      listInbox(daemon.state.db, { states })
         .filter((i) => i.kind === 'question' || i.kind === 'permission')
-        .map((i) => [i.kind, i.title, i.recommendation]),
-    ).toEqual([['question', 'Round or square corners?', 'Round']]);
+        .map((i) => [i.kind, i.title, i.recommendation]);
+    expect(asks(['RESOLVED'])).toEqual([['question', 'Round or square corners?', 'Round']]);
+    expect(asks(['OPEN'])).toEqual([]);
   }, 60_000);
 
   it('replays the full history after a cursor, as a reopened window would', async () => {
