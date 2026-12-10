@@ -16,7 +16,7 @@
 - **Keep on Commit.** A proved run lists its run hosts; Commit with `keepHosts` (the default) writes each as a
   project rule with source `setup` (`permission_rules.source`), so tasks and checks get them. A failed run's
   failure offers Allow and Set Up Again, which writes the hosts as builder rules and starts the next run.
-- **An unchanged proof.** A proof whose draft equals the base's file ends committed with no Commit click, so its run hosts are kept for the project then (source `setup`, skipping tombstones): the setup the builder already has needed them.
+- **An unchanged proof.** A proof whose draft equals the base's file ends committed with no Commit click, so it keeps only the public download families it used (source `setup`, skipping tombstones): the setup the builder already has needed them, and the family's file is on origin's base. A host the judge cleared is never kept without a click.
 - **A refused step goes to its button.** A failed step that was refused hosts fails without a repair session, which cannot open a host the sandbox keeps shut; only hosts the project could be given are offered, and a family's host whose ecosystem the base doesn't use is never sent to the judge.
 - **Tombstones.** Removing a host in Settings records it (`network-hosts-removed:<projectId>`). No round and no
   keep allows it again; the builder allowing it by hand clears it.

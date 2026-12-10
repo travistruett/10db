@@ -20,6 +20,8 @@ import {
   OnboardingState,
   OnboardingStep,
   OnboardingWhy,
+  RunHostReason,
+  type RunHost,
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
   isTerminal,
@@ -390,12 +392,17 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
    * A proof that changes nothing is committed with no click to keep the hosts it used on: the setup the
    * builder already has needed them, so they go to the project's tasks and checks now.
    */
-  function keepRunHosts(projectId: ProjectId, hosts: readonly { readonly host: string }[]): void {
-    if (hosts.length > 0)
+  /**
+   * An unchanged proof has no Commit to ride on, so it keeps only the public download families it used: hosts
+   * the judge cleared stay with the run, never a project rule written with no click.
+   */
+  function keepRunHosts(projectId: ProjectId, hosts: readonly RunHost[]): void {
+    const downloads = hosts.filter((entry) => entry.reason === RunHostReason.PublicDownload);
+    if (downloads.length > 0)
       keepSetupHosts(
         deps.state,
         projectId,
-        hosts.map((entry) => entry.host),
+        downloads.map((entry) => entry.host),
       );
   }
 

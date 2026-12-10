@@ -58,9 +58,9 @@ export function Failure({ run }: { readonly run: OnboardingRunDto }) {
             Set Up Again
           </Button>
         )}
-        {pending.error === null ? null : (
+        {(pending.error ?? actions.retry.error) === null ? null : (
           <Text size="xs" c="red" role="alert">
-            {pending.error.message}
+            {(pending.error ?? actions.retry.error)?.message}
           </Text>
         )}
       </Group>
