@@ -3,6 +3,7 @@ import {
   AspectRatio,
   Box,
   Button,
+  Checkbox,
   Code,
   Group,
   Image,
@@ -21,6 +22,7 @@ import {
 } from '../../daemon/onboarding-queries';
 import { pictureFrameClass } from '../../conversation';
 import { CodeSpans } from '../../shell/code-spans';
+import { allowedNames } from './allowed-names';
 
 /** What the proof worked out, in the order the builder reads it, as a bordered table beside the picture. */
 function Facts({ proof }: { readonly proof: NonNullable<OnboardingRunDto['proof']> }) {
@@ -99,6 +101,7 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
   const picture = useOnboardingPicture(run.projectId, proof?.at ?? null);
   const actions = useOnboardingActions(run.projectId);
   const [file, setFile] = useState(false);
+  const [keepHosts, setKeepHosts] = useState(true);
   if (proof === null) return null;
   const proved = run.state === OnboardingState.Proved;
   return (
@@ -131,6 +134,17 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
         </Stack>
       </SimpleGrid>
       {file ? <DraftFile run={run} /> : null}
+      {proved && run.runHosts.length > 0 ? (
+        <Checkbox
+          size="sm"
+          checked={keepHosts}
+          onChange={(event) => {
+            setKeepHosts(event.currentTarget.checked);
+          }}
+          label="Keep these downloads for tasks and checks"
+          description={allowedNames(run.runHosts)}
+        />
+      ) : null}
       <Group justify="space-between" align="center" gap="sm" wrap="nowrap">
         <Box style={{ minWidth: 0 }}>
           {actions.commit.error !== null ? (
@@ -184,7 +198,7 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
             <Button
               loading={actions.commit.isPending}
               onClick={() => {
-                actions.commit.mutate();
+                actions.commit.mutate({ keepHosts: run.runHosts.length > 0 ? keepHosts : true });
               }}
             >
               Commit 10db.json
