@@ -5099,8 +5099,43 @@ describe('the session guard', () => {
   });
 });
 
-// A stand-in lane session, not the `lane sandbox` probe below: the probe needs the shared `/tmp`
-// and skips in a sandboxed gate, and this hop must be held there too. The judge is the real one.
+/**
+ * A stand-in lane session over `dir`, for what a sandboxed gate must hold too: the `lane sandbox`
+ * probe below needs the shared `/tmp` and skips there.
+ */
+const standInSandbox = (dir: string): LaneSandbox => ({
+  judgeSetup: () => Promise.reject(new Error('no preview here')),
+  forTakeover: () => Promise.reject(new Error('no takeover here')),
+  forSession: (input) =>
+    Promise.resolve({
+      spec: {} as LaneSession['spec'],
+      openReads: null,
+      fileAccess: {
+        checkout: input.project.repoPath,
+        home: dir,
+        protectedReads: [],
+        readList: [],
+        configDir: input.configDir,
+        providerSessionId: null,
+        sandboxTemp: { roots: [dir], own: dir },
+      },
+      tmpDir: dir,
+      commandEnv: {},
+      mcpServers: {},
+      mcpFailures: [],
+      setup: EMPTY_SETUP,
+      secretReadsDir: null,
+      setProviderSession: () => undefined,
+      trackProcesses: () => Promise.resolve(true),
+      endProcesses: () => Promise.resolve(),
+      processMembers: () => [],
+      markOwn: () => undefined,
+      endJobs: () => Promise.resolve(),
+      dispose: () => Promise.resolve(),
+    }),
+});
+
+// The judge is the real one.
 describe("a lane's settled read-only line", () => {
   let root: ReturnType<typeof tempDir>;
   beforeEach(() => {
@@ -5110,43 +5145,11 @@ describe("a lane's settled read-only line", () => {
     root.cleanup();
   });
 
-  const standInSandbox = (): LaneSandbox => ({
-    judgeSetup: () => Promise.reject(new Error('no preview here')),
-    forTakeover: () => Promise.reject(new Error('no takeover here')),
-    forSession: (input) =>
-      Promise.resolve({
-        spec: {} as LaneSession['spec'],
-        openReads: null,
-        fileAccess: {
-          checkout: input.project.repoPath,
-          home: root.path,
-          protectedReads: [],
-          readList: [],
-          configDir: input.configDir,
-          providerSessionId: null,
-          sandboxTemp: { roots: [root.path], own: root.path },
-        },
-        tmpDir: root.path,
-        commandEnv: {},
-        mcpServers: {},
-        mcpFailures: [],
-        setup: EMPTY_SETUP,
-        secretReadsDir: null,
-        setProviderSession: () => undefined,
-        trackProcesses: () => Promise.resolve(true),
-        endProcesses: () => Promise.resolve(),
-        processMembers: () => [],
-        markOwn: () => undefined,
-        endJobs: () => Promise.resolve(),
-        dispose: () => Promise.resolve(),
-      }),
-  });
-
   it("is judged from the hook's cwd, which an earlier call's cd moved", async () => {
     engine = await createTestEngine(
       { Alpha: [[{ do: 'hang' }]] },
       {},
-      { laneSandbox: standInSandbox() },
+      { laneSandbox: standInSandbox(root.path) },
     );
     const specs: LaneSessionSpec[] = [];
     engine.adapter.seen = (spec) => {
@@ -5164,6 +5167,58 @@ describe("a lane's settled read-only line", () => {
     expect(spec.preToolUse(cat)).toHaveProperty('settled');
     expect(spec.preToolUse({ ...cat, cwd: apps })).not.toHaveProperty('settled');
     await engine.runner.cancel(workstream.id);
+  });
+});
+
+describe('a run that throws before its session starts', () => {
+  let root: ReturnType<typeof tempDir>;
+  beforeEach(() => {
+    root = tempDir('thrown');
+  });
+  afterEach(() => {
+    root.cleanup();
+  });
+
+  it("removes its temp dir and frees the account's start for the next session", async () => {
+    const lane = standInSandbox(root.path);
+    const tmpDirs: string[] = [];
+    engine = await createTestEngine(
+      { Alpha: [[{ do: 'hang' }]], Beta: [[{ do: 'hang' }]] },
+      {},
+      {
+        laneSandbox: {
+          ...lane,
+          forSession: async (input) => {
+            const tmpDir = mkdtempSync(join(root.path, 'lane-'));
+            tmpDirs.push(tmpDir);
+            return {
+              ...(await lane.forSession(input)),
+              tmpDir,
+              dispose: () => {
+                rmSync(tmpDir, { recursive: true, force: true });
+                return Promise.resolve();
+              },
+            };
+          },
+        },
+      },
+    );
+    // Thrown once the start is taken and the temp dir made, with no session opened yet.
+    vi.spyOn(engine.adapter, 'capabilities').mockImplementationOnce(() => {
+      throw new Error('no capabilities');
+    });
+    const alpha = engine.addTask('Alpha').workstream;
+    engine.launch(alpha.id);
+    await engine.runner.idle();
+    expect(tmpDirs).toHaveLength(1);
+    expect.soft(tmpDirs.filter((dir) => existsSync(dir))).toEqual([]);
+
+    // Another area: the failed task still holds its own.
+    const beta = engine.addTask('Beta', ['ui']).workstream;
+    engine.launch(beta.id);
+    // A leaked start would hold this session back for good.
+    await waitFor(() => engine.adapter.prompts[0]);
+    await engine.runner.cancel(beta.id);
   });
 });
 

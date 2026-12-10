@@ -162,6 +162,30 @@ describe('Prove through the real runtime and a real repository', () => {
     expect(worktrees()).toHaveLength(1);
   });
 
+  it('says an app was set up before once it has proved, whatever a later setup does', async () => {
+    const { onboarding } = daemon(new FakeCamera());
+    const setUpBefore = (): boolean | undefined =>
+      onboarding.statuses().find((status) => status.projectId === h.project.id)?.setUpBefore;
+    const setUp = async (command: string, end: OnboardingState): Promise<void> => {
+      seedFile(command);
+      h.git$('fetch', 'origin');
+      ended.length = 0;
+      onboarding.start(h.project.id, OnboardingWhy.WorkItOut, { repair: false });
+      await until(() => ended.includes(end), `a run that ends ${end}`);
+    };
+
+    await setUp('exit 3', OnboardingState.Failed);
+    expect(setUpBefore()).toBe(false);
+    await setUp('true', OnboardingState.Proved);
+    expect(setUpBefore()).toBe(true);
+    // Set Up Again starts a fresh record: after it fails, and while the next one runs, the fact stays.
+    await setUp('exit 3', OnboardingState.Failed);
+    expect(setUpBefore()).toBe(true);
+    onboarding.start(h.project.id, OnboardingWhy.WorkItOut, { repair: false });
+    expect(setUpBefore()).toBe(true);
+    await onboarding.halt(h.project.id);
+  });
+
   it('removes a copy whose start took over a stack without running its teardown', async () => {
     const { onboarding } = daemon(new FakeCamera(), 'infra');
     onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
