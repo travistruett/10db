@@ -44,6 +44,15 @@
   `explore-hooks.ts` is what an owner gives it. It imports none of `pass`, `pictures`, `mcp`, `screens`, `thread`,
   `shape` or `runner`.
 
+- A request holds a limited number of pictures as well as bytes (`PictureLimits.maxPictures`, from the launch ID by
+  `maxPicturesFor`): 600, or 100 for a Claude model under a 1M context window. The API caps images and PDF pages
+  apart; 10db holds the two together to that one number, since a PDF reaches a Shape session only by a paged Read.
+  `picturesCarried` counts a plan's live session: its pictures, screens and Read pages. A model that is not
+  Claude's, or an ID that names no model (an inference profile ARN), gets 600; Codex's byte budget runs out first.
+  A plan's message pictures, files, `see_screen` and `Read` are held to the count, and a resume that would resend
+  more starts fresh from the digest; the builder or the agent is told why. A model pick that changes the count
+  closes the warm session, which keeps the count of the model it opened on. A chat with no plan holds only its
+  message pictures to it, and no budget counts an image another tool's result returns.
 - A task's files directory is one content-addressed store: a pasted picture and an attached file
   (`attachments/AGENTS.md`) are both `<sha256><ext>` there, written to a `.part` and placed by `settleKept`
   (`kept-file.ts`), which renames it in or removes it when the hash is kept already. `receiveToPart`
