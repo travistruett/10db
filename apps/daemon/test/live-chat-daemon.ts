@@ -63,8 +63,10 @@ export interface LiveDaemon {
     path: string,
     init?: { method?: string; body?: unknown },
   ): Promise<T>;
-  /** Everything the daemon printed. */
+  /** Everything the daemon printed. Its logger's lines are not printed: `log` has those. */
   output(): string;
+  /** The daemon's log file, one JSON object a line; empty before the first. */
+  log(): string;
   stop(): Promise<void>;
 }
 
@@ -179,6 +181,7 @@ export async function startLiveDaemon(
     work.cleanup();
   };
   const output = (): string => readFileSync(logPath, 'utf8');
+  const daemonLog = join(dataDir, 'logs', 'daemon.log');
   try {
     const url = await until('the daemon to listen', 60_000, () => {
       const match = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(output());
@@ -189,6 +192,7 @@ export async function startLiveDaemon(
       repo,
       url,
       output,
+      log: () => (existsSync(daemonLog) ? readFileSync(daemonLog, 'utf8') : ''),
       stop,
       async api(schema, path, init = {}) {
         const res = await fetch(`${url}${path}`, {
@@ -307,10 +311,10 @@ export async function sendAndWait(
                 ? `${i.call.kind} ${i.call.status}`
                 : '',
           ]),
-      )}; cards ${JSON.stringify(cards.map((c) => [c.kind, c.title]))}; errors ${daemon
-        .output()
+      )}; cards ${JSON.stringify(cards.map((c) => [c.kind, c.title]))}; errors ${`${daemon.output()}\n${daemon.log()}`
         .split('\n')
-        .filter((line) => /error|warn/i.test(line))
+        // The log names a level by number: 40 warns, 50 and 60 are errors.
+        .filter((line) => /error|warn|"level":[456]0/i.test(line))
         .slice(-5)
         .join(' | ')
         .slice(0, 1500)}`,
