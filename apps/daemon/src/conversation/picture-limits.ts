@@ -23,9 +23,9 @@ export const PICTURES_MOST = 600;
 const PICTURES_PER_SMALL_WINDOW_REQUEST = 100;
 
 /**
- * The Claude models whose context window is under 1M, as any account spells them (`claude-haiku-4-5`,
- * `us.anthropic.claude-haiku-4-5-20251001-v1:0`, `anthropic/claude-haiku-4.5`): Claude 3, Haiku 4.5, and Sonnet
- * and Opus 4 to 4.5. Every later Claude model has 1M.
+ * The Claude models whose context window is under 1M, as any account spells them (the Claude API's ID,
+ * Bedrock's with its region prefix and date, OpenRouter's with a dot): Claude 3, Haiku 4.5, and Sonnet and
+ * Opus 4 to 4.5. Every later Claude model has 1M.
  */
 const UNDER_1M =
   /claude-(?:3[-.]|(?:haiku-4[-.]5|(?:sonnet|opus)-4(?:[-.][015])?)(?!\d|[-.]\d{1,2}(?!\d)))/i;
