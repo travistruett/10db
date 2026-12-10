@@ -40,5 +40,6 @@
   (`shell/running-apps.tsx`) are a button left of it, and in the Board's task drawer.
 - A turn's files (`turn-files.tsx`) are quiet rows under its reply. A click opens the file in the builder's editor
   at `firstLine` with the copy as the workspace (open-in-editor with `{ path, line }`); ⌥-click shows its change
-  (`GET /tasks/:taskId/turns/:turnId/diff`, the kit's `HunkDiff`); Open All and ⌘E open them all. A Working page
-  says an edit may collide. Hand edits in the copy are part of the pass (`foldHandEdits` on the next message).
+  (`GET /tasks/:taskId/turns/:turnId/diff`, the kit's `HunkDiff`); Open All and ⌘E open them all. A file the
+  daemon marks `deleted` is text only, and Open All and ⌘E leave it out. A Working page says an edit may collide.
+  Hand edits in the copy are part of the pass (`foldHandEdits` on the next message).
