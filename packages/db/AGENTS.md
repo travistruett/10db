@@ -4,18 +4,12 @@ Drizzle schema, migrations and (from M1a) repositories over SQLite in WAL mode. 
 only process that writes the database.
 
 - `src/schema.ts` is the schema. Never edit a generated migration by hand.
-- **Until the first published release (`v0.1.0`), the baseline is regenerated, not extended.** The
-  baseline is `0000_init` (generated) plus `0001_decisions_fts` (the hand-written FTS5 DDL, made with
-  `drizzle-kit generate --custom` and kept byte for byte). To change the schema: save
-  `0001_decisions_fts.sql`, delete `drizzle/`, run `pnpm exec drizzle-kit generate --name init` and
-  then `pnpm exec drizzle-kit generate --custom --name decisions_fts` in this package, and put the
-  saved SQL back. Nothing migrates an old database: `migrateDatabase` refuses one made under an
-  older baseline (`StaleSchemaBaselineError`), the daemon exits with code 3, and the builder deletes
-  the data directory by hand.
-- **From `v0.1.0` on, migrations are forward-only.** After changing the schema, run
+- **Migrations are forward-only.** After changing the schema, run
   `pnpm --filter @10db/db generate` and commit the new file under `drizzle/`; never delete or
-  regenerate a migration. A `--custom` migration is authored by hand once and never regenerated. A
-  database migrated by a newer build is refused with `NewerSchemaError`, never wiped. A migration that drops a NOT NULL is a table rebuild (drizzle-kit writes it); `migrateDatabase` switches `foreign_keys` off around the migrations, because the pragma is a no-op inside their transaction and the rebuild's `DROP TABLE` would otherwise fail on rows that reference the table. It then runs `foreign_key_check` and throws `MigrationIntegrityError` on any dangling reference, since enforcement was off. Migration 0007 rebuilds `projects` (`gate_command` nullable) and `evidence` (`command` and `exit_code` nullable, for builder evidence).
+  regenerate a migration. A `--custom` migration is authored by hand once and its SQL never changes.
+  `migrateDatabase` refuses a database migrated by a newer build (`NewerSchemaError`), and one whose
+  applied migrations differ from the shipped ones (`StaleSchemaBaselineError`); the daemon exits with
+  code 3 and never wipes it. A migration that drops a NOT NULL is a table rebuild (drizzle-kit writes it); `migrateDatabase` switches `foreign_keys` off around the migrations, because the pragma is a no-op inside their transaction and the rebuild's `DROP TABLE` would otherwise fail on rows that reference the table. It then runs `foreign_key_check` and throws `MigrationIntegrityError` on any dangling reference, since enforcement was off. Migration 0007 rebuilds `projects` (`gate_command` nullable) and `evidence` (`command` and `exit_code` nullable, for builder evidence).
 - **A column a rebuild needs comes in an earlier migration.** drizzle-kit's rebuild copies every
   new column from the old table with `INSERT … SELECT`, so it fails on a column added in the same
   step: add the column by `ALTER TABLE` in one generated migration, then rebuild in the next (as
