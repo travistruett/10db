@@ -17,6 +17,9 @@ export interface CommandSource {
   readonly origin: string;
 }
 
+/** The setup dir's folder of commands carried as skills. */
+export const COMMAND_SKILLS_DIR = 'codex-commands';
+
 /** Codex's cap on a skill's description. */
 const DESCRIPTION_MAX_CHARS = 1024;
 const DISABLE_MODEL_INVOCATION = 'disable-model-invocation';

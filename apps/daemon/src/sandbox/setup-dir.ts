@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { foldPathCase } from '../guard';
-import { writeCommandSkills, type CommandSource } from './codex-command-skills';
+import { COMMAND_SKILLS_DIR, writeCommandSkills, type CommandSource } from './codex-command-skills';
 import { carriedEntries, wrapPlugin } from './plugin-wrapper';
 import { isSandboxPath, SandboxProfileError } from './profile';
 import { isEqualOrUnder } from './protected-reads';
@@ -586,7 +586,7 @@ export function createSetupDir(
       }
     }
     // Only Codex reads the skill roots; Claude already gets each command through its plugin dir.
-    const codexCommands = join(dir, 'codex-commands');
+    const codexCommands = join(dir, COMMAND_SKILLS_DIR);
     if (writeCommandSkills(codexCommands, commands, skillNamesIn(skillRoots)).length > 0)
       skillRoots.push(codexCommands);
     return {

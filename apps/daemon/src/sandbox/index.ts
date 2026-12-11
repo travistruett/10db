@@ -136,6 +136,7 @@ export { singleQuoted } from './posix-quote';
 export { SkillListing, type SetupInput, type SkillOverrides } from './setup-input';
 export { readFrontmatter, writeFrontmatter } from './frontmatter';
 export { EMPTY_SETUP, pluginSkillsByName, type SessionSetup } from './setup-dir';
+export { COMMAND_SKILLS_DIR } from './codex-command-skills';
 export { writeSecretRead } from './secret-reads';
 export { laneWritableRoots, type LaneWritableRoot } from './lane-writable';
 export {
