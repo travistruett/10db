@@ -94,7 +94,7 @@ function serverEntry(server: CodexTakeoverServer): Record<string, TomlValue> {
 }
 
 /**
- * The keys of a server's `extras` that reach Codex: its tool filters, timeouts and sign-in client. Anything else
+ * The keys of a server's `extras` that reach Codex: its tool filters, timeouts, and sign-in client, scopes and resource. Anything else
  * (a command, a URL, a header, an environment) is the preparer's to set, never an entry's own.
  */
 const HARMLESS_EXTRAS: ReadonlySet<string> = new Set([
@@ -104,6 +104,7 @@ const HARMLESS_EXTRAS: ReadonlySet<string> = new Set([
   'tool_timeout_sec',
   'oauth',
   'scopes',
+  'oauth_resource',
 ]);
 
 /** The harmless keys of `extras`, read back through TOML, which rejects anything a config file could not hold. */

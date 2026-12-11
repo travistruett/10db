@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homeOutsideTemp, type TempDir } from '../../test/fixtures';
 import { laneWritableRoots } from '../sandbox';
 import { yourMcpServerDtos } from './your-mcp-dto';
-import type { DeclaredYourServer, YourMcpEntry } from './your-mcp-entry';
+import { NO_EXTRAS, type DeclaredYourServer, type YourMcpEntry } from './your-mcp-entry';
 import { yourMcpConfigHash } from './your-mcp-hash';
 
 let root: TempDir;
@@ -35,7 +35,7 @@ const declared: DeclaredYourServer = {
   env: { TOKEN: 'sk-canary', PATH: '/usr/bin' },
   envVars: [],
   cwd: null,
-  codex: { enabledTools: null, disabledTools: [], startupTimeoutSec: null, toolTimeoutSec: null },
+  codex: NO_EXTRAS,
 };
 
 describe('yourMcpServerDtos', () => {

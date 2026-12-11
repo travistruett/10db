@@ -24,6 +24,10 @@ const NO_EXTRAS = {
   disabledTools: [],
   startupTimeoutSec: null,
   toolTimeoutSec: null,
+  oauth: null,
+  scopes: null,
+  oauthResource: null,
+  unused: [],
 } as const;
 const remote = (name: string, headers: Record<string, string> | null) => ({
   key: yourMcpServerKey(YourMcpSource.ClaudeJson, name),

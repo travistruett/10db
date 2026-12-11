@@ -84,6 +84,19 @@ export interface CodexServerExtras {
   readonly disabledTools: readonly string[];
   readonly startupTimeoutSec: number | null;
   readonly toolTimeoutSec: number | null;
+  /** A remote server's `oauth` client in `config.toml`, as Codex takes it; null where none of its keys is set. */
+  readonly oauth: CodexOAuthClient | null;
+  readonly scopes: readonly string[] | null;
+  readonly oauthResource: string | null;
+  /** The `oauth` keys `config.toml` sets that Codex sessions don't get, as `oauth.<key>`; names only, never a value. */
+  readonly unused: readonly string[];
+}
+
+/** The public keys of a `config.toml` server's `oauth` table that 10db hands Codex. */
+export interface CodexOAuthClient {
+  readonly clientId?: string;
+  readonly callbackPort?: number;
+  readonly callbackUrl?: string;
 }
 
 /** A repo MCP server as a session takes it: a stdio server only as its launch under the lane sandbox. */

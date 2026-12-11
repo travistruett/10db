@@ -44,6 +44,36 @@ describe('readYourMcpConfig', () => {
     expect(refusal).not.toContain('sk-canary');
     expect(refusal).not.toContain('${TOKEN}');
   });
+
+  it("carries config.toml's oauth client, scopes and resource, and names the secret without its value", () => {
+    writeFileSync(
+      join(home, '.codex', 'config.toml'),
+      [
+        '[mcp_servers.docs]',
+        'url = "https://mcp.example/mcp"',
+        'scopes = ["read", "write"]',
+        'oauth_resource = "https://mcp.example"',
+        '[mcp_servers.docs.oauth]',
+        'client_id = "client-one"',
+        'callback_port = 4567',
+        'callback_url = "http://127.0.0.1:4567/callback"',
+        'client_secret = "sk-canary"',
+      ].join('\n'),
+    );
+    const entry = read().entries[0];
+    expect(entry?.refusal).toBeNull();
+    expect(entry?.declared?.codex).toMatchObject({
+      oauth: {
+        clientId: 'client-one',
+        callbackPort: 4567,
+        callbackUrl: 'http://127.0.0.1:4567/callback',
+      },
+      scopes: ['read', 'write'],
+      oauthResource: 'https://mcp.example',
+      unused: ['oauth.client_secret'],
+    });
+    expect(JSON.stringify(entry)).not.toContain('sk-canary');
+  });
 });
 
 describe('claude.ai connectors a session leaves out', () => {

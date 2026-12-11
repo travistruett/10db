@@ -60,6 +60,10 @@ export const NO_EXTRAS: CodexServerExtras = {
   disabledTools: [],
   startupTimeoutSec: null,
   toolTimeoutSec: null,
+  oauth: null,
+  scopes: null,
+  oauthResource: null,
+  unused: [],
 };
 
 export const ClaudeFile = z.looseObject({
@@ -101,8 +105,25 @@ const CodexRemote = z.looseObject({
   bearer_token_env_var: EnvName.optional(),
   http_headers: HeaderMap.optional(),
   env_http_headers: z.record(z.string(), EnvName).optional(),
+  scopes: z.array(z.string().min(1)).optional(),
+  oauth_resource: z.url().optional(),
+  // Loose, so a table with keys Codex alone uses (an `ema_auth` server's issuer) still parses.
+  oauth: z
+    .looseObject({
+      client_id: z.string().min(1).optional(),
+      callback_port: z.int().min(1).max(65535).optional(),
+      callback_url: z.url().optional(),
+    })
+    .optional(),
   ...CodexCommon,
 });
+
+/** The `config.toml` `oauth` keys 10db hands Codex; any other (a client secret among them) is named, never kept. */
+const CODEX_OAUTH_KEYS: ReadonlySet<string> = new Set([
+  'client_id',
+  'callback_port',
+  'callback_url',
+]);
 
 const RawEntry = z.looseObject({
   type: z.unknown().optional(),
@@ -122,10 +143,34 @@ function extrasOf(
   entry: z.infer<typeof CodexStdio> | z.infer<typeof CodexRemote>,
 ): CodexServerExtras {
   return {
+    ...NO_EXTRAS,
     enabledTools: entry.enabled_tools ?? null,
     disabledTools: entry.disabled_tools ?? [],
     startupTimeoutSec: entry.startup_timeout_sec ?? null,
     toolTimeoutSec: entry.tool_timeout_sec ?? null,
+  };
+}
+
+/** A remote entry's sign-in settings: only the public client keys are copied, and the rest named by key. */
+function remoteExtrasOf(entry: z.infer<typeof CodexRemote>): CodexServerExtras {
+  const oauth = entry.oauth;
+  const client = {
+    ...(oauth?.client_id === undefined ? {} : { clientId: oauth.client_id }),
+    ...(oauth?.callback_port === undefined ? {} : { callbackPort: oauth.callback_port }),
+    ...(oauth?.callback_url === undefined ? {} : { callbackUrl: oauth.callback_url }),
+  };
+  return {
+    ...extrasOf(entry),
+    oauth: Object.keys(client).length === 0 ? null : client,
+    scopes: entry.scopes ?? null,
+    oauthResource: entry.oauth_resource ?? null,
+    unused:
+      oauth === undefined
+        ? []
+        : Object.keys(oauth)
+            .filter((key) => !CODEX_OAUTH_KEYS.has(key))
+            .sort()
+            .map((key) => `oauth.${key}`),
   };
 }
 
@@ -198,7 +243,7 @@ export function parseCodexEntry(raw: unknown): Parsed {
       envHeaders: parsed.data.env_http_headers ?? {},
       bearerTokenVar: parsed.data.bearer_token_env_var ?? null,
       oauth: null,
-      codex: extrasOf(parsed.data),
+      codex: remoteExtrasOf(parsed.data),
     },
     enabled: parsed.data.enabled ?? true,
     unreadable: null,

@@ -74,6 +74,10 @@ function normalized(source: YourMcpSource, server: DeclaredYourServer): unknown 
     envHeaders: sortedEntries(server.envHeaders),
     bearerTokenVar: server.bearerTokenVar,
     ...(server.oauth === null ? {} : { oauth: sortedEntries(oauthText(server.oauth)) }),
+    // Hashed only where set, so an approval of a server without them still holds.
+    ...(server.codex.oauth === null ? {} : { codexOAuth: server.codex.oauth }),
+    ...(server.codex.scopes === null ? {} : { scopes: server.codex.scopes }),
+    ...(server.codex.oauthResource === null ? {} : { oauthResource: server.codex.oauthResource }),
     ...filters,
   };
 }
