@@ -131,13 +131,19 @@ const loginPath = (landedUrl: string | null): boolean => {
 const fence = (text: string): string => `\`${text}\``;
 const masked = (text: string): string => maskedProse(text);
 
-function worked(file: ProjectFileActions, route: string | null) {
-  const { app, signIn, teardown } = file;
+/** What the proof ran. A copy profile starts the copies itself, so the file's app command is not named. */
+function worked(file: ProjectFileActions, profile: CopyProfile | null, route: string | null) {
+  const signIn = profile?.signIn ?? file.signIn;
+  const teardown = profile?.teardown ?? file.teardown;
+  const started =
+    file.app === undefined
+      ? 'its start command'
+      : `${fence(masked(file.app.command))}, its own port per copy`;
   return {
     app:
-      app === undefined
-        ? 'its start command'
-        : `${fence(masked(app.command))}, its own port per copy`,
+      profile === null
+        ? started
+        : `Docker Compose from the copy profile, served by ${fence(profile.compose.web.service)}, its own stack per copy`,
     signIn: signIn === undefined ? 'no sign-in needed' : fence(masked(signIn.command)),
     copies:
       teardown === undefined
@@ -425,7 +431,7 @@ export function createProver(deps: ProverDeps): Prover {
         copyName,
         route,
         elapsedMs: Math.max(0, deps.clock.now().getTime() - began),
-        worked: worked(input.file, route),
+        worked: worked(input.file, input.profile, route),
       },
     };
   }

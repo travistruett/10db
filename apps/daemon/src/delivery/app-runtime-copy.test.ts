@@ -126,17 +126,15 @@ describe('a made copy kept by a failed stack removal', () => {
               socket,
             },
           ]),
-        removeContainer: () =>
-          refuses ? Promise.reject(new Error('refused')) : Promise.resolve(),
+        removeContainer: () => (refuses ? Promise.reject(new Error('refused')) : Promise.resolve()),
         networksOf: () => Promise.resolve([]),
         removeNetwork: () => Promise.resolve(),
         volumesOf: () => Promise.resolve([]),
         removeVolume: () => Promise.resolve(),
       },
     };
-    const runtime = copyAppRuntime(
-      { ...h, ctx: { ...h.ctx, ...stack } },
-      () => Promise.reject(new Error('no sign-in here')),
+    const runtime = copyAppRuntime({ ...h, ctx: { ...h.ctx, ...stack } }, () =>
+      Promise.reject(new Error('no sign-in here')),
     );
     const target = { kind: AppTargetKind.Onboarding, projectId: h.project.id } as const;
     const held = await runtime.hold(
