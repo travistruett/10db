@@ -7,21 +7,25 @@ import {
   VerifyThrough,
   WorkstreamState,
   CopyId,
+  parseProjectFile,
 } from '@10db/contracts';
 import {
   getBatch,
   getLocalCopy,
   insertSkipFollowUp,
+  listAppSettings,
   listWorkstreams,
   patchLocalCopy,
   patchTask,
   setAppSetting,
+  setProjectFile,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { GateRequest } from '../verify';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { tempDir } from '../../test/fixtures';
+import { COPY_JOURNAL_PREFIX } from './copy-journal';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 
 let h: DeliveryHarness;
@@ -80,6 +84,94 @@ describe('the env files of a copy that its commands may read', () => {
     const teardown = seen.find((request) => request.command.startsWith('printf'));
     expect(start?.dotEnvReadable).toEqual(['.env']);
     expect(teardown?.dotEnvReadable).toEqual(['.env']);
+  });
+});
+
+// Value: protects=a made copy whose stack could not be removed is retried by the runtime's sweep; fails_when=a
+// kept retire leaves the dead entry registered, so the sweep takes the copy for a live one and skips it; why_new=
+// recovery (retiring a copy), an escaped bug from M7 (#1551); no_claim=real Docker removes the stack.
+describe('a made copy kept by a failed stack removal', () => {
+  it('is no longer held by the runtime, so its sweep retires it', async () => {
+    let refuses = true;
+    let folder = '';
+    const stack = {
+      copyStacks: {
+        containersOf: () =>
+          Promise.resolve({
+            engineDown: false,
+            containers: [
+              {
+                id: 'web',
+                socket: '/var/run/docker.sock',
+                project: 'p',
+                service: 'proxy',
+                workingDir: folder,
+                running: true,
+                ports: [],
+              },
+            ],
+          }),
+        stackOnPort: () => Promise.resolve([]),
+      },
+      composeEngine: {
+        containersOf: (socket: string, project: string) =>
+          Promise.resolve([
+            {
+              id: 'web',
+              names: ['/web'],
+              image: 'app',
+              binds: [],
+              composeDir: folder,
+              composeProject: project,
+              socket,
+            },
+          ]),
+        removeContainer: () =>
+          refuses ? Promise.reject(new Error('refused')) : Promise.resolve(),
+        networksOf: () => Promise.resolve([]),
+        removeNetwork: () => Promise.resolve(),
+        volumesOf: () => Promise.resolve([]),
+        removeVolume: () => Promise.resolve(),
+      },
+    };
+    const runtime = copyAppRuntime(
+      { ...h, ctx: { ...h.ctx, ...stack } },
+      () => Promise.reject(new Error('no sign-in here')),
+    );
+    const target = { kind: AppTargetKind.Onboarding, projectId: h.project.id } as const;
+    const held = await runtime.hold(
+      target,
+      { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null },
+      new AbortController().signal,
+    );
+    if (!held.ok) throw new Error(held.problem);
+    folder = held.lease.copy.folder;
+    held.lease.release();
+    // Only a project with a copy profile has a stack to remove.
+    h.store.write((w) => {
+      setProjectFile(
+        w,
+        h.project.id,
+        parseProjectFile(
+          JSON.stringify({
+            actions: {},
+            copy: {
+              compose: { files: ['compose.yml'], web: { service: 'proxy', port: 80 } },
+              teardown: { name: 'Drop', command: 'true' },
+            },
+          }),
+        ),
+      );
+    });
+
+    expect(await runtime.retire(target)).toBeNull();
+    expect(existsSync(folder)).toBe(true);
+
+    refuses = false;
+    await runtime.sweep();
+
+    expect(existsSync(folder)).toBe(false);
+    expect(listAppSettings(h.store.db, COPY_JOURNAL_PREFIX)).toEqual([]);
   });
 });
 

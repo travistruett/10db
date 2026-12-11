@@ -1646,8 +1646,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           entry.target.kind === AppTargetKind.Onboarding && entry.target.file !== undefined
         ),
       });
-      if (result !== 'removed') return null; // 'aborted' and 'kept' leave the copy for the sweep
+      // An aborted teardown means the daemon is stopping: the next start's sweep retires the copy.
+      if (result === 'aborted') return null;
+      // A kept copy's entry is dead too, and the sweep skips a copy that still has one.
       forget(entry);
+      if (result === 'kept') return null;
       return {
         folder: journal.path,
         port: journal.port,
