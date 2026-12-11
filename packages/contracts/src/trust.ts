@@ -178,5 +178,10 @@ export const ProjectTrustDto = z.object({
   connectors: z.array(ConnectorName).nullable().default(null),
   /** Those of `connectors` the builder's Claude Code has off for the project: off here unless switched on. */
   connectorsOffInClaude: z.array(ConnectorName).default([]),
+  /**
+   * The project's checkout turns connectors off (`disableClaudeAiConnectors` in `.claude/settings.json`), so
+   * its sessions take none whatever the switches say. Always false on an account with no connectors.
+   */
+  connectorsOffByRepo: z.boolean().default(false),
 });
 export type ProjectTrustDto = z.infer<typeof ProjectTrustDto>;

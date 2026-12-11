@@ -29,6 +29,7 @@ function serve(initialGrants: readonly TrustGrantDto[]) {
     skills: [],
     connectors: null,
     connectorsOffInClaude: [],
+    connectorsOffByRepo: false,
   };
   server.use(
     http.get(daemonUrl('/projects'), () => HttpResponse.json([project])),

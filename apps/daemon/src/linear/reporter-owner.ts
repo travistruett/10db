@@ -217,6 +217,8 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
           yourMcpServers: prepared.yourMcpServers,
           claudeConnectors: connector,
           claudeConnectorsOff: prepared.claudeConnectorsOff,
+          // The builder bound Linear to this project; a repo turning connectors off is about its work sessions.
+          claudeConnectorsDespiteRepo: true,
           canUseTool: () =>
             Promise.resolve({ behavior: 'deny', message: NOTHING_TO_ASK, by: DeniedBy.TenDb }),
           preToolUse: (req) => deps.runs.verdict(start.sessionId, req),

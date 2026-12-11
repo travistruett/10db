@@ -196,6 +196,12 @@ export interface AgentSessionCore {
   /** The connectors, by the name Claude Code reports, off for the project in Settings › Trust or Claude Code: never taken. */
   readonly claudeConnectorsOff?: readonly string[];
   /**
+   * Keeps the connectors in a repo whose `.claude/settings.json` turns them off: set only by a job of 10db's
+   * own whose connector the builder chose for the project (the Linear reporter). Otherwise a Claude plan
+   * session in such a repo takes none and says why.
+   */
+  readonly claudeConnectorsDespiteRepo?: boolean;
+  /**
    * Runs before every tool call, before permission rules. An explore session's call also names the
    * subagent that made it; a lane's guard answers a plain `GuardVerdict`, which is a `ShapeVerdict`.
    */

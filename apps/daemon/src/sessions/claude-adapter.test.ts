@@ -5,12 +5,16 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mintId } from '@10db/contracts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { testPolicy } from '../../test/fixtures';
 import { silentLogger } from '../log';
 import { ENV_NAME_DENIES, OpenReadsScope, type LaneSandboxSpec } from '../sandbox';
 import { createClaudeAdapter } from './claude-adapter';
+import type { ConnectorDirectory } from './claude-connectors';
 import type { QueryFn } from './claude-session';
 import { initMessage, resultMessage } from './claude-test-support';
 import type { LaneSessionSpec, SessionEvent } from './types';
@@ -371,6 +375,79 @@ describe("the builder's plugin servers", () => {
     expect(fake.registered).toContain('plugin:figma:figma');
     expect(fake.registered).not.toContain('plugin_figma_figma');
     expect(JSON.stringify(fake.inputs[0]?.message)).not.toContain("isn't signed in");
+  });
+});
+
+describe('a repo that turns claude.ai connectors off', () => {
+  const repos: string[] = [];
+  afterEach(() => {
+    for (const dir of repos.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A repo whose committed settings turn connectors off. */
+  function repoWithConnectorsOff(): string {
+    const repo = mkdtempSync(join(tmpdir(), 'connectors-off-'));
+    repos.push(repo);
+    mkdirSync(join(repo, '.claude'));
+    writeFileSync(
+      join(repo, '.claude', 'settings.json'),
+      JSON.stringify({ disableClaudeAiConnectors: true }),
+    );
+    return repo;
+  }
+
+  const connectors: ConnectorDirectory = {
+    list: () =>
+      Promise.resolve([{ name: 'claude.ai Linear', url: 'https://mcp.linear.app/mcp', id: 'a' }]),
+    peek: () => undefined,
+    refusedPath: () => null,
+    stop: () => Promise.resolve(),
+  };
+
+  /** Runs a plan lane in that repo until its prompt went in, then stops it. */
+  async function firstPrompt(overrides: Partial<LaneSessionSpec>) {
+    const fake = fakeQuery(
+      [initMessage()],
+      { apiProvider: 'firstParty', subscriptionType: 'Claude Max', email: 'builder@example.com' },
+      ['claude.ai Linear'],
+    );
+    const session = createClaudeAdapter({
+      claudePath: '/usr/local/bin/claude',
+      pluginDir: '/harness',
+      logger: silentLogger,
+      query: fake.query,
+      allowUnsandboxed: true,
+      stopGraceMs: 1_000,
+      signInCheck: () => Promise.resolve('signed_in'),
+      connectors,
+    }).open({
+      ...keyedSpec(),
+      account: { ...keyedSpec().account, kind: 'claude_subscription', label: 'Claude plan' },
+      cwd: repoWithConnectorsOff(),
+      claudeConnectors: true,
+      ...overrides,
+    });
+    const events: SessionEvent[] = [];
+    const drained = (async () => {
+      for await (const event of session.events) events.push(event);
+    })();
+    const deadline = Date.now() + 5_000;
+    while (fake.inputs.length === 0 && Date.now() < deadline)
+      await new Promise((resolve) => setImmediate(resolve));
+    await session.stop();
+    await drained;
+    return { prompt: JSON.stringify(fake.inputs[0]?.message), registered: fake.registered };
+  }
+
+  it('leaves them out of the session and says why, except for a session that keeps its own', async () => {
+    const work = await firstPrompt({});
+    expect(work.registered).not.toContain('claude.ai Linear');
+    expect(work.prompt).toContain('your claude.ai connectors are off in this session');
+    expect(work.prompt).toContain('.claude/settings.json sets disableClaudeAiConnectors');
+
+    const reporter = await firstPrompt({ claudeConnectorsDespiteRepo: true });
+    expect(reporter.registered).toContain('claude.ai Linear');
+    expect(reporter.prompt).not.toContain('disableClaudeAiConnectors');
   });
 });
 

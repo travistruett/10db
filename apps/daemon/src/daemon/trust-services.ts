@@ -44,7 +44,7 @@ import {
   type LaneSandbox,
   type SetupInput,
 } from '../sandbox';
-import type { AgentAdapter } from '../sessions';
+import { repoTurnsConnectorsOff, type AgentAdapter } from '../sessions';
 import {
   findBuilderSkills,
   InstalledPluginsError,
@@ -333,17 +333,20 @@ export function createTrustServices(deps: {
     };
   };
 
-  /** The connectors the project's account last read; null on an account that has none or before a read. */
-  const connectorNames = (projectId: ProjectId): string[] | null => {
+  /** The project's account as its connectors are read, or null when it has none. */
+  const connectorAccount = (projectId: ProjectId) => {
     const project = getProject(db, projectId);
     const account = getAccountRow(db, project.accountId);
     const harness = projectHarness(project, account);
     if (harness === null || !usesClaudeAiConnectors(harness, account.kind)) return null;
-    const names = deps.adapter.cachedConnectorNames?.({
-      id: account.id,
-      kind: account.kind,
-      harness,
-    });
+    return { id: account.id, kind: account.kind, harness };
+  };
+
+  /** The connectors the project's account last read; null on an account that has none or before a read. */
+  const connectorNames = (projectId: ProjectId): string[] | null => {
+    const account = connectorAccount(projectId);
+    if (account === null) return null;
+    const names = deps.adapter.cachedConnectorNames?.(account);
     return names === undefined || names === null ? null : [...names].sort();
   };
 
@@ -362,7 +365,7 @@ export function createTrustServices(deps: {
   };
 
   const projectTrust = async (projectId: ProjectId): Promise<ProjectTrustDto> => {
-    getProject(db, projectId);
+    const { repoPath } = getProject(db, projectId);
     const connectors = connectorNames(projectId);
     const effective = trustSwitchesFor(db, projectId, onInvalid);
     return {
@@ -374,6 +377,7 @@ export function createTrustServices(deps: {
       ],
       connectors,
       connectorsOffInClaude: offInClaude(projectId, connectors ?? []),
+      connectorsOffByRepo: connectorAccount(projectId) !== null && repoTurnsConnectorsOff(repoPath),
     };
   };
 
