@@ -59,7 +59,9 @@ function plan(yes: number) {
     handle.close();
   });
   const files = tempDir('task merge');
-  cleanups.push(files.cleanup);
+  cleanups.push(() => {
+    files.cleanup();
+  });
   const state = createStateStore(handle.store, createEventBus());
   const projectId = seedProject(handle.store).id;
   state.write((ctx) => insertPerson(ctx, { handle: 'me', name: 'Me', isBuilder: true }));

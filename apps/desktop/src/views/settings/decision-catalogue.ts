@@ -234,6 +234,17 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     fellBack: 'the phrase list decided a prerequisite, and a blocked report went through',
     mode: DecisionMode.Acting,
   },
+  [JudgeDecision.TaskMerge]: {
+    group: DecisionGroup.Plan,
+    label: 'One Task or Several',
+    asks: 'When you convert a goal: should its small tasks in the same areas be one task? One question for each such set.',
+    onAnswer:
+      'One task: they are made as one, and Split Back on the goal takes them apart. Separate: each is its own task.',
+    whenUnsure: 'Each is its own task.',
+    fellBack: 'each stayed its own task',
+    mode: DecisionMode.Acting,
+    note: 'The model reads the goal’s title and objective and each task’s title, why, description, criteria and areas. A task is never asked about if you edited it, it has a plan section, an issue, a question, a diagram or a landing, or you split it back before.',
+  },
   [JudgeDecision.ShapeReady]: {
     group: DecisionGroup.Plan,
     label: 'Enough to Propose',

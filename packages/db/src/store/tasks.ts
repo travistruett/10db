@@ -2543,6 +2543,49 @@ export function patchTask(
 }
 
 /**
+ * Gives a task that has not started the words of one of the plan tasks it was made from, as Split Back
+ * does. Unlike `patchTask` it may leave the task with no acceptance criteria, as the plan task had none.
+ * The caller has checked that nothing started it.
+ */
+export function rewriteUnstartedTask(
+  ctx: WriteContext,
+  id: TaskId,
+  words: {
+    readonly title: string;
+    readonly why: string;
+    readonly description: string;
+    readonly acceptanceCriteria: readonly string[];
+  },
+): void {
+  const title = Title.parse(words.title);
+  const result = ctx.tx
+    .update(schema.tasks)
+    .set({
+      title,
+      why: Why.parse(words.why),
+      description: words.description,
+      acceptanceCriteria: [...words.acceptanceCriteria],
+      updatedAt: ctx.now,
+    })
+    .where(eq(schema.tasks.id, id))
+    .run();
+  if (result.changes === 0) throw new NotFoundError('task', id);
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id, data: { title } });
+}
+
+/** Replaces what a task waits on. The caller keeps the dependencies free of cycles. */
+export function setTaskDependencies(
+  ctx: WriteContext,
+  id: TaskId,
+  dependsOn: readonly TaskId[],
+): void {
+  ctx.tx.delete(schema.taskDeps).where(eq(schema.taskDeps.taskId, id)).run();
+  for (const dependsOnId of new Set(dependsOn))
+    ctx.tx.insert(schema.taskDeps).values({ taskId: id, dependsOnId }).run();
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
+}
+
+/**
  * Places a task where the placement rule proposes when it starts, with the rule's reason: a start
  * while a Workbench pass holds Your folder sends a folder task to a separate copy. Refused as the
  * builder's own placement change is, for a task that can no longer move.

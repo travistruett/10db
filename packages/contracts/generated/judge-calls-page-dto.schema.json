@@ -23,6 +23,7 @@
               "reply_match",
               "approval_read",
               "reply_kind",
+              "task_merge",
               "task_rigor",
               "task_kinds",
               "task_pictures",

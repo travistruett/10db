@@ -78,6 +78,11 @@ export function recordJudgeOutcome(
   ctx.tx.update(schema.judgeCalls).set({ outcome }).where(eq(schema.judgeCalls.id, callId)).run();
 }
 
+/** Names the task a call's answer made, for a call asked before the task existed. */
+export function recordJudgeCallTask(ctx: WriteContext, callId: JudgeCallId, taskId: TaskId): void {
+  ctx.tx.update(schema.judgeCalls).set({ taskId }).where(eq(schema.judgeCalls.id, callId)).run();
+}
+
 /** What a logged call answered; null when it has no answer or does not exist. */
 export function judgeCallAnswer(db: DbReader, callId: JudgeCallId): string | null {
   return (

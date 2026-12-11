@@ -39,6 +39,8 @@ export const JudgeDecision = {
   ApprovalRead: 'approval_read',
   /** Stakeholder questions: whether a reply answers, asks 10db, asks the builder, or is chatter. */
   ReplyKind: 'reply_kind',
+  /** Shape's Convert: should these small tasks of one goal be one task? */
+  TaskMerge: 'task_merge',
   /** Sizing: how much process a task needs, one of the four rigors. */
   TaskRigor: 'task_rigor',
   /** Sizing: whether a task touches one kind of work, asked once per kind. */
@@ -179,6 +181,7 @@ export const JudgeConfig = z.object({
     [JudgeDecision.ReplyMatch]: shapeDecision(),
     [JudgeDecision.ApprovalRead]: shapeDecision(),
     [JudgeDecision.ReplyKind]: shapeDecision(),
+    [JudgeDecision.TaskMerge]: shapeDecision(),
     [JudgeDecision.TaskRigor]: shapeDecision(),
     [JudgeDecision.TaskKinds]: shapeDecision(),
     [JudgeDecision.TaskPictures]: shapeDecision(),
@@ -219,6 +222,7 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.ReplyMatch]: { ...DEFAULT_DECISION },
     [JudgeDecision.ApprovalRead]: { ...DEFAULT_DECISION },
     [JudgeDecision.ReplyKind]: { ...DEFAULT_DECISION },
+    [JudgeDecision.TaskMerge]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskRigor]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskKinds]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskPictures]: { ...DEFAULT_DECISION },
@@ -309,6 +313,7 @@ export const JudgeConfigPatch = z
         [JudgeDecision.ReplyMatch]: JudgeDecisionConfigPatch,
         [JudgeDecision.ApprovalRead]: JudgeDecisionConfigPatch,
         [JudgeDecision.ReplyKind]: JudgeDecisionConfigPatch,
+        [JudgeDecision.TaskMerge]: JudgeDecisionConfigPatch,
         [JudgeDecision.TaskRigor]: JudgeDecisionConfigPatch,
         [JudgeDecision.TaskKinds]: JudgeDecisionConfigPatch,
         [JudgeDecision.TaskPictures]: JudgeDecisionConfigPatch,
