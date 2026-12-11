@@ -323,10 +323,11 @@ export function readRecordForExport(db: DbReader, shapeId: ShapeId): PlanRecordF
 
   // The latest check of each cited anchor, per task of the Plan that has one.
   const checks = new Map<string, PlanRecordForExport['entries'][number]['checks'][number][]>();
-  for (const link of listShapeLinks(db, shapeId)) {
-    if (link.taskId === null) continue;
-    const title = getTask(db, link.taskId).title;
-    for (const row of latestAnchorChecksOfTask(db, link.taskId)) {
+  // A task made from several has a link for each of their keys, and is listed once.
+  const linked = listShapeLinks(db, shapeId).flatMap((l) => (l.taskId === null ? [] : [l.taskId]));
+  for (const taskId of new Set(linked)) {
+    const title = getTask(db, taskId).title;
+    for (const row of latestAnchorChecksOfTask(db, taskId)) {
       const list = checks.get(row.entryKey) ?? [];
       list.push({
         task: title,
