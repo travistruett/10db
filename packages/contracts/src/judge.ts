@@ -96,7 +96,10 @@ export const JudgeOutcome = {
   FallbackNoKey: 'fallback_no_key',
   FallbackTimeout: 'fallback_timeout',
   FallbackError: 'fallback_error',
-  /** A cancel or a shutdown cut the call short: there is no answer, and the call did not fail. */
+  /**
+   * The call did not fail, and nothing used it: a cancel or a shutdown cut it short, with no answer,
+   * or its answer came back and was never applied.
+   */
   Stopped: 'stopped',
   /** A decision in shadow (a Shape decision, a watchpoint's question): the answer was logged to be scored, and nothing acted on it. */
   Shadow: 'shadow',

@@ -244,7 +244,8 @@ export function ConvertModal({
           )}
           {after === null ? (
             <>
-              <Button variant="default" onClick={onClose}>
+              {/* Closing doesn't stop an Accept on its way, so Cancel waits for the answer. */}
+              <Button variant="default" disabled={pending} onClick={onClose}>
                 Cancel
               </Button>
               <Button
