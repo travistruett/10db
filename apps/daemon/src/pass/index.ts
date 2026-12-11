@@ -30,6 +30,7 @@ export { joinPass, type PassJoined } from './join';
 export { livePassViews } from './live';
 export { passStartPreview } from './start-preview';
 export { createTurnFiles, openTurn, taskTurns, turnFileDiff, turnLog } from './turns';
+export { passTurnChanges } from './turn-changes';
 export { passView } from './view';
 export { holdRef, sharedRef } from './shared-hold';
 export { askShared, withdrawSharedAsks } from './shared-ask';

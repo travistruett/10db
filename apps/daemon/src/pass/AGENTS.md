@@ -18,6 +18,9 @@
 - A pass's first messages are written in the open's own write (`PassOpenInput.send`, `delivery/pass-open.ts`):
   the builder's `firstMessage`, else each task's description, so a restart never loses one. The follow-on pass
   sets no `send`, so it posts nothing.
+- `turn-changes.ts` is a pass page's `GET /workstreams/:id/changes?scope=`: only the page's own turns, read as
+  `taskTurns` reads them (page files by `pageMatcher`, shared files from each turn's own holds), never the whole
+  diff between two kept commits, which carries other pages' sign-offs. `last` is the latest ended turn, kept or not.
 - A pass's follow-on and a gate that failed as the pass closed are notices (`pass-follow-on:<pass>`,
   `pass-gate:<pass>`), posted with `postNotice` in the write that records the step (`decisions/2026-11-17-every-card-has-a-tier.md`).
   The follow-on notice is the carry-over's marker: `carryOverDue` reads `hasNoticeKey` (`packages/db`), and still
