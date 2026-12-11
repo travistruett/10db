@@ -59,7 +59,7 @@ import {
   makeDraftCommit,
   onboardingRef,
 } from './branch';
-import { commitOnboarding, type CommitDeps } from './commit';
+import { commitOnboarding, onlyTheFile, type CommitDeps } from './commit';
 import { openedTask, REPAIR_BRANCH } from './brief';
 import { draftProjectFile, type Draft } from './draft-rule';
 import type { Proved, Prover, RowUpdate } from './prove';
@@ -208,6 +208,17 @@ export const OUT_OF_TIME_SENTENCE = 'The setup session ran out of time';
 
 const shortSha = (sha: string): string => sha.slice(0, 10);
 
+/** The run's commit when it is the file alone, landed in the folder and not pushed; else null. */
+function unpushedLanding(record: OnboardingRecord): OnboardingRecord['landed'] {
+  const { commit, sha } = record;
+  return commit?.kind === OnboardingCommitKind.Folder &&
+    !commit.merged &&
+    sha !== null &&
+    onlyTheFile(record)
+    ? { commit, actions: record.draft, sha }
+    : null;
+}
+
 class BaseUnreadableError extends Error {
   override readonly name = 'BaseUnreadableError';
 }
@@ -281,6 +292,43 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     return (await deps.git.isAncestor(repoPath, base, tip)) ? tip : null;
   }
 
+  /** The text of `10db.json` at a commit; null when it holds no such file. */
+  async function fileTextAt(repo: string, sha: string): Promise<string | null> {
+    const file = await deps.git.fileAt(repo, sha, PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES);
+    return file.kind === 'file' ? file.text : null;
+  }
+
+  /**
+   * The landing a run is proving again, while it still stands: the base's own file is as it was when the landing
+   * was proved, and the folder's base branch still holds the landed one. Else null, and the base wins.
+   */
+  async function standingLanding(
+    projectId: ProjectId,
+    base: string,
+  ): Promise<{ readonly actions: ProjectFileActions; readonly text: string } | null> {
+    const landed = readRecord(deps.state.db, projectId)?.landed ?? null;
+    if (landed === null) return null;
+    const { repoPath, baseBranch } = getProject(deps.state.db, projectId);
+    const folder = await deps.git.branchTip(repoPath, baseBranch);
+    if (folder === null) return null;
+    const text = await fileTextAt(repoPath, landed.commit.sha);
+    if (text === null || text !== (await fileTextAt(repoPath, folder))) return null;
+    const unmoved = (await fileTextAt(repoPath, landed.sha)) === (await fileTextAt(repoPath, base));
+    return unmoved ? { actions: landed.actions, text } : null;
+  }
+
+  /** The folder's landed commit when `tip` proposes nothing it does not already hold; else null. */
+  async function alreadyLanded(
+    repo: string,
+    landed: OnboardingRecord['landed'],
+    tip: string,
+    files: readonly string[],
+  ): Promise<OnboardingCommit | null> {
+    if (landed === null || files.some((file) => file !== PROJECT_FILE_NAME)) return null;
+    const proposed = await fileTextAt(repo, tip);
+    return proposed === (await fileTextAt(repo, landed.commit.sha)) ? landed.commit : null;
+  }
+
   /** Notice at the base, or at the repair branch's tip when `fromBranch`: a Try Again goes on from the edits. */
   async function notice(
     projectId: ProjectId,
@@ -290,8 +338,15 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const project = getProject(deps.state.db, projectId);
     const sha = await baseCommit(projectId);
     const tip = fromBranch ? await repairTip(projectId, sha) : null;
+    const standing = await standingLanding(projectId, sha);
+    // A standing landing is proved again as it is, since the base does not hold its file yet. A repair branch's
+    // own file is read from the branch.
+    const reused = tip === null ? standing : null;
     const facts = await readRepoFacts({ git: deps.git }, project, tip ?? sha, signal);
-    const draft = draftProjectFile(facts);
+    const ruled = draftProjectFile(
+      reused === null ? facts : { ...facts, file: parseProjectFile(reused.text) },
+    );
+    const draft: Draft = reused === null ? ruled : { ...ruled, actions: reused.actions };
     signal.throwIfAborted();
     const record = readRecord(deps.state.db, projectId);
     if (record === null) return;
@@ -308,6 +363,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       | 'reads'
       | 'fixedComposeName'
       | 'noApp'
+      | 'landed'
     > = {
       baseSha: sha,
       sha,
@@ -319,6 +375,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       reads: [...draft.reads],
       fixedComposeName: draft.fixedComposeName,
       noApp: draft.noApp,
+      landed: standing === null ? null : record.landed,
     };
     if (draft.noApp) {
       // Nothing to prove and nothing to repair: no card and no notification, only the sentence.
@@ -452,19 +509,22 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
             files: await deps.git.filesChangedBetween(project.repoPath, record.sha, current.tip),
           }
         : await makeDraftCommit(deps.git, project.repoPath, record.sha, record.draft);
-    const unchanged = !made.changed;
+    const files = made.changed ? ('files' in made ? made.files : [PROJECT_FILE_NAME]) : [];
+    // Nothing to Commit: the base holds the draft, or the folder's own landed commit already does.
+    const commit: OnboardingCommit | null = made.changed
+      ? await alreadyLanded(project.repoPath, current.landed, made.tip, files)
+      : { kind: OnboardingCommitKind.Folder, url: null, sha: made.tip, at: ended, merged: true };
     save({
       ...current,
-      state: unchanged ? OnboardingState.Committed : OnboardingState.Proved,
+      state: commit === null ? OnboardingState.Proved : OnboardingState.Committed,
       endedAt: ended,
       wait: null,
       failure: null,
       proof: result.proof,
       tip: made.tip,
-      branchChanges: made.changed ? ('files' in made ? made.files : [PROJECT_FILE_NAME]) : [],
-      commit: unchanged
-        ? { kind: OnboardingCommitKind.Folder, url: null, sha: made.tip, at: ended, merged: true }
-        : null,
+      branchChanges: files,
+      commit,
+      landed: commit === null ? current.landed : null,
     });
     writePicture(projectId, result.picture);
     if (made.changed) await keepDraftRef(deps.git, project.repoPath, projectId, made.tip);
@@ -639,12 +699,18 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const project = getProject(deps.state.db, projectId);
     const base = current.sha;
     const files = await deps.git.filesChangedBetween(project.repoPath, base, head);
-    // A Stop or a spent clock that landed during the read stands: the record is read again.
+    const unchanged = files.length === 0;
+    const held = unchanged
+      ? null
+      : await alreadyLanded(project.repoPath, current.landed, head, files);
+    // A Stop or a spent clock that landed during the reads stands: the record is read again.
     const latest = readRecord(deps.state.db, projectId);
     if (latest?.state !== OnboardingState.Repairing || latest.repair?.taskId !== taskId)
       return LANE_ENDED_WORDS;
-    const unchanged = files.length === 0;
     const ended = now();
+    const commit: OnboardingCommit | null = unchanged
+      ? { kind: OnboardingCommitKind.Folder, url: null, sha: head, at: ended, merged: true }
+      : held;
     const proved = rows.reduce<RecordRow[]>(
       (all, update) =>
         all.map((row) =>
@@ -658,7 +724,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     );
     save({
       ...latest,
-      state: unchanged ? OnboardingState.Committed : OnboardingState.Proved,
+      state: commit === null ? OnboardingState.Proved : OnboardingState.Committed,
       endedAt: ended,
       wait: null,
       failure: null,
@@ -671,9 +737,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       proof: result.proof,
       tip: head,
       branchChanges: files,
-      commit: unchanged
-        ? { kind: OnboardingCommitKind.Folder, url: null, sha: head, at: ended, merged: true }
-        : null,
+      commit,
+      landed: commit === null ? latest.landed : null,
     });
     writePicture(projectId, result.picture);
     if (!unchanged) await keepDraftRef(deps.git, project.repoPath, projectId, head);
@@ -913,6 +978,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       commit,
       pending: null,
       closedSha: null,
+      landed: null,
       failure: null,
       endedAt: current.endedAt ?? commit.at,
     });
@@ -925,13 +991,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
   async function baseFile(projectId: ProjectId): Promise<{ sha: string; text: string | null }> {
     const project = getProject(deps.state.db, projectId);
     const sha = await baseCommit(projectId);
-    const file = await deps.git.fileAt(
-      project.repoPath,
-      sha,
-      PROJECT_FILE_NAME,
-      PROJECT_FILE_MAX_BYTES,
-    );
-    return { sha, text: file.kind === 'file' ? file.text : null };
+    return { sha, text: await fileTextAt(project.repoPath, sha) };
   }
 
   /** What the base now says to the run: its file holds the draft (merged), or another file, or a path it reads moved. */
@@ -989,9 +1049,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       return;
     }
     const reads = new Set(record.reads);
+    // An open pull request waits for its merge; a setup on the base, or landed in the folder, is proved again.
     if (
       record.state === OnboardingState.Committed &&
-      record.commit?.merged === true &&
+      (record.commit?.merged === true || unpushedLanding(record) !== null) &&
       paths.some((path) => reads.has(path))
     ) {
       api.start(projectId, OnboardingWhy.BaseMoved, { repair: false });
@@ -1048,6 +1109,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         // A branch an earlier commit left on origin is still 10db's: the next push leases its tip.
         closedSha: found?.commit?.sha ?? found?.closedSha ?? null,
         setUpBefore: wasSetUp(found, readAppPreviewHealth(deps.state.db, projectId).state),
+        landed: found === null ? null : (unpushedLanding(found) ?? found.landed),
       };
       // The last proof's picture is not this run's.
       rmSync(picturePath(projectId), { force: true });
@@ -1182,9 +1244,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     passDraft(projectId) {
       const record = readRecord(deps.state.db, projectId);
       if (record?.state !== OnboardingState.Proved) return null;
-      const onlyFile =
-        record.branchChanges.length === 1 && record.branchChanges[0] === PROJECT_FILE_NAME;
-      return onlyFile ? record.draft : null;
+      return onlyTheFile(record) ? record.draft : null;
     },
     // The work runs on the daemon's own signal: a window that closes mid-push does not cut it off.
     commit(projectId) {
@@ -1211,10 +1271,14 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     },
     proposal(projectId) {
       const record = readRecord(deps.state.db, projectId);
+      // A landing being proved again, or whose proof failed, is still the builder's commit.
+      if (record?.commit === null && record.landed !== null) {
+        const { actions, commit } = record.landed;
+        return { actions, sha: commit.sha, url: null, onlyFile: true, usable: true };
+      }
       if (record?.state !== OnboardingState.Committed || record.commit === null) return null;
       if (record.commit.merged) return null;
-      const onlyFile =
-        record.branchChanges.length === 1 && record.branchChanges[0] === PROJECT_FILE_NAME;
+      const onlyFile = onlyTheFile(record);
       return {
         actions: record.draft,
         sha: record.commit.sha,
@@ -1224,7 +1288,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       };
     },
     landedCommit(projectId) {
-      const commit = readRecord(deps.state.db, projectId)?.commit;
+      const record = readRecord(deps.state.db, projectId);
+      const commit = record?.commit ?? record?.landed?.commit;
       return commit?.kind === OnboardingCommitKind.Folder ? commit.sha : null;
     },
     baseRead(projectId, change) {
@@ -1293,16 +1358,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       if (record === null || record.sha === null || Object.keys(record.draft).length === 0)
         return null;
       const project = getProject(deps.state.db, projectId);
-      const base = await deps.git.fileAt(
-        project.repoPath,
-        record.sha,
-        PROJECT_FILE_NAME,
-        PROJECT_FILE_MAX_BYTES,
-      );
       // Written over the base's file, as Commit writes it, so the diff names what Commit keeps and drops.
-      const over = base.kind === 'file' ? base.text : undefined;
-      const text = draftFileText(record.draft, over);
-      return { text, diff: simpleDiff(over ?? '', text) };
+      const base = await fileTextAt(project.repoPath, record.sha);
+      const text = draftFileText(record.draft, base ?? undefined);
+      return { text, diff: simpleDiff(base ?? '', text) };
     },
     log(projectId) {
       const path = live.get(projectId)?.logPath ?? null;

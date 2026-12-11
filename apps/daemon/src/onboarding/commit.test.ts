@@ -74,6 +74,7 @@ async function provedRun(baseSha: string, patch: Partial<OnboardingRecord> = {})
     openedTask: null,
     pending: null,
     closedSha: null,
+    landed: null,
     ...patch,
   };
   h.state.write((ctx) => {

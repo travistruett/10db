@@ -186,6 +186,38 @@ describe('Prove through the real runtime and a real repository', () => {
     await onboarding.halt(h.project.id);
   });
 
+  it('proves an unpushed folder landing again when the base moves, and offers no second Commit', async () => {
+    h.git$('merge', '--ff-only', 'origin/main');
+    const { onboarding } = daemon(new FakeCamera());
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Proved), 'the proof');
+    const { commit, draft } = await onboarding.commit(h.project.id, new AbortController().signal);
+    expect(commit).toMatchObject({ kind: 'folder', merged: false });
+
+    // Not pushed. Origin's base moves over a file the setup was read from, in a way that would draft a sign-in.
+    h.teammatePush(
+      'main',
+      'Makefile',
+      'up:\n\t@true\ncopy-teardown:\n\t@true\ndev-login:\n\t@true\n',
+    );
+    h.git$('fetch', 'origin');
+    ended.length = 0;
+    onboarding.baseRead(h.project.id, { fileChanged: false, paths: ['Makefile'] });
+    expect(stateOf()).toBe(OnboardingState.Noticing);
+    // Copies keep what the landed commit names while it is proved again.
+    expect(onboarding.proposal(h.project.id)?.sha).toBe(commit?.sha);
+    expect(onboarding.landedCommit(h.project.id)).toBe(commit?.sha);
+    await until(() => ended.length > 0, 'the second proof');
+
+    expect(onboarding.get(h.project.id)).toMatchObject({
+      state: OnboardingState.Committed,
+      attempt: 2,
+      commit,
+      draft,
+    });
+    expect(onboarding.proposal(h.project.id)?.sha).toBe(commit?.sha);
+  });
+
   it('removes a copy whose start took over a stack without running its teardown', async () => {
     const { onboarding } = daemon(new FakeCamera(), 'infra');
     onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
