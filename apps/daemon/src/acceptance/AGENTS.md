@@ -95,19 +95,24 @@
   unless this attempt's build report records it (`measurementOf`): a `Measurement: <criterion>` line, then `Values`
   (with a digit), `Method` and `Where`. `Not measured: <reason>` is not met with that reason. Either takes the
   ordinary unproven path below. The judge log records the judge's own answer (`measurements: null`).
-- A criterion is 10db's to time (`ownedMeasureOf`) only where 10db can: a local-delivery project with a gate and a recorded
-  check (`ownedScopeOf`: the last landing's check names its phases), and words that bound the gate itself or a phase
-  of that check (`gateBoundOf`, a closed table; `decisions/2026-12-05-10db-measures-the-check-at-landing.md`).
-  Anything else, a pull-request project included, stays on the lane path above. `readAcceptance` reads an owned one
+- A criterion is 10db's to time (`ownedMeasureOf`) only where 10db can: words that bound the check itself or a phase
+  of it (`gateBoundOf`, a closed table), and a landing that recorded such a check (`ownedScopeOf`). A local-delivery
+  project with a gate reads its last local landing's gate check. A pull-request project reads its last pull request
+  landing's, made of the required checks on the merged head (`delivery/pr-check.ts`: each check's name is a phase).
+  A bound on the whole needs a record that timed the whole (`OwnedScope.whole`). Decisions:
+  `decisions/2026-12-05-10db-measures-the-check-at-landing.md`,
+  `decisions/2026-12-11-a-pull-request-landing-is-timed-by-its-required-checks.md`.
+  Anything else stays on the lane path above. `readAcceptance` reads an owned one
   `unread` with `OWNED_MEASURE_NOTE`, so it never sends a run back and `isVerified` stays false; `unreadProvable`
   skips results carrying that note. `settleRun` writes one `atLanding` acceptance row per landing (`readAtLanding`):
   the last read copied with its `reviewFollows` and `sentBack`, each owned result replaced by `ownedMeasureMet` (met,
-  not met, or unread with a setup-health note when the check, its phases or the phase is missing). Any measurement
-  still open then (owned and not met, or lane-measured and unproven) opens one card for the run and landed commit
-  (`measuredCardKey`) listing every open check, and files no fix task. Unread raises nothing. `landingCredited` is
-  the one rule the night report asks.
+  not met, or unread with a setup-health note when the check, its duration, its phases or the phase is missing). Any
+  measurement still open then (owned and not met, or lane-measured and unproven) opens one card for the run and landed
+  commit (`measuredCardKey`) listing every open check, and files no fix task. Unread raises nothing. `landingCredited`
+  is the one rule the night report asks.
 - The build, Review and QA briefings give that record's shape for such criteria (`briefing/prompts.ts`
-  `measurementSection`), and the pull request shows what was recorded (`delivery/pr-measurements.ts`).
+  `measurementSection`), and the pull request shows what was recorded (`delivery/pr-measurements.ts`). It says
+  "Measured by 10db at landing" only for what a finished run's newest acceptance row left to the landing.
 
 ## Criteria no lane can prove before the merge
 

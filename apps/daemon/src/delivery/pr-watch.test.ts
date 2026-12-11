@@ -17,6 +17,7 @@ import {
   EvidenceKind,
   FixBatchKind,
   LandingRoute,
+  OWNED_MEASURE_NOTE,
   type BatchId,
   type ProjectId,
   type WorkstreamId,
@@ -32,6 +33,7 @@ import { prCardKey } from './cards';
 import { raiseIn } from './context';
 import { createPrWatch, subscribePrWatch, type PrWatch } from './index';
 import { baseNotices } from './notices';
+import { measurementsOfRuns } from './pr-measurements';
 
 const INTERVAL = 120_000;
 
@@ -890,8 +892,8 @@ describe('the required checks of a pull request', () => {
   }
 
   /** A finished run of a task in `batch`. */
-  function doneRun(batch: BatchId, title: string): WorkstreamId {
-    const task = h.addTask(title);
+  function doneRun(batch: BatchId, title: string, acceptanceCriteria?: string[]): WorkstreamId {
+    const task = h.addTask(title, acceptanceCriteria === undefined ? {} : { acceptanceCriteria });
     const ws = h.state.write((ctx) =>
       insertWorkstream(ctx, task.id, {
         first: { model: 'claude-sonnet-5-5', effort: 'medium' },
@@ -981,6 +983,48 @@ describe('the required checks of a pull request', () => {
       }),
     );
     expect(ownedScopeOf(h.store.db, h.project.id)).toEqual({ phases: ['build'], whole: true });
+
+    // The pull request body says 10db measures only what the run's acceptance read left to it.
+    const bound = 'the full check takes no more than 1h';
+    const asked = 'the PR shows spawns per minute';
+    const done = doneRun(root.id, 'Read', [bound, asked]);
+    // A failed run that ships anyway records no landing, so 10db times nothing of it.
+    const task = h.addTask('Cut short', { acceptanceCriteria: [bound, asked] });
+    const failed = h.state.write((ctx) =>
+      insertWorkstream(ctx, task.id, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        batchId: root.id,
+      }),
+    ).id;
+    h.settle(failed, 'FAILED');
+    for (const workstreamId of [done, failed])
+      h.state.write((ctx) =>
+        insertEvidence(ctx, {
+          workstreamId,
+          kind: EvidenceKind.Acceptance,
+          command: null,
+          exitCode: null,
+          logPath: null,
+          commitShas: [],
+          summary: 'read',
+          detail: {
+            criteria: [
+              { criterion: bound, verdict: 'unread', note: OWNED_MEASURE_NOTE },
+              { criterion: asked, verdict: 'not_met', note: 'no numbers' },
+            ],
+            unasked: null,
+            sentBack: false,
+            reviewFollows: false,
+            tryIt: false,
+            atLanding: false,
+          },
+        }),
+      );
+    expect(measurementsOfRuns(h.store.db, [done, failed])).toStrictEqual([
+      { task: 'Read', criterion: bound, record: null, atLanding: true },
+      { task: 'Read', criterion: asked, record: null },
+      { task: 'Cut short', criterion: asked, record: null },
+    ]);
   });
 
   it('stores the required checks of an open pull request on its root batch, reads a pull request shared by two batches once per round, and records its status on both', async () => {
