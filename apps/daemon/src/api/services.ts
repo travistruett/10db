@@ -268,6 +268,7 @@ import type {
   ShapeUndoAcceptResult,
   ShapeStartCountsDto,
   ShapeId,
+  ShipTogetherDto,
   ShapeMessageDto,
   ShapeOfDto,
   ShapeProposalId,
@@ -620,6 +621,13 @@ export interface ApiServices extends PlanRecordServices {
   renamePass(passId: PassId, input: PassRename): PassDto;
   /** Discard Saved Work: forgets the task's saved Workbench work and deletes its kept ref; 409 in a pass. */
   discardKeptWork(taskId: TaskId): Promise<void>;
+  /** The task the judge put in this one's pull request; null when it did not or one of them left. */
+  shipTogether(taskId: TaskId): ShipTogetherDto | null;
+  /**
+   * Split: the task leaves the pull request the judge grouped it into and starts again in its own; 409
+   * once its run committed or the batch is shipping.
+   */
+  splitPullRequest(taskId: TaskId): Promise<BatchDto[]>;
   /**
    * The Workbench setup: the project's areas rebuilt from its repository with a page per route, and
    * the settings it suggests and the branch's unpushed commits. Reads only; 404 for a project there is none of.

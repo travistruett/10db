@@ -223,6 +223,8 @@ import {
   createFailedRestarts,
   readCleanupReport,
   runSkippedCalls,
+  shipTogetherOf,
+  splitShipTogether,
   undoHandMadeRemoval,
   workstreamChanges,
   type BatchStarter,
@@ -1190,6 +1192,20 @@ export function createServices(deps: {
     },
     renamePass: (passId, input) => deps.state.write((ctx) => renamePass(ctx, passId, input.name)),
     discardKeptWork: (taskId) => deps.discardKeptWork(taskId),
+    shipTogether: (taskId) => shipTogetherOf(db, getTask(db, taskId).id),
+    async splitPullRequest(taskId) {
+      refuseArchived(db, getTask(db, taskId).projectId);
+      const batches = await splitShipTogether(
+        {
+          state: deps.state,
+          cancel: (id) => deps.runner.cancel(id),
+          startApart: (projectId, input, apart) => deps.starter.startApart(projectId, input, apart),
+        },
+        taskId,
+      );
+      deps.scheduler.requestTick();
+      return batches;
+    },
     goalPassPages: (goalId) => goalPassPages({ db, git: deps.git }, goalId),
     taskTurns: (taskId) => taskTurns({ db, git: deps.git, files: turnFiles }, taskId),
     turnFileDiff: (taskId, turnId, path) =>

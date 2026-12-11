@@ -71,6 +71,17 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Acting,
     note: 'Each question goes to the model with the task, its criteria, the change and the gate’s result. Off, or with no account to answer, the run goes on as before.',
   },
+  [JudgeDecision.ShipTogether]: {
+    group: DecisionGroup.Delivery,
+    label: 'One Pull Request or Two',
+    asks: 'When Auto-start takes a task: should it and the next Ready task ship in one pull request?',
+    onAnswer:
+      'One pull request: both start in one batch, and Split on either task gives it its own. Apart: the first starts alone.',
+    whenUnsure: 'The first starts alone.',
+    fellBack: 'the first started alone',
+    mode: DecisionMode.Acting,
+    note: 'The model reads each task’s title, description, criteria, areas and goal title. Only pull-request projects, and only tasks the playbook lets share a pull request. Tasks of one goal join its batch without being asked about, and a task you split is never grouped again.',
+  },
   [JudgeDecision.AcceptanceSecond]: {
     group: DecisionGroup.Delivery,
     label: 'Second Opinion on Criteria',
