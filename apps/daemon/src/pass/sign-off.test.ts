@@ -25,6 +25,7 @@ import {
   listTaskThread,
   openHolds,
   patchBatch,
+  patchTask,
   setAbandonStep,
   setClosePlan,
   transitionWorkstream,
@@ -394,12 +395,20 @@ describe('signOffSteps', () => {
       },
     };
 
-    expect(await signOff(w.settings, { ...w.deps, git: racing, stopLane: stopped })).toMatchObject({
-      kind: 'signed_off',
-      files: ['src/settings/page.tsx'],
-    });
+    // The builder named the page's task, so the description's headline replaces nothing.
+    w.h.state.write((ctx) => patchTask(ctx, w.settings.id, { title: 'My settings tidy' }));
 
-    expect(landed()).toEqual(['Add docs/by-hand.md', 'Settings: UI work']);
+    expect(
+      await signOff(w.settings, {
+        ...w.deps,
+        git: racing,
+        stopLane: stopped,
+        describePage: () => Promise.resolve({ headline: 'Tidy the settings form', body: '' }),
+      }),
+    ).toMatchObject({ kind: 'signed_off', files: ['src/settings/page.tsx'] });
+
+    expect(landed()).toEqual(['Add docs/by-hand.md', 'My settings tidy']);
+    expect(getTask(w.h.store.db, w.settings.id).title).toBe('My settings tidy');
     expect(getWorkstreamRow(w.h.store.db, w.runOf(w.settings)).state).toBe('DONE');
   });
 

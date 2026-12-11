@@ -544,6 +544,14 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   const seen = await recorded(page);
   expect(seen.rowLines.some((line) => line.includes('Committing…'))).toBe(true);
   announced.push(...seen.announced);
+  // On the Board the committed page's task is named after what changed, as a model described it.
+  const named = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: auth,
+    maxRetries: 2,
+  });
+  expect(TaskAreas.parse(await named.json()).map((task) => task.title)).toContain(
+    'Loosen the padding on Settings',
+  );
 
   // Open in Browser goes to the copy's own port, never the project's app address.
   const copy = Live.parse(
