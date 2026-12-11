@@ -32,6 +32,12 @@ describe('loginOutputTail', () => {
       'See authentication_controller_test and "is it /dev?"',
     );
     expect(maskedProse(long)).toBe(long);
+    // The health line keeps a .localhost sentence's port but not a token in its name, however often masked.
+    const named = maskedProse(
+      'The dev login command printed no address on http://a1b2c3d4e5f6a7b8c9d0e1f2.localhost:3000',
+    );
+    expect(named).toBe('The dev login command printed no address on http://***.localhost:3000');
+    expect(maskedProse(named)).toBe(named);
     const out = maskedProse(
       'It uses /auth/dev?token=abc123 on http://localhost:5173/x with password = hunter2 and aGVsbG8gd29ybGQgdGhpcyBpcyBhIHNlc3Npb24x9',
     );
@@ -107,6 +113,21 @@ describe('laneSignInProblem', () => {
       DEFAULT,
     ],
     ['unknown text', 'something else entirely', DEFAULT],
+    [
+      'a name under .localhost, which keeps both ports',
+      'The dev login command printed an address on http://app.localhost:5173, not on http://app.localhost:3000: it signs in to another app than this one',
+      'The dev login command printed an address on http://app.localhost:5173, not on http://app.localhost:3000: it signs in to another app than this one',
+    ],
+    [
+      'a token-like name under .localhost, masked with its port kept',
+      'The dev login command printed no address on http://a1b2c3d4e5f6a7b8c9d0e1f2.app.localhost:3000',
+      'The dev login command printed no address on http://***.app.localhost:3000',
+    ],
+    [
+      'a name that only ends like localhost',
+      'The dev login command printed no address on http://evil-localhost:8800',
+      DEFAULT,
+    ],
     [
       "a copy's failure, which keeps where it was",
       'In a copy: The dev login command failed (exit 2)',

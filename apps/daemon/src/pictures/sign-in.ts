@@ -69,8 +69,8 @@ export function parseLoginUrl(appUrl: AppUrl, output: string): string | null {
 
 /**
  * The origin of the last address on this Mac the dev login printed, on another origin than the app's, when it
- * printed no address on the app: the app it signs in to instead. Only a loopback origin is named, so no host
- * that could carry a token is kept; the path, which holds the token, never is.
+ * printed no address on the app: the app it signs in to instead. Only a loopback origin is named, never the
+ * path, which holds the token; a token-like name under `.localhost` is masked where the sentence is shown.
  */
 function otherLoginOrigin(appUrl: AppUrl, output: string): string | null {
   for (const line of output.split('\n').reverse()) {

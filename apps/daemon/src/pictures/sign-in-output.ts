@@ -42,18 +42,22 @@ function maskLine(line: string): string {
   return masked.length > LINE_MAX ? `${masked.slice(0, LINE_MAX)}…` : masked;
 }
 
+/** The text with every long run holding a digit, and every secret, masked. */
+function maskTokens(text: string): string {
+  let masked = text.replace(BARE_TOKEN, (run) => (/\d/.test(run) ? MASK : run));
+  for (const pattern of SECRET_PATTERNS) masked = masked.replace(pattern, MASK);
+  return masked;
+}
+
 /**
  * A sentence an agent wrote for the builder, with every address, query string and secret in it masked
  * and nothing cut. Unlike a command's output it is prose: a question keeps its mark, and a long name
  * (a file or a class) is kept, since only a long run holding a digit is taken for a token.
  */
 export function maskedProse(text: string): string {
-  // 10db's own sign-in sentences name at most a loopback origin, which says which port: kept whole.
-  if (isSignInSentence(placed(text).said)) return text;
-  let masked = text.replace(ADDRESS, '<address>').replace(QUERY_IN_PROSE, `?${MASK}`);
-  masked = masked.replace(BARE_TOKEN, (run) => (/\d/.test(run) ? MASK : run));
-  for (const pattern of SECRET_PATTERNS) masked = masked.replace(pattern, MASK);
-  return masked;
+  // 10db's own sign-in sentences name at most a loopback origin, which says which port: it is kept.
+  if (isSignInSentence(placed(text).said)) return maskTokens(text);
+  return maskTokens(text.replace(ADDRESS, '<address>').replace(QUERY_IN_PROSE, `?${MASK}`));
 }
 
 /** The last lines of a dev login's output, masked (the last `lines`, 12 by default); empty when it printed none. */
@@ -67,7 +71,8 @@ export function loginOutputTail(output: string, lines: number = SHOWN_LINES): st
     .join('\n');
 }
 
-const LOOPBACK_ORIGIN = String.raw`https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?/?`;
+/** An app address as `AppUrl` allows it; a name under `.localhost` may have had a label masked. */
+const LOOPBACK_ORIGIN = String.raw`https?://(?:(?:(?:[a-z0-9_-]+|\*\*\*)\.)*localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?/?`;
 
 /** The sentences `devLoginProblem`, `signIn` and the pictures' address checks say, whole and nothing else. */
 const LANE_SIGN_IN_SENTENCES: readonly RegExp[] = [
@@ -116,7 +121,7 @@ function isSignInSentence(text: string): boolean {
 export function laneSignInProblem(problem: string): string {
   const { where, said } = placed(problem);
   if (said.startsWith('The app did not start')) return `${where}The app did not start`;
-  return `${where}${isSignInSentence(said) ? said : DEFAULT_LANE_SIGN_IN_PROBLEM}`;
+  return `${where}${isSignInSentence(said) ? maskTokens(said) : DEFAULT_LANE_SIGN_IN_PROBLEM}`;
 }
 
 /** The health line's sentence for a sign-in that fails with this problem, masked. */

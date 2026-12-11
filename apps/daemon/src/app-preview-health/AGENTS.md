@@ -14,5 +14,6 @@ One App Preview health line per project: whether its app starts, signs in and te
 - The sentence and tail are masked (`maskedProse`, `loginOutputTail`): no token or secret leaves here, and no
   address but the loopback origin one of 10db's own sign-in sentences names, which says which port. The sign-in
   cards say the same sentence (`statedSignInFailure`).
-- A run and a sign-in failure are dated by the project as the check started (`CommandOutcome.appUrl`,
-  `FailedSignIn.basis`), so a change that lands during a check is not credited with its result.
+- A run and a sign-in failure carry the project's settings as their caller read them (`CommandOutcome.appUrl`,
+  `FailedSignIn.basis`), not as they stand at the write. Two callers read after the check began: the verifier
+  after the app's start, and `countCopyFailure` when the verdict arrives.
