@@ -338,15 +338,22 @@ function pinOf(
 }
 
 function taskRows(db: DbReader, shapeId: ShapeId, query: PlanRecordQuery): PlanTaskRow[] {
-  return listShapeLinks(db, shapeId).flatMap((link): PlanTaskRow[] => {
-    if (link.taskId === null) return [];
-    const title = getTask(db, link.taskId).title;
-    if (!searched(query.q, [link.key, title])) return [];
-    const pin = pinOf(db, link.taskId);
+  // A task Convert made from several of the plan's has a link for each: one row, found by any key.
+  const keysOf = new Map<TaskId, [string, ...string[]]>();
+  for (const { taskId, key } of listShapeLinks(db, shapeId)) {
+    if (taskId === null) continue;
+    const keys = keysOf.get(taskId);
+    if (keys === undefined) keysOf.set(taskId, [key]);
+    else keys.push(key);
+  }
+  return [...keysOf].flatMap(([taskId, keys]): PlanTaskRow[] => {
+    const title = getTask(db, taskId).title;
+    if (!searched(query.q, [...keys, title])) return [];
+    const pin = pinOf(db, taskId);
     return [
       {
-        taskId: link.taskId,
-        key: link.key,
+        taskId,
+        key: keys[0],
         title,
         planRef: pin && {
           documentId: pin.documentId,

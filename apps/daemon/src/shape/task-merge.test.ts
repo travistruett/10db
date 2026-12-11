@@ -24,6 +24,7 @@ import { systemClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
 import { createJudge } from '../judge';
 import { silentLogger } from '../log';
+import { readPlanRecordPage } from '../plan-record';
 import { FakeAdapter } from '../sessions';
 import { reconcileDraft } from './rounds';
 import { createShapeService } from './service';
@@ -162,6 +163,13 @@ describe("the judge merging a goal's small proposals", () => {
     expect(web.dependsOn).toEqual([merged.id]);
     expect(outcome.results[0]?.taskIds).toEqual([merged.id, web.id]);
     expect(calls(w)).toMatchObject([{ answer: 'one_task', outcome: 'acted', taskId: merged.id }]);
+    // The Plan's list names the one task once, and either of its keys finds it.
+    const listed = (q?: string) => {
+      const page = readPlanRecordPage(w.state.db, shapeId, 'tasks', { q, page: 1, pageSize: 25 });
+      return page.list === 'tasks' ? page.rows.map((r) => r.taskId) : [];
+    };
+    expect(listed()).toEqual([merged.id, web.id]);
+    expect(listed('a2')).toEqual([merged.id]);
 
     w.shape.splitTask(shapeId, merged.id);
 
