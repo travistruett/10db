@@ -284,7 +284,6 @@ import {
   livePassViews,
   openTurn,
   openFailure,
-  postFirstMessages,
   passStartPreview,
   passView,
   sharedUnlanded,
@@ -1112,11 +1111,11 @@ export function createServices(deps: {
           ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
           ...(input.pages === undefined ? {} : { pages: input.pages }),
           ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
+          send: { firstMessage: input.firstMessage },
         });
       } catch (error) {
         throw openFailure(error);
       }
-      postFirstMessages(deps.state, opened.pass.id, input.firstMessage);
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },

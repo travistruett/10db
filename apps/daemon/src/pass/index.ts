@@ -55,7 +55,7 @@ export { createPassCloses, type PassCloses } from './close';
 export { answerMoveToCopy, askMoveToCopy, type MoveToCopyDeps } from './move-copy';
 export { reopenSignedOffPage } from './reopen';
 export { subscribeMergedPasses } from './merged-open';
-export { openFailure, postFirstMessages } from './first-messages';
+export { openFailure } from './open-failure';
 export {
   createEditorLookup,
   createFolderOpener,
