@@ -614,6 +614,8 @@ export default defineConfig({
       'apps/daemon/src/sessions/codex-generated/',
       // Written by `pnpm --filter @10db/daemon review:claude-tools`, as JSON.stringify lays it out.
       'apps/daemon/src/guard/reviewed-tools.listing.json',
+      // Written by `node scripts/notices.mjs`.
+      'THIRD-PARTY-NOTICES.txt',
       'packages/db/drizzle/',
       'apps/desktop/src-tauri/target/',
       'apps/desktop/dist-app/',
