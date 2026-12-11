@@ -81,13 +81,14 @@ describe('the tool lists of a Shape session', () => {
 });
 
 describe('the reviewers (§7)', () => {
-  it('are scope, engineering and rehearsal, each with exactly Read, Grep, Glob and report_finding', () => {
+  it('are scope, engineering and rehearsal, each with exactly Read, Grep, Glob, report_finding and Skill', () => {
     for (const name of PLAN_REVIEWERS)
       expect([...SHAPE_AGENTS[name].tools]).toEqual([
         'Read',
         'Grep',
         'Glob',
         'mcp__10db__report_finding',
+        'Skill',
       ]);
   });
 
@@ -242,13 +243,19 @@ describe('a session in its read-only sandbox (§5.2)', () => {
 
   it('gives only its code researcher Bash; without the sandbox nobody has it', () => {
     const sandboxed = shapeToolset(true).agents;
-    expect(sandboxed['tendb-code-researcher']?.tools).toEqual(['Read', 'Grep', 'Glob', 'Bash']);
+    expect(sandboxed['tendb-code-researcher']?.tools).toEqual([
+      'Read',
+      'Grep',
+      'Glob',
+      'Skill',
+      'Bash',
+    ]);
     for (const name of ['tendb-scope', 'tendb-engineering', 'tendb-rehearsal', 'tendb-researcher'])
       expect(sandboxed[name]?.tools).not.toContain('Bash');
     const bare = shapeToolset(false);
     expect(bare.tools).not.toContain('Bash');
     expect(bare.disallowedTools).toContain('Bash');
-    expect(bare.agents['tendb-code-researcher']?.tools).toEqual(['Read', 'Grep', 'Glob']);
+    expect(bare.agents['tendb-code-researcher']?.tools).toEqual(['Read', 'Grep', 'Glob', 'Skill']);
   });
 
   it('runs every agent on the session’s model unless the call names one', () => {
