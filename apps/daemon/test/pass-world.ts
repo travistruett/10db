@@ -104,6 +104,11 @@ export interface PassWorld {
   readonly committed: readonly PassId[];
   /** Writes `content` at `path` in the pass's copy. */
   write(path: string, content: string): void;
+  /**
+   * Runs code that only arranges a test as one git operation, so the daemon's git reads each checkout's
+   * pin once rather than before every call. The behaviour under test never runs inside it.
+   */
+  arrange<T>(run: () => Promise<T>): Promise<T>;
   /** Runs git in the pass's copy. */
   git$(...args: string[]): string;
   /** Commits a file on the pass's branch in the copy, as the builder's own hand commit does; the commit. */
@@ -146,18 +151,21 @@ export async function openPassWorld(
     return { h, settings, boardPeople };
   });
   const copies = createPassCopyRuns(h.ctx, QUIET_COPY_DEPS);
+  // One git operation, as `arrange` runs one: no test here is about how a pass opens.
   const opened = await timedSetup(SetupPhase.Open, () =>
-    openPass(
-      h.ctx,
-      {
-        projectId: h.project.id,
-        name: 'Polish',
-        taskIds: boardPeople === null ? [settings.id] : [settings.id, boardPeople.id],
-        ...(boardPeople === null ? { pages: ['people'] } : {}),
-        ...(opts.pageCap === undefined ? {} : { pageCap: opts.pageCap }),
-      },
-      { leaseMs: 60_000, putBack: opts.putBack ?? nothingKept },
-      copies,
+    h.git.operation(() =>
+      openPass(
+        h.ctx,
+        {
+          projectId: h.project.id,
+          name: 'Polish',
+          taskIds: boardPeople === null ? [settings.id] : [settings.id, boardPeople.id],
+          ...(boardPeople === null ? { pages: ['people'] } : {}),
+          ...(opts.pageCap === undefined ? {} : { pageCap: opts.pageCap }),
+        },
+        { leaseMs: 60_000, putBack: opts.putBack ?? nothingKept },
+        copies,
+      ),
     ),
   );
   const people =
@@ -212,6 +220,7 @@ function bindWorld(
     },
     committed,
     write,
+    arrange: (run) => h.git.operation(run),
     git$: (...args) => h.gitAt(copy, ...args),
     commit(path, content = `${path}\n`) {
       write(path, content);
@@ -325,17 +334,20 @@ export async function openWholeProjectWorld(
     return h;
   });
   const copies = createPassCopyRuns(h.ctx, QUIET_COPY_DEPS);
+  // One git operation, as `arrange` runs one: no test here is about how a pass opens.
   const opened = await timedSetup(SetupPhase.Open, () =>
-    openPass(
-      h.ctx,
-      {
-        projectId: h.project.id,
-        name: 'Knock it out',
-        taskIds: [],
-        wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
-      },
-      { leaseMs: 60_000, putBack: nothingKept },
-      copies,
+    h.git.operation(() =>
+      openPass(
+        h.ctx,
+        {
+          projectId: h.project.id,
+          name: 'Knock it out',
+          taskIds: [],
+          wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
+        },
+        { leaseMs: 60_000, putBack: nothingKept },
+        copies,
+      ),
     ),
   );
   const [task] = listPassTasks(h.store.db, opened.pass.id);

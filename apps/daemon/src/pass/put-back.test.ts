@@ -44,19 +44,21 @@ const lastNotice = () =>
 /** Settings worked a turn (its page edited in a block of lines, a file added, one deleted), then taken out. */
 async function takenOut(): Promise<void> {
   w = await openPassWorld();
-  await timedSetup(SetupPhase.Turns, async () => {
-    w.commit('src/settings/long.tsx', 'one\ntwo\nthree\nfour\nfive\nsix\n');
-    const turn = w.startTurn(w.settings);
-    w.write('src/settings/long.tsx', 'one\ntwo, by the task\nthree\nfour\nfive\nsix\n');
-    w.write('src/settings/new.tsx', 'added by the task\n');
-    unlinkSync(join(w.copy, 'src/settings/old.tsx'));
-    await keepTurnWork(w.deps, { workstreamId: w.runOf(w.settings), turnId: turn.id });
-    w.endTurn(turn);
-    await takeOutSteps(
-      { ...w.deps, stopLane, wrote },
-      { taskId: w.settings.id, within: TakeOutWithin.Alone },
-    );
-  });
+  await timedSetup(SetupPhase.Turns, () =>
+    w.arrange(async () => {
+      w.commit('src/settings/long.tsx', 'one\ntwo\nthree\nfour\nfive\nsix\n');
+      const turn = w.startTurn(w.settings);
+      w.write('src/settings/long.tsx', 'one\ntwo, by the task\nthree\nfour\nfive\nsix\n');
+      w.write('src/settings/new.tsx', 'added by the task\n');
+      unlinkSync(join(w.copy, 'src/settings/old.tsx'));
+      await keepTurnWork(w.deps, { workstreamId: w.runOf(w.settings), turnId: turn.id });
+      w.endTurn(turn);
+      await takeOutSteps(
+        { ...w.deps, stopLane, wrote },
+        { taskId: w.settings.id, within: TakeOutWithin.Alone },
+      );
+    }),
+  );
   expect(read('src/settings/long.tsx')).toBe('one\ntwo\nthree\nfour\nfive\nsix\n');
 }
 
