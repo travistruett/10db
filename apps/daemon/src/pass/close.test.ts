@@ -103,6 +103,7 @@ function closeDeps(base: PassWorkDeps = w.deps, retire = false): CloseDeps {
   });
   return {
     ...base,
+    describePage: w.deps.describePage,
     stopLane: stopped,
     wrote: stopped,
     ship: prs,

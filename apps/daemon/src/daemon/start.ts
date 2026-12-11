@@ -784,6 +784,7 @@ import { startBootSteps } from './boot-steps';
 import { takeFrozenKill } from './frozen-kill';
 import { devUiToken, removeRuntimeFiles, writeRuntimeFiles } from '../runtime-files';
 import { createAnswerWriter } from './answer-writer-launch';
+import { createPageDescriber } from './page-description-launch';
 import { createSessionJudge } from './judge-session';
 import { prepareProjectQuestion, type ProjectQuestionDeps } from './project-question';
 import { createAreaNamer } from './area-namer';
@@ -3711,6 +3712,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const passTakeOuts: TakeOutDeps & SignOffDeps = {
     ...passWork,
     stopLane,
+    describePage: createPageDescriber(
+      projectQuestions,
+      logger.child({ component: 'page-description' }),
+    ),
     wrote: (repo, paths) => watcher?.daemonWrote(repo, paths) ?? Promise.resolve(),
     // Once the pass has a pull request, each page committed is pushed to it.
     committed: (passId) => {

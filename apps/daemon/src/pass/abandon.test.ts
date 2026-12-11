@@ -81,6 +81,7 @@ const deps = (base: PassWorkDeps = w.deps, git: Git = base.git) => ({
   ...base,
   git,
   committed: w.deps.committed,
+  describePage: w.deps.describePage,
   stopLane: (): Promise<void> => Promise.resolve(),
   wrote: (): Promise<void> => Promise.resolve(),
 });

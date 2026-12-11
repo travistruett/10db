@@ -4,18 +4,12 @@ Drizzle schema, migrations and (from M1a) repositories over SQLite in WAL mode. 
 only process that writes the database.
 
 - `src/schema.ts` is the schema. Never edit a generated migration by hand.
-- **Until the first published release (`v0.1.0`), the baseline is regenerated, not extended.** The
-  baseline is `0000_init` (generated) plus `0001_decisions_fts` (the hand-written FTS5 DDL, made with
-  `drizzle-kit generate --custom` and kept byte for byte). To change the schema: save
-  `0001_decisions_fts.sql`, delete `drizzle/`, run `pnpm exec drizzle-kit generate --name init` and
-  then `pnpm exec drizzle-kit generate --custom --name decisions_fts` in this package, and put the
-  saved SQL back. Nothing migrates an old database: `migrateDatabase` refuses one made under an
-  older baseline (`StaleSchemaBaselineError`), the daemon exits with code 3, and the builder deletes
-  the data directory by hand.
-- **From `v0.1.0` on, migrations are forward-only.** After changing the schema, run
+- **Migrations are forward-only.** After changing the schema, run
   `pnpm --filter @10db/db generate` and commit the new file under `drizzle/`; never delete or
-  regenerate a migration. A `--custom` migration is authored by hand once and never regenerated. A
-  database migrated by a newer build is refused with `NewerSchemaError`, never wiped. A migration that drops a NOT NULL is a table rebuild (drizzle-kit writes it); `migrateDatabase` switches `foreign_keys` off around the migrations, because the pragma is a no-op inside their transaction and the rebuild's `DROP TABLE` would otherwise fail on rows that reference the table. It then runs `foreign_key_check` and throws `MigrationIntegrityError` on any dangling reference, since enforcement was off. Migration 0007 rebuilds `projects` (`gate_command` nullable) and `evidence` (`command` and `exit_code` nullable, for builder evidence).
+  regenerate a migration. A `--custom` migration is authored by hand once and its SQL never changes.
+  `migrateDatabase` refuses a database migrated by a newer build (`NewerSchemaError`), and one whose
+  applied migrations differ from the shipped ones (`StaleSchemaBaselineError`); the daemon exits with
+  code 3 and never wipes it. A migration that drops a NOT NULL is a table rebuild (drizzle-kit writes it); `migrateDatabase` switches `foreign_keys` off around the migrations, because the pragma is a no-op inside their transaction and the rebuild's `DROP TABLE` would otherwise fail on rows that reference the table. It then runs `foreign_key_check` and throws `MigrationIntegrityError` on any dangling reference, since enforcement was off. Migration 0007 rebuilds `projects` (`gate_command` nullable) and `evidence` (`command` and `exit_code` nullable, for builder evidence).
 - **A column a rebuild needs comes in an earlier migration.** drizzle-kit's rebuild copies every
   new column from the old table with `INSERT … SELECT`, so it fails on a column added in the same
   step: add the column by `ALTER TABLE` in one generated migration, then rebuild in the next (as
@@ -52,7 +46,7 @@ only process that writes the database.
 - `listWorkstreams` reads in a fixed number of queries however many runs there are (the rows with their task titles, the session counts, the revert evidence and the cards out with people are each read once for the list, `readWorkstreams`), and `getWorkstream` is the same reader for one id, so the two cannot drift; `list-workstreams.test.ts` holds them equal. The batched reads take the list's filter as a subquery, never a bound list of ids, so no list meets SQLite's variable limit.
 - Every list of inbox cards (`listInbox` and the other readers in `store/inbox.ts`, the Open and the other pages) builds its DTOs with `toInboxItemDtos`, which reads all the cards' sends and their people at once (`sendsForCards`, in chunks of 500 ids); `toInboxItemDto` for one card is the same read for one id (`sendForCard`). A new list must not call `toInboxItemDto` per row: that was one read per card. `inbox-list.test.ts` holds the count fixed.
 - `queryCount` (`src/query-count.ts`, set up once by `openDatabase`) is the number of statements this process has run, on any connection, counted by wrapping better-sqlite3's statement methods. The daemon reads it before and after a unit of work (`apps/daemon/src/slow-work`); a test reads it to hold a read's statement count.
-- `retireTaskUnconditionally` retires a task and never refuses, for an Abandon, which must finish: status `cancelled`, parked column cleared, Shape questions detached as every retire does, and its `task_deps` edges deleted both ways. An Abandon calls it for each task the pass made (`tasks.made_by_pass_id`, read by `madeByPass`). `removeTaskFromBoard` (the Board's Remove and the builder's `remove_task`) is `cancelTask` that also takes a task with nothing left in it (every run `CANCELLED`, no pass, no saved work), keeping every other refusal: a task not open, an open dependent, a batch being cut.
+- `retireTaskUnconditionally` retires a task and never refuses, for an Abandon, which must finish: status `cancelled`, parked column cleared, Shape questions detached as every retire does, and its `task_deps` edges deleted both ways. An Abandon calls it for each task the pass made (`tasks.made_by_pass_id`, read by `madeByPass`). `removeTaskFromBoard` (the Board's Remove, the builder's `remove_task` and a removal Plan converts) is `cancelTask` that also takes a task with nothing left in it (every run `CANCELLED`, no pass, no saved work), keeping every other refusal: a task not open, an open dependent, a batch being cut.
 - `closeTask` and `removeTaskFromBoard` take `{ releaseDependents: true }` (`decisions/2026-12-03-closing-a-failed-task-can-release-its-dependents.md`): instead of refusing while open tasks wait on the task, they delete its `task_deps` edges both ways, emit `TaskChanged` for each task that waited, and answer `{ task, released: [{ id, title }] }` (the call without the option answers the plain `TaskDto` and refuses as before). A task already cancelled with the option has its leftover edges released, so a half-done close can be repaired. The daemon withdraws the released tasks' wait cards in the same write.
 - `pageActivity` (`src/store/activity.ts`, `decisions/2026-11-17-every-card-has-a-tier.md`) reads `notice.posted`
   rows of `events` newest first by keyset on `seq`, in chunks, and `groupNotices` folds repeats. A task's notice is

@@ -136,6 +136,8 @@ trap 'hdiutil detach "$mount" -quiet || true; cleanup_keychain' EXIT
 apps=("$mount"/*.app)
 [ "${#apps[@]}" -eq 1 ] || fail "expected one app in the DMG, found ${#apps[@]}"
 app="${apps[0]}"
+[ -s "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt" ] ||
+  fail "the app has no third-party notices in Contents/Resources"
 binaries=("$app"/Contents/MacOS/*)
 [ "${#binaries[@]}" -gt 0 ] || fail "the app has no executables in Contents/MacOS"
 for binary in "$app"/Contents/MacOS/*; do

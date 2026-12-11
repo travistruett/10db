@@ -32,7 +32,7 @@ node $T status                           # what holds new work (load, disk, memo
 node $T report [--since <date>] [--until <date>] [--save]  # the night report: verified landings per root outcome, cost, binding constraint
 node $T move <taskId> <column name|state>  # move a card to a column; `state` returns it to its state's
                                          #   column (unparks it from Icebox)
-node $T close <taskId> [--release-dependents]   # close a failed task
+node $T close <taskId> [--release-dependents]   # close a failed task, or one a pass left behind
 node $T ship <batchId>                   # ship an open batch, as its Ship does
 node $T abandon <batchId>                # abandon a batch, as its Abandon does
 node $T inbox                            # open Inbox cards: id, kind, title, choices
@@ -138,7 +138,8 @@ instead of guessing.
   the task's runs holds a claim: not while it runs. Dependencies can't be edited: remove the task and
   create it again while it hasn't started.
 - **Close or remove a task other open tasks wait on** with `--release-dependents`: they stop waiting on it (its
-  dependency links are deleted) and the command prints each one. Without the flag the call is refused.
+  dependency links are deleted) and the command prints each one. Without the flag the call is refused, except a
+  Close that marks the task Done, which holds nothing up.
 - **Attach** a reference file the task's lanes should read (a spec PDF, a screenshot, a doc) with
   `--attach <path>` on `create` or `edit`, once per file; `edit` needs no patch to attach. 10db copies
   it, keyed by its content, and every lane and review on the task reads it read-only at
@@ -159,8 +160,10 @@ instead of guessing.
 - **Join** starts a task inside an open batch (`join <task> <batch>`), so related work lands in one PR. The daemon
   answers before it checks, so a refusal shows later on the Board and in the Inbox.
 - **Close** a failed task the user has given up on; `--release-dependents` frees the tasks waiting on it. It ends
-  the task for good, so only when asked. On a failure card, answer Drop Dependency or Cancel Waiting Tasks only
-  when the builder asks, as for `--release-dependents`.
+  the task for good, so only when asked. An open task taken out of a Workbench pass, or returned to the Board by
+  the pass's Abandon, whose run was cancelled is closed too: it is marked Done and keeps any saved work, so close
+  it when the user says it is finished with. On a failure card, answer Drop Dependency or Cancel Waiting Tasks
+  only when the builder asks, as for `--release-dependents`.
 - **Ship** an open batch and **abandon** one only when the user asks, as the batch's Ship and Abandon buttons do.
   Read `batches` first.
 - **Inbox cards** (`inbox` lists them, `answer <id> <choice> [note]` answers one) you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance

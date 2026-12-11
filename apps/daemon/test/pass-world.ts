@@ -40,7 +40,7 @@ import { createEventBus, createStateStore } from '../src/events';
 import { createGit } from '../src/git';
 import { createInboxService } from '../src/inbox';
 import { silentLogger } from '../src/log';
-import type { PassWorkDeps } from '../src/pass';
+import type { PassWorkDeps, SignOffDeps } from '../src/pass';
 import { createDeliveryHarness, type DeliveryHarness } from './delivery-harness';
 import { copyFolderOf, openPassInCopy as openPass, QUIET_COPY_DEPS } from './open-pass-in-copy';
 import { SetupPhase, timedSetup } from './setup-timing';
@@ -84,7 +84,11 @@ function publish(h: DeliveryHarness, files: Readonly<Record<string, string>>): v
 export const nothingKept: PutBackKeptWork = () => Promise.resolve({ applied: [], left: [] });
 
 /** What a world's work in the folder needs, a sign-off's included. */
-export type WorldDeps = PassWorkDeps & { readonly committed: (passId: PassId) => void };
+export type WorldDeps = PassWorkDeps &
+  Pick<SignOffDeps, 'describePage'> & { readonly committed: (passId: PassId) => void };
+
+/** A sign-off with no model to ask, as one whose account can't take a question. */
+const undescribed: SignOffDeps['describePage'] = () => Promise.resolve(null);
 
 export interface PassWorld {
   readonly h: DeliveryHarness;
@@ -216,6 +220,7 @@ function bindWorld(
       jobs: h.jobs,
       logger: silentLogger,
       clock: h.ctx.clock,
+      describePage: undescribed,
       committed: record,
     },
     committed,
@@ -285,6 +290,7 @@ function bindWorld(
         jobs: createDeliveryJobs(silentLogger),
         logger: silentLogger,
         clock: h.ctx.clock,
+        describePage: undescribed,
         committed: record,
       };
     },

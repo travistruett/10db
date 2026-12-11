@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PlanExportResult, PlanImportResult, ProjectDto, type ProjectId } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -71,6 +72,28 @@ describe('POST /shapes/:shapeId/export', () => {
     expect(result.files).toContain('documents/p1.md');
     expect(readFileSync(join(dir, 'documents', 'p1.md'), 'utf8')).toBe(P1_BODY);
     expect(readFileSync(join(dir, 'README.md'), 'utf8')).toContain('# Remote host');
+  });
+
+  it('an export removes the temp files an interrupted one left, and no other', async () => {
+    const shapeId = await importedPlan();
+    const dir = join(out.path, 'interrupted');
+    const left = (name: string): string => {
+      const path = join(dir, `${name}.${randomUUID()}.tmp`);
+      writeFileSync(path, 'half');
+      return path;
+    };
+    // Stopped while writing the marker, the first file: the folder holds no marker yet.
+    mkdirSync(dir);
+    const marker = left('.10db-plan-export');
+    expect((await post(`/shapes/${shapeId}/export`, { dir })).status).toBe(200);
+    expect(existsSync(marker)).toBe(false);
+
+    const own = [left('README.md'), left(join('documents', 'p1.md'))];
+    const builders = join(dir, 'notes.tmp');
+    writeFileSync(builders, 'mine');
+    expect((await post(`/shapes/${shapeId}/export`, { dir })).status).toBe(200);
+    expect(own.filter((path) => existsSync(path))).toEqual([]);
+    expect(readFileSync(builders, 'utf8')).toBe('mine');
   });
 
   it('a checkout answers 400 and writes nothing', async () => {

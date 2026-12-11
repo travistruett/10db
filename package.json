@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json && pnpm -r --workspace-concurrency=1 run typecheck",
     "test": "vitest run",
     "build": "pnpm -r --if-present run build",
-    "drift": "pnpm -r --if-present run drift",
+    "drift": "node scripts/notices.mjs --check && pnpm -r --if-present run drift",
     "dev": "bash scripts/dev.sh",
     "dev:window": "bash scripts/dev-window.sh",
     "dev:factory": "pnpm --filter @10db/desktop dev:factory",

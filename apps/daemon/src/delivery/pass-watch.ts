@@ -5,25 +5,33 @@ import {
   PullRequestChecks,
   PullRequestState,
   type BatchDto,
+  type BatchId,
   type PassId,
   type PullRequestStatusDto,
 } from '@10db/contracts';
 import {
   clearPassNotice,
   forgetPassPullRequest,
+  getBatch,
   getPass,
   getPassProgress,
   getProject,
+  listMergedPassBatchesWithoutRequired,
+  patchBatch,
   recordPullRequestStatus,
   setPassNotice,
   type DbReader,
   type WriteContext,
 } from '@10db/db';
+import { PrState, type PullRequestStatus, type RequiredChecks } from '../github';
+import { ghCall, type DeliveryContext } from './context';
+import { storedRequired } from './required-record';
 
 // Workbench spec §5.5, D19, D22: what the pull request watch does with a pass's pull request while
 // the pass holds its tasks, and always on a `local` project, where a fix would need a copy the
-// project does not allow. It reads merged and closed only: failing checks are one header notice
-// offered with Send to Agent, and no fix, catch-up, merge, rerun or card follows.
+// project does not allow. It only records what it reads: merged, closed, and the checks, which the
+// Board shows. Failing checks are one header notice offered with Send to Agent, and no fix, catch-up,
+// merge, rerun or card follows.
 
 /** The header notice that names the failing checks of a pass's pull request. */
 export const PASS_CHECKS_NOTICE = 'checks';
@@ -40,6 +48,62 @@ export function watchedAsPass(db: DbReader, batch: BatchDto): PassId | null {
   const pass = getPass(db, batch.passId);
   if (passHoldsTasks(pass.state)) return pass.id;
   return getProject(db, batch.projectId).delivery === Delivery.PullRequest ? null : pass.id;
+}
+
+/**
+ * Stores a pass's required checks on its batch, for the Board's CI line, in the caller's write and
+ * only when that changes them. A closed pull request's, and a read GitHub could not answer
+ * (`required` null), leave what is stored. Nothing acts on them.
+ */
+export function storePassRequired(
+  write: WriteContext,
+  batchId: BatchId,
+  read: PullRequestStatus | null,
+  required: RequiredChecks | null,
+): void {
+  if (read === null || read.state === PrState.Closed || required === null) return;
+  const next = storedRequired(required, read.headSha);
+  if (JSON.stringify(next) !== JSON.stringify(getBatch(write.tx, batchId).prRequired))
+    patchBatch(write, batchId, { prRequired: next });
+}
+
+/**
+ * Reads the required checks of a pass's pull request recorded merged without them, which no round of
+ * the watch reads again. It only reads GitHub and stores the checks. `asked` holds the batches GitHub
+ * has answered for, so each is asked once a run; one it could not be reached about is asked again.
+ */
+export async function readMergedPassChecks(
+  ctx: DeliveryContext,
+  asked: Set<BatchId>,
+  signal: AbortSignal,
+): Promise<void> {
+  const byRepo = new Map<string, BatchDto[]>();
+  for (const batch of listMergedPassBatchesWithoutRequired(ctx.state.db))
+    if (batch.repo !== null && !asked.has(batch.id))
+      byRepo.set(batch.repo, [...(byRepo.get(batch.repo) ?? []), batch]);
+  for (const [repo, batches] of byRepo) {
+    try {
+      const reads = await ctx.gh.watchPullRequests(
+        { repo, urls: batches.flatMap((batch) => batch.prUrl ?? []) },
+        ghCall(ctx, signal),
+      );
+      if (signal.aborted) return;
+      ctx.state.write((write) => {
+        for (const batch of batches) {
+          const found = reads.get(batch.prUrl ?? '');
+          if (found !== undefined && !('error' in found))
+            storePassRequired(write, batch.id, found.status, found.required);
+          asked.add(batch.id);
+        }
+      });
+    } catch (error) {
+      if (signal.aborted) return;
+      ctx.logger.warn(
+        { repo, err: error instanceof Error ? error.message : String(error) },
+        "could not read the checks of a merged pass's pull request",
+      );
+    }
+  }
 }
 
 /**

@@ -3,6 +3,7 @@ import {
   BoardStatus,
   ConflictError,
   EventType,
+  GoalStatus,
   TaskHasDependentsError,
   TaskStartedError,
   TaskStatus,
@@ -27,7 +28,10 @@ import {
   setWorkstreamNotice,
   transitionWorkstream,
 } from './workstreams';
+import { goalDigest, listGoalSummaries } from './goal-digest';
+import { insertGoal } from './goals';
 import { HoldReason, holdTask, resumeTask } from './holds';
+import { insertPass, leavePass } from './passes';
 import { insertSession } from './sessions';
 import type { Store } from './store';
 import {
@@ -38,7 +42,9 @@ import {
   listTasks,
   moveTask,
   removeTaskFromBoard,
+  reopenTask,
 } from './tasks';
+import { insertPerson } from './team';
 import { createTestStore, seedProject } from './test-support';
 
 let store: Store;
@@ -303,6 +309,97 @@ describe('removeTaskFromBoard', () => {
     const { value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id));
 
     expect(value.status).toBe(TaskStatus.Done);
+  });
+});
+
+describe('closing a task taken out of a pass', () => {
+  it('moves it to Done and keeps it there when the pass it left ships, but no other cancelled run', () => {
+    const projectId = seedProject(store, {
+      delivery: 'pull_request',
+      workspaceMode: 'worktree',
+    }).id;
+    const draft = (title: string, dependsOn: TaskId[] = []) =>
+      store.write((ctx) =>
+        insertTask(ctx, projectId, { title, acceptanceCriteria: ['x'], areas: ['api'], dependsOn }),
+      ).value;
+    const owner = store.write((ctx) => insertPerson(ctx, { handle: 'sam', name: 'Sam' })).value;
+    const { goal, taskIds } = store.write((ctx) =>
+      insertGoal(ctx, projectId, {
+        ownerId: owner.id,
+        brief: {
+          title: 'Polish the Inbox',
+          objective: 'The Inbox reads well',
+          tasks: [{ key: 'page', title: 'Inbox: UI work', criteria: ['x'], areas: ['api'] }],
+        },
+      }),
+    ).value;
+    const pageId = taskIds.get('page');
+    if (pageId === undefined) throw new Error('the goal made no task');
+    const page = getTask(store.db, pageId);
+    const next = draft('Next', [page.id]);
+    const { batch } = store.write((ctx) =>
+      insertPass(ctx, {
+        id: mintId('Pass'),
+        projectId,
+        name: 'Polish',
+        pageCap: 4,
+        returnBranch: 'main',
+        startSha: 'a'.repeat(40),
+        copyId: null,
+        copyState: 'gone',
+        teardownCommand: null,
+        teardownSha: null,
+        branch: '10db/polish-abc123',
+        baseBranch: 'main',
+        repo: null,
+        taskIds: [page.id],
+      }),
+    ).value;
+    const ws = store.write((ctx) =>
+      insertWorkstream(ctx, page.id, {
+        batchId: batch.id,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      }),
+    ).value;
+    walk(ws.id, [S.Cancelled]);
+    store.write((ctx) => {
+      leavePass(ctx, page.id);
+    });
+
+    store.write((ctx) => closeTask(ctx, page.id));
+    // The pass goes on without the page, and ships a pull request that is not the page's.
+    store.db
+      .update(schema.batches)
+      .set({
+        state: BatchState.Shipped,
+        prUrl: 'https://github.com/o/r/pull/9',
+        prState: PullRequestState.Open,
+      })
+      .where(eq(schema.batches.id, batch.id))
+      .run();
+
+    const done = { status: TaskStatus.Done, boardStatus: BoardStatus.Done };
+    expect(getTask(store.db, page.id)).toMatchObject(done);
+    expect(listTasks(store.db, projectId).find((t) => t.id === page.id)).toMatchObject(done);
+    // What waited on it is met without being released.
+    const ready = { dependsOn: [page.id], boardStatus: BoardStatus.Ready };
+    expect(getTask(store.db, next.id)).toMatchObject(ready);
+    expect(listTasks(store.db, projectId).find((t) => t.id === next.id)).toMatchObject(ready);
+    // Its goal counts it as merged, not as in review behind the pass's pull request.
+    const merged = { status: GoalStatus.Done, progress: { merged: 1, inReview: 0 } };
+    expect(goalDigest(store.db, goal.id, null)).toMatchObject(merged);
+    expect(listGoalSummaries(store.db, projectId).goals[0]?.digest).toMatchObject(merged);
+    // Nor does that pull request closing reopen it.
+    store.db
+      .update(schema.batches)
+      .set({ prState: PullRequestState.Closed })
+      .where(eq(schema.batches.id, batch.id))
+      .run();
+    expect(() => store.write((ctx) => reopenTask(ctx, page.id))).toThrow(ConflictError);
+
+    const stopped = seedQueuedIn(projectId, 'Cancelled in Factory');
+    walk(stopped.ws.id, [S.Cancelled]);
+    expect(() => store.write((ctx) => closeTask(ctx, stopped.task.id))).toThrow(ConflictError);
   });
 });
 

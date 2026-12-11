@@ -262,7 +262,7 @@ export interface ShapeService {
    * current hash, narrowed to `proposalIds` when given: a turn in which the session launches it, or, where
    * the account's sessions run no subagents, one reviewer session per task that 10db starts. Opening the
    * Convert modal asks for it too. `nothing` when every task has its mark; `running` while a rehearsal
-   * waits or runs.
+   * waits or runs. Throws InvalidError for an imported Plan.
    */
   rehearse(
     shapeId: ShapeId,
@@ -388,6 +388,8 @@ export interface ShapeService {
   close(): Promise<void>;
 }
 
+/** Why an imported Plan takes no rehearsal. */
+const IMPORTED = 'This Plan was imported. Re-import to change it.';
 /** How long a checkout's tracked files are reused before git is asked again. */
 const TRACKED_FILES_TTL_MS = 30_000;
 /** How long a conversation the service runs waits out a rate limit that names no reset. */
@@ -949,6 +951,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     },
 
     rehearse(shapeId, proposalIds) {
+      if (getShape(state.db, shapeId).importedAt !== null) throw new InvalidError(IMPORTED);
       const tasks = unrehearsedTasks(state.db, shapeId, proposalIds);
       if (tasks.length === 0) return { status: 'nothing', tasks: 0 };
       if (

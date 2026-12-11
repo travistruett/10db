@@ -70,6 +70,7 @@ export { subscribeCopyQueue } from './copy-queue';
 export { mergeBlockers, subscribeMergeWaits } from './merge-wait';
 export { copySlots, type CopyHolder, type CopySlots } from './copy-slots';
 export {
+  hasPageTaskTitle,
   newPageTasks,
   openPass,
   passBranchName,

@@ -15,6 +15,7 @@ import {
   claimRequestsForTask,
   getInboxItem,
   getProject,
+  getTask,
   getWorkstreamRow,
   insertBuilderMessage,
   insertWorkstream,
@@ -22,8 +23,10 @@ import {
   listSharedChanges,
   listSignOffWaits,
   listTaskThread,
+  markTaskMessagesDelivered,
   openHolds,
   patchBatch,
+  patchTask,
   setAbandonStep,
   setClosePlan,
   transitionWorkstream,
@@ -60,6 +63,8 @@ import {
   startSignOff,
   type SignOffDeps,
 } from './sign-off';
+import { reopenSignedOffPage } from './reopen';
+import { readDescription, type PageChange } from './sign-off-description';
 
 // Workbench spec §9.2, §7.2 (D17): Sign Off stops the page, lands the shared changes it needs in
 // chain order and then the page's own files as one commit, and ends its run in one write; a crash
@@ -125,11 +130,31 @@ describe('signOffSteps', () => {
     // The builder's edit after the turn rides the sign-off's fold.
     w.write('src/settings/old.tsx', 'edited by hand\n');
     w.ready(w.settings);
+    const asked: PageChange[] = [];
 
-    const done = await signOff(w.settings);
+    const done = await signOff(w.settings, {
+      ...w.deps,
+      stopLane: stopped,
+      describePage: (_projectId, change) => {
+        asked.push(change);
+        // An edit by hand while the model answers is landed too.
+        w.write('src/settings/old.tsx', 'edited by hand\nand again\n');
+        return Promise.resolve({
+          headline: 'Tidy the settings form',
+          body: 'The form is easier to scan.',
+        });
+      },
+    });
 
     expect(done).toMatchObject({ kind: 'signed_off', sharedLanded: [] });
-    expect(landed()).toEqual(['Settings: UI work']);
+    // The page takes its name from what changed, and the commit is titled and described with it.
+    expect(landed()).toEqual(['Tidy the settings form']);
+    expect(getTask(w.h.store.db, w.settings.id).title).toBe('Tidy the settings form');
+    // The git layer adds its own operation trailer after the task's.
+    expect(w.git$('log', '-1', '--format=%b', w.branch)).toContain(
+      `The form is easier to scan.\n\n10db-task: ${w.settings.id}\n10db-Op: `,
+    );
+    expect(asked[0]?.diff).toContain('+tidied');
     // The commit is pushed to the pass's open pull request, if it has one.
     expect(w.committed).toEqual([w.opened.pass.id]);
     expect(done.kind === 'signed_off' ? [...done.files] : []).toEqual([
@@ -138,7 +163,7 @@ describe('signOffSteps', () => {
       'src/settings/page.tsx',
     ]);
     expect(onBranch('src/settings/page.tsx')).toBe('tidied');
-    expect(onBranch('src/settings/old.tsx')).toBe('edited by hand');
+    expect(onBranch('src/settings/old.tsx')).toBe('edited by hand\nand again');
     expect(onBranch('src/people/page.tsx')).toBe('people');
     expect(w.git$('log', '-1', '--format=%(trailers:key=10db-task,valueonly)', w.branch)).toBe(
       w.settings.id,
@@ -162,6 +187,42 @@ describe('signOffSteps', () => {
       'M src/people/page.tsx\n?? src/notes.md',
     );
   });
+
+  it('renames a page signed off again after another turn, and keeps a name the builder gave it', async () => {
+    w = await openPassWorld();
+    const signOffAs = async (headline: string, content: string) => {
+      await turn(w.settings, () => {
+        w.write('src/settings/page.tsx', content);
+      });
+      w.ready(w.settings);
+      await signOff(w.settings, {
+        ...w.deps,
+        stopLane: stopped,
+        describePage: () => Promise.resolve({ headline, body: '' }),
+      });
+    };
+    /** A message to the signed-off page, taken by the new run it opens. */
+    const reopen = () => {
+      w.h.state.write((ctx) => {
+        const message = insertBuilderMessage(ctx, w.settings.id, { body: 'again', files: [] });
+        reopenSignedOffPage(ctx, w.settings.id, message.id);
+        markTaskMessagesDelivered(ctx, w.settings.id, [message.id]);
+      });
+    };
+
+    await signOffAs('Loosen the padding', 'looser\n');
+    reopen();
+    await signOffAs('Add a delete button', 'delete\n');
+
+    expect(getTask(w.h.store.db, w.settings.id).title).toBe('Add a delete button');
+
+    w.h.state.write((ctx) => patchTask(ctx, w.settings.id, { title: 'My settings' }));
+    reopen();
+    await signOffAs('Round the corners', 'round\n');
+
+    expect(getTask(w.h.store.db, w.settings.id).title).toBe('My settings');
+    expect(landed()).toEqual(['Loosen the padding', 'Add a delete button', 'My settings']);
+  }, 120_000);
 
   it('is not taken when the page is no longer Ready, saying so, and signs off a page with no changed file with no commit', async () => {
     w = await openPassWorld();
@@ -379,12 +440,20 @@ describe('signOffSteps', () => {
       },
     };
 
-    expect(await signOff(w.settings, { ...w.deps, git: racing, stopLane: stopped })).toMatchObject({
-      kind: 'signed_off',
-      files: ['src/settings/page.tsx'],
-    });
+    // The builder named the page's task, so the description's headline replaces nothing.
+    w.h.state.write((ctx) => patchTask(ctx, w.settings.id, { title: 'My settings tidy' }));
 
-    expect(landed()).toEqual(['Add docs/by-hand.md', 'Settings: UI work']);
+    expect(
+      await signOff(w.settings, {
+        ...w.deps,
+        git: racing,
+        stopLane: stopped,
+        describePage: () => Promise.resolve({ headline: 'Tidy the settings form', body: '' }),
+      }),
+    ).toMatchObject({ kind: 'signed_off', files: ['src/settings/page.tsx'] });
+
+    expect(landed()).toEqual(['Add docs/by-hand.md', 'My settings tidy']);
+    expect(getTask(w.h.store.db, w.settings.id).title).toBe('My settings tidy');
     expect(getWorkstreamRow(w.h.store.db, w.runOf(w.settings)).state).toBe('DONE');
   });
 
@@ -513,7 +582,21 @@ describe('signOffSteps', () => {
     if (!hold) throw new Error('no hold');
     await keepHold(after, { claimId: hold.claimId });
 
-    const done = await signOffSteps(after, { taskId: w.settings.id, from: SignOffFrom.Wait });
+    // Once it is landing there is nothing left to cancel.
+    const cancelling: Git = {
+      ...after.git,
+      landPaths: (input) => {
+        expect(() => {
+          cancelSignOffWait(after, w.opened.pass.id, w.settings.id);
+        }).toThrow(ConflictError);
+        return after.git.landPaths(input);
+      },
+    };
+
+    const done = await signOffSteps(
+      { ...after, git: cancelling },
+      { taskId: w.settings.id, from: SignOffFrom.Wait },
+    );
 
     expect(done).toMatchObject({ kind: 'signed_off', sharedLanded: [1] });
     expect(landed()).toEqual(['Shared change 1 of People: UI work', 'Settings: UI work']);
@@ -623,6 +706,51 @@ describe('a waiting sign-off', () => {
       expect.soft(listSignOffWaits(w.h.store.db, w.opened.pass.id), name).toEqual([]);
     }
   }, 240_000);
+
+  it('lands nothing when the builder cancels it while the model describes the page', async () => {
+    w = await openPassWorld();
+    w.startTurn(w.people);
+    const granted = await grantSharedHold(w.deps, { workstreamId: w.runOf(w.people), area: 'src' });
+    if (!granted?.ok) throw new Error('src was not granted');
+    w.write('src/button.ts', 'button\n');
+    await turn(w.settings, () => {
+      w.write('src/settings/page.tsx', 'settings page\n');
+    });
+    w.ready(w.settings);
+    await signOff(w.settings);
+    const [hold] = openHolds(w.h.store.db, w.opened.pass.id);
+    if (!hold) throw new Error('no hold');
+    await keepHold(w.deps, { claimId: hold.claimId });
+
+    const done = await signOffSteps(
+      {
+        ...w.deps,
+        stopLane: stopped,
+        describePage: () => {
+          cancelSignOffWait(w.deps, w.opened.pass.id, w.settings.id);
+          return Promise.resolve({ headline: 'Tidy the settings form', body: '' });
+        },
+      },
+      { taskId: w.settings.id, from: SignOffFrom.Wait },
+    );
+
+    expect(done).toMatchObject({ kind: 'not_now' });
+    expect(landed()).toEqual([]);
+    expect(getWorkstreamRow(w.h.store.db, w.runOf(w.settings)).state).toBe('WAITING_HUMAN');
+    expect(listTaskThread(w.h.store.db, w.settings.id).at(-1)?.body).toBe(
+      'Sign-off cancelled while it waited.',
+    );
+  });
+});
+
+describe("a page's description", () => {
+  // git refuses a commit message with a NUL byte, which would fail the sign-off.
+  it("drops control characters from the model's body, keeping its lines", () => {
+    expect(readDescription('{"headline":"Tidy","body":"- a\\u0000\\u0007\\n\\t- b"}')).toEqual({
+      headline: 'Tidy',
+      body: '- a\n\t- b',
+    });
+  });
 });
 
 describe('a Sign Off from the Ready card that does not land', () => {
