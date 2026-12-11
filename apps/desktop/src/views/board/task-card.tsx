@@ -261,21 +261,15 @@ export function TaskCard({
                 background: `var(--mantine-color-${line.color}-filled)`,
               }}
             />
-            {/* A refusal's reason, a failure's line and a blocked task's are shown whole: each is the one thing the builder came to read. */}
-            <Tooltip
-              label={line.detail}
-              disabled={!line.detail}
-              withArrow
-              multiline
-              maw={360}
-              openDelay={300}
-            >
+            {/* Two lines at most, so a long reason (a quoted question, a file path) can't take over the
+                card; the whole line is on hover and in the drawer. A path wraps anywhere rather than
+                running past the card's edge. */}
+            <Tooltip label={line.detail ?? line.line} withArrow multiline maw={360} openDelay={300}>
               <Text
                 size="sm"
                 fw={waiting ? 600 : 400}
-                {...(startNote?.kind === 'refused' || blocked || line.detail !== undefined
-                  ? {}
-                  : { lineClamp: 2 })}
+                lineClamp={2}
+                style={{ minWidth: 0, overflowWrap: 'anywhere' }}
               >
                 {line.line}
               </Text>
