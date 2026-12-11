@@ -11,4 +11,9 @@ One App Preview health line per project: whether its app starts, signs in and te
   (`entityType: 'app_preview_health'`). Callers: the command recorder, the sign-in reporter and `ProjectChanged`.
 - Served as `ProjectCommandsDto.health`; the sentence is also what a picture post says when it was skipped for a
   failed sign-in (`PicturesDeps.appPreviewHealth`), so Slack, Linear, Settings and the Workbench read alike.
-- The sentence and tail are masked (`maskedProse`, `loginOutputTail`): no address, token or secret leaves here.
+- The sentence and tail are masked (`maskedProse`, `loginOutputTail`): no token or secret leaves here, and no
+  address but the loopback origin one of 10db's own sign-in sentences names, which says which port. The sign-in
+  cards say the same sentence (`statedSignInFailure`).
+- A run and a sign-in failure carry the project's settings as their caller read them (`CommandOutcome.appUrl`,
+  `FailedSignIn.basis`), not as they stand at the write. Two callers read after the check began: the verifier
+  after the app's start, and `countCopyFailure` when the verdict arrives.

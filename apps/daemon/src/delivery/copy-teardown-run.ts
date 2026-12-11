@@ -86,6 +86,7 @@ export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
               ? 'The teardown did not finish in time'
               : `The teardown failed (exit ${String(result.exitCode)})`,
           output: ok ? '' : result.tail,
+          appUrl: input.project.appUrl,
         });
       }
       return result;
