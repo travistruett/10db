@@ -2,6 +2,7 @@ import {
   ConflictError,
   OnboardingState,
   OnboardingWhy,
+  parseProjectFile,
   type ProjectFileActions,
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
@@ -88,12 +89,23 @@ const runOf = () => {
 describe('Commit 10db.json through real git', () => {
   it('lands in the folder on its base, finds its own commit on a rerun, and refuses a same-path base change', async () => {
     h = createDeliveryHarness({ delivery: 'local' }, { trigger: false });
+    // The base's own file has a key 10db does not know, which makes the whole file unusable.
+    const kept = {
+      $schema: 'https://example.com/10db.json',
+      copy: {
+        compose: { files: ['compose.yaml'], web: { service: 'web', port: 80 } },
+        teardown: { name: 'Remove', command: 'make down' },
+      },
+    };
+    h.commit('10db.json', JSON.stringify({ ...kept, stray: true, actions: {} }));
     const base = h.git$('rev-parse', 'HEAD');
     await provedRun(base);
 
     const landed = await commitOnboarding(deps(), project(), runOf(), abort.signal);
     expect(landed).toMatchObject({ kind: 'folder', url: null, merged: false });
-    expect(JSON.parse(h.git$('show', 'main:10db.json')) as unknown).toEqual({ actions: DRAFT });
+    const written = h.git$('show', 'main:10db.json');
+    expect(JSON.parse(written) as unknown).toEqual({ ...kept, actions: DRAFT });
+    expect(parseProjectFile(written).problem).toBeNull();
     const after = h.git$('rev-parse', 'main');
     expect(after).toBe(landed.sha);
 

@@ -1274,7 +1274,6 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       const record = readRecord(deps.state.db, projectId);
       if (record === null || record.sha === null || Object.keys(record.draft).length === 0)
         return null;
-      const text = draftFileText(record.draft);
       const project = getProject(deps.state.db, projectId);
       const base = await deps.git.fileAt(
         project.repoPath,
@@ -1282,7 +1281,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         PROJECT_FILE_NAME,
         PROJECT_FILE_MAX_BYTES,
       );
-      return { text, diff: simpleDiff(base.kind === 'file' ? base.text : '', text) };
+      // Written over the base's file, as Commit writes it, so the diff names what Commit keeps and drops.
+      const over = base.kind === 'file' ? base.text : undefined;
+      const text = draftFileText(record.draft, over);
+      return { text, diff: simpleDiff(over ?? '', text) };
     },
     log(projectId) {
       const path = live.get(projectId)?.logPath ?? null;
