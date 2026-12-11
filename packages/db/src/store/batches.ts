@@ -618,6 +618,28 @@ export function listWatchedPullRequests(db: DbReader): BatchDto[] {
     .map(toBatchDto);
 }
 
+/**
+ * Workbench passes' batches recorded merged with no required checks stored, oldest first. A merge ends
+ * the watch, so `listWatchedPullRequests` never lists them again. An archived project's are left out.
+ */
+export function listMergedPassBatchesWithoutRequired(db: DbReader): BatchDto[] {
+  return db
+    .select()
+    .from(schema.batches)
+    .where(
+      and(
+        ofActiveProject(schema.batches.projectId),
+        isNotNull(schema.batches.passId),
+        isNotNull(schema.batches.prUrl),
+        eq(schema.batches.prState, PullRequestState.Merged),
+        isNull(schema.batches.prRequired),
+      ),
+    )
+    .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
+    .all()
+    .map(toBatchDto);
+}
+
 /** Forgets the worktree of a finished batch, so the daemon stops treating it as live. */
 export function clearWorktreePath(ctx: WriteContext, id: BatchId): BatchDto {
   return patchBatch(ctx, id, { worktreePath: null });

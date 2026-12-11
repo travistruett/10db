@@ -53,7 +53,13 @@ import { classifyCiFailures } from './ci-failure-class';
 import { startCiFix } from './ci-fix';
 import { CHECKS_START_MS, ciRerunStep } from './ci-rerun';
 import { queuePassSettle, settleClosedPass } from './pass-settle';
-import { recordPassPullRequest, watchedAsPass } from './pass-watch';
+import {
+  readMergedPassChecks,
+  recordPassPullRequest,
+  storePassRequired,
+  watchedAsPass,
+} from './pass-watch';
+import { requiredOf, storedRequired } from './required-record';
 import {
   clearCiStop,
   deleteCiOutOfMoves,
@@ -252,23 +258,6 @@ function startingAfter(
   return [...groups.slice(at + 1), ...groups.slice(0, at + 1)];
 }
 
-/** What the watch stores of a pull request's required checks. */
-function requiredOf(read: RequiredChecks): RequiredChecksDto {
-  const dto = (job: RequiredChecks['failing'][number]): RequiredCheckJobDto => ({
-    name: job.name,
-    link: job.link,
-    jobId: job.jobId,
-    runId: job.runId,
-    description: job.description,
-  });
-  return {
-    state: read.state,
-    failing: read.failing.map(dto),
-    pending: read.pending.map(dto),
-    cancelled: read.cancelled.map(dto),
-  };
-}
-
 /**
  * Where a pull request's cancelled required check stands, for one head. In memory: a restart starts
  * from the stored rerun notice (the head 10db ran again) and the stored cancelled notice instead.
@@ -383,6 +372,8 @@ export function createPrWatch(input: {
    * whose read always ends a round (one that always times out) can't keep the others unread.
    */
   let resumeAfter: BatchId | null = null;
+  /** The merged passes' batches `readMergedPassChecks` has had an answer for. */
+  const passChecksAsked = new Set<BatchId>();
   /**
    * Each pull request whose head has no check while GitHub waits for a required one: the head, when
    * the watch first saw it so, and whether the shipper was asked to start CI again. In memory: a
@@ -654,11 +645,8 @@ export function createPrWatch(input: {
         queue === true || (queue === null && now.prMergeBlocked === PullRequestMergeBlocked.Queued);
       blocked = queued ? PullRequestMergeBlocked.Queued : read.mergeBlocked;
     }
-    // The head the read was of travels with it: a landing credits the checks only on the head that merged.
     const nextRequired =
-      required === null
-        ? now.prRequired
-        : { ...requiredOf(required), ...(read.headSha === null ? {} : { head: read.headSha }) };
+      required === null ? now.prRequired : storedRequired(required, read.headSha);
     const patch: BatchPatch = {
       ...(JSON.stringify(nextRequired) === JSON.stringify(now.prRequired)
         ? {}
@@ -1735,6 +1723,7 @@ export function createPrWatch(input: {
 
   async function round(signal: AbortSignal): Promise<void> {
     await readAll(signal);
+    if (!signal.aborted) await readMergedPassChecks(ctx, passChecksAsked, signal);
     // After the reads, so a merge or close this round recorded ends its fixes in the same round.
     if (endFixes !== undefined && !signal.aborted)
       await endFixesOfEndedPullRequests(ctx, endFixes, signal);
@@ -1888,12 +1877,13 @@ export function createPrWatch(input: {
       const read = found.status;
       behindNow.set(root.id, found.behindBy);
       answered = true;
-      // A pass's pull request, while the pass holds its tasks or in a local project, is read for
-      // merged and closed only: nothing below runs for it.
+      // A pass's pull request, while the pass holds its tasks or in a local project, is only
+      // recorded: nothing below runs for it.
       const passId = watchedAsPass(ctx.state.db, root);
       if (passId !== null) {
         ctx.state.write((write) => {
           recordPassPullRequest(write, root, passId, answer(root, read));
+          storePassRequired(write, root.id, read, found.required);
         });
         // A local project's settled pass: one stacked on it follows its record's merge or close.
         if (read !== null && getPass(ctx.state.db, passId).state === PassState.Settled)
@@ -1971,6 +1961,9 @@ export function createPrWatch(input: {
           followConflict(write, batch, read);
         }
         if (read !== null) storeRequired(write, root, read, required, queue);
+        // A pass's checks were last stored while its pull request was a draft, which many workflows
+        // skip, so the read that finds it merged stores them again.
+        if (root.passId != null) storePassRequired(write, root.id, read, mergedRequired);
         if (landings !== null)
           recordLanding(write, [...landings.keys()], (run) => {
             const detail = landings.get(run);
