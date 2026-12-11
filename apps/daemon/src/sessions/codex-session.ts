@@ -717,11 +717,13 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         pause(CODEX_MCP_STATUS_BOUND_MS).then((): null => null),
       ]);
       if (states === null) return [];
+      // The card is on All Projects' Trust page, not a project's, and has the server's row even when only
+      // the project's override turns it on.
       return remote
         .filter((name) => states[name] === McpAuthState.NotSignedIn)
         .map(
           (name) =>
-            `Note from 10db: ${name} isn't signed in for this account. The builder signs in on its row under Settings › Trust › Your MCP Servers. It is not in this session; don't look for its tools.`,
+            `Note from 10db: ${name} isn't signed in for this account. The builder signs in on its row under Settings › All Projects › Trust › Your MCP Servers. It is not in this session; don't look for its tools.`,
         );
     } catch (error) {
       if (error instanceof SessionOver) throw error;

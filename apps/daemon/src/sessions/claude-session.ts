@@ -600,9 +600,10 @@ function signedOutText(name: string, where: McpSignInWhere): string {
     case McpSignInWhere.BuildersClaudeCode:
       return `${name} isn't signed in. Sign in to it in Claude Code: run \`claude\`, then \`/mcp\`.`;
     case McpSignInWhere.ThisAccount:
-      // An account in its own config folder has no Sign In button on the server's row: the card shows
-      // the command once, below its rows.
-      return `${name} isn't signed in for this account. Settings › Trust › Your MCP Servers shows the command that signs it in.`;
+      // The card is on All Projects' Trust page, not a project's, even when only the project's override turns
+      // the server on. An account in its own config folder has no Sign In button on the server's row: the
+      // card shows the command once, below its rows.
+      return `${name} isn't signed in for this account. Settings › All Projects › Trust › Your MCP Servers shows the command that signs it in.`;
   }
 }
 
