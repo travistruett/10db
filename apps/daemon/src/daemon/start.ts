@@ -5105,6 +5105,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     inbox,
     logger: logger.child({ component: 'sign-in-repair' }),
+    appPreviewHealth: (projectId) => appPreviewHealth.read(projectId),
     // 10db started it by itself, so its run counts toward, and waits at, the daily ceiling.
     begin: (taskId) => {
       const task = getTask(db, taskId);

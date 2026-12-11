@@ -169,6 +169,7 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
           output,
           step,
           sha,
+          appUrl: project.appUrl,
         });
     };
 

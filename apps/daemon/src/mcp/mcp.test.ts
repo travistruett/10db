@@ -247,7 +247,8 @@ beforeEach(async () => {
   dependencyInstalls = [];
   baseMerges = [];
   startedPrerequisites = [];
-  installDependencies = () => Promise.resolve({ kind: 'installed', changed: [], logPath: 'x.log' });
+  installDependencies = () =>
+    Promise.resolve({ kind: 'installed', changed: [], logPath: 'x.log', uncovered: [] });
   parkedHolders = new Set();
   claimWaits = new ClaimWaits({
     onWait: () => undefined,

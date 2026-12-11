@@ -3,7 +3,6 @@ import {
   findOpenByFoldKey,
   getBatch,
   getProject,
-  isLocalCopy,
   getWorkstreamRow,
   listWorkstreams,
   patchBatch,
@@ -21,7 +20,7 @@ import {
   type ResolvedConflict,
   type UnresolvedConflict,
 } from '../git';
-import { batchBaseRef } from './base-ref';
+import { batchBaseRef, hasLocalBase } from './base-ref';
 import {
   baseCards,
   baseConflictKey,
@@ -472,9 +471,9 @@ const unreadableMark = (lost: Notice): { readonly unreadable?: true } =>
 
 export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
   const db = ctx.state.db;
-  /** What the base is called in words: a separate copy of a local project has no origin. */
+  /** What the base is called in words: a local base is its branch alone. */
   const baseOf = (batch: BatchDto): string =>
-    isLocalCopy(db, batch.id) ? batch.baseBranch : `origin/${batch.baseBranch}`;
+    hasLocalBase(db, batch.id) ? batch.baseBranch : `origin/${batch.baseBranch}`;
 
   function notMerged(batch: BatchDto, reason: string, note: string): NotMerged {
     ctx.logger.warn(
@@ -1843,8 +1842,8 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     if (batch.branch === null)
       return notMerged(batch, 'no branch', 'The batch has no branch yet, so nothing was merged.');
     const project = getProject(db, batch.projectId);
-    // A separate copy of a local project has no origin: its base is the local branch, and nothing is fetched.
-    const local = isLocalCopy(db, batchId);
+    // A local base is the local branch, and nothing is fetched.
+    const local = hasLocalBase(db, batchId);
     const from = batchBaseRef(db, batchId);
     let merging: Merging | null = null;
     // Once per gate, in the project's checkout, whose pin holds the origin the builder trusted; a
@@ -2085,7 +2084,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       try {
         const batch = getBatch(db, batchId);
         const { repoPath } = getProject(db, batch.projectId);
-        if (!isLocalCopy(db, batchId))
+        if (!hasLocalBase(db, batchId))
           await ctx.git.fetch(repoPath, batch.baseBranch, networkCall(ctx, signal));
         return await ctx.git.isAncestor(
           batchCheckout(db, batch),

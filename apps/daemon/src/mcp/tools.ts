@@ -1744,7 +1744,11 @@ export function createToolHandlers(
               installed: true,
               changed: [...outcome.changed],
               logPath: outcome.logPath,
-              instruction: `Installed. Commit the changed package.json files and pnpm-lock.yaml with the commit tool (changed in your copy: ${outcome.changed.join(', ') || 'nothing'}). Do not run pnpm yourself.`,
+              instruction: `Installed. Commit the changed package.json files and pnpm-lock.yaml with the commit tool (changed in your copy: ${outcome.changed.join(', ') || 'nothing'}). Do not run pnpm yourself.${
+                outcome.uncovered.length === 0
+                  ? ''
+                  : ` Nothing was installed for ${outcome.uncovered.join(', ')}: no pnpm-lock.yaml in or above their folders covers them.`
+              }`,
             }
           : outcome.kind === 'refused'
             ? { installed: false, changed: [], logPath: null, instruction: outcome.reason }

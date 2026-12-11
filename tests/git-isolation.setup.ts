@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll } from 'vitest';
 
@@ -17,7 +16,12 @@ for (const name of Object.keys(process.env)) {
 // Nor may a test read or write the contributor's own config: their signing, hooksPath or identity
 // would reach every commit a test makes. An empty global file, rather than /dev/null, lets a test
 // that runs `git config --global` succeed without touching anything real.
-const configDir = mkdtempSync(join(tmpdir(), '10db-git-config-'));
+// The folder must outlast every test in a file, and the system temp dir is shared with other runs and
+// programs that can clean it. So it lives under this checkout's node_modules, which runs in other
+// checkouts leave alone; its random name keeps runs in this one apart.
+const runsDir = join(import.meta.dirname, '..', 'node_modules', '.cache', '10db-tests');
+mkdirSync(runsDir, { recursive: true });
+const configDir = mkdtempSync(join(runsDir, 'git-config-'));
 const globalConfig = join(configDir, 'gitconfig');
 writeFileSync(globalConfig, '');
 process.env['GIT_CONFIG_NOSYSTEM'] = '1';
