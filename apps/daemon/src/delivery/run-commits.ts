@@ -247,24 +247,32 @@ async function laneCommits(
 /**
  * The changes `ranges` make, as one diff: each range's diff in order, cut to `maxBytes` in all, and
  * each file's line counts summed over the ranges that change it (null when any shows it as binary).
- * With `paths.only`, the diff and the counts cover only those files.
+ * With `paths.only`, the diff and the counts cover only those files; a range's own `only` stands in
+ * for it over that range.
  */
 export async function diffOfRanges(
   git: Pick<Git, 'diffSince'>,
   checkout: string,
-  ranges: readonly CommitRange[],
+  ranges: readonly (CommitRange & { readonly only?: readonly string[] })[],
   maxBytes: number,
   paths?: { readonly only: readonly string[] },
 ): Promise<DiffSince> {
+  const pathsOf = (only: readonly string[] | undefined) => (only === undefined ? paths : { only });
   const [single] = ranges;
   if (single !== undefined && ranges.length === 1)
-    return git.diffSince(checkout, single.base, single.head, maxBytes, paths);
+    return git.diffSince(checkout, single.base, single.head, maxBytes, pathsOf(single.only));
   const parts: string[] = [];
   let left = maxBytes;
   let truncated = false;
   const files = new Map<string, { added: number | null; removed: number | null }>();
   for (const range of ranges) {
-    const part = await git.diffSince(checkout, range.base, range.head, Math.max(left, 0), paths);
+    const part = await git.diffSince(
+      checkout,
+      range.base,
+      range.head,
+      Math.max(left, 0),
+      pathsOf(range.only),
+    );
     parts.push(part.diff);
     left -= Buffer.byteLength(part.diff, 'utf8');
     truncated ||= part.truncated;

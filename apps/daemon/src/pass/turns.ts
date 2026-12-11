@@ -132,7 +132,7 @@ export interface PassTurnsDeps {
 }
 
 /** The commit a turn's work is compared with: the run's kept commit before it, else the tip it was kept on. */
-function comparedWith(turns: readonly PassTurnDto[], turn: PassTurnDto): string | null {
+export function comparedWith(turns: readonly PassTurnDto[], turn: PassTurnDto): string | null {
   const before = turns
     .filter((t) => t.workstreamId === turn.workstreamId && t.seq < turn.seq && t.keptSha !== null)
     .at(-1);

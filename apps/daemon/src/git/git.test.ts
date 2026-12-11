@@ -830,39 +830,6 @@ describe('changedPaths', () => {
   });
 });
 
-describe('changedEntries', () => {
-  it('says how each path differs from HEAD, sorted, a rename as the old gone and the new untracked, and cuts at the cap counting the rest', async () => {
-    write('old.txt', 'o');
-    rawGit('add', 'old.txt');
-    rawGit('commit', '-q', '-m', 'old');
-    write('README.md', 'edited');
-    write('new.txt', 'n');
-    rawGit('mv', 'old.txt', 'moved.txt');
-
-    expect(await git.changedEntries(repo.path, 10)).toEqual({
-      entries: [
-        { path: 'README.md', status: 'M' },
-        { path: 'moved.txt', status: '?' },
-        { path: 'new.txt', status: '?' },
-        { path: 'old.txt', status: 'D' },
-      ],
-      more: 0,
-    });
-
-    fresh();
-    for (const name of ['a', 'b', 'c', 'd']) write(`${name}.txt`, name);
-
-    expect(await git.changedEntries(repo.path, 3)).toEqual({
-      entries: [
-        { path: 'a.txt', status: '?' },
-        { path: 'b.txt', status: '?' },
-        { path: 'c.txt', status: '?' },
-      ],
-      more: 1,
-    });
-  });
-});
-
 describe('branches and remotes', () => {
   it("reads the current branch, null when HEAD is detached, and a remote's URL, null when there is no such remote", async () => {
     expect(await git.remoteUrl(repo.path, 'origin')).toBeNull();

@@ -284,8 +284,8 @@ import {
   livePassViews,
   openTurn,
   openFailure,
-  postFirstMessages,
   passStartPreview,
+  passTurnChanges,
   passView,
   sharedUnlanded,
   TakeOutWithin,
@@ -1112,11 +1112,11 @@ export function createServices(deps: {
           ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
           ...(input.pages === undefined ? {} : { pages: input.pages }),
           ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
+          send: { firstMessage: input.firstMessage },
         });
       } catch (error) {
         throw openFailure(error);
       }
-      postFirstMessages(deps.state, opened.pass.id, input.firstMessage);
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },
@@ -1354,7 +1354,11 @@ export function createServices(deps: {
       await deps.runner.cancel(id);
       return getWorkstream(db, id);
     },
-    workstreamChanges: (id, scope) => workstreamChanges({ db, git: deps.git }, id, scope),
+    workstreamChanges: async (id, scope) => {
+      const turns =
+        scope === undefined ? null : await passTurnChanges({ db, git: deps.git }, id, scope);
+      return turns ?? workstreamChanges({ db, git: deps.git }, id);
+    },
     taskSession: (taskId) => taskSession(db, taskId),
     listWorkstreamSkips(id) {
       getWorkstream(db, id);
