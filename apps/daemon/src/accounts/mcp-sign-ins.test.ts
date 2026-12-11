@@ -12,7 +12,7 @@ import {
   type AccountId,
   type DaemonEvent,
 } from '@10db/contracts';
-import { createTestStore, seedAccount, type Store } from '@10db/db';
+import { createTestStore, getAccountRow, seedAccount, seedProject, type Store } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryKeychain } from '../../test/fixtures';
 import { createAccountLists } from '../catalogue';
@@ -24,6 +24,7 @@ import type { YourMcpPlan } from '../session-setup';
 import { createCodexAdapter, FakeAdapter } from '../sessions';
 import { createListRefresh } from './list-refresh';
 import { createMcpSignIns, type McpSignIns } from './mcp-sign-ins';
+import { createAccountPreparer } from './preparer';
 import { createStartGate } from './start-gate';
 
 const NO_EXTRAS = {
@@ -194,17 +195,37 @@ describe('shutting down', () => {
       fetch,
       logger: silentLogger,
     });
+    const flagged: unknown[] = [];
+    const preparer = createAccountPreparer({
+      state,
+      clock,
+      inbox: {
+        flag: (card) => {
+          flagged.push(card);
+          throw new Error('no card is raised here');
+        },
+      },
+      adapter: codex,
+      lists: createAccountLists({ state, clock, catalogue: () => null, logger: silentLogger }),
+      launcher: launcher(),
+      startGate: createStartGate(),
+      dataDir: codexHome,
+      logger: silentLogger,
+      onReady: () => undefined,
+    });
     const reading = lists.readOne(codexId);
     const started = signIns.start({ accountId: codexId, key: LINEAR.key });
+    preparer.prepare(getAccountRow(state.db, codexId), seedProject(store).id);
     await vi.waitFor(
       () => {
-        expect(spawned.filter((slow) => slow.asked())).toHaveLength(2);
+        expect(spawned.filter((slow) => slow.asked())).toHaveLength(3);
       },
       { timeout: 20_000 },
     );
     const began = clock.now().getTime();
     let stopped = false;
-    const stopping = Promise.all([lists.stop(), signIns.stopAll()]).then(() => {
+    preparer.stop();
+    const stopping = Promise.all([lists.stop(), signIns.stopAll(), preparer.idle()]).then(() => {
       stopped = true;
     });
     await vi.waitFor(
@@ -215,6 +236,8 @@ describe('shutting down', () => {
       { timeout: 20_000 },
     );
     expect(clock.now().getTime() - began).toBeLessThan(5_000);
+    // A probe stopped by the quit says nothing about the account: no sign-in card.
+    expect(flagged).toEqual([]);
     await stopping;
     await started;
     await reading;

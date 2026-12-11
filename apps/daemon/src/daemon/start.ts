@@ -5973,6 +5973,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const loginStopped = accountService.stop().catch((error: unknown) => {
         logger.warn({ err: error }, 'could not stop the sign-in');
       });
+      // An account probe under way gives up on its agent, so the waits on `preparer.idle()` below stay short.
+      preparer.stop();
       unsubscribeShip();
       unsubscribeCopyQueue();
       unsubscribeLinearEvents();
