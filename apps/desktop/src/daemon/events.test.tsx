@@ -123,13 +123,9 @@ async function openStreamThenMount(view: ReactElement, handlers: readonly HttpHa
     send: (event: DaemonEvent) => sockets[0]?.send(JSON.stringify(event)),
     /** Resolves once the event's invalidation has reached the query, its first read still out. */
     invalidated: (queryKey: QueryKey) =>
-      waitFor(
-        () => {
-          expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
-        },
-        // A run's patch waits out the invalidation window before it reaches the lists.
-        { timeout: 5000 },
-      ),
+      waitFor(() => {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+      }),
   };
 }
 
