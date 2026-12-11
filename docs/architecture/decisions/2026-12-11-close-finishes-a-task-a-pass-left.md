@@ -7,10 +7,12 @@
 An open task in no pass whose latest run is the cancelled one a Workbench pass left it with (a Take Out, or
 the pass's Abandon) offers Close Task on its card menu and in its drawer, and `POST /tasks/:id/close` marks
 it Done, not Cancelled. It leaves any column it was parked in and keeps any saved work. The tasks waiting on
-it are not a reason to refuse, since a Done task holds nothing up. The Board offers no Remove for it.
+it are not a reason to refuse or to ask: a Done task holds nothing up, so the Board shows no release dialog
+and every dependency link stays. The Board offers no Remove for it.
 
 The cancelled run in the left pass's batch no longer says where the task stands or where its work is, even
-once that pass ships.
+once that pass ships: the task's column, what waits on it, its goal's progress and its pull request all read
+it as being in no batch.
 
 Any other cancelled task is closed no differently than before: Close refuses it.
 

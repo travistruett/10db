@@ -527,7 +527,8 @@ function BoardColumns({
                           retry.reset();
                           abandon.reset();
                           reopenTask.reset();
-                          const waiting = waitingOn(peers.values(), task.id);
+                          // A Close that finishes the task holds nothing up, so no link is released.
+                          const waiting = closeFinishes ? [] : waitingOn(peers.values(), task.id);
                           if (waiting.length > 0) setReleasing({ taskId: task.id, waiting });
                           else closeTask.mutate(task.id);
                         },

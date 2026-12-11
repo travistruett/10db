@@ -1013,7 +1013,8 @@ function StatusLine({
               loading={closeTask.isPending}
               onClick={() => {
                 retry.reset();
-                if (waiting.length > 0) setReleasing('Close');
+                // A Close that finishes the task holds nothing up, so no link is released.
+                if (!closeFinishes && waiting.length > 0) setReleasing('Close');
                 else closeTask.mutate(taskId, { onSuccess: onClosed });
               }}
             >
