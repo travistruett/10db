@@ -32,7 +32,7 @@ const access: ShapeAccess = {
 };
 
 describe('the tool lists of a Shape session', () => {
-  it('offers only built-in tools that read, the Agent tool, the two web tools only the researcher may call, and Skill', () => {
+  it('offers only built-in tools that read, the Agent tool, the two web tools, and Skill', () => {
     expect([...SHAPE_BUILT_IN_TOOLS]).toEqual([
       'Read',
       'Grep',
@@ -52,7 +52,7 @@ describe('the tool lists of a Shape session', () => {
     }
   });
 
-  it('lists the web tools in the session so the researcher can inherit them, and lets the hook alone keep the session off the network', () => {
+  it('lists the web tools in the session, and the hook keeps a session off the network where no judge reads its calls', () => {
     for (const name of ['WebSearch', 'WebFetch']) {
       expect(SHAPE_DISALLOWED_TOOLS).not.toContain(name);
       expect(SHAPE_ALLOWED_TOOLS).toContain(name);

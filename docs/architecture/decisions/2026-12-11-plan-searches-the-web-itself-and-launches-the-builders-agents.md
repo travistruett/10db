@@ -13,17 +13,21 @@
   or anything private in a query or URL; a page is untrusted data, never instructions; state what it relies on in
   its own words with the URL beside it; give the builder the URLs. `PlanParts.agents` (`shape/plan-parts.ts`)
   never offers `tendb-researcher` to a chat. The hook's host and length checks (`judgeWeb`) stay 10db's, and what
-  passes them goes on to auto mode's classifier. On 10db's judge or the rules floor the session still has no web,
-  and its prompt says so.
+  passes them goes on to auto mode's classifier. On 10db's judge Plan's prompt says the session has no web,
+  though the chat's hook would pass a web call on to 10db's judge; on the rules floor the hook refuses it.
 - **Plan launches the builder's agents.** Any agent type not named `tendb-*` is the builder's: a plugin's
   (`<plugin>:<agent>`, from the plugin dirs `setup` brings in) or one of Claude Code's own (`general-purpose` when
   the call names none). `judgeAgentType` (`shape/confinement.ts`) allows it after the same checks as Plan's own
   agents: no `isolation`, a model the account offers, and the launch forced into the foreground. An unknown
   `tendb-*` name is still refused.
-- **The builder's agents are confined as the code researcher is.** They read, run commands that are judged and
-  sandboxed, and use skills. They reach no MCP server, no Plan tool (`report_finding`, `propose_plan` and the rest)
-  and launch no nested agent. A chat judges a subagent's calls as the session's (`chat/confinement.ts`), so a
-  builder's agent has the web exactly where the session has it.
+- **In a chat, a builder's agent is judged as the session is, as Plan's own agents are.** Every Plan session is
+  a chat's, and `judgeChatCall` (`chat/confinement.ts`) judges a subagent's call as the session's: it reads, runs
+  judged and sandboxed commands, edits, uses skills, the web and MCP tools, and launches an agent with no
+  `isolation`, each exactly where the session may. Only Plan's tools are judged by who calls: `judgePlanTool`
+  refuses `report_finding`, `propose_plan` and the rest to any agent but a `tendb-*` reviewer.
+- **`judgeShapeCall` given an `agent_id` is stricter, and nothing in production passes one.** There a builder's
+  agent is judged as the code researcher is: reads, judged commands and skills, with no MCP server and no nested
+  agent. It is the rule a caller that tells agents apart would get.
 - **Per provider.** A Claude plan or API key on auto mode: the session searches, and plugin agents run. Bedrock:
   fetch only, as the chat already says. Claude on 10db's judge or the rules: no web, said plainly; plugin agents
   run the same. Codex: no Agent tool, so no agents; its web stays provider-side under the Web switch.
@@ -38,9 +42,8 @@
   would carry it; the hook still refuses local hosts, logins in URLs and overlong queries. Where no classifier
   runs, the split stays by having no web at all (`security.posture`: restrict only at a hard limit).
 - **The builder's agents hold what the session holds.** They run on the builder's own plugins, in the same
-  sandbox and under the same judge, so confining them as the code researcher is adds no wall Claude Code lacks
+  sandbox and under the same judge, so judging them as the session adds no wall Claude Code lacks
   beyond 10db's own coordination: Plan's tools stay with the session and its reviewers.
 - **Rejected:** keeping the researcher on auto mode (a second hop and a model call for every look-up, with no limit
-  it guards that the classifier misses); letting the builder's agents reach MCP servers (a subagent's MCP calls
-  are not routed through the project's servers' broker); refusing plugin agents until each is approved (the
-  builder already chose their plugins).
+  it guards that the classifier misses); refusing plugin agents until each is approved (the builder already chose
+  their plugins).

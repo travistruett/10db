@@ -137,7 +137,7 @@ describe.skipIf(!live)('a Shape session, live', () => {
       protectedReads: [],
       filesDir,
       sandboxRoots: [realpathSync(tmpdir())],
-      // A Claude-plan session in auto mode is judged natively, and only then is it offered the researcher.
+      // A Claude-plan session in auto mode is judged natively, and only then does the hook pass a web call on.
       judge: JudgeKind.Native,
     };
 
