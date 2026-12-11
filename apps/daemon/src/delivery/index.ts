@@ -286,5 +286,4 @@ export {
   splitShipTogether,
   type ShipTogetherCall,
   type ShipTogetherJudge,
-  type SplitShipTogetherDeps,
 } from './ship-together';
