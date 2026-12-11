@@ -469,12 +469,11 @@ describe('refusing a worktree cut', () => {
       title: 'gh is not installed',
     },
     {
-      name: 'a dependency is not merged',
+      name: "a dependency's batch was abandoned",
       arrange: (x) => {
-        // Done in a batch that shipped with its pull request still open; made in the database only,
-        // so the git state the row checks holds nothing of it.
+        // Made in the database only, so the git state the row checks holds nothing of it.
         const dep = x.addTask('Dep', { areas: ['ui'] });
-        const shipped = x.state.write((c) => {
+        const abandoned = x.state.write((c) => {
           const b = insertBatch(c, { projectId: x.project.id, title: 'Dep', baseBranch: 'main' });
           return transitionBatch(c, b.id, {
             to: 'OPEN',
@@ -484,15 +483,11 @@ describe('refusing a worktree cut', () => {
         const ws = x.state.write((c) =>
           insertWorkstream(c, dep.id, {
             first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-            batchId: shipped.id,
+            batchId: abandoned.id,
           }),
         );
         x.settle(ws.id, 'DONE');
-        const url = x.gh.openPr('10db/dep-0a1b2c3d');
-        x.state.write((c) => {
-          transitionBatch(c, shipped.id, { to: 'SHIPPING' });
-          transitionBatch(c, shipped.id, { to: 'SHIPPED', patch: { prUrl: url } });
-        });
+        x.state.write((c) => transitionBatch(c, abandoned.id, { to: 'ABANDONED' }));
         return Promise.resolve(x.addTask('Alpha', { dependsOn: [dep.id] }));
       },
       title: 'depend on code that is not on the base branch',

@@ -64,6 +64,7 @@ export { createBatchStarter, type BatchStarter } from './start';
 export { keptRevertOf } from './left-out-settle';
 export { leftOut } from './batch-members';
 export { subscribeCopyQueue } from './copy-queue';
+export { mergeBlockers, subscribeMergeWaits } from './merge-wait';
 export { copySlots, type CopyHolder, type CopySlots } from './copy-slots';
 export {
   newPageTasks,

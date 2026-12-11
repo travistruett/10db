@@ -22,6 +22,7 @@ import {
   listOpenByFoldKeyPrefix,
   listWorkstreams,
   liveHeldCard,
+  mergeWaitBatchIds,
   queuedCopyBatchIds,
   setAppSetting,
   type DbReader,
@@ -356,8 +357,8 @@ export function createStallSweep(deps: {
         const wait = deps.waits.get(run.id) ?? null;
         return gate === null ? { ...run, wait } : { ...run, wait, gate };
       });
-    // A copy waiting for its turn is not being cut, however long it waits.
-    const waiting = new Set(queuedCopyBatchIds(db));
+    // A copy waiting for its turn, or a batch held for a merge, is not being cut, however long it waits.
+    const waiting = new Set([...queuedCopyBatchIds(db), ...mergeWaitBatchIds(db)]);
     // A batch whose landing wait has its own card is not stuck: that card names the cause.
     const named = new Set<string>();
     const kept = (batch: { readonly id: BatchId }): boolean => {

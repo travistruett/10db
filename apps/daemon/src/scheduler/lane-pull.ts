@@ -14,7 +14,9 @@ import {
   countLanes,
   countPulledTasks,
   dependencyWaits,
+  findUnfinishedBatch,
   getAccountRow,
+  isMergeWaiting,
   getTask,
   getWorkstream,
   listActiveProjects,
@@ -108,9 +110,11 @@ export function createLanePull(deps: LanePullDeps): LanePull {
    * another task or for the builder does not, and holds nothing here: its task has an unmet
    * dependency or is parked, its wait can't end by itself, or the run it waits behind (for a claim or
    * its turn) waits for the builder or failed. A run this pull started that has not launched always
-   * counts, whatever it waits for, so no second task is pulled behind it.
+   * counts, whatever it waits for, so no second task is pulled behind it. Nor does a run in a batch
+   * held for a merge, whatever its own task depends on.
    */
   function waitsForLane(run: QueuedProjectRun): boolean {
+    if (run.batchId !== null && isMergeWaiting(db, run.batchId)) return false;
     if (run.parked || dependencyWaits(db, run.taskId).length > 0) return false;
     if (run.pulledUnstarted) return true;
     const wait = deps.waits.get(run.id);
@@ -127,7 +131,10 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     if (listQueuedProjectRuns(db, project.id).some(waitsForLane)) return false;
     if (
       listUnfinishedBatches(db, project.id).some(
-        (batch) => batch.state === BatchState.Cutting && batch.passId === null,
+        (batch) =>
+          batch.state === BatchState.Cutting &&
+          batch.passId === null &&
+          !isMergeWaiting(db, batch.id),
       )
     )
       return false;
@@ -183,13 +190,21 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     return true;
   }
 
+  /** Whether Your folder's one batch is held for a merge, so Start refuses another task there. */
+  function folderHeld(project: ProjectDto, task: TaskDto): boolean {
+    if (task.workspaceMode !== WorkspaceMode.Shared) return false;
+    const batch = findUnfinishedBatch(db, project.id);
+    return batch !== undefined && isMergeWaiting(db, batch.id);
+  }
+
   /**
-   * Whether a pull-request project's task can't start now, which Start would refuse: its dependency's
-   * code is not on the base branch by the PR watch's last read. It is not tried, so it is pulled once
-   * that changes.
+   * Whether a pull-request project's task is not to be started now: its dependency's code is not on the
+   * base branch by the PR watch's last read, or Your folder is held. It is not tried, so it is pulled
+   * once that changes.
    */
   function notStartable(project: ProjectDto, task: TaskDto): boolean {
-    return project.delivery === Delivery.PullRequest && awaitsMergedDependency(db, task, null);
+    if (project.delivery !== Delivery.PullRequest) return false;
+    return awaitsMergedDependency(db, task, null) || folderHeld(project, task);
   }
 
   function nextTask(project: ProjectDto): TaskDto | null {
