@@ -18,7 +18,8 @@ import { repoRoot } from './workspace';
 
 const HOOK = resolve(repoRoot, '.claude/hooks/git-guard.mjs');
 
-type Outcome = 'allow' | 'deny' | 'ask' | 'warn';
+// `allow` is no output at all; `approve` is a Codex PermissionRequest answered with allow.
+type Outcome = 'allow' | 'deny' | 'ask' | 'warn' | 'approve';
 /** A command the guard judges, the outcome it must give, and a name for the case. */
 type Row = readonly [name: string, command: string, expected: Outcome];
 
@@ -57,8 +58,9 @@ afterAll(() => {
 function runHook(
   stdin: string,
   env: Record<string, string> = {},
+  args: readonly string[] = [],
 ): { outcome: Outcome; reason: string; exit: number | null } {
-  const result = spawnSync(process.execPath, [HOOK], {
+  const result = spawnSync(process.execPath, [HOOK, ...args], {
     input: stdin,
     encoding: 'utf8',
     env: { PATH: process.env['PATH'] ?? '', ...env },
@@ -71,9 +73,17 @@ function runHook(
       permissionDecision?: 'deny' | 'ask';
       permissionDecisionReason?: string;
       additionalContext?: string;
+      decision?: { behavior: 'allow' | 'deny'; message?: string };
     };
   };
   const specific = parsed.hookSpecificOutput ?? {};
+  if (specific.decision) {
+    return {
+      outcome: specific.decision.behavior === 'allow' ? 'approve' : 'deny',
+      reason: specific.decision.message ?? '',
+      exit: result.status,
+    };
+  }
   if (specific.permissionDecision) {
     return {
       outcome: specific.permissionDecision,
@@ -988,6 +998,24 @@ describe('git guard in an agent worktree beside the checkout', TABLE, () => {
       .toContain('git show <ref>:./<path> > <path>');
   });
 
+  // Codex asks about every restore by prefix rule, then asks the PermissionRequest hook. In a
+  // sub-agent the hook approves only the discard the Claude guard lets through.
+  it('approves a Codex sub-agent discarding named files in its own worktree, and nothing else', () => {
+    const request = (command: string, cwd: string, extra: Record<string, unknown> = {}) =>
+      runHook(
+        bash(command, cwd, { hook_event_name: 'PermissionRequest', ...extra }),
+        { CLAUDE_PROJECT_DIR: checkout.dir },
+        ['--codex'],
+      ).outcome;
+    const sub = { agent_id: 'a1' };
+    expect.soft(request('git restore a.ts', agent, sub), 'own worktree').toBe('approve');
+    expect.soft(request('git checkout -- a.ts', agent, sub), 'own worktree, checkout').toBe('approve');
+    expect.soft(request('git restore a.ts', checkout.dir, sub), 'the checkout').toBe('deny');
+    expect.soft(request('git restore .', agent, sub), 'the whole tree').toBe('deny');
+    expect.soft(request('curl https://example.com', agent, sub), 'not git').toBe('allow');
+    expect.soft(request('git restore a.ts', agent), 'main session').toBe('allow');
+  });
+
   // A cd the guard can read, joined by `&&` so a failed cd stops the line before git, is followed:
   // the exception holds where git runs. AGENT stands for the agent worktree's path.
   it('follows a cd it can read to where git runs', () => {
@@ -1380,6 +1408,14 @@ describe('git guard in a command that runs in another repository', TABLE, () => 
     ]);
   });
 
+  // Codex names no project directory; the project is the checkout the guard script lives in.
+  it('takes the guard’s own checkout as the project under Codex', () => {
+    const codex = (cwd: string) =>
+      runHook(bash('git push origin main', cwd, { agent_id: 'a1' }), {}, ['--codex']).outcome;
+    expect.soft(codex(other.dir), 'another repository').toBe('allow');
+    expect.soft(codex(repoRoot), 'the guard’s checkout').toBe('deny');
+  });
+
   it('judges git in this repository, and git it cannot place, as before', () => {
     expectIn([
       ['the checkout', 'git push origin main', 'MAIN', 'ask'],
@@ -1693,6 +1729,26 @@ describe('git guard inside a subagent', TABLE, () => {
         'agent_type without agent_id',
       )
       .toBe('ask');
+  });
+
+  // Codex runs the guard with --codex. Codex rejects an ask, so a sub-agent gets the Claude
+  // subagent's deny; the main session gets nothing, so Codex's own rules prompt as before.
+  it('gives a Codex sub-agent the same deny and leaves the Codex main session to Codex', () => {
+    const project = { CLAUDE_PROJECT_DIR: clean };
+    const codex = (command: string, extra: Record<string, unknown>) =>
+      runHook(bash(command, clean, extra), project, ['--codex']);
+    for (const command of ['git push origin main', 'git reset --hard HEAD', 'git stash']) {
+      const claude = runHook(bash(command, clean, { agent_id: 'a1' }), project);
+      const { outcome, reason } = codex(command, { agent_id: 'a1', agent_type: 'worker' });
+      expect.soft(outcome, `sub-agent: ${command}`).toBe('deny');
+      expect.soft(reason, `sub-agent reason: ${command}`).toBe(claude.reason);
+      expect.soft(codex(command, {}).outcome, `main session: ${command}`).toBe('allow');
+    }
+    expect.soft(codex('git add -A', { agent_id: 'a1' }).outcome, 'a deny stays').toBe('deny');
+    expect.soft(codex('git add -A', {}).outcome, 'main session: a deny').toBe('allow');
+    expect
+      .soft(codex('pnpm vitest run | tail -5', { agent_id: 'a1' }).outcome, 'a warn')
+      .toBe('allow');
   });
 });
 
