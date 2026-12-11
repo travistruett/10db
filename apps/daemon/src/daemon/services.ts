@@ -212,7 +212,13 @@ import {
   speedProviderFor,
   type CatalogueSync,
 } from '../catalogue';
-import { linearLinkOf, linkableTask, tasksWithoutLinearLink, worksFromLinear } from '../linear';
+import {
+  linearLinkOf,
+  linearStartHolds,
+  linkableTask,
+  tasksWithoutLinearLink,
+  worksFromLinear,
+} from '../linear';
 import { dropPair } from '../mcp';
 import { placementAfterEdit, proposePlacement } from '../placement';
 import { chooseTaskAreas, type SizingService } from '../sizing';
@@ -273,6 +279,7 @@ import {
   clearUnprovenSignInCard,
   createActivityActions,
   earlierMcpApproval,
+  prerequisiteDepths,
   readDelegation,
   requestMcpApproval,
   setDelegation,
@@ -286,8 +293,8 @@ import {
   livePassViews,
   openTurn,
   openFailure,
-  postFirstMessages,
   passStartPreview,
+  passTurnChanges,
   passView,
   sharedUnlanded,
   TakeOutWithin,
@@ -387,6 +394,11 @@ function kindsOffAfter(task: TaskDto, kinds: readonly TaskKind[]): string[] {
   const now = new Set(kinds.map((k) => k.key));
   const removed = task.kinds.map((k) => k.key).filter((key) => !now.has(key));
   return [...new Set([...task.kindsOff.filter((key) => !now.has(key)), ...removed])];
+}
+
+/** A task neither done nor cancelled: the Board's marks are for these. */
+function live(task: TaskDto): boolean {
+  return task.status !== TaskStatus.Done && task.status !== TaskStatus.Cancelled;
 }
 
 /**
@@ -979,21 +991,29 @@ export function createServices(deps: {
       // The card's paperclip: how many files and links a task carries, counted in the query.
       const carried = countTaskAttachments(db, projectId);
       const all = listTasks(db, projectId);
+      // A chain's parents may be outside the window, so its depths are read from the whole list.
+      const depths = prerequisiteDepths(all);
+      // Why Auto-start passes over a task, by the last read of its Linear issue.
+      const holds = linearStartHolds(db, all);
       const tasks = all
         .filter((t) => kept.has(t.id))
         .map((t) => {
           const attachmentCount = carried.get(t.id);
-          return attachmentCount === undefined ? t : { ...t, attachmentCount };
+          const prerequisiteDepth = live(t) ? depths.get(t.id) : undefined;
+          const autoStartHold = live(t) ? holds.get(t.id) : undefined;
+          return {
+            ...t,
+            ...(attachmentCount === undefined ? {} : { attachmentCount }),
+            ...(prerequisiteDepth === undefined ? {} : { prerequisiteDepth }),
+            ...(autoStartHold === undefined ? {} : { autoStartHold }),
+          };
         });
       if (!worksFromLinear(db, projectId)) return tasks;
       // The Board marks a live task that reports to no Linear issue, its own or its source's. A source may be
       // outside the window, so the whole list is what the chains are read from.
       const unlinked = tasksWithoutLinearLink(db, projectId, all);
       return tasks.map((t) =>
-        t.status !== TaskStatus.Done &&
-        t.status !== TaskStatus.Cancelled &&
-        t.external == null &&
-        unlinked.has(t.id)
+        live(t) && t.external == null && unlinked.has(t.id)
           ? { ...t, linearUnlinked: true as const }
           : t,
       );
@@ -1116,11 +1136,11 @@ export function createServices(deps: {
           ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
           ...(input.model === undefined ? {} : { model: input.model }),
           ...(input.effort === undefined ? {} : { effort: input.effort }),
+          send: { firstMessage: input.firstMessage },
         });
       } catch (error) {
         throw openFailure(error);
       }
-      postFirstMessages(deps.state, opened.pass.id, input.firstMessage);
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },
@@ -1374,7 +1394,11 @@ export function createServices(deps: {
       await deps.runner.cancel(id);
       return getWorkstream(db, id);
     },
-    workstreamChanges: (id, scope) => workstreamChanges({ db, git: deps.git }, id, scope),
+    workstreamChanges: async (id, scope) => {
+      const turns =
+        scope === undefined ? null : await passTurnChanges({ db, git: deps.git }, id, scope);
+      return turns ?? workstreamChanges({ db, git: deps.git }, id);
+    },
     taskSession: (taskId) => taskSession(db, taskId),
     listWorkstreamSkips(id) {
       getWorkstream(db, id);

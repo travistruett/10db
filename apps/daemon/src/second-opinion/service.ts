@@ -31,7 +31,7 @@ import {
   type ChatRow,
 } from '@10db/db';
 import type { ChatService } from '../chat';
-import { CHAT_ARCHIVED, HANDING_OFF } from '../chat';
+import { CHAT_ARCHIVED, SEALED_NO_MESSAGES } from '../chat';
 import type { StateStore } from '../events';
 import type { SecondOpinionRuns } from './runs';
 import {
@@ -83,7 +83,7 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
   const refuseClosed = (chat: ChatRow): void => {
     if (chat.archivedAt !== null) throw new ConflictError(CHAT_ARCHIVED);
     if (getConversation(state.db, chat.conversationId).state === ConversationState.Sealed)
-      throw new ConflictError(HANDING_OFF);
+      throw new ConflictError(SEALED_NO_MESSAGES);
   };
 
   /**

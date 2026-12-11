@@ -104,6 +104,30 @@
                 "minimum": 1,
                 "maximum": 9007199254740991
               },
+              "prerequisiteDepth": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "autoStartHold": {
+                "type": "object",
+                "properties": {
+                  "planFirst": {
+                    "type": "boolean"
+                  },
+                  "blockedBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": [
+                  "planFirst",
+                  "blockedBy"
+                ]
+              },
               "areas": {
                 "type": "array",
                 "items": {

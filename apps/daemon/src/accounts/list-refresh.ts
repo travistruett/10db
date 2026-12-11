@@ -27,7 +27,7 @@ export interface ListRefresh {
   readOne(id: AccountId): Promise<void>;
   /** Reads one account's list unless it was read within the last day. Never rejects. */
   readIfStale(id: AccountId): Promise<void>;
-  /** No further account is read; settles once the reads in flight have finished. */
+  /** No further account is read, and a Codex still to answer is given up; settles once the reads in flight end. */
   stop(): Promise<void>;
 }
 
@@ -48,6 +48,7 @@ export function createListRefresh(deps: {
   const tried = new Map<AccountId, number>();
   let stopped = false;
   const isStopped = (): boolean => stopped;
+  const shutdown = new AbortController();
 
   /** Whether the account was read, or its newest stored row dated, within the last day. */
   function stale(id: AccountId): boolean {
@@ -73,6 +74,7 @@ export function createListRefresh(deps: {
         harness: launch.expect.harness,
         cwd: deps.dataDir,
         env: launch.env,
+        signal: shutdown.signal,
       });
     } finally {
       release();
@@ -145,6 +147,7 @@ export function createListRefresh(deps: {
     },
     async stop() {
       stopped = true;
+      shutdown.abort();
       await Promise.all([...running.values()]);
     },
   };

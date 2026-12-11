@@ -46,6 +46,7 @@ import {
   queuedCopyBatchIds,
   unfinishedCopiesOf,
   listWorkstreams,
+  listWorkstreamPlaces,
   patchBatch,
   patchLocalCopy,
   passHoldingTask,
@@ -55,9 +56,13 @@ import {
   setBatchNotice,
   transitionBatch,
   transitionWorkstream,
+  holdForMerge,
+  isMergeWaiting,
+  mergeWaitBatchIds,
+  releaseMergeWait,
   type WriteContext,
 } from '@10db/db';
-import { githubRepoOf } from '../github';
+import { githubRepoOf, PrState } from '../github';
 import {
   insertJoinedWorkstream,
   insertPlannedWorkstream,
@@ -86,6 +91,7 @@ import { goalShipping, openCopyBatches } from './goal-shipping';
 import { groupByDependency } from './grouping';
 import { jobKey, JobQueue } from './jobs';
 import { landingHold, planLandings, shippedLandingNotice } from './landing-join';
+import { mergeBlockers, startsWaiting } from './merge-wait';
 import { keptRevertOf } from './left-out-settle';
 import { NOTICE_KEY } from './notices';
 import { batchPlacement, placementWords, refuseCrossPlacementDependency } from './placement';
@@ -139,6 +145,12 @@ export interface BatchStarter {
    * whose settings no longer admit it is refused with a card, as at a start, and the next one goes on.
    */
   advanceCopyQueue(): void;
+  /**
+   * Cuts each held batch whose prerequisites' work is on the base now, so its branch holds that work,
+   * and removes one none of whose tasks is left. Called on every batch, run and task change and after
+   * startup recovery (`subscribeMergeWaits`).
+   */
+  advanceMergeWaits(): void;
   /**
    * Refuses while a join of the task is pending, from its start until the join writes or refuses: its
    * placement is the one the join will use (task placement spec §5). The store checks the rest.
@@ -679,6 +691,37 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     }
   }
 
+  /** In a start's write: a batch whose tasks wait only for a merge is held, and no cut is begun. */
+  function holdIfWaiting(w: WriteContext, batchId: BatchId): void {
+    if (startsWaiting(w.tx, batchId)) holdForMerge(w, batchId);
+  }
+
+  /** A held batch's start is taken, so the cards an earlier refusal of its tasks raised are over. */
+  function heldForMerge(batch: BatchDto, taskIds: Iterable<TaskId>): boolean {
+    if (!isMergeWaiting(db, batch.id)) return false;
+    resolveStartCards(db, ctx.inbox, batch.projectId, taskIds);
+    return true;
+  }
+
+  function advanceMergeWaits(): void {
+    for (const batchId of mergeWaitBatchIds(db)) {
+      if (listWorkstreamPlaces(db, { batchId }).every((run) => isTerminal(run.state))) {
+        ctx.state.write((w) => {
+          deleteCuttingBatch(w, batchId, 'every task waiting for a merge was cancelled');
+          forgetStartSiblings(w, batchId);
+        });
+        continue;
+      }
+      if (mergeBlockers(db, batchId).length > 0) continue;
+      ctx.state.write((w) => {
+        releaseMergeWait(w, batchId);
+        // The cut begins now, so the time it has been cutting is counted from here.
+        patchBatch(w, batchId, {});
+      });
+      recut(batchId);
+    }
+  }
+
   function recut(batchId: BatchId): void {
     const batch = getBatch(db, batchId);
     if (batch.state !== BatchState.Cutting) return;
@@ -938,6 +981,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           ? `Batch "${existing.title}" is the project's unfinished batch; add fix tasks to it`
           : 'The project has no unfinished batch to add these tasks to',
       );
+    if (existing && isMergeWaiting(db, existing.id))
+      throw new ConflictError(
+        `Batch "${existing.title}" waits for ${mergeBlockers(db, existing.id)
+          .map((wait) => wait.title)
+          .join(
+            ', ',
+          )} to merge, and Your folder holds one batch at a time. Cancel its tasks to start others there, or start these once it has shipped`,
+      );
     if (existing?.state === BatchState.Cutting || existing?.state === BatchState.Shipping)
       throw new ConflictError(
         `Batch "${existing.title}" is ${existing.state.toLowerCase()}; start again once it is open or has shipped`,
@@ -977,11 +1028,13 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           ...(target ?? { baseBranch: project.baseBranch, autoMerge: true }),
         });
         for (const [taskId, plan] of plans) insertRun(w, taskId, plan, inserted.id, own(taskId));
+        holdIfWaiting(w, inserted.id);
         if (shipped) setBatchNotice(w, inserted.id, shipped);
         sameStart?.batches.add(inserted.id);
         return inserted;
       },
       launch: (batch) => {
+        if (heldForMerge(batch, plans.keys())) return;
         runCut(batch, (signal) => cut(batch.id, tasks, plans, inBatch, signal, sameStart));
       },
     };
@@ -1032,11 +1085,13 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
             worktreePath: worktreePathFor(root, project, batchBranchName(group.title, id)),
           });
           for (const [taskId, plan] of groupPlans) insertRun(w, taskId, plan, id, own(taskId));
+          holdIfWaiting(w, id);
           if (shipped) setBatchNotice(w, id, shipped);
           sameStart.batches.add(id);
           return inserted;
         },
         launch: (batch) => {
+          if (heldForMerge(batch, groupPlans.keys())) return;
           runCut(batch, (signal) => cutWorktree(ctx, batch.id, groupPlans, signal, sameStart));
         },
       };
@@ -1356,6 +1411,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         batchId,
       });
       if (unmerged.length > 0) {
+        // A goal's task only has to wait: in a batch of its own it is held until the merge.
+        if (goal && unmerged.every((u) => u.pullRequest?.state === PrState.Open))
+          return JoinOutcome.StartFresh;
         refuse(startCards.unmergedDependencies(unmerged));
         return JoinOutcome.Done;
       }
@@ -1442,6 +1500,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     },
     recut,
     advanceCopyQueue,
+    advanceMergeWaits,
     retry(id, note, options) {
       refuseIfJoining(getWorkstreamRow(db, id).taskId);
       refuseMovedRetry(id);

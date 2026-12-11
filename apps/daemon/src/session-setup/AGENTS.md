@@ -32,6 +32,13 @@
   switch is on. A server with an `oauth` block is passed on to Claude as the entry declares it
   (`yourMcpForSession`); no token is read here or anywhere
   (`docs/architecture/decisions/2026-11-14-mcp-sign-ins-stay-in-each-agents-own-store.md`).
+- A remote `config.toml` server's `oauth.client_id`, `oauth.callback_port`, `oauth.callback_url`, `scopes` and
+  `oauth_resource` are read into its Codex extras and reach Codex lanes, the takeover and the Codex sign-in
+  (`codexYourServers`); each is hashed into the approval only when set, so older approvals keep their hash. Every
+  other key of its `oauth` table (`client_secret`, `token_endpoint_auth_method`, `authorization_server_issuer`, …)
+  is recorded by name only in `unused`, never by value: a lane could read a secret handed to Codex. The DTO's
+  `codexUnused` is what Settings names as unused by Codex: those names, or a Claude entry's
+  `authServerMetadataUrl` and `xaa`, which Codex has no key for outside its enterprise `ema_auth`.
 - A plugin's server has two names. 10db's, `plugin_<plugin>_<server>` (`yourMcpName`), is what Trust, Codex and
   tool names use. A Claude session registers it as Claude Code does, `plugin:<plugin>:<server>`
   (`claudePluginServerName`, carried as `claudeName`), because Claude Code files an MCP sign-in under
@@ -59,4 +66,12 @@
   (`docs/architecture/decisions/2026-11-30-sessions-list-plugin-and-synced-skills-by-name.md`).
 - Connectors are known only to the Claude session, so `planYourMcp` returns `connectorsOff` and
   `sessions/claude-session.ts` names the turned-off ones the account has in its note. Codex and Bedrock or API
-  key accounts have no connectors; the switch is stored and does nothing there.
+  key accounts have no connectors; the switch is stored and does nothing there. `connectorsOff` also holds the
+  names Claude Code has off for the project's checkout (`projects.<path>.disabledMcpServers` in
+  `~/.claude.json`); a Trust switch wins over that list
+  (`docs/architecture/decisions/2026-12-10-a-connector-off-in-claude-code-stays-off.md`). A session that takes
+  connectors passes `claudeConnectorsOff`.
+- A checkout whose `.claude/settings.json` sets `disableClaudeAiConnectors: true` gets no connectors, whatever
+  the switches say: `sessions/claude-session.ts` reads it (`repoTurnsConnectorsOff`) and says so in its note, and
+  Settings gets `connectorsOffByRepo`. Only the Linear reporter passes `claudeConnectorsDespiteRepo`
+  (`docs/architecture/decisions/2026-12-10-a-repo-that-turns-connectors-off-is-obeyed.md`).

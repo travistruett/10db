@@ -77,6 +77,8 @@ export interface LandingLineRound {
   unread(root: BatchDto): void;
   /** Ends a round. `full`: every pull request was read, with no resumed or ended round. */
   finish(input: { readonly full: boolean; readonly signal: AbortSignal }): Promise<void>;
+  /** Whether the line, as it last ended a round, left this pull request out at this head. */
+  skipped(batchId: BatchId, head: string): boolean;
 }
 
 export function createLandingLineRound(deps: {
@@ -394,5 +396,7 @@ export function createLandingLineRound(deps: {
       }
       protections.setInLine(new Set([...lines.values()].flatMap((line) => [...line.inLine])));
     },
+    skipped: (batchId, head) =>
+      [...lines.values()].some((line) => line.skipped.get(batchId)?.head === head),
   };
 }

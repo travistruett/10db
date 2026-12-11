@@ -131,6 +131,7 @@ const BY_PATH: Record<string, string> = {
   'sandbox/plugin-wrapper.ts': BUILDER_HOME,
   'sandbox/secret-stat.ts': BUNDLE,
   'sandbox/setup-definitions.ts': `${BUILDER_HOME}, kept only when no lane can write its real path`,
+  'sandbox/setup-dir.ts': `${BUILDER_HOME}: a kept plugin's command, a regular file and never a link`,
   'sandbox/temp-dir.ts': 'opens a folder without following a link, to check it; reads no file',
   'screens/screens.ts': DATA_DIR,
   'self-update/build-info.ts': BUNDLE,

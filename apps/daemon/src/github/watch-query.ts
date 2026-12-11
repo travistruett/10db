@@ -150,6 +150,7 @@ const CheckRunContext = z.object({
   status: z.string(),
   conclusion: z.string().nullish(),
   startedAt: z.string().nullish(),
+  completedAt: z.string().nullish(),
   detailsUrl: z.string().nullish(),
   isRequired: z.boolean(),
   checkSuite: z
@@ -177,6 +178,9 @@ export interface RequiredCheck {
   readonly bucket: 'pass' | 'skipping' | 'fail' | 'cancel' | 'pending';
   readonly link: string | null;
   readonly description: string | null;
+  /** When it ran. A commit status has neither. */
+  readonly startedAt?: string | null;
+  readonly completedAt?: string | null;
 }
 
 /** gh's bucket for a check's conclusion, status or state. */
@@ -211,7 +215,7 @@ function requiredOfContexts(
     if (node.__typename === 'CheckRun') {
       const run = CheckRunContext.safeParse(node);
       if (!run.success) return null;
-      const { name, status, conclusion, detailsUrl, startedAt, checkSuite } = run.data;
+      const { name, status, conclusion, detailsUrl, startedAt, completedAt, checkSuite } = run.data;
       const workflow = checkSuite?.workflowRun;
       found.push({
         key: `run/${name}/${workflow?.workflow?.name ?? ''}/${workflow?.event ?? ''}`,
@@ -222,6 +226,8 @@ function requiredOfContexts(
           bucket: bucketOf(status === 'COMPLETED' ? (conclusion ?? '') : status),
           link: detailsUrl ?? null,
           description: null,
+          startedAt: startedAt ?? null,
+          completedAt: completedAt ?? null,
         },
       });
     } else if (node.__typename === 'StatusContext') {

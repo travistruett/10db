@@ -38,6 +38,9 @@ export function warnInvalidTrust(log: { warn(fields: object, message: string): v
 
 const StoredObject = z.record(z.string(), z.unknown());
 
+/** The switches kept per item, by the item's name. */
+const NAMED_SWITCHES = ['plugins', 'skills', 'connectors'] as const;
+
 /**
  * Reads a stored switch object key by key, so one bad key turns only itself off and a key added later reads
  * as absent. A value that is not an object at all is not trusted: every switch reads as off.
@@ -59,8 +62,10 @@ function parseStored(setting: string, stored: unknown, onInvalid: OnInvalid): Tr
     if (!flag.success) onInvalid(key, value);
     parsed[key] = flag.success && flag.data;
   }
-  const plugins = object.data['plugins'];
-  if (plugins !== undefined) parsed.plugins = parsePlugins(plugins, onInvalid);
+  for (const field of NAMED_SWITCHES) {
+    const items = object.data[field];
+    if (items !== undefined) parsed[field] = parseNamedSwitches(field, items, onInvalid);
+  }
   const yours = object.data['yourMcpServers'];
   if (yours !== undefined) {
     const flag = z.boolean().safeParse(yours);
@@ -96,20 +101,25 @@ function parseServerSwitches(
   return servers;
 }
 
-function parsePlugins(stored: unknown, onInvalid: OnInvalid): Record<string, boolean> {
+/** Each stored switch of one item by its name; a value not a boolean is off. */
+function parseNamedSwitches(
+  field: (typeof NAMED_SWITCHES)[number],
+  stored: unknown,
+  onInvalid: OnInvalid,
+): Record<string, boolean> {
   const object = StoredObject.safeParse(stored);
   if (!object.success) {
-    onInvalid('plugins', stored);
+    onInvalid(field, stored);
     return {};
   }
-  const plugins: Record<string, boolean> = {};
-  for (const [id, value] of Object.entries(object.data)) {
-    if (id === '') continue;
+  const switches: Record<string, boolean> = {};
+  for (const [name, value] of Object.entries(object.data)) {
+    if (name === '') continue;
     const flag = z.boolean().safeParse(value);
-    if (!flag.success) onInvalid(`plugins.${id}`, value);
-    plugins[id] = flag.success && flag.data;
+    if (!flag.success) onInvalid(`${field}.${name}`, value);
+    switches[name] = flag.success && flag.data;
   }
-  return plugins;
+  return switches;
 }
 
 function asJson(overrides: TrustOverrides): Json {
@@ -118,7 +128,10 @@ function asJson(overrides: TrustOverrides): Json {
     const value = overrides[key];
     if (value !== undefined) stored[key] = value;
   }
-  if (overrides.plugins !== undefined) stored['plugins'] = { ...overrides.plugins };
+  for (const field of NAMED_SWITCHES) {
+    const items = overrides[field];
+    if (items !== undefined) stored[field] = { ...items };
+  }
   if (overrides.yourMcpServers !== undefined) stored['yourMcpServers'] = overrides.yourMcpServers;
   if (overrides.mcpServers !== undefined) stored['mcpServers'] = { ...overrides.mcpServers };
   return stored;

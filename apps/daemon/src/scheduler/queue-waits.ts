@@ -402,7 +402,7 @@ export const queueWait = {
               ? `for ${dep.title}'s batch to ship, which waits for this task`
               : `for ${dep.title}'s batch to ship`
             : dep.merge === 'merge'
-              ? `for ${dep.title}'s pull request to merge`
+              ? `for ${dep.title} to merge`
               : `for ${dep.title} to finish`
         : `for ${dep.title}, which ${endedWords[dep.ended]}${
             onCard ? `: its card in the Inbox can ${endedAnswers[dep.ended]}` : ''

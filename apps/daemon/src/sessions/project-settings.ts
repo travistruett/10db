@@ -100,6 +100,22 @@ function settingsFileProblem(label: string, read: () => string | null): string |
   return `${label} sets ${refused.join(', ')}, which would change who is billed, where requests go or what they pass through, or turn off the hooks that check them`;
 }
 
+const ConnectorsOff = z.looseObject({ disableClaudeAiConnectors: z.literal(true) });
+
+/**
+ * Whether the repo's committed `.claude/settings.json` turns claude.ai connectors off. A file that is
+ * missing, refused by the safe reader or not JSON says nothing.
+ */
+export function repoTurnsConnectorsOff(cwd: string): boolean {
+  try {
+    const text = readRepoConfigFileIn(cwd, SETTINGS_FILE);
+    return text !== null && ConnectorsOff.safeParse(JSON.parse(text)).success;
+  } catch (error) {
+    if (error instanceof RepoConfigFileError || error instanceof SyntaxError) return false;
+    throw error;
+  }
+}
+
 const repoFileProblem = (cwd: string, relative: string): string | null =>
   settingsFileProblem(relative, () => readRepoConfigFileIn(cwd, relative));
 

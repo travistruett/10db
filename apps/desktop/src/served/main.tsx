@@ -1,9 +1,9 @@
 import { MantineProvider } from '@mantine/core';
-import { QueryClient } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@mantine/core/styles.css';
 import { App } from '../app';
+import { DaemonQueryClient } from '../daemon/query-client';
 import { CantReachMacCard, CONNECTING_HELP_AFTER_MS, RELOADED_STUCK_KEY } from './cant-reach-mac';
 import { cssVariablesResolver, theme } from '../theme';
 import { readDevice } from './device-session';
@@ -45,7 +45,7 @@ function Served() {
   return (
     <App
       router={createServedRouter()}
-      queryClient={new QueryClient()}
+      queryClient={new DaemonQueryClient()}
       resolve={resolveServedConnection}
       connectingHelp={<CantReachMacCard />}
       connectingHelpAfterMs={afterStuckReload ? 0 : CONNECTING_HELP_AFTER_MS}

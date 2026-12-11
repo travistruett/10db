@@ -40,7 +40,10 @@ export const TrustSwitches = z.strictObject({
   mcpServers: z.record(YourMcpServerKey, z.boolean()).default({}),
   /** Only the builder's skills switched by hand, by folder name; any other comes along with Your skills. */
   skills: z.record(SkillName, z.boolean()).default({}),
-  /** Only the claude.ai connectors switched by hand, by the name Claude Code reports; any other comes along. */
+  /**
+   * Only the claude.ai connectors switched by hand, by the name Claude Code reports; any other comes along
+   * unless Claude Code has it off for the project.
+   */
   connectors: z.record(ConnectorName, z.boolean()).default({}),
 });
 export type TrustSwitches = z.infer<typeof TrustSwitches>;
@@ -175,5 +178,12 @@ export const ProjectTrustDto = z.object({
    * is not a Claude plan, which has no connectors.
    */
   connectors: z.array(ConnectorName).nullable().default(null),
+  /** Those of `connectors` the builder's Claude Code has off for the project: off here unless switched on. */
+  connectorsOffInClaude: z.array(ConnectorName).default([]),
+  /**
+   * The project's checkout turns connectors off (`disableClaudeAiConnectors` in `.claude/settings.json`), so
+   * its sessions take none whatever the switches say. Always false on an account with no connectors.
+   */
+  connectorsOffByRepo: z.boolean().default(false),
 });
 export type ProjectTrustDto = z.infer<typeof ProjectTrustDto>;

@@ -1,6 +1,7 @@
 import { CodexHarnessSettings } from '@10db/contracts';
 import { SandboxedMcpServer } from '../sandbox';
 import { laneCodexFeatures } from './codex-features';
+import type { RepeatedSkills } from './codex-skill-names';
 import { CODEX_TUI_DEFAULTS, MCP_TOKEN_PREFIX } from './codex-takeover';
 import { isFullAccess } from './full-access';
 import { lanePermissions, readOnlyPermissions } from './codex-lane-permissions';
@@ -66,6 +67,15 @@ export function builderCodexFeatures(spec: AgentSessionSpec): Readonly<Record<st
 }
 
 /**
+ * With the setup's skill roots listed, Codex tells the model of its skills, but those in `off`; every other
+ * thread keeps the account template's `false` (`codex-home.ts`).
+ */
+function skillsConfig(spec: AgentSessionSpec, off: RepeatedSkills['off']): Record<string, unknown> {
+  if ((spec.setup?.skillRoots ?? []).length === 0) return {};
+  return { skills: { include_instructions: true, ...(off.length > 0 ? { config: off } : {}) } };
+}
+
+/**
  * The per-session `config` for `thread/start` and `thread/resume`: a lane's, or an explore
  * conversation's on its read-only sandbox, whose checkout the profile makes `read`; with no lane sandbox it is
  * read-only too, `secretFiles` of the checkout denied. The project's servers come
@@ -76,15 +86,14 @@ export function codexThreadConfig(
   spec: AgentSessionSpec,
   secretFiles: readonly string[] = [],
   knownFeatures: ReadonlySet<string> | null = null,
+  skillsOff: RepeatedSkills['off'] = [],
 ): Record<string, unknown> {
   const mcp = mcpServers(spec);
   // A Full access chat runs Codex's full-access mode (the thread's `sandbox` param): no permission profile, the
   // shell as a terminal's, and the managed network proxy off. Its commands never hold 10db's server token or a key.
   if (isFullAccess(spec))
     return {
-      ...((spec.setup?.skillRoots ?? []).length > 0
-        ? { skills: { include_instructions: true } }
-        : {}),
+      ...skillsConfig(spec, skillsOff),
       web_search: spec.webSearch ?? 'disabled',
       allow_login_shell: CODEX_TUI_DEFAULTS.allowLoginShell,
       features: { network_proxy: CODEX_TUI_DEFAULTS.features.network_proxy },
@@ -99,12 +108,9 @@ export function codexThreadConfig(
   if (sandbox === null && spec.profile.kind !== 'explore') {
     throw new CodexLaneConfigError('a Codex session needs the lane sandbox');
   }
-  // With the setup's skill roots listed, Codex tells the model of its skills; every other thread keeps
-  // the account template's `false` (`codex-home.ts`).
-  const skills = (spec.setup?.skillRoots ?? []).length > 0;
   const switched = builderCodexFeatures(spec);
   return {
-    ...(skills ? { skills: { include_instructions: true } } : {}),
+    ...skillsConfig(spec, skillsOff),
     // Only a lane whose project switched a feature carries the table, with 10db's own values over it.
     ...(Object.keys(switched).length > 0
       ? { features: laneCodexFeatures(switched, knownFeatures) }

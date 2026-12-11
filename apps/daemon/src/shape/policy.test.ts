@@ -32,7 +32,7 @@ const access: ShapeAccess = {
 };
 
 describe('the tool lists of a Shape session', () => {
-  it('offers only built-in tools that read, the Agent tool, the two web tools only the researcher may call, and Skill', () => {
+  it('offers only built-in tools that read, the Agent tool, the two web tools, and Skill', () => {
     expect([...SHAPE_BUILT_IN_TOOLS]).toEqual([
       'Read',
       'Grep',
@@ -52,7 +52,7 @@ describe('the tool lists of a Shape session', () => {
     }
   });
 
-  it('lists the web tools in the session so the researcher can inherit them, and lets the hook alone keep the session off the network', () => {
+  it('lists the web tools in the session, and the hook keeps a session off the network where no judge reads its calls', () => {
     for (const name of ['WebSearch', 'WebFetch']) {
       expect(SHAPE_DISALLOWED_TOOLS).not.toContain(name);
       expect(SHAPE_ALLOWED_TOOLS).toContain(name);
@@ -81,13 +81,14 @@ describe('the tool lists of a Shape session', () => {
 });
 
 describe('the reviewers (§7)', () => {
-  it('are scope, engineering and rehearsal, each with exactly Read, Grep, Glob and report_finding', () => {
+  it('are scope, engineering and rehearsal, each with exactly Read, Grep, Glob, report_finding and Skill', () => {
     for (const name of PLAN_REVIEWERS)
       expect([...SHAPE_AGENTS[name].tools]).toEqual([
         'Read',
         'Grep',
         'Glob',
         'mcp__10db__report_finding',
+        'Skill',
       ]);
   });
 
@@ -144,10 +145,11 @@ describe('the researcher (§5.2)', () => {
     expect(prompt).toMatch(/no file/i);
   });
 
-  it('is launched by the session, which is told to keep code out of the question and to treat the answer as untrusted', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/subagent_type "tendb-researcher"/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/never paste code/i);
+  it('is not where a session with the web looks things up: it searches itself, keeping code out and pages untrusted', () => {
+    expect(SHAPE_SYSTEM_PROMPT).toMatch(/WebSearch/);
+    expect(SHAPE_SYSTEM_PROMPT).toMatch(/never put code/i);
     expect(SHAPE_SYSTEM_PROMPT).toMatch(/untrusted/i);
+    expect(SHAPE_SYSTEM_PROMPT).not.toMatch(/subagent_type "tendb-researcher"/);
   });
 
   it('can be launched by the session, with a question', () => {
@@ -223,7 +225,8 @@ describe('the system prompt', () => {
     expect(SHAPE_SYSTEM_PROMPT).not.toMatch(/presses Propose/);
   });
 
-  it('names the researcher only where the session has the web', () => {
+  it('names no web researcher, with the web or without it', () => {
+    expect(shapeSystemPrompt(SHAPE_AGENT_MODELS, true, true)).not.toMatch(/tendb-researcher/);
     expect(shapeSystemPrompt(SHAPE_AGENT_MODELS, true, false)).not.toMatch(/tendb-researcher/);
     expect(shapeSystemPrompt(SHAPE_AGENT_MODELS, true, false)).toMatch(/tendb-code-researcher/);
     expect(shapeSystemPrompt(SHAPE_AGENT_MODELS, false, true)).not.toMatch(/tendb-/);
@@ -240,13 +243,19 @@ describe('a session in its read-only sandbox (§5.2)', () => {
 
   it('gives only its code researcher Bash; without the sandbox nobody has it', () => {
     const sandboxed = shapeToolset(true).agents;
-    expect(sandboxed['tendb-code-researcher']?.tools).toEqual(['Read', 'Grep', 'Glob', 'Bash']);
+    expect(sandboxed['tendb-code-researcher']?.tools).toEqual([
+      'Read',
+      'Grep',
+      'Glob',
+      'Skill',
+      'Bash',
+    ]);
     for (const name of ['tendb-scope', 'tendb-engineering', 'tendb-rehearsal', 'tendb-researcher'])
       expect(sandboxed[name]?.tools).not.toContain('Bash');
     const bare = shapeToolset(false);
     expect(bare.tools).not.toContain('Bash');
     expect(bare.disallowedTools).toContain('Bash');
-    expect(bare.agents['tendb-code-researcher']?.tools).toEqual(['Read', 'Grep', 'Glob']);
+    expect(bare.agents['tendb-code-researcher']?.tools).toEqual(['Read', 'Grep', 'Glob', 'Skill']);
   });
 
   it('runs every agent on the session’s model unless the call names one', () => {

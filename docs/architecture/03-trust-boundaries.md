@@ -976,13 +976,18 @@ front of it.
   `TMPDIR` is unset. Normally `TMPDIR` is under `/var/folders`, which Codex keeps closed.
 - **What comes along.** The instructions travel as `developerInstructions` on `thread/start` and on
   `thread/resume` (both take it in 0.167.0's protocol), since Codex loads no `AGENTS.md` in a checkout pinned
-  `untrusted` (live check L4). The setup's skill roots (the setup dir's `yours/skills` and `project/skills`, and
-  each kept plugin's `skills`) go to `skills/extraRoots/set` on the session's own app-server after the hook check
+  `untrusted` (live check L4). The setup's skill roots (the setup dir's `yours/skills` and `project/skills`,
+  each kept plugin's `skills`, and last `codex-commands`) go to `skills/extraRoots/set` on the session's own app-server after the hook check
   and before the thread starts; a root Codex refuses ends the start `sandbox_refused` with no prompt. Only that
   thread's config sets `skills.include_instructions = true` (it takes effect per thread, live); every other
   thread keeps the home's `false`. The live rows list a skill through a root of links and run node and git with
-  200 skills in the setup. Codex gets no commands, agents or plugin hooks, and same-named skills across roots
-  are not namespaced.
+  200 skills in the setup. Commands come as skills: `codex-commands/<name>/SKILL.md` carries each of the
+  project's `.claude/commands` and each kept plugin's top-level `commands/*.md` (a regular file, never a link),
+  with a one-line description naming whose command it is, since Codex expands a custom prompt only when a
+  person types it. A command named like a skill already in a root, or marked `disable-model-invocation`, is
+  left out. Agents don't come along: the lane home sets `agents.enabled = false`, since a Codex subagent shares
+  its lane's 10db MCP token (`decisions/2026-11-30-codex-plan-reviewers-run-as-sessions-10db-starts.md`), and
+  Settings › Trust says so. Codex gets no plugin hooks, and same-named skills across roots are not namespaced.
 - **Known gaps, accepted.** `write_stdin` is not seen by the hook; there is no auto-mode classifier; a project's
   `.codex/` doesn't apply to its lanes.
 

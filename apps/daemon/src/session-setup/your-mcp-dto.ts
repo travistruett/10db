@@ -1,6 +1,7 @@
 import {
   YourMcpServerState,
   YourMcpSource,
+  type McpConfigEntry,
   type TrustSwitches,
   type YourMcpServerDto,
   type YourMcpServerKey,
@@ -19,7 +20,41 @@ function codexOnlyKeys(entry: YourMcpEntry, declared: DeclaredYourServer): strin
     ...(codex.disabledTools.length === 0 ? [] : ['disabled_tools']),
     ...(codex.startupTimeoutSec === null ? [] : ['startup_timeout_sec']),
     ...(codex.toolTimeoutSec === null ? [] : ['tool_timeout_sec']),
+    ...(codex.oauth === null ? [] : ['oauth']),
+    ...(codex.scopes === null ? [] : ['scopes']),
+    ...(codex.oauthResource === null ? [] : ['oauth_resource']),
   ];
+}
+
+/** Claude Code's `oauth` keys that Codex has no key for: its issuer key needs `ema_auth`, and `xaa` is enterprise access. */
+const CLAUDE_OAUTH_CODEX_UNUSED = ['authServerMetadataUrl', 'xaa'] as const;
+
+/** A remote server's sign-in settings as Settings shows them: public values only, never a secret. */
+function oauthShown(
+  remote: Extract<DeclaredYourServer, { transport: 'http' | 'sse' }>,
+): McpConfigEntry[] {
+  if (remote.oauth !== null)
+    return Object.entries(oauthText(remote.oauth)).map(([name, value]) => ({ name, value }));
+  const { oauth, scopes, oauthResource } = remote.codex;
+  return [
+    ...(oauth?.clientId === undefined ? [] : [{ name: 'client_id', value: oauth.clientId }]),
+    ...(oauth?.callbackPort === undefined
+      ? []
+      : [{ name: 'callback_port', value: String(oauth.callbackPort) }]),
+    ...(oauth?.callbackUrl === undefined
+      ? []
+      : [{ name: 'callback_url', value: oauth.callbackUrl }]),
+    ...(scopes === null ? [] : [{ name: 'scopes', value: scopes.join(' ') }]),
+    ...(oauthResource === null ? [] : [{ name: 'oauth_resource', value: oauthResource }]),
+  ];
+}
+
+/** The sign-in settings a server's file sets that Codex sessions don't get, by name. */
+function codexUnused(declared: DeclaredYourServer): string[] {
+  if (declared.transport === 'stdio') return [];
+  const { oauth } = declared;
+  if (oauth === null) return [...declared.codex.unused];
+  return CLAUDE_OAUTH_CODEX_UNUSED.filter((name) => oauth[name] !== undefined);
 }
 
 /**
@@ -92,9 +127,8 @@ export function yourMcpServerDtos(args: {
                 ...(remote.bearerTokenVar === null ? [] : ['Authorization']),
               ]),
             ].sort(),
-      oauth: remote?.oauth
-        ? Object.entries(oauthText(remote.oauth)).map(([name, value]) => ({ name, value }))
-        : [],
+      oauth: remote === null ? [] : oauthShown(remote),
+      codexUnused: declared === null ? [] : codexUnused(declared),
       shownEnv: declared === null ? [] : shownEnvOf(declared),
       configHash: entry.configHash,
       state,

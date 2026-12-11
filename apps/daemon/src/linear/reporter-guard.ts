@@ -333,6 +333,11 @@ export function runToolNames(run: Readonly<ReporterRun>): string[] {
   return [...run.linearPrefixes.flatMap((prefix) => linear.map((tool) => prefix + tool)), ...tenDb];
 }
 
+/** Whether a claude.ai connector's name is the Linear one's, for when no connector list was read. */
+export function isLinearConnector(name: string): boolean {
+  return `mcp__${mcpToolPrefix(name)}__` === CONNECTOR_PREFIX;
+}
+
 /**
  * The tool-name prefixes (`mcp__<server>__`) Linear's tools carry. Claude and Codex both name a server's
  * tool `mcp__<server>__<tool>` (the Codex hook's name is split the same way in `codex-refused-calls.ts`),

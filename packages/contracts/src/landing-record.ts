@@ -32,6 +32,13 @@ export const LandedPullRequest = z.object({
 export type LandedPullRequest = z.infer<typeof LandedPullRequest>;
 
 /**
+ * The check a landing's work was judged by, and how long it took. A pull request's is its required
+ * checks, whose whole duration is null when one of them says no start and finish.
+ */
+export const LandingCheck = GateCheckDetail.extend({ durationMs: z.int().min(0).nullable() });
+export type LandingCheck = z.infer<typeof LandingCheck>;
+
+/**
  * What landed for one run, what was checked and approved, and whether the landing is verified: the
  * check was green on the commit and base that landed, and the work landed is the work approved.
  */
@@ -46,7 +53,7 @@ export const LandingDetail = z.object({
   approvedSha: z.string().nullable(),
   /** The run's newest own commit at landing; null when the run has none. */
   workTip: z.string().nullable(),
-  check: GateCheckDetail.nullable(),
+  check: LandingCheck.nullable(),
   checkGreen: z.boolean().nullable(),
   pr: LandedPullRequest.nullable(),
   verified: z.boolean(),

@@ -20,6 +20,7 @@ import {
   getClaimHolderRun,
   listActiveProjects,
   listLivePasses,
+  mergeWaitBatchIds,
   readQueuedRuns,
   type AccountRow,
   type ClaimAsk,
@@ -31,7 +32,7 @@ import {
   type WorkstreamRow,
 } from '@10db/db';
 import { ownedScopeOf, type VerifierCapabilities } from '../acceptance';
-import { copySlots, type CopySlots } from '../delivery';
+import { copySlots, mergeBlockers, type CopySlots } from '../delivery';
 import { openFailedCardTitle, prerequisiteHasCard } from '../inbox';
 import { parksReader, queuingPairsReader, type ClaimPark } from '../mcp';
 import { startWait } from '../runner';
@@ -68,6 +69,8 @@ export interface TickReads {
   startsAfter(id: WorkstreamId): Date | null;
   /** What the task's dependencies still wait for; empty for a task with none, which reads nothing. */
   dependencyWaits(taskId: TaskId): readonly DependencyWait[];
+  /** What a batch held for a merge waits for; empty for a batch that is not held. */
+  mergeWaits(batchId: BatchId | null): readonly DependencyWait[];
   /** Whether an open card speaks for what waits on the prerequisite (its failure card, or its own). */
   carded(projectId: ProjectId, prerequisiteId: TaskId): boolean;
   /** Who takes the project's Most Tasks at Once among its local copies. */
@@ -114,6 +117,8 @@ export function createTickReads(
   const cards = new Map<TaskId, string | null>();
   const waits = new Map<TaskId, readonly DependencyWait[]>();
   const carded = new Map<TaskId, boolean>();
+  let held: ReadonlySet<BatchId> | null = null;
+  const blockers = new Map<BatchId, readonly DependencyWait[]>();
   const slots = new Map<ProjectId, CopySlots>();
   const startsAfter = new Map<WorkstreamId, Date | null>();
   const caps = new Map<ProjectId, VerifierCapabilities | null>();
@@ -150,6 +155,13 @@ export function createTickReads(
       if (!read.dependents.has(taskId)) return [];
       const known = waits.get(taskId) ?? dependencyWaits(db, taskId);
       waits.set(taskId, known);
+      return known;
+    },
+    mergeWaits(batchId) {
+      held ??= new Set(mergeWaitBatchIds(db));
+      if (batchId === null || !held.has(batchId)) return [];
+      const known = blockers.get(batchId) ?? mergeBlockers(db, batchId);
+      blockers.set(batchId, known);
       return known;
     },
     carded(projectId, prerequisiteId) {

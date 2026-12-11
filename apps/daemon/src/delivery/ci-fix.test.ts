@@ -397,6 +397,121 @@ describe('one check failing for one cause on several pull requests', () => {
   });
 });
 
+/**
+ * Fails `ci-ok`, a required check that only sums up the other jobs of its run, on the base: in run
+ * `runId`, because `failed` failed behind it printing `log`.
+ */
+function baseFails(runId: string, failed: string, log: string): void {
+  const gate = `${runId}0`;
+  const behind = `${runId}1`;
+  h.gh.baseNotGreen.set('ci-ok', 'failing');
+  h.gh.baseFailedJobs.set('ci-ok', { runId, jobId: gate });
+  h.gh.runJobs.set(runId, [
+    { ...job('ci-ok', gate), runId },
+    { ...job(failed, behind), runId },
+  ]);
+  h.gh.setJobLog(behind, { kind: 'ready', log });
+}
+
+/** The same of the pull request, in run 1; each attempt has job ids of its own. */
+function prFails(prUrl: string, attempt: 7 | 8, failed: string, log: string): void {
+  const gate = `${String(attempt)}0`;
+  const behind = `${String(attempt)}1`;
+  h.gh.runJobs.set('1', [job('ci-ok', gate), job(failed, behind)]);
+  h.gh.setJobLog(gate, { kind: 'ready', log: 'A job failed\n' });
+  h.gh.setJobLog(behind, { kind: 'ready', log });
+  fails(prUrl, job('ci-ok', gate));
+}
+
+const failedTest = 'FAILED tests/test_orders.py::test_total\n';
+const staleSchema = 'error: the OpenAPI schema is stale\n';
+const waitNotice = (root: BatchDto) =>
+  getBatch(h.store.db, root.id).notices.find((n) => n.key.startsWith('checks-waiting-on-base:'));
+
+describe('a required check that sums up other jobs and fails on the base too', () => {
+  it('is fixed on the pull request when another job failed behind it', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    baseFails('9', 'backend-tests (4)', failedTest);
+    prFails(prUrl, 7, 'backend-static', staleSchema);
+    const w = watcher();
+
+    await begin(w);
+    prFails(prUrl, 8, 'backend-static', staleSchema);
+    await round(w);
+
+    expect(fixBatches(root)).toHaveLength(1);
+    expect(waitNotice(root)).toBeUndefined();
+  });
+
+  it('is waited for while the base fails the same job for the same cause, naming both', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    const caughtUp: string[] = [];
+    const w = watcher({
+      landing: {
+        catchUp: () => undefined,
+        lineBusyNow: () => null,
+        lineBusy: () => Promise.resolve({ kind: 'free' } as const),
+        retryMerge: () => undefined,
+        restartCi: () => true,
+        catchUpToBase: (id) => {
+          caughtUp.push(id);
+          return true;
+        },
+      },
+    });
+    baseFails('9', 'backend-tests (4)', failedTest);
+    prFails(prUrl, 7, 'backend-tests (4)', failedTest);
+
+    await begin(w);
+    await round(w);
+    expect(h.gh.reruns).toEqual([]);
+    expect(fixBatches(root)).toEqual([]);
+    expect(waitNotice(root)?.line).toBe(
+      'backend-tests (4) also fails on main; 10db started no fix and waits for main',
+    );
+    expect(waitNotice(root)?.body).toContain('FAILED tests/test_orders.py::test_total');
+
+    // The base moves on to another failure: merging it in would not help this head.
+    baseFails('10', 'lint', 'error: unused import\n');
+    await round(w);
+    expect(caughtUp).toEqual([]);
+    expect(waitNotice(root)).toBeUndefined();
+  });
+
+  it('is fixed when its own job fails another way beside a job failing the same on both', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    const advisory = 'GHSA-1234-5678-9abc: lodash is vulnerable\n';
+    h.gh.baseNotGreen.set('lint', 'failing');
+    h.gh.baseFailedJobs.set('lint', { runId: '9', jobId: '90' });
+    h.gh.runJobs.set('9', [
+      { ...job('lint', '90'), runId: '9' },
+      { ...job('audit', '91'), runId: '9' },
+    ]);
+    h.gh.setJobLog('90', { kind: 'ready', log: 'error: unused import\n' });
+    h.gh.setJobLog('91', { kind: 'ready', log: advisory });
+    const prLint = (attempt: 7 | 8) => {
+      const own = `${String(attempt)}0`;
+      const audit = `${String(attempt)}1`;
+      h.gh.runJobs.set('1', [job('lint', own), job('audit', audit)]);
+      h.gh.setJobLog(own, { kind: 'ready', log: 'error: missing semicolon\n' });
+      h.gh.setJobLog(audit, { kind: 'ready', log: advisory });
+      fails(prUrl, job('lint', own));
+    };
+    prLint(7);
+    const w = watcher();
+
+    await begin(w);
+    prLint(8);
+    await round(w);
+
+    expect(fixBatches(root)).toHaveLength(1);
+    expect(waitNotice(root)).toBeUndefined();
+  });
+});
+
 describe('a refused fix cut', () => {
   it('stops fixing with no_cut, in the write that deletes the batch, and makes no second fix', async () => {
     const { batch: root } = await shipped(h);

@@ -1,9 +1,9 @@
-import { QueryClient } from '@tanstack/react-query';
 import { StrictMode, Suspense, use } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
 import { resolveConnection } from './daemon/connection';
 import type { ConnectingState } from './daemon/provider';
+import { DaemonQueryClient } from './daemon/query-client';
 import { HostStateLoading } from './hosts/host-state-loading';
 import { HostStateUnreadable } from './hosts/host-state-unreadable';
 import { hostsAvailable, readHostState } from './hosts/host-store';
@@ -39,7 +39,7 @@ function content(shown: Shown) {
       return (
         <App
           router={createAppRouter()}
-          queryClient={new QueryClient()}
+          queryClient={new DaemonQueryClient()}
           resolve={resolveConnection}
           connectingScreen={Unreachable}
         />
@@ -49,7 +49,7 @@ function content(shown: Shown) {
       return (
         <App
           router={createAppRouter()}
-          queryClient={new QueryClient()}
+          queryClient={new DaemonQueryClient()}
           resolve={resolveConnection}
         />
       );

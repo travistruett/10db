@@ -185,6 +185,7 @@ import {
   createConventionReader,
   createLinearReconciler,
   createLinearReporter,
+  createLinearStartGate,
   loopLinkHolderOf,
   queueIssueCheck,
   rereadLoopRuns,
@@ -343,6 +344,7 @@ import {
   settleClosedPass,
   copyIdForBatch,
   subscribeCopyQueue,
+  subscribeMergeWaits,
   subscribeKeptWorkLanding,
   subscribeLaneBranchSweep,
   subscribePassSettles,
@@ -4258,6 +4260,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // recovery left a waiting copy as it was, so one whose room opened while the daemon was down goes on.
   const unsubscribeCopyQueue = subscribeCopyQueue(bus, starter);
   starter.advanceCopyQueue();
+  // A batch held for a merge is cut once the merge is read, and once now, for one read while the
+  // daemon was down.
+  const unsubscribeMergeWaits = subscribeMergeWaits(bus, starter);
+  starter.advanceMergeWaits();
   // A pass that closes unsettled gets its Move card, and each closed pass is looked at again; a
   // started task's saved work goes once its work lands.
   const unsubscribePassSettles = subscribePassSettles(bus, delivery);
@@ -4484,28 +4490,29 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       deliver: (taskId, messageId, how) => createdRunner.deliverMessage(taskId, messageId, how),
     },
   });
-  const { appMcpPlan, projectMcpServers, ...trust } = createTrustServices({
-    state,
-    precedents,
-    builderHome,
-    laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
-    worktreeBase: worktreeRoot,
-    login: {
-      configDir: () => launcher.loginConfigDir(),
-      codexHome: () => launcher.loginCodexHome(),
-    },
-    laneSandbox,
-    adapter,
-    judge,
-    log: logger.child({ component: 'trust' }),
-    loginEnv: () => launcher.projectEnv(),
-  });
+  const { appMcpPlan, signInPlans, projectMcpServers, connectorsOff, ...trust } =
+    createTrustServices({
+      state,
+      precedents,
+      builderHome,
+      laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
+      worktreeBase: worktreeRoot,
+      login: {
+        configDir: () => launcher.loginConfigDir(),
+        codexHome: () => launcher.loginCodexHome(),
+      },
+      laneSandbox,
+      adapter,
+      judge,
+      log: logger.child({ component: 'trust' }),
+      loginEnv: () => launcher.projectEnv(),
+    });
   const mcpSignIns = createMcpSignIns({
     state,
     adapter,
     launcher,
     clock,
-    plan: appMcpPlan,
+    plans: signInPlans,
     logger: logger.child({ component: 'mcp-sign-ins' }),
   });
   const linearSignIns = createLinearSignIns({
@@ -4513,6 +4520,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     plan: appMcpPlan,
     mcpSignIns,
     connectorNames: (account) => adapter.cachedConnectorNames?.(account),
+    connectorsOff,
   });
   const figmaSignIns = createFigmaSignIns({
     state,
@@ -5099,6 +5107,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     notices: createAutoStartNotices({ state }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
     copyUnfit: (project, task) => starter.copyUnfit(project, task),
+    linearGate: createLinearStartGate({
+      state,
+      clock,
+      logger: logger.child({ component: 'linear-start' }),
+      check: (taskId) => linearReporter.startCheck(taskId),
+    }),
     // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.
     start: (task) => {
       const own = { selfStarted: true, pulled: true };
@@ -5990,8 +6004,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const loginStopped = accountService.stop().catch((error: unknown) => {
         logger.warn({ err: error }, 'could not stop the sign-in');
       });
+      // An account probe under way gives up on its agent, so the waits on `preparer.idle()` below stay short.
+      preparer.stop();
       unsubscribeShip();
       unsubscribeCopyQueue();
+      unsubscribeMergeWaits();
       unsubscribeLinearEvents();
       unsubscribeIssueMatches();
       unsubscribePassSettles();

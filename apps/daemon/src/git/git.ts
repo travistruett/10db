@@ -32,6 +32,7 @@ import {
 } from './checkout-trust';
 import { parseScopedConfig, type ConfigEntry } from './config-trust';
 import { hasConflictMarkers, resolveAddedLines } from './conflict-text';
+import { hooksFoldersOf } from './hooks-path';
 import { equalOrUnder, insideAny, isPlainDirectory, samePath, surelyInside } from './lane-writable';
 import {
   branchOfRef,
@@ -714,14 +715,6 @@ export interface Git extends ChatGit {
    */
   changedPaths(repo: string, only?: readonly string[]): Promise<string[]>;
   /**
-   * What `changedPaths` lists, each with how it differs from HEAD (`M` changed, `D` deleted, `?` untracked),
-   * sorted by path and cut at `max`; `more` counts the rest. Read against a private index, as it is.
-   */
-  changedEntries(
-    repo: string,
-    max: number,
-  ): Promise<{ entries: { path: string; status: 'M' | 'D' | '?' }[]; more: number }>;
-  /**
    * The untracked and ignored entries of the checkout, as `git status` lists them (an ignored folder once,
    * ending in `/`), in its order, at most `max`. Read against a private index, as `changedPaths` is.
    */
@@ -749,6 +742,11 @@ export interface Git extends ChatGit {
   changedFilesSince(repo: string, base: string, without?: string | null): Promise<string[]>;
   /** Files whose committed content differs between `base` and `tip`, sorted; nothing uncommitted. */
   filesChangedBetween(repo: string, base: string, tip: string): Promise<string[]>;
+  /**
+   * The repository-relative folders `core.hooksPath` names as the builder's own git reads it (the daemon's
+   * override left out), or none when it is unset or points outside the repository.
+   */
+  hooksFolders(repo: string): Promise<string[]>;
   /**
    * Commits on `tip` (HEAD unless named) since `base`, oldest first, following first parents: a merge
    * that brought another branch in is listed, the commits it brought are not.
@@ -5608,37 +5606,6 @@ export function createGit(opts: GitOptions = {}): Git {
     async changedPaths(repo, only) {
       return changes(await pinned(repo), only);
     },
-    async changedEntries(repo, max) {
-      const c = await pinned(repo);
-      const tip = await revParse(c, 'HEAD^{commit}');
-      const out = await withPrivateIndex(c, tip, (env) =>
-        git(
-          c,
-          [
-            'status',
-            '--porcelain=v1',
-            '-z',
-            '--untracked-files=all',
-            '--ignore-submodules=all',
-            '--no-renames',
-          ],
-          { env },
-        ),
-      );
-      const all = out
-        .split('\0')
-        .filter((entry) => entry !== '' && !isCopyRunState(entry.slice(0, 2), entry.slice(3)))
-        .map((entry) => ({
-          path: entry.slice(3),
-          status: entry.startsWith('??')
-            ? ('?' as const)
-            : entry[1] === 'D'
-              ? ('D' as const)
-              : ('M' as const),
-        }))
-        .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-      return { entries: all.slice(0, max), more: Math.max(0, all.length - max) };
-    },
     async untrackedAndIgnored(repo, max) {
       const c = await pinned(repo);
       const tip = await revParse(c, 'HEAD^{commit}');
@@ -5759,6 +5726,14 @@ export function createGit(opts: GitOptions = {}): Git {
         .split('\0')
         .filter(Boolean)
         .sort();
+    },
+    async hooksFolders(repo) {
+      const c = await pinned(repo);
+      // The `command` scope is the daemon's own `-c`; the last of the rest is the one git would use.
+      const set = (await configEntries(c))
+        .filter((entry) => entry.scope !== 'command' && entry.name === 'core.hookspath')
+        .at(-1);
+      return hooksFoldersOf(set?.value ?? null, c.real, c.dirs.commonDir);
     },
     async commitsSince(repo, base, tip = 'HEAD') {
       return (

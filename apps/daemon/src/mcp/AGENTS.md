@@ -120,6 +120,15 @@
   is filed with no card, whatever its size, kinds, batch ask, step count or `ProposalFiled` setting; only `needsFiles`
   cards it, and an ask answered Not Now stays held
   (`decisions/2026-12-06-a-lanes-prerequisite-is-filed-whatever-its-kinds.md`).
+- A prerequisite a chain can't make is asked of the builder once, filing nothing
+  (`decisions/2026-12-11-a-chain-of-prerequisites-asks-the-builder-once.md`): `chainStop` (`prerequisite-chain.ts`)
+  stops one whose lane task is itself auto-filed, or that repeats a missing path or a title (0.65) of the lane task or
+  an open task waiting on it (`ancestorsOf`); `needsBuilder` stops any `new_task`. The stop runs after `needsFiles`;
+  a join to a task in the chain is skipped. `raiseChainQuestion` (`chain-question.ts`) raises one question folded by
+  `prerequisite-chain:<laneTaskId>`, assumes nothing (`recordAssumption`), carries `lanePrerequisiteDetail` so
+  File It as a Task files it, resolves the proposal rejected with no proposal card (so Not Now matching never sees
+  it), and calls `away.block` after commit so the run holds on the card. `ask_human` runs the same check when its
+  assumed option would file a new prerequisite, and then assumes nothing.
 - After the judge, every `new_task` asks `findTitleRepeat` (`title-repeat.ts`, no model call): the task's own waiting
   proposals and the open tasks filed for it match at 0.65 title overlap, other open tasks and other lanes' waiting
   proposals at 0.9, the last never for a prerequisite. A prerequisite that matches its own waiting card is filed and

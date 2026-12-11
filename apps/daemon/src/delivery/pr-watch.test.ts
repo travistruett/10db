@@ -2,6 +2,7 @@ import {
   findOpenByFoldKey,
   getBatch,
   insertBatch,
+  insertEvidence,
   insertWorkstream,
   landingOf,
   listEventsAfter,
@@ -13,7 +14,10 @@ import {
 } from '@10db/db';
 import {
   BuilderOwns,
+  EvidenceKind,
   FixBatchKind,
+  LandingRoute,
+  OWNED_MEASURE_NOTE,
   type BatchId,
   type ProjectId,
   type WorkstreamId,
@@ -21,6 +25,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { waitFor } from '../../test/fixtures';
+import { ownedScopeOf } from '../acceptance';
 import { decidedByBuilder } from '../inbox';
 import { ManualClock } from '../clock';
 import { GhError, PrState, type CheckRollupItem, type Gh, type RequiredChecks } from '../github';
@@ -28,6 +33,7 @@ import { prCardKey } from './cards';
 import { raiseIn } from './context';
 import { createPrWatch, subscribePrWatch, type PrWatch } from './index';
 import { baseNotices } from './notices';
+import { measurementsOfRuns } from './pr-measurements';
 
 const INTERVAL = 120_000;
 
@@ -886,8 +892,8 @@ describe('the required checks of a pull request', () => {
   }
 
   /** A finished run of a task in `batch`. */
-  function doneRun(batch: BatchId, title: string): WorkstreamId {
-    const task = h.addTask(title);
+  function doneRun(batch: BatchId, title: string, acceptanceCriteria?: string[]): WorkstreamId {
+    const task = h.addTask(title, acceptanceCriteria === undefined ? {} : { acceptanceCriteria });
     const ws = h.state.write((ctx) =>
       insertWorkstream(ctx, task.id, {
         first: { model: 'claude-sonnet-5-5', effort: 'medium' },
@@ -925,6 +931,7 @@ describe('the required checks of a pull request', () => {
       failing: [],
       pending: [],
       cancelled: [],
+      runs: [{ name: 'Build', skipped: false, startedAt: 1_000, completedAt: 91_000 }],
     });
     h.gh.setState(root.prUrl, 'MERGED');
     const w = watcher();
@@ -935,7 +942,7 @@ describe('the required checks of a pull request', () => {
     expect(landing(first)).toMatchObject({
       route: 'pull_request',
       landedSha: 'merge-abc',
-      check: null,
+      check: { head: 'abc', durationMs: 90_000, phases: [{ name: 'Build', seconds: 90 }] },
       pr: { headSha: 'abc', required: { state: 'passing', head: 'abc' } },
     });
     expect(landing(never)).toBeNull();
@@ -957,6 +964,67 @@ describe('the required checks of a pull request', () => {
     await round(w);
     expect(landing(second)).not.toBeNull();
     expect(reportedMerge()).toBe(mergedAt);
+
+    // 10db times the project by its pull request landings, passing over a newer one made locally.
+    const merged = landing(first);
+    if (merged?.check == null) throw new Error('no timed landing');
+    const timed = merged.check;
+    const local = { ...merged, route: LandingRoute.Lane, pr: null };
+    h.state.write((ctx) =>
+      insertEvidence(ctx, {
+        workstreamId: never,
+        kind: EvidenceKind.Landing,
+        command: null,
+        exitCode: null,
+        logPath: null,
+        commitShas: [],
+        summary: 'landed locally',
+        detail: { ...local, check: { ...timed, durationMs: 1, phases: [] } },
+      }),
+    );
+    expect(ownedScopeOf(h.store.db, h.project.id)).toEqual({ phases: ['build'], whole: true });
+
+    // The pull request body says 10db measures only what the run's acceptance read left to it.
+    const bound = 'the full check takes no more than 1h';
+    const asked = 'the PR shows spawns per minute';
+    const done = doneRun(root.id, 'Read', [bound, asked]);
+    // A failed run that ships anyway records no landing, so 10db times nothing of it.
+    const task = h.addTask('Cut short', { acceptanceCriteria: [bound, asked] });
+    const failed = h.state.write((ctx) =>
+      insertWorkstream(ctx, task.id, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        batchId: root.id,
+      }),
+    ).id;
+    h.settle(failed, 'FAILED');
+    for (const workstreamId of [done, failed])
+      h.state.write((ctx) =>
+        insertEvidence(ctx, {
+          workstreamId,
+          kind: EvidenceKind.Acceptance,
+          command: null,
+          exitCode: null,
+          logPath: null,
+          commitShas: [],
+          summary: 'read',
+          detail: {
+            criteria: [
+              { criterion: bound, verdict: 'unread', note: OWNED_MEASURE_NOTE },
+              { criterion: asked, verdict: 'not_met', note: 'no numbers' },
+            ],
+            unasked: null,
+            sentBack: false,
+            reviewFollows: false,
+            tryIt: false,
+            atLanding: false,
+          },
+        }),
+      );
+    expect(measurementsOfRuns(h.store.db, [done, failed])).toStrictEqual([
+      { task: 'Read', criterion: bound, record: null, atLanding: true },
+      { task: 'Read', criterion: asked, record: null },
+      { task: 'Cut short', criterion: asked, record: null },
+    ]);
   });
 
   it('stores the required checks of an open pull request on its root batch, reads a pull request shared by two batches once per round, and records its status on both', async () => {

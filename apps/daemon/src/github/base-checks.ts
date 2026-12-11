@@ -21,6 +21,21 @@ export type BaseCheckState = (typeof BaseCheckState)[keyof typeof BaseCheckState
 /** The checks of a base branch that are not green, by name; a green one is absent. */
 export type BaseChecks = ReadonlyMap<string, BaseCheckState>;
 
+/** An Actions job and the run it is in. */
+export interface BaseJob {
+  readonly runId: string;
+  readonly jobId: string;
+}
+
+export interface BaseStatus {
+  readonly checks: BaseChecks;
+  /**
+   * The job that failed each check not green whose last finished result is a failure, by check name,
+   * a newer run still going or not. A check that is no Actions job has none.
+   */
+  readonly failedJobs: ReadonlyMap<string, BaseJob>;
+}
+
 /** `GET /repos/{repo}/commits/{sha}/check-runs`. */
 export const CommitCheckRunsView = z.object({
   check_runs: z.array(
@@ -29,6 +44,7 @@ export const CommitCheckRunsView = z.object({
       status: z.string(),
       conclusion: z.string().nullable(),
       check_suite: z.object({ id: z.number() }).nullish(),
+      details_url: z.string().nullish(),
     }),
   ),
 });
@@ -81,7 +97,11 @@ function resultOf(check: CommitCheckRun, run: BranchWorkflowRun | undefined): Re
 export function judgeBaseChecks(
   commits: readonly { readonly sha: string; readonly checks: readonly CommitCheckRun[] }[],
   runs: readonly BranchWorkflowRun[],
-): BaseChecks {
+): {
+  readonly checks: BaseChecks;
+  /** The link of the check run behind each failure `BaseStatus.failedJobs` names. */
+  readonly failedLinks: ReadonlyMap<string, string>;
+} {
   const bySuite = new Map(runs.map((run) => [run.check_suite_id, run]));
   const runOf = (check: CommitCheckRun) =>
     check.check_suite == null ? undefined : bySuite.get(check.check_suite.id);
@@ -103,10 +123,10 @@ export function judgeBaseChecks(
     workflows.set(check.name, known);
   }
   const perCommit = commits.map(({ sha, checks }) => {
-    const results = new Map<string, Result>();
-    const say = (name: string, result: Result): void => {
+    const results = new Map<string, { readonly result: Result; readonly link: string | null }>();
+    const say = (name: string, result: Result, link: string | null = null): void => {
       const said = results.get(name);
-      if (said === undefined || result > said) results.set(name, result);
+      if (said === undefined || result > said.result) results.set(name, { result, link });
     };
     const listed = new Set<string>();
     for (const check of checks) {
@@ -114,7 +134,7 @@ export function judgeBaseChecks(
       if (run !== undefined && replaced(run)) continue;
       listed.add(check.name);
       const result = resultOf(check, run);
-      if (result !== null) say(check.name, result);
+      if (result !== null) say(check.name, result, check.details_url ?? null);
     }
     // A run with no check run for a job yet (queued behind another, or waiting on earlier jobs).
     for (const run of runs) {
@@ -128,19 +148,25 @@ export function judgeBaseChecks(
     return results;
   });
   const judged = new Map<string, BaseCheckState>();
+  const failedLinks = new Map<string, string>();
   for (const name of workflows.keys()) {
     let pending = false;
     let finished: Result | undefined;
+    let link: string | null = null;
     for (const results of perCommit) {
-      const result = results.get(name);
-      if (result === Result.Pending) pending = true;
-      else finished = result;
+      const said = results.get(name);
+      if (said?.result === Result.Pending) pending = true;
+      else if (said !== undefined) {
+        finished = said.result;
+        link = said.link;
+      }
       if (finished !== undefined) break;
     }
     if (finished === Result.Passed) continue;
+    if (finished === Result.Failed && link !== null) failedLinks.set(name, link);
     if (pending) judged.set(name, BaseCheckState.Checking);
     else if (finished === Result.Failed) judged.set(name, BaseCheckState.Failing);
     else if (finished === Result.Cancelled) judged.set(name, BaseCheckState.Cancelled);
   }
-  return judged;
+  return { checks: judged, failedLinks };
 }
