@@ -61,8 +61,9 @@ exceptions and judgments:
   still unmerged plus those an earlier `git add` resolved (the index's resolve-undo entries), so a
   retry passes too. Leaving one out, naming none, leaving markers, or a path staged after the merge
   stopped that the merge didn't bring in denies. Where a bare push (above) couldn't tell its
-  directory, a CDPATH `cd src` among those, such a commit asks and reads no index; one with nothing
-  added is still denied. Codex's rules never stop a bare commit.
+  directory, a CDPATH `cd src` among those, such a commit asks and reads no index, so other staged
+  work does not deny it there: whoever answers checks the index (a subagent, or away, denies). One
+  with nothing added is still denied. Codex's rules never stop a bare commit.
 - The Claude guard compares an absolute path by its real path, so `/tmp/x` and `/private/tmp/x`,
   or a path through any other symlink, name the same file.
 - Inside a subagent (the hook input carries `agent_id`), where nobody can answer, every ask in the

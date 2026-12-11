@@ -1473,8 +1473,9 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
     }
     if (git && !elsewhere) {
       const a = git.args;
-      // Where a bare push or a whole-index commit takes from: where the command line's `cd` and
-      // `-C` lead. Null when a cd or retargeting can't be read, and then neither rule guesses.
+      // Where git runs, as the command line's `cd` and `-C` say. Null when a cd or retargeting can't
+      // be read, and then neither a bare push nor a whole-index commit guesses. The commit rule's
+      // index lookup does not follow `-C`.
       const knownDir = touchedDirectory && GIT_REPOSITORY_VARIABLE.test(whole) ? null : runDir;
       if (
         a.some(isNoVerify) ||
@@ -1558,7 +1559,7 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
           // Which index this takes can't be told, so none is read. With nothing added in this
           // command it is denied, as it is in any directory.
           const instead =
-            "Write the cd as ./<dir> or an absolute path, or name the paths: git commit -m '...' -- <path> <path>.";
+            "Let the guard read the directory (any cd as ./<dir> or an absolute path; no $variables, pushd, source, eval, --git-dir or GIT_DIR), or, outside a merge, name the paths: git commit -m '...' -- <path> <path>.";
           verdicts.push(
             addedPaths.length === 0
               ? { decision: 'deny', reason: `This commit would take the whole index. ${instead}` }
