@@ -108,6 +108,10 @@ describe('the Linear comment writer', () => {
         disabledTools: [],
         startupTimeoutSec: null,
         toolTimeoutSec: null,
+        oauth: null,
+        scopes: null,
+        oauthResource: null,
+        unused: [],
       },
     });
     const linear = 'https://mcp.linear.app/mcp';

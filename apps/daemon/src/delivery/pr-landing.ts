@@ -20,13 +20,15 @@ import {
   type WorkstreamRow,
 } from '@10db/db';
 import type { Git } from '../git';
+import type { RequiredRun } from '../github';
 import { leftOut, members } from './batch-members';
 import { fixesOf } from './ci-stop';
 import { landingDetailOf, reviewReadingOf, workTipOf } from './landing-record';
+import { checkOfRequiredRuns } from './pr-check';
 import { ownWork, runCommits } from './run-commits';
 
 // What a merged pull request records for its runs: the merge commit, the head its required checks
-// judged, and whether those checks passed. Merged with the required checks passing is verified.
+// judged, whether those checks passed and how long they took. Merged with them passing is verified.
 
 /**
  * The shipped fix batches that landed on the root's own pull request: a closed or failed fix batch's
@@ -78,6 +80,8 @@ export async function pullRequestLandingDetails(
     readonly root: BatchDto;
     /** The required checks as the read with the merge found them, at the merged head; null when unread. */
     readonly required: RequiredChecksDto | null;
+    /** When each of those checks ran; null unless the read found them passing. */
+    readonly runs: readonly RequiredRun[] | null;
     readonly read: {
       readonly url: string;
       readonly headSha: string;
@@ -101,6 +105,11 @@ export async function pullRequestLandingDetails(
     required,
   };
   const requiredGreen = requiredGreenOf(input.required, { headSha: read.headSha });
+  // Only checks that passed on what merged time it: a run cut short says nothing of how long they take.
+  const check =
+    requiredGreen === true && input.runs !== null
+      ? checkOfRequiredRuns(input.runs, read.headSha)
+      : null;
   const out = new Map<WorkstreamId, LandingDetail>();
   for (const id of runs) {
     const row = getWorkstreamRow(deps.db, id);
@@ -116,7 +125,7 @@ export async function pullRequestLandingDetails(
         review: reviewReadingOf(row.steps),
         workTip,
         workUnreadable: unreadable,
-        check: null,
+        check,
         checkGreen: null,
         requiredGreen,
         pr,

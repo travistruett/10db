@@ -29,9 +29,6 @@ const SOURCE_LABELS: Readonly<Record<YourMcpSource, string>> = {
   [YourMcpSource.Plugin]: 'a plugin',
 };
 
-/** The `oauth` keys Claude Code reads that Codex has no key for. */
-const CODEX_UNUSED_OAUTH = ['authServerMetadataUrl', 'xaa'];
-
 const COULDNT_READ = "Couldn't read whether it's signed in.";
 
 /** What the server does when a session starts it: the command and arguments, or the url. */
@@ -145,9 +142,6 @@ function SignIns({
 
 /** What a server sets, sends and filters, one dimmed line each. */
 function ServerFacts({ server }: { readonly server: YourMcpServerDto }) {
-  const codexUnused = server.oauth
-    .map((entry) => entry.name)
-    .filter((name) => CODEX_UNUSED_OAUTH.includes(name));
   const lines: ReactNode[] = [
     server.transport === null ? null : runs(server),
     server.envNames.length === 0 ? null : `Sets ${server.envNames.join(', ')}`,
@@ -155,7 +149,9 @@ function ServerFacts({ server }: { readonly server: YourMcpServerDto }) {
     server.oauth.length === 0
       ? null
       : `Signs in with OAuth: ${server.oauth.map((e) => `${e.name}=${e.value}`).join(', ')}`,
-    codexUnused.length === 0 ? null : `Codex sessions don't use: ${codexUnused.join(', ')}`,
+    server.codexUnused.length === 0
+      ? null
+      : `Codex sessions don't use: ${server.codexUnused.join(', ')}`,
     server.headerNames.length === 0 ? null : `Sends headers ${server.headerNames.join(', ')}`,
     server.cwd === null ? null : `Starts in ${server.cwd}`,
     server.enabledTools === null ? null : `Only tools: ${server.enabledTools.join(', ')}`,

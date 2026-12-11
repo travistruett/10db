@@ -16,14 +16,13 @@ import {
   ToolCallStatus,
   type LinearLinkResult,
   type AccountId,
+  type AutoStartHold,
   type ConversationId,
   type LinearPostDto,
   type LinearPostId,
   type LinearIssueStatuses,
   type LinearConventionRead,
   type LinearReporterSettings,
-  type LinearSignInRowDto,
-  type LinearSignInsDto,
   type ProjectId,
   parseItemBody,
   type ReportLinearPostInput,
@@ -101,6 +100,8 @@ import {
   linearCalls,
   reachOutcome,
   reportingAccount,
+  type LinearSignInReads,
+  type LinearSignInRow,
 } from './reporter-reach';
 import { NOTHING_GIVEN, unrecordedReason } from './unrecorded-reason';
 import {
@@ -115,7 +116,7 @@ import {
   type StatusMove,
 } from './reporter-status';
 import { conventionReadOf, reporterSettings, reporterSettingsKey } from './reporter-settings';
-import { noLinearCall, signInNeeded } from './sign-in-needed';
+import { connectorOffHeld, noLinearCall, signInNeeded } from './sign-in-needed';
 import {
   SNAPSHOT_FIRST_LINE,
   SNAPSHOT_MAX_READS,
@@ -130,6 +131,7 @@ import {
   readMatchAnswer,
   teamKeysOf,
 } from './issue-match';
+import { readStartCheck, START_CHECK_STARTER, startCheckBrief } from './start-check';
 import { linearLinkOf } from './task-link';
 
 // The Linear reporter's run: one timer per task, one short session per run,
@@ -284,6 +286,12 @@ export interface LinearReporter {
    * of. Never an issue another live task holds. It never writes to Linear and never throws.
    */
   match(taskId: TaskId, named: string | null): Promise<LinearLinkResult>;
+  /**
+   * Reads the task's own linked Linear issue in a read-only run, through the account's own sign-in, to say why
+   * Auto-start passes over it: its next step is to plan first, or open issues block it. Null when nothing holds
+   * it, for a task with no link, and when the run can't read the issue. It never writes and never throws.
+   */
+  startCheck(taskId: TaskId): Promise<AutoStartHold | null>;
   /** The reporter's preToolUse for its own session. */
   verdict(sessionId: SessionId, req: ShapeToolRequest): ShapeVerdict;
   /**
@@ -343,7 +351,7 @@ export interface LinearReporterDeps {
   readonly engine: Pick<ExploreEngine, 'queued' | 'retire' | 'unretire' | 'stop'>;
   /** The task's reporter conversation, made when it has none. */
   readonly conversations: { reporterOf(taskId: TaskId, projectId: ProjectId): ConversationId };
-  readonly signIns: { list(): Promise<LinearSignInsDto> };
+  readonly signIns: LinearSignInReads;
   readonly inbox: InboxService;
   /** Why a task that names a page has no pictures, or null; said once in its `ended` comment. */
   readonly picturesOutlook?: (taskId: TaskId) => PicturesOutlook;
@@ -409,9 +417,9 @@ interface Flight {
   /** 10db's own way to write this run's comments, when it has one. */
   writer: LinearCommentWriter | null;
   /** The account's Linear sign-in check, as the trigger read it; null when it has no row. */
-  readonly signIn: LinearSignInRowDto | null;
+  readonly signIn: LinearSignInRow | null;
   /** Every account's sign-in check, as the trigger read it: what picks the account a held row goes out on next. */
-  readonly signIns: readonly LinearSignInRowDto[];
+  readonly signIns: readonly LinearSignInRow[];
   /** The rows due when the run was triggered: what fails when the session never takes any. */
   readonly due: ReadonlySet<LinearPostId>;
   taken: ReadonlySet<LinearPostId>;
@@ -438,9 +446,14 @@ interface Flight {
     readonly afterSeq: number;
     /**
      * A match run: the brief that says what to look for, and the text of every Linear answer the run read, which
-     * is what its answer is checked against. It resolves with the session's raw last message.
+     * is what its answer is checked against. It resolves with the session's raw last message. A start check is a
+     * match run with its own brief and its own first message (`starter`).
      */
-    readonly match: { readonly brief: string; readonly seen: string[] } | null;
+    readonly match: {
+      readonly brief: string;
+      readonly seen: string[];
+      readonly starter?: string;
+    } | null;
   } | null;
   /** The Linear reads a snapshot or match run has made. */
   reads: number;
@@ -480,8 +493,11 @@ export function createLinearReporter(
   const idleWaiters = new Map<TaskId, Set<(idle: boolean) => void>>();
   /** Accounts a run found signed out of Linear: their rows are held without a session until `until`. */
   const signedOut = new Map<AccountId, { readonly reason: string; readonly until: number }>();
-  /** Per project whose own account is out of Linear, the account its last run went out on instead. */
-  const standIns = new Map<ProjectId, AccountId>();
+  /** Per project whose own account is out of Linear, the account its last run went out on instead, and why. */
+  const standIns = new Map<
+    ProjectId,
+    { readonly accountId: AccountId; readonly connectorOff: boolean }
+  >();
   let stopped = false;
   /** Read again after an await, where the compiler has narrowed `stopped`. */
   const halted = (): boolean => stopped;
@@ -560,7 +576,7 @@ export function createLinearReporter(
    */
   const outAt =
     (now: number) =>
-    (accountId: AccountId, row: LinearSignInRowDto | undefined): boolean => {
+    (accountId: AccountId, row: LinearSignInRow | undefined): boolean => {
       const known = row?.signedIn === true ? undefined : signedOut.get(accountId);
       return (known !== undefined && known.until > now) || checkSaysSignedOut(row);
     };
@@ -688,7 +704,7 @@ export function createLinearReporter(
       return;
     }
     const accountId = getProject(state.db, task.projectId).accountId;
-    const signIns = (await deps.signIns.list()).rows;
+    const signIns = (await deps.signIns.list(task.projectId)).rows;
     if (halted() || flights.has(taskId)) return;
     const now = clock.now().getTime();
     const owed = pendingLinearPosts(state.db, { taskId }).filter((p) => dueAtMs(p) <= now);
@@ -719,8 +735,17 @@ export function createLinearReporter(
     if (on === null) {
       // No account reaches Linear: the rows hold on the project's own, without a session; an unchecked or
       // unread row is a maybe (after a restart) and never gets here.
+      const mine = signIns.find((r) => r.accountId === accountId);
       const known = signedOut.get(accountId);
-      hold(due, known !== undefined && known.until > now ? known : foundSignedOut(accountId));
+      // A connector switched off is the project's own choice: the account is not taken as signed out.
+      hold(
+        due,
+        mine?.connectorOff === true
+          ? { reason: connectorOffHeld(mine.accountLabel), until: now + HOLD_RETRY_MS }
+          : known !== undefined && known.until > now
+            ? known
+            : foundSignedOut(accountId),
+      );
       refreshCard(task.projectId);
       arm(taskId);
       return;
@@ -741,19 +766,20 @@ export function createLinearReporter(
   const accountFor = (
     projectId: ProjectId,
     own: AccountId,
-    rows: readonly LinearSignInRowDto[],
+    rows: readonly LinearSignInRow[],
     now: number,
   ): ReturnType<typeof reportingAccount> => {
     for (const row of rows) if (row.signedIn === true) signedOut.delete(row.accountId);
     const on = reportingAccount(own, rows, outAt(now));
     if (on === null || on.accountId === own) standIns.delete(projectId);
     else {
-      if (standIns.get(projectId) !== on.accountId)
+      const connectorOff = rows.find((r) => r.accountId === own)?.connectorOff === true;
+      if (standIns.get(projectId)?.accountId !== on.accountId)
         log.info(
-          { projectId, accountId: on.accountId },
-          "Linear updates go out through another account: the project's own is not signed in to Linear",
+          { projectId, accountId: on.accountId, connectorOff },
+          "Linear updates go out through another account: the project's own does not reach Linear",
         );
-      standIns.set(projectId, on.accountId);
+      standIns.set(projectId, { accountId: on.accountId, connectorOff });
     }
     return on;
   };
@@ -776,7 +802,7 @@ export function createLinearReporter(
     due: readonly LinearPostDto[],
     snapshot: Flight['snapshot'],
     on: NonNullable<ReturnType<typeof reportingAccount>>,
-    signIns: readonly LinearSignInRowDto[],
+    signIns: readonly LinearSignInRow[],
   ): void => {
     const signIn = on.row;
     const conversationId = deps.conversations.reporterOf(taskId, projectId);
@@ -827,7 +853,7 @@ export function createLinearReporter(
           ? REPORTER_STARTER
           : snapshot.match === null
             ? SNAPSHOT_STARTER
-            : MATCH_STARTER,
+            : (snapshot.match.starter ?? MATCH_STARTER),
       );
     } catch (error) {
       settle(flight, error instanceof Error ? error.message : String(error));
@@ -886,7 +912,7 @@ export function createLinearReporter(
     const blocked = reporterBlockedBy(state.db, task.projectId);
     if (blocked !== null) return missing(blocked);
     const accountId = getProject(state.db, task.projectId).accountId;
-    const signIns = (await deps.signIns.list()).rows;
+    const signIns = (await deps.signIns.list(task.projectId)).rows;
     // An unchecked row is a maybe and goes ahead; an account with no Linear reads through one that has it.
     const on = accountFor(task.projectId, accountId, signIns, clock.now().getTime());
     if (on === null)
@@ -1594,6 +1620,27 @@ export function createLinearReporter(
       }
     },
 
+    async startCheck(taskId) {
+      try {
+        const link = getTask(state.db, taskId).external;
+        if (link?.kind !== 'linear') return null;
+        const seen: string[] = [];
+        const read = await readRun(taskId, {
+          brief: startCheckBrief(link),
+          seen,
+          starter: START_CHECK_STARTER,
+        });
+        if (read.kind === 'missing') {
+          log.info({ taskId, reason: read.reason }, 'the Linear start check could not read');
+          return null;
+        }
+        return readStartCheck(read.text, seen);
+      } catch (error) {
+        log.warn({ err: error, taskId }, 'the Linear start check failed');
+        return null;
+      }
+    },
+
     begin(input) {
       const flight = byConversation.get(input.conversationId);
       if (flight === undefined || flight.settled)
@@ -2025,7 +2072,7 @@ export function createLinearReporter(
         through:
           standIn === undefined
             ? null
-            : `Updates go out through ${label(standIn)}: ${label(getProject(state.db, projectId).accountId)} isn't signed in to Linear.`,
+            : `Updates go out through ${label(standIn.accountId)}: ${label(getProject(state.db, projectId).accountId)}${standIn.connectorOff ? "'s claude.ai Linear connector is off for this project" : " isn't signed in to Linear"}.`,
         conventionRead: conventionReadOf(state.db, projectId),
       };
     },

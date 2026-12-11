@@ -1,5 +1,31 @@
 import type { Clock } from '../clock';
 
+/**
+ * What a sign-in's start is raced against: `aborted` rejects with `error` once `signal` aborts, at once when
+ * it already has, and never otherwise. `done` stops listening.
+ */
+export function whenAborted(
+  signal: AbortSignal | undefined,
+  error: Error,
+): { readonly aborted: Promise<never>; done(): void } {
+  let onAbort: () => void = () => undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => {
+      reject(error);
+    };
+    if (signal?.aborted === true) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+  });
+  // The loser of a race must not become an unhandled rejection.
+  aborted.catch(() => undefined);
+  return {
+    aborted,
+    done: () => {
+      signal?.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
 /** How long a stopped sign-in process gets to exit before it is killed outright. */
 export const STOP_GRACE_MS = 2_000;
 

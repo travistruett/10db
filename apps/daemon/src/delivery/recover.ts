@@ -26,6 +26,7 @@ import {
   listOpenPullRequestCopies,
   listWorkstreams,
   patchBatch,
+  mergeWaitBatchIds,
   queuedCopyBatchIds,
   transitionBatch,
 } from '@10db/db';
@@ -187,8 +188,9 @@ export async function recoverBatches(deps: {
   // A row the restart interrupted is then cut again, as it is, so its tasks keep their place in line.
   // One that can't be (something is left that only a person can settle, or an earlier daemon's row
   // with no workstreams) is deleted with a card saying its tasks did not start.
-  // A copy waiting for its turn has begun no cut and keeps its place; `advanceCopyQueue` cuts it.
-  const waiting = new Set(queuedCopyBatchIds(db));
+  // A copy waiting for its turn has begun no cut and keeps its place; `advanceCopyQueue` cuts it. So
+  // does a batch held for a merge, which `advanceMergeWaits` cuts.
+  const waiting = new Set([...queuedCopyBatchIds(db), ...mergeWaitBatchIds(db)]);
   for (const batch of listBatches(db, { states: [BatchState.Cutting] })) {
     // A pass's batch is cut by the pass's own recovery (`resumePassWork`), which makes its copy again.
     if (waiting.has(batch.id) || batch.passId != null) continue;

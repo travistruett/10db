@@ -27,6 +27,7 @@ import {
   insertConversation,
   listItems,
   listPassTasks,
+  listTaskThread,
   madeByPass,
   patchPassCopy,
   patchProject,
@@ -410,9 +411,16 @@ describe('a pass opens in its own copy', () => {
     // The daemon died after the open's write: no copy run was started, and the cut left a half-made worktree.
     const opened = await openPass(
       h.ctx,
-      { projectId: h.project.id, name: 'Polish pages', taskIds: [people.id] },
+      {
+        projectId: h.project.id,
+        name: 'Polish pages',
+        taskIds: [people.id],
+        send: { firstMessage: 'Start with the header' },
+      },
       { ...LEASE, copies: { start: () => undefined } },
     );
+    const messages = () => listTaskThread(h.store.db, people.id).map((m) => m.body);
+    expect(messages()).toEqual(['Start with the header']);
     const path = getBatch(h.store.db, opened.batch.id).worktreePath ?? '';
     const branch = passBranchName('Polish pages', opened.pass.id);
     expect(getBatch(h.store.db, opened.batch.id).state).toBe('CUTTING');
@@ -445,6 +453,7 @@ describe('a pass opens in its own copy', () => {
         .split('\n')
         .filter((l) => l === `worktree ${path}`),
     ).toHaveLength(1);
+    expect(messages()).toEqual(['Start with the header']);
   });
 
   it('ends a pass whose cut failed when it is discarded: abandoned, its copy gone, no folder left', async () => {

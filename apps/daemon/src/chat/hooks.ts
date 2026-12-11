@@ -977,7 +977,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                   agents: plan.agents(
                     full !== null || fullOwn || ready?.commands !== undefined,
                     subagents,
-                    web,
                   ),
                 }),
           },

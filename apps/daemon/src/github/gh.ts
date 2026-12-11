@@ -14,7 +14,8 @@ import {
   BranchWorkflowRunsView,
   CommitCheckRunsView,
   judgeBaseChecks,
-  type BaseChecks,
+  type BaseJob,
+  type BaseStatus,
   type CommitCheckRun,
 } from './base-checks';
 import { createConditionalGet } from './conditional-get';
@@ -163,6 +164,17 @@ export interface RequiredChecks {
   readonly failing: CiJob[];
   readonly pending: CiJob[];
   readonly cancelled: CiJob[];
+  /** When each check ran, said of a `passing` list only. */
+  readonly runs?: readonly RequiredRun[];
+}
+
+/** One required check of a passing list, and when it ran in epoch milliseconds. */
+export interface RequiredRun {
+  readonly name: string;
+  readonly skipped: boolean;
+  /** Null when GitHub says none, as it does for a commit status. */
+  readonly startedAt: number | null;
+  readonly completedAt: number | null;
 }
 
 /**
@@ -277,13 +289,13 @@ export interface Gh {
     call: GhCall,
   ): Promise<boolean>;
   /**
-   * The checks of `branch` that are not green, judged from its latest few commits (`base-checks.ts`).
-   * Throws a GhError when a call fails.
+   * The checks of `branch` that are not green and the jobs that failed them, judged from its latest
+   * few commits (`base-checks.ts`). Throws a GhError when a call fails.
    */
   baseChecks(
     input: { readonly repo: string; readonly branch: string },
     call: GhCall,
-  ): Promise<BaseChecks>;
+  ): Promise<BaseStatus>;
   /**
    * The status check contexts `branch` requires before a pull request into it merges: those of every
    * ruleset rule on it and of its classic branch protection, read as anyone who can read the
@@ -750,14 +762,22 @@ export function lastCheckFinishedAt(rollup: readonly CheckRollupEntry[]): number
 /** Review decisions that make a BLOCKED pull request wait for a person, not for a check. */
 const REVIEW_PENDING = new Set(['REVIEW_REQUIRED', 'CHANGES_REQUESTED']);
 
-/** One entry of `gh pr checks --json name,state,bucket,link,workflow,description`. */
+/** One entry of `gh pr checks --json …`, as `prRequiredChecks` asks for it. */
 const RequiredCheckItem = z.object({
   name: z.string(),
   bucket: z.string(),
   link: z.string().nullish(),
   description: z.string().nullish(),
+  startedAt: z.string().nullish(),
+  completedAt: z.string().nullish(),
 });
 const RequiredChecksView = z.array(RequiredCheckItem);
+
+/** A check's time in epoch milliseconds; null for none, which gh prints as the year 1. */
+function checkTime(at: string | null | undefined): number | null {
+  const ms = Date.parse(at ?? '');
+  return ms > 0 ? ms : null;
+}
 
 const FAILING_CONCLUSIONS = new Set(['FAILURE', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);
 const FAILING_STATES = new Set(['FAILURE', 'ERROR']);
@@ -913,7 +933,14 @@ function requiredChecksOf(
   // A cancelled check wins over a running one: the pull request cannot merge until it runs again.
   if (cancelled.length > 0) return { state: 'cancelled', failing, pending, cancelled };
   if (pending.length > 0) return { state: 'pending', failing, pending, cancelled };
-  return { state: items.length === 0 ? 'none' : 'passing', failing, pending, cancelled };
+  if (items.length === 0) return { state: 'none', failing, pending, cancelled };
+  const runs = items.map((item) => ({
+    name: item.name,
+    skipped: item.bucket === 'skipping',
+    startedAt: checkTime(item.startedAt),
+    completedAt: checkTime(item.completedAt),
+  }));
+  return { state: 'passing', failing, pending, cancelled, runs };
 }
 
 function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
@@ -1258,7 +1285,7 @@ export function createGh(
         repo,
         '--required',
         '--json',
-        'name,state,bucket,link,workflow,description',
+        'name,state,bucket,link,workflow,description,startedAt,completedAt',
       ];
       return parseRequiredChecks(args, await exec(args, call));
     },
@@ -1316,7 +1343,13 @@ export function createGh(
         BranchWorkflowRunsView,
         `repos/${repo}/actions/runs?branch=${name}&per_page=100`,
       );
-      return judgeBaseChecks(commits, workflow_runs);
+      const { checks, failedLinks } = judgeBaseChecks(commits, workflow_runs);
+      const failedJobs = new Map<string, BaseJob>();
+      for (const [check, link] of failedLinks) {
+        const { runId, jobId } = jobIdsOfLink(link);
+        if (runId !== null && jobId !== null) failedJobs.set(check, { runId, jobId });
+      }
+      return { checks, failedJobs };
     },
     async baseRequiredContexts({ repo, branch }, call) {
       const name = encodeURIComponent(branch);

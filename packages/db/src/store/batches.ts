@@ -43,6 +43,7 @@ import {
 } from 'drizzle-orm';
 import type { Json } from '../json';
 import * as schema from '../schema';
+import { releaseMergeWait } from './merge-waits';
 import { getProject, ofActiveProject } from './projects';
 import { insertPullRequestCopy } from './pull-request-copies';
 import type { DbReader, WriteContext } from './store';
@@ -660,6 +661,7 @@ export function deleteCuttingBatch(ctx: WriteContext, id: BatchId, reason: strin
       transitionWorkstream(ctx, ws.id, { to: WorkstreamState.Cancelled, fence: null, reason });
   }
   detachFromBatch(ctx, id);
+  releaseMergeWait(ctx, id);
   ctx.tx.delete(schema.batches).where(eq(schema.batches.id, id)).run();
   emitBatch(ctx, id, { from: BatchState.Cutting, to: null, reason });
 }

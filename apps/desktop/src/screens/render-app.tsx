@@ -1,9 +1,9 @@
 import { WINDOW_READS } from '@10db/contracts';
-import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { useState } from 'react';
 import { App } from '../app';
 import type { ConnectionResolver, DaemonConnection } from '../daemon/connection';
+import { DaemonQueryClient } from '../daemon/query-client';
 import { createAppRouter } from '../router';
 import { RenderModeContext } from './render-context';
 import { FrameToken } from './draw-screen';
@@ -40,7 +40,7 @@ export function RenderApp({ params }: { readonly params: RenderParams }) {
   );
   const [queryClient] = useState(
     () =>
-      new QueryClient({
+      new DaemonQueryClient({
         defaultOptions: {
           queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false },
           mutations: { retry: false },

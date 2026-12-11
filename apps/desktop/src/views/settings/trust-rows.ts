@@ -53,21 +53,21 @@ const ROWS: Readonly<Record<TrustSwitchKey, Omit<TrustRow, 'key'>>> = {
     description:
       'Plugins Claude Code has installed or synced from claude.ai, each switchable below.',
     providers:
-      "Claude: skills, agents, commands and hooks, as Claude Code runs them, each skill listed by name only. Their MCP servers are listed under Your MCP Servers. Codex: skills, listed with their descriptions, since Codex has no name-only listing; and the plugins' MCP servers.",
+      "Claude: skills, agents, commands and hooks, as Claude Code runs them, each skill listed by name only. Their MCP servers are listed under Your MCP Servers. Codex: skills and commands, listed with their descriptions, since Codex has no name-only listing; not their agents or hooks; and the plugins' MCP servers.",
     whileOn: null,
   },
   yourMcpServers: {
     label: 'Your MCP Servers',
     description: 'Servers from your Claude and Codex configs and plugins.',
     providers:
-      "Each runs as Claude Code runs it, outside 10db's sandbox, from your home folder, and every call to it is judged. Claude and Codex sessions both get every approved server. Tool filters from config.toml apply in Codex sessions only. Servers that sign in with OAuth use the sign-in Claude Code or Codex keeps. Sessions on a Claude plan also get your claude.ai connectors. API key, Bedrock and Codex sessions don't, yet.",
+      "Each runs as Claude Code runs it, outside 10db's sandbox, from your home folder, and every call to it is judged. Claude and Codex sessions both get every approved server. Tool filters from config.toml apply in Codex sessions only. Servers that sign in with OAuth use the sign-in Claude Code or Codex keeps. Sessions on a Claude plan also get your claude.ai connectors, without those you turned off in Claude Code for the project. API key, Bedrock and Codex sessions don't, yet.",
     whileOn: null,
   },
   projectSkills: {
     label: 'Project Skills, Commands and Agents',
     description: "The project's skills, commands and agents.",
     providers:
-      "Copied from the project's .claude folder with only the frontmatter that describes them. Codex: skills only.",
+      "Copied from the project's .claude folder with only the frontmatter that describes them. Codex: skills, and each command as a skill the agent opens by name (a command named like a skill, or one only you may run, is left out). Agents don't come to Codex yet: 10db keeps Codex's subagents off, since one would share its lane's access to 10db.",
     whileOn: null,
   },
 };

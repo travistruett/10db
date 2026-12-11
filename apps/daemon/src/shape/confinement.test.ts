@@ -145,10 +145,9 @@ const REFUSED: readonly (readonly [string, () => ShapeCall])[] = [
   ],
   ['a Glob of the data directory', () => call('Glob', { pattern: '*', path: dataDir })],
   [
-    'an Agent that is not a reviewer',
-    () => call('Agent', { subagent_type: 'general-purpose', prompt: 'x' }),
+    'an Agent of Plan’s that does not exist',
+    () => call('Agent', { subagent_type: 'tendb-unknown', prompt: 'x' }),
   ],
-  ['an Agent with no type', () => call('Agent', { prompt: 'x' })],
   // isolation makes a worktree (a write) or runs the agent where this hook never sees its calls.
   ...(['worktree', 'remote'] as const).flatMap((isolation) => [
     ...['tendb-scope', 'tendb-engineering', 'tendb-rehearsal', 'general-purpose'].map(
@@ -218,10 +217,6 @@ const REFUSED: readonly (readonly [string, () => ShapeCall])[] = [
   [
     'a Skill from the web researcher',
     () => call('Skill', { skill: 'yours:s' }, { agentId: 'a', agentType: 'tendb-researcher' }),
-  ],
-  [
-    'a Skill from an agent Plan does not launch',
-    () => call('Skill', { skill: 'yours:s' }, { agentId: 'a', agentType: 'general-purpose' }),
   ],
   [
     'a WebSearch from a subagent of no type',
@@ -378,6 +373,16 @@ const ALLOWED: readonly (readonly [string, () => ShapeCall])[] = [
   [
     'an Agent for a reviewer',
     () => call('Agent', { subagent_type: 'tendb-rehearsal', prompt: 'x' }),
+  ],
+  // The builder's agents (a plugin's, Claude Code's own) run confined as the code researcher is.
+  [
+    'an Agent of Claude Code’s own',
+    () => call('Agent', { subagent_type: 'general-purpose', prompt: 'x' }),
+  ],
+  ['an Agent with no type', () => call('Agent', { prompt: 'x' })],
+  [
+    'a Skill from Claude Code’s own agent',
+    () => call('Skill', { skill: 'yours:s' }, { agentId: 'a', agentType: 'general-purpose' }),
   ],
   ['a Skill in the session', () => call('Skill', { skill: 'yours:s' })],
   [
@@ -749,6 +754,72 @@ describe('judgeShapeCall in the read-only sandbox', () => {
         run_in_background: false,
       },
     });
+  });
+
+  // A builder's plugin agent is launched and confined as Plan's code researcher: it reads, runs judged
+  // commands in the sandbox and uses skills, and reaches no MCP server, no Plan tool and no nested agent.
+  const plugin = 'figma:design-check';
+  const fromPlugin = { agentId: 'agent-2', agentType: plugin };
+  it.each<readonly [string, () => ShapeCall, ShapeAccess['judge'], 'allow' | 'deny']>([
+    ['a Skill', () => call('Skill', { skill: 'figma:figma-use' }, fromPlugin), undefined, 'allow'],
+    [
+      'a Read in the checkout',
+      () => call('Read', { file_path: path('checkout/src/a.ts') }, fromPlugin),
+      undefined,
+      'allow',
+    ],
+    [
+      'an Agent with isolation',
+      () => call('Agent', { subagent_type: plugin, prompt: 'x', isolation: 'worktree' }),
+      undefined,
+      'deny',
+    ],
+    [
+      'an Agent on a model not offered',
+      () => call('Agent', { subagent_type: plugin, prompt: 'x', model: 'gpt-9' }),
+      undefined,
+      'deny',
+    ],
+    ['a project MCP tool', () => call('mcp__linear__x', {}, fromPlugin), undefined, 'deny'],
+    ['report_finding', () => call('mcp__10db__report_finding', {}, fromPlugin), undefined, 'deny'],
+    ['propose_plan', () => call('mcp__10db__propose_plan', {}, fromPlugin), undefined, 'deny'],
+    [
+      'a nested Agent',
+      () => call('Agent', { subagent_type: plugin, prompt: 'x' }, fromPlugin),
+      undefined,
+      'deny',
+    ],
+    [
+      'a WebSearch on a native judge',
+      () => call('WebSearch', { query: 'x' }, fromPlugin),
+      'native',
+      'allow',
+    ],
+    [
+      'a WebSearch on the rules',
+      () => call('WebSearch', { query: 'x' }, fromPlugin),
+      'rules',
+      'deny',
+    ],
+  ])("a builder's plugin agent: %s", (_name, make, judge, decision) => {
+    const where: ShapeAccess = judge === undefined ? sandboxed : { ...sandboxed, judge };
+    expect(judgeShapeCall(make(), where).decision).toBe(decision);
+  });
+
+  it("launches a builder's plugin agent in the foreground, and its read-only command runs as a code researcher's", () => {
+    expect(
+      judgeShapeCall(
+        call('Agent', { subagent_type: plugin, prompt: 'Check the design' }),
+        sandboxed,
+      ),
+    ).toEqual({
+      decision: 'allow',
+      updatedInput: { subagent_type: plugin, prompt: 'Check the design', run_in_background: false },
+    });
+    expect(judgeShapeCall(bash('git log -3', fromPlugin), sandboxed)).toEqual(
+      judgeShapeCall(bash('git log -3', researcher), sandboxed),
+    );
+    expect(judgeShapeCall(bash('git log -3', fromPlugin), sandboxed).decision).toBe('allow');
   });
 
   it.each([

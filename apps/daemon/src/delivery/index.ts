@@ -67,6 +67,7 @@ export { createBatchStarter, type BatchStarter } from './start';
 export { keptRevertOf } from './left-out-settle';
 export { leftOut } from './batch-members';
 export { subscribeCopyQueue } from './copy-queue';
+export { mergeBlockers, subscribeMergeWaits } from './merge-wait';
 export { copySlots, type CopyHolder, type CopySlots } from './copy-slots';
 export {
   hasPageTaskTitle,
@@ -231,7 +232,7 @@ export {
 } from './launch-rule';
 export { recoverBatches } from './recover';
 export { moveRetiredLandings } from './retired-landings';
-export { checkoutChanges, workstreamChanges } from './workstream-changes';
+export { checkoutChanges, MAX_CHANGES_DIFF_BYTES, workstreamChanges } from './workstream-changes';
 export {
   diffOfRanges,
   filesOfCommits,

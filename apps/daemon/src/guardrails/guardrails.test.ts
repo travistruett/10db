@@ -58,6 +58,20 @@ describe('the guardrail path list', () => {
     }
   });
 
+  it("holds the repository's own hooks folders as hooks, in either case, after the named rows", () => {
+    const folders = ['.githooks', '.claude'];
+    const hooks = { kind: GuardrailKind.Hooks, label: 'hooks' };
+    expect(guardrailOf('.githooks/pre-push', folders)).toEqual(hooks);
+    expect(guardrailOf('.githooks', folders)).toEqual(hooks);
+    expect(guardrailOf('.GitHooks/pre-push', folders)).toEqual(hooks);
+    expect(guardrailOf('.githooks-notes.md', folders)).toBeNull();
+    expect(guardrailOf('.claude/hooks/git-guard.mjs', folders)?.kind).toBe(GuardrailKind.GitGuard);
+    expect(guardrailOf('.githooks/pre-push')).toBeNull();
+    expect(guardrailHits(['src/a.ts', '.githooks/pre-push'], folders)).toEqual([
+      { path: '.githooks/pre-push', ...hooks },
+    ]);
+  });
+
   it('reports each hit with its path, kind and label', () => {
     expect(guardrailHits(['src/a.ts', '.mcp.json', '.github/workflows/ci.yml'])).toEqual([
       { path: '.mcp.json', kind: GuardrailKind.McpServers, label: 'MCP servers' },

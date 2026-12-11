@@ -3,7 +3,9 @@ import {
   type WatchpointDetail,
   type EvalCoverageDetail,
   GateCheckDetail,
+  type LandingCheck,
   type LandingDetail,
+  type LandingRoute,
   EventType,
   EvidenceKind,
   mintId,
@@ -135,13 +137,14 @@ export function landingOf(db: DbReader, id: WorkstreamId): LandingDetail | null 
 }
 
 /**
- * The check of the project's newest landing that recorded one, or null when none did. A landing with no check
- * (a pull request's, or one stored before checks were recorded) is passed over.
+ * The check of the project's newest landing by one of `routes` that recorded one, or null when none did. A
+ * landing with no check is passed over.
  */
 export function lastLandingCheckOfProject(
   db: DbReader,
   projectId: ProjectId,
-): GateCheckDetail | null {
+  routes: readonly LandingRoute[],
+): LandingCheck | null {
   const rows = db
     .select({ evidence: schema.evidence })
     .from(schema.evidence)
@@ -157,7 +160,11 @@ export function lastLandingCheckOfProject(
     .all();
   for (const { evidence } of rows) {
     const parsed = parseRow(evidence);
-    if (parsed.kind === EvidenceKind.Landing && parsed.detail.check !== null)
+    if (
+      parsed.kind === EvidenceKind.Landing &&
+      routes.includes(parsed.detail.route) &&
+      parsed.detail.check !== null
+    )
       return parsed.detail.check;
   }
   return null;

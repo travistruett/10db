@@ -53,13 +53,13 @@ function github(
     });
 }
 
-const read = async (exec: GhExec) =>
-  Object.fromEntries(
-    await createGh(exec).baseChecks(
-      { repo: 'acme/widgets', branch: 'build' },
-      { env: {}, timeoutMs: 1000 },
-    ),
+const read = async (exec: GhExec) => {
+  const base = await createGh(exec).baseChecks(
+    { repo: 'acme/widgets', branch: 'build' },
+    { env: {}, timeoutMs: 1000 },
   );
+  return Object.fromEntries(base.checks);
+};
 
 /** A cancelled run: one job was cancelled and the job that sums up the others failed. */
 const cancelled: readonly CheckRun[] = [

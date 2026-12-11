@@ -1182,6 +1182,15 @@ export type TaskConfig = z.output<typeof TaskInput>;
 export const NewTaskInput = TaskInput.extend({ areas: z.array(Name).default(() => []) });
 export type NewTaskInput = z.input<typeof NewTaskInput>;
 
+/** Why Auto-start passes over a task linked to a Linear issue, by 10db's last read of that issue. */
+export const AutoStartHold = z.object({
+  /** The issue's next step says the work is planned first. */
+  planFirst: z.boolean(),
+  /** The keys of the issues that block it in Linear and are neither done nor cancelled. */
+  blockedBy: z.array(z.string().min(1)),
+});
+export type AutoStartHold = z.infer<typeof AutoStartHold>;
+
 /** Why a task in the Blocked column is there, and what moves it. */
 export const BlockedReason = z.object({
   why: z.string().min(1),
@@ -1241,6 +1250,17 @@ export const TaskDto = z.object({
    * any: the Board's paperclip. Absent otherwise, and on the task's own read, whose drawer lists them.
    */
   attachmentCount: z.number().int().min(1).optional(),
+  /**
+   * How deep the task sits in a chain of prerequisites 10db filed by itself: 1 for a prerequisite of a task
+   * filed any other way, 2 for a prerequisite of that one, and so on. Set on a live task read from the
+   * project's list when 10db filed it as a prerequisite; absent otherwise, and on the task's own read.
+   */
+  prerequisiteDepth: z.number().int().min(1).optional(),
+  /**
+   * Set on a live task read from the project's list when Auto-start passes over it for what its own Linear
+   * issue says; the builder's Start still runs it. Absent otherwise, and on the task's own read.
+   */
+  autoStartHold: AutoStartHold.optional(),
   areas: z.array(z.string()),
   /** The rigor set on the task; null follows the project's default and the task's kinds. */
   rigor: z.enum(Rigor).nullable(),
