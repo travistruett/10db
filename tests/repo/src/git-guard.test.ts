@@ -666,13 +666,24 @@ describe("git guard with another session's work already staged", TABLE, () => {
     expect(runHook(bash("git add a.ts && git commit -m 'x'", dirty)).reason).toContain('other.ts');
   });
 
-  it('reads the index from where a relative cd leads, CDPATH or not', () => {
+  it('judges the index where a cd leads only when CDPATH cannot redirect it', () => {
     // A retry: src/c.ts is already staged, and the command adds it again from inside src/.
     const retry = makeRepo(['src/c.ts']);
     try {
-      expect(runHook(bash("cd src && git add c.ts && git commit -m 'x'", retry.dir)).outcome).toBe(
-        'allow',
+      const rest = "git add c.ts && git commit -m 'x'";
+      const sibling = join(retry.dir, 'sibling');
+      mkdirSync(sibling);
+      expectOutcomes(
+        [
+          ['cd ./name is followed', `cd ./src && ${rest}`, 'allow'],
+          ['cd name may land elsewhere', `cd src && ${rest}`, 'ask'],
+          ['a script after cd name', `cd src && bash -c "${rest}"`, 'ask'],
+          ['nothing added, wherever it runs', "cd src && git commit -m 'x'", 'deny'],
+          ['a pathspec commit needs no index', "cd src && git commit -m 'x' -- c.ts", 'allow'],
+        ],
+        retry.dir,
       );
+      expectOutcomes([['cd ../name is followed', `cd ../src && ${rest}`, 'allow']], sibling);
     } finally {
       retry.remove();
     }
@@ -732,7 +743,7 @@ describe('git guard finishing a merge that stopped on conflicts', TABLE, () => {
           ['one conflicted path left out', `git add a.ts && ${subject}`, 'deny'],
           ['no path named', subject, 'deny'],
           ['only the clean path named', `git add incoming.ts && ${subject}`, 'deny'],
-          ['from a subdirectory', `cd src && git add ../a.ts c.ts && ${subject}`, 'allow'],
+          ['from a subdirectory', `cd ./src && git add ../a.ts c.ts && ${subject}`, 'allow'],
         ],
         repo.dir,
       );

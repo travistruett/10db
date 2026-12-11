@@ -1321,8 +1321,8 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
   /** @type {string[]} */
   const addedPaths = [];
   // The directory each segment runs in, as far as `cd` earlier in the command line moves it: null
-  // when the guard can't tell. Rules that read the repository fall back to `cwd` then, as before;
-  // a bare push into an unknown directory asks.
+  // when the guard can't tell. A bare push or a whole-index commit in an unknown directory asks;
+  // other lookups that read the repository fall back to `cwd` then.
   let dir = startDir;
   let touchedDirectory = startDir !== cwd;
   // Whether every segment of the current `&&`/`||` list so far was a cd that is certain to have run.
@@ -1337,9 +1337,9 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
   // closes, or a list goes to the background (bash runs a whole `a && b &` list in a subshell),
   // the shell may be back where it was (`endsSubshell`), so the directory becomes unknown.
   let followedCd = false;
-  // Whether a cd CDPATH may redirect has run. `dir` still guides the index and path lookups, but
-  // the decisions that need to know where git runs (a bare push, the discard exception) treat the
-  // directory as unknown.
+  // Whether a cd CDPATH may redirect has run. `dir` still guides the path lookups, but the
+  // decisions that need to know where git runs (a bare push, a whole-index commit, the discard
+  // exception) treat the directory as unknown.
   let searchedCd = false;
   /** @type {string | null | undefined} undefined until looked up; null when git can't say */
   let prefix;
@@ -1473,6 +1473,9 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
     }
     if (git && !elsewhere) {
       const a = git.args;
+      // Where a bare push or a whole-index commit takes from: where the command line's `cd` and
+      // `-C` lead. Null when a cd or retargeting can't be read, and then neither rule guesses.
+      const knownDir = touchedDirectory && GIT_REPOSITORY_VARIABLE.test(whole) ? null : runDir;
       if (
         a.some(isNoVerify) ||
         (git.verb === 'commit' && a.some((x) => /^-[a-zA-Z]*n[a-zA-Z]*$/.test(x)))
@@ -1551,6 +1554,21 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
             decision: 'ask',
             reason: 'Amending rewrites a commit. Make a new commit instead.',
           });
+        } else if (!namesPaths && knownDir === null) {
+          // Which index this takes can't be told, so none is read. With nothing added in this
+          // command it is denied, as it is in any directory.
+          const instead =
+            "Write the cd as ./<dir> or an absolute path, or name the paths: git commit -m '...' -- <path> <path>.";
+          verdicts.push(
+            addedPaths.length === 0
+              ? { decision: 'deny', reason: `This commit would take the whole index. ${instead}` }
+              : {
+                  decision: 'ask',
+                  reason:
+                    'The guard cannot tell which directory this commit runs in, so it cannot tell what else is in the index it takes.',
+                  instead,
+                },
+          );
         } else if (!namesPaths) {
           // Without a pathspec, a commit takes the whole index. Allow it only when everything
           // staged was added by this same command, so another session's staged work is never swept in.
@@ -1562,13 +1580,15 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
           // path, none still holds conflict markers, and everything else staged is either named
           // by this command or a path the merge brought in. Anything staged after the merge
           // stopped is another piece of work and is not swept in.
-          const conflicts = mergeConflicts(dir ?? cwd);
+          // Never the index a CDPATH cd seems to lead to, even when `-C` then names a known one.
+          const indexDir = gitDir ?? cwd;
+          const conflicts = mergeConflicts(indexDir);
           const root = repoTop();
           if (conflicts !== null && conflicts.length > 0 && root) {
             const unnamed = conflicts.filter((p) => !addedPaths.includes(p));
             const marked = conflicts.filter((p) => holdsConflictMarkers(join(root, p)));
-            const staged = attempt(() => stagedPaths(dir ?? cwd));
-            const brought = attempt(() => mergeBroughtPaths(dir ?? cwd));
+            const staged = attempt(() => stagedPaths(indexDir));
+            const brought = attempt(() => mergeBroughtPaths(indexDir));
             const foreign =
               staged === null
                 ? []
@@ -1590,7 +1610,7 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
               });
             }
           } else {
-            const staged = attempt(() => stagedPaths(dir ?? cwd));
+            const staged = attempt(() => stagedPaths(indexDir));
             const foreign =
               staged === null
                 ? []
@@ -1607,13 +1627,11 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
         }
       }
       const pushTargets = git.verb === 'push' ? a.filter((x) => !x.startsWith('-')).slice(1) : [];
-      // A bare push sends the branch checked out where git runs: the directory the command line's
-      // `cd` and `-C` lead to. Unknown (null) when a cd or retargeting can't be read, and then it asks.
-      const pushDir = touchedDirectory && GIT_REPOSITORY_VARIABLE.test(whole) ? null : runDir;
+      // A bare push sends the branch checked out where git runs; when that is unknown, it asks.
       const pushesMain =
         git.verb === 'push' &&
         (pushTargets.some((t) => MAIN_REFSPEC.test(t)) ||
-          (pushTargets.length === 0 && (pushDir === null || currentBranch(pushDir) === 'main')));
+          (pushTargets.length === 0 && (knownDir === null || currentBranch(knownDir) === 'main')));
       // A `+` refspec forces the update and a `:` refspec deletes the remote ref.
       const rewritesRefs =
         git.verb === 'push' &&
@@ -1681,7 +1699,7 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
           deletesOnlyMergedBranches(a, cwd)
         )
       ) {
-        const unknownBranch = git.verb === 'push' && pushTargets.length === 0 && pushDir === null;
+        const unknownBranch = git.verb === 'push' && pushTargets.length === 0 && knownDir === null;
         verdicts.push({
           decision: 'ask',
           reason: unknownBranch
