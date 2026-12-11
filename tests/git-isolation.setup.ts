@@ -1,7 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeEach } from 'vitest';
+import { afterAll } from 'vitest';
 
 // Every vitest project lists this in its setupFiles, so it runs before every test file.
 //
@@ -17,17 +16,14 @@ for (const name of Object.keys(process.env)) {
 // Nor may a test read or write the contributor's own config: their signing, hooksPath or identity
 // would reach every commit a test makes. An empty global file, rather than /dev/null, lets a test
 // that runs `git config --global` succeed without touching anything real.
-const configDir = mkdtempSync(join(tmpdir(), '10db-git-config-'));
+// The folder must outlast every test in a file, and the system temp dir is shared with other runs and
+// programs that can clean it. So it lives under this checkout's node_modules, which runs in other
+// checkouts leave alone; its random name keeps runs in this one apart.
+const runsDir = join(import.meta.dirname, '..', 'node_modules', '.cache', '10db-tests');
+mkdirSync(runsDir, { recursive: true });
+const configDir = mkdtempSync(join(runsDir, 'git-config-'));
 const globalConfig = join(configDir, 'gitconfig');
-// The folder is this run's alone, but it sits in a temp dir shared with other runs and programs, and
-// it must outlast every test in the file. So each test starts by restoring whatever of it is gone.
-// Appending nothing keeps what a test's `git config --global` wrote.
-const restoreGlobalConfig = (): void => {
-  mkdirSync(configDir, { recursive: true, mode: 0o700 });
-  writeFileSync(globalConfig, '', { flag: 'a' });
-};
-restoreGlobalConfig();
-beforeEach(restoreGlobalConfig);
+writeFileSync(globalConfig, '');
 process.env['GIT_CONFIG_NOSYSTEM'] = '1';
 process.env['GIT_CONFIG_GLOBAL'] = globalConfig;
 // Git also reads a default excludes file, `$XDG_CONFIG_HOME/git/ignore` (`~/.config/git/ignore` when that
