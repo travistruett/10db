@@ -29,6 +29,7 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { decidedByBuilder } from '../inbox';
 import { opened, pathOf } from '../../test/delivery-worlds';
 import { isolatedGitEnv } from '../../test/fixtures';
+import { openPassInCopy } from '../../test/open-pass-in-copy';
 import type { DeliveryContext } from './context';
 import {
   createBaseUpdates,
@@ -152,6 +153,37 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
     const { ranges } = await runCommits({ db: h.store.db, git: h.git }, row, path, first, head);
     const changes = await diffOfRanges(h.git, path, ranges, 1_000_000);
     expect(changes.files.map((f) => f.path)).toEqual(['src/api/alpha.txt']);
+  });
+
+  it("merges the local base a local-delivery pass's copy was cut from, not origin's", async () => {
+    h = createDeliveryHarness(
+      {
+        delivery: 'local',
+        areas: [{ name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' }],
+      },
+      { trigger: false },
+    );
+    const task = h.addTask('Settings: UI work', { areas: ['settings'] });
+    const { batch: opening } = await openPassInCopy(
+      h.ctx,
+      { projectId: h.project.id, name: 'Polish pages', taskIds: [task.id] },
+      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }) },
+    );
+    const batch = getBatch(h.store.db, opening.id);
+    const own = await commitOnBatch(batch, 'src/settings/alpha.txt');
+    const local = h.commit('src/ui/mine.txt');
+    h.teammatePush('main', 'src/ui/teammate.txt');
+
+    const updates = createBaseUpdates(h.ctx);
+    const update = await updates.beforeGate(batch.id, signal);
+
+    const path = pathOf(batch);
+    expect(update).toMatchObject({ kind: 'merged', base: local });
+    expect(gitIn(path, 'log', '-1', '--format=%P %s')).toBe(
+      `${own} ${local} Merge main into ${batch.branch ?? ''}`,
+    );
+    expect(existsSync(join(path, 'src/ui/teammate.txt'))).toBe(false);
+    expect(await updates.holdsBase(batch.id, signal)).toBe(true);
   });
 
   it('runs no install at a gate when the copy was cloned from a template and its lockfile is unchanged', async () => {

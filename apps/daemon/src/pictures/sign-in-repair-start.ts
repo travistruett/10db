@@ -4,6 +4,7 @@ import {
   DecisionRule,
   isTerminal,
   TaskStatus,
+  type AppPreviewHealthDto,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
@@ -11,6 +12,7 @@ import { getTask, latestWorkstreamOf, listProjects, removeTaskFromBoard } from '
 import type { StateStore } from '../events';
 import { CardTier, raisePictureSignInCard, type InboxService } from '../inbox';
 import type { Logger } from '../log';
+import { statedSignInFailure } from './sign-in-output';
 import { clearRepairPending, signInRepairLedgerOf } from './sign-in-repair-ledger';
 import { signInRecordOf } from './sign-in-record';
 
@@ -31,6 +33,8 @@ export function createSignInRepairStarter(deps: {
   readonly state: StateStore;
   readonly inbox: InboxService;
   readonly logger: Logger;
+  /** The project's App Preview health line, whose sentence the card says. */
+  readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
   /** Starts the task as 10db's own start (counting against the daily ceiling); throws when refused. */
   readonly begin: (taskId: TaskId) => void;
   /** Ends the task's run, if it has one that is not over. */
@@ -45,9 +49,10 @@ export function createSignInRepairStarter(deps: {
     if (record === null) return;
     raisePictureSignInCard(cardDeps, {
       projectId,
-      problem: record.problem,
+      problem: statedSignInFailure(deps.appPreviewHealth(projectId), record.problem),
       exitCode: record.exitCode,
       output: record.tail,
+      fingerprint: record.fingerprint,
       ...(refused === undefined ? {} : { refused }),
     });
   }

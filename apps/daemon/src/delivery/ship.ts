@@ -94,6 +94,7 @@ import { commitAdaptsMerge, insertPlannedWorkstream, planForStart, revertOfRun }
 import { raiseGateHostCards, withdrawCard, type GateCrashes } from '../inbox';
 import { takeFoundHostsReading } from '../registries';
 import { BlockedRun, gateTimeoutFor, type GateResult, type GateRunner } from '../verify';
+import { hasLocalBase } from './base-ref';
 import { gateNote, type BaseUpdate, type BaseUpdates } from './base-update';
 import { BATCH_CARD_DETAIL, type KeptRevert } from './batch-card';
 import { leaveOutByReviewCard } from './left-out-by-review';
@@ -827,8 +828,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
       patchWorkstream(w, next.id, null, {
         nextAction: {
           kind: 'merge',
-          // A separate copy merges the local base; nothing is fetched for it.
-          base: isLocalCopy(w.tx, batch.id) ? batch.baseBranch : `origin/${batch.baseBranch}`,
+          // A local base is named by its branch alone.
+          base: hasLocalBase(w.tx, batch.id) ? batch.baseBranch : `origin/${batch.baseBranch}`,
           paths: [...update.paths],
         },
       });
