@@ -52,6 +52,10 @@
       "description": "For a new task: true when what you need is files only the builder has (a spec, an export, screenshots) rather than new work. Say in the body which files. The card then offers Attach Files, and what the builder attaches is placed read-only in .10db/attachments/ in your copy when the next session on your task starts, listed in its brief, with no permission card. Carry on with what you can meanwhile, and say in your handoff which files you asked for.",
       "type": "boolean"
     },
+    "needsBuilder": {
+      "description": "For a new task: true when what is missing is the builder's to make (a plan, a spec, a product decision), so no task could make it. 10db files nothing, whatever prerequisite says, and asks the builder on one card; the run holds on that card when your turn ends. Say in the body what is missing.",
+      "type": "boolean"
+    },
     "prerequisite": {
       "description": "For a new task: true when your task can't meet its acceptance criteria without this work and it adds nothing your task's goal didn't ask for. 10db files it once with no card, whatever its size or kinds, or answers with the open task it repeats. Then call wait_on_prerequisite with the taskId of the answer, so your run waits for it instead of handing off in a loop.",
       "type": "boolean"

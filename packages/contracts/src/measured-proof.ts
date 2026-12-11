@@ -1,6 +1,7 @@
 import { AcceptanceVerdict, type AcceptanceCriterionResult } from './acceptance';
 import { DeferredProof, deferredProof } from './deferred-proof';
-import type { LandingDetail } from './landing-record';
+import { PhaseStatus } from './gate-check';
+import { LandingRoute, type LandingDetail } from './landing-record';
 
 /**
  * Criteria that ask for a measured quantity: numbers, before and after, timings, counts, sizes. One is met only
@@ -50,12 +51,14 @@ export function asksForMeasurement(criterion: string): boolean {
 }
 
 /**
- * What 10db can time at a landing in a project: it delivers locally and its gate has recorded a check. `phases` are
- * the lower-cased phase names of the project's last check record. A project that delivers by pull request, or whose
- * gate has recorded no check, has no scope: 10db times nothing there, and every measurement stays the lane's.
+ * What 10db can time at a landing in a project, from its last check record: the local gate's, or a pull request's
+ * required checks. `phases` are that record's lower-cased phase names (a required check's name is one), and `whole`
+ * says it timed the check as a whole. A project with no such record has no scope: 10db times nothing there, and
+ * every measurement stays the lane's.
  */
 export interface OwnedScope {
   readonly phases: readonly string[];
+  readonly whole: boolean;
 }
 
 /** What 10db tells a session about a criterion it times itself at landing, and what an unread result of one says. */
@@ -120,8 +123,8 @@ export function gateBoundOf(
 
 /**
  * A duration bound 10db times itself at landing: on the project's full check, or on a phase that appears in the
- * project's last check record. Null without a scope (a pull request project, or no check recorded yet), for a phase
- * the check has not shown, and for anything `gateBoundOf` cannot read: those stay the lane's to measure.
+ * project's last check record. Null without a scope (no check recorded yet), for a full check or a phase that
+ * record did not time, and for anything `gateBoundOf` cannot read: those stay the lane's to measure.
  */
 export function ownedMeasureOf(
   criterion: string,
@@ -130,8 +133,29 @@ export function ownedMeasureOf(
   if (scope === null) return null;
   const bound = gateBoundOf(criterion);
   if (bound === null) return null;
-  return bound.phase === null || scope.phases.includes(bound.phase) ? bound : null;
+  const timed = bound.phase === null ? scope.whole : scope.phases.includes(bound.phase);
+  return timed ? bound : null;
 }
+
+/** What a landing's check can lack for a measure, in the local gate's words. */
+const GATE_LACKS = {
+  check: 'the landing has no check record',
+  duration: 'the check record has no duration',
+  phases: 'the gate prints no `GATE PASS|FAIL` line',
+  phase: 'the gate has no phase of that name',
+  skipped: 'the phase was skipped',
+} as const;
+
+const NO_SUCH_REQUIRED_CHECK = 'no required check of that name was timed';
+
+/** The same, of a pull request's required checks. */
+const REQUIRED_CHECKS_LACK: Record<keyof typeof GATE_LACKS, string> = {
+  check: 'the required checks did not pass on the merged head, or could not be read',
+  duration: 'a required check reports no start and finish time',
+  phases: NO_SUCH_REQUIRED_CHECK,
+  phase: NO_SUCH_REQUIRED_CHECK,
+  skipped: 'the check was skipped',
+};
 
 const clock = (secondsTaken: number): string => {
   const whole = Math.round(secondsTaken);
@@ -142,8 +166,8 @@ const clock = (secondsTaken: number): string => {
 
 /**
  * The reading of an owned measure from what landed: met within the limit, not met over it, and unread, with a
- * note that reads as a setup-health line, when the landing has no timing for it (no check record, no phase
- * summary, no such phase, or the phase was skipped).
+ * note that reads as a setup-health line, when the landing has no timing for it (no check record, no duration,
+ * no phase summary, no such phase, or the phase was skipped).
  */
 export function ownedMeasureMet(
   criterion: string,
@@ -160,14 +184,17 @@ export function ownedMeasureMet(
   const cannot = (why: string): AcceptanceCriterionResult =>
     unread(`${CANNOT_TIME_PREFIX}${what}: ${why}`);
   const check = landing.check;
-  if (check === null) return cannot('the landing has no check record');
+  const lacks = landing.route === LandingRoute.PullRequest ? REQUIRED_CHECKS_LACK : GATE_LACKS;
+  if (check === null) return cannot(lacks.check);
   let taken: number;
-  if (owned.phase === null) taken = check.durationMs / 1000;
-  else {
-    if (check.phases === null) return cannot('the gate prints no `GATE PASS|FAIL` line');
+  if (owned.phase === null) {
+    if (check.durationMs === null) return cannot(lacks.duration);
+    taken = check.durationMs / 1000;
+  } else {
+    if (check.phases === null) return cannot(lacks.phases);
     const phase = check.phases.find((p) => p.name.toLowerCase() === owned.phase);
-    if (phase === undefined) return cannot('the gate has no phase of that name');
-    if (phase.status === 'skipped') return cannot('the phase was skipped');
+    if (phase === undefined) return cannot(lacks.phase);
+    if (phase.status === PhaseStatus.Skipped) return cannot(lacks.skipped);
     taken = phase.seconds;
   }
   const numbers = `${what} took ${clock(taken)}, limit ${clock(owned.limitSeconds)}, on ${landing.landedSha.slice(0, 9)}`;

@@ -1487,16 +1487,20 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
       .getByText('Auto-started', { exact: true }),
   ).toBeVisible();
   // A task whose prerequisite is not done is passed over, and its card says why: first that it waits for
-  // the running one to finish, and, once that run is cancelled, that it was cancelled.
+  // the running one to finish, and, once that run is cancelled, that it was cancelled. Its description opens
+  // with the line 10db writes on a prerequisite it files by itself, so its card also marks how deep in a
+  // chain of prerequisites it sits.
   const FOLLOWER = 'Follow the pulled note';
   const taskIdOf = z.object({ id: z.string() });
+  const pulledId = taskIdOf.parse(await pulledTask.json()).id;
   const follower = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
     headers: authHeader,
     data: {
       title: FOLLOWER,
+      description: `Filed by 10db without an Inbox card: "${FOLLOWER}" is a prerequisite of the task "${PULLED}" (${pulledId}).`,
       acceptanceCriteria: ['the note is followed'],
       areas: ['greeting'],
-      dependsOn: [taskIdOf.parse(await pulledTask.json()).id],
+      dependsOn: [pulledId],
     },
   });
   expect(follower.ok()).toBe(true);
@@ -1506,6 +1510,9 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(
     followerCard.getByText(`Auto-start waits for “${PULLED}” to finish`, { exact: true }),
   ).toBeVisible();
+  await expect(followerCard.getByTestId('indicator-prerequisite-depth')).toHaveText(
+    'Prerequisite 1',
+  );
   // Off stops new starts and leaves the running task alone; it is stopped after, so later specs see a
   // quiet Factory.
   await open(page, 'Settings');

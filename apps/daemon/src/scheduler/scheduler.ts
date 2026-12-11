@@ -953,6 +953,15 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     // Open passes whose page this tick held for Your folder being off the pass's branch.
     const folderHeld = new Set<PassId>();
     for (const ws of line) {
+      // A batch held for a merge has no branch to run on, so the merge is what its runs wait for, whatever
+      // else would also hold them.
+      const merge = queueWait.dependency(reads.mergeWaits(ws.batchId), ws.batchId, (id) =>
+        reads.carded(ws.projectId, id),
+      );
+      if (merge !== null) {
+        found(ws.id, merge);
+        continue;
+      }
       // A paused account is what its runs wait for, whatever lane or folder wait also holds them. This only
       // reads the pause: `blocked`, below, is still asked for a run that reaches it, and raises the cards.
       const accountPause = opts.accounts.pauseOf(reads.project(ws.projectId).accountId);

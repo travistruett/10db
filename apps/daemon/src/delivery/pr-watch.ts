@@ -39,6 +39,7 @@ import {
   MergeBlocked,
   BaseCheckState,
   type BaseChecks,
+  type BaseStatus,
   type GithubBudget,
   PrMergeable,
   PrState,
@@ -48,6 +49,7 @@ import {
   type WatchedPullRequest,
 } from '../github';
 import { checksWithBaseFix, fileBaseFix, isBaseFix } from './base-ci-fix';
+import { createBaseComparison } from './base-failure-match';
 import { prCardKey, prCards, detailOf, type SharedFixOnCard } from './cards';
 import { classifyCiFailures } from './ci-failure-class';
 import { startCiFix } from './ci-fix';
@@ -120,6 +122,11 @@ const RUN_STILL_RUNNING = /already running/i;
 const MAX_RUNNER_RERUNS = 3;
 /** How long a pull request waits on a base that fails its checks before the failure counts as its own. */
 const BASE_WAIT_MS = 60 * 60_000;
+/**
+ * How many reads in a row may leave a pull request's distance behind its base unsaid before the
+ * landing line no longer counts as holding it for its turn: about an hour of rounds.
+ */
+export const UNREAD_BEHIND_MAX_ROUNDS = 30;
 /**
  * How long, in minutes, a shortage of runners is given before each rerun, by the reruns made so far,
  * and after the last one before the builder is told. A shortage comes in bursts of hours, so a rerun
@@ -400,6 +407,8 @@ export function createPrWatch(input: {
   >();
   /** Whether GitHub cancelled each Actions job (by job id) for want of a runner: a job's record never changes. */
   const noRunnerJobs = new Map<string, boolean>();
+  /** Which of a pull request's failing checks the base fails the same way. */
+  const compareWithBase = createBaseComparison(ctx, noteWork);
   /** The required checks that failed on a pull request's head: one that then passes there was flaky. */
   const failedOnHead = new Map<BatchId, { readonly head: string; readonly names: Set<string> }>();
   /** When a head's runner shortage was first seen, or last rerun: the backoff counts from it. */
@@ -441,12 +450,37 @@ export function createPrWatch(input: {
     landingLine.stored(root.repo, root.baseBranch) === LandingProtection.UpToDate;
   /** How far behind its base each pull request read this round, by root batch: null when it can't be said. */
   const behindNow = new Map<BatchId, number | null>();
+  /** How many reads in a row left each open pull request's distance behind its base unsaid. */
+  const behindUnread = new Map<BatchId, number>();
   /**
    * Whether the line will move this pull request itself: its base requires up-to-date branches and it
    * reads behind. Otherwise a recovered base is today's catch-up or rerun, never a wait for the line.
    */
   const lineWillMove = (root: BatchDto): boolean =>
     lineHolds(root) && (behindNow.get(root.id) ?? 0) > 0;
+  /**
+   * Whether the line has left this pull request out at this head. Its notices count too: the line
+   * forgets a branch that was not free at the start of each round, to check it again.
+   */
+  const lineSkipped = (root: BatchDto, head: string): boolean =>
+    lineRound?.skipped(root.id, head) === true ||
+    getBatch(ctx.state.db, root.id).notices.some(
+      (n) =>
+        (n.key === NOTICE_KEY.landingLine || n.key === NOTICE_KEY.landingLineBranch) &&
+        n.record === head,
+    );
+  /**
+   * Whether this pull request is waiting its turn in the line, so no time bound on a wait ends it: the
+   * line will move it, or GitHub has only lately stopped saying how far behind it is, and the line has
+   * not left it out.
+   */
+  const heldForTurn = (root: BatchDto, head: string): boolean => {
+    if (!lineHolds(root) || lineSkipped(root, head)) return false;
+    const behind = behindNow.get(root.id) ?? null;
+    return behind === null
+      ? (behindUnread.get(root.id) ?? 0) < UNREAD_BEHIND_MAX_ROUNDS
+      : behind > 0;
+  };
   /**
    * The batches whose failing spell has no checks card yet because the base's card covers every
    * failing check; the card is raised when a check fails that the base does not.
@@ -1328,7 +1362,7 @@ export function createPrWatch(input: {
 
   /**
    * Runs a head's failing required checks again once, before a fix starts or the checks card is
-   * raised, when the base does not fail them: a flaky test fails one run and passes the next. A check
+   * raised, when the base does not fail them the same way: a flaky test fails one run and passes the next. A check
    * that fails again on the rerun is the change's, as before; one that passes was flaky, and a card
    * names it with the head. The record is stored on the batch as soon as GitHub takes each run, so a
    * restart never runs the head's checks a second time. Returns the names of the checks that wait on
@@ -1342,7 +1376,7 @@ export function createPrWatch(input: {
     read: PullRequestStatus | null,
     required: RequiredChecks | null,
     queue: boolean | null,
-    reads: Map<string, Promise<BaseChecks | null>>,
+    reads: Map<string, Promise<BaseStatus | null>>,
     signal: AbortSignal,
   ): Promise<ReadonlySet<string>> {
     const held = new Set<string>();
@@ -1373,9 +1407,11 @@ export function createPrWatch(input: {
       const onBase = new Set(
         waited === undefined ? [] : (waitingOnBaseRecord(waited)?.checks ?? []),
       );
-      const base = await readBase(repo, branch, reads, signal);
+      const status = await readBase(repo, branch, reads, signal);
+      const { failing } = requiredOf(required);
+      const { checks } = await compareWithBase({ repo, base: status, failing, signal });
       // Only an Actions job is run again: its new job id is what says the rerun failed too.
-      change = classifyCiFailures(requiredOf(required).failing, base).change.filter(
+      change = classifyCiFailures(failing, checks).change.filter(
         (job) => job.runId !== null && job.jobId !== null && !onBase.has(job.name),
       );
     }
@@ -1467,9 +1503,9 @@ export function createPrWatch(input: {
   function readBase(
     repo: string,
     branch: string,
-    reads: Map<string, Promise<BaseChecks | null>>,
+    reads: Map<string, Promise<BaseStatus | null>>,
     signal: AbortSignal,
-  ): Promise<BaseChecks | null> {
+  ): Promise<BaseStatus | null> {
     const key = prCardKey.baseRed(repo, branch);
     let read = reads.get(key);
     if (read === undefined) {
@@ -1484,9 +1520,10 @@ export function createPrWatch(input: {
   }
 
   /**
-   * Sorts a pull request's failing required checks into the base's and its own. Returns the checks a
-   * fix is for, or null while the pull request waits: no failing check is green on the base, or the
-   * base has passed them and the pull request's checks are being run again on a new head.
+   * Sorts a pull request's failing required checks into the base's and its own; one the base fails
+   * another way (`createBaseComparison`) is its own. Returns the checks a fix is for, or null while the
+   * pull request waits: no failing check is green on the base, or the base has passed them and the pull
+   * request's checks are being run again on a new head.
    * The wait is stored on the batch (a restart keeps it). A base still failing after `BASE_WAIT_MS`
    * gets one fix task of its own (`fileBaseFix`), which every pull request failing those checks goes
    * on waiting for. A check no fix of the base answers for, one the base only cancelled or still
@@ -1497,7 +1534,7 @@ export function createPrWatch(input: {
     head: string,
     branch: string | null,
     required: RequiredChecksDto,
-    reads: Map<string, Promise<BaseChecks | null>>,
+    reads: Map<string, Promise<BaseStatus | null>>,
     signal: AbortSignal,
   ): Promise<RequiredChecksDto | null> {
     const repo = root.repo;
@@ -1510,7 +1547,16 @@ export function createPrWatch(input: {
     );
     const was = stored === undefined ? null : waitingOnBaseRecord(stored);
     const now = clock.now().getTime();
-    const base = await readBase(repo, branch, reads, signal);
+    const {
+      checks: base,
+      differs,
+      matched,
+    } = await compareWithBase({
+      repo,
+      base: await readBase(repo, branch, reads, signal),
+      failing: required.failing,
+      signal,
+    });
     const sorted = classifyCiFailures(required.failing, base);
     const names = sorted.base.map((job) => job.name);
     const record: WaitingOnBaseRecord = {
@@ -1518,6 +1564,8 @@ export function createPrWatch(input: {
       checks: was?.checks ?? names,
       asked: was?.asked ?? false,
       fixing: was?.fixing ?? false,
+      // With nothing left on the base, the jobs it was waited for stay named.
+      matched: names.length > 0 ? matched : (was?.matched ?? []),
     };
     const store = (next: WaitingOnBaseRecord): void => {
       ctx.state.write((write) => {
@@ -1542,11 +1590,11 @@ export function createPrWatch(input: {
       return required;
     };
     const fixing = was?.fixing === true;
-    // A pull request the line will move waits for its turn, however long, until its head moves.
+    // A pull request held for its turn in the line waits for it, however long.
     const outlived =
       was !== null &&
       !fixing &&
-      !(was.asked && lineWillMove(root)) &&
+      !(was.asked && heldForTurn(root, head)) &&
       now - was.since >= BASE_WAIT_MS;
     if ((fixing || outlived) && sorted.base.length > 0) {
       if (startTask === undefined) return own();
@@ -1575,10 +1623,19 @@ export function createPrWatch(input: {
       const fixed = checksWithBaseFix(ctx.state.db, root, branch, now);
       return was.checks.every((name) => fixed.has(name)) ? waitOn(was.checks) : own();
     }
+    // The base fails a check this head waited on another way: merging the base in would not help it.
+    if (names.length === 0 && was?.checks.some((name) => differs.has(name)) === true) {
+      clearWaitingNotices(getBatch(ctx.state.db, root.id), null);
+      return own();
+    }
     // A wait that outlived the bound with no fix of the base is over.
     if (outlived) return own();
     if (sorted.base.length > 0) {
-      if (was?.checks.join() !== names.join()) store({ ...record, checks: names });
+      if (
+        was?.checks.join() !== names.join() ||
+        JSON.stringify(was.matched) !== JSON.stringify(matched)
+      )
+        store({ ...record, checks: names });
       return waitOn(names);
     }
     // The base passes what this head waited on, which ran before the base's fix.
@@ -1814,6 +1871,7 @@ export function createPrWatch(input: {
       return await pullRequestLandingDetails({ db: ctx.state.db, git: ctx.git }, runs, {
         root: getBatch(ctx.state.db, root.id),
         required: required === null ? null : { ...requiredOf(required), head: headSha },
+        runs: required?.runs ?? null,
         read: { url: read.url, headSha, mergeSha, mergedAt },
       });
     } catch (error) {
@@ -1842,7 +1900,7 @@ export function createPrWatch(input: {
     behindNow.clear();
     const unanswered: Unanswered[] = [];
     // The failing checks of each base read this round, by repository and branch.
-    const baseReads = new Map<string, Promise<BaseChecks | null>>();
+    const baseReads = new Map<string, Promise<BaseStatus | null>>();
     // The base-red card keys of the pull requests read this round, with their project.
     const seenBases = new Map<string, ProjectId>();
     let ended: { readonly error: unknown; readonly at: BatchId } | null = null;
@@ -1887,6 +1945,9 @@ export function createPrWatch(input: {
       }
       const read = found.status;
       behindNow.set(root.id, found.behindBy);
+      if (read?.state === PrState.Open && found.behindBy === null)
+        behindUnread.set(root.id, (behindUnread.get(root.id) ?? 0) + 1);
+      else behindUnread.delete(root.id);
       answered = true;
       // A pass's pull request, while the pass holds its tasks or in a local project, is read for
       // merged and closed only: nothing below runs for it.
@@ -1941,7 +2002,12 @@ export function createPrWatch(input: {
         !isBaseFix(ctx.state.db, root)
       ) {
         try {
-          const base = await readBase(root.repo, read.baseRef, baseReads, signal);
+          const { checks: base } = await compareWithBase({
+            repo: root.repo,
+            base: await readBase(root.repo, read.baseRef, baseReads, signal),
+            failing: required === null ? [] : requiredOf(required).failing,
+            signal,
+          });
           if (base !== null) {
             const own = read.failingChecks.filter((c) => !base.has(c.name));
             // The base's card covers a failure all the base's only when 10db follows the base for this
@@ -2074,6 +2140,7 @@ export function createPrWatch(input: {
             head: read.headSha ?? '',
             required: requiredOf(required),
             now: clock.now().getTime(),
+            heldForTurn: heldForTurn(root, read.headSha ?? ''),
             askNewHead: () => askNewHead(root, requiredOf(required), signal),
             signal,
           });

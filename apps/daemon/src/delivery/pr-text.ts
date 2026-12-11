@@ -249,6 +249,8 @@ export interface MeasuredCriterion {
   readonly task: string;
   readonly criterion: string;
   readonly record: MeasurementRecord | null;
+  /** 10db times this one when the pull request merges, so no session's record stands for it. */
+  readonly atLanding?: true;
 }
 
 /** A session's words on one line, unable to close the section's markers. */
@@ -271,20 +273,24 @@ function recordLines(record: MeasurementRecord | null): string[] {
   }
 }
 
-/** The "Measurements" section: each criterion with its values, method and place, or why there are none. */
+/**
+ * The "Measurements" section: each criterion with its values, method and place, why there are none, or that 10db
+ * measures it at landing.
+ */
 function measurementsSection(measured: readonly MeasuredCriterion[]): string {
   if (measured.length === 0) return `${MEASUREMENTS_START}\n${MEASUREMENTS_END}`;
   const severalTasks = new Set(measured.map((m) => m.task)).size > 1;
   const blocks = measured.map((m) =>
     [
       `**${recorded(m.criterion)}**${severalTasks ? ` (${recorded(m.task)})` : ''}`,
-      ...recordLines(m.record),
+      ...(m.atLanding === true ? ['- Measured by 10db at landing'] : recordLines(m.record)),
     ].join('\n'),
   );
+  const fromSessions = measured.some((m) => m.atLanding !== true);
   return [
     MEASUREMENTS_START,
     '## Measurements',
-    'As the sessions recorded them; 10db has not checked the numbers.',
+    ...(fromSessions ? ['As the sessions recorded them; 10db has not checked the numbers.'] : []),
     ...blocks,
     MEASUREMENTS_END,
   ].join('\n\n');

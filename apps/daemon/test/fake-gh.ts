@@ -7,7 +7,7 @@ import {
   PrState,
   summariseChecks,
   type BaseCheckState,
-  type BaseChecks,
+  type BaseStatus,
   type CheckRollupEntry,
   type CiJob,
   type Gh,
@@ -99,6 +99,8 @@ export class FakeGh implements Gh {
   readonly mergeShas = new Map<string, string>();
   /** The checks not green on the base branch, as `baseChecks` reads them. */
   readonly baseNotGreen = new Map<string, BaseCheckState>();
+  /** The Actions job that failed each check on the base, by check name; a check not set has none. */
+  readonly baseFailedJobs = new Map<string, { readonly runId: string; readonly jobId: string }>();
   /** The status check contexts the base requires, as `baseRequiredContexts` reads them. */
   readonly baseRequired = new Set<string>();
   /** How the base lands pull requests, as `baseLandingRules` reads it. */
@@ -328,8 +330,11 @@ export class FakeGh implements Gh {
     return this.call('jobHadNoRunner', input, () => this.noRunnerJobs.has(input.jobId));
   }
 
-  baseChecks(input: { readonly repo: string; readonly branch: string }): Promise<BaseChecks> {
-    return this.call('baseChecks', input, () => new Map(this.baseNotGreen));
+  baseChecks(input: { readonly repo: string; readonly branch: string }): Promise<BaseStatus> {
+    return this.call('baseChecks', input, () => ({
+      checks: new Map(this.baseNotGreen),
+      failedJobs: new Map(this.baseFailedJobs),
+    }));
   }
 
   rerunFailed(input: { readonly repo: string; readonly runId: string }): Promise<void> {

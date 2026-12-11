@@ -1,4 +1,5 @@
 import {
+  type AutoStartHold,
   BoardStatus,
   DependencyHold,
   TaskStatus,
@@ -42,9 +43,21 @@ function dependencyLine(unmet: readonly UnmetDependency[]): string | null {
   return unmet.length === 1 ? line : `${line}, and ${String(unmet.length - 1)} more`;
 }
 
+/** One line for what its Linear issue says: plan first, blocked by open issues, or both. */
+function linearLine(hold: AutoStartHold): string | null {
+  const reasons = [
+    ...(hold.planFirst ? ['its Linear issue says to plan first'] : []),
+    ...(hold.blockedBy.length > 0
+      ? [`it is blocked in Linear by ${hold.blockedBy.join(', ')}`]
+      : []),
+  ];
+  return reasons.length === 0 ? null : `Auto-start skips it: ${reasons.join(', and ')}`;
+}
+
 /**
  * Why Auto-start, switched on, passes over a task that has never run and sits in no column or pass: a
- * Ready one set to Your folder, or one waiting on a prerequisite. Null when it has nothing to say.
+ * Ready one set to Your folder, one waiting on a prerequisite, or one its Linear issue holds back. Null
+ * when it has nothing to say.
  */
 export function autoStartLine(autoStart: boolean, task: TaskDto): string | null {
   const untouched =
@@ -55,9 +68,10 @@ export function autoStartLine(autoStart: boolean, task: TaskDto): string | null 
   if (!autoStart || !untouched) return null;
   if (task.workspaceMode === WorkspaceMode.Shared)
     return task.boardStatus === BoardStatus.Ready ? AUTO_START_SKIPS_LINE : null;
-  return task.boardStatus === BoardStatus.Backlog
-    ? dependencyLine(task.unmetDependencies ?? [])
-    : null;
+  const dependency =
+    task.boardStatus === BoardStatus.Backlog ? dependencyLine(task.unmetDependencies ?? []) : null;
+  if (dependency !== null) return dependency;
+  return task.autoStartHold === undefined ? null : linearLine(task.autoStartHold);
 }
 
 /** The mark of a run that Auto-start's lane pull started, as the Board and the Factory say it. */

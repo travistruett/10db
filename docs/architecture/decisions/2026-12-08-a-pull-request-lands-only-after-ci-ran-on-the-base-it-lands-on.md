@@ -41,6 +41,23 @@ one has landed, left the line, or been skipped.
 - **Throughput cost.** Landings on a strict base become serial, about one CI run per pull request: a night of
   15 to 20 pull requests takes hours. The board says "waiting its turn" instead of a red "behind".
 
+## How each wait ends
+
+A pull request is **held for its turn** when its base is stored as requiring up-to-date branches, it reads
+behind, and the line has not skipped it at this head (an update refused, conflicting, with nothing to merge or
+that didn't take, or a local branch that is not free). GitHub may leave the behind count unsaid for up to 30
+reads in a row, about an hour, before that stops counting as held.
+
+- **Wait on a red base:** an hour, then the base gets a fix of its own, or the failure counts as the pull
+  request's. Once the base has recovered and the pull request waits to run on it, the hour does not run while it
+  is held for its turn.
+- **Wait on another pull request's CI fix:** three hours. The time does not run while that fix has merged and the
+  pull request is held for its turn.
+- **A skipped pull request** gets both bounds back, counted from when each wait began, so one already past its
+  bound ends at the next round.
+- **A stored protection** that can no longer be read becomes unknown after 24 failed reads in a row, counted at
+  most once an hour. A definite read starts the count over; GitHub being unreachable counts for nothing.
+
 ## Why
 
 Pull requests that each passed CI alone broke `main` together (#414 and #422 on 2026-11-01, an Ampsio

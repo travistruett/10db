@@ -61,6 +61,15 @@ const HOLD_NOTES: Record<DependencyHold, string> = {
   [DependencyHold.Unmerged]: ' (not merged)',
 };
 
+/** How deep in a chain of auto-filed prerequisites the task sits, as a sentence; null for any other task. */
+function prerequisiteLine(task: TaskDto): string | null {
+  const depth = task.prerequisiteDepth;
+  if (depth === undefined) return null;
+  return depth === 1
+    ? '10db filed it as a prerequisite of another task'
+    : `10db filed it as a prerequisite ${String(depth)} levels down a chain of prerequisites`;
+}
+
 /** The dependencies that are not done, as the daemon says them. */
 function waitsOn(task: TaskDto): string[] {
   return (task.unmetDependencies ?? []).map(({ title, hold }) => `${title}${HOLD_NOTES[hold]}`);
@@ -89,6 +98,7 @@ export function cardSummary(
     : taskState(workstream, batch, gateCommand, place, batches, task);
   const sentBack = reviewSentBackLine(workstream);
   const atLimit = shippedAtLimitLine(workstream);
+  const prerequisite = prerequisiteLine(task);
   return [
     task.areas.length > 0
       ? `Areas: ${task.areas.map((area) => boardAreaLabel(area, projectAreas)).join(', ')}.`
@@ -100,6 +110,7 @@ export function cardSummary(
       ? `Shares its branch with ${String(sharedWith - 1)} other ${sharedWith === 2 ? 'task' : 'tasks'}.`
       : null,
     waits.length > 0 ? `Waits on ${waits.join(', ')}.` : null,
+    prerequisite ? `${prerequisite}.` : null,
     workstream?.pulledAt ? AUTO_STARTED_LINE : null,
     skipped ? `${skipped}.` : null,
     landing ? `${landing}.` : null,
@@ -150,6 +161,7 @@ function indicatorsOf(
 ): Indicator[] {
   const waits = waitsOn(task);
   const ci = ciResult(batch, batches);
+  const prerequisite = prerequisiteLine(task);
   return [
     goalTitle
       ? {
@@ -168,6 +180,14 @@ function indicatorsOf(
         }
       : null,
     ci === 'failed' ? { kind: 'ci', label: 'CI failed', color: 'red' } : null,
+    task.prerequisiteDepth !== undefined && prerequisite !== null
+      ? {
+          kind: 'prerequisite-depth',
+          label: `Prerequisite ${String(task.prerequisiteDepth)}`,
+          color: 'gray',
+          tooltip: `${prerequisite}.`,
+        }
+      : null,
     waits.length > 0
       ? { kind: 'waits-on', label: 'Waits On', color: 'gray', tooltip: waits.join(', ') }
       : null,
