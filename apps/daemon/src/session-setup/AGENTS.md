@@ -32,6 +32,13 @@
   switch is on. A server with an `oauth` block is passed on to Claude as the entry declares it
   (`yourMcpForSession`); no token is read here or anywhere
   (`docs/architecture/decisions/2026-11-14-mcp-sign-ins-stay-in-each-agents-own-store.md`).
+- A remote `config.toml` server's `oauth.client_id`, `oauth.callback_port`, `oauth.callback_url`, `scopes` and
+  `oauth_resource` are read into its Codex extras and reach Codex lanes, the takeover and the Codex sign-in
+  (`codexYourServers`); each is hashed into the approval only when set, so older approvals keep their hash. Every
+  other key of its `oauth` table (`client_secret`, `token_endpoint_auth_method`, `authorization_server_issuer`, …)
+  is recorded by name only in `unused`, never by value: a lane could read a secret handed to Codex. The DTO's
+  `codexUnused` is what Settings names as unused by Codex: those names, or a Claude entry's
+  `authServerMetadataUrl` and `xaa`, which Codex has no key for outside its enterprise `ema_auth`.
 - A plugin's server has two names. 10db's, `plugin_<plugin>_<server>` (`yourMcpName`), is what Trust, Codex and
   tool names use. A Claude session registers it as Claude Code does, `plugin:<plugin>:<server>`
   (`claudePluginServerName`, carried as `claudeName`), because Claude Code files an MCP sign-in under
