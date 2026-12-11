@@ -42,3 +42,6 @@
   `firstLine`, the copy as workspace (open-in-editor `{ path, line }`); ⌥-click shows its change
   (`GET /tasks/:taskId/turns/:turnId/diff`, `HunkDiff`); Open All and ⌘E open all but `deleted` ones, which are
   text only. A Working page says an edit may collide. Hand edits in the copy join the pass (`foldHandEdits`).
+- The start bar's `ModelMenu` picks the pass's model and effort from `PassStartDto.offered` (the project's
+  account), reading "Each Task's Model" until one is picked. `openRequest` sends only what was picked. The pick
+  can't be changed once the pass is open.
