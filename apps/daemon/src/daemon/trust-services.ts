@@ -320,7 +320,7 @@ export function createTrustServices(deps: {
             leftOut: [],
           }
         : await deps.laneSandbox.judgeSetup(project, plan.input, checkouts);
-    // A harness that inlines skills gets a plugin's skills as text, so the preview names a plugin as its skills only.
+    // A harness that inlines skills gets a plugin's skills and commands as text, so the preview names them alone.
     const skillsOnly =
       HARNESS_TRAITS[requireProjectHarness(project, getAccountRow(db, project.accountId))]
         .skills === 'inline';
@@ -344,7 +344,7 @@ export function createTrustServices(deps: {
         })),
       ],
       plugins: judged.loaded.plugins.map((id) => ({
-        what: skillsOnly ? `${id} (its skills only)` : id,
+        what: skillsOnly ? `${id} (its skills and commands)` : id,
         from: 'yourPlugins' as const,
       })),
       leftOut: [...planned, ...refused],
