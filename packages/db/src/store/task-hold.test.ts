@@ -28,6 +28,7 @@ import {
   transitionWorkstream,
 } from './workstreams';
 import { HoldReason, holdTask, resumeTask } from './holds';
+import { insertPass, leavePass } from './passes';
 import { insertSession } from './sessions';
 import type { Store } from './store';
 import {
@@ -303,6 +304,70 @@ describe('removeTaskFromBoard', () => {
     const { value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id));
 
     expect(value.status).toBe(TaskStatus.Done);
+  });
+});
+
+describe('closing a task taken out of a pass', () => {
+  it('moves it to Done and keeps it there when the pass it left ships, but no other cancelled run', () => {
+    const projectId = seedProject(store).id;
+    const draft = (title: string, dependsOn: TaskId[] = []) =>
+      store.write((ctx) =>
+        insertTask(ctx, projectId, { title, acceptanceCriteria: ['x'], areas: ['api'], dependsOn }),
+      ).value;
+    const page = draft('Inbox: UI work');
+    const next = draft('Next', [page.id]);
+    const { batch } = store.write((ctx) =>
+      insertPass(ctx, {
+        id: mintId('Pass'),
+        projectId,
+        name: 'Polish',
+        pageCap: 4,
+        returnBranch: 'main',
+        startSha: 'a'.repeat(40),
+        copyId: null,
+        copyState: 'gone',
+        teardownCommand: null,
+        teardownSha: null,
+        branch: '10db/polish-abc123',
+        baseBranch: 'main',
+        repo: null,
+        taskIds: [page.id],
+      }),
+    ).value;
+    const ws = store.write((ctx) =>
+      insertWorkstream(ctx, page.id, {
+        batchId: batch.id,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      }),
+    ).value;
+    walk(ws.id, [S.Cancelled]);
+    store.write((ctx) => {
+      leavePass(ctx, page.id);
+    });
+
+    store.write((ctx) => closeTask(ctx, page.id));
+    // The pass goes on without the page, and ships a pull request that is not the page's.
+    store.db
+      .update(schema.batches)
+      .set({
+        state: BatchState.Shipped,
+        prUrl: 'https://github.com/o/r/pull/9',
+        prState: PullRequestState.Open,
+      })
+      .where(eq(schema.batches.id, batch.id))
+      .run();
+
+    const done = { status: TaskStatus.Done, boardStatus: BoardStatus.Done };
+    expect(getTask(store.db, page.id)).toMatchObject(done);
+    expect(listTasks(store.db, projectId).find((t) => t.id === page.id)).toMatchObject(done);
+    // What waited on it is met without being released.
+    const ready = { dependsOn: [page.id], boardStatus: BoardStatus.Ready };
+    expect(getTask(store.db, next.id)).toMatchObject(ready);
+    expect(listTasks(store.db, projectId).find((t) => t.id === next.id)).toMatchObject(ready);
+
+    const stopped = seedQueuedIn(projectId, 'Cancelled in Factory');
+    walk(stopped.ws.id, [S.Cancelled]);
+    expect(() => store.write((ctx) => closeTask(ctx, stopped.task.id))).toThrow(ConflictError);
   });
 });
 
