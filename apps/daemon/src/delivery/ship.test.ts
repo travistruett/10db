@@ -1094,6 +1094,16 @@ describe('a pull request that touches a guardrail path', () => {
     expect(h.gh.autoMerged).toEqual([]);
     expect(holdCardOf(batch)).toMatchObject({ title: 'A change to your git guard is ready' });
   });
+
+  it("holds a change to the folder the repository's core.hooksPath names", async () => {
+    h = createDeliveryHarness();
+    h.git$('config', 'core.hooksPath', '.githooks');
+    const { batch } = await openBatch('Loosen the push hook', 'Alpha');
+    h.commit('.githooks/pre-push', 'exit 0\n');
+    await finishAll(batch);
+    expect(h.gh.autoMerged).toEqual([]);
+    expect(holdCardOf(batch)).toMatchObject({ title: 'A change to your hooks is ready' });
+  });
 });
 
 describe('a pull request whose change hit a watchpoint set to Hold', () => {

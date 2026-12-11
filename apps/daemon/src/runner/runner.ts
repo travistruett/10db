@@ -7532,7 +7532,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     try {
       const head = await opts.git.head(checkout);
       const { ranges } = await ownWork(ownDeps, row, checkout, row.baseHead ?? head);
-      return guardrailHits(await filesOfRanges(opts.git, checkout, ranges)).length > 0;
+      const files = await filesOfRanges(opts.git, checkout, ranges);
+      return guardrailHits(files, await opts.git.hooksFolders(checkout)).length > 0;
     } catch (err) {
       opts.logger.warn(
         { workstreamId: row.id, err: err instanceof Error ? err.message : String(err) },
