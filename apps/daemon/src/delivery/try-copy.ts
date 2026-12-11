@@ -180,6 +180,8 @@ export function createTryCopies(deps: TryCopyDeps): TryCopies {
             where: CommandRunPlace.Copy,
             problem: null,
             output: '',
+            sha: verdict.sha,
+            appUrl: saved.appUrl,
           });
         return { ok: true, route: verdict.route };
       } finally {

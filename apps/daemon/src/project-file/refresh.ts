@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import {
   parseProjectFile,
   PROJECT_FILE_MAX_BYTES,
@@ -127,7 +128,6 @@ export async function refreshProjectFile(
   }
   if (signal?.aborted === true) return false;
   const stored = getProject(deps.state.db, projectId);
-  const before = stored.updatedAt;
   const proposed = found.kind === 'missing' ? (deps.proposal?.(projectId) ?? null) : null;
   // A reader that does not know of the builder's commit leaves the snapshot that does as it is.
   const kept =
@@ -149,8 +149,10 @@ export async function refreshProjectFile(
       proposed !== null ? proposalSnapshot(proposed) : (kept ?? snapshotOf(found)),
     );
   });
-  // `setProjectFile` touches the row only when what the file says changed.
-  const changed = getProject(deps.state.db, projectId).updatedAt !== before;
+  const changed = !isDeepStrictEqual(
+    getProject(deps.state.db, projectId).repoFile,
+    stored.repoFile,
+  );
   const previous = deps.seen?.get(projectId);
   const moved = deps.seen !== undefined && deps.seen.has(projectId) && previous !== seenCommit;
   deps.seen?.set(projectId, seenCommit);

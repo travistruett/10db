@@ -2,12 +2,11 @@ import {
   AppCommandIntent,
   AppPreviewHealthState,
   AppPreviewStep,
-  SIGN_IN_FAILS_PREFIX,
   type AppPreviewHealthDto,
   type CommandRunDto,
   type ProjectCommandsDto,
 } from '@10db/contracts';
-import { loginOutputTail, maskedProse } from '../pictures';
+import { loginOutputTail, maskedProse, signInFailsSentence } from '../pictures';
 
 // One project's App Preview health, decided from what 10db already keeps: each command's last run (kept by the
 // command's text, so an edited command has none), the failed picture sign-in and the 10db.json's problem.
@@ -77,14 +76,16 @@ function failing(
   tail: string,
   at: string | null,
 ): AppPreviewHealthDto {
-  const why = problem === null || problem.trim() === '' ? 'no reason given' : maskedProse(problem);
+  const why = problem === null || problem.trim() === '' ? 'no reason given' : problem;
+  const lead =
+    step === AppPreviewStep.ProjectFile ? '10db.json is not used: ' : `${STEP_NAME[step]} fails: `;
   return {
     state: AppPreviewHealthState.Failing,
     step,
     sentence:
-      step === AppPreviewStep.ProjectFile
-        ? `10db.json is not used: ${done(why)}.`
-        : `${step === AppPreviewStep.SignIn ? SIGN_IN_FAILS_PREFIX : `${STEP_NAME[step]} fails: `}${done(why)}.`,
+      step === AppPreviewStep.SignIn
+        ? signInFailsSentence(why)
+        : `${lead}${done(maskedProse(why))}.`,
     tail: loginOutputTail(tail),
     at,
   };

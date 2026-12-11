@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import { grantSharedHold, keepHold } from './shared-chain';
 import { keepTurnWork } from './kept-work';
-import { createTurnFiles, taskTurns } from './turns';
+import { createTurnFiles, taskTurns, turnFileDiff } from './turns';
 
 // Workbench spec §4.3, §11: a page's turns, each with the files it changed against the turn before.
 
@@ -55,6 +55,8 @@ describe("a page's turns", () => {
     expect((await taskTurns(deps, w.people.id)).map((t) => t.files)).toEqual([
       [{ path: 'src/people/page.tsx', added: 1, removed: 1, firstLine: 1, deleted: false }],
     ]);
+    const changed = await turnFileDiff(deps, w.settings.id, shared.id, 'src/button.ts');
+    expect(changed.hunks.map((h) => h.after)).toEqual([expect.stringContaining('button\nwider')]);
   });
 
   it('marks a file the turn deleted, and gives a file it only removed lines from its first changed line, quoted or past the patch read', async () => {
