@@ -19,6 +19,7 @@ import {
   OnboardingRowState,
   OnboardingState,
   OnboardingStep,
+  OnboardingStopReason,
   OnboardingWhy,
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
@@ -187,7 +188,7 @@ export interface CommittedProposal {
 export const NO_APP_SENTENCE =
   '10db found nothing here that serves pages, so pictures are off. Settings › App Preview can name a start command.';
 /** The one sentence a stopped run leaves at the row it was on. */
-export const STOPPED_SENTENCE = 'You stopped it. Try Again starts over.';
+const STOPPED_SENTENCE = 'You stopped it. Try Again starts over.';
 
 const IN_FLIGHT: readonly OnboardingState[] = [
   OnboardingState.Noticing,
@@ -1186,7 +1187,13 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
               ? { ...row, state: OnboardingRowState.Skipped }
               : row,
         ),
-        failure: { step, sentence: STOPPED_SENTENCE, tail: '', repairBlocked: null },
+        failure: {
+          step,
+          sentence: STOPPED_SENTENCE,
+          tail: '',
+          repairBlocked: null,
+          stopReason: OnboardingStopReason.ByYou,
+        },
       });
       const ended = runDto(readRecord(deps.state.db, projectId) ?? stopped, deps.clock.now());
       deps.ended?.(projectId, ended);

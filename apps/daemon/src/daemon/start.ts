@@ -64,6 +64,7 @@ import {
   harnessesOf,
   SecondOpinionState,
   OnboardingState,
+  OnboardingStopReason,
   BrowserState,
 } from '@10db/contracts';
 import {
@@ -802,7 +803,6 @@ import {
   createRepair,
   leftoversOf,
   onboardingTools,
-  STOPPED_SENTENCE,
   watchStacks,
   type Onboarding,
 } from '../onboarding';
@@ -4732,7 +4732,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         return;
       }
       // A run the builder stopped leaves no card: it only closes an earlier outcome's.
-      const stopped = run.failure?.sentence === STOPPED_SENTENCE;
+      const stopped = run.failure?.stopReason === OnboardingStopReason.ByYou;
       if (
         run.state === OnboardingState.Proved ||
         (run.state === OnboardingState.Failed && !stopped)

@@ -1,6 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { OnboardingState, OnboardingWhy, ProjectFileActions } from '@10db/contracts';
+import {
+  OnboardingState,
+  OnboardingStopReason,
+  OnboardingWhy,
+  ProjectFileActions,
+} from '@10db/contracts';
 import { getAppSetting, listAppSettings, openOnboardingTasks, removeTaskFromBoard } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
@@ -262,7 +267,10 @@ describe('Prove through the real runtime and a real repository', () => {
     expect(setUpBefore()).toBe(true);
     onboarding.start(h.project.id, OnboardingWhy.WorkItOut, { repair: false });
     expect(setUpBefore()).toBe(true);
-    await onboarding.halt(h.project.id);
+    // The builder's Stop is recorded as a typed reason, which keeps its end off the Inbox and notifications.
+    expect((await onboarding.halt(h.project.id))?.failure?.stopReason).toBe(
+      OnboardingStopReason.ByYou,
+    );
   });
 
   it('proves an unpushed folder landing again when the base moves, and offers no second Commit', async () => {
