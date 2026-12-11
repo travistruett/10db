@@ -125,7 +125,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"project-trust","kind":"card","label":"Repo MCP Servers","description":"From this project's .mcp.json. A server runs in this project's sessions only once you turn it On."},
   {"section":"project-trust","kind":"card","label":"Standing Approvals","description":"Kinds of command you made routine. 10db's judge weighs one on every call of its kind; it never lets a call cross a limit."},
   {"section":"project-trust","kind":"card","label":"What Comes Along"},
-  {"section":"project-trust","kind":"card","label":"Your claude.ai Connectors","description":"Only Claude plan accounts have claude.ai connectors. The list shows once a Claude plan session has read it."},
+  {"section":"project-trust","kind":"card","label":"Your claude.ai Connectors"},
   {"section":"project-trust","kind":"row","label":".mcp.json can't be read"},
   {"kind":"row","label":"Project Instructions","description":"The project's AGENTS.md, CLAUDE.md and rules.","section":"project-trust"},
   {"kind":"row","label":"Project Skills, Commands and Agents","description":"The project's skills, commands and agents.","section":"project-trust"},
