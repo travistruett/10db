@@ -53,11 +53,14 @@ import {
   schema,
   seedProject,
   setRuleAsking,
+  setTaskStatus,
   setWorkstreamNotice,
+  holdForMerge,
   transitionBatch,
   transitionWorkstream,
   type Store,
 } from '@10db/db';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { seedSpend, tempDir, waitFor, type TempDir } from '../../test/fixtures';
 import {
@@ -1804,6 +1807,47 @@ describe('pull-request delivery', () => {
     await scheduler().tick();
     expect(launched.map((l) => l.id)).toEqual(expected ? [q.workstream.id] : []);
     expect(wrongBranch).toEqual(warned ? [{ batchId: q.batch.id, current }] : []);
+  });
+
+  it('says a held batch’s run waits for the merge, not for its batch or a lane', async () => {
+    const project = seedProject(store, { delivery: 'pull_request', prTitlePrefix: 'feat(app)' });
+    const waiting = state.write((ctx) => {
+      const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
+      const task = { acceptanceCriteria: ['x'], areas: ['api'] };
+      const alpha = insertTask(ctx, project.id, { ...task, title: 'Alpha' });
+      const shipped = insertBatch(ctx, {
+        projectId: project.id,
+        title: 'Alpha',
+        baseBranch: 'main',
+      });
+      transitionBatch(ctx, shipped.id, { to: 'OPEN' });
+      transitionBatch(ctx, shipped.id, { to: 'SHIPPING' });
+      transitionBatch(ctx, shipped.id, {
+        to: 'SHIPPED',
+        patch: { prUrl: 'https://github.com/o/r/pull/1' },
+      });
+      const done = insertWorkstream(ctx, alpha.id, { batchId: shipped.id, first });
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'DONE' })
+        .where(eq(schema.workstreams.id, done.id))
+        .run();
+      setTaskStatus(ctx, alpha.id, 'done');
+      const beta = insertTask(ctx, project.id, { ...task, title: 'Beta', dependsOn: [alpha.id] });
+      const held = insertBatch(ctx, { projectId: project.id, title: 'Beta', baseBranch: 'main' });
+      holdForMerge(ctx, held.id);
+      return insertWorkstream(ctx, beta.id, { batchId: held.id, first });
+    });
+    const waits = createQueueWaits({ state, clock });
+
+    // No lane is free either: the merge is still what it says.
+    await scheduler({ global: 0 }, undefined, undefined, waits).tick();
+
+    expect(waits.get(waiting.id)).toMatchObject({
+      kind: 'dependency',
+      endless: false,
+      line: 'for Alpha to merge',
+    });
   });
 
   it('reports a wrong branch once while the batch stays open, and again after it left OPEN and reopened', async () => {
