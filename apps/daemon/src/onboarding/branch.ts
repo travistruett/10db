@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
-import { PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, parseProjectFile } from '@10db/contracts';
+import {
+  PROJECT_FILE_KEYS,
+  PROJECT_FILE_MAX_BYTES,
+  PROJECT_FILE_NAME,
+  parseProjectFile,
+} from '@10db/contracts';
 import type { ProjectFileActions, ProjectId } from '@10db/contracts';
 import { z } from 'zod';
 import type { Git } from '../git';
@@ -19,8 +24,9 @@ export const abandonedLaneRef = (projectId: ProjectId, sha: string): string =>
   `refs/10db/abandoned/work-out-app-${projectId}-${sha.slice(0, 12)}`;
 
 /**
- * The text of the draft as a `10db.json`. Written over the base's own file (`over`), it keeps every key of it
- * but `actions`, such as a `copy` section: Commit changes what the draft names and nothing else.
+ * The text of the draft as a `10db.json`. Written over the base's own file (`over`), it keeps the other keys the
+ * file may hold, such as a `copy` section. A key it may not hold is dropped: it would make what Commit writes
+ * unusable, and the same Commit would be offered again.
  */
 export function draftFileText(draft: ProjectFileActions, over?: string): string {
   let kept: Record<string, unknown> = {};
@@ -28,7 +34,10 @@ export function draftFileText(draft: ProjectFileActions, over?: string): string 
     try {
       // The base's file is read from git: only an object's own keys are carried over.
       const parsed = z.record(z.string(), z.unknown()).safeParse(JSON.parse(over));
-      if (parsed.success) kept = parsed.data;
+      if (parsed.success)
+        kept = Object.fromEntries(
+          Object.entries(parsed.data).filter(([key]) => PROJECT_FILE_KEYS.includes(key)),
+        );
     } catch {
       kept = {};
     }

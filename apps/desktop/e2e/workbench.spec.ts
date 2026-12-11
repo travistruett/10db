@@ -976,17 +976,31 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(page.getByText(/Which page is it for/)).toBeVisible();
   await page.getByRole('button', { name: 'Drop the Note' }).click();
   await expect(page.getByText(/Which page is it for/)).toHaveCount(0);
+  // A note taken back in the Preview while it still waits its turn to be placed leaves no chip.
+  await page.evaluate(
+    (payload) => {
+      const { emitTauri } = window as unknown as { emitTauri: (e: string, p: unknown) => void };
+      emitTauri('preview-pick', payload);
+      emitTauri('preview-pick-removed', { taskId: null, pickId: payload.pick.id });
+    },
+    {
+      projectId,
+      taskId: null,
+      pick: { ...pick, id: 'pk_gone', route: '/profile', note: 'never mind this one' },
+      crop: null,
+    },
+  );
   // A second note, on another page, goes to that page's task: the window names no task, so each note is
   // placed by its own route.
   await emitPick('/profile', 'pk_profile');
   await row(page, 'Profile')
     .getByRole('button', { name: /^Profile/ })
     .click();
-  await expect(
-    page
-      .getByRole('region', { name: 'Profile' })
-      .getByRole('region', { name: 'Picks from the page' }),
-  ).toContainText('make it the secondary style');
+  const profilePicks = page
+    .getByRole('region', { name: 'Profile' })
+    .getByRole('region', { name: 'Picks from the page' });
+  await expect(profilePicks).toContainText('make it the secondary style');
+  await expect(profilePicks).not.toContainText('never mind this one');
   await row(page, 'Settings')
     .getByRole('button', { name: /^Settings/ })
     .click();

@@ -61,6 +61,7 @@ export {
   storedHarnessTraits,
   usesClaudeAiConnectors,
 } from './harness-traits';
+export { toolReadyOn } from './tool-ready';
 export {
   AGENT_PINS,
   AgentTool,

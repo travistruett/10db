@@ -1,13 +1,46 @@
 import {
   AppTargetKind,
   HoldFor,
+  StepRole,
   VerifyThrough,
+  type BatchId,
+  type PassId,
+  type ProjectId,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
+import type { TendbDatabase } from '@10db/db';
 import type { AppLease, AppRuntime } from '../app-runtime';
-import { maskedProse } from '../pictures';
+import { CopyJournalMissingError, qaAppCommandFor } from '../delivery';
+import { copyOfPass, maskedProse } from '../pictures';
 import { runtimeAppFor, type RuntimeApp } from '../lane-browser';
+
+/**
+ * Whether a QA step asks the runtime for its app: its copy runs an app the step would otherwise start, or its
+ * pass's app is up, which a start command or the project's preview serves.
+ */
+export function qaAsksRuntime(
+  db: TendbDatabase,
+  run: {
+    readonly projectId: ProjectId;
+    readonly batchId: BatchId | null;
+    readonly passId: PassId | null;
+  },
+): boolean {
+  try {
+    const command = qaAppCommandFor(db, {
+      role: StepRole.Qa,
+      projectId: run.projectId,
+      batchId: run.batchId,
+      runtimeHolds: false,
+    });
+    return command !== null || (run.passId !== null && copyOfPass(db, run.passId) !== null);
+  } catch (error) {
+    // A copy journal that does not read is refused where the session's copy is read.
+    if (error instanceof CopyJournalMissingError) return false;
+    throw error;
+  }
+}
 
 /** What a QA step's request to the app runtime came to. */
 export type QaAppHold =

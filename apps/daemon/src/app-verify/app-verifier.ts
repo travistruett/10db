@@ -55,6 +55,8 @@ export interface VerifyOutcome {
    * sentences a lane may read, not for anything that leaves. Null when nothing failed.
    */
   readonly raw: string | null;
+  /** The failing command was one the sandbox refused Docker. */
+  readonly dockerRefused?: true;
 }
 
 export interface AppVerifier {
@@ -110,9 +112,11 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
       appUrl: AppUrl | null = null,
       shot: Shot | null = null,
       raw: string | null = null,
+      dockerRefused = false,
     ): VerifyOutcome => {
       const at = deps.now();
       return {
+        ...(dockerRefused ? { dockerRefused } : {}),
         verdict: {
           failed,
           problem: null,
@@ -140,6 +144,7 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
         null,
         null,
         start.problem,
+        start.dockerRefused,
       );
     const { appUrl } = start;
 
@@ -189,6 +194,7 @@ export function createAppVerifier(deps: AppVerifierDeps): AppVerifier {
             appUrl,
             null,
             result.problem,
+            result.dockerRefused,
           );
         }
         signInRan = false;
