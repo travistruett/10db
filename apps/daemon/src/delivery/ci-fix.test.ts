@@ -479,6 +479,37 @@ describe('a required check that sums up other jobs and fails on the base too', (
     expect(caughtUp).toEqual([]);
     expect(waitNotice(root)).toBeUndefined();
   });
+
+  it('is fixed when its own job fails another way beside a job failing the same on both', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    const advisory = 'GHSA-1234-5678-9abc: lodash is vulnerable\n';
+    h.gh.baseNotGreen.set('lint', 'failing');
+    h.gh.baseFailedJobs.set('lint', { runId: '9', jobId: '90' });
+    h.gh.runJobs.set('9', [
+      { ...job('lint', '90'), runId: '9' },
+      { ...job('audit', '91'), runId: '9' },
+    ]);
+    h.gh.setJobLog('90', { kind: 'ready', log: 'error: unused import\n' });
+    h.gh.setJobLog('91', { kind: 'ready', log: advisory });
+    const prLint = (attempt: 7 | 8) => {
+      const own = `${String(attempt)}0`;
+      const audit = `${String(attempt)}1`;
+      h.gh.runJobs.set('1', [job('lint', own), job('audit', audit)]);
+      h.gh.setJobLog(own, { kind: 'ready', log: 'error: missing semicolon\n' });
+      h.gh.setJobLog(audit, { kind: 'ready', log: advisory });
+      fails(prUrl, job('lint', own));
+    };
+    prLint(7);
+    const w = watcher();
+
+    await begin(w);
+    prLint(8);
+    await round(w);
+
+    expect(fixBatches(root)).toHaveLength(1);
+    expect(waitNotice(root)).toBeUndefined();
+  });
 });
 
 describe('a refused fix cut', () => {

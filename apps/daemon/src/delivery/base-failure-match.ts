@@ -41,8 +41,8 @@ export type CompareWithBase = (input: {
 
 /**
  * Compares a pull request's failing required checks with the base's, job by job. A check's jobs are
- * those that failed in its run and are no required check themselves, or else the check's own. The
- * base fails it another way when one of them did not fail there too, or its log names another cause.
+ * its own and those that failed in its run and are no required check themselves. The base fails it
+ * another way when one of them did not fail there too, or its log names another cause.
  * What can't be told (a check that is no Actions job, a log or a run that can't be read) leaves the
  * match by name. A verdict read from whole logs is kept: a finished job never changes. Throws gh's
  * failure when gh itself is down.
@@ -86,9 +86,13 @@ export function createBaseComparison(ctx: DeliveryContext, onWork: () => void): 
     const mine = await failedJobs(repo, check.runId, call);
     const theirs = await failedJobs(repo, there.runId, call);
     if (mine === null || theirs === null || theirs.length === 0) return byName;
+    const own = mine.filter((job) => job.name === check.name);
     const behind = mine.filter((job) => !required.has(job.name));
-    const compared = behind.length > 0 ? behind : mine.filter((job) => job.name === check.name);
+    const compared = [...behind, ...own];
     if (compared.length === 0) return byName;
+    // The check's own job is named only when nothing failed behind it: a job that sums up others
+    // says no more than they do.
+    const named = new Set((behind.length > 0 ? behind : own).map((job) => job.name));
     const keep = (verdict: Verdict): Verdict => {
       known.set(key, verdict);
       return verdict;
@@ -109,7 +113,8 @@ export function createBaseComparison(ctx: DeliveryContext, onWork: () => void): 
         if (causes.every((cause) => cause !== null) && causes[0] !== causes[1])
           return keep({ same: false });
       }
-      jobs.push({ job: job.name, cause: on === null ? null : ciFailureReason([on]) });
+      if (named.has(job.name))
+        jobs.push({ job: job.name, cause: on === null ? null : ciFailureReason([on]) });
     }
     return whole ? keep({ same: true, jobs }) : { same: true, jobs };
   }

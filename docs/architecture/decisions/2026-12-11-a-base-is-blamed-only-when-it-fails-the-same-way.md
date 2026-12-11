@@ -8,8 +8,9 @@
 
 - A pull request's failing required check whose last finished result on the base is a failure is compared with
   it job by job (`delivery/base-failure-match.ts`), not only by name.
-- The jobs compared are those that failed in the pull request's run of the check and are no failing required
-  check themselves, or else the check's own job.
+- The jobs compared are the check's own job and those that failed in the pull request's run of it and are no
+  failing required check themselves. The notices name the jobs behind the check, or the check's own job when
+  none failed behind it.
 - The base fails the check another way when one of those jobs did not fail in the base's run, or when both
   jobs' logs say what is wrong (`ciFailureCause`) and say different things. The check is then the pull
   request's own: it is rerun and fixed as any other, and 10db does not merge the base into the pull request
@@ -33,6 +34,6 @@ alone, since one job fails for many causes.
 Reading only GitHub, this behaves the same on every account kind.
 
 The costs: a job that is not required and fails beside a plain required check in the same run counts as behind
-it, so that pull request gets a fix rather than a wait. A pull request failing the base's job and one of its
+it, so when it fails only on the pull request, that pull request gets a fix rather than a wait. A pull request failing the base's job and one of its
 own gets a fix, and that session may still be shown the base's failing log. Logs that name the same fault in
 words that differ between runs read as different causes, which costs a fix session rather than a wait.
