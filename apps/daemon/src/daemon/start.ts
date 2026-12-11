@@ -3771,7 +3771,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     copyName,
     statusAt: appStatusAt,
   };
-  // Every copy app that is not a pass's runs here: a task's Preview, a lane's pictures, a command test.
+  // Every copy app that is not a pass's runs here: a task's Preview, a lane's pictures, a command test. A pass's
+  // task is held on the app its pass runs.
   const copyAppRuntime = createAppRuntime({
     delivery: { ...delivery, logger: logger.child({ component: 'app-runtime' }) },
     dataDir: opts.dataDir,
@@ -3790,6 +3791,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             },
           )
         : null,
+    // Asked only at a hold, by which time the pass apps below exist.
+    passLedger: (passId) => passApps.ledgerPath(passId),
   });
   appRuntime = copyAppRuntime;
   // The command test: the project's start, sign-in and teardown, in a copy made for it and removed.

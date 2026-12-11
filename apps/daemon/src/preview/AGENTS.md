@@ -10,7 +10,8 @@
   500 within 3 minutes and, with a dev login, a signed-in load that stays on it (`signedInLoad`); a 500 or a sign-in
   landing, an `appStartCommand` or a failing copy app command is `stack`, except one that ran out of time, which fails the pass at App for Try Again (a slow command is not a wrong one). `copyLog(passId)` is the masked tail of the running command's log (`GET /passes/:passId/copy-log`, only while the copy is starting or being set up). A sign-in landing's words carry why the
   dev login didn't sign in (it printed an address on another origin, it failed, or the page was sent away), so the
-  setup it sends the pass to starts from the cause. Its processes are in a ledger; an exit
+  setup it sends the pass to starts from the cause. Its processes are in a ledger (`ledgerPath(passId)`, while
+  healthy: what a QA step's browser trusts); an exit
   after it was healthy restarts at most 3 times in 10 minutes (`restart-budget.ts`), then the header's
   `preview-server` notice says "The preview stopped" with the output's tail and Restart Preview. Once the copy was
   ready nothing here writes a copy state. Words carry no command. It stops at a retry, a restart, `retiring` and

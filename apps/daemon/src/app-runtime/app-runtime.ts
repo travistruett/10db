@@ -93,8 +93,9 @@ import { sweepJournals } from './sweep';
 
 // One daemon service runs the app of every copy that is not a pass's: a task's, a scratch copy's, an onboarding
 // proof's. Holds of one copy share one start; a copy the runtime made is cut at a commit and journalled, and a
-// standing lane copy is only run in. The registry, leases and times live in memory; the journals are the only
-// record, and the start-up sweep retires what a dead daemon left.
+// standing lane copy is only run in. A pass's task is held on the pass's own app, which the pass starts and
+// stops. The registry, leases and times live in memory; the journals are the only record, and the start-up sweep
+// retires what a dead daemon left.
 
 export interface HoldOptions {
   readonly through: VerifyThrough;
@@ -127,7 +128,7 @@ export interface AppLease {
   readonly appUrl: AppUrl;
   readonly copy: TaskCopy;
   readonly port: number;
-  /** The ledger naming what the runtime started for the app; null where something else runs it. */
+  /** The ledger naming what was started for the app, by the runtime or by the app's pass; null where neither. */
   readonly ledgerPath: string | null;
   readonly verdict: AppVerdict;
   /** Whether the check's browser is signed in; false for a project with no dev login. */
@@ -200,6 +201,8 @@ export interface AppRuntimeDeps {
   readonly daemonPort: () => number;
   /** Remembers what a start leaves running; null where processes can't be watched. */
   readonly openLedger: () => PreviewLedger | null;
+  /** The ledger of a pass's app while it answers, which the pass started; null otherwise. */
+  readonly passLedger: (passId: PassId) => string | null;
   /** The Mac's and the container engine's memory as last read; absent, nothing is known and starts are admitted. */
   readonly memory: () => MemoryReading | null;
   /** The machine's processes, for measuring what each app uses. */
@@ -238,6 +241,8 @@ interface Entry {
   readonly journal: CopyJournal | null;
   /** A pass copy's own app, which the runtime holds but never starts or stops. */
   readonly external: AppUrl | null;
+  /** The pass that runs the external app: the entry is shared by its tasks, so no one target names it. */
+  readonly passId: PassId | null;
   readonly port: number;
   state: EntryState;
   appUrl: AppUrl | null;
@@ -423,6 +428,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       readonly folder: string;
       readonly journal: CopyJournal | null;
       readonly external: AppUrl | null;
+      readonly passId?: PassId | null;
       readonly port: number;
     },
   ): Entry {
@@ -435,6 +441,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       copy: { copyId: parts.copyId, folder: parts.folder, appUrl: parts.external },
       journal: parts.journal,
       external: parts.external,
+      passId: parts.passId ?? null,
       port: parts.port,
       state: parts.external === null ? EntryState.Idle : EntryState.Running,
       appUrl: parts.external,
@@ -743,10 +750,12 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     onPhase: HoldOptions['onPhase'],
   ): Promise<Placed | Unplaced> {
     const project = getProject(db, getTask(db, target.taskId).projectId);
-    if (copyStartCommand(project) === null) return unplaced(NO_APP);
     // A pass's page is shown in the pass's own app, wherever that answers now; it never cuts or starts a second.
     const inPass = passOfTask(db, target.taskId);
     const standing = copyOfTask(db, target.taskId);
+    // A pass's app may be served by the project's preview, with no command a copy starts one with.
+    if (copyStartCommand(project) === null && (inPass === null || standing === null))
+      return unplaced(NO_APP);
     if (inPass !== null && standing === null) return unplaced("The pass's app is not up yet");
     const existing = byKey.get(key);
     if (standing !== null) {
@@ -776,6 +785,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           folder: standing.folder,
           journal: null,
           external: standing.appUrl,
+          passId: inPass,
           port: copyPort(standing.copyId),
         }),
       };
@@ -1486,7 +1496,9 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       appUrl: acquired.appUrl,
       copy: entry.copy,
       port: entry.port,
-      ledgerPath: entry.ledger?.file ?? null,
+      // A pass's ledger is read at each lease: a restart of its app opens a new one.
+      ledgerPath:
+        entry.ledger?.file ?? (entry.passId === null ? null : deps.passLedger(entry.passId)),
       verdict,
       signedIn: acquired.held?.signedIn ?? false,
       shot: acquired.held?.shot ?? null,

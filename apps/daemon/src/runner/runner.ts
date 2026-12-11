@@ -77,7 +77,6 @@ import {
   type InboxTarget,
   type NextAction,
   type ProjectDto,
-  type BatchId,
   type ProjectId,
   type ReviewCardDetail,
   type SessionId,
@@ -603,7 +602,7 @@ import {
 } from '../verify';
 import { startHoldFor, waitOutHold } from './hold-wait';
 import type { AppRuntime } from '../app-runtime';
-import { holdQaApp, type QaAppHold } from './qa-app-hold';
+import { holdQaApp, qaAsksRuntime, type QaAppHold } from './qa-app-hold';
 import type { LiveSessions } from './live-sessions';
 import { checkedCommits, raiseBuilderCheck, waitsForCheck } from './builder-check';
 import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverage';
@@ -1340,27 +1339,6 @@ async function endLaneBrowser(
       { sessionId, err: error instanceof Error ? error.message : String(error) },
       "the lane session's browser could not be closed",
     );
-  }
-}
-
-/** Whether a QA step's copy runs an app of its own: the step would otherwise start it. */
-function qaStartsApp(
-  db: DbReader,
-  row: { readonly projectId: ProjectId; readonly batchId: BatchId | null },
-): boolean {
-  try {
-    return (
-      qaAppCommandFor(db, {
-        role: StepRole.Qa,
-        projectId: row.projectId,
-        batchId: row.batchId,
-        runtimeHolds: false,
-      }) !== null
-    );
-  } catch (error) {
-    // A copy journal that does not read is refused where the session's copy is read.
-    if (error instanceof CopyJournalMissingError) return false;
-    throw error;
   }
 }
 
@@ -4701,18 +4679,22 @@ export function createRunner(opts: RunnerOptions): Runner {
         );
       },
     });
-    // A QA step in a copy gets the copy's app from the runtime, started before the start gate so a start of
-    // minutes never holds other sessions' starts. Its lease lasts until the session ends or never starts.
+    // A QA step in a copy gets the copy's app from the runtime, a pass's the app its pass runs. It is asked
+    // before the start gate so a start of minutes never holds other sessions' starts, and its lease lasts until
+    // the session ends or never starts.
     let qaApp: QaAppHold | null = null;
     const qaRuntime = opts.appRuntime?.() ?? null;
     if (
       qaRuntime !== null &&
       step.role === StepRole.Qa &&
-      pass === null &&
       !setupLane &&
       opts.laneSandbox &&
       opts.endLaneBrowser !== undefined &&
-      qaStartsApp(db, row)
+      qaAsksRuntime(db, {
+        projectId: row.projectId,
+        batchId: row.batchId,
+        passId: pass?.id ?? null,
+      })
     ) {
       const holding = new AbortController();
       ctl.holdAbort = holding;
@@ -4773,10 +4755,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       batchId: row.batchId,
       runtimeHolds: qaApp !== null,
     });
-    // The copy app command reads its port and address. A pass's setup session and a pass's QA step get
-    // the port 10db picked for the pass's app, never another: a command run on a second port would
-    // start the pass's stack again there and end the preview the builder watches. A QA step in a local
-    // or pull-request copy gets the one its copy's pictures use, so the app it starts is the one they find.
+    // The copy app command reads its port and address. A pass's setup session, and a pass's QA step that
+    // starts the app itself, get the port 10db picked for the pass's app, never another: a command run on a
+    // second port would start the pass's stack again there and end the preview the builder watches. A QA step
+    // in a local or pull-request copy gets the one its copy's pictures use, so the app it starts is the one
+    // they find. A step whose app the runtime holds has no command, so no port.
     const sessionAppPort =
       setupPass !== null
         ? passCopyFacts(db, setupPass).appPort
@@ -5242,7 +5225,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         ? {}
         : {
             qaRuntimeApp:
-              qaApp.kind === 'held' ? { appUrl: qaApp.lease.appUrl } : { problem: qaApp.problem },
+              qaApp.kind === 'held'
+                ? { appUrl: qaApp.lease.appUrl, pass: pass !== null }
+                : { problem: qaApp.problem },
           }),
       ...(qaBuilderApp === null
         ? {}

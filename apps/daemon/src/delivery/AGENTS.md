@@ -75,7 +75,8 @@
 - A pull-request batch's worktree is a separate copy only when its project has a Teardown Command
   (`insertBatch`, `copyIdForBatch`). Retire a finished one through `retireCopy`, never by removing the worktree:
   it holds the copy's pictures and runs the pinned teardown first, one per batch at a time. A QA step may start the
-  copy's app there as in a local copy (`qaAppCommandFor`), told the copy's port (`copyAppPort`) as its pictures are
+  copy's app there as in a local copy (`qaAppCommandFor`), told the copy's port (`copyAppPort`) as its pictures are,
+  unless the runtime holds it
   (`decisions/2026-12-07-a-qa-step-starts-the-app-in-a-pull-request-copy.md`).
   `decisions/2026-12-06-a-pull-request-batchs-worktree-is-a-separate-copy.md`,
   `decisions/2026-12-06-a-pull-request-copy-needs-a-teardown-command.md`,

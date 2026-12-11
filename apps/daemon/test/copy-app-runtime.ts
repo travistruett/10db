@@ -24,6 +24,8 @@ export function copyAppRuntime(
     readonly onGate?: (request: GateRequest) => void;
     /** The commands the sandbox refuses Docker: their result says so, as the gate runner reports it. */
     readonly refusesDocker?: (command: string) => boolean;
+    /** The ledger of a pass's running app; absent, no pass app has one. */
+    readonly passLedger?: Parameters<typeof createAppRuntime>[0]['passLedger'];
   } = {},
 ): AppRuntime & { readonly signInDeps: SignInDeps } {
   const real = createGateRunner({ sandbox: null, logger: silentLogger });
@@ -78,6 +80,7 @@ export function copyAppRuntime(
     camera: extra.camera ?? { shoot: unused },
     daemonPort: () => 4000,
     openLedger: () => null,
+    passLedger: extra.passLedger ?? (() => null),
     // An idle Mac with no engine and no process to measure.
     memory:
       extra.memory ??
