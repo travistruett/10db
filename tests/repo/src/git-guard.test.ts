@@ -1407,7 +1407,32 @@ describe('git guard in a command that runs in another repository', TABLE, () => 
         'MAIN',
         'deny',
       ],
+      [
+        'config that GIT_CONFIG points at this repository',
+        'GIT_CONFIG=MAIN/.git/config git -C OTHER config core.hooksPath /x',
+        'MAIN',
+        'deny',
+      ],
     ]);
+  });
+
+  it('judges git after the shell may have left the other repository', () => {
+    expectIn(
+      [
+        ['a subshell over lines', '(\n  cd OTHER\n  git pull\n)\ngit push origin main'],
+        ['a subshell closed after a ;', '(cd OTHER; git pull;); git push origin main'],
+        [
+          'a substitution sent to the background',
+          'cd OTHER && echo $(date) & git push origin main',
+        ],
+        [
+          'an if body that may not run',
+          'if false; then\n  true\n  cd OTHER\nfi\ngit push origin main',
+        ],
+        ['a group that is piped away', '{\n  cd OTHER\n} | cat\ngit push origin main'],
+        ['an || after a cd that may not run', 'false && cd OTHER && true || git push origin main'],
+      ].map(([name = '', command = '']) => [name, command, 'MAIN', 'ask'] as const),
+    );
   });
 });
 

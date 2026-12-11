@@ -16,7 +16,8 @@ rules. The list in the root's Git section asks first, with these exceptions and 
   still holds its `main`. A call is judged as this repository's when the guard can't tell: a
   variable, `~` or missing path, a directory in no repository, `--git-dir`, `--work-tree`, a
   `GIT_DIR`-style variable anywhere in the command, a wrapper's directory option, no
-  `CLAUDE_PROJECT_DIR`, or a `git config` that writes `--global`, `--system` or `--file`. The `gh`,
+  `CLAUDE_PROJECT_DIR`, or a `git config` that writes `--global`, `--system` or `--file` (or the
+  file `GIT_CONFIG=` names). The `gh`,
   `make github-settings`, `.git/hooks` and pipe-into-a-shell rules don't look at the directory.
 - By account: the Claude guard does this on a Claude plan, Bedrock and an API key alike. Codex (a
   ChatGPT plan) keeps its prefix rules, which can't tell repositories apart: `git push origin main`
@@ -41,7 +42,8 @@ rules. The list in the root's Git section asks first, with these exceptions and 
 - A bare `git push` is judged in the directory the command runs in: the Claude guard follows a
   `cd` (and `git -C`) earlier in the same command line, so `cd ../10db-worktrees.noindex/x && git push`
   on a feature branch doesn't ask, while a `cd` to a checkout on main, or to a path it can't read
-  (a variable, substitution, `~`, glob, `pushd`, `eval`, a subshell, a `cd` that may not run, a
+  (a variable, substitution, `~`, glob, `pushd`, `eval`, a subshell, a `cd` that may not run, any
+  `cd` after an `if`, loop, `case`, function or `{` group, a
   relative name without `./` or `../`, which CDPATH may redirect, or zsh's stack entries `+N` and
   `-N`),
   still asks, as does a push after a subshell, backtick substitution or `&` that follows a `cd`. This

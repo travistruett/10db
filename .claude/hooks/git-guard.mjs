@@ -14,14 +14,15 @@ import { join, posix } from 'node:path';
  *   raw: string,
  *   words: string[],
  *   separator: string,
- *   closesExpansion: boolean,
+ *   endsSubshell: boolean,
  *   substitutions: string[],
  *   heredocs: string[],
  * }} Segment
  * `raw` keeps the segment text for quote-aware checks, `separator` is the operator that ended it,
- * `closesExpansion` is true when that operator is the `)` of a `$(...)`, `<(...)`, `>(...)` or
- * `$((...))` rather than of a subshell, `substitutions` holds the commands of `$(...)` and backticks that run inside double quotes or an
- * unquoted heredoc, and `heredocs` holds the bodies of heredocs fed to the segment.
+ * `endsSubshell` is true when the shell may leave a subshell after the segment: a `)`, backtick or
+ * `&` follows it before the next command, other than the `)` of a `$(...)`, `<(...)`, `>(...)` or
+ * `$((...))`. `substitutions` holds the commands of `$(...)` and backticks that run inside double
+ * quotes or an unquoted heredoc, and `heredocs` holds the bodies of heredocs fed to the segment.
  */
 
 /**
@@ -174,15 +175,20 @@ class Scanner {
    */
   endSegment(separator, closesExpansion = false) {
     this.endWord();
+    const endsSubshell = [')', '`', '&'].includes(separator) && !closesExpansion;
     if (this.raw.trim() !== '') {
       this.out.push({
         raw: this.raw.trim(),
         words: this.words,
         separator,
-        closesExpansion,
+        endsSubshell,
         substitutions: this.substitutions,
         heredocs: [],
       });
+    } else if (endsSubshell) {
+      // No command of its own, as in `(cd x; true;)`: the one before it carries the fact.
+      const last = this.out.at(-1);
+      if (last) last.endsSubshell = true;
     }
     this.raw = '';
     this.words = [];
@@ -697,6 +703,9 @@ function gitSubcommand(words) {
 
 // Programs and keywords that can change the shell's directory, or run text that can.
 const DIRECTORY_CHANGERS = ['cd', 'pushd', 'popd', 'chdir', 'builtin', 'eval', 'source', '.'];
+// Words that open a compound command: a cd after one may be in a body that never runs, or in a
+// group that runs in a subshell.
+const COMPOUND_OPENERS = ['if', 'while', 'until', 'for', 'case', 'select', 'function', '{'];
 
 /**
  * True when a segment may change the directory the following segments run in: it names a
@@ -882,9 +891,10 @@ function inAnotherRepository(dir) {
   return ours !== null && theirs !== null && ours !== theirs;
 }
 
-// `git config` options that write a file other than the config of the repository git runs in, so
-// they can reroute this repository's hooks from anywhere.
-const CONFIG_OTHER_FILE = /^(-f|--(glo|sys|fi))/;
+// `git config` options, and the variable that stands for `--file`, that write a file other than
+// the config of the repository git runs in, so they can reroute this repository's hooks from
+// anywhere.
+const CONFIG_OTHER_FILE = /^(-f|--(glo|sys|fi)|GIT_CONFIG=)/;
 
 // Options a branch deletion may carry and still count as one plain delete: the delete flags, force
 // and quiet. `-r` (remote-tracking branches) and everything else is not one.
@@ -1311,12 +1321,13 @@ function judge(command, cwd, whole = command, startDir = cwd) {
   let listCertain = true;
   // A cd that follows a command in its list may not have run when the next list starts.
   let uncertainAtListEnd = false;
-  // Past the first parenthesis or substitution, a cd may be in a subshell and not last.
+  // Past the first parenthesis, substitution or compound command, a cd may be in a subshell or in
+  // a body that never runs.
   let grouped = false;
   // Whether a cd in this command has moved `dir`. The scanner keeps no segment for the `(` or
   // backtick that opens a group, so a cd first in a subshell reads as a plain cd; once that group
   // closes, or a list goes to the background (bash runs a whole `a && b &` list in a subshell),
-  // the shell may be back where it was, so the directory becomes unknown.
+  // the shell may be back where it was (`endsSubshell`), so the directory becomes unknown.
   let followedCd = false;
   // Whether a cd CDPATH may redirect has run. `dir` still guides the index and path lookups, but
   // the decisions that need to know where git runs (a bare push, the discard exception) treat the
@@ -1341,10 +1352,13 @@ function judge(command, cwd, whole = command, startDir = cwd) {
   for (const [index, seg] of segs.entries()) {
     const start = commandStart(seg.words);
     const previous = index > 0 ? segs[index - 1].separator : '';
-    if (['(', ')', '`'].includes(previous)) grouped = true;
+    if (['(', ')', '`'].includes(previous) || COMPOUND_OPENERS.includes(seg.words[0])) {
+      grouped = true;
+    }
     // A substitution's `)` leaves the shell where it was; a cd inside it already made `dir` null.
-    const closedExpansion = index > 0 && segs[index - 1].closesExpansion;
-    if (followedCd && [')', '`', '&'].includes(previous) && !closedExpansion) dir = null;
+    if (followedCd && segs[index - 1]?.endsSubshell) dir = null;
+    // After `||`, a cd that followed a command in its list may never have run.
+    if (previous === '||' && uncertainAtListEnd) dir = null;
     if (['', ';', '\n'].includes(previous)) {
       if (uncertainAtListEnd) dir = null;
       uncertainAtListEnd = false;
@@ -1380,7 +1394,7 @@ function judge(command, cwd, whole = command, startDir = cwd) {
     const elsewhere =
       git !== null &&
       !GIT_REPOSITORY_VARIABLE.test(whole) &&
-      !(git.verb === 'config' && git.args.some((x) => CONFIG_OTHER_FILE.test(x))) &&
+      !(git.verb === 'config' && seg.words.some((x) => CONFIG_OTHER_FILE.test(x))) &&
       inAnotherRepository(runDir);
     if (!elsewhere && seg.words.some((w) => HOOK_SKIP.test(w) && !HOOK_SKIP_HARMLESS.test(w))) {
       verdicts.push({
