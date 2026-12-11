@@ -5,15 +5,19 @@ import {
   type Provider,
   type AccountId,
   type SupportedAccountKind,
-  type LinearSignInRowDto,
-  type LinearSignInsDto,
+  type ProjectId,
 } from '@10db/contracts';
 import { listAccounts } from '@10db/db';
 import { harnessReadsServer, type McpSignIns } from '../accounts';
 import { drivenBy10db, usesClaudeAiConnectors } from '../environment';
 import type { StateStore } from '../events';
 import type { YourMcpPlan } from '../session-setup';
-import { isLinearServer } from '../linear';
+import {
+  connectorOffNote,
+  isLinearConnector,
+  isLinearServer,
+  type LinearSignInRow,
+} from '../linear';
 
 /** A row the Connect Linear button settles has no note; only a row 10db can't read says why. */
 const NOT_CHECKED = 'Your Linear sign-in is checked when the agent first uses it.';
@@ -34,9 +38,15 @@ export function createLinearSignIns(deps: {
     readonly kind: SupportedAccountKind;
     readonly harness: Provider;
   }) => readonly string[] | null | undefined;
-}): { list(): Promise<LinearSignInsDto> } {
+  /** The connectors a project's sessions leave out. */
+  readonly connectorsOff: (projectId: ProjectId) => readonly string[];
+}): {
+  /** With a project, each row is how the account reaches Linear in that project's sessions. */
+  list(projectId?: ProjectId): Promise<{ rows: LinearSignInRow[] }>;
+} {
   return {
-    async list() {
+    async list(projectId) {
+      const off = new Set(projectId === undefined ? [] : deps.connectorsOff(projectId));
       const linear = Object.entries(deps.plan().remote).filter(([, remote]) =>
         isLinearServer(remote.url),
       );
@@ -54,7 +64,7 @@ export function createLinearSignIns(deps: {
       )
         ? (await deps.mcpSignIns.list()).rows
         : [];
-      const rows = accounts.map((account): LinearSignInRowDto => {
+      const rows = accounts.map((account): LinearSignInRow => {
         const servers = serversOf(account.harness);
         const base = {
           accountId: account.id,
@@ -85,10 +95,23 @@ export function createLinearSignIns(deps: {
         }
         if (usesClaudeAiConnectors(account.harness, account.kind)) {
           const names = deps.connectorNames(account);
-          if (names?.some((name) => /linear/i.test(name)) === true)
+          const linearNames = names?.filter((name) => /linear/i.test(name)) ?? [];
+          if (linearNames.some((name) => !off.has(name)))
             return { ...base, via: LinearVia.Connector, signedIn: null, note: null };
           if (servers.length > 0)
             return { ...base, via: LinearVia.Server, signedIn: null, note: null };
+          // With no list read, the off list itself says whether the connector would be left out.
+          const switchedOff = Array.isArray(names)
+            ? linearNames.length > 0
+            : [...off].some(isLinearConnector);
+          if (switchedOff)
+            return {
+              ...base,
+              via: LinearVia.None,
+              signedIn: null,
+              note: connectorOffNote(account.label),
+              connectorOff: true,
+            };
           const note = names === undefined ? NOT_CHECKED : names === null ? NOT_READ : null;
           return {
             ...base,

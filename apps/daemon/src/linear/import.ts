@@ -1,13 +1,8 @@
-import {
-  ConflictError,
-  LinearVia,
-  type ChatDto,
-  type LinearSignInsDto,
-  type ProjectId,
-} from '@10db/contracts';
+import { ConflictError, LinearVia, type ChatDto, type ProjectId } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
+import type { LinearSignInReads } from './reporter-reach';
 
 export interface LinearImport {
   /** From Linear: a Plan session on the project's account that asks which issues to import; ConflictError when the account has no Linear. */
@@ -21,12 +16,12 @@ export interface LinearImport {
 export function createLinearImport(deps: {
   readonly state: StateStore;
   readonly chat: Pick<ChatService, 'create' | 'send' | 'open'>;
-  /** How each account reaches Linear, from cached reads. */
-  readonly signIns: { list(): Promise<LinearSignInsDto> };
+  /** How each account reaches Linear in a project. */
+  readonly signIns: LinearSignInReads;
 }): LinearImport {
   const refuseSignedOut = async (projectId: ProjectId): Promise<void> => {
     const accountId = getProject(deps.state.db, projectId).accountId;
-    const row = (await deps.signIns.list()).rows.find((r) => r.accountId === accountId);
+    const row = (await deps.signIns.list(projectId)).rows.find((r) => r.accountId === accountId);
     if (row?.via === LinearVia.None && !row.unchecked)
       throw new ConflictError(
         row.note ??

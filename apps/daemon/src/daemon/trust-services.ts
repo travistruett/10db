@@ -53,6 +53,7 @@ import {
   planYourMcp,
   readInstalledPlugins,
   readYourMcpConfig,
+  yourMcpForSession,
   yourMcpServerDtos,
   type InstalledPlugin,
   type YourMcpPlan,
@@ -143,6 +144,8 @@ export function createTrustServices(deps: {
   readonly appMcpPlan: () => YourMcpPlan;
   /** The builder's servers as a project's sessions would see them, on its effective switches, read now. */
   readonly projectMcpServers: (projectId: ProjectId) => ProjectMcpServers;
+  /** The claude.ai connectors a project's sessions leave out, read now. */
+  readonly connectorsOff: (projectId: ProjectId) => readonly string[];
 } {
   const db = deps.state.db;
   const onInvalid = warnInvalidTrust(deps.log);
@@ -386,9 +389,29 @@ export function createTrustServices(deps: {
     };
   };
 
+  /** As a session plans them; no server or plugin of the builder's bears on the list. */
+  const connectorsOff = (projectId: ProjectId): readonly string[] =>
+    yourMcpForSession({
+      db,
+      home: deps.builderHome,
+      projectId,
+      projectServerNames: [],
+      loginEnv: {},
+      laneWritable: writableRoots().map((root) => root.path),
+      localBinding: false,
+      plugins: [],
+      onInvalid: (stored) => {
+        deps.log.warn(
+          { stored },
+          'a stored MCP approvals or switch value is not a shape 10db reads',
+        );
+      },
+    }).connectorsOff;
+
   return {
     appMcpPlan,
     projectMcpServers,
+    connectorsOff,
     trustSettings,
     async setTrustSwitches(switches) {
       deps.state.write((ctx) => {

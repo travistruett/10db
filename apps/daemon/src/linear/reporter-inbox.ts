@@ -30,7 +30,8 @@ import {
 import { linearLinkOf } from './task-link';
 
 // The project's one Inbox card for Linear updates that need the builder:
-// what is held for a Linear sign-in, waits on a retry, failed for good or was withheld by the secret scan.
+// what is held until its project reaches Linear, waits on a retry, failed for good or was withheld by the
+// secret scan.
 
 /** The detail key that marks a card as the reporter's, holding the project id. */
 const REPORTER_DETAIL = 'linearReporter';
@@ -70,7 +71,7 @@ export function refreshReporterCard(
     if (open !== undefined) deps.inbox.withdraw(open.id);
     return;
   }
-  // Held rows come first, so with any held the first row's reason names the account that needs a Linear sign-in.
+  // Held rows come first, so with any held the first row's reason names the account and what it needs.
   const problems = linearPostProblems(deps.state.db, projectId, LISTED_ROWS + 1);
   const latest = problems[0] ?? null;
   const reason =
@@ -79,7 +80,7 @@ export function refreshReporterCard(
       : (latest.lastError ??
         (latest.withheldPattern === null ? null : `held back: ${latest.withheldPattern}`));
   const counts = [
-    held > 0 ? `${String(held)} held for a Linear sign-in` : null,
+    held > 0 ? `${String(held)} held until Linear is reachable` : null,
     waiting > 0 ? `${String(waiting)} waiting` : null,
     failed > 0 ? `${String(failed)} failed` : null,
     withheld > 0
@@ -97,7 +98,7 @@ export function refreshReporterCard(
       description: 'Close this card and stop retrying; the updates stay on the task',
     },
   ];
-  // Updates held for a sign-in wait on the builder's hands. Any other problem is 10db's retrying, and
+  // Held updates wait on the builder's hands. Any other problem is 10db's retrying, and
   // becomes the builder's only if it is still there after the deadline.
   const card = {
     projectId,

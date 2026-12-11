@@ -24,6 +24,7 @@ import {
   type LinearPostId,
   type LinearSignInRowDto,
   type ProjectDto,
+  type ProjectId,
   type TaskDto,
 } from '@10db/contracts';
 import {
@@ -82,6 +83,7 @@ import { reporterConversations } from './reporter-conversation';
 import { REPORT_DELAY_MS, subscribeLinearEvents } from './reporter-events';
 import { answerReporterCard, linearReporterFoldKey, ReporterChoice } from './reporter-inbox';
 import { reporterHooks } from './reporter-owner';
+import type { LinearSignInRow } from './reporter-reach';
 import { LinearWriteError } from './reporter-writer';
 import { MATCH_FIRST_LINE, MATCH_STARTER } from './issue-match';
 import { SNAPSHOT_FIRST_LINE, SNAPSHOT_STARTER } from './snapshot';
@@ -122,7 +124,7 @@ let sent: { url: string; method: string | undefined }[] = [];
 let outlook: () => PicturesOutlook = () => ({ kind: 'none' });
 let outlookCalls = 0;
 /** How each account reaches Linear, as the sign-in check reads it; the project's own account alone by default. */
-let signInRows: () => LinearSignInRowDto[];
+let signInRows: (projectId?: ProjectId) => LinearSignInRow[];
 /** The account each run's session was launched on. */
 let launchedOn: AccountId[] = [];
 /** When a session's credentials end, as `prepare` reports it. */
@@ -194,7 +196,7 @@ function makeReporter(): LinearReporter {
     log: silentLogger,
     engine,
     conversations: reporterConversations(state),
-    signIns: { list: () => Promise.resolve({ rows: signInRows() }) },
+    signIns: { list: (projectId) => Promise.resolve({ rows: signInRows(projectId) }) },
     inbox,
     picturesOutlook: () => {
       outlookCalls += 1;
@@ -218,7 +220,7 @@ function makeReporter(): LinearReporter {
       log: silentLogger,
       mcp: { url: mcpUrl },
       runs: made,
-      signIns: { list: () => Promise.resolve({ rows: signInRows() }) },
+      signIns: { list: (projectId) => Promise.resolve({ rows: signInRows(projectId) }) },
       commentWriter: () => ({
         preparePicture: ({ filename, size }) => {
           prepared.push({ filename, size });
@@ -397,12 +399,13 @@ const oweOne = (
   {
     detail = {},
     dueInMs = 30_000,
-  }: { detail?: Record<string, string | boolean | null>; dueInMs?: number } = {},
+    of = task,
+  }: { detail?: Record<string, string | boolean | null>; dueInMs?: number; of?: TaskDto } = {},
 ): LinearPostId => {
   const row = store.write((ctx) =>
     enqueueLinearPost(ctx, {
-      taskId: task.id,
-      projectId: project.id,
+      taskId: of.id,
+      projectId: of.projectId,
       event,
       dedupeKey,
       attempt: 1,
@@ -411,7 +414,7 @@ const oweOne = (
     }),
   ).value;
   if (row === null) throw new Error('the row was not made');
-  reporter.poke(task.id);
+  reporter.poke(of.id);
   return row.id;
 };
 
@@ -908,6 +911,44 @@ describe('the Linear reporter', () => {
     expect(launchedOn[0]).toBe(project.accountId);
     expect(launchedOn.at(-1)).toBe(other.id);
     expect(rows().find((r) => r.id === second)?.tries).toBe(0);
+  });
+
+  it('holds a project whose Linear connector is off, and still reports another on the same account', async () => {
+    const own = signInRows();
+    signInRows = (projectId) =>
+      own.map((row) =>
+        projectId === project.id
+          ? { ...row, via: LinearVia.None, connectorOff: true }
+          : { ...row, via: LinearVia.Connector },
+      );
+    oweOne();
+    clock.advance(30_000);
+    await expect
+      .poll(() => rows()[0]?.lastError ?? null, { timeout: 10_000 })
+      .toContain('connector is off for this project');
+    expect(rows()[0]).toMatchObject({ state: LinearPostState.Pending, tries: 0 });
+    expect(adapter.shapeSessions).toHaveLength(0);
+
+    const beta = seedProject(store, { name: 'beta', repoPath: join(repo.path, 'beta') });
+    const betaTask = store.write((ctx) =>
+      insertTask(ctx, beta.id, {
+        title: 'Add filters',
+        acceptanceCriteria: ['filters work'],
+        areas: ['api'],
+        external: {
+          kind: ExternalKind.Linear,
+          id: 'AMP-1',
+          issueId: ISSUE,
+          url: 'https://linear.app/ampsio/issue/AMP-1',
+        },
+      }),
+    ).value;
+    const second = oweOne('run_started:1:0', LinearEventKind.RunStarted, { of: betaTask });
+    book[KEY] = [recordingScript(second)];
+    clock.advance(30_000);
+    await expect
+      .poll(() => listLinearPosts(store.db, betaTask.id)[0]?.state, { timeout: 10_000 })
+      .toBe(LinearPostState.Recorded);
   });
 
   it('withholds an update with nothing to report without a session, a hold or a card', async () => {

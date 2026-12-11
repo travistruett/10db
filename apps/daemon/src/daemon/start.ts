@@ -4470,7 +4470,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       deliver: (taskId, messageId, how) => createdRunner.deliverMessage(taskId, messageId, how),
     },
   });
-  const { appMcpPlan, projectMcpServers, ...trust } = createTrustServices({
+  const { appMcpPlan, projectMcpServers, connectorsOff, ...trust } = createTrustServices({
     state,
     precedents,
     builderHome,
@@ -4499,6 +4499,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     plan: appMcpPlan,
     mcpSignIns,
     connectorNames: (account) => adapter.cachedConnectorNames?.(account),
+    connectorsOff,
   });
   const figmaSignIns = createFigmaSignIns({
     state,
