@@ -30,6 +30,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { noticesPosted } from '../../test/notices-posted';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
+import { SetupPhase, timedSetup } from '../../test/setup-timing';
 import type { Git } from '../git';
 import { silentLogger } from '../log';
 import { createWatcher } from '../watcher';
@@ -79,13 +80,20 @@ const notices = (world: PassWorld) =>
 async function worked(): Promise<PassWorld> {
   stopped = [];
   const world = await openPassWorld();
-  const turn = world.startTurn(world.settings);
-  world.write('src/settings/page.tsx', 'edited before the pass\nand in the turn\n');
-  world.write('src/settings/new.tsx', 'added in the turn\n');
-  unlinkSync(join(world.copy, 'src/settings/old.tsx'));
-  await keepTurnWork(world.deps, { workstreamId: world.runOf(world.settings), turnId: turn.id });
-  world.endTurn(turn);
-  world.write('src/settings/new.tsx', 'added in the turn\nand by hand\n');
+  await timedSetup(SetupPhase.Turns, () =>
+    world.arrange(async () => {
+      const turn = world.startTurn(world.settings);
+      world.write('src/settings/page.tsx', 'edited before the pass\nand in the turn\n');
+      world.write('src/settings/new.tsx', 'added in the turn\n');
+      unlinkSync(join(world.copy, 'src/settings/old.tsx'));
+      await keepTurnWork(world.deps, {
+        workstreamId: world.runOf(world.settings),
+        turnId: turn.id,
+      });
+      world.endTurn(turn);
+      world.write('src/settings/new.tsx', 'added in the turn\nand by hand\n');
+    }),
+  );
   return world;
 }
 

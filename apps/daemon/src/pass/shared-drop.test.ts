@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { getTask, listSharedChanges, listTaskThread, openHolds } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
+import { SetupPhase, timedSetup } from '../../test/setup-timing';
 import { PassFolderOffBranchError } from '../git';
 import {
   dropShared,
@@ -26,14 +27,18 @@ afterEach(() => {
 const read = (path: string) => readFileSync(join(w.copy, path), 'utf8');
 
 /** `task` holds `src` for a turn in which `edit` writes, and the turn's end keeps it. */
-async function sharedTurn(task: PassWorld['settings'], edit: () => void): Promise<number> {
-  w.startTurn(task);
-  const granted = await grantSharedHold(w.deps, { workstreamId: w.runOf(task), area: 'src' });
-  if (!granted?.ok) throw new Error('src was not granted');
-  const hold = openHolds(w.h.store.db, w.opened.pass.id).find((h) => h.taskId === task.id);
-  if (!hold) throw new Error('no hold');
-  edit();
-  return (await keepHold(w.deps, { claimId: hold.claimId })).seq;
+function sharedTurn(task: PassWorld['settings'], edit: () => void): Promise<number> {
+  return timedSetup(SetupPhase.Turns, () =>
+    w.arrange(async () => {
+      w.startTurn(task);
+      const granted = await grantSharedHold(w.deps, { workstreamId: w.runOf(task), area: 'src' });
+      if (!granted?.ok) throw new Error('src was not granted');
+      const hold = openHolds(w.h.store.db, w.opened.pass.id).find((h) => h.taskId === task.id);
+      if (!hold) throw new Error('no hold');
+      edit();
+      return (await keepHold(w.deps, { claimId: hold.claimId })).seq;
+    }),
+  );
 }
 
 describe('dropShared', () => {

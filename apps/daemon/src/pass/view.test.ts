@@ -29,6 +29,7 @@ import {
   type Store,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SetupPhase, timedSetup } from '../../test/setup-timing';
 import { passView } from './index';
 
 // Workbench spec §4.3, §4.5, §6.1: what the Workbench reads of a pass, from its rows.
@@ -39,21 +40,23 @@ let clock = new Date('2026-11-09T12:00:00.000Z');
 let project: ProjectDto;
 
 beforeEach(() => {
-  clock = new Date('2026-11-09T12:00:00.000Z');
-  ({ store, close } = createTestStore(() => clock));
-  project = seedProject(store, {
-    delivery: 'local',
-    areas: [
-      { name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' },
-      { name: 'people', globs: ['src/people/**'], role: 'page', route: '/people' },
-      { name: 'billing', globs: ['src/billing/**'], role: 'page' },
-      { name: 'home', globs: ['src/home/**'], role: 'page', route: '/' },
-      { name: 'shared-ui', globs: ['src/ui/**'], role: 'shared' },
-    ],
+  timedSetup(SetupPhase.World, () => {
+    clock = new Date('2026-11-09T12:00:00.000Z');
+    ({ store, close } = createTestStore(() => clock));
+    project = seedProject(store, {
+      delivery: 'local',
+      areas: [
+        { name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' },
+        { name: 'people', globs: ['src/people/**'], role: 'page', route: '/people' },
+        { name: 'billing', globs: ['src/billing/**'], role: 'page' },
+        { name: 'home', globs: ['src/home/**'], role: 'page', route: '/' },
+        { name: 'shared-ui', globs: ['src/ui/**'], role: 'shared' },
+      ],
+    });
   });
 });
 afterEach(() => {
-  close();
+  timedSetup(SetupPhase.Close, close);
 });
 
 const later = (minutes: number): void => {

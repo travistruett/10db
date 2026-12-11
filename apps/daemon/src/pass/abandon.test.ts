@@ -32,6 +32,7 @@ import {
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openPassWorld, openWholeProjectWorld, type PassWorld } from '../../test/pass-world';
+import { SetupPhase, timedSetup } from '../../test/setup-timing';
 import type { Git } from '../git';
 import {
   abandonPass,
@@ -133,16 +134,23 @@ async function worked(): Promise<PassWorld> {
   const world = await openPassWorld({
     peopleByPass: true,
   });
-  const turn = world.startTurn(world.settings);
-  await grantSharedHold(world.deps, { workstreamId: world.runOf(world.settings), area: 'src' });
-  world.write('src/settings/page.tsx', 'edited before the pass\nand in the turn\n');
-  unlinkSync(join(world.copy, 'src/settings/old.tsx'));
-  world.write('src/shared.ts', 'shared, edited before the pass\nand in the turn\n');
-  world.write('src/button.ts', 'a shared button\n');
-  await closeHoldsOf(world.deps, world.runOf(world.settings));
-  await keepTurnWork(world.deps, { workstreamId: world.runOf(world.settings), turnId: turn.id });
-  world.endTurn(turn);
-  world.write('src/people/new.tsx', 'added by People\n');
+  await timedSetup(SetupPhase.Turns, () =>
+    world.arrange(async () => {
+      const turn = world.startTurn(world.settings);
+      await grantSharedHold(world.deps, { workstreamId: world.runOf(world.settings), area: 'src' });
+      world.write('src/settings/page.tsx', 'edited before the pass\nand in the turn\n');
+      unlinkSync(join(world.copy, 'src/settings/old.tsx'));
+      world.write('src/shared.ts', 'shared, edited before the pass\nand in the turn\n');
+      world.write('src/button.ts', 'a shared button\n');
+      await closeHoldsOf(world.deps, world.runOf(world.settings));
+      await keepTurnWork(world.deps, {
+        workstreamId: world.runOf(world.settings),
+        turnId: turn.id,
+      });
+      world.endTurn(turn);
+      world.write('src/people/new.tsx', 'added by People\n');
+    }),
+  );
   return world;
 }
 

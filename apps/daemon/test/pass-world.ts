@@ -43,6 +43,7 @@ import { silentLogger } from '../src/log';
 import type { PassWorkDeps } from '../src/pass';
 import { createDeliveryHarness, type DeliveryHarness } from './delivery-harness';
 import { copyFolderOf, openPassInCopy as openPass, QUIET_COPY_DEPS } from './open-pass-in-copy';
+import { SetupPhase, timedSetup } from './setup-timing';
 
 // A Workbench pass in its own copy of a real repository, with a real database: two pages, Settings and
 // People, a shared `src` area and a `deps` hazard, for the tests of a pass's work in its copy.
@@ -55,6 +56,29 @@ export const PASS_PROJECT: Partial<ProjectInput> = {
   ],
   hazards: [{ name: 'deps', globs: ['pnpm-lock.yaml'], commands: ['pnpm install'] }],
 };
+
+/** The files a pass of one finds on `main`. */
+const WHOLE_PROJECT_FILES = {
+  'src/settings/page.tsx': 'settings\n',
+  'src/people/page.tsx': 'people\n',
+  'src/shared.ts': 'shared\n',
+  'pnpm-lock.yaml': 'lock: 1\n',
+} as const;
+
+/** The same, with a second Settings file for a turn to delete. */
+const PAGE_FILES = { ...WHOLE_PROJECT_FILES, 'src/settings/old.tsx': 'old\n' } as const;
+
+/** Puts `files` on `main` and on origin as one commit: no test reads how they got there. */
+function publish(h: DeliveryHarness, files: Readonly<Record<string, string>>): void {
+  for (const [path, content] of Object.entries(files)) {
+    const file = join(h.repo, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
+  h.git$('add', ...Object.keys(files));
+  h.git$('commit', '-q', '-m', 'Add the pages');
+  h.git$('push', '-q', 'origin', 'main');
+}
 
 /** A put-back for tasks with no kept work. */
 export const nothingKept: PutBackKeptWork = () => Promise.resolve({ applied: [], left: [] });
@@ -80,6 +104,11 @@ export interface PassWorld {
   readonly committed: readonly PassId[];
   /** Writes `content` at `path` in the pass's copy. */
   write(path: string, content: string): void;
+  /**
+   * Runs code that only arranges a test as one git operation, so the daemon's git reads each checkout's
+   * pin once rather than before every call. The behaviour under test never runs inside it.
+   */
+  arrange<T>(run: () => Promise<T>): Promise<T>;
   /** Runs git in the pass's copy. */
   git$(...args: string[]): string;
   /** Commits a file on the pass's branch in the copy, as the builder's own hand commit does; the commit. */
@@ -113,28 +142,31 @@ export async function openPassWorld(
     readonly peopleByPass?: boolean;
   } = {},
 ): Promise<PassWorld> {
-  const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
-  h.commit('src/settings/page.tsx', 'settings\n');
-  h.commit('src/settings/old.tsx', 'old\n');
-  h.commit('src/people/page.tsx', 'people\n');
-  h.commit('src/shared.ts', 'shared\n');
-  h.commit('pnpm-lock.yaml', 'lock: 1\n');
-  h.git$('push', '-q', 'origin', 'main');
-  const settings = h.addTask('Settings: UI work', { areas: ['settings', 'src', 'deps'] });
-  const boardPeople =
-    opts.peopleByPass === true ? null : h.addTask('People: UI work', { areas: ['people'] });
+  const { h, settings, boardPeople } = timedSetup(SetupPhase.World, () => {
+    const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
+    publish(h, PAGE_FILES);
+    const settings = h.addTask('Settings: UI work', { areas: ['settings', 'src', 'deps'] });
+    const boardPeople =
+      opts.peopleByPass === true ? null : h.addTask('People: UI work', { areas: ['people'] });
+    return { h, settings, boardPeople };
+  });
   const copies = createPassCopyRuns(h.ctx, QUIET_COPY_DEPS);
-  const opened = await openPass(
-    h.ctx,
-    {
-      projectId: h.project.id,
-      name: 'Polish',
-      taskIds: boardPeople === null ? [settings.id] : [settings.id, boardPeople.id],
-      ...(boardPeople === null ? { pages: ['people'] } : {}),
-      ...(opts.pageCap === undefined ? {} : { pageCap: opts.pageCap }),
-    },
-    { leaseMs: 60_000, putBack: opts.putBack ?? nothingKept },
-    copies,
+  // One git operation, as `arrange` runs one: no test here is about how a pass opens.
+  const opened = await timedSetup(SetupPhase.Open, () =>
+    h.git.operation(() =>
+      openPass(
+        h.ctx,
+        {
+          projectId: h.project.id,
+          name: 'Polish',
+          taskIds: boardPeople === null ? [settings.id] : [settings.id, boardPeople.id],
+          ...(boardPeople === null ? { pages: ['people'] } : {}),
+          ...(opts.pageCap === undefined ? {} : { pageCap: opts.pageCap }),
+        },
+        { leaseMs: 60_000, putBack: opts.putBack ?? nothingKept },
+        copies,
+      ),
+    ),
   );
   const people =
     boardPeople ??
@@ -188,6 +220,7 @@ function bindWorld(
     },
     committed,
     write,
+    arrange: (run) => h.git.operation(run),
     git$: (...args) => h.gitAt(copy, ...args),
     commit(path, content = `${path}\n`) {
       write(path, content);
@@ -256,8 +289,10 @@ function bindWorld(
       };
     },
     close: () => {
-      for (const close of reopened) close();
-      h.close();
+      timedSetup(SetupPhase.Close, () => {
+        for (const close of reopened) close();
+        h.close();
+      });
     },
   };
 }
@@ -277,39 +312,43 @@ export async function openWholeProjectWorld(
     readonly project?: Partial<ProjectInput>;
   } = {},
 ): Promise<WholeProjectWorld> {
-  const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
-  h.commit('src/settings/page.tsx', 'settings\n');
-  h.commit('src/people/page.tsx', 'people\n');
-  h.commit('src/shared.ts', 'shared\n');
-  h.commit('pnpm-lock.yaml', 'lock: 1\n');
-  h.git$('push', '-q', 'origin', 'main');
   const chatId = mintId('Chat');
-  h.store.write((ctx) => {
-    const conv = insertConversation(ctx, {
-      projectId: h.project.id,
-      owner: { kind: ConversationOwnerKind.Chat, id: chatId },
-      profile: ConversationProfile.Explore,
-      state: ConversationState.IdleCold,
+  const h = timedSetup(SetupPhase.World, () => {
+    const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
+    publish(h, WHOLE_PROJECT_FILES);
+    h.store.write((ctx) => {
+      const conv = insertConversation(ctx, {
+        projectId: h.project.id,
+        owner: { kind: ConversationOwnerKind.Chat, id: chatId },
+        profile: ConversationProfile.Explore,
+        state: ConversationState.IdleCold,
+      });
+      insertChat(ctx, {
+        id: chatId,
+        projectId: h.project.id,
+        conversationId: conv.id,
+        title: 'A chat',
+        tabPosition: 0,
+      });
     });
-    insertChat(ctx, {
-      id: chatId,
-      projectId: h.project.id,
-      conversationId: conv.id,
-      title: 'A chat',
-      tabPosition: 0,
-    });
+    return h;
   });
   const copies = createPassCopyRuns(h.ctx, QUIET_COPY_DEPS);
-  const opened = await openPass(
-    h.ctx,
-    {
-      projectId: h.project.id,
-      name: 'Knock it out',
-      taskIds: [],
-      wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
-    },
-    { leaseMs: 60_000, putBack: nothingKept },
-    copies,
+  // One git operation, as `arrange` runs one: no test here is about how a pass opens.
+  const opened = await timedSetup(SetupPhase.Open, () =>
+    h.git.operation(() =>
+      openPass(
+        h.ctx,
+        {
+          projectId: h.project.id,
+          name: 'Knock it out',
+          taskIds: [],
+          wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
+        },
+        { leaseMs: 60_000, putBack: nothingKept },
+        copies,
+      ),
+    ),
   );
   const [task] = listPassTasks(h.store.db, opened.pass.id);
   if (!task) throw new Error('the pass of one made no task');

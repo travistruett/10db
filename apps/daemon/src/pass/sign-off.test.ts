@@ -35,6 +35,7 @@ import { join } from 'node:path';
 import { afterEach, beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { tempDir } from '../../test/fixtures';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
+import { SetupPhase, timedSetup } from '../../test/setup-timing';
 import { queueUntaken } from '../runner';
 import { GitTrustError, GitTrustFailure, type Git } from '../git';
 import {
@@ -69,18 +70,22 @@ const stopped = (): Promise<void> => Promise.resolve();
 let w: PassWorld;
 
 /** `task` takes a turn in which `edit` writes; holding `src` when `shared`, kept at the turn's end. */
-async function turn(task: TaskDto, edit: () => void, shared = false): Promise<void> {
-  const open = w.startTurn(task);
-  const ws = w.runOf(task);
-  if (shared) {
-    const granted = await grantSharedHold(w.deps, { workstreamId: ws, area: 'src' });
-    if (!granted?.ok) throw new Error('src was not granted');
-  }
-  edit();
-  for (const hold of openHolds(w.h.store.db, w.opened.pass.id))
-    if (hold.taskId === task.id) await keepHold(w.deps, { claimId: hold.claimId });
-  w.endTurn(open);
-  await keepTurnWork(w.deps, { workstreamId: ws, turnId: open.id });
+function turn(task: TaskDto, edit: () => void, shared = false): Promise<void> {
+  return timedSetup(SetupPhase.Turns, () =>
+    w.arrange(async () => {
+      const open = w.startTurn(task);
+      const ws = w.runOf(task);
+      if (shared) {
+        const granted = await grantSharedHold(w.deps, { workstreamId: ws, area: 'src' });
+        if (!granted?.ok) throw new Error('src was not granted');
+      }
+      edit();
+      for (const hold of openHolds(w.h.store.db, w.opened.pass.id))
+        if (hold.taskId === task.id) await keepHold(w.deps, { claimId: hold.claimId });
+      w.endTurn(open);
+      await keepTurnWork(w.deps, { workstreamId: ws, turnId: open.id });
+    }),
+  );
 }
 
 const signOff = (task: TaskDto, deps: SignOffDeps = { ...w.deps, stopLane: stopped }) =>
