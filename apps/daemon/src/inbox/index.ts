@@ -88,6 +88,7 @@ export {
   carriesKinds,
   declaredKinds,
   fileProposalByItself,
+  prerequisiteDepths,
   planReviewRoute,
   taskFieldsFromProposal,
   proposalCardBody,

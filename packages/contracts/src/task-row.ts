@@ -39,6 +39,7 @@ const LiveRow = Core.extend({
   criteriaCount: z.number(),
   linearUnlinked: TaskDto.shape.linearUnlinked,
   attachmentCount: TaskDto.shape.attachmentCount,
+  prerequisiteDepth: TaskDto.shape.prerequisiteDepth,
   blocked: TaskDto.shape.blocked,
   unmetDependencies: TaskDto.shape.unmetDependencies,
   ...TaskDto.pick({
@@ -93,6 +94,7 @@ export function toTaskRow(task: TaskDto): TaskRowDto {
     ...(task.keptWork === undefined ? {} : { keptWork: task.keptWork }),
     ...(task.linearUnlinked === true ? { linearUnlinked: true as const } : {}),
     ...(task.attachmentCount === undefined ? {} : { attachmentCount: task.attachmentCount }),
+    ...(task.prerequisiteDepth === undefined ? {} : { prerequisiteDepth: task.prerequisiteDepth }),
     ...(task.blocked === undefined ? {} : { blocked: task.blocked }),
     ...(task.unmetDependencies === undefined ? {} : { unmetDependencies: task.unmetDependencies }),
   };
@@ -160,6 +162,7 @@ export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
     ...(row.keptWork === undefined ? {} : { keptWork: row.keptWork }),
     ...(row.linearUnlinked === true ? { linearUnlinked: true as const } : {}),
     ...(row.attachmentCount === undefined ? {} : { attachmentCount: row.attachmentCount }),
+    ...(row.prerequisiteDepth === undefined ? {} : { prerequisiteDepth: row.prerequisiteDepth }),
     ...(row.blocked === undefined ? {} : { blocked: row.blocked }),
     ...(row.unmetDependencies === undefined ? {} : { unmetDependencies: row.unmetDependencies }),
   };

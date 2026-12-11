@@ -238,6 +238,11 @@
           "minimum": 1,
           "maximum": 9007199254740991
         },
+        "prerequisiteDepth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
         "blocked": {
           "type": "object",
           "properties": {

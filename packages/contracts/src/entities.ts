@@ -1241,6 +1241,12 @@ export const TaskDto = z.object({
    * any: the Board's paperclip. Absent otherwise, and on the task's own read, whose drawer lists them.
    */
   attachmentCount: z.number().int().min(1).optional(),
+  /**
+   * How deep the task sits in a chain of prerequisites 10db filed by itself: 1 for a prerequisite of a task
+   * filed any other way, 2 for a prerequisite of that one, and so on. Set on a live task read from the
+   * project's list when 10db filed it as a prerequisite; absent otherwise, and on the task's own read.
+   */
+  prerequisiteDepth: z.number().int().min(1).optional(),
   areas: z.array(z.string()),
   /** The rigor set on the task; null follows the project's default and the task's kinds. */
   rigor: z.enum(Rigor).nullable(),
