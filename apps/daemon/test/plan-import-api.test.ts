@@ -120,5 +120,10 @@ describe('POST /projects/:projectId/plans/import', () => {
     const goal = view.proposals.find((p) => p.key === 'g1');
     expect(goal?.kind).toBe('goal');
     expect(JSON.stringify(goal?.body)).toContain('Revoke a device');
+    const rehearse = await post(`/shapes/${result.shapeId}/rehearse`, {});
+    expect(rehearse).toMatchObject({
+      status: 400,
+      body: { message: 'This Plan was imported. Re-import to change it.' },
+    });
   });
 });
