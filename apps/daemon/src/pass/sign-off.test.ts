@@ -15,6 +15,7 @@ import {
   claimRequestsForTask,
   getInboxItem,
   getProject,
+  getTask,
   getWorkstreamRow,
   insertBuilderMessage,
   insertWorkstream,
@@ -59,6 +60,7 @@ import {
   startSignOff,
   type SignOffDeps,
 } from './sign-off';
+import type { PageChange } from './sign-off-description';
 
 // Workbench spec §9.2, §7.2 (D17): Sign Off stops the page, lands the shared changes it needs in
 // chain order and then the page's own files as one commit, and ends its run in one write; a crash
@@ -120,11 +122,29 @@ describe('signOffSteps', () => {
     // The builder's edit after the turn rides the sign-off's fold.
     w.write('src/settings/old.tsx', 'edited by hand\n');
     w.ready(w.settings);
+    const asked: PageChange[] = [];
 
-    const done = await signOff(w.settings);
+    const done = await signOff(w.settings, {
+      ...w.deps,
+      stopLane: stopped,
+      describePage: (_projectId, change) => {
+        asked.push(change);
+        return Promise.resolve({
+          headline: 'Tidy the settings form',
+          body: 'The form is easier to scan.',
+        });
+      },
+    });
 
     expect(done).toMatchObject({ kind: 'signed_off', sharedLanded: [] });
-    expect(landed()).toEqual(['Settings: UI work']);
+    // The page takes its name from what changed, and the commit is titled and described with it.
+    expect(landed()).toEqual(['Tidy the settings form']);
+    expect(getTask(w.h.store.db, w.settings.id).title).toBe('Tidy the settings form');
+    // The git layer adds its own operation trailer after the task's.
+    expect(w.git$('log', '-1', '--format=%b', w.branch)).toContain(
+      `The form is easier to scan.\n\n10db-task: ${w.settings.id}\n10db-Op: `,
+    );
+    expect(asked[0]?.diff).toContain('+tidied');
     // The commit is pushed to the pass's open pull request, if it has one.
     expect(w.committed).toEqual([w.opened.pass.id]);
     expect(done.kind === 'signed_off' ? [...done.files] : []).toEqual([

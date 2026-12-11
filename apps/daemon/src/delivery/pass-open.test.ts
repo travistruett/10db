@@ -344,6 +344,7 @@ describe('a pass opens in its own copy', () => {
     logger: silentLogger,
     clock: h.ctx.clock,
     committed: () => undefined,
+    describePage: () => Promise.resolve(null),
     stopLane: () => Promise.resolve(),
     wrote: () => Promise.resolve(),
   });

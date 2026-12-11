@@ -50,6 +50,7 @@ export {
   subscribeSignOffWaits,
   type SignOffDeps,
 } from './sign-off';
+export { describeQuestion, readDescription, type DescribePage } from './sign-off-description';
 export { closeGateOf } from './close-lists';
 export { createPassCloses, type PassCloses } from './close';
 export { answerMoveToCopy, askMoveToCopy, type MoveToCopyDeps } from './move-copy';

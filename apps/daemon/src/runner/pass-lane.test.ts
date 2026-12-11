@@ -67,6 +67,7 @@ import {
   grantSharedHold,
   resumePassWork,
   type PassWorkDeps,
+  type SignOffDeps,
 } from '../pass';
 import { THREAD_UNREAD_NOTICE } from './read-back';
 import { DEFAULT_RUNNER_LIMITS } from './runner';
@@ -170,9 +171,10 @@ const working: FakeStep[] = [
 ];
 
 /** What a pass task's turns keep their work with, as the runner's are. */
-const passWork = (): PassWorkDeps & { readonly committed: () => void } => ({
+const passWork = (): PassWorkDeps & Pick<SignOffDeps, 'describePage' | 'committed'> => ({
   // These tests watch the lane, not the pull request a commit is pushed to.
   committed: () => undefined,
+  describePage: () => Promise.resolve(null),
   state: engine.state,
   git: createGit(),
   inbox: engine.inbox,

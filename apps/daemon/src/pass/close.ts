@@ -76,7 +76,7 @@ import {
 } from './merged-open';
 import { reopenSignedOffPage } from './reopen';
 import { keepOrLetGo, landOnBranch, landSharedChanges } from './shared-chain';
-import { endSignOffWaits, signOffSteps, SignOffFrom } from './sign-off';
+import { endSignOffWaits, signOffSteps, SignOffFrom, type SignOffDeps } from './sign-off';
 import { takeOutSteps, TakeOutWithin, type TakeOutDeps } from './take-out';
 import { unfinishedPages } from './unowned';
 
@@ -114,6 +114,8 @@ export interface CloseShip {
 
 /** What a close needs: a take-out's, the ship's seam, and where the project gates a pass. */
 export type CloseDeps = TakeOutDeps & {
+  /** What a page signed off now is described with. */
+  readonly describePage: SignOffDeps['describePage'];
   readonly ship: CloseShip;
   /** After a local close landed in Your folder: its migrations and the dependency change it brought. */
   readonly afterLanding?: LandingDeps['afterLanding'];

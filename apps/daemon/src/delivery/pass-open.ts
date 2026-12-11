@@ -356,6 +356,13 @@ function pageTaskTitle(area: AreaDef): string {
   return `${pageLabel(area)}: UI work`;
 }
 
+/** Whether the task still has the name a pass gives the page task it makes: nobody has named it. */
+export function hasPageTaskTitle(project: ProjectDto, task: TaskDto): boolean {
+  return project.areas.some(
+    (area) => task.areas.includes(area.name) && task.title === pageTaskTitle(area),
+  );
+}
+
 /**
  * The tasks a pass makes for `pages`, read and refused before anything is queued: each must be a page
  * area of the project, and the goal, when named, one of the project's.

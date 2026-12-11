@@ -1,20 +1,24 @@
 import {
+  AreaRole,
   ConflictError,
   endedOnBranch,
   EventType,
   InboxKind,
   InboxState,
   Answerer,
+  pageLabel,
   PASS_SIGN_OFF_CHOICE,
   PassState,
   TaskMessageAuthor,
   TaskMessageKind,
+  Title,
   WorkstreamState as S,
   type PassDto,
   type PassHoldDto,
   type PassId,
   type NextAction,
   type PassSignOffDto,
+  type TaskDto,
   type TaskId,
   type WorkstreamId,
   type WorkstreamState,
@@ -24,6 +28,7 @@ import {
   deleteSignOffWait,
   getInboxItem,
   getPass,
+  getPassProgress,
   getProject,
   getSharedChange,
   getTask,
@@ -32,12 +37,13 @@ import {
   insertSystemNotice,
   latestPassTurn,
   listPassTasks,
-  listPassTurns,
   listPassesIn,
+  listSharedChanges,
   listSignOffWaits,
   listTaskThreadRows,
   markPassTurnAnswered,
   passHoldingTask,
+  patchTask,
   releaseClaims,
   setTaskStatus,
   transitionWorkstream,
@@ -45,9 +51,10 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, passCheckout, refuseBeforeReady } from '../delivery';
+import { hasPageTaskTitle, jobKey, JobQueue, passCheckout, refuseBeforeReady } from '../delivery';
 import { withdrawFailedCard } from '../inbox';
 import type { EventBus } from '../events';
+import type { Git } from '../git';
 import { foldHandEdits } from './hand-edits';
 import { pageMatcher, passBranch, passKeptRef, readKeptRef, type PassWorkDeps } from './kept-work';
 import {
@@ -58,6 +65,12 @@ import {
   sharedNeeded,
   type LandedShared,
 } from './shared-chain';
+import {
+  DESCRIBE_DIFF_BYTES,
+  type DescribePage,
+  type PageChange,
+  type PageDescription,
+} from './sign-off-description';
 import type { StopPassLane } from './take-out';
 
 // Workbench spec §9.2: Sign Off ends the page's session, then lands, in one critical section under
@@ -95,12 +108,13 @@ export type SignOffOutcome =
   | { readonly kind: 'not_now'; readonly reason: string };
 
 /**
- * What a sign-off needs: the pass's work in the folder and the runner's stop, and who hears that it
- * moved the pass's branch (the pass's open pull request is pushed to; injected, since `pass/` never
- * imports delivery).
+ * What a sign-off needs: the pass's work in the folder and the runner's stop, who describes what the
+ * page changed (a model on the project's account), and who hears that it moved the pass's branch (the
+ * pass's open pull request is pushed to).
  */
 export type SignOffDeps = PassWorkDeps & {
   readonly stopLane: StopPassLane;
+  readonly describePage: DescribePage;
   readonly committed: (passId: PassId) => void;
 };
 
@@ -309,20 +323,68 @@ export function cancelSignOffWait(deps: PassWorkDeps, passId: PassId, taskId: Ta
   });
 }
 
-/** The commit message of a page's sign-off (spec §9.2, call 10): its title, each turn's first line. */
-function signOffMessage(db: DbReader, pass: PassDto, taskId: TaskId): string {
+/** Whether nobody has named the page's task: it has the name its pass gave it. */
+function unnamed(db: DbReader, task: TaskDto): boolean {
+  return hasPageTaskTitle(getProject(db, task.projectId), task);
+}
+
+/**
+ * What the page's sign-off changes and what was said about it, for its description; null when it
+ * changes nothing: no page file to land and no shared change of its own.
+ */
+async function pageChange(
+  deps: SignOffDeps,
+  pass: PassDto,
+  task: TaskDto,
+): Promise<PageChange | null> {
+  const db = deps.state.db;
+  const repo = passCheckout(db, pass);
+  const kept = await readKeptRef(deps.git, repo, passKeptRef(pass.id, task.id));
+  const tip = await deps.git.commitAt(repo, passBranch(db, pass));
+  const project = getProject(db, pass.projectId);
+  const paths =
+    kept === null
+      ? []
+      : (await deps.git.filesChangedBetween(repo, tip, kept)).filter(
+          pageMatcher(db, project, task, pass.id),
+        );
+  const landed = getPassProgress(db, pass.id).sharedLanded;
+  const shared = listSharedChanges(db, pass.id)
+    .filter((c) => c.taskId === task.id && c.seq > landed)
+    .flatMap((c) => c.paths);
+  if (paths.length === 0 && shared.length === 0) return null;
+  const patch =
+    kept === null || paths.length === 0
+      ? ''
+      : (await deps.git.diffSince(repo, tip, kept, DESCRIBE_DIFF_BYTES, { only: paths })).diff;
+  const thread = listTaskThreadRows(db, task.id);
+  const said = (author: TaskMessageAuthor, kind: TaskMessageKind): string[] =>
+    thread.filter((m) => m.author === author && m.kind === kind).map((m) => m.body);
+  const area = project.areas.find((a) => a.role === AreaRole.Page && task.areas.includes(a.name));
+  return {
+    page: area === undefined ? task.title : pageLabel(area),
+    asks: said(TaskMessageAuthor.Builder, TaskMessageKind.Message),
+    replies: said(TaskMessageAuthor.Agent, TaskMessageKind.Reply),
+    files: [...paths, ...shared],
+    diff: patch,
+  };
+}
+
+/**
+ * The commit message of a page's sign-off (spec §9.2, call 10): the page's name, or its description's
+ * headline while nobody has named it, then what changed.
+ */
+function signOffMessage(db: DbReader, taskId: TaskId, described: PageDescription | null): string {
   const task = getTask(db, taskId);
-  const turns = new Set(
-    listPassTurns(db, pass.id)
-      .filter((t) => t.taskId === taskId)
-      .map((t) => t.id),
-  );
-  const lines = listTaskThreadRows(db, taskId)
-    .filter((m) => m.kind === 'reply' && m.turnId !== null && turns.has(m.turnId))
-    .map((m) => m.body.trim().split('\n')[0]?.trim() ?? '')
-    .filter((line) => line !== '');
-  const body = lines.map((line) => `- ${line}`).join('\n');
-  return `${task.title}\n\n${body === '' ? '' : `${body}\n\n`}10db-task: ${taskId}\n`;
+  const subject = described !== null && unnamed(db, task) ? described.headline : task.title;
+  const body = described?.body ?? '';
+  return `${subject}\n\n${body === '' ? '' : `${body}\n\n`}10db-task: ${taskId}\n`;
+}
+
+/** The subject of `sha`: what a page commit was titled, also one a run before a restart made. */
+async function subjectOf(git: Git, repo: string, sha: string): Promise<string | null> {
+  const [commit] = await git.commitMessagesSince(repo, `${sha}^`, sha);
+  return commit?.message.split('\n')[0]?.trim() ?? null;
 }
 
 const fileCount = (n: number): string => `${String(n)} file${n === 1 ? '' : 's'}`;
@@ -494,6 +556,14 @@ export async function signOffSteps(
 
   // Steps 1 to 4, in order: the hand edits, the chain's prefix, then the page's own commit.
   await foldHandEdits(deps, { workstreamId: ws });
+  // What changed is described before anything lands, since the commit is titled with it.
+  const change = await pageChange(deps, pass, getTask(db, task.id));
+  const described = change === null ? null : await deps.describePage(pass.projectId, change);
+  // The model takes a while: a message or an Abandon that came meanwhile still lands nothing.
+  const now = getPass(db, pass.id).state;
+  if (now !== wanted) return notNow(`the pass is ${now.toLowerCase()}`);
+  if (input.from !== SignOffFrom.Close && (!isReady(db, ws, true) || messageWaits(db, task.id)))
+    return notNow('the page took a message as it was signing off');
   const shared = await landSharedChanges(deps, {
     passId: pass.id,
     upTo: sharedNeeded(db, pass.id, task.id).upTo,
@@ -513,7 +583,7 @@ export async function signOffSteps(
       branch,
       from: kept,
       paths,
-      message: signOffMessage(db, pass, task.id),
+      message: signOffMessage(db, task.id, described),
       // The kept commit counts the sign-offs: a rerun after a crash finds its own commit, while a
       // sign-off after the next turn (a landing whose run did not end) lands that turn's files.
       opId: `pass:${pass.id}:sign-off:${ws}:${kept}`,
@@ -525,6 +595,8 @@ export async function signOffSteps(
   }
 
   const at = landedSha;
+  // The page's name is its commit's subject, or the headline when it landed only shared changes.
+  const name = at === null ? (described?.headline ?? null) : await subjectOf(deps.git, repo, at);
   const refused = deps.state.write((ctx): string | null => {
     // The pass is read again in this write: an Abandon that took it over as the page landed ends
     // no run, and a close's Sign Off Now stops there.
@@ -564,6 +636,11 @@ export async function signOffSteps(
       shared,
       indexStale,
     });
+    // A name the builder gave the task, before or during the sign-off, is kept.
+    const signed = getTask(ctx.tx, task.id);
+    const title = Title.safeParse(name);
+    if (title.success && title.data !== signed.title && unnamed(ctx.tx, signed))
+      patchTask(ctx, task.id, { title: title.data });
     return null;
   });
   // A branch the sign-off moved, its own commit or a shared change, is pushed to the pass's open pull

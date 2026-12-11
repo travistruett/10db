@@ -67,6 +67,7 @@ export { leftOut } from './batch-members';
 export { subscribeCopyQueue } from './copy-queue';
 export { copySlots, type CopyHolder, type CopySlots } from './copy-slots';
 export {
+  hasPageTaskTitle,
   newPageTasks,
   openPass,
   passBranchName,
