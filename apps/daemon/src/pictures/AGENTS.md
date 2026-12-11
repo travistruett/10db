@@ -75,7 +75,8 @@
   and no setup task is; and when `10db.json` or the base branch moves
   (`recheck`), and may start the app. A failure reports
   through `PicturesDeps.onSignIn`, and `daemon/start.ts` raises the project's one card (`inbox/sign-in-card.ts`), which
-  a check, a picture's sign-in or an `unchecked` check that got past the login closes. A cleared address closes it too.
+  a working check or picture sign-in closes, as does an `unchecked` check that got past the login; other
+  `unchecked` ones change nothing. A cleared address closes it too.
 - Setting the sign-in up (`inbox/sign-in-card.ts`, `mcp/sign-in-setup-tool.ts`): the failed card, and the card a
   change that leaves an app address with no dev login raises (`PicturesDeps.onNoSignIn`, never at start-up, so Not
   Now holds), offer Set Up Sign-In. Its answer makes a Your-folder task naming one area (`signInSetupTask`) and a
