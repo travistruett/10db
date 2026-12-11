@@ -2,6 +2,7 @@ import { PassStartDto, type ProjectInput } from '@10db/contracts';
 import { acquireClaims, insertWorkstream } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { SetupPhase, timedSetup } from '../../test/setup-timing';
 import { passStartPreview, type PassStartDeps } from './start-preview';
 
 // Workbench spec §4.2: what Start Pass shows before a pass opens, read from the project and the rows.
@@ -17,11 +18,13 @@ const PROJECT: Partial<ProjectInput> = {
 
 let h: DeliveryHarness;
 afterEach(() => {
-  h.close();
+  timedSetup(SetupPhase.Close, () => {
+    h.close();
+  });
 });
 
 function harness(): DeliveryHarness {
-  h = createDeliveryHarness(PROJECT);
+  h = timedSetup(SetupPhase.World, () => createDeliveryHarness(PROJECT));
   return h;
 }
 

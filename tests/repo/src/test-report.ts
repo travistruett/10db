@@ -11,6 +11,36 @@ const GENERATED_PREFIXES = [
 ];
 const TEST_PATH = /\.(test|spec)\.[cm]?tsx?$|(^|\/)(test|tests|e2e)\//;
 const CODE_PATH = /\.([cm]?[jt]sx?|rs|sh|css)$/;
+/** The fixture the pass tests share, and the folder of the test files whose split it moves. */
+const PASS_PATHS = {
+  fixture: 'apps/daemon/test/pass-world.ts',
+  tests: 'apps/daemon/src/pass/',
+} as const;
+const NO_NUMBER = '—';
+
+/**
+ * The parts of a test that only arrange it: building the world and its repository, opening the pass
+ * and cutting its copy, making and keeping the turns the test starts from, and teardown.
+ */
+export const SetupPhase = {
+  World: 'world',
+  Open: 'open',
+  Turns: 'turns',
+  Close: 'close',
+} as const;
+export type SetupPhase = (typeof SetupPhase)[keyof typeof SetupPhase];
+
+const secondsSpent = z.number().nonnegative();
+
+/** A file's summed test seconds, hooks included, and how many of them each setup phase took. */
+const SetupSeconds = z.object({
+  testSeconds: secondsSpent,
+  [SetupPhase.World]: secondsSpent,
+  [SetupPhase.Open]: secondsSpent,
+  [SetupPhase.Turns]: secondsSpent,
+  [SetupPhase.Close]: secondsSpent,
+});
+export type SetupSeconds = z.infer<typeof SetupSeconds>;
 
 /** What one test shard ran. Read back from a CI artifact, so it is parsed. */
 export const ShardTimings = z.object({
@@ -20,6 +50,8 @@ export const ShardTimings = z.object({
       file: z.string(),
       tests: z.number().int().nonnegative(),
       seconds: z.number().nonnegative(),
+      /** Only for a file whose tests mark their setup. */
+      setup: SetupSeconds.optional(),
     }),
   ),
 });
@@ -84,11 +116,41 @@ export function parseNumstat(output: string): DiffEntry[] {
   return entries;
 }
 
-function byFile(shards: readonly ShardTimings[]): Map<string, { tests: number; seconds: number }> {
-  const files = new Map<string, { tests: number; seconds: number }>();
-  for (const { file, tests, seconds } of shards.flatMap((shard) => shard.files)) {
-    const seen = files.get(file) ?? { tests: 0, seconds: 0 };
-    files.set(file, { tests: seen.tests + tests, seconds: seen.seconds + seconds });
+interface FileTotals {
+  readonly tests: number;
+  readonly seconds: number;
+  readonly setup: SetupSeconds | undefined;
+}
+
+function sumSetup(
+  a: SetupSeconds | undefined,
+  b: SetupSeconds | undefined,
+): SetupSeconds | undefined {
+  if (a === undefined || b === undefined) return a ?? b;
+  return {
+    testSeconds: a.testSeconds + b.testSeconds,
+    world: a.world + b.world,
+    open: a.open + b.open,
+    turns: a.turns + b.turns,
+    close: a.close + b.close,
+  };
+}
+
+function sumTotals(a: FileTotals, b: FileTotals): FileTotals {
+  return {
+    tests: a.tests + b.tests,
+    seconds: a.seconds + b.seconds,
+    setup: sumSetup(a.setup, b.setup),
+  };
+}
+
+const NOTHING_RUN: FileTotals = { tests: 0, seconds: 0, setup: undefined };
+
+function byFile(shards: readonly ShardTimings[]): Map<string, FileTotals> {
+  const files = new Map<string, FileTotals>();
+  for (const { file, tests, seconds, setup } of shards.flatMap((shard) => shard.files)) {
+    const seen = files.get(file) ?? NOTHING_RUN;
+    files.set(file, sumTotals(seen, { tests, seconds, setup }));
   }
   return files;
 }
@@ -173,6 +235,72 @@ function why(missing: Missing): string | null {
   if (missing === 'baseline') return 'No usable timings from `main`, so nothing is compared.';
   if (missing.expected === null) return 'No test shard reported, so nothing is compared.';
   return `Only ${String(missing.reported)} of ${String(missing.expected)} test shards reported, so nothing is compared.`;
+}
+
+function setupCells(setup: SetupSeconds | undefined): string[] {
+  if (setup === undefined) return Array.from({ length: 7 }, () => NO_NUMBER);
+  const { testSeconds, world, open, turns, close } = setup;
+  const arranging = world + open + turns + close;
+  const share = testSeconds === 0 ? NO_NUMBER : `${((arranging / testSeconds) * 100).toFixed(0)}%`;
+  const behaviour = testSeconds - arranging;
+  return [
+    ...[testSeconds, world, open, turns, close, behaviour].map((value) => value.toFixed(1)),
+    share,
+  ];
+}
+
+function splitRow(name: string, now: FileTotals | undefined, before: FileTotals | undefined) {
+  const tests = (totals: FileTotals | undefined) =>
+    totals === undefined ? NO_NUMBER : String(totals.tests);
+  const seconds = (totals: FileTotals | undefined) =>
+    totals === undefined ? NO_NUMBER : totals.seconds.toFixed(1);
+  const cells = [
+    name,
+    `${tests(before)} → ${tests(now)}`,
+    `${seconds(before)} → ${seconds(now)}`,
+    ...setupCells(now?.setup),
+  ];
+  return `| ${cells.join(' | ')} |`;
+}
+
+/**
+ * Every pass test file's tests and seconds beside `main`'s, with how much of its test time went on
+ * setup. Empty unless the pull request changes the fixture those files share.
+ */
+export function renderSetupSplit(
+  current: readonly ShardTimings[],
+  baseline: readonly ShardTimings[] | null,
+  diff: readonly DiffEntry[],
+): string {
+  const touched = diff.some(
+    ({ path, oldPath }) => path === PASS_PATHS.fixture || oldPath === PASS_PATHS.fixture,
+  );
+  if (!touched) return '';
+  const heading = ['', '### Pass tests: setup against behaviour', ''];
+  const incomplete = missingFrom(current, []);
+  if (incomplete !== null) return [...heading, why(incomplete), ''].join('\n');
+  const passFiles = (shards: readonly ShardTimings[]) =>
+    new Map([...byFile(shards)].filter(([file]) => file.startsWith(PASS_PATHS.tests)));
+  const now = passFiles(current);
+  const before = passFiles(baseline ?? []);
+  const files = [...new Set([...now.keys(), ...before.keys()])].sort(
+    (a, b) => (now.get(b)?.seconds ?? 0) - (now.get(a)?.seconds ?? 0) || (a < b ? -1 : 1),
+  );
+  const total = (of: Map<string, FileTotals>) => [...of.values()].reduce(sumTotals, NOTHING_RUN);
+  return [
+    ...heading,
+    '| File | Tests, `main` → PR | Seconds, `main` → PR | In tests | World | Open | Turns | Close | Behaviour | Setup share |',
+    `| --- |${' ---: |'.repeat(9)}`,
+    ...files.map((file) =>
+      splitRow(codeSpan(file.slice(PASS_PATHS.tests.length)), now.get(file), before.get(file)),
+    ),
+    splitRow('**Total**', total(now), baseline === null ? undefined : total(before)),
+    '',
+    "Seconds are a file's whole cost on its shard; the columns after them split this pull request's summed test time, hooks included. " +
+      'World builds the repository and its files, open cuts the pass copy, turns makes the turns a test starts from. ' +
+      'A turn written out inside a test counts as behaviour, and a world built in `beforeAll` is outside the split.',
+    '',
+  ].join('\n');
 }
 
 /** The comment's Markdown. `baselineSha` is the commit on `main` the report compared with. */

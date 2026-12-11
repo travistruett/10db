@@ -39,6 +39,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { waitFor } from '../../test/fixtures';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
+import { SetupPhase, timedSetup } from '../../test/setup-timing';
 import {
   createPassPullRequests,
   jobKey,
@@ -111,28 +112,32 @@ function closeDeps(base: PassWorkDeps = w.deps, retire = false): CloseDeps {
 }
 
 /** Settings and People each take a turn that writes their page, kept as a turn's end keeps it. */
-async function twoTurns(): Promise<void> {
-  for (const [task, path] of [
-    [w.settings, 'src/settings/page.tsx'],
-    [w.people, 'src/people/page.tsx'],
-  ] as const) {
-    const turn = w.startTurn(task);
-    w.write(path, `${task.title} work\n`);
-    w.endTurn(turn);
-    await keepTurnWork(w.deps, { workstreamId: w.runOf(task), turnId: turn.id });
-  }
+function twoTurns(): Promise<void> {
+  return timedSetup(SetupPhase.Turns, async () => {
+    for (const [task, path] of [
+      [w.settings, 'src/settings/page.tsx'],
+      [w.people, 'src/people/page.tsx'],
+    ] as const) {
+      const turn = w.startTurn(task);
+      w.write(path, `${task.title} work\n`);
+      w.endTurn(turn);
+      await keepTurnWork(w.deps, { workstreamId: w.runOf(task), turnId: turn.id });
+    }
+  });
 }
 
 /** `task` takes a turn holding `src`, in which `path` is written, kept as a turn's end keeps it. */
-async function sharedTurn(task: TaskDto, path: string): Promise<void> {
-  const turn = w.startTurn(task);
-  const granted = await grantSharedHold(w.deps, { workstreamId: w.runOf(task), area: 'src' });
-  if (!granted?.ok) throw new Error('src was not granted');
-  w.write(path, `${task.title} shared\n`);
-  for (const hold of openHolds(w.h.store.db, w.opened.pass.id))
-    await keepHold(w.deps, { claimId: hold.claimId });
-  w.endTurn(turn);
-  await keepTurnWork(w.deps, { workstreamId: w.runOf(task), turnId: turn.id });
+function sharedTurn(task: TaskDto, path: string): Promise<void> {
+  return timedSetup(SetupPhase.Turns, async () => {
+    const turn = w.startTurn(task);
+    const granted = await grantSharedHold(w.deps, { workstreamId: w.runOf(task), area: 'src' });
+    if (!granted?.ok) throw new Error('src was not granted');
+    w.write(path, `${task.title} shared\n`);
+    for (const hold of openHolds(w.h.store.db, w.opened.pass.id))
+      await keepHold(w.deps, { claimId: hold.claimId });
+    w.endTurn(turn);
+    await keepTurnWork(w.deps, { workstreamId: w.runOf(task), turnId: turn.id });
+  });
 }
 
 /** Close Pass confirmed on the lists as shown: Settings signed off, People taken out. */

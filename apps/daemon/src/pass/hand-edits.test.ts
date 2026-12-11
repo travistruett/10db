@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { listTaskThreadRows, openHolds } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
+import { SetupPhase, timedSetup } from '../../test/setup-timing';
 import { foldHandEdits, grantSharedHold, keepHold, keepTurnWork, passKeptRef } from './index';
 
 // Workbench spec §6.4: when the builder sends a message, files of the page that differ from what its
@@ -20,26 +21,28 @@ const notices = (world: PassWorld) =>
     .map((m) => m.body);
 
 /** Turn 1 of Settings: the agent edits its page and a shared file, and the turn's work is kept. */
-async function afterFirstTurn(world: PassWorld) {
-  const turn = world.startTurn(world.settings);
-  world.write('src/settings/page.tsx', 'settings\nby the agent\n');
-  // Long enough that deleting it would fill the note's whole line cap.
-  world.write('src/settings/old.tsx', 'old\n'.repeat(300));
-  const granted = await grantSharedHold(world.deps, {
-    workstreamId: world.runOf(world.settings),
-    area: 'src',
+function afterFirstTurn(world: PassWorld) {
+  return timedSetup(SetupPhase.Turns, async () => {
+    const turn = world.startTurn(world.settings);
+    world.write('src/settings/page.tsx', 'settings\nby the agent\n');
+    // Long enough that deleting it would fill the note's whole line cap.
+    world.write('src/settings/old.tsx', 'old\n'.repeat(300));
+    const granted = await grantSharedHold(world.deps, {
+      workstreamId: world.runOf(world.settings),
+      area: 'src',
+    });
+    if (!granted?.ok) throw new Error('src was not granted');
+    world.write('src/button.ts', 'a button\n');
+    const [hold] = openHolds(world.h.store.db, world.opened.pass.id);
+    if (!hold) throw new Error('no hold on src');
+    await keepHold(world.deps, { claimId: hold.claimId });
+    const kept = await keepTurnWork(world.deps, {
+      workstreamId: world.runOf(world.settings),
+      turnId: turn.id,
+    });
+    world.endTurn(turn);
+    return kept;
   });
-  if (!granted?.ok) throw new Error('src was not granted');
-  world.write('src/button.ts', 'a button\n');
-  const [hold] = openHolds(world.h.store.db, world.opened.pass.id);
-  if (!hold) throw new Error('no hold on src');
-  await keepHold(world.deps, { claimId: hold.claimId });
-  const kept = await keepTurnWork(world.deps, {
-    workstreamId: world.runOf(world.settings),
-    turnId: turn.id,
-  });
-  world.endTurn(turn);
-  return kept;
 }
 
 describe('foldHandEdits', () => {

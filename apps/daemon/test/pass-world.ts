@@ -43,6 +43,7 @@ import { silentLogger } from '../src/log';
 import type { PassWorkDeps } from '../src/pass';
 import { createDeliveryHarness, type DeliveryHarness } from './delivery-harness';
 import { copyFolderOf, openPassInCopy as openPass, QUIET_COPY_DEPS } from './open-pass-in-copy';
+import { SetupPhase, timedSetup } from './setup-timing';
 
 // A Workbench pass in its own copy of a real repository, with a real database: two pages, Settings and
 // People, a shared `src` area and a `deps` hazard, for the tests of a pass's work in its copy.
@@ -113,28 +114,33 @@ export async function openPassWorld(
     readonly peopleByPass?: boolean;
   } = {},
 ): Promise<PassWorld> {
-  const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
-  h.commit('src/settings/page.tsx', 'settings\n');
-  h.commit('src/settings/old.tsx', 'old\n');
-  h.commit('src/people/page.tsx', 'people\n');
-  h.commit('src/shared.ts', 'shared\n');
-  h.commit('pnpm-lock.yaml', 'lock: 1\n');
-  h.git$('push', '-q', 'origin', 'main');
-  const settings = h.addTask('Settings: UI work', { areas: ['settings', 'src', 'deps'] });
-  const boardPeople =
-    opts.peopleByPass === true ? null : h.addTask('People: UI work', { areas: ['people'] });
+  const { h, settings, boardPeople } = timedSetup(SetupPhase.World, () => {
+    const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
+    h.commit('src/settings/page.tsx', 'settings\n');
+    h.commit('src/settings/old.tsx', 'old\n');
+    h.commit('src/people/page.tsx', 'people\n');
+    h.commit('src/shared.ts', 'shared\n');
+    h.commit('pnpm-lock.yaml', 'lock: 1\n');
+    h.git$('push', '-q', 'origin', 'main');
+    const settings = h.addTask('Settings: UI work', { areas: ['settings', 'src', 'deps'] });
+    const boardPeople =
+      opts.peopleByPass === true ? null : h.addTask('People: UI work', { areas: ['people'] });
+    return { h, settings, boardPeople };
+  });
   const copies = createPassCopyRuns(h.ctx, QUIET_COPY_DEPS);
-  const opened = await openPass(
-    h.ctx,
-    {
-      projectId: h.project.id,
-      name: 'Polish',
-      taskIds: boardPeople === null ? [settings.id] : [settings.id, boardPeople.id],
-      ...(boardPeople === null ? { pages: ['people'] } : {}),
-      ...(opts.pageCap === undefined ? {} : { pageCap: opts.pageCap }),
-    },
-    { leaseMs: 60_000, putBack: opts.putBack ?? nothingKept },
-    copies,
+  const opened = await timedSetup(SetupPhase.Open, () =>
+    openPass(
+      h.ctx,
+      {
+        projectId: h.project.id,
+        name: 'Polish',
+        taskIds: boardPeople === null ? [settings.id] : [settings.id, boardPeople.id],
+        ...(boardPeople === null ? { pages: ['people'] } : {}),
+        ...(opts.pageCap === undefined ? {} : { pageCap: opts.pageCap }),
+      },
+      { leaseMs: 60_000, putBack: opts.putBack ?? nothingKept },
+      copies,
+    ),
   );
   const people =
     boardPeople ??
@@ -256,8 +262,10 @@ function bindWorld(
       };
     },
     close: () => {
-      for (const close of reopened) close();
-      h.close();
+      timedSetup(SetupPhase.Close, () => {
+        for (const close of reopened) close();
+        h.close();
+      });
     },
   };
 }
@@ -277,39 +285,44 @@ export async function openWholeProjectWorld(
     readonly project?: Partial<ProjectInput>;
   } = {},
 ): Promise<WholeProjectWorld> {
-  const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
-  h.commit('src/settings/page.tsx', 'settings\n');
-  h.commit('src/people/page.tsx', 'people\n');
-  h.commit('src/shared.ts', 'shared\n');
-  h.commit('pnpm-lock.yaml', 'lock: 1\n');
-  h.git$('push', '-q', 'origin', 'main');
   const chatId = mintId('Chat');
-  h.store.write((ctx) => {
-    const conv = insertConversation(ctx, {
-      projectId: h.project.id,
-      owner: { kind: ConversationOwnerKind.Chat, id: chatId },
-      profile: ConversationProfile.Explore,
-      state: ConversationState.IdleCold,
+  const h = timedSetup(SetupPhase.World, () => {
+    const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
+    h.commit('src/settings/page.tsx', 'settings\n');
+    h.commit('src/people/page.tsx', 'people\n');
+    h.commit('src/shared.ts', 'shared\n');
+    h.commit('pnpm-lock.yaml', 'lock: 1\n');
+    h.git$('push', '-q', 'origin', 'main');
+    h.store.write((ctx) => {
+      const conv = insertConversation(ctx, {
+        projectId: h.project.id,
+        owner: { kind: ConversationOwnerKind.Chat, id: chatId },
+        profile: ConversationProfile.Explore,
+        state: ConversationState.IdleCold,
+      });
+      insertChat(ctx, {
+        id: chatId,
+        projectId: h.project.id,
+        conversationId: conv.id,
+        title: 'A chat',
+        tabPosition: 0,
+      });
     });
-    insertChat(ctx, {
-      id: chatId,
-      projectId: h.project.id,
-      conversationId: conv.id,
-      title: 'A chat',
-      tabPosition: 0,
-    });
+    return h;
   });
   const copies = createPassCopyRuns(h.ctx, QUIET_COPY_DEPS);
-  const opened = await openPass(
-    h.ctx,
-    {
-      projectId: h.project.id,
-      name: 'Knock it out',
-      taskIds: [],
-      wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
-    },
-    { leaseMs: 60_000, putBack: nothingKept },
-    copies,
+  const opened = await timedSetup(SetupPhase.Open, () =>
+    openPass(
+      h.ctx,
+      {
+        projectId: h.project.id,
+        name: 'Knock it out',
+        taskIds: [],
+        wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
+      },
+      { leaseMs: 60_000, putBack: nothingKept },
+      copies,
+    ),
   );
   const [task] = listPassTasks(h.store.db, opened.pass.id);
   if (!task) throw new Error('the pass of one made no task');
