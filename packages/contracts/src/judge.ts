@@ -62,6 +62,8 @@ export const JudgeDecision = {
    * task? One yes/no question per finding.
    */
   FindingSort: 'finding_sort',
+  /** Delivery: after a step's check fails with tries left, retry, step up a model, or ask the builder? */
+  StepFailure: 'step_failure',
   /** Acceptance: is each acceptance criterion of a finished task met by its change? One yes/no question per criterion. */
   Acceptance: 'acceptance',
   /** Acceptance: the same questions, asked of a stronger model, for a criterion the first call left unclear or not met. */
@@ -196,6 +198,7 @@ export const JudgeConfig = z.object({
     [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfig.default({ ...SECOND_OPINION_DECISION }),
     [JudgeDecision.TestValue]: shapeDecision(),
     [JudgeDecision.FindingSort]: shapeDecision(),
+    [JudgeDecision.StepFailure]: shapeDecision(),
     [JudgeDecision.Acceptance]: JudgeDecisionConfig.default({ ...ACCEPTANCE_DECISION }),
     [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfig.default({
       ...ACCEPTANCE_SECOND_DECISION,
@@ -238,6 +241,7 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.CrossesLimitSecond]: { ...SECOND_OPINION_DECISION },
     [JudgeDecision.TestValue]: { ...DEFAULT_DECISION },
     [JudgeDecision.FindingSort]: { ...DEFAULT_DECISION },
+    [JudgeDecision.StepFailure]: { ...DEFAULT_DECISION },
     [JudgeDecision.Acceptance]: { ...ACCEPTANCE_DECISION },
     [JudgeDecision.AcceptanceSecond]: { ...ACCEPTANCE_SECOND_DECISION },
     [JudgeDecision.CriteriaKind]: { ...CRITERIA_KIND_DECISION },
@@ -330,6 +334,7 @@ export const JudgeConfigPatch = z
         [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfigPatch,
         [JudgeDecision.TestValue]: JudgeDecisionConfigPatch,
         [JudgeDecision.FindingSort]: JudgeDecisionConfigPatch,
+        [JudgeDecision.StepFailure]: JudgeDecisionConfigPatch,
         [JudgeDecision.Acceptance]: JudgeDecisionConfigPatch,
         [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfigPatch,
         [JudgeDecision.CriteriaKind]: JudgeDecisionConfigPatch,

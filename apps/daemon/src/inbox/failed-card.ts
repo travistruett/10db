@@ -61,6 +61,8 @@ export interface FailedCardContent {
   readonly title?: string;
   /** The card's first line, saying what failed; the title stands there without it. */
   readonly happened?: string;
+  /** Why the move is the builder's, for a run that stopped with tries still left. */
+  readonly yours?: string;
   /** The label of the answer the card recommends. */
   readonly recommendation?: string;
   readonly options?: readonly InboxOption[];
@@ -68,17 +70,20 @@ export interface FailedCardContent {
 }
 
 /**
- * What the failed card opens with. The run used up what 10db may try by itself, so the next move is the
- * builder's call. Which moves there are differs by card, and the answers' own lines say what each does.
+ * What the failed card opens with. Unless `yours` says otherwise, the run used up what 10db may try by itself, so
+ * the next move is the builder's call. Which moves there are differs by card, and the answers' own lines say what
+ * each does.
  */
 function failedBrief(input: {
   readonly happened: string;
+  readonly yours: string | undefined;
   readonly runs: number;
   readonly hasAnswers: boolean;
 }): CardBrief {
   return {
     happened: clipText(input.happened, 200),
     yours:
+      input.yours ??
       'The run used all the tries 10db may take by itself, so only you can say what happens to it next.',
     did:
       input.runs > 1
@@ -139,6 +144,7 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
     title,
     brief: failedBrief({
       happened: content.happened ?? title,
+      yours: content.yours,
       runs,
       hasAnswers: options.length > 0,
     }),

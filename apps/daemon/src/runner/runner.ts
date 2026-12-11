@@ -620,6 +620,7 @@ import {
   type FindingSort,
 } from './finding-sort';
 import { blockerLine, nothingBuiltReason } from './nothing-built';
+import { StepFailureAnswer, stepFailureRequest, type StepFailureSubject } from './step-failure';
 import {
   ACCEPTANCE_DIFF_CAP,
   AcceptanceMove,
@@ -1386,6 +1387,8 @@ interface Failure {
   readonly reason: string;
   /** What the failed card says in plain words, where the call knows more than the reason does. */
   readonly words?: FailureWords;
+  /** The run stopped with tries left because the judge chose to ask the builder; the card says so. */
+  readonly askedByJudge?: true;
 }
 
 /** Opens the record of a gate failure 10db sends back once more by itself, past the step's limit. */
@@ -2065,6 +2068,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     kind?: WorkstreamFailure,
     outOfMoves = false,
     told?: FailureWords,
+    askedByJudge = false,
   ): void {
     // A step that looped on its hand-offs is explained by what the last one said stood in its way.
     const handoff = kind === WorkstreamFailure.HandoffLoop ? latestHandoffForStep(db, row) : null;
@@ -2118,7 +2122,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             choice: OutOfMovesChoice.Change,
             why: 'The run says what blocked it, so your note can send the next one round it.',
           }
-        : retries && kind !== undefined
+        : // A judge that chose to ask is no ground to recommend another try.
+          retries && kind !== undefined && !askedByJudge
           ? { choice: tryAgain, why: whyTryAgain(kind) }
           : null;
     const advised = advice?.why == null ? null : { choice: advice.choice, why: advice.why };
@@ -2140,6 +2145,12 @@ export function createRunner(opts: RunnerOptions): Runner {
         body: attempt === null ? said : `${attempt}\n\n${said}`,
         ...(builtNothingKind ? { title: `Nothing was built: ${taskTitle}` } : {}),
         ...(words === undefined ? {} : { happened: words.happened }),
+        ...(askedByJudge
+          ? {
+              yours:
+                'The judge read the failed check and chose to ask you before another try, so only you can say what happens next.',
+            }
+          : {}),
         ...(advised === null ? {} : { recommendation: advised.choice }),
         ...(options ? { options } : {}),
         ...(batch || oom || lone || review || blocked?.skipped.length
@@ -2214,7 +2225,15 @@ export function createRunner(opts: RunnerOptions): Runner {
     opts.state.write((ctx) => {
       failIn(ctx, id, fence, row, failure);
     });
-    flagFailed(row, failure.reason, review, failure.kind, outOfMoves, failure.words);
+    flagFailed(
+      row,
+      failure.reason,
+      review,
+      failure.kind,
+      outOfMoves,
+      failure.words,
+      failure.askedByJudge,
+    );
   }
 
   /** A step entered now; its floor is the sessions this workstream has run so far. */
@@ -3406,6 +3425,58 @@ export function createRunner(opts: RunnerOptions): Runner {
       return reading.answer === FindingSortAnswer.FollowUp
         ? { role: step.role, blockers, confidence: reading.confidence }
         : null;
+    } finally {
+      ctl.acceptAbort = null;
+    }
+  }
+
+  /**
+   * Asks the judge what a failed check with tries left does. Its answer when it reached the floor, null to keep
+   * today's rule, and 'stop' when a stop ended the run while it was being asked.
+   */
+  async function judgeStepFailure(
+    id: WorkstreamId,
+    ctl: Control,
+    subject: StepFailureSubject,
+  ): Promise<StepFailureAnswer | null | 'stop'> {
+    if (opts.judge.off) return null;
+    const ready = await opts.judge.ready(JudgeDecision.StepFailure, {
+      projectId: subject.projectId,
+    });
+    // A cancel that landed meanwhile must not be overwritten by a send-back.
+    if (stopRequested(ctl) === 'cancelled') {
+      cancelNow(id, ctl.fence);
+      return 'stop';
+    }
+    if (!ready) return null;
+    const asking = new AbortController();
+    ctl.acceptAbort = asking;
+    if (ctl.stopReason !== null && ctl.stopReason !== 'paused') asking.abort();
+    try {
+      const answer = await opts.judge.choose(stepFailureRequest(subject, asking.signal));
+      if (asking.signal.aborted) {
+        if (answer.kind === 'answered')
+          opts.state.write((ctx) => {
+            recordJudgeOutcome(ctx, answer.callId, JudgeOutcome.Stopped);
+          });
+        if (stopRequested(ctl) === 'cancelled') {
+          cancelNow(id, ctl.fence);
+          return 'stop';
+        }
+        return leavesStateAlone(stopRequested(ctl)) ? 'stop' : null;
+      }
+      if (answer.kind !== 'answered') return null;
+      const floor = getJudgeConfig(db).decisions[JudgeDecision.StepFailure].floor;
+      const choice = Object.values(StepFailureAnswer).find((a) => a === answer.choice);
+      const acted = choice !== undefined && answer.confidence >= floor;
+      opts.state.write((ctx) => {
+        recordJudgeOutcome(
+          ctx,
+          answer.callId,
+          acted ? JudgeOutcome.Acted : JudgeOutcome.BelowFloor,
+        );
+      });
+      return acted ? choice : null;
     } finally {
       ctl.acceptAbort = null;
     }
@@ -8675,18 +8746,17 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
     const attempt = row.attempt + 1;
     const spent = attempt > opts.limits.maxFixAttempts;
-    // Past the limit the failing checks are read: they word the card, and say whether one more session
-    // is certain enough to be worth giving without asking.
-    const checks = spent
-      ? await Promise.all(
-          (await readGateFailures(checkout, result.tail)).map(async (step) => ({
-            name: step.name,
-            command: step.command,
-            tests: step.tests,
-            log: await readStepLog(step),
-          })),
-        )
-      : [];
+    // The failing checks word a card and tell the judge what failed; past the limit they also say whether
+    // one more session is certain enough to be worth giving without asking.
+    const checks = await Promise.all(
+      (await readGateFailures(checkout, result.tail)).map(async (step) => ({
+        name: step.name,
+        command: step.command,
+        tests: step.tests,
+        log: await readStepLog(step),
+      })),
+    );
+    const printed = checks[0]?.log ?? result.tail;
     // Once a run: the record of the failure that got the try says so, so a restart gives no second one.
     const ownTry =
       spent &&
@@ -8695,6 +8765,46 @@ export function createRunner(opts: RunnerOptions): Runner {
       !listEvidence(db, id).some(
         (e) => e.kind === EvidenceKind.Gate && e.summary.startsWith(OWN_TRY_NOTE),
       );
+    // A full gate that failed after the steps finished goes back to the last implement step, and the steps
+    // after it (the review that passed included) run again on the fix.
+    const fixAt =
+      final && currentStep(row).role !== StepRole.Implement
+        ? sendBackTarget(row.steps, row.stepIndex)
+        : row.stepIndex;
+    const failedStep = row.steps[fixAt] ?? currentStep(row);
+    const climbed =
+      row.steps.length > 0 ? escalated(row, failedStep, 'the gate failed', ctl.accountId) : null;
+    // With tries left, the judge picks what the failure does. A lost migration is not asked about: no gate
+    // ran, and the fix is known. It is asked before anything is written, so a shutdown leaves no half of it.
+    const task = getTask(db, row.taskId);
+    const verdict =
+      spent || before.update?.kind === 'uncarried'
+        ? null
+        : await judgeStepFailure(id, ctl, {
+            workstreamId: id,
+            taskId: row.taskId,
+            projectId: project.id,
+            title: task.title,
+            description: task.description,
+            criteria: task.acceptanceCriteria,
+            ran: row.steps.length > 0 ? `${failedStep.model}@${failedStep.effort}` : null,
+            strongerModel: climbed?.moved === true,
+            attempt,
+            limit: opts.limits.maxFixAttempts,
+            command: gateCommand,
+            exitCode: result.exitCode,
+            timedOut: result.timedOut,
+            failing: checks.flatMap((c) => [
+              c.name,
+              ...c.tests.slice(0, 10).map((t) => `${t.file} > ${t.name ?? '(the file)'}`),
+            ]),
+            earlier: listEvidence(db, id)
+              .filter((e) => e.kind === EvidenceKind.Gate && e.exitCode !== 0)
+              .slice(-3)
+              .flatMap((e) => firstWorryingLine(e.summary) ?? []),
+            output: gateTailLines(printed),
+          });
+    if (verdict === 'stop') return;
     const evidenceId = opts.state.write((ctx) => {
       const stored = insertEvidence(
         ctx,
@@ -8703,8 +8813,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       recordBaseVerdict(ctx, red, stored);
       return stored;
     });
-    if (spent && !ownTry) {
-      const printed = checks[0]?.log ?? result.tail;
+    const askBuilder = verdict === StepFailureAnswer.AskBuilder;
+    if ((spent && !ownTry) || askBuilder) {
       // A gate that reads git meets a lane run's work as uncommitted: its commits are not on HEAD. Said only
       // when the gate's output points at git's state, since most failures are the code's, and only of a run
       // that has commits: one that committed nothing has no lane branch to name.
@@ -8713,18 +8823,22 @@ export function createRunner(opts: RunnerOptions): Runner {
         lane === null || commitShas.length === 0 || !gateReadGitState(result.tail)
           ? ''
           : `. Its commits are on ${lane.lane}, not ${lane.base}, until it lands, so a gate that checks git's state saw them as uncommitted`;
+      const failed = askBuilder
+        ? `The gate failed (exit ${String(result.exitCode)}), and the judge chose to ask you rather than try again`
+        : `The gate failed ${String(attempt)} times (last exit ${String(result.exitCode)})`;
       fail(
         id,
         ctl.fence,
         {
           kind: WorkstreamFailure.GateFailed,
-          reason: `The gate failed ${String(attempt)} times (last exit ${String(result.exitCode)})${unlanded}`,
+          reason: `${failed}${unlanded}`,
           words: gateWords({
             exitCode: result.exitCode,
             checks,
             line: firstWorryingLine(printed),
             quote: gateTailLines(printed),
           }),
+          ...(askBuilder ? { askedByJudge: true as const } : {}),
         },
         undefined,
         true,
@@ -8732,15 +8846,16 @@ export function createRunner(opts: RunnerOptions): Runner {
       opts.state.write(leftTurn);
       return;
     }
-    // A full gate that failed after the steps finished goes back to the last implement step, and the steps
-    // after it (the review that passed included) run again on the fix.
-    const fixAt =
-      final && currentStep(row).role !== StepRole.Implement
-        ? sendBackTarget(row.steps, row.stepIndex)
-        : row.stepIndex;
-    const failedStep = row.steps[fixAt] ?? currentStep(row);
     const up =
-      row.steps.length > 0 ? escalated(row, failedStep, 'the gate failed', ctl.accountId) : null;
+      verdict === StepFailureAnswer.Retry && climbed !== null
+        ? {
+            step: {
+              ...failedStep,
+              reason: `kept ${failedStep.model}@${failedStep.effort} after the gate failed: the judge chose a plain retry`,
+            },
+            moved: false,
+          }
+        : climbed;
     opts.state.write((ctx) => {
       if (up?.moved && failedStep.profileId)
         recordProfileOutcome(ctx, failedStep.profileId, { firstPass: false, escalated: true });

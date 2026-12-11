@@ -144,6 +144,7 @@ export function serveJudge(initial: {
             crosses_limit_second: merged(JudgeDecision.CrossesLimitSecond),
             test_value: merged(JudgeDecision.TestValue),
             finding_sort: merged(JudgeDecision.FindingSort),
+            step_failure: merged(JudgeDecision.StepFailure),
             acceptance: merged(JudgeDecision.Acceptance),
             acceptance_second: merged(JudgeDecision.AcceptanceSecond),
             criteria_kind: merged(JudgeDecision.CriteriaKind),

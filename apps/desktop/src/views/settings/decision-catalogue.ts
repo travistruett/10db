@@ -163,6 +163,17 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Acting,
     note: 'The model reads the task’s title, description and criteria and each blocking finding’s text and location, never the change.',
   },
+  [JudgeDecision.StepFailure]: {
+    group: DecisionGroup.Delivery,
+    label: 'What a Failed Check Does',
+    asks: 'When a step’s check fails and the run still has tries left: retry on the same model, step up a model, or ask you?',
+    onAnswer:
+      'Retry sends the work back on the same model, Step Up sends it back on a stronger one where there is one, and Ask stops the run with a card for you. It never gives more tries than the limit.',
+    whenUnsure: 'The work is sent back on a stronger model.',
+    fellBack: 'the work was sent back on a stronger model',
+    mode: DecisionMode.Acting,
+    note: 'The model reads the task’s title, description and criteria, the model that ran, the check’s command and the lines of its output that name a failure.',
+  },
   [JudgeDecision.CrossesLimit]: {
     group: DecisionGroup.Trust,
     label: 'Whether an Action Could Do Harm',
