@@ -53,6 +53,7 @@ import {
 } from './explore-state';
 import { createStops } from './explore-stops';
 import { createTurns } from './explore-turns';
+import { maxPicturesFor } from './picture-limits';
 import { warmToClose } from './warm-cap';
 
 // Sessions spec §6.3–§6.8: the engine that owns every explore conversation's live session. Each
@@ -786,8 +787,14 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       // closes at once, before a message sent right after can reach it, and the next start runs the pick.
       const reEffort =
         session !== null && getSession(state.db, session.open.sessionId).effort !== after.effort;
+      // A live session is held to the picture count of the model it opened on, so one whose pick takes another
+      // count closes too: the next start counts what it would resend against the new model's.
+      const recount =
+        switching && maxPicturesFor(after.launchId) !== session.open.launch.limits.maxPictures;
       const closes =
-        reEffort || (switching && capabilitiesOf(conv).modelSwitch !== ModelSwitch.NextTurn);
+        reEffort ||
+        recount ||
+        (switching && capabilitiesOf(conv).modelSwitch !== ModelSwitch.NextTurn);
       if (closes) {
         rt.closeReason = 'model changed';
         reduce(rt, { type: 'idle_close' });
