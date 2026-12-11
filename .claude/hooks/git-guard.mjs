@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // PreToolUse guard for Bash commands in this repository. It enforces the git rules in AGENTS.md,
 // on git that runs in this repository or in a directory the guard can't place.
+// With --codex it is Codex's PreToolUse and PermissionRequest hook (`.codex/config.toml`), and
+// judges only inside a Codex sub-agent; see codexOutput.
 // Fail-open: any parse problem or internal error allows the command, because a broken guard must
-// never wedge a session. Kill switch: TENDB_GIT_GUARD=off in the environment Claude Code starts
-// with. A Bash command can't set it for the hook, and there is no kill-switch file an agent could
-// write.
+// never wedge a session. Kill switch: TENDB_GIT_GUARD=off in the environment Claude Code or Codex
+// starts with. A Bash command can't set it for the hook, and there is no kill-switch file an agent
+// could write.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * @typedef {{
@@ -879,12 +882,12 @@ function repositoryOf(dir) {
 }
 
 /**
- * True when git in `dir` certainly works on another repository than the project's, which Claude
- * Code names in CLAUDE_PROJECT_DIR. False when either can't be told, so the rules still apply.
+ * True when git in `dir` certainly works on another repository than the project's. False when
+ * either can't be told, so the rules still apply.
  * @param {string | null} dir
+ * @param {string | undefined} project the project's directory, undefined when unknown
  */
-function inAnotherRepository(dir) {
-  const project = process.env.CLAUDE_PROJECT_DIR;
+function inAnotherRepository(dir, project) {
   if (!project || dir === null) return false;
   const ours = repositoryOf(project);
   const theirs = repositoryOf(dir);
@@ -1301,15 +1304,20 @@ const SEVERITY = { warn: 1, ask: 2, deny: 3 };
  * `instead` names a way to reach the same end that needs no approval, for a subagent that can't ask.
  * @param {string} command
  * @param {string} cwd
+ * @param {string | undefined} project the project's directory; git in another repository is not
+ *   judged
  * @param {string} [whole] the command as the agent ran it, when `command` is a script nested in it
  * @param {string | null} [startDir] the directory `command` starts in, null when a `cd` before it
  *   left the guard unable to tell; `cwd` when it is the hook's own directory
- * @returns {Verdict | null} the most severe verdict any segment earns
+ * @returns {{ verdict: Verdict | null, ownDiscard: boolean }} the most severe verdict any segment
+ *   earns, and whether the command discards named files in an agent worktree, which the discard
+ *   exception lets through
  */
-function judge(command, cwd, whole = command, startDir = cwd) {
+function judge(command, cwd, project, whole = command, startDir = cwd) {
   const segs = segments(command);
   /** @type {Verdict[]} */
   const verdicts = [];
+  let sawOwnDiscard = false;
   /** @type {string[]} */
   const addedPaths = [];
   // The directory each segment runs in, as far as `cd` earlier in the command line moves it: null
@@ -1381,8 +1389,8 @@ function judge(command, cwd, whole = command, startDir = cwd) {
     // A script starts where the shell is, unless a CDPATH cd or a wrapper may have moved it.
     const scriptDir = searchedCd || retargetedBeforeCommand(seg.words) ? null : dir;
     for (const inner of scripts) {
-      const verdict = inner === null ? null : judge(inner, cwd, whole, scriptDir);
-      if (verdict) verdicts.push(verdict);
+      const nested = inner === null ? null : judge(inner, cwd, project, whole, scriptDir);
+      if (nested?.verdict) verdicts.push(nested.verdict);
     }
     const git = gitSubcommand(seg.words);
     // Where git runs, as far as the decisions that depend on it can trust: unknown after a cd
@@ -1395,7 +1403,7 @@ function judge(command, cwd, whole = command, startDir = cwd) {
       git !== null &&
       !GIT_REPOSITORY_VARIABLE.test(whole) &&
       !(git.verb === 'config' && seg.words.some((x) => CONFIG_OTHER_FILE.test(x))) &&
-      inAnotherRepository(runDir);
+      inAnotherRepository(runDir, project);
     if (!elsewhere && seg.words.some((w) => HOOK_SKIP.test(w) && !HOOK_SKIP_HARMLESS.test(w))) {
       verdicts.push({
         decision: 'deny',
@@ -1653,6 +1661,7 @@ function judge(command, cwd, whole = command, startDir = cwd) {
         ['checkout', 'restore'].includes(git.verb) &&
         isFileDiscard(git.verb, a, gitDir) &&
         inAgentWorktree(gitDir);
+      if (ownDiscard) sawOwnDiscard = true;
       // Whether git certainly runs in an agent worktree, for the hint shown to a subagent.
       const inOwnWorktree = () =>
         gitDir !== null &&
@@ -1701,14 +1710,17 @@ function judge(command, cwd, whole = command, startDir = cwd) {
       }
     }
   }
-  if (verdicts.length === 0) return null;
+  if (verdicts.length === 0) return { verdict: null, ownDiscard: sawOwnDiscard };
   const worst = Math.max(...verdicts.map((v) => SEVERITY[v.decision]));
   const top = verdicts.filter((v) => SEVERITY[v.decision] === worst);
   const instead = [...new Set(top.flatMap((v) => (v.instead ? [v.instead] : [])))].join(' ');
   return {
-    decision: top[0].decision,
-    reason: top.map((v) => v.reason).join(' '),
-    ...(instead ? { instead } : {}),
+    verdict: {
+      decision: top[0].decision,
+      reason: top.map((v) => v.reason).join(' '),
+      ...(instead ? { instead } : {}),
+    },
+    ownDiscard: sawOwnDiscard,
   };
 }
 
@@ -1774,28 +1786,90 @@ function builderAway(now) {
   }
 }
 
+/**
+ * The verdict inside a subagent, Claude's or Codex's, where nobody can answer a prompt.
+ * @param {Verdict} verdict
+ * @returns {Verdict}
+ */
+function inSubagentVerdict(verdict) {
+  return unattended(
+    verdict,
+    'Nobody can approve a prompt inside a subagent, so this is denied instead of asked.',
+    'If no other way works, stop and report it as blocked, quoting the command.',
+  );
+}
+
+/**
+ * Codex runs the guard as a PreToolUse and a PermissionRequest hook. Its main session gets nothing
+ * from the guard: Codex's own rules (`.codex/rules/default.rules`) prompt there as before. A
+ * sub-agent can't answer a prompt, so it gets the Claude subagent's verdict: what the guard would
+ * ask about is denied with the reason and a way that needs no approval. Codex's PreToolUse takes
+ * only a deny, so an allow there writes nothing. The PermissionRequest hook answers Codex's own
+ * prompt: it approves only a discard of named files in an agent worktree, which the guard lets
+ * through, denies what the guard would ask about or deny, and leaves every other prompt, a sandbox
+ * or network escalation among them, to Codex.
+ * @param {{ hook_event_name?: unknown, agent_id?: unknown }} input
+ * @param {{ verdict: Verdict | null, ownDiscard: boolean }} judged
+ * @returns {object | null} the hook's output, null for none
+ */
+function codexOutput(input, judged) {
+  const inSubagent = typeof input.agent_id === 'string' && input.agent_id !== '';
+  if (!inSubagent) return null;
+  const verdict = judged.verdict === null ? null : inSubagentVerdict(judged.verdict);
+  if (input.hook_event_name === 'PermissionRequest') {
+    const hookEventName = 'PermissionRequest';
+    if (verdict === null) {
+      return judged.ownDiscard
+        ? { hookSpecificOutput: { hookEventName, decision: { behavior: 'allow' } } }
+        : null;
+    }
+    if (verdict.decision !== 'deny') return null;
+    return {
+      hookSpecificOutput: {
+        hookEventName,
+        decision: { behavior: 'deny', message: verdict.reason },
+      },
+    };
+  }
+  if (verdict?.decision !== 'deny') return null;
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: verdict.reason,
+    },
+  };
+}
+
 function main() {
   if (process.env.TENDB_GIT_GUARD === 'off') return;
+  const codex = process.argv.includes('--codex');
   const input = JSON.parse(readFileSync(0, 'utf8'));
   if (input?.tool_name !== 'Bash' || typeof input?.tool_input?.command !== 'string') return;
   const cwd = typeof input.cwd === 'string' ? input.cwd : process.cwd();
-  const judged = judge(input.tool_input.command, cwd);
-  if (!judged) return;
+  // Claude Code names the project in CLAUDE_PROJECT_DIR. Codex names none, so the project is the
+  // checkout this script lives in.
+  const project =
+    process.env.CLAUDE_PROJECT_DIR ||
+    (codex ? fileURLToPath(new URL('../..', import.meta.url)) : undefined);
+  const judged = judge(input.tool_input.command, cwd, project);
+  if (codex) {
+    const output = codexOutput(input, judged);
+    if (output) process.stdout.write(JSON.stringify(output));
+    return;
+  }
+  if (!judged.verdict) return;
   // The hook input carries agent_id only inside a subagent (or an in-process teammate).
   const inSubagent = typeof input.agent_id === 'string' && input.agent_id !== '';
   const verdict = inSubagent
-    ? unattended(
-        judged,
-        'Nobody can approve a prompt inside a subagent, so this is denied instead of asked.',
-        'If no other way works, stop and report it as blocked, quoting the command.',
-      )
+    ? inSubagentVerdict(judged.verdict)
     : builderAway(Date.now())
       ? unattended(
-          judged,
+          judged.verdict,
           'The builder is away (~/.10db/away), so this is denied instead of asked.',
           'If no other way works, skip it, note the command for the builder, and carry on with the rest.',
         )
-      : judged;
+      : judged.verdict;
   const hookSpecificOutput =
     verdict.decision === 'warn'
       ? { hookEventName: 'PreToolUse', additionalContext: verdict.reason }

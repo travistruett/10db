@@ -1009,7 +1009,9 @@ describe('git guard in an agent worktree beside the checkout', TABLE, () => {
       ).outcome;
     const sub = { agent_id: 'a1' };
     expect.soft(request('git restore a.ts', agent, sub), 'own worktree').toBe('approve');
-    expect.soft(request('git checkout -- a.ts', agent, sub), 'own worktree, checkout').toBe('approve');
+    expect
+      .soft(request('git checkout -- a.ts', agent, sub), 'own worktree, checkout')
+      .toBe('approve');
     expect.soft(request('git restore a.ts', checkout.dir, sub), 'the checkout').toBe('deny');
     expect.soft(request('git restore .', agent, sub), 'the whole tree').toBe('deny');
     expect.soft(request('curl https://example.com', agent, sub), 'not git').toBe('allow');
