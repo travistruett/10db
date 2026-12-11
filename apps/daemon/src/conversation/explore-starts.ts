@@ -137,8 +137,8 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
         accountId: account.id,
         launchId: hooks.describeModel(conv, conv.model).launchId,
       });
-    const out = combined(
-      items.map((item) => hooks.outgoing(conv, item, { fresh, digest, limits })),
+    const out = combined(items, (item, picturesAhead) =>
+      hooks.outgoing(conv, item, { fresh, digest, limits, picturesAhead }),
     );
     const uuid = clientUuid(first, randomUUID);
     const sessionId = mintId('Session');

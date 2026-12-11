@@ -40,9 +40,18 @@ export function liveMessages(messages: readonly ShapeMessageDto[]): readonly Sha
 
 export type ReadKind = 'picture' | 'PDF';
 
-/** The dimmed transcript line that records a counted Read; `readBytesSpent` reads it back. */
-export const readCountedLine = (path: string, charge: number, kind: ReadKind = 'picture'): string =>
-  `Read · ${path} · ${kind} · ${String(charge)} bytes counted`;
+/**
+ * The dimmed transcript line that records a counted Read; `readBytesSpent` and `readPicturesSpent` read it
+ * back. A PDF's names how many pages it asked for.
+ */
+export const readCountedLine = (
+  path: string,
+  charge: number,
+  kind: ReadKind = 'picture',
+  pages?: number,
+): string =>
+  `Read · ${path} · ${kind} · ${String(charge)} bytes counted` +
+  (kind === 'PDF' && pages !== undefined ? ` over ${String(pages)} pages` : '');
 
 /**
  * The line that replaces a Read's counted charge with the bytes it was measured to return. A PDF's names
@@ -58,12 +67,12 @@ export const readMeasuredLine = (
   `Read · ${path} · ${kind} · ${String(measured)} bytes measured in place of ${String(counted)}` +
   (kind === 'PDF' && pages !== undefined ? ` over ${String(pages)} pages` : '');
 
-const COUNTED = /^Read · .* · (?:picture|PDF) · (\d+) bytes counted$/s;
+const COUNTED = /^Read · .* · (?:picture|PDF) · (\d+) bytes counted(?: over \d+ pages)?$/s;
 const MEASURED =
   /^Read · .* · (picture|PDF) · (\d+) bytes measured in place of (\d+)(?: over (\d+) pages)?$/s;
-const COUNTED_OF = /^Read · (.*) · (picture|PDF) · (\d+) bytes counted$/s;
+const COUNTED_OF = /^Read · (.*) · (picture|PDF) · (\d+) bytes counted(?: over (\d+) pages)?$/s;
 const MEASURED_OF =
-  /^Read · (.*) · (?:picture|PDF) · \d+ bytes measured in place of \d+(?: over \d+ pages)?$/s;
+  /^Read · (.*) · (?:picture|PDF) · (\d+) bytes measured in place of \d+(?: over \d+ pages)?$/s;
 
 /**
  * The oldest counted Read of this path in the live session that no measured line has replaced yet: what
@@ -167,6 +176,35 @@ export function readBytesSpent(messages: readonly ShapeMessageDto[]): number {
     return measured === null ? sum : sum + Number(measured[2]) - Number(measured[3]);
   }, 0);
   return Math.max(0, total);
+}
+
+/**
+ * The pictures and PDF pages the live session's Reads carry: a picture is one, a PDF the pages it asked for
+ * (a line that names none covered as many as 1 MiB each made up its charge). A Read that came back with
+ * nothing, measured at 0 bytes, gives its count back.
+ */
+function readPicturesSpent(messages: readonly ShapeMessageDto[]): number {
+  const open = new Map<string, number[]>();
+  let total = 0;
+  for (const message of liveMessages(messages)) {
+    if (message.kind !== ShapeMessageKind.Tool) continue;
+    const counted = COUNTED_OF.exec(message.body);
+    if (counted !== null) {
+      const [, path = '', kind, bytes, pages] = counted;
+      const count =
+        kind === 'PDF'
+          ? Number(pages ?? Math.max(1, Math.round(Number(bytes) / READ_CHARGE_MAX_BYTES)))
+          : 1;
+      total += count;
+      open.set(path, [...(open.get(path) ?? []), count]);
+      continue;
+    }
+    const measured = MEASURED_OF.exec(message.body);
+    if (measured === null) continue;
+    const count = open.get(measured[1] ?? '')?.shift() ?? 0;
+    if (Number(measured[2]) === 0) total -= count;
+  }
+  return total;
 }
 
 const IMAGE_TYPES: ReadonlySet<string> = new Set([
@@ -282,17 +320,33 @@ export function inlineBytesSpent(
   );
 }
 
-/** Why a resumed session can't be resumed on an account: what it carries is more than that account takes. */
+/**
+ * The pictures and PDF pages the live session carries, which each request resends: every picture of the
+ * conversation sent as a block, every screen, and every Read picture and PDF page.
+ */
+export function picturesCarried(state: StateStore, shapeId: ShapeId): number {
+  const messages = listShapeMessages(state.db, shapeId);
+  const sent = listFiles(state.db, shapeConversation(state.db, shapeId).id).filter(
+    (file) => file.inlineSent && isImageFile(file),
+  ).length;
+  const screens = liveMessages(messages).filter((m) => m.kind === ShapeMessageKind.Screen).length;
+  return sent + screens + readPicturesSpent(messages);
+}
+
+/** Why a resumed session can't be resumed: what it carries is more than its account or model takes. */
 export interface CarriedTooMuch {
-  /** Every picture and PDF page the live session would resend, in bytes before base64. */
+  /**
+   * Every picture and PDF page the live session would resend: how many for 'count', else their bytes before
+   * base64.
+   */
   readonly carried: number;
-  /** What the account's pool takes (`poolBytes`), or the image cap a carried picture is over. */
+  /** The model's count (`maxPictures`), the account's pool (`poolBytes`), or the image cap a picture is over. */
   readonly allowed: number;
-  readonly reason: 'pool' | 'image';
+  readonly reason: 'count' | 'pool' | 'image';
 }
 
 /**
- * Whether the live session, resumed on an account with these limits, would resend more than the account's
+ * Whether the live session, resumed with these limits, would resend more than the account's or the model's
  * request takes: null when it would not. It counts what the session carries, whatever account let it in:
  * every dropped image a turn sent as a block (`inline_sent`), every screen, and every Read picture and PDF
  * page. `inlinePictureBytes` charges only what passes the account's own per-image caps, which is right for
@@ -314,6 +368,9 @@ export function carriedTooMuch(
       return { carried: file.size, allowed: limits.imageMaxBytes, reason: 'image' };
     sent += file.size;
   }
+  const pictures = picturesCarried(state, shapeId);
+  if (pictures > limits.maxPictures)
+    return { carried: pictures, allowed: limits.maxPictures, reason: 'count' };
   const carried = sent + liveScreenBytes(messages, filesRoot, shapeId) + readBytesSpent(messages);
   return carried > poolBytes(limits)
     ? { carried, allowed: poolBytes(limits), reason: 'pool' }

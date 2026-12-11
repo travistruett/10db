@@ -63,6 +63,12 @@ const ALLOWED: readonly Allowed[] = [
       'the words a lane writes when it asks for a review by another model: the table reads the lane’s text, it picks no model',
   },
   {
+    file: 'apps/daemon/src/conversation/picture-limits.ts',
+    names: ['haiku', 'sonnet', 'opus'],
+    reason:
+      'the families and generations whose context window is under 1M, which take 100 pictures a request rather than 600: the API’s own split, read from an ID, not a model 10db chose',
+  },
+  {
     file: 'apps/daemon/src/catalogue/maker-lines.ts',
     names: ['claude-haiku', 'claude-sonnet', 'claude-opus', 'claude-fable'],
     reason:

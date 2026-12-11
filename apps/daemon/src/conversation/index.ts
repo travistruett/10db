@@ -44,12 +44,15 @@ export {
   carriedTooMuch,
   inlineBytesSpent,
   inlinePictureBytes,
+  liveMessages,
+  picturesCarried,
   readAllowance,
   readBytesSpent,
   readCountedLine,
   readMeasuredLine,
   readPictureCap,
   unmeasuredRead,
+  type CarriedTooMuch,
   type ReadKind,
 } from './inline-budget';
 export {
@@ -59,6 +62,7 @@ export {
   pathReasonText,
 } from './picture-budget';
 export {
+  PICTURES_MOST,
   STRICTEST_LIMITS,
   pictureLimitsFor,
   rememberOpenRouterInputs,
