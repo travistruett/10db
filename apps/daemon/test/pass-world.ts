@@ -57,6 +57,29 @@ export const PASS_PROJECT: Partial<ProjectInput> = {
   hazards: [{ name: 'deps', globs: ['pnpm-lock.yaml'], commands: ['pnpm install'] }],
 };
 
+/** The files a pass of one finds on `main`. */
+const WHOLE_PROJECT_FILES = {
+  'src/settings/page.tsx': 'settings\n',
+  'src/people/page.tsx': 'people\n',
+  'src/shared.ts': 'shared\n',
+  'pnpm-lock.yaml': 'lock: 1\n',
+} as const;
+
+/** The same, with a second Settings file for a turn to delete. */
+const PAGE_FILES = { ...WHOLE_PROJECT_FILES, 'src/settings/old.tsx': 'old\n' } as const;
+
+/** Puts `files` on `main` and on origin as one commit: no test reads how they got there. */
+function publish(h: DeliveryHarness, files: Readonly<Record<string, string>>): void {
+  for (const [path, content] of Object.entries(files)) {
+    const file = join(h.repo, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
+  h.git$('add', ...Object.keys(files));
+  h.git$('commit', '-q', '-m', 'Add the pages');
+  h.git$('push', '-q', 'origin', 'main');
+}
+
 /** A put-back for tasks with no kept work. */
 export const nothingKept: PutBackKeptWork = () => Promise.resolve({ applied: [], left: [] });
 
@@ -116,12 +139,7 @@ export async function openPassWorld(
 ): Promise<PassWorld> {
   const { h, settings, boardPeople } = timedSetup(SetupPhase.World, () => {
     const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
-    h.commit('src/settings/page.tsx', 'settings\n');
-    h.commit('src/settings/old.tsx', 'old\n');
-    h.commit('src/people/page.tsx', 'people\n');
-    h.commit('src/shared.ts', 'shared\n');
-    h.commit('pnpm-lock.yaml', 'lock: 1\n');
-    h.git$('push', '-q', 'origin', 'main');
+    publish(h, PAGE_FILES);
     const settings = h.addTask('Settings: UI work', { areas: ['settings', 'src', 'deps'] });
     const boardPeople =
       opts.peopleByPass === true ? null : h.addTask('People: UI work', { areas: ['people'] });
@@ -288,11 +306,7 @@ export async function openWholeProjectWorld(
   const chatId = mintId('Chat');
   const h = timedSetup(SetupPhase.World, () => {
     const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
-    h.commit('src/settings/page.tsx', 'settings\n');
-    h.commit('src/people/page.tsx', 'people\n');
-    h.commit('src/shared.ts', 'shared\n');
-    h.commit('pnpm-lock.yaml', 'lock: 1\n');
-    h.git$('push', '-q', 'origin', 'main');
+    publish(h, WHOLE_PROJECT_FILES);
     h.store.write((ctx) => {
       const conv = insertConversation(ctx, {
         projectId: h.project.id,
