@@ -44,7 +44,7 @@ import { SplitButton } from '../../shell/split-button';
 import { SettingsSectionKey } from '../settings/sections';
 import { abandonNote } from './batch/abandon-note';
 import { BatchSheet } from './batch/batch-sheet';
-import { closeNote } from './batch/close-note';
+import { closeNote, finishNote } from './batch/close-note';
 import { batchTaskCount } from './batch/batch-task-count';
 import { TaskExternalLink } from './task-external-link';
 import { BoardColumn } from './board-column';
@@ -467,7 +467,7 @@ function BoardColumns({
               );
             }}
             renderMenu={(task) => {
-              const { workstream: ws, batch } = runOf(task);
+              const { workstream: ws, batch, closeFinishes } = runOf(task);
               const passPage = batch?.passId != null;
               // A pass's batch ships with its pass and is abandoned with it, never on its own.
               const canAbandon =
@@ -520,7 +520,8 @@ function BoardColumns({
                         },
                       }
                     : {})}
-                  {...(ws && (canCloseRun(ws, batch) || closedPullRequestAwaits(task, ws, batch))
+                  {...(closeFinishes ||
+                  (ws && (canCloseRun(ws, batch) || closedPullRequestAwaits(task, ws, batch)))
                     ? {
                         onCloseTask: () => {
                           retry.reset();
@@ -530,7 +531,7 @@ function BoardColumns({
                           if (waiting.length > 0) setReleasing({ taskId: task.id, waiting });
                           else closeTask.mutate(task.id);
                         },
-                        closeLine: closeNote(batch),
+                        closeLine: closeFinishes ? finishNote(task) : closeNote(batch),
                       }
                     : {})}
                   {...(task.status === TaskStatus.Done && pullRequestClosed(batch)

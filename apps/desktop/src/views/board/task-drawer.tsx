@@ -63,7 +63,7 @@ import { canRetry } from '../factory/workstream-state';
 import { ReviewRoundsList } from '../review/review-rounds-list';
 import { boardAreaLabel } from './area-label';
 import { criteriaLines } from './areas-text';
-import { closeNote } from './batch/close-note';
+import { closeNote, finishNote } from './batch/close-note';
 import { CopyTaskId } from './copy-task-id';
 import { BatchPanel } from './batch-panel';
 import { ciLine, ciStatus } from './ci-line';
@@ -135,6 +135,8 @@ export interface TaskDrawerProps {
   readonly workstream?: WorkstreamSummaryDto;
   /** The batch the workstream ships in; its branch, pull request and actions show in the drawer. */
   readonly batch?: BatchDto;
+  /** A pass left the task with a cancelled run the drawer doesn't show: Close marks it Done. */
+  readonly closeFinishes?: boolean;
   /** Every batch of the project: a CI fix batch finds the root that holds the required checks. */
   readonly batches?: readonly BatchDto[];
   /** Every workstream, so the batch knows its members; used for Ship anyway and fix tasks. */
@@ -182,6 +184,7 @@ export function TaskDrawer({
   peers,
   workstream: listedRun,
   batch,
+  closeFinishes = false,
   batches = [],
   workstreams = [],
   placementEditable = false,
@@ -360,6 +363,7 @@ export function TaskDrawer({
           // A pass's page is held and stopped from the Workbench (Take Out), never from here.
           holdable={batch?.passId == null ? holdOption(task, workstream) : null}
           batch={batch}
+          closeFinishes={closeFinishes}
           batches={batches}
           place={place}
           onClosed={onClose}
@@ -801,6 +805,7 @@ function StatusLine({
   workstream,
   holdable,
   batch,
+  closeFinishes,
   batches,
   place,
   onClosed,
@@ -813,6 +818,7 @@ function StatusLine({
   /** Hold for a started task that has not run, or why it can't be held; null when there is nothing to hold. */
   readonly holdable: HoldOption | null;
   readonly batch: BatchDto | undefined;
+  readonly closeFinishes: boolean;
   readonly batches: readonly BatchDto[];
   readonly place: number | undefined;
   readonly onClosed: () => void;
@@ -837,7 +843,8 @@ function StatusLine({
   const retryable = workstream !== undefined && canRetryRun(task, workstream, batch);
   const startableOver = workstream !== undefined && canStartOver(task, workstream, batch);
   const closable =
-    workstream !== undefined && canCloseRun(workstream, batch) && !pullRequestClosed(batch);
+    closeFinishes ||
+    (workstream !== undefined && canCloseRun(workstream, batch) && !pullRequestClosed(batch));
   // A parked task never takes a lane, so putting it first would change nothing.
   const queued = workstream !== undefined && canRunNext(task, workstream.state, batch);
   // A pass's queued page is not in the line: it waits for the builder in the UI Workbench.
@@ -1051,7 +1058,7 @@ function StatusLine({
       ) : null}
       {closable ? (
         <Text size="xs" c="dimmed">
-          {closeNote(batch)}
+          {closeFinishes ? finishNote(task) : closeNote(batch)}
         </Text>
       ) : null}
       {runNext.data ? (
