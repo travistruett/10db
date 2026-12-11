@@ -260,6 +260,7 @@ export function ProjectTrustSection({ project }: { readonly project: ProjectDto 
   const overrides = trust.data?.overrides;
   const skills = trust.data?.skills ?? [];
   const connectors = trust.data?.connectors ?? [];
+  const offInClaude = new Set(trust.data?.connectorsOffInClaude);
   const onSet = (field: ItemRecord, key: string, value: boolean | undefined) => {
     set.mutate((saved) => withItem(saved, field, key, value));
   };
@@ -366,7 +367,11 @@ export function ProjectTrustSection({ project }: { readonly project: ProjectDto 
           title="Your claude.ai Connectors"
           description={CONNECTORS_LINE}
           field={ItemRecord.Connectors}
-          items={connectors.map((name) => ({ key: name, label: name }))}
+          items={connectors.map((name) => ({
+            key: name,
+            label: name,
+            ...(offInClaude.has(name) ? { line: 'Off in Claude Code.', on: false } : {}),
+          }))}
           overrides={overrides}
           disabled={!onClaudePlan}
           onSet={onSet}

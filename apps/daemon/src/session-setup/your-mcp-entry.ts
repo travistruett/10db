@@ -62,7 +62,10 @@ export const NO_EXTRAS: CodexServerExtras = {
   toolTimeoutSec: null,
 };
 
-export const ClaudeFile = z.looseObject({ mcpServers: z.unknown().optional() });
+export const ClaudeFile = z.looseObject({
+  mcpServers: z.unknown().optional(),
+  projects: z.unknown().optional(),
+});
 export const CodexFile = z.looseObject({ mcp_servers: z.unknown().optional() });
 
 const ClaudeStdio = z.looseObject({

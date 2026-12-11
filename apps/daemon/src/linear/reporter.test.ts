@@ -272,6 +272,7 @@ function makeReporter(): LinearReporter {
               },
             },
           },
+          claudeConnectorsOff: [],
           credentialsExpireAt,
           track: () => undefined,
           release: () => Promise.resolve(),

@@ -55,4 +55,8 @@
   (`docs/architecture/decisions/2026-11-30-sessions-list-plugin-and-synced-skills-by-name.md`).
 - Connectors are known only to the Claude session, so `planYourMcp` returns `connectorsOff` and
   `sessions/claude-session.ts` names the turned-off ones the account has in its note. Codex and Bedrock or API
-  key accounts have no connectors; the switch is stored and does nothing there.
+  key accounts have no connectors; the switch is stored and does nothing there. `connectorsOff` also holds the
+  names Claude Code has off for the project's checkout (`projects.<path>.disabledMcpServers` in
+  `~/.claude.json`); a Trust switch wins over that list
+  (`docs/architecture/decisions/2026-12-10-a-connector-off-in-claude-code-stays-off.md`). A session that takes
+  connectors passes `claudeConnectorsOff`.

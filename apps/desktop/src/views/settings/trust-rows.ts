@@ -60,7 +60,7 @@ const ROWS: Readonly<Record<TrustSwitchKey, Omit<TrustRow, 'key'>>> = {
     label: 'Your MCP Servers',
     description: 'Servers from your Claude and Codex configs and plugins.',
     providers:
-      "Each runs as Claude Code runs it, outside 10db's sandbox, from your home folder, and every call to it is judged. Claude and Codex sessions both get every approved server. Tool filters from config.toml apply in Codex sessions only. Servers that sign in with OAuth use the sign-in Claude Code or Codex keeps. Sessions on a Claude plan also get your claude.ai connectors. API key, Bedrock and Codex sessions don't, yet.",
+      "Each runs as Claude Code runs it, outside 10db's sandbox, from your home folder, and every call to it is judged. Claude and Codex sessions both get every approved server. Tool filters from config.toml apply in Codex sessions only. Servers that sign in with OAuth use the sign-in Claude Code or Codex keeps. Sessions on a Claude plan also get your claude.ai connectors, without those you turned off in Claude Code for the project. API key, Bedrock and Codex sessions don't, yet.",
     whileOn: null,
   },
   projectSkills: {

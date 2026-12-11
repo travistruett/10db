@@ -344,8 +344,23 @@ export function createTrustServices(deps: {
     return names === undefined || names === null ? null : [...names].sort();
   };
 
+  /** Those of `names` the builder's Claude Code has off for the project. */
+  const offInClaude = (projectId: ProjectId, names: readonly string[]): string[] => {
+    if (names.length === 0) return [];
+    const off = new Set(
+      readYourMcpConfig({
+        home: deps.builderHome,
+        laneWritable: writableRoots().map((root) => root.path),
+        plugins: [],
+        projectPath: getProject(db, projectId).repoPath,
+      }).connectorsOffInClaude,
+    );
+    return names.filter((name) => off.has(name));
+  };
+
   const projectTrust = async (projectId: ProjectId): Promise<ProjectTrustDto> => {
     getProject(db, projectId);
+    const connectors = connectorNames(projectId);
     const effective = trustSwitchesFor(db, projectId, onInvalid);
     return {
       overrides: projectTrustOverrides(db, projectId, onInvalid),
@@ -354,7 +369,8 @@ export function createTrustServices(deps: {
       skills: [
         ...new Set(findBuilderSkills(deps.builderHome, () => true).folders.map((s) => s.name)),
       ],
-      connectors: connectorNames(projectId),
+      connectors,
+      connectorsOffInClaude: offInClaude(projectId, connectors ?? []),
     };
   };
 

@@ -67,6 +67,8 @@ export interface ReporterPrepared {
   readonly sandbox: LaneSandboxSpec | null;
   /** Only the account's `mcp.linear.app` entries. */
   readonly yourMcpServers: Readonly<Record<string, YourSessionServer>>;
+  /** The claude.ai connectors off for the project, as every session's. */
+  readonly claudeConnectorsOff: readonly string[];
   readonly credentialsExpireAt: string | null;
   track(pid: number): void;
   release(): Promise<void>;
@@ -209,6 +211,7 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
           projectMcpServers: {},
           yourMcpServers: prepared.yourMcpServers,
           claudeConnectors: connector,
+          claudeConnectorsOff: prepared.claudeConnectorsOff,
           canUseTool: () =>
             Promise.resolve({ behavior: 'deny', message: NOTHING_TO_ASK, by: DeniedBy.TenDb }),
           preToolUse: (req) => deps.runs.verdict(start.sessionId, req),

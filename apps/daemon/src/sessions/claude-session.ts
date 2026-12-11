@@ -624,7 +624,7 @@ function connectorsNote(
     ),
     ...(turnedOff.length > 0
       ? [
-          `Note from 10db: claude.ai connectors turned off in Settings › Trust: ${turnedOff.join(', ')}. They are not in this session; don't look for their tools.`,
+          `Note from 10db: claude.ai connectors turned off in Settings › Trust or Claude Code: ${turnedOff.join(', ')}. They are not in this session; don't look for their tools.`,
         ]
       : []),
   ].join('\n');
