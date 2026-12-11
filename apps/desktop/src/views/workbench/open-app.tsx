@@ -1,5 +1,6 @@
 import {
   AreaRole,
+  pageAreaOfRoute,
   pageLabel,
   TaskPreviewState,
   type AppAnswer,
@@ -152,7 +153,10 @@ export function HeldNoteAsk({ project }: { readonly project: ProjectViewDto }) {
   return (
     <Stack gap={4} role="status">
       <Text size="sm">
-        Your note on <code>{held.arrived.pick.route}</code> matches none of the project's pages.
+        Your note on <code>{held.arrived.pick.route}</code>{' '}
+        {pageAreaOfRoute(held.arrived.pick.route, project.areas) === null
+          ? "matches none of the project's pages."
+          : 'is still waiting.'}{' '}
         Which page is it for?
       </Text>
       <Group gap="xs">
