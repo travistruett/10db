@@ -241,7 +241,8 @@ async function headHoldsFix(
  * ends when its check no longer fails; once the lead merges, the base is asked into this pull request
  * (`askNewHead`, false when nothing could be asked yet). It gives up on a lead that closed or stopped
  * fixing, after `SHARED_FIX_WAIT_MS`, when the head already holds the merged fix, or when the head
- * with the base still fails the check.
+ * with the base still fails the check. The time bound waits while the lead has merged and the pull
+ * request is held for its turn in the landing line (`heldForTurn`): that turn brings the fix.
  */
 export async function followSharedFix(input: {
   readonly ctx: DeliveryContext;
@@ -249,6 +250,7 @@ export async function followSharedFix(input: {
   readonly head: string;
   readonly required: RequiredChecksDto;
   readonly now: number;
+  readonly heldForTurn: boolean;
   readonly askNewHead: () => Promise<boolean>;
   readonly signal: AbortSignal;
 }): Promise<ReadonlySet<string>> {
@@ -280,7 +282,7 @@ export async function followSharedFix(input: {
       lead === undefined ||
       lead.pr?.state === PullRequestState.Closed ||
       (!merged && lead.ciStopped !== null) ||
-      now - wait.since >= SHARED_FIX_WAIT_MS ||
+      (now - wait.since >= SHARED_FIX_WAIT_MS && !(merged && input.heldForTurn)) ||
       failsWithBase ||
       (merged && wait.askedHead === null && (await headHoldsFix(ctx, root, head, lead, signal)))
     ) {

@@ -32,6 +32,7 @@ import {
 } from './checkout-trust';
 import { parseScopedConfig, type ConfigEntry } from './config-trust';
 import { hasConflictMarkers, resolveAddedLines } from './conflict-text';
+import { hooksFoldersOf } from './hooks-path';
 import { equalOrUnder, insideAny, isPlainDirectory, samePath, surelyInside } from './lane-writable';
 import {
   branchOfRef,
@@ -741,6 +742,11 @@ export interface Git extends ChatGit {
   changedFilesSince(repo: string, base: string, without?: string | null): Promise<string[]>;
   /** Files whose committed content differs between `base` and `tip`, sorted; nothing uncommitted. */
   filesChangedBetween(repo: string, base: string, tip: string): Promise<string[]>;
+  /**
+   * The repository-relative folders `core.hooksPath` names as the builder's own git reads it (the daemon's
+   * override left out), or none when it is unset or points outside the repository.
+   */
+  hooksFolders(repo: string): Promise<string[]>;
   /**
    * Commits on `tip` (HEAD unless named) since `base`, oldest first, following first parents: a merge
    * that brought another branch in is listed, the commits it brought are not.
@@ -5720,6 +5726,14 @@ export function createGit(opts: GitOptions = {}): Git {
         .split('\0')
         .filter(Boolean)
         .sort();
+    },
+    async hooksFolders(repo) {
+      const c = await pinned(repo);
+      // The `command` scope is the daemon's own `-c`; the last of the rest is the one git would use.
+      const set = (await configEntries(c))
+        .filter((entry) => entry.scope !== 'command' && entry.name === 'core.hookspath')
+        .at(-1);
+      return hooksFoldersOf(set?.value ?? null, c.real, c.dirs.commonDir);
     },
     async commitsSince(repo, base, tip = 'HEAD') {
       return (

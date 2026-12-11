@@ -103,6 +103,33 @@ export function autoFiledPrerequisiteOf(task: Pick<TaskDto, 'description'>): Tas
 }
 
 /**
+ * How deep each auto-filed prerequisite in `tasks` sits in its chain: 1 when its parent was filed any other
+ * way (or is not in `tasks`), one more than its parent otherwise. A loop counts each task once.
+ */
+export function prerequisiteDepths(
+  tasks: readonly Pick<TaskDto, 'id' | 'description'>[],
+): Map<TaskId, number> {
+  const parentOf = new Map<TaskId, TaskId>();
+  for (const task of tasks) {
+    const parent = autoFiledPrerequisiteOf(task);
+    if (parent !== null) parentOf.set(task.id, parent);
+  }
+  const depths = new Map<TaskId, number>();
+  for (const id of parentOf.keys()) {
+    const seen = new Set<TaskId>([id]);
+    let depth = 1;
+    let parent = parentOf.get(id);
+    while (parent !== undefined && !seen.has(parent) && parentOf.has(parent)) {
+      seen.add(parent);
+      depth += 1;
+      parent = parentOf.get(parent);
+    }
+    depths.set(id, depth);
+  }
+  return depths;
+}
+
+/**
  * Files a pending new-task proposal to the Icebox without a card and marks it accepted, in the
  * caller's write. The task's description opens with a line, shown in the task drawer, saying 10db filed
  * it and which task's lane proposed it. A prerequisite is filed once: proposed again while the first is

@@ -130,7 +130,11 @@ function waitingRun(db: DbReader, taskId: TaskId): WorkstreamId | null {
     : null;
 }
 
-function openDependents(db: DbReader, prerequisiteId: TaskId): { id: TaskId; title: string }[] {
+/** The open tasks that depend on `prerequisiteId` directly, in board order. */
+export function openDependentsOf(
+  db: DbReader,
+  prerequisiteId: TaskId,
+): { id: TaskId; title: string }[] {
   return db
     .select({ id: schema.tasks.id, title: schema.tasks.title })
     .from(schema.taskDeps)
@@ -199,7 +203,7 @@ export function dropPrerequisite(
   ctx: WriteContext,
   prerequisiteId: TaskId,
 ): readonly ReleasedTask[] {
-  const released = openDependents(ctx.tx, prerequisiteId);
+  const released = openDependentsOf(ctx.tx, prerequisiteId);
   if (released.length === 0) return [];
   ctx.tx
     .delete(schema.taskDeps)
@@ -243,7 +247,7 @@ export function waitingChain(db: DbReader, prerequisiteId: TaskId): readonly Wor
   for (const level = [prerequisiteId]; level.length > 0;) {
     const next = level.shift();
     if (next === undefined) break;
-    for (const dependent of openDependents(db, next)) {
+    for (const dependent of openDependentsOf(db, next)) {
       if (seen.has(dependent.id)) continue;
       seen.add(dependent.id);
       const latest = latestRunOf(db, dependent.id);

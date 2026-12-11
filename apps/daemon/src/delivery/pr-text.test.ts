@@ -1,7 +1,7 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { prBody } from './index';
-import { passPrSubject, prTitle, testBudgetLines } from './pr-text';
+import { bodyWithMeasurements, passPrSubject, prTitle, testBudgetLines } from './pr-text';
 
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 
@@ -59,7 +59,8 @@ describe('prBody', () => {
           ],
         },
       ],
-      // The criteria that ask for a measurement: one recorded, in the session's words, and one with nothing.
+      // The criteria that ask for a measurement: one recorded, in the session's words, one with nothing, and one
+      // 10db times itself.
       measurements: [
         {
           task: 'Alpha',
@@ -72,6 +73,12 @@ describe('prBody', () => {
           },
         },
         { task: 'Alpha', criterion: 'the PR shows the bundle sizes', record: null },
+        {
+          task: 'Alpha',
+          criterion: 'the full check takes under 9m',
+          record: null,
+          atLanding: true,
+        },
       ],
     });
     expect(body).toBe(
@@ -130,6 +137,9 @@ describe('prBody', () => {
         '',
         '**the PR shows the bundle sizes**',
         '- Not measured: no value was recorded',
+        '',
+        '**the full check takes under 9m**',
+        '- Measured by 10db at landing',
         '',
         '<!-- /10db:measurements -->',
         '',
@@ -233,6 +243,11 @@ describe('prBody', () => {
     });
     expect(body).not.toContain('Exited');
     expect(body).toContain(`/commit/${SHA}/checks`);
+    // With only what 10db times, the section never says the numbers are a session's unchecked ones.
+    const owned = { task: 'Alpha', criterion: 'the gate takes under 9m', record: null };
+    expect(bodyWithMeasurements(body, [{ ...owned, atLanding: true }]) ?? body).not.toContain(
+      'has not checked',
+    );
   });
 });
 

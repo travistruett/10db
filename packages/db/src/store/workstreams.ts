@@ -60,6 +60,7 @@ import { getBoardColumn } from './board-columns';
 import { recordLaneTime } from './lane-times';
 import { projectLoop } from './linear-loop';
 import { queuedCopyBatchIds } from './local-copies';
+import { mergeWaitBatchIds } from './merge-waits';
 import { passHoldingTask } from './passes';
 import { getProject } from './projects';
 import { waitingOnWorkstreams } from './waiting-on';
@@ -956,6 +957,7 @@ export function countLanes(db: DbReader): LaneCounts {
 export interface QueuedProjectRun {
   readonly id: WorkstreamId;
   readonly taskId: TaskId;
+  readonly batchId: BatchId | null;
   /** Its task sits in a Board column the builder parked it in, so it never launches. */
   readonly parked: boolean;
   /** Auto-start's lane pull started it, and it has not launched yet. */
@@ -972,6 +974,7 @@ export function listQueuedProjectRuns(db: DbReader, projectId: ProjectId): Queue
     .select({
       id: schema.workstreams.id,
       taskId: schema.workstreams.taskId,
+      batchId: schema.workstreams.batchId,
       pulledAt: schema.workstreams.pulledAt,
       stepIndex: schema.workstreams.stepIndex,
       nextAction: schema.workstreams.nextAction,
@@ -992,6 +995,7 @@ export function listQueuedProjectRuns(db: DbReader, projectId: ProjectId): Queue
     .map((r) => ({
       id: r.id,
       taskId: r.taskId,
+      batchId: r.batchId,
       parked: r.boardColumnId !== null,
       pulledUnstarted: r.pulledAt !== null && r.stepIndex === 0 && r.nextAction.kind === 'start',
     }));
@@ -1092,8 +1096,8 @@ export function countBatchesInFlight(db: DbReader): number {
       .all()
       .map((r) => r.batchId),
   );
-  // A copy waiting for its turn has begun no cut, and may wait for hours.
-  const queued = new Set(queuedCopyBatchIds(db));
+  // A copy waiting for its turn, or a batch held for a merge, has begun no cut and may wait for hours.
+  const queued = new Set([...queuedCopyBatchIds(db), ...mergeWaitBatchIds(db)]);
   const batches = db
     .select({ id: schema.batches.id, state: schema.batches.state })
     .from(schema.batches)

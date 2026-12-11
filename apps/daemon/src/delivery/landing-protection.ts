@@ -8,7 +8,13 @@ import {
   type ProjectId,
   type ProjectViewDto,
 } from '@10db/contracts';
-import { getAppSetting, listActiveProjects, setAppSetting, type DbReader } from '@10db/db';
+import {
+  deleteAppSetting,
+  getAppSetting,
+  listActiveProjects,
+  setAppSetting,
+  type DbReader,
+} from '@10db/db';
 import { z } from 'zod';
 import { githubRepoOf, type GithubBudget } from '../github';
 import { ghCall, type DeliveryContext } from './context';
@@ -19,14 +25,30 @@ import { ghCall, type DeliveryContext } from './context';
 
 /** How long a stored answer is trusted before a read of the settings asks GitHub again. */
 export const PROTECTION_FRESH_MS = 10 * 60_000;
+/**
+ * How many reads in a row that could not say, each at least `PROTECTION_FAILED_SPACING_MS` after the
+ * last one counted, end an answer GitHub gave before: about a day.
+ */
+export const PROTECTION_FAILED_MAX = 24;
+export const PROTECTION_FAILED_SPACING_MS = 60 * 60_000;
 
 const Stored = z.enum(LandingProtection);
 
-/** The app setting holding one base's protection; names hold `/` and `.`, so they are hashed. */
+/** The reads that could not say since GitHub last gave an answer: how many counted, and the last. */
+const Unread = z.object({ count: z.number().int().positive(), at: z.number() });
+
+/** Names hold `/` and `.`, so one base's settings are keyed by their hash. */
+const baseHash = (repo: string, branch: string): string =>
+  createHash('sha256').update(`${repo}\n${branch}`).digest('hex').slice(0, 16);
+
+/** The app setting holding one base's protection. */
 export function landingProtectionKey(repo: string, branch: string): string {
-  const hash = createHash('sha256').update(`${repo}\n${branch}`).digest('hex').slice(0, 16);
-  return `landing_protection.${hash}`;
+  return `landing_protection.${baseHash(repo, branch)}`;
 }
+
+/** The app setting counting one base's failed reads while it holds an answer. */
+const unreadKey = (repo: string, branch: string): string =>
+  `landing_protection_unread.${baseHash(repo, branch)}`;
 
 /** What was last read for the base; `unknown` before the first read. */
 export function readLandingProtection(
@@ -43,7 +65,8 @@ export interface LandingProtections {
   stored(repo: string, branch: string): LandingProtection;
   /**
    * Reads the base's rules, stores a change and returns what is stored. A read that could not say
-   * (`unknown`) never replaces an answer GitHub gave.
+   * (`unknown`) replaces an answer GitHub gave only after `PROTECTION_FAILED_MAX` of them in a row,
+   * spaced by `PROTECTION_FAILED_SPACING_MS`. A read that throws counts for nothing.
    */
   refresh(repo: string, branch: string, signal: AbortSignal): Promise<LandingProtection>;
   /**
@@ -87,12 +110,20 @@ export function createLandingProtections(
     signal: AbortSignal,
   ): Promise<LandingProtection> {
     askedAt.set(landingProtectionKey(repo, branch), ctx.clock.now().getTime());
-    const was = stored(repo, branch);
     const asked = await ctx.gh.baseLandingRules({ repo, branch }, ghCall(ctx, signal));
+    // Read once GitHub has answered: nothing waits from here to the write, so a read that ran beside
+    // this one is counted from, never written over.
+    const was = stored(repo, branch);
     // A read that could not say leaves what GitHub last said, rather than flapping to unknown.
-    const read = asked === LandingProtection.Unknown ? was : asked;
-    if (read !== was) {
+    const keeps = asked === LandingProtection.Unknown && !countFailedRead(repo, branch, was);
+    const read = keeps ? was : asked;
+    const counted = getAppSetting(ctx.state.db, unreadKey(repo, branch)) !== undefined;
+    // A definite answer, or the end of the old one, starts the count over.
+    const reset = counted && (asked !== LandingProtection.Unknown || read !== was);
+    if (read !== was || reset) {
       ctx.state.write((write) => {
+        if (reset) deleteAppSetting(write, unreadKey(repo, branch));
+        if (read === was) return;
         setAppSetting(write, landingProtectionKey(repo, branch), read);
         // The projects on this base show it in their settings.
         for (const project of listActiveProjects(write.tx))
@@ -105,6 +136,23 @@ export function createLandingProtections(
       });
     }
     return read;
+  }
+
+  /**
+   * Counts a read that could not say against the stored answer, at most one in each
+   * `PROTECTION_FAILED_SPACING_MS`. True when that answer has now had its last.
+   */
+  function countFailedRead(repo: string, branch: string, was: LandingProtection): boolean {
+    if (was === LandingProtection.Unknown) return false;
+    const now = ctx.clock.now().getTime();
+    const found = Unread.safeParse(getAppSetting(ctx.state.db, unreadKey(repo, branch)));
+    if (found.success && now - found.data.at < PROTECTION_FAILED_SPACING_MS) return false;
+    const count = (found.success ? found.data.count : 0) + 1;
+    if (count >= PROTECTION_FAILED_MAX) return true;
+    ctx.state.write((write) => {
+      setAppSetting(write, unreadKey(repo, branch), { count, at: now });
+    });
+    return false;
   }
 
   async function refreshDue(

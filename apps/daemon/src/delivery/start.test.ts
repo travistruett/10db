@@ -21,6 +21,7 @@ import {
   listWorkstreams,
   moveTask,
   patchProject,
+  recordPullRequestStatus,
   seedProject,
   transitionBatch,
 } from '@10db/db';
@@ -479,7 +480,7 @@ describe('joining a batch', () => {
 });
 
 describe('dependencies', () => {
-  it("refuses a task whose dependency is unfinished outside the set, in a batch whose pull request isn't merged, or in an abandoned batch, with a card, and starts it once that is no longer so", async () => {
+  it("refuses a task whose dependency is unfinished outside the set or in an abandoned batch, with a card, and holds one whose dependency's pull request isn't merged until it is", async () => {
     // Unfinished outside the set: refused, and started with its dependency.
     const alpha = h.addTask('Alpha');
     const beta = h.addTask('Beta', { areas: ['ui'], dependsOn: [alpha.id] });
@@ -489,7 +490,7 @@ describe('dependencies', () => {
     const first = await started('Both', alpha, beta);
     expect(first.state).toBe('OPEN');
 
-    // Finished in a batch whose pull request is open: refused until it merges.
+    // Finished in a batch whose pull request is open: held uncut, and opened once it merges.
     for (const ws of listWorkstreams(h.store.db, { batchId: first.id })) h.settle(ws.id, 'DONE');
     const url = h.gh.openPr(first.branch ?? '');
     h.state.write((c) => {
@@ -497,18 +498,25 @@ describe('dependencies', () => {
       transitionBatch(c, first.id, { to: 'SHIPPED', patch: { prUrl: url } });
     });
     const gamma = h.addTask('Gamma', { areas: ['ui'], dependsOn: [alpha.id] });
-    h.starter.startTask(gamma.id);
-    await h.jobs.idle();
-    expect(listBatches(h.store.db).map((b) => b.id)).toEqual([first.id]);
-    const waiting = h.only(
-      h.cards().filter((c) => c.title.includes('code that is not on the base branch')),
-    );
-    expect(waiting.body).toContain(
-      `Gamma needs Alpha: its pull request ${url} is open, not merged`,
-    );
-    expect(waiting.body).toContain(`Start Gamma again once ${url} merges.`);
-    h.gh.setState(url, 'MERGED');
     const second = h.starter.startTask(gamma.id);
+    await h.jobs.idle();
+    expect(getBatch(h.store.db, second.id).state).toBe('CUTTING');
+    // Your folder holds one batch, and a held one takes that place.
+    const other = h.addTask('Other');
+    expect(() => h.starter.startTask(other.id)).toThrow(
+      `Batch "${second.title}" waits for Alpha to merge`,
+    );
+    h.gh.setState(url, 'MERGED');
+    h.state.write((c) => {
+      recordPullRequestStatus(c, first.id, {
+        state: 'merged',
+        checks: 'passing',
+        failingChecks: [],
+        checkedAt: c.now,
+        unknownReason: null,
+      });
+    });
+    h.starter.advanceMergeWaits();
     await h.jobs.idle();
     expect(getBatch(h.store.db, second.id).state).toBe('OPEN');
 

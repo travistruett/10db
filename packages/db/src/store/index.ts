@@ -50,6 +50,7 @@ export * from './knowledge-search';
 export * from './principles';
 export * from './landing-groups';
 export * from './local-copies';
+export * from './merge-waits';
 export * from './pull-request-copies';
 export { batchCopyId, batchInCopy } from './batch-copy';
 export { getCopyName, nameUnnamedCopies } from './copy-names';

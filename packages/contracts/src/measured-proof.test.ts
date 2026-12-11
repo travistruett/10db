@@ -34,7 +34,7 @@ const check = (seconds: number, phases: { name: string; seconds: number }[] | nu
   quarantined: [],
 });
 
-const SCOPE: OwnedScope = { phases: ['e2e', 'lint'] };
+const SCOPE: OwnedScope = { phases: ['e2e', 'lint'], whole: true };
 
 describe('a measurement 10db owns', () => {
   // Value: protects=a measurement criterion is credited only by 10db's numbers at landing, and only
@@ -75,10 +75,14 @@ describe('a measurement 10db owns', () => {
     expect(ownedMeasureOf(criterion, SCOPE)).toBeNull();
   });
 
-  it('owns nothing without a scope, and no phase the check has not shown', () => {
-    expect(ownedMeasureOf('The full gate finishes in under 15 minutes', null)).toBeNull();
-    expect(ownedMeasureOf('the e2e step takes at most 300 s', { phases: [] })).toBeNull();
-    expect(ownedMeasureOf('The full gate finishes in under 15 minutes', { phases: [] })).toEqual({
+  it('owns nothing without a scope, no phase the check has not shown and no untimed whole', () => {
+    const gate = 'The full gate finishes in under 15 minutes';
+    expect(ownedMeasureOf(gate, null)).toBeNull();
+    expect(ownedMeasureOf(gate, { ...SCOPE, whole: false })).toBeNull();
+    expect(
+      ownedMeasureOf('the e2e step takes at most 300 s', { phases: [], whole: true }),
+    ).toBeNull();
+    expect(ownedMeasureOf(gate, { phases: [], whole: true })).toEqual({
       phase: null,
       limitSeconds: 900,
     });
@@ -102,6 +106,24 @@ describe('a measurement 10db owns', () => {
     );
     expect(ownedMeasureMet(e2e, landing(check(10, null))).verdict).toBe(AcceptanceVerdict.Unread);
     expect(ownedMeasureMet(gate, landing(null)).verdict).toBe(AcceptanceVerdict.Unread);
+  });
+
+  it('is read from a pull request landing’s required checks, saying what they lack', () => {
+    const gate = 'The CI run finishes in under 15 minutes';
+    const e2e = 'the e2e step takes at most 300 s';
+    const merged = (read: LandingDetail['check']): LandingDetail => ({
+      ...landing(read),
+      route: 'pull_request',
+    });
+    const timed = check(901, [{ name: 'E2E', seconds: 300 }]);
+    expect(ownedMeasureMet(gate, merged(timed)).verdict).toBe(AcceptanceVerdict.NotMet);
+    expect(ownedMeasureMet(e2e, merged(timed)).verdict).toBe(AcceptanceVerdict.Met);
+    const untimed = { ...timed, durationMs: null, phases: [] };
+    const whole = ownedMeasureMet(gate, merged(untimed));
+    expect(whole.verdict).toBe(AcceptanceVerdict.Unread);
+    expect(whole.note).toContain('a required check reports no start and finish time');
+    expect(ownedMeasureMet(e2e, merged(untimed)).note).toContain('no required check of that name');
+    expect(ownedMeasureMet(gate, merged(null)).note).toContain('did not pass on the merged head');
   });
 
   it('credits a landing only when it and the run are verified', () => {

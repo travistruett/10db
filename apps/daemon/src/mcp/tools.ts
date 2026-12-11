@@ -174,6 +174,7 @@ import {
   raisedAsCardLine,
   raisePrerequisiteCard,
   answerFromRecord,
+  taskFieldsFromProposal,
 } from '../inbox';
 import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
@@ -202,6 +203,8 @@ import { confirmCapabilityGap } from './capability-judge';
 import { ownerNamedIn, resolveLaneOwner } from './lane-owner';
 import { heldNote, overlappingNotNow } from './not-now-match';
 import { holdOnCard, readCardTextDependsOn } from './prerequisite-holds';
+import { ancestorsOf, chainStop, ChainStopWhy, type ChainStop } from './prerequisite-chain';
+import { CHAIN_STOP_NOTE, CHAIN_STOP_REASON, raiseChainQuestion } from './chain-question';
 import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
 import { DIFFERENT_WORK_NOTE, findTitleRepeat } from './title-repeat';
 import type { Judge } from '../judge';
@@ -498,7 +501,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale.',
   propose:
-    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or a waiting proposal (yours or another lane's) raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once with no card, whatever its size, kinds, batch request or the step's count, or answers with the open task it repeats; either way call wait_on_prerequisite with that taskId, and never ask the builder to create it. Only needsFiles still raises a card. Work already committed on another lane's branch (10db/lane/<id>) is not a task to propose: call wait_on_prerequisite with that branch or a commit on it. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
+    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or a waiting proposal (yours or another lane's) raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once with no card, whatever its size, kinds, batch request or the step's count, or answers with the open task it repeats; either way call wait_on_prerequisite with that taskId, and never ask the builder to create it. Only needsFiles still raises a card. Set needsBuilder instead when what is missing is the builder's to make (a plan, a spec, a product decision): 10db files nothing and asks the builder on one card. A prerequisite asked by a task that is itself one 10db filed, or one naming what a task in its chain already needs, goes to that card too; either way the note says so, and you finish what doesn't depend on it, commit and end your turn. Work already committed on another lane's branch (10db/lane/<id>) is not a task to propose: call wait_on_prerequisite with that branch or a commit on it. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
   report_deviation:
     "Report a departure from the plan or a principle, with your signed reason. When 10db asks you to commit uncommitted paths that are not this task's work (another writer's edits in a shared checkout), name them in leaveUncommitted instead of committing them: 10db leaves them and stops sending your step back for them; it does so only in a checkout another writer shares (the builder's own, or a copy other tasks work in too), outside a Workbench pass. leftUncommitted says which it left, and when it left none of them, instruction says why.",
   file_follow_up:
@@ -908,7 +911,7 @@ export function createToolHandlers(
           );
         const assumed = assumable ? (assume ?? null) : null;
         const signal = new AbortController().signal;
-        const assumption = (inboxId: InboxItemId) => ({
+        const assumption = (inboxId: InboxItemId, taken: string | null) => ({
           projectId: project.id,
           taskId: away.taskId,
           workstreamId,
@@ -916,8 +919,8 @@ export function createToolHandlers(
           topic: input.topic ?? null,
           question: input.question,
           options: options.map((option) => option.label),
-          assumed,
-          undo: undo === '' ? null : undo,
+          assumed: taken,
+          undo: undo === '' || taken === null ? null : undo,
           inboxId,
         });
         const { afterCommit, result } = deps.state.write((ctx) => {
@@ -944,6 +947,8 @@ export function createToolHandlers(
           let spec = named === undefined ? null : prerequisiteSpec(ctx.tx, named, owner);
           // Assumed, the lane needs the task now, to wait on it.
           let filed: TaskDto | null = null;
+          // A new prerequisite a chain can't make is not assumed: the card asks, and the builder's choice files it.
+          let stopped = false;
           if (spec !== null && assumed === spec.option) {
             // What the builder answered Not Now is not filed by a lane assuming its way past that.
             const held =
@@ -954,17 +959,34 @@ export function createToolHandlers(
                   )
                 : null;
             if (held !== null) throw new InvalidError(heldNote(held));
-            filed = createLanePrerequisite(ctx, {
-              projectId: project.id,
-              laneTaskId: away.taskId,
-              workstreamId,
-              sessionId,
-              spec,
-            });
-            spec = { ...spec, existingTaskId: filed.id };
+            const { title } = taskFieldsFromProposal({ title: spec.title, body: spec.description });
+            const isNew =
+              spec.existingTaskId === null &&
+              !getTask(ctx.tx, away.taskId).dependsOn.some(
+                (id) => getTask(ctx.tx, id).title === title,
+              );
+            stopped =
+              isNew &&
+              chainStop(
+                ctx.tx,
+                away.taskId,
+                { title: spec.title, body: spec.description },
+                checkoutOf(ctx.tx, getWorkstreamRow(ctx.tx, workstreamId)),
+              ) !== null;
+            if (!stopped) {
+              filed = createLanePrerequisite(ctx, {
+                projectId: project.id,
+                laneTaskId: away.taskId,
+                workstreamId,
+                sessionId,
+                spec,
+              });
+              spec = { ...spec, existingTaskId: filed.id };
+            }
           }
+          const taken = stopped ? null : assumed;
           const detail = {
-            ...(assumed === null ? {} : { [ASSUMED_OPTION_DETAIL]: assumed }),
+            ...(taken === null ? {} : { [ASSUMED_OPTION_DETAIL]: taken }),
             ...(spec === null ? {} : lanePrerequisiteDetail(spec)),
           };
           const raised = deps.inbox.raiseQuestion(ctx, {
@@ -978,33 +1000,44 @@ export function createToolHandlers(
                       ? `"${spec.option}" files the task "${spec.title}", which this one then waits on.`
                       : `10db filed the task "${filed.title}" for "${spec.option}".`,
                   ]),
-              ...(assumed === null
+              ...(stopped ? [CHAIN_STOP_REASON] : []),
+              ...(taken === null
                 ? []
-                : [`This run went ahead assuming ${assumed}. To undo: ${undo}`]),
+                : [`This run went ahead assuming ${taken}. To undo: ${undo}`]),
             ].join('\n'),
-            recommendation: assumed ?? input.recommendation ?? null,
+            recommendation: taken ?? input.recommendation ?? null,
             signal,
             foldPerLane: true,
-            noPark: assumed !== null,
+            noPark: taken !== null,
             detail: Object.keys(detail).length === 0 ? null : detail,
             // The row exists before the card is drafted for a stakeholder, whose message reads it.
             onCreated: (inner, created) => {
-              recordAssumption(inner, assumption(created.id));
+              recordAssumption(inner, assumption(created.id, taken));
             },
           });
           // A card folded into the lane's open identical one already has its row: this returns it.
-          recordAssumption(ctx, assumption(raised.item.id));
+          recordAssumption(ctx, assumption(raised.item.id, taken));
           const out =
-            assumed === null
-              ? { inboxId: raised.item.id, answer: HOLD_NOTE, note: null, assumed: false }
+            taken === null
+              ? {
+                  inboxId: raised.item.id,
+                  answer: HOLD_NOTE,
+                  note: stopped ? CHAIN_STOP_REASON : null,
+                  assumed: false,
+                }
               : {
                   inboxId: raised.item.id,
-                  answer: assumed,
+                  answer: taken,
                   note: filed === null ? ASSUMED_NOTE : `${ASSUMED_NOTE} ${waitOnNote(filed)}`,
                   assumed: true,
                 };
           return {
-            afterCommit: raised.afterCommit,
+            afterCommit: stopped
+              ? () => {
+                  raised.afterCommit();
+                  away.block(`The builder is asked for "${input.question}" (${raised.item.id}).`);
+                }
+              : raised.afterCommit,
             result: record('ask_human', input.opId, out, ctx),
           };
         });
@@ -1097,8 +1130,10 @@ export function createToolHandlers(
       }
       // A prerequisite that asks for a review by another model, the full gate or the builder's answer is
       // refused first: no lane or task can do it, so nothing else about it is worth judging.
+      // One that says the builder makes it goes to the builder's card instead.
+      const builderMakes = input.kind === ProposalKind.NewTask && input.needsBuilder === true;
       const gapRefused: Promise<string | null> =
-        input.kind === ProposalKind.NewTask && input.prerequisite === true
+        input.kind === ProposalKind.NewTask && input.prerequisite === true && !builderMakes
           ? capabilityRefusalFor(`${input.title}\n${input.body}`, 'propose', 'filed')
           : Promise.resolve(null);
       // The judge is asked before the write, which can't wait on it; the write checks its answer still holds.
@@ -1129,8 +1164,10 @@ export function createToolHandlers(
         const [owner, found] = await Promise.all([ownerNamed, judged]);
         return owner === null ? found : { kind: 'task', taskId: owner, callId: null };
       });
-      return repeatOf.then((repeat) =>
-        deps.state.write((ctx) => {
+      return repeatOf.then((repeat) => {
+        // What runs once the write commits: the stopped prerequisite's card and the hold on it.
+        let afterCommit: () => void = () => undefined;
+        const out = deps.state.write((ctx) => {
           const sourceId = insertSource(ctx, 'agent', { sessionId, workstreamId });
           const declared = [...new Set([...(input.kinds ?? []), ...(input.riskTags ?? [])])];
           const known = listKinds(ctx.tx);
@@ -1176,6 +1213,24 @@ export function createToolHandlers(
             sourceId,
           });
           const ws = getWorkstreamRow(ctx.tx, workstreamId);
+          // A prerequisite a chain can't make, or one the lane says is the builder's, is asked of the builder once.
+          const stop: ChainStop | null = builderMakes
+            ? {
+                why: ChainStopWhy.NeedsBuilder,
+                chain: ancestorsOf(ctx.tx, ws.taskId),
+                shared: null,
+              }
+            : prerequisite
+              ? chainStop(
+                  ctx.tx,
+                  ws.taskId,
+                  { title: input.title, body: input.body },
+                  checkoutOf(ctx.tx, ws),
+                )
+              : null;
+          // Joining a task the lane's own task is waiting for would make a cycle.
+          const isAncestor = (taskId: TaskId): boolean =>
+            stop?.chain.some((t) => t.id === taskId) === true;
           const decided = (
             rule: DecisionRule,
             line: string,
@@ -1279,6 +1334,7 @@ export function createToolHandlers(
           const joinRepeat = (found: ProposalRepeat): Out<'propose'> | null => {
             if (found.kind === 'declined') return null;
             if (found.kind === 'task') {
+              if (isAncestor(found.taskId)) return null;
               const task = getTask(ctx.tx, found.taskId);
               if (task.status === TaskStatus.Done) {
                 // A builder who asked to decide every proposal still decides this one, unless it is a
@@ -1462,6 +1518,32 @@ export function createToolHandlers(
                 ? "Only the builder has these files, so there is no task to wait on: 10db raised a card for them. Don't propose or ask again; finish what doesn't depend on them and name what is missing in your handoff."
                 : null,
             );
+          if (stop !== null) {
+            const laneTask = getTask(ctx.tx, ws.taskId);
+            resolveProposal(ctx, proposalId, {
+              status: 'rejected',
+              rationale: `Asked the builder instead of filing (${stop.why})`,
+            });
+            const raised = raiseChainQuestion(ctx, deps.inbox, {
+              projectId: project.id,
+              workstreamId,
+              sessionId,
+              laneTask,
+              ask: { title: input.title, body: input.body },
+              stop,
+            });
+            const away = deps.awayFor?.(sessionId);
+            afterCommit = () => {
+              raised.afterCommit();
+              away?.block(`The builder is asked for "${input.title}" (${raised.item.id}).`);
+            };
+            return record(
+              'propose',
+              input.opId,
+              { proposalId, taskId: null, principleId: null, note: CHAIN_STOP_NOTE },
+              ctx,
+            );
+          }
           const filing = proposalFiling({
             kind: input.kind,
             title: input.title,
@@ -1514,8 +1596,10 @@ export function createToolHandlers(
             },
             ctx,
           );
-        }),
-      );
+        });
+        afterCommit();
+        return out;
+      });
     },
 
     file_follow_up: (input) => {
