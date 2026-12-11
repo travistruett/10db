@@ -4,7 +4,7 @@ export { planAddedStep, planSteps, type PlanInput } from './plan-steps';
 export { chooseModel, type ChooseInput } from './choose-model';
 export { escalateStep } from './router';
 export { offeredModels, offeredProfiles } from './offered';
-export { withPassChoice, type PassChoice } from './pass-choice';
+export { withPassChoice } from './pass-choice';
 export { atEffort } from './pools';
 export { costOnAccount } from './cost-on-account';
 export { resolveSteps, rowProcess, type PlaybookScopes, type ResolvedStep } from './playbook';
