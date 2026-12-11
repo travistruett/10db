@@ -2,6 +2,7 @@ export { awaitsMergedDependency, finished as taskFinished, unfinishedDependencie
 export { batchBranchName, LANE_BRANCH_PREFIX, TRY_PREFIX } from './branch-name';
 export { copyJournalKey, COPY_JOURNAL_PREFIX, readCopyJournal, CopyJournal } from './copy-journal';
 export { forgetParked, stopCopyStack, wakeCopyStack, type CopyOwner } from './copy-stack-park';
+export { recordOrphanStack, sweepOrphanStacks } from './orphan-stacks';
 export { removeScratch } from './scratch-gate';
 export { seedAndInstall } from './worktree-prepare';
 export {

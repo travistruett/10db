@@ -350,6 +350,7 @@ import {
   networkCall,
   raiseSkippedCard,
   skipFollowUpStarter,
+  sweepOrphanStacks,
   sweepUnlistedRuns,
   taskChangedFiles,
   templatesRoot,
@@ -4154,7 +4155,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     logger: logger.child({ component: 'base-red' }),
   });
+  // A profile copy's stack left by a Docker outage goes once the engine answers: now, then on that minute.
+  const orphanSweeps = new AbortController();
+  let sweepingOrphans = false;
+  const sweepOrphans = (): void => {
+    if (sweepingOrphans) return;
+    sweepingOrphans = true;
+    void sweepOrphanStacks(delivery, orphanSweeps.signal)
+      .catch((error: unknown) => {
+        logger.warn({ err: error }, 'left copy stacks not swept');
+      })
+      .finally(() => {
+        sweepingOrphans = false;
+      });
+  };
+  sweepOrphans();
   let copyRecheck = clock.setTimeout(function recheckCopies() {
+    sweepOrphans();
     try {
       shipper.recheckCopies();
       passCloses.recheck();
@@ -5999,6 +6016,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       copyRecheck.cancel();
       await projectFiles.stop();
       baseRedFetches.abort();
+      orphanSweeps.abort();
       reviewCardSweep.cancel();
       await pictures?.stop();
       await appStart?.stop();
