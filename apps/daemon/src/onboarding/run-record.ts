@@ -1,12 +1,14 @@
 import {
   AppPreviewHealthState,
   EventType,
+  OnboardingCommit,
   OnboardingRow,
   OnboardingRowState,
   OnboardingRunDto,
   OnboardingState,
   OnboardingStep,
   OnboardingWhy,
+  ProjectFileActions,
   TaskId,
   type ProjectId,
 } from '@10db/contracts';
@@ -59,6 +61,14 @@ export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
   closedSha: z.string().nullable().default(null),
   /** The app was set up when this run began. Absent from a record stored without it. */
   setUpBefore: z.boolean().optional(),
+  /**
+   * A commit of the file alone, landed in the folder and not pushed, while it is proved again: the run's own
+   * `commit` and `draft` start empty. `sha` is the base it was proved on.
+   */
+  landed: z
+    .strictObject({ commit: OnboardingCommit, actions: ProjectFileActions, sha: z.string() })
+    .nullable()
+    .default(null),
 });
 export type OnboardingRecord = z.infer<typeof OnboardingRecord>;
 
@@ -157,6 +167,7 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
     pending: _pending,
     closedSha: _closedSha,
     setUpBefore: _setUpBefore,
+    landed: _landed,
     ...run
   } = record;
   const rows = record.rows.map((row, at) => {

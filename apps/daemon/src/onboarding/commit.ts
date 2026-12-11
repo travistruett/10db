@@ -63,7 +63,8 @@ const proposalCommitMessages: readonly string[] = [PROPOSAL_TITLE, DRAFT_COMMIT_
 const landingOp = (record: OnboardingRecord): string =>
   `land-onboarding-${record.projectId}-${String(record.attempt)}`;
 
-function onlyTheFile(record: OnboardingRecord): boolean {
+/** Whether what the run proposes changes `10db.json` and nothing else. */
+export function onlyTheFile(record: OnboardingRecord): boolean {
   return record.branchChanges.length === 1 && record.branchChanges[0] === PROJECT_FILE_NAME;
 }
 

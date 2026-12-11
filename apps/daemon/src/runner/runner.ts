@@ -77,7 +77,6 @@ import {
   type InboxTarget,
   type NextAction,
   type ProjectDto,
-  type BatchId,
   type ProjectId,
   type ReviewCardDetail,
   type SessionId,
@@ -604,7 +603,7 @@ import {
 } from '../verify';
 import { startHoldFor, waitOutHold } from './hold-wait';
 import type { AppRuntime } from '../app-runtime';
-import { holdQaApp, type QaAppHold } from './qa-app-hold';
+import { holdQaApp, qaAsksRuntime, type QaAppHold } from './qa-app-hold';
 import type { LiveSessions } from './live-sessions';
 import { checkedCommits, raiseBuilderCheck, waitsForCheck } from './builder-check';
 import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverage';
@@ -1341,27 +1340,6 @@ async function endLaneBrowser(
       { sessionId, err: error instanceof Error ? error.message : String(error) },
       "the lane session's browser could not be closed",
     );
-  }
-}
-
-/** Whether a QA step's copy runs an app of its own: the step would otherwise start it. */
-function qaStartsApp(
-  db: DbReader,
-  row: { readonly projectId: ProjectId; readonly batchId: BatchId | null },
-): boolean {
-  try {
-    return (
-      qaAppCommandFor(db, {
-        role: StepRole.Qa,
-        projectId: row.projectId,
-        batchId: row.batchId,
-        runtimeHolds: false,
-      }) !== null
-    );
-  } catch (error) {
-    // A copy journal that does not read is refused where the session's copy is read.
-    if (error instanceof CopyJournalMissingError) return false;
-    throw error;
   }
 }
 
@@ -3644,7 +3622,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   /**
    * A step that reported it can't go on ends its turn holding only its branch. An open one-way-door
    * question is the card it waits on; with none, a held card says why and lists the skipped calls. A
-   * question already answered sends the run straight back with the answer, as `park` does.
+   * question already answered sends the run straight back with the answer, as `park` does. An onboarding
+   * repair with no question raises no held card: its task is hidden, so it is left Verifying, as ended.
    */
   function holdBlocked(
     id: WorkstreamId,
@@ -3675,6 +3654,14 @@ export function createRunner(opts: RunnerOptions): Runner {
           outcome: AssumptionOutcome.Delivered,
           answer: card.answer.choice,
           changeTaskId: null,
+        });
+        return null;
+      }
+      if (question === undefined && onboardingProjectOf(ctx.tx, run.taskId) !== null) {
+        transitionWorkstream(ctx, id, {
+          to: S.Verifying,
+          fence,
+          reason: 'the setup session reported it is blocked',
         });
         return null;
       }
@@ -4693,18 +4680,22 @@ export function createRunner(opts: RunnerOptions): Runner {
         );
       },
     });
-    // A QA step in a copy gets the copy's app from the runtime, started before the start gate so a start of
-    // minutes never holds other sessions' starts. Its lease lasts until the session ends or never starts.
+    // A QA step in a copy gets the copy's app from the runtime, a pass's the app its pass runs. It is asked
+    // before the start gate so a start of minutes never holds other sessions' starts, and its lease lasts until
+    // the session ends or never starts.
     let qaApp: QaAppHold | null = null;
     const qaRuntime = opts.appRuntime?.() ?? null;
     if (
       qaRuntime !== null &&
       step.role === StepRole.Qa &&
-      pass === null &&
       !setupLane &&
       opts.laneSandbox &&
       opts.endLaneBrowser !== undefined &&
-      qaStartsApp(db, row)
+      qaAsksRuntime(db, {
+        projectId: row.projectId,
+        batchId: row.batchId,
+        passId: pass?.id ?? null,
+      })
     ) {
       const holding = new AbortController();
       ctl.holdAbort = holding;
@@ -4765,10 +4756,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       batchId: row.batchId,
       runtimeHolds: qaApp !== null,
     });
-    // The copy app command reads its port and address. A pass's setup session and a pass's QA step get
-    // the port 10db picked for the pass's app, never another: a command run on a second port would
-    // start the pass's stack again there and end the preview the builder watches. A QA step in a local
-    // or pull-request copy gets the one its copy's pictures use, so the app it starts is the one they find.
+    // The copy app command reads its port and address. A pass's setup session, and a pass's QA step that
+    // starts the app itself, get the port 10db picked for the pass's app, never another: a command run on a
+    // second port would start the pass's stack again there and end the preview the builder watches. A QA step
+    // in a local or pull-request copy gets the one its copy's pictures use, so the app it starts is the one
+    // they find. A step whose app the runtime holds has no command, so no port.
     const sessionAppPort =
       setupPass !== null
         ? passCopyFacts(db, setupPass).appPort
@@ -5234,7 +5226,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         ? {}
         : {
             qaRuntimeApp:
-              qaApp.kind === 'held' ? { appUrl: qaApp.lease.appUrl } : { problem: qaApp.problem },
+              qaApp.kind === 'held'
+                ? { appUrl: qaApp.lease.appUrl, pass: pass !== null }
+                : { problem: qaApp.problem },
           }),
       ...(qaBuilderApp === null
         ? {}
@@ -7974,16 +7968,16 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (await holdUncommitted(id, ctl, row, uncommitted)) await verify(id, ctl, asked);
       return;
     }
+    // An onboarding repair has nothing to check: it proves only through `prove_app`, and its task is hidden,
+    // so no gate runs and nobody is asked. It is left Verifying, which its watcher reads as ended.
+    if (onboardingProjectOf(db, row.taskId) !== null) return;
     // A project with a pre-check (pull request delivery) has each step checked by it, and the ship
     // runs it in place of the gate. Otherwise a project with a changed-packages check has each step
     // checked by it, and the ship gate runs the full gate command before the push. Without a gate
     // command the builder checks, as ever.
     // `final`: the full gate a Commit Directly task runs once, after its review and acceptance check pass.
-    // An onboarding repair runs no gate: it proves only through `prove_app`, which has no Docker of its own to give.
-    const repairs = onboardingProjectOf(db, row.taskId) !== null;
-    const gateCommand = repairs
-      ? null
-      : ((final ? finalCheck(project) : null)?.command ?? stepCheck(project)?.command ?? null);
+    const gateCommand =
+      (final ? finalCheck(project) : null)?.command ?? stepCheck(project)?.command ?? null;
     if (gateCommand === null) {
       await finishWithoutGate(id, ctl, row, checkout);
       return;

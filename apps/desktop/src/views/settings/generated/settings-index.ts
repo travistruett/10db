@@ -97,7 +97,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"pages-and-pictures","kind":"card","label":"Review Builds","description":"How 10db builds a separate copy of a page for someone you share it with."},
   {"section":"pages-and-pictures","kind":"card","label":"Your App"},
   {"section":"pages-and-pictures","kind":"row","label":"App Address","description":"Where your dev server answers."},
-  {"section":"pages-and-pictures","kind":"row","label":"App Start Command","description":"Brings your app up when nothing answers."},
+  {"section":"pages-and-pictures","kind":"row","label":"App Start Command","terms":"Brings your app up when nothing answers"},
   {"section":"pages-and-pictures","kind":"row","label":"Browser Hosts","description":"Sites the reviewer's browser may call from the page, such as your API."},
   {"section":"pages-and-pictures","kind":"row","label":"Build Command","description":"Runs once for each version the reviewer sees. It may download packages."},
   {"section":"pages-and-pictures","kind":"row","label":"Copies Run Their Own App","description":"Each copy starts its app, so its pictures come before it lands."},

@@ -1,10 +1,17 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  AppUrl,
   ConversationOwnerKind,
   ConversationProfile,
   ConversationState,
   mintId,
+  OnboardingRunDto,
+  OnboardingState,
+  OnboardingWhy,
+  PassCopyState,
+  PassCopyWaitKind,
+  ProjectFileActions,
   WHOLE_PROJECT_PAGE,
   WorkstreamState,
   type PassId,
@@ -21,6 +28,8 @@ import {
   listItems,
   listPassTasks,
   madeByPass,
+  patchPassCopy,
+  patchProject,
   getTask,
   getWorkstream,
   insertWorkstream,
@@ -41,6 +50,7 @@ import {
   openPass,
   passBranchName,
   recoverBatches,
+  resumeReadyPasses,
   retryPassCopy,
   type PassCopyDeps,
   type PassOpenInput,
@@ -520,5 +530,134 @@ describe('a pass opens in its own copy', () => {
 
     expect(starts).toBe(2);
     expect(failedCards()).toHaveLength(0);
+  });
+
+  it('gives a draft back after a restart only to a pass that ran one', async () => {
+    harness();
+    const people = page('People: UI work', ['people']);
+    const file = ProjectFileActions.parse({});
+    let draft: ProjectFileActions | null = null;
+    const onboarding = { ...copyDeps.onboarding, passDraft: () => draft };
+    const used: (ProjectFileActions | null)[] = [];
+    const runs = createPassCopyRuns(h.ctx, {
+      ...copyDeps,
+      onboarding,
+      apps: {
+        ...copyDeps.apps,
+        useDraft: (_, usedFile) => {
+          used.push(usedFile);
+        },
+      },
+    });
+    /** The drafts a restart hands the ready pass's app. */
+    const restored = (): (ProjectFileActions | null)[] => {
+      const given: (ProjectFileActions | null)[] = [];
+      resumeReadyPasses(h.state.db, {
+        apps: {
+          useDraft: (_, restoredFile) => {
+            given.push(restoredFile);
+          },
+        },
+        runs: { pickUp: () => undefined, verify: () => undefined },
+        onboarding,
+      });
+      return given;
+    };
+    const { pass } = await openPass(
+      h.ctx,
+      { projectId: h.project.id, name: 'Polish pages', taskIds: [people.id] },
+      { ...LEASE, copies: runs },
+    );
+    const settled = () => copyOf(pass.id).state === 'ready' && !runs.active(pass.id);
+    await waitFor(settled);
+
+    // A later run proved a draft; this pass started from the base file.
+    draft = file;
+    expect(restored()).toEqual([]);
+
+    h.state.write((w) => patchPassCopy(w, pass.id, { state: PassCopyState.Starting }));
+    runs.start(pass.id);
+    await waitFor(settled);
+    expect(restored()).toEqual([file]);
+
+    // A restart that catches the put-back gives it back before the app is checked.
+    used.length = 0;
+    h.state.write((w) => patchPassCopy(w, pass.id, { state: PassCopyState.PuttingBack }));
+    runs.start(pass.id);
+    await waitFor(settled);
+    expect(used).toEqual([file]);
+
+    // A pick-up records what it ran the same way.
+    draft = null;
+    const wait = { kind: PassCopyWaitKind.WorkItOut, since: '2026-12-11T00:00:00.000Z', ask: null };
+    h.state.write((w) => patchPassCopy(w, pass.id, { wait }));
+    runs.pickUp(pass.id);
+    await waitFor(settled);
+    draft = file;
+    expect(restored()).toEqual([]);
+  });
+
+  it('checks the app and asks the pictures again when Work It Out finds no app for a project with an app address', async () => {
+    harness();
+    h.state.write((w) =>
+      patchProject(w, h.project.id, {
+        appUrl: AppUrl.parse('http://127.0.0.1:41234'),
+        sandboxLoopback: true,
+      }),
+    );
+    const people = page('People: UI work', ['people']);
+    let found: OnboardingRunDto | null = null;
+    const checked: PassId[] = [];
+    const asked: PassId[] = [];
+    const runs = createPassCopyRuns(h.ctx, {
+      ...copyDeps,
+      apps: {
+        ...copyDeps.apps,
+        verify: (id) => {
+          checked.push(id);
+          return Promise.resolve(null);
+        },
+      },
+      onboarding: { ...copyDeps.onboarding, get: () => found, isWorkedOut: () => false },
+      askAgain: (id) => {
+        asked.push(id);
+      },
+    });
+    const { pass } = await openPass(
+      h.ctx,
+      { projectId: h.project.id, name: 'Polish pages', taskIds: [people.id] },
+      { ...LEASE, copies: runs },
+    );
+    await waitFor(() => copyOf(pass.id).state === 'ready' && !runs.active(pass.id));
+    expect(copyOf(pass.id).wait?.kind).toBe('work_it_out');
+
+    found = OnboardingRunDto.parse({
+      projectId: h.project.id,
+      state: OnboardingState.NoApp,
+      why: OnboardingWhy.Pass,
+      attempt: 1,
+      background: true,
+      repairAllowed: false,
+      startedAt: '2026-12-11T00:00:00.000Z',
+      endedAt: null,
+      baseSha: null,
+      sha: null,
+      facts: [],
+      rows: [],
+      draft: {},
+      branchChanges: [],
+      variant: null,
+      proof: null,
+      failure: null,
+      repair: null,
+      commit: null,
+      wait: null,
+    });
+    runs.pickUp(pass.id);
+    await waitFor(() => !runs.active(pass.id));
+
+    expect(copyOf(pass.id).wait).toBeNull();
+    expect(checked).toEqual([pass.id]);
+    expect(asked).toEqual([pass.id]);
   });
 });

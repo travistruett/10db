@@ -1,7 +1,10 @@
 import type { AppUrl } from '@10db/contracts';
 import { laneUrlTarget } from './lane-reach';
 
-/** The app 10db's runtime started for a QA step's copy: where it listens and the ledger naming its processes. */
+/**
+ * The app 10db's runtime holds for a QA step's copy, one it started or the one a pass runs: where it listens and
+ * the ledger naming its processes.
+ */
 export interface RuntimeApp {
   readonly port: number;
   readonly ledgerPath: string;

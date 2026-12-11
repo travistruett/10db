@@ -1,7 +1,7 @@
 # app-runtime
 
 One daemon service runs the app of every copy that is not a pass's: a task's (Try It, a lane's pictures), a
-scratch copy's, an onboarding proof's (Test in a Copy). A pass's own app is Task 3's.
+scratch copy's, an onboarding proof's (Test in a Copy). A pass runs its own app, which is only held here.
 
 - `app-runtime.ts` holds the registry (one entry per copy), the leases and the times, all in memory. Its only
   records are the journals (`delivery/copy-journal.ts`) and the park records.
@@ -42,9 +42,10 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass's own app is Task
   the one notice a stop leaves. A Preview window is reported through `seen` each minute; `refusesStop` names why an
   app is not stopped (lease, Preview, a live run of its batch).
 - `admitPass` / `releasePass` are the budget's door for a pass's own app, which the pass runs but the runtime counts: an admitted start reserves its expected bytes in `inUseBytes` until the pass's app stops. A task of a pass is shown in the pass's app wherever it answers now (an entry follows the pass's `app_url`) and never starts a second one.
-- A QA lane's hold carries `ledgerPath` (the ledger the runtime kept for the app's processes) so the lane browser can
-  tell the copy's own app from any other server on its port (`lane-browser/AGENTS.md`); a lease on an app another
-  service runs (a pass's) has none and cannot be reached that way.
+- A QA lane's hold carries `ledgerPath` (the ledger of the app's processes) so the lane browser can tell the copy's
+  own app from any other server on its port (`lane-browser/AGENTS.md`). A pass's task gets its pass's ledger
+  (`passLedger`, read at each lease), null while that app is not healthy
+  (`decisions/2026-12-11-a-pass-qa-step-drives-the-passs-own-app.md`).
 - `expect(target)` is `admit`'s rule run dry: the bytes a start is expected to take (`expectedBytes`), the measured time
   (`coldMs`/`warmMs`), whether the figure was measured, and whether `admitStart` would let it in now. Try It and Open the
   App say it under their buttons.

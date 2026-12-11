@@ -93,8 +93,9 @@ import { sweepJournals } from './sweep';
 
 // One daemon service runs the app of every copy that is not a pass's: a task's, a scratch copy's, an onboarding
 // proof's. Holds of one copy share one start; a copy the runtime made is cut at a commit and journalled, and a
-// standing lane copy is only run in. The registry, leases and times live in memory; the journals are the only
-// record, and the start-up sweep retires what a dead daemon left.
+// standing lane copy is only run in. A pass's task is held on the pass's own app, which the pass starts and
+// stops. The registry, leases and times live in memory; the journals are the only record, and the start-up sweep
+// retires what a dead daemon left.
 
 export interface HoldOptions {
   readonly through: VerifyThrough;
@@ -127,13 +128,15 @@ export interface AppLease {
   readonly appUrl: AppUrl;
   readonly copy: TaskCopy;
   readonly port: number;
-  /** The ledger naming what the runtime started for the app; null where something else runs it. */
+  /** The ledger naming what was started for the app, by the runtime or by the app's pass; null where neither. */
   readonly ledgerPath: string | null;
   readonly verdict: AppVerdict;
   /** Whether the check's browser is signed in; false for a project with no dev login. */
   readonly signedIn: boolean;
   /** The first page's shot, for a hold through the picture; null otherwise. */
   readonly shot: Shot | null;
+  /** The check failed at a command the sandbox refused Docker. */
+  readonly dockerRefused?: true;
   release(): void;
 }
 
@@ -148,6 +151,8 @@ export type AppHeld =
       /** Set when the copy itself could not be made; the output is what it printed. */
       readonly copyProblem: boolean;
       readonly output: string;
+      /** The start failed at a command the sandbox refused Docker. */
+      readonly dockerRefused?: true;
     };
 
 export interface AppRuntime {
@@ -196,6 +201,8 @@ export interface AppRuntimeDeps {
   readonly daemonPort: () => number;
   /** Remembers what a start leaves running; null where processes can't be watched. */
   readonly openLedger: () => PreviewLedger | null;
+  /** The ledger of a pass's app while it answers, which the pass started; null otherwise. */
+  readonly passLedger: (passId: PassId) => string | null;
   /** The Mac's and the container engine's memory as last read; absent, nothing is known and starts are admitted. */
   readonly memory: () => MemoryReading | null;
   /** The machine's processes, for measuring what each app uses. */
@@ -219,6 +226,7 @@ interface Verified {
   readonly verdict: AppVerdict;
   readonly signedIn: boolean;
   readonly shot: Shot | null;
+  readonly dockerRefused?: true;
 }
 
 /** One copy's app: what runs in it, who holds it, and what was last found of it. */
@@ -233,6 +241,8 @@ interface Entry {
   readonly journal: CopyJournal | null;
   /** A pass copy's own app, which the runtime holds but never starts or stops. */
   readonly external: AppUrl | null;
+  /** The pass that runs the external app: the entry is shared by its tasks, so no one target names it. */
+  readonly passId: PassId | null;
   readonly port: number;
   state: EntryState;
   appUrl: AppUrl | null;
@@ -418,6 +428,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       readonly folder: string;
       readonly journal: CopyJournal | null;
       readonly external: AppUrl | null;
+      readonly passId?: PassId | null;
       readonly port: number;
     },
   ): Entry {
@@ -430,6 +441,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       copy: { copyId: parts.copyId, folder: parts.folder, appUrl: parts.external },
       journal: parts.journal,
       external: parts.external,
+      passId: parts.passId ?? null,
       port: parts.port,
       state: parts.external === null ? EntryState.Idle : EntryState.Running,
       appUrl: parts.external,
@@ -620,7 +632,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         );
         if (!ran.ok) {
           entry.state = EntryState.Stopped;
-          return { up: false, why: AppStartWhy.Error, problem: ran.problem, tail: ran.output };
+          return {
+            up: false,
+            why: AppStartWhy.Error,
+            problem: ran.problem,
+            tail: ran.output,
+            ...(ran.dockerRefused ? { dockerRefused: ran.dockerRefused } : {}),
+          };
         }
         entry.setupDone = true;
       }
@@ -664,6 +682,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         why: result.timedOut === true ? AppStartWhy.Silent : AppStartWhy.Exited,
         problem: result.problem,
         tail: result.output,
+        ...(result.dockerRefused ? { dockerRefused: result.dockerRefused } : {}),
       };
     } catch (error) {
       await endApp(entry);
@@ -731,10 +750,12 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     onPhase: HoldOptions['onPhase'],
   ): Promise<Placed | Unplaced> {
     const project = getProject(db, getTask(db, target.taskId).projectId);
-    if (copyStartCommand(project) === null) return unplaced(NO_APP);
     // A pass's page is shown in the pass's own app, wherever that answers now; it never cuts or starts a second.
     const inPass = passOfTask(db, target.taskId);
     const standing = copyOfTask(db, target.taskId);
+    // A pass's app may be served by the project's preview, with no command a copy starts one with.
+    if (copyStartCommand(project) === null && (inPass === null || standing === null))
+      return unplaced(NO_APP);
     if (inPass !== null && standing === null) return unplaced("The pass's app is not up yet");
     const existing = byKey.get(key);
     if (standing !== null) {
@@ -764,6 +785,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           folder: standing.folder,
           journal: null,
           external: standing.appUrl,
+          passId: inPass,
           port: copyPort(standing.copyId),
         }),
       };
@@ -1297,6 +1319,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         readonly output: string;
         readonly copyProblem: boolean;
         readonly ask: AppBudgetAsk | null;
+        readonly dockerRefused?: true;
       };
 
   const fail = (
@@ -1304,7 +1327,14 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     verdict: AppVerdict | null = null,
     output = '',
     copyProblem = false,
-  ): Acquired => ({ ok: false, verdict, problem, output, copyProblem, ask: null });
+  ): Extract<Acquired, { ok: false }> => ({
+    ok: false,
+    verdict,
+    problem,
+    output,
+    copyProblem,
+    ask: null,
+  });
 
   async function acquire(
     target: AppTarget,
@@ -1350,7 +1380,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const { verdict } = outcome;
       if (verdict.failed !== null && blocksStart(verdict.failed)) {
         await stopApp(entry, false);
-        return fail(verdictSentence(verdict), verdict, verdict.tail);
+        return {
+          ...fail(verdictSentence(verdict), verdict, verdict.tail),
+          ...(outcome.dockerRefused ? { dockerRefused: outcome.dockerRefused } : {}),
+        };
       }
       if (entry.appUrl === null) return fail(STOPPED_RUNTIME);
       kept = true;
@@ -1430,6 +1463,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           verdict: outcome.verdict,
           signedIn,
           shot: outcome.shot,
+          ...(outcome.dockerRefused ? { dockerRefused: outcome.dockerRefused } : {}),
         };
         entry.verified = outcome.verdict.failed === null ? found : null;
         return found;
@@ -1462,10 +1496,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       appUrl: acquired.appUrl,
       copy: entry.copy,
       port: entry.port,
-      ledgerPath: entry.ledger?.file ?? null,
+      // A pass's ledger is read at each lease: a restart of its app opens a new one.
+      ledgerPath:
+        entry.ledger?.file ?? (entry.passId === null ? null : deps.passLedger(entry.passId)),
       verdict,
       signedIn: acquired.held?.signedIn ?? false,
       shot: acquired.held?.shot ?? null,
+      ...(acquired.held?.dockerRefused ? { dockerRefused: acquired.held.dockerRefused } : {}),
       release: () => {
         if (released) return;
         released = true;
@@ -1488,6 +1525,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         ask: acquired.ask,
         copyProblem: acquired.copyProblem,
         output: acquired.output,
+        ...(acquired.dockerRefused ? { dockerRefused: acquired.dockerRefused } : {}),
       };
     const verdict = acquired.held?.verdict;
     if (verdict === undefined) {
@@ -1646,8 +1684,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           entry.target.kind === AppTargetKind.Onboarding && entry.target.file !== undefined
         ),
       });
-      if (result !== 'removed') return null; // 'aborted' and 'kept' leave the copy for the sweep
+      // An aborted teardown means the daemon is stopping: the next start's sweep retires the copy.
+      if (result === 'aborted') return null;
+      // A kept copy's entry is dead too, and the sweep skips a copy that still has one.
       forget(entry);
+      if (result === 'kept') return null;
       return {
         folder: journal.path,
         port: journal.port,

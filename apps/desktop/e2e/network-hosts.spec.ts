@@ -349,4 +349,33 @@ test('a repository with make up, dev-login and copy-teardown fills the app comma
     await (await request.get(`${daemonUrl}/projects`, { headers: AUTH })).json(),
   ).find((project) => project.id === named);
   expect(held?.repoFile?.settings.appStartCommand).toBe('make up');
+
+  // A copy profile starts the copies itself, so the start command is the folder's alone, and Test in a Copy
+  // needs none.
+  const profiled = await createProject(
+    request,
+    'app-commands-profile',
+    undefined,
+    {
+      Makefile: makefile,
+      '10db.json': JSON.stringify({
+        actions: {},
+        copy: {
+          compose: { files: ['compose.yml'], web: { service: 'proxy', port: 80 } },
+          teardown: { name: 'Drop', command: 'true' },
+        },
+      }),
+    },
+    'local',
+    true,
+  );
+  await selectProject(page, profiled);
+  await page.goto('/settings/pages-and-pictures');
+  await expect(start).toHaveValue('make up');
+  await expect(page.getByText(/^For your folder only/)).toBeVisible();
+  await start.fill('');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Test in a Copy' })).toBeEnabled();
+  await expectAccessible(page, 'app commands with a copy profile');
 });

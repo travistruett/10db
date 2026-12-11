@@ -2,6 +2,8 @@ import {
   AppPreviewStep,
   CommandRunPlace,
   CommandTestStep,
+  copyStartCommand,
+  isCopyOnlyCommand,
   PROJECT_FILE_NAME,
   type CommandRunDto,
   type ProjectDto,
@@ -35,12 +37,16 @@ const ENV_HELP =
 
 const START_HELP = `Brings your app up, such as make up. In your folder it runs when a picture or the dev login finds nothing answering at the app address. With Copies Run Their Own App on, each copy runs it too, so pictures of its work are taken before it lands; it may print the copy's address last, or serve at TENDB_APP_URL. ${ENV_HELP}`;
 
+const FOLDER_START_HELP = `Brings your app up, such as make up. It runs in your folder when a picture or the dev login finds nothing answering at the app address. Copies never run it: ${PROJECT_FILE_NAME}'s copy profile starts them. It is told TENDB_PLACE (folder), TENDB_APP_URL (where the app should answer) and PORT, and runs under the gate's sandbox.`;
+
 const SIGN_IN_HELP = `Prints one address on the app that signs a browser in, for pictures of pages that need a sign-in. It must create its fictional user if that user is missing, run only against the dev database and print one sign-in URL or path. Never sign in as a user your tests or e2e cleanup delete. 10db checks it when the app address or the command changes, when the daemon starts and once a day, and raises one Inbox card while it fails. ${ENV_HELP}`;
 
 const TEARDOWN_HELP = `Runs when a copy is retired, in a fresh checkout of the commit the copy was cut from, with TENDB_COPY_NAME set too: stop the copy's app and drop its databases. It never runs without a copy id. ${ENV_HELP}`;
 
 const SWITCH_HELP =
   "On, each copy starts its own app with the App Start Command, so its pictures are taken before it lands. Off, a copy's pictures are taken in your app once its work lands there.";
+
+const PROFILE_SWITCH_HELP = `Each copy starts its own app through ${PROJECT_FILE_NAME}'s copy profile, so its pictures are taken before it lands.`;
 
 const STEP_WORDS: Readonly<Record<CommandTestStep, string>> = {
   [CommandTestStep.Copy]: 'Cutting a copy…',
@@ -131,8 +137,10 @@ function TestInCopy({
   const now = useNow();
   const testing = commands.data?.testing ?? null;
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const profiled = (project.repoFile?.copy ?? null) !== null;
+  // The test runs the copy's app whatever the switch says, and a copy profile needs no start command.
   const why =
-    project.appStartCommand === null
+    copyStartCommand({ ...project, copiesRunApp: true }) === null
       ? 'Set an app start command first'
       : unsaved
         ? 'Save your changes first: the test runs what is saved'
@@ -157,8 +165,10 @@ function TestInCopy({
       </Group>
       <Text size="xs" c="dimmed">
         Tests the committed HEAD in a throwaway copy: start, sign in, picture the first page, tear
-        down. With Copies Run Their Own App off, a start command that ignores TENDB_PLACE and PORT
-        can restart your own stack.
+        down.
+        {profiled
+          ? null
+          : ' With Copies Run Their Own App off, a start command that ignores TENDB_PLACE and PORT can restart your own stack.'}
       </Text>
       {commands.data?.testAsk == null ||
       testing !== null ||
@@ -280,6 +290,13 @@ export function AppCommandsCard({
   const { setup, app, signIn } = file?.actions ?? {};
   // A copy profile's teardown is the copy's, and wins over the file's own.
   const teardown = profile?.teardown ?? file?.actions.teardown;
+  // Under a copy profile the start command is the folder's alone, so one written only for copies runs nowhere.
+  const startDescription =
+    profile === null
+      ? 'Brings your app up when nothing answers.'
+      : isCopyOnlyCommand(app?.command ?? values.appStartCommand)
+        ? 'Does not run: it is written for copies only, and the copy profile starts them.'
+        : "For your folder only: brings your app up when nothing answers. Copies don't run it.";
   return (
     <SettingsCard
       title="App Commands"
@@ -312,8 +329,9 @@ export function AppCommandsCard({
       )}
       <SettingRow
         label="App Start Command"
-        description="Brings your app up when nothing answers."
-        help={START_HELP}
+        description={startDescription}
+        searchTerms={['Brings your app up when nothing answers']}
+        help={profile === null ? START_HELP : FOLDER_START_HELP}
         below={
           <Stack gap="xs">
             <LastRun intent="start" run={runs?.start ?? null} now={now} />
@@ -334,7 +352,7 @@ export function AppCommandsCard({
       <SettingRow
         label="Copies Run Their Own App"
         description="Each copy starts its app, so its pictures come before it lands."
-        help={SWITCH_HELP}
+        help={profile === null ? SWITCH_HELP : PROFILE_SWITCH_HELP}
         below={
           fileRunsCopies ? (
             <Text
