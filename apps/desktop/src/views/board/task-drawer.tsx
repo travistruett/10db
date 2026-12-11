@@ -77,6 +77,7 @@ import {
 import { sameSetting } from '../settings/model-setting-options';
 import { ModelSettingSelect } from '../settings/model-setting-select';
 import { KeptWork } from './kept-work';
+import { ShipTogether } from './ship-together';
 import { useTaskLinearPosts } from '../../daemon/linear-queries';
 import { LinearTab } from './linear-tab';
 import { TaskAttachments } from './task-attachments';
@@ -389,6 +390,7 @@ export function TaskDrawer({
           notices={[...taskNotices(workstream, batch), ...taskHistory(workstream, batch)]}
         />
         {task.keptWork === true ? <KeptWork taskId={task.id} /> : null}
+        <ShipTogether task={task} />
         {batch && task.status === TaskStatus.Done && pullRequestClosed(batch) ? (
           <ClosedPullRequest taskId={task.id} batch={batch} onClosed={onClose} />
         ) : null}
