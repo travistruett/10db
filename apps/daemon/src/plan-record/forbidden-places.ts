@@ -33,6 +33,10 @@ function readingsOf(path: string): string[] {
   }
 }
 
+/** What a refusal says of a path at or under `place`: what the place is, and where. */
+export const liesAtOrUnder = (place: ForbiddenPlace): string =>
+  `lies at or under ${place.what} (${place.path})`;
+
 /** The first place any of `paths` lies at or under, or null. */
 export function forbiddenPlaceOf(
   paths: readonly string[],

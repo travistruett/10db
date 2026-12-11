@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { PlanBundle, type PlanImportIssue } from '@10db/contracts';
 import { equalOrUnder } from '../git';
 import { realPathOf } from '../guard';
-import { daemonRoots, forbiddenPlaceOf } from './forbidden-places';
+import { daemonRoots, forbiddenPlaceOf, liesAtOrUnder } from './forbidden-places';
 
 // Reading a bundle from disk: only regular files, the bundle and its bodies anywhere outside 10db's
 // data dir, its worktree root and the sandbox's roots, each body inside the bundle's own folder, every file opened once, the whole read capped, and the text as is.
@@ -161,7 +161,7 @@ export async function readBundleFile(path: string, rules: BundleReadRules): Prom
   const forbidden = daemonRoots(rules);
   const bundlePlace = forbiddenPlaceOf([resolve(path), real], forbidden);
   if (bundlePlace !== null)
-    return refuse('bundlePath', `${real} lies at or under ${bundlePlace.what}`);
+    return refuse('bundlePath', `${real} ${liesAtOrUnder(bundlePlace)}; move the bundle elsewhere`);
   const head = await readCapped(real, BUNDLE_MAX_BYTES);
   if (!head.ok)
     return refuse(
@@ -196,7 +196,10 @@ export async function readBundleFile(path: string, rules: BundleReadRules): Prom
       }
       const bodyPlace = forbiddenPlaceOf([resolve(folder, bodyPath), target], forbidden);
       if (bodyPlace !== null) {
-        errors.push({ path: where, message: `${bodyPath} lies at or under ${bodyPlace.what}` });
+        errors.push({
+          path: where,
+          message: `${bodyPath} ${liesAtOrUnder(bodyPlace)}; move the file elsewhere in the bundle's folder`,
+        });
         continue;
       }
       reals.set(bodyPath, target);
