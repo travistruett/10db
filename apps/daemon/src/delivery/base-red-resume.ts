@@ -3,7 +3,6 @@ import {
   baseGateVerdictsAt,
   getProject,
   getWorkstreamRow,
-  isLocalCopy,
   listEvidence,
   listWorkstreamRows,
   type DbReader,
@@ -12,7 +11,7 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import type { Logger } from '../log';
-import { batchBaseRef } from './base-ref';
+import { batchBaseRef, hasLocalBase } from './base-ref';
 import {
   asHeldRun,
   heldOnBranch,
@@ -41,7 +40,7 @@ function tipSourceOf(db: DbReader, row: HeldRow): TipSource {
     kind: 'ref',
     repo,
     ref: batchBaseRef(db, row.batchId),
-    fetch: !isLocalCopy(db, row.batchId),
+    fetch: !hasLocalBase(db, row.batchId),
   };
 }
 

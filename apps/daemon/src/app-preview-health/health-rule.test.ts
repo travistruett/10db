@@ -15,6 +15,9 @@ const passed = {
 const failed = (problem: string, output = '') =>
   ({ ok: false, at: AT, where: 'folder', problem, output, step: null, sha: null }) as const;
 
+const WRONG_PORT =
+  'The dev login command printed an address on http://localhost:5173, not on http://localhost:3000: it signs in to another app than this one';
+
 const NONE = { setup: null, start: null, signIn: null, teardown: null } as const;
 const COMMANDS = {
   [AppCommandIntent.Setup]: null,
@@ -82,6 +85,27 @@ describe('appPreviewHealth', () => {
       state: AppPreviewHealthState.Failing,
       step: AppPreviewStep.SignIn,
       says: /^Sign-in fails: make dev-login exited 2\.$/,
+    },
+    {
+      name: 'an address printed on another port keeps both ports',
+      inputs: with_({ runs: { ...NONE, signIn: failed(WRONG_PORT) } }),
+      state: AppPreviewHealthState.Failing,
+      step: AppPreviewStep.SignIn,
+      says: /on http:\/\/localhost:5173, not on http:\/\/localhost:3000:/,
+    },
+    {
+      name: "a copy's address on another port keeps both ports too",
+      inputs: with_({
+        signInFailure: {
+          problem: `In a copy: ${WRONG_PORT}`,
+          command: 'make dev-login',
+          tail: '',
+          at: AT,
+        },
+      }),
+      state: AppPreviewHealthState.Failing,
+      step: AppPreviewStep.SignIn,
+      says: /^Sign-in fails: In a copy: .* on http:\/\/localhost:5173,/,
     },
     {
       name: 'the first failing step in pipeline order wins',

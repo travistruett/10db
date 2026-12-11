@@ -151,6 +151,7 @@ export async function runCopyApp(
       where: CommandRunPlace.Copy,
       problem: result.ok ? null : result.problem,
       output: result.ok ? '' : result.output,
+      appUrl: project.appUrl,
     });
   return result;
 }

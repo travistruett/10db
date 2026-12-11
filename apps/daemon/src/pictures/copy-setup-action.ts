@@ -53,6 +53,7 @@ export async function runSetupAction(
       where: CommandRunPlace.Copy,
       problem: result.ok ? null : result.problem,
       output: result.ok ? '' : result.output,
+      appUrl: project.appUrl,
     });
   return result;
 }

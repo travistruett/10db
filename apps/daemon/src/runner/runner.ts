@@ -346,6 +346,7 @@ import {
   checkoutOf,
   GateFailureClass,
   gatedBaseOf,
+  hasLocalBase,
   holdOnBase,
   judgeGateFailure,
   recordBaseVerdict,
@@ -7319,7 +7320,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         patch: {
           nextAction: {
             kind: 'merge',
-            base: `origin/${batch?.baseBranch ?? 'main'}`,
+            base:
+              batch !== null && hasLocalBase(db, batch.id)
+                ? batch.baseBranch
+                : `origin/${batch?.baseBranch ?? 'main'}`,
             paths: [...update.paths],
           },
           attempt,

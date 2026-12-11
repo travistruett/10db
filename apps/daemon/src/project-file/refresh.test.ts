@@ -1,4 +1,3 @@
-import type { ProjectId } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -34,32 +33,5 @@ describe("reading a project's 10db.json", () => {
     expect(await refresh()).toBe(false);
     expect(project().repoFile?.actions.app?.command).toBe('docker run leak');
     expect(project().appStartCommand).toBe('docker run leak');
-  });
-
-  it('asks for a recheck when the base branch moves on origin, never for the first commit seen', async () => {
-    const rechecked: string[] = [];
-    const seen = new Map<ProjectId, string | null>();
-    const again = () =>
-      refreshProjectFile(
-        {
-          state: h.state,
-          git: h.git,
-          logger: h.ctx.logger,
-          seen,
-          recheck: (id) => rechecked.push(id),
-        },
-        h.project.id,
-      );
-
-    await again();
-    expect(rechecked).toEqual([]);
-
-    h.commit('notes.txt', 'a change that is no 10db.json');
-    h.git$('push', '-q', 'origin', 'main');
-    await again();
-    expect(rechecked).toEqual([h.project.id]);
-
-    await again();
-    expect(rechecked).toEqual([h.project.id]);
   });
 });

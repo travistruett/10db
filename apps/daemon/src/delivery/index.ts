@@ -16,6 +16,7 @@ export { otherTasksRuns, pathsLanesCommitted } from './lane-committed';
 export { folderOwners } from './folder-owners';
 export { landBranchRange, landedRunOf, landLaneWork } from './lane-landing';
 export { laneLandingDetail, recordLanding } from './landing-record';
+export { hasLocalBase } from './base-ref';
 export {
   createBaseUpdates,
   gateNote,
