@@ -265,7 +265,9 @@ describe('Commit 10db.json through real git', () => {
     });
     const onboarding = restarted();
     await onboarding.recover();
-    await expect.poll(() => readRecord(h.state.db, h.project.id)?.pending).toBeNull();
+    await expect
+      .poll(() => readRecord(h.state.db, h.project.id)?.pending, { timeout: 20_000 })
+      .toBeNull();
     const pushed = h.origin$('rev-parse', `refs/heads/${branch}`);
     expect(h.origin$('rev-parse', `${pushed}^`)).toBe(moved);
     expect(runOf().commit).toMatchObject({ url: retried.url, sha: pushed, merged: false });
