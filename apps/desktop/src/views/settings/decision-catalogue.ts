@@ -239,7 +239,7 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     label: 'One Task or Several',
     asks: 'When you convert a goal: should its small tasks in the same areas be one task? One question for each such set.',
     onAnswer:
-      'One task: they are made as one, and Split Back on the goal takes them apart. Separate: each is its own task.',
+      'One task: they are made as one, Accept and Start leaves it for you to start, and Split Back on the goal takes it apart. Separate: each is its own task.',
     whenUnsure: 'Each is its own task.',
     fellBack: 'each stayed its own task',
     mode: DecisionMode.Acting,

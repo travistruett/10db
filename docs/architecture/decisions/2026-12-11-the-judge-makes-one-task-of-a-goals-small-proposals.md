@@ -17,6 +17,8 @@
 - The builder splits it back from the accepted goal (Split Back, `POST /shapes/:id/tasks/:taskId/split`) while
   nothing has started the task. Each part takes its text from the plan, so edits to the one task are lost, and
   those tasks are not asked about again.
+- Accept and Start leaves a task made from several on the Board, and the tasks waiting on it with it, so it can
+  still be split back. The Accept window says which stayed and why; the builder starts it when ready.
 - Every call is a `judge_calls` row, listed on Settings › Decisions with the task it made: `one_task` or
   `separate`, `acted` or `below_floor`, or the fallback. A merge that was never written (Convert refused, or the
   row changed) reads `stopped`; one the builder split reads `overridden`.
@@ -33,9 +35,10 @@ A plan often states as two or three tasks what one agent would do and one review
 each task costs its own lane, review and landing. Whether small tasks are one change is a judgement about their
 words, which rules cannot make; rules can say when merging is safe to consider, so they bound what is asked.
 A task something else names by its key keeps that key as its own, which also leaves Split Back little to
-re-point.
+re-point. Accept and Start holds the merged task because the judge is asked at Accept: the builder has not seen the
+merge when they press it, and a started task can't be split back.
 
-Turned down: asking inside the write (the write is synchronous, and a judge call must not hold it); one call with
+Turned down: not merging when the Accept also starts (the Accept window's main button would then never merge); asking inside the write (the write is synchronous, and a judge call must not hold it); one call with
 a question per group (splitting one group back would mark every group's call overridden); Undo Accept as the way
 back (it takes the whole Accept, not one merge); a table for the record (two app settings hold it, and a schema
 change cannot be reverted).

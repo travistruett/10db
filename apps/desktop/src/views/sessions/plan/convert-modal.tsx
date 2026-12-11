@@ -166,6 +166,8 @@ export function ConvertModal({
   const [after, setAfter] = useState<{
     readonly line: string;
     readonly refused: boolean;
+    /** The tasks the start left on the Board, each with why. */
+    readonly left?: NonNullable<ShapeConvertResult['start']>['left'];
     /** The goal this Accept made, when it made one: Open Goal goes to its page. */
     readonly goalId?: GoalId;
   } | null>(null);
@@ -199,10 +201,16 @@ export function ConvertModal({
       setAfter({
         line: `Accepted. The start was refused: ${outcome.refused}`,
         refused: true,
+        left: outcome.left,
         ...(made[0] === undefined ? {} : { goalId: made[0].goalId }),
       });
     else if (made[0] !== undefined)
-      setAfter({ line: madeLine(made, outcome), refused: false, goalId: made[0].goalId });
+      setAfter({
+        line: madeLine(made, outcome),
+        refused: false,
+        left: outcome?.left ?? [],
+        goalId: made[0].goalId,
+      });
     else if (outcome?.started.length === 0 && outcome.left.length === 0)
       setAfter({ line: 'Nothing new to start', refused: false });
     else onClose();
@@ -292,6 +300,7 @@ export function ConvertModal({
         )}
         {/* Said only when Accept and Start would not start everything at once. */}
         {counts === undefined ||
+        after !== null ||
         (counts.forLane + counts.forOthers === 0 && counts.stay.length === 0) ? null : (
           <Stack gap={2}>
             <Text size="sm" c="dimmed" role="status">
@@ -309,6 +318,11 @@ export function ConvertModal({
             {after.line}
           </Text>
         )}
+        {after?.left?.map((t) => (
+          <Text key={t.taskId} size="xs" c="dimmed">
+            {`${t.title} stays on the Board: ${t.why}`}
+          </Text>
+        ))}
         {arrived === 0 ? null : (
           <Text size="sm" c="dimmed" role="status">
             {`${String(arrived)} new since you opened this`}
