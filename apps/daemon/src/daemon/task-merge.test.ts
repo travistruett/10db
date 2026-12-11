@@ -6,6 +6,7 @@ import {
   TaskStatus,
   type ShapeId,
   type TaskDto,
+  type TaskId,
 } from '@10db/contracts';
 import {
   createTestStore,
@@ -26,8 +27,8 @@ import { createJudge } from '../judge';
 import { silentLogger } from '../log';
 import { readPlanRecordPage } from '../plan-record';
 import { FakeAdapter } from '../sessions';
-import { reconcileDraft } from './rounds';
-import { createShapeService } from './service';
+import { createShapeService, reconcileDraft } from '../shape';
+import { createShapeServices } from './shape-services';
 import { tempDir } from '../../test/fixtures';
 
 const cleanups: (() => void)[] = [];
@@ -192,6 +193,36 @@ describe("the judge merging a goal's small proposals", () => {
     if (one.goalId === null || one.goalId === undefined) throw new Error('no goal');
     expect(getGoal(w.state.db, one.goalId).criteria.map((c) => c.taskId)).toEqual([two.id]);
     expect(calls(w)).toMatchObject([{ outcome: 'overridden' }]);
+  });
+
+  it('leaves the one task unstarted on Accept and Start, so it can still be split back', async () => {
+    const w = plan(0.95);
+    const started: TaskId[] = [];
+    const api = createShapeServices({
+      shape: w.shape,
+      state: w.state,
+      clock: systemClock,
+      log: silentLogger,
+      startTasks: (_projectId, _title, taskIds) => {
+        started.push(...taskIds);
+        return Promise.resolve();
+      },
+    });
+
+    const answer = await api.convertShape(w.shapeId, {
+      proposalIds: listShapeProposals(w.state.db, w.shapeId).map((p) => p.id),
+      start: true,
+    });
+
+    const merged = taskOf(w, w.shapeId, 'a1');
+    const web = taskOf(w, w.shapeId, 'w1');
+    expect(started).toEqual([]);
+    expect(answer.kind === 'converted' ? answer.result.start?.left : []).toMatchObject([
+      { taskId: merged.id, why: 'it was made from 2 plan tasks, which you can still split back' },
+      { taskId: web.id, why: 'waits for Task a1; Task a2' },
+    ]);
+    w.shape.splitTask(w.shapeId, merged.id);
+    expect(taskOf(w, w.shapeId, 'a2').id).not.toBe(merged.id);
   });
 
   it('keeps them apart when the judge is not sure', async () => {

@@ -31,6 +31,7 @@ import { unfinishedDependencies } from '../delivery';
 import type { Logger } from '../log';
 import type { StateStore } from '../events';
 import {
+  mergedTasks,
   shadowAgreement,
   sizingMeasure,
   START_CAP,
@@ -114,10 +115,15 @@ export function createShapeServices(deps: {
           ),
         ),
       ];
-      const made: TaskDto[] = madeIds.map((id) => getTask(state.db, id));
+      // A task made from several waits for the builder, since a started one can't be split back.
+      const merged = mergedTasks(state.db, madeIds);
+      const held = new Set(merged.map((m) => m.taskId));
+      const made: TaskDto[] = madeIds
+        .filter((id) => !held.has(id))
+        .map((id) => getTask(state.db, id));
       const byId = new Map<string, TaskDto>(made.map((t) => [t.id, t]));
       const outside = new Map(
-        unfinishedDependencies(state.db, made, new Set(madeIds)).map((b) => [
+        unfinishedDependencies(state.db, made, new Set(made.map((t) => t.id))).map((b) => [
           b.task.id,
           b.deps.map((d) => d.title),
         ]),
@@ -140,10 +146,17 @@ export function createShapeServices(deps: {
         const task = byId.get(key);
         return task === undefined ? [] : [task.id];
       });
-      const left = counts.leftKeys.flatMap(({ key, why }) => {
-        const task = byId.get(key);
-        return task === undefined ? [] : [{ taskId: task.id, title: task.title, why }];
-      });
+      const left = [
+        ...merged.map(({ taskId, keys }) => ({
+          taskId,
+          title: getTask(state.db, taskId).title,
+          why: `it was made from ${String(keys.length)} plan tasks, which you can still split back`,
+        })),
+        ...counts.leftKeys.flatMap(({ key, why }) => {
+          const task = byId.get(key);
+          return task === undefined ? [] : [{ taskId: task.id, title: task.title, why }];
+        }),
+      ];
       let refused: string | null = null;
       if (startIds.length > 0) {
         const shapeRow = getShape(state.db, shapeId);
