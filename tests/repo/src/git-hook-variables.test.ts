@@ -6,13 +6,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   createBareRepo,
@@ -254,6 +255,18 @@ describe('the test process environment', () => {
     expect(names.sort()).toEqual(['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']);
     expect(process.env['GIT_CONFIG_NOSYSTEM']).toBe('1');
     expect(readFileSync(process.env['GIT_CONFIG_GLOBAL'] ?? '', 'utf8')).toBe('');
+  });
+
+  describe('after something outside the run cleans its temp folder', () => {
+    beforeAll(() => {
+      const config = process.env['GIT_CONFIG_GLOBAL'] ?? '';
+      rmSync(config);
+      rmdirSync(dirname(config));
+    });
+
+    it('has its empty global config again', () => {
+      expect(readFileSync(process.env['GIT_CONFIG_GLOBAL'] ?? '', 'utf8')).toBe('');
+    });
   });
 
   // Git reads `$XDG_CONFIG_HOME/git/ignore` (default `~/.config/git/ignore`) even with
