@@ -28,15 +28,17 @@ const read = (path: string) => readFileSync(join(w.copy, path), 'utf8');
 
 /** `task` holds `src` for a turn in which `edit` writes, and the turn's end keeps it. */
 function sharedTurn(task: PassWorld['settings'], edit: () => void): Promise<number> {
-  return timedSetup(SetupPhase.Turns, async () => {
-    w.startTurn(task);
-    const granted = await grantSharedHold(w.deps, { workstreamId: w.runOf(task), area: 'src' });
-    if (!granted?.ok) throw new Error('src was not granted');
-    const hold = openHolds(w.h.store.db, w.opened.pass.id).find((h) => h.taskId === task.id);
-    if (!hold) throw new Error('no hold');
-    edit();
-    return (await keepHold(w.deps, { claimId: hold.claimId })).seq;
-  });
+  return timedSetup(SetupPhase.Turns, () =>
+    w.arrange(async () => {
+      w.startTurn(task);
+      const granted = await grantSharedHold(w.deps, { workstreamId: w.runOf(task), area: 'src' });
+      if (!granted?.ok) throw new Error('src was not granted');
+      const hold = openHolds(w.h.store.db, w.opened.pass.id).find((h) => h.taskId === task.id);
+      if (!hold) throw new Error('no hold');
+      edit();
+      return (await keepHold(w.deps, { claimId: hold.claimId })).seq;
+    }),
+  );
 }
 
 describe('dropShared', () => {

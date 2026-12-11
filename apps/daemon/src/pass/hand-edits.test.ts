@@ -22,27 +22,29 @@ const notices = (world: PassWorld) =>
 
 /** Turn 1 of Settings: the agent edits its page and a shared file, and the turn's work is kept. */
 function afterFirstTurn(world: PassWorld) {
-  return timedSetup(SetupPhase.Turns, async () => {
-    const turn = world.startTurn(world.settings);
-    world.write('src/settings/page.tsx', 'settings\nby the agent\n');
-    // Long enough that deleting it would fill the note's whole line cap.
-    world.write('src/settings/old.tsx', 'old\n'.repeat(300));
-    const granted = await grantSharedHold(world.deps, {
-      workstreamId: world.runOf(world.settings),
-      area: 'src',
-    });
-    if (!granted?.ok) throw new Error('src was not granted');
-    world.write('src/button.ts', 'a button\n');
-    const [hold] = openHolds(world.h.store.db, world.opened.pass.id);
-    if (!hold) throw new Error('no hold on src');
-    await keepHold(world.deps, { claimId: hold.claimId });
-    const kept = await keepTurnWork(world.deps, {
-      workstreamId: world.runOf(world.settings),
-      turnId: turn.id,
-    });
-    world.endTurn(turn);
-    return kept;
-  });
+  return timedSetup(SetupPhase.Turns, () =>
+    world.arrange(async () => {
+      const turn = world.startTurn(world.settings);
+      world.write('src/settings/page.tsx', 'settings\nby the agent\n');
+      // Long enough that deleting it would fill the note's whole line cap.
+      world.write('src/settings/old.tsx', 'old\n'.repeat(300));
+      const granted = await grantSharedHold(world.deps, {
+        workstreamId: world.runOf(world.settings),
+        area: 'src',
+      });
+      if (!granted?.ok) throw new Error('src was not granted');
+      world.write('src/button.ts', 'a button\n');
+      const [hold] = openHolds(world.h.store.db, world.opened.pass.id);
+      if (!hold) throw new Error('no hold on src');
+      await keepHold(world.deps, { claimId: hold.claimId });
+      const kept = await keepTurnWork(world.deps, {
+        workstreamId: world.runOf(world.settings),
+        turnId: turn.id,
+      });
+      world.endTurn(turn);
+      return kept;
+    }),
+  );
 }
 
 describe('foldHandEdits', () => {

@@ -71,19 +71,21 @@ let w: PassWorld;
 
 /** `task` takes a turn in which `edit` writes; holding `src` when `shared`, kept at the turn's end. */
 function turn(task: TaskDto, edit: () => void, shared = false): Promise<void> {
-  return timedSetup(SetupPhase.Turns, async () => {
-    const open = w.startTurn(task);
-    const ws = w.runOf(task);
-    if (shared) {
-      const granted = await grantSharedHold(w.deps, { workstreamId: ws, area: 'src' });
-      if (!granted?.ok) throw new Error('src was not granted');
-    }
-    edit();
-    for (const hold of openHolds(w.h.store.db, w.opened.pass.id))
-      if (hold.taskId === task.id) await keepHold(w.deps, { claimId: hold.claimId });
-    w.endTurn(open);
-    await keepTurnWork(w.deps, { workstreamId: ws, turnId: open.id });
-  });
+  return timedSetup(SetupPhase.Turns, () =>
+    w.arrange(async () => {
+      const open = w.startTurn(task);
+      const ws = w.runOf(task);
+      if (shared) {
+        const granted = await grantSharedHold(w.deps, { workstreamId: ws, area: 'src' });
+        if (!granted?.ok) throw new Error('src was not granted');
+      }
+      edit();
+      for (const hold of openHolds(w.h.store.db, w.opened.pass.id))
+        if (hold.taskId === task.id) await keepHold(w.deps, { claimId: hold.claimId });
+      w.endTurn(open);
+      await keepTurnWork(w.deps, { workstreamId: ws, turnId: open.id });
+    }),
+  );
 }
 
 const signOff = (task: TaskDto, deps: SignOffDeps = { ...w.deps, stopLane: stopped }) =>
