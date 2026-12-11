@@ -66,6 +66,7 @@ import {
   WorkstreamState as S,
   AccountKind,
   AccountProblem,
+  builderSkillName,
   type AccountId,
   type AccountModelDto,
   type AccountRefusal,
@@ -507,6 +508,8 @@ import {
   warnInvalidTrust,
 } from '../permissions';
 import {
+  inlineBuilderSkill,
+  kindSkillsLeftOut,
   leftOutNote,
   loadedLine,
   planSessionSetup,
@@ -712,7 +715,7 @@ import {
   type ItemRecorder,
   type LiveRegistry,
 } from '../conversation';
-import { stepSkills } from './step-skills';
+import { loadableSkills, stepSkills } from './step-skills';
 import { meteredItems, WorkKind } from '../slow-work';
 
 /**
@@ -4709,7 +4712,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // The project's harness settings for this session's agent, recorded on its row: Claude's settings
     // JSON, or the Codex features it switched.
     const harnessSettings = harnessSettingsOf(project, provider);
-    // The persona's craft skills, then those of the task's kinds, so every step of such a task loads them.
+    // The persona's craft skills, then the skills of the task's kinds, so every step of such a task loads them.
     const plansFirst = step.plansFirst === true;
     const skills = !setupLane
       ? stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst })
@@ -5047,9 +5050,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             why: 'it runs only beside the lane sandbox, which is off',
           }))),
     ];
+    // A builder's skill a kind names is named only where this session loaded it, and said where not.
+    const sessionSkills = loadableSkills(skills, laneSession?.setup.loaded.skills ?? []);
     const setupLeftOut = [
       ...setupPlan.leftOut,
       ...(laneSession?.setup.leftOut ?? []),
+      ...kindSkillsLeftOut(sessionSkills.missing, switches),
       ...yourLeftOut,
     ];
     if (setupLeftOut.length > 0)
@@ -5444,12 +5450,13 @@ export function createRunner(opts: RunnerOptions): Runner {
         role: step.role,
         personaName: step.personaName,
         instructions: !setupLane ? (persona?.instructions ?? null) : null,
-        skills,
+        skills: sessionSkills.named,
         // A session with no plugin to load a skill from is handed the skill bodies.
         ...(HARNESS_TRAITS[provider].skills === 'inline'
           ? {
-              skillBodies: skills.flatMap((name) => {
-                const body = opts.skillBody(name);
+              skillBodies: sessionSkills.named.flatMap((name) => {
+                const yours = setupPlan.input.skills.find((s) => builderSkillName(s.name) === name);
+                const body = yours === undefined ? opts.skillBody(name) : inlineBuilderSkill(yours);
                 if (body === null) {
                   opts.logger.warn(
                     { workstreamId: id, skill: name },

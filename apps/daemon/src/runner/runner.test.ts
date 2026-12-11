@@ -5762,15 +5762,61 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       return seen;
     };
 
-    it("starts a lane with the project's instructions, the builder's skills and the setup reads in its profile", async () => {
+    // Value: protects=a kind's builder skill reaches every session, named for Claude and inlined for Codex;
+    // fails_when=the runner drops a `yours:` name or briefs Codex without its text; why_new=trust (core);
+    // no_claim=that either agent follows the skill.
+    it("starts a lane with the project's instructions, the builder's skills and the setup reads in its profile, a kind's builder skill named for Claude and inlined for Codex", async () => {
       const probe = sandboxProbe();
-      engine = await setupEngine(probe, { Alpha: [[turn]] });
+      engine = await setupEngine(probe, {
+        Alpha: [
+          [
+            {
+              do: 'mcp',
+              tool: 'write_handoff',
+              args: handoffArgs('op-yours-0000', 'Write the second file'),
+            },
+            { do: 'rate_limit', status: 'rejected', resetsInSeconds: 600 },
+          ],
+          [write('src/api/b.txt'), commit('op-yours-0001', ['src/api/b.txt']), turn],
+        ],
+      });
       commitToRepo({ 'AGENTS.md': '# Rules\n\nUse pnpm.\n' });
       const skill = builderSkill(probe.home, 's');
+      writeFileSync(
+        join(skill, 'SKILL.md'),
+        "---\nname: s\ndescription: 'Use when you ship.'\n---\n\nShip small.\n",
+      );
+      engine.state.write((ctx) =>
+        insertKind(ctx, { key: 'craft', label: 'Craft', skills: ['yours:s', 'yours:gone'] }),
+      );
       const seen = recordSetups();
-      const { workstream } = engine.addTask('Alpha');
+      const { workstream } = engine.addTask('Alpha', ['api'], [], {
+        flow: 'quick',
+        kinds: ['craft'],
+      });
       engine.launch(workstream.id);
       await engine.runner.idle();
+      expect(ws(workstream.id).state).toBe('PAUSED_LIMIT');
+      const chatgpt = seedAccount(engine.store, { kind: 'codex_signin', label: 'ChatGPT plan' });
+      engine.state.write((ctx) =>
+        patchAccount(ctx, chatgpt.id, { expectedIdentity: 'chatgpt@example.com' }),
+      );
+      moveTo(chatgpt.id);
+      requeue(workstream.id);
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+
+      const [claude, codex] = engine.adapter.prompts.map((p) => p.prompt);
+      expect(claude).toContain(
+        'Skills for this step, each used only when it says it applies: test-first, handoff, yours:s.',
+      );
+      expect(claude).toContain(
+        '- yours:gone: a kind of this task names it, but this session could not load it',
+      );
+      expect(claude).not.toContain('Ship small.');
+      expect(codex).toContain(
+        `# yours:s\n\nUse when you ship.\n\nThis skill's files are in ${realpathSync(skill)}.\n\nShip small.`,
+      );
 
       const [first] = seen;
       expect(first?.spec.instructions).toContain('Use pnpm.');

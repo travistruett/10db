@@ -152,7 +152,7 @@ import type {
   FixBy,
   RigorSource,
   Ships,
-  SkillName,
+  KindSkill,
   Rigor,
   RoutingRuleId,
   SessionId,
@@ -1749,7 +1749,7 @@ export const kinds = sqliteTable('kinds', {
     .notNull()
     .default(sql`'[]'`),
   skills: text('skills', { mode: 'json' })
-    .$type<SkillName[]>()
+    .$type<KindSkill[]>()
     .notNull()
     .default(sql`'[]'`),
   position: integer('position').notNull(),

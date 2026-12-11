@@ -44,6 +44,10 @@
   plugin disabled in Claude Code) still drops without a line.
 - `findBuilderSkills` keeps a switched-off skill's name taken: a later folder of the same name, or one that folds
   to it, is left out as switched off too, so turning `~/.claude/skills/x` off never loads `~/.agents/skills/x`.
+- A kind names one of the builder's skills as `yours:<folder>` (`BuilderSkillName`), and a step names it only
+  where its session loaded it. Claude has it in the setup's `yours` plugin; Codex is briefed with its text
+  (`inlineBuilderSkill`). The Trust switches win over the kind, and `kindSkillsLeftOut` says what was left out.
+  Without the lane sandbox no builder skill loads.
 - `readInstalledPlugins` lists the plugins Claude Code installed and then those it synced from claude.ai
   (`~/.claude/plugins/synced/<plugin>`, id `<manifest name>@claude.ai`), so Trust can switch each off; a lane
   and Plan set `syncClaudeAiPlugins: false` and get the synced ones from 10db's setup dir instead.

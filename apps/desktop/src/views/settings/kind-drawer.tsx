@@ -1,13 +1,14 @@
 import {
   DEFAULT_HAZARDS,
   KindInput,
+  KindSkill,
   RIGORS,
   SKILL_NAMES,
-  SkillName,
   StepRole,
   type CellSetting,
   type KindDto,
   type Rigor,
+  type SkillName,
 } from '@10db/contracts';
 import {
   Accordion,
@@ -56,7 +57,7 @@ interface Draft {
   readonly ownCopy: boolean;
   readonly toInbox: boolean;
   readonly impliedBy: readonly string[];
-  readonly skills: readonly SkillName[];
+  readonly skills: readonly KindSkill[];
   readonly addsSteps: readonly StepRole[];
   readonly overrides: Overrides;
 }
@@ -86,7 +87,7 @@ const skillLabel = (name: SkillName): string =>
 
 const SKILL_OPTIONS = SKILL_NAMES.map((name) => ({ value: name, label: skillLabel(name) }));
 
-const isSkill = (value: string): value is SkillName => SkillName.safeParse(value).success;
+const isSkill = (value: string): value is KindSkill => KindSkill.safeParse(value).success;
 
 const isRigor = (value: string): value is Rigor => RIGORS.some((r) => r === value);
 
