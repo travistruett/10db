@@ -141,6 +141,17 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Acting,
     note: 'Each new test goes to the model through OpenRouter with its commit’s value card, the tests next to it and the names of the files it imports.',
   },
+  [JudgeDecision.FindingSort]: {
+    group: DecisionGroup.Delivery,
+    label: 'Fix Now or Follow Up',
+    asks: 'When a Review or QA step rejects work: can each blocking finding wait for a follow-up task, or should it be fixed now? One yes/no question for each finding.',
+    onAnswer:
+      'Every finding can wait: each is filed as a task and the work goes on without being sent back. Any other answer sends the work back. A new security or data-loss problem is never asked about.',
+    whenUnsure: 'The work is sent back.',
+    fellBack: 'the work was sent back',
+    mode: DecisionMode.Acting,
+    note: 'The model reads the task’s title, description and criteria and each blocking finding’s text and location, never the change.',
+  },
   [JudgeDecision.CrossesLimit]: {
     group: DecisionGroup.Trust,
     label: 'Whether an Action Could Do Harm',

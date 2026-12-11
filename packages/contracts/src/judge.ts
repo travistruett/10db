@@ -53,6 +53,11 @@ export const JudgeDecision = {
   CrossesLimitSecond: 'crosses_limit_second',
   /** Delivery: does a test a step added earn its place, or duplicate or fold into one that exists? */
   TestValue: 'test_value',
+  /**
+   * Delivery: is each blocking finding of a Review or QA rejection a fix the session makes now, or a follow-up
+   * task? One yes/no question per finding.
+   */
+  FindingSort: 'finding_sort',
   /** Acceptance: is each acceptance criterion of a finished task met by its change? One yes/no question per criterion. */
   Acceptance: 'acceptance',
   /** Acceptance: the same questions, asked of a stronger model, for a criterion the first call left unclear or not met. */
@@ -181,6 +186,7 @@ export const JudgeConfig = z.object({
     [JudgeDecision.CrossesLimit]: shapeDecision(),
     [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfig.default({ ...SECOND_OPINION_DECISION }),
     [JudgeDecision.TestValue]: shapeDecision(),
+    [JudgeDecision.FindingSort]: shapeDecision(),
     [JudgeDecision.Acceptance]: JudgeDecisionConfig.default({ ...ACCEPTANCE_DECISION }),
     [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfig.default({
       ...ACCEPTANCE_SECOND_DECISION,
@@ -220,6 +226,7 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.CrossesLimit]: { ...DEFAULT_DECISION, floor: LIMITS_FLOOR },
     [JudgeDecision.CrossesLimitSecond]: { ...SECOND_OPINION_DECISION },
     [JudgeDecision.TestValue]: { ...DEFAULT_DECISION },
+    [JudgeDecision.FindingSort]: { ...DEFAULT_DECISION },
     [JudgeDecision.Acceptance]: { ...ACCEPTANCE_DECISION },
     [JudgeDecision.AcceptanceSecond]: { ...ACCEPTANCE_SECOND_DECISION },
     [JudgeDecision.CriteriaKind]: { ...CRITERIA_KIND_DECISION },
@@ -309,6 +316,7 @@ export const JudgeConfigPatch = z
         [JudgeDecision.CrossesLimit]: JudgeDecisionConfigPatch,
         [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfigPatch,
         [JudgeDecision.TestValue]: JudgeDecisionConfigPatch,
+        [JudgeDecision.FindingSort]: JudgeDecisionConfigPatch,
         [JudgeDecision.Acceptance]: JudgeDecisionConfigPatch,
         [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfigPatch,
         [JudgeDecision.CriteriaKind]: JudgeDecisionConfigPatch,

@@ -37,6 +37,13 @@ export const StepFinding = z.object({
 });
 export type StepFinding = z.infer<typeof StepFinding>;
 
+/** A task filed for one blocking finding the judge sorted as a follow-up. */
+export const FindingFollowUp = z.object({
+  taskId: TaskId,
+  title: z.string().min(1),
+});
+export type FindingFollowUp = z.infer<typeof FindingFollowUp>;
+
 export const StepResult = z.object({
   summary: z.string().min(1).max(MAX_STEP_SUMMARY),
   verdict: z.enum(Verdict).nullable(),
@@ -55,6 +62,11 @@ export const StepResult = z.object({
   findings: z.array(StepFinding).max(MAX_STEP_FINDINGS).optional(),
   /** The run's newest own commit the review judged; absent when it had none or git failed. */
   head: z.string().optional(),
+  /**
+   * The tasks filed for a rejection's blockers when the judge sorted every one as a follow-up: the verdict stays
+   * `reject`, and the work went on without a send-back. Absent on any other result.
+   */
+  followUps: z.array(FindingFollowUp).max(MAX_STEP_FINDINGS).optional(),
 });
 export type StepResult = z.infer<typeof StepResult>;
 

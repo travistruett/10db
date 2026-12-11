@@ -25,6 +25,7 @@
         "crosses_limit",
         "crosses_limit_second",
         "test_value",
+        "finding_sort",
         "acceptance",
         "acceptance_second",
         "criteria_kind",
