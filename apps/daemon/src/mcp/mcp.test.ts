@@ -29,6 +29,7 @@ import {
   listTaskThread,
   moveTask,
   pageActivity,
+  patchTask,
   patchWorkstream,
   releaseClaim,
   recordSkip,
@@ -67,7 +68,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { offJudge } from '../../test/engine';
-import { applyAssumptionAnswer, fileUnheldAnswers } from '../assumptions';
+import { applyAssumptionAnswer, fileUnheldAnswers, unassumedQuestionOf } from '../assumptions';
 import {
   createTempRepo,
   handoffArgs,
@@ -247,7 +248,8 @@ beforeEach(async () => {
   dependencyInstalls = [];
   baseMerges = [];
   startedPrerequisites = [];
-  installDependencies = () => Promise.resolve({ kind: 'installed', changed: [], logPath: 'x.log' });
+  installDependencies = () =>
+    Promise.resolve({ kind: 'installed', changed: [], logPath: 'x.log', uncovered: [] });
   parkedHolders = new Set();
   claimWaits = new ClaimWaits({
     onWait: () => undefined,
@@ -1252,7 +1254,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(state.write((ctx) => releaseAnsweredHolds(ctx))).toEqual([]);
   });
 
-  it('files a prerequisite once, and files a prerequisite of that prerequisite with no card too', async () => {
+  it('files a prerequisite once, and asks the builder once, filing nothing, for a prerequisite of that prerequisite', async () => {
     const root = await seedSession(['api']);
     const other = await seedSession(['api'], undefined, { project: root.project, title: 'Lane B' });
     const proposalCards = () =>
@@ -1286,7 +1288,8 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(attached.json).toMatchObject({ taskId: filedId });
     repeatsTitle = null;
 
-    // The filed task's own lane asks for more: that is filed too, with no card, and a rewording attaches.
+    // The filed task's own lane asks for more: 10db files nothing, asks the builder on one card that a
+    // rewording joins, and holds the run on it.
     const ownLane = state.write((ctx) => {
       // Waiting on it takes the prerequisite out of the Icebox, which a run needs to start.
       moveTask(ctx, link.id, { to: null, after: null, before: null });
@@ -1295,26 +1298,97 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       });
     });
     const linkLane = await connectSession(ownLane.id);
+    const blocked: string[] = [];
+    awaySessions.set(linkLane.session.id, {
+      skips: createSkipRecorder(
+        { state, log: capturingLogger },
+        { workstreamId: ownLane.id, sessionId: linkLane.session.id },
+      ),
+      taskId: link.id,
+      projectId: root.project.id,
+      block: (reason) => blocked.push(reason),
+    });
     const first = await prerequisite(
       linkLane,
       'chain-link-3',
       'Recover the failed gate of the owner lane',
     );
-    const furtherId = TaskId.parse(first.json?.['taskId']);
-    expect(first.json?.['note']).toContain(`wait_on_prerequisite with taskId ${furtherId}`);
-    repeatsTitle = getTask(state.db, furtherId).title;
+    expect(first.json).toMatchObject({ taskId: null });
+    expect(first.json?.['note']).toContain("Don't propose or ask for it again");
     const second = await prerequisite(
       linkLane,
       'chain-link-4',
       'Resume the owner gate at its last commit',
     );
-    expect(second.json).toMatchObject({ taskId: furtherId });
-    // Four prerequisite proposals in all, two tasks filed and no card.
-    expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 2);
+    expect(second.json).toMatchObject({ taskId: null });
+    // Four prerequisite proposals in all, one task filed, no proposal card and one question.
+    expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 1);
     expect(proposalCards()).toEqual([]);
+    const questions = listInbox(state.db, {
+      states: [InboxState.Open],
+      projectId: root.project.id,
+    }).filter((i) => i.kind === 'question');
+    expect(questions).toHaveLength(1);
+    expect(blocked).toHaveLength(2);
+    const [question] = questions;
+    if (question === undefined) throw new Error('no question card');
+    expect(unassumedQuestionOf(state.db, ownLane.id, '')?.inboxId).toBe(question.id);
+
+    // The builder's "File It as a Task" files it, and the asking task waits for it.
+    inbox.answer(question.id, { choice: 'File It as a Task' });
+    expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 2);
+    expect(getTask(state.db, link.id).dependsOn).toHaveLength(1);
   });
 
-  it('replays the AMP-144 prerequisites of 2026-12-02 and files two tasks and no card where it filed 15', async () => {
+  it('asks the builder, filing nothing, for a prerequisite that repeats a missing path its task names, or that the lane says is the builder’s', async () => {
+    const lane = await seedSession(['api']);
+    state.write((ctx) => {
+      patchTask(ctx, lane.task.id, {
+        description: 'The plan at plans/lists/monday-list is detailed by a planning session.',
+      });
+    });
+    const blocked: string[] = [];
+    awaySessions.set(lane.session.id, {
+      skips: createSkipRecorder(
+        { state, log: capturingLogger },
+        { workstreamId: lane.workstream.id, sessionId: lane.session.id },
+      ),
+      taskId: lane.task.id,
+      projectId: lane.project.id,
+      block: (reason) => blocked.push(reason),
+    });
+    const questions = () =>
+      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
+        (i) => i.kind === 'question',
+      );
+    const tasksAtStart = listTasks(state.db, lane.project.id).length;
+
+    const repeated = await lane.call('propose', {
+      opId: 'monday-list-1',
+      kind: 'new_task',
+      title: 'Make the Monday-list specification available',
+      body: 'Write the plan at plans/lists/monday-list so the producer can be built.',
+      prerequisite: true,
+    });
+    expect(repeated.json).toMatchObject({ taskId: null });
+    expect(questions()).toHaveLength(1);
+    expect(blocked).toHaveLength(1);
+
+    // Said to be the builder's, it is not filed even unasked as a prerequisite; it joins the open card.
+    const builders = await lane.call('propose', {
+      opId: 'monday-list-2',
+      kind: 'new_task',
+      title: 'Decide which accounts the ranked list covers',
+      body: 'A product decision only the builder can make.',
+      needsBuilder: true,
+    });
+    expect(builders.json).toMatchObject({ taskId: null });
+    expect(questions()).toHaveLength(1);
+    expect(blocked).toHaveLength(2);
+    expect(listTasks(state.db, lane.project.id)).toHaveLength(tasksAtStart);
+  });
+
+  it('replays the AMP-144 prerequisites of 2026-12-02 and files one task and one question where it filed 15', async () => {
     // The owner lane has the readers committed on its lane branch, unlanded; three lanes need them.
     const owner = await seedSession(['api']);
     const project = owner.project;
@@ -1383,12 +1457,8 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       });
     });
     const link = await connectSession(ownLane.id);
-    // Its first ask is filed; the judge then reads the rest as that task.
-    const further = await ask(
-      link,
-      'Recover the failed managed gate for the existing AMP-144 owner lane',
-    );
-    repeatsTitle = getTask(state.db, TaskId.parse(further.json?.['taskId'])).title;
+    // Its task is itself a prerequisite 10db filed, so each ask goes to the builder on one card.
+    await ask(link, 'Recover the failed managed gate for the existing AMP-144 owner lane');
     for (const title of [
       'Resume the existing AMP-144 owner gate at 2bcd55ac0',
       'Link this task to the existing owner of the evidence readers lane',
@@ -1401,12 +1471,10 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
 
     // Fifteen asks, as on the day; the day filed fifteen tasks.
     expect(n).toBe(15);
-    expect(listTasks(state.db, project.id).length - tasksAtStart).toBe(2);
-    expect(
-      listInbox(state.db, { states: [InboxState.Open], projectId: project.id }).filter(
-        (i) => i.kind === 'proposal',
-      ),
-    ).toEqual([]);
+    expect(listTasks(state.db, project.id).length - tasksAtStart).toBe(1);
+    const open = listInbox(state.db, { states: [InboxState.Open], projectId: project.id });
+    expect(open.filter((i) => i.kind === 'proposal')).toEqual([]);
+    expect(open.filter((i) => i.kind === 'question')).toHaveLength(1);
   });
 
   it('replays the Ampsio writer fence of 2026-12-06 with no judge: one task, and one card for a repeated optional ask', async () => {

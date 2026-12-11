@@ -43,8 +43,8 @@ export function copyIdForBatch(db: DbReader, batchId: BatchId | null): CopyId | 
 /**
  * The command a QA step may run to start the app in its batch's copy: the project's app start command
  * when copies run their own app, for a local copy, a pull-request copy or a pass's. Null with no copy,
- * where the command would run on names every such lane shares, and null where the app runtime holds the
- * app for the step (`runtimeHolds`, whether it came up or not), so the step starts nothing.
+ * where the command would run on names every such lane shares, and null where the app runtime was asked for
+ * the step's app (`runtimeHolds`, whether it was held or not), so the step starts nothing.
  */
 export function qaAppCommandFor(
   db: DbReader,

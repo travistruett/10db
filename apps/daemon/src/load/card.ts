@@ -50,7 +50,7 @@ function advice(culprits: readonly Culprit[], scan: ProgramScan | null): string 
     );
   if (scan !== null)
     parts.push(
-      `macOS’s per-program security scan (Gatekeeper) is using ${String(Math.round(scan.cpu))}% of a core: it checks every program a worktree’s installs and test runs start.${scan.offered ? ' An Inbox card offers letting 10db’s work skip it, and says what that costs.' : ''}`,
+      `macOS’s per-program security scan (Gatekeeper) is using ${String(Math.round(scan.cpu))}% of a core: it checks every program a worktree’s installs and test runs start.${scan.offered ? ' A notice in Activity says how to let 10db’s work skip it, and what that costs.' : ''}`,
     );
   if (left.length > 0)
     parts.push(

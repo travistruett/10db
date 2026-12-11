@@ -47,6 +47,7 @@ import {
   unfinishedCopiesOf,
   listBatches,
   listWorkstreams,
+  listWorkstreamPlaces,
   patchBatch,
   patchLocalCopy,
   passHoldingTask,
@@ -56,9 +57,13 @@ import {
   setBatchNotice,
   transitionBatch,
   transitionWorkstream,
+  holdForMerge,
+  isMergeWaiting,
+  mergeWaitBatchIds,
+  releaseMergeWait,
   type WriteContext,
 } from '@10db/db';
-import { githubRepoOf } from '../github';
+import { githubRepoOf, PrState } from '../github';
 import {
   insertJoinedWorkstream,
   insertPlannedWorkstream,
@@ -82,11 +87,12 @@ import { batchCheckout, lanesInProjectCheckout } from './checkout';
 import { ghCall, networkCall, raise, raiseIn, showNotice, type DeliveryContext } from './context';
 import { copySlots } from './copy-slots';
 import { unfinishedDependencies, unmergedDependencies, type BlockedTask } from './deps';
-import { goalJoin, goalPairs, type OpenGoalBatch } from './goal-batches';
+import { goalJoin, startPairs, type OpenGoalBatch } from './goal-batches';
 import { goalShipping } from './goal-shipping';
 import { groupByDependency } from './grouping';
 import { jobKey, JobQueue } from './jobs';
 import { landingHold, planLandings, shippedLandingNotice } from './landing-join';
+import { mergeBlockers, startsWaiting } from './merge-wait';
 import { keptRevertOf } from './left-out-settle';
 import { NOTICE_KEY } from './notices';
 import { batchPlacement, placementWords, refuseCrossPlacementDependency } from './placement';
@@ -117,9 +123,9 @@ export interface StartOptions extends RunOrigin {
 export interface BatchStarter {
   /**
    * Starts the tasks by each one's placement: the tasks in Your folder join the project's OPEN shared
-   * batch (or, as fix tasks, its FAILED one), or else make it; the tasks in separate copies make one
-   * new batch per dependency group. A `batchId` adds every task to that batch instead, in its
-   * placement. Answers at once with the batches made or joined; git and gh checks finish in the
+   * batch (or, as fix tasks, its FAILED one), or else make it; the tasks in separate copies share a
+   * new batch, apart from those that ship alone or land elsewhere (`startPairs`). A `batchId` adds
+   * every task to that batch instead, in its placement. Answers at once with the batches made or joined; git and gh checks finish in the
    * background, and their refusals are cards (batch delivery spec §5, task placement spec §5).
    */
   startBatch(projectId: ProjectId, input: BatchStartInput, opts?: StartOptions): BatchDto[];
@@ -138,6 +144,12 @@ export interface BatchStarter {
    * whose settings no longer admit it is refused with a card, as at a start, and the next one goes on.
    */
   advanceCopyQueue(): void;
+  /**
+   * Cuts each held batch whose prerequisites' work is on the base now, so its branch holds that work,
+   * and removes one none of whose tasks is left. Called on every batch, run and task change and after
+   * startup recovery (`subscribeMergeWaits`).
+   */
+  advanceMergeWaits(): void;
   /**
    * Refuses while a join of the task is pending, from its start until the join writes or refuses: its
    * placement is the one the join will use (task placement spec §5). The store checks the rest.
@@ -678,6 +690,37 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     }
   }
 
+  /** In a start's write: a batch whose tasks wait only for a merge is held, and no cut is begun. */
+  function holdIfWaiting(w: WriteContext, batchId: BatchId): void {
+    if (startsWaiting(w.tx, batchId)) holdForMerge(w, batchId);
+  }
+
+  /** A held batch's start is taken, so the cards an earlier refusal of its tasks raised are over. */
+  function heldForMerge(batch: BatchDto, taskIds: Iterable<TaskId>): boolean {
+    if (!isMergeWaiting(db, batch.id)) return false;
+    resolveStartCards(db, ctx.inbox, batch.projectId, taskIds);
+    return true;
+  }
+
+  function advanceMergeWaits(): void {
+    for (const batchId of mergeWaitBatchIds(db)) {
+      if (listWorkstreamPlaces(db, { batchId }).every((run) => isTerminal(run.state))) {
+        ctx.state.write((w) => {
+          deleteCuttingBatch(w, batchId, 'every task waiting for a merge was cancelled');
+          forgetStartSiblings(w, batchId);
+        });
+        continue;
+      }
+      if (mergeBlockers(db, batchId).length > 0) continue;
+      ctx.state.write((w) => {
+        releaseMergeWait(w, batchId);
+        // The cut begins now, so the time it has been cutting is counted from here.
+        patchBatch(w, batchId, {});
+      });
+      recut(batchId);
+    }
+  }
+
   function recut(batchId: BatchId): void {
     const batch = getBatch(db, batchId);
     if (batch.state !== BatchState.Cutting) return;
@@ -783,9 +826,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   }
 
   /**
-   * Splits the tasks by placement (one shared part, one copy part per dependency group) or, for a
-   * fix task sent with `batchId`, gives them that batch's placement. Each part is checked here; none
-   * writes.
+   * Splits the tasks by placement (one shared part, one copy part per group of tasks that share a
+   * pull request) or, for a fix task sent with `batchId`, gives them that batch's placement. Each part
+   * is checked here; none writes.
    */
   function prepare(
     project: ProjectDto,
@@ -880,7 +923,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           inCopies,
           sameStart,
           landings.titles,
-          goalPairs(inCopies, shipping),
+          startPairs(inCopies, shipping),
         ),
       ],
       placement: (task) => joinedMode.get(task.id) ?? task.workspaceMode,
@@ -951,6 +994,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           ? `Batch "${existing.title}" is the project's unfinished batch; add fix tasks to it`
           : 'The project has no unfinished batch to add these tasks to',
       );
+    if (existing && isMergeWaiting(db, existing.id))
+      throw new ConflictError(
+        `Batch "${existing.title}" waits for ${mergeBlockers(db, existing.id)
+          .map((wait) => wait.title)
+          .join(
+            ', ',
+          )} to merge, and Your folder holds one batch at a time. Cancel its tasks to start others there, or start these once it has shipped`,
+      );
     if (existing?.state === BatchState.Cutting || existing?.state === BatchState.Shipping)
       throw new ConflictError(
         `Batch "${existing.title}" is ${existing.state.toLowerCase()}; start again once it is open or has shipped`,
@@ -990,30 +1041,32 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           ...(target ?? { baseBranch: project.baseBranch, autoMerge: true }),
         });
         for (const [taskId, plan] of plans) insertRun(w, taskId, plan, inserted.id, own(taskId));
+        holdIfWaiting(w, inserted.id);
         if (shipped) setBatchNotice(w, inserted.id, shipped);
         sameStart?.batches.add(inserted.id);
         return inserted;
       },
       launch: (batch) => {
+        if (heldForMerge(batch, plans.keys())) return;
         runCut(batch, (signal) => cut(batch.id, tasks, plans, inBatch, signal, sameStart));
       },
     };
   }
 
   /**
-   * One batch per dependency group, so tasks that build on each other share a worktree and the rest
-   * run apart: each inserted CUTTING with its worktree path and its workstreams QUEUED, once every
-   * group passed the request's checks.
+   * One batch per group: tasks that build on each other or that `startLinks` join share a worktree and
+   * a pull request, and the rest run apart. Each is inserted CUTTING with its worktree path and its
+   * workstreams QUEUED, once every group passed the request's checks.
    */
   function prepareWorktrees(
     project: ProjectDto,
     tasks: readonly TaskDto[],
     sameStart: SameStart,
     landingTitles: ReadonlyMap<LandingGroupId, string>,
-    goalLinks: readonly (readonly [TaskId, TaskId])[],
+    startLinks: readonly (readonly [TaskId, TaskId])[],
   ): StartStep[] {
     if (tasks.length === 0) return [];
-    const groups = groupByDependency(tasks, landingTitles, goalLinks);
+    const groups = groupByDependency(tasks, landingTitles, startLinks);
     // Tasks that share a worktree share a pull request, so they must land alike; checked for every
     // group before any batch is made.
     const targets = groups.map((group) => sharedLanding(project, group.tasks, 'worktree'));
@@ -1045,11 +1098,13 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
             worktreePath: worktreePathFor(root, project, batchBranchName(group.title, id)),
           });
           for (const [taskId, plan] of groupPlans) insertRun(w, taskId, plan, id, own(taskId));
+          holdIfWaiting(w, id);
           if (shipped) setBatchNotice(w, id, shipped);
           sameStart.batches.add(id);
           return inserted;
         },
         launch: (batch) => {
+          if (heldForMerge(batch, groupPlans.keys())) return;
           runCut(batch, (signal) => cutWorktree(ctx, batch.id, groupPlans, signal, sameStart));
         },
       };
@@ -1369,6 +1424,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         batchId,
       });
       if (unmerged.length > 0) {
+        // A goal's task only has to wait: in a batch of its own it is held until the merge.
+        if (goal && unmerged.every((u) => u.pullRequest?.state === PrState.Open))
+          return JoinOutcome.StartFresh;
         refuse(startCards.unmergedDependencies(unmerged));
         return JoinOutcome.Done;
       }
@@ -1454,6 +1512,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     },
     recut,
     advanceCopyQueue,
+    advanceMergeWaits,
     retry(id, note, options) {
       refuseIfJoining(getWorkstreamRow(db, id).taskId);
       refuseMovedRetry(id);

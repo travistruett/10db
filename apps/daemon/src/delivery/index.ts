@@ -2,6 +2,7 @@ export { awaitsMergedDependency, finished as taskFinished, unfinishedDependencie
 export { batchBranchName, LANE_BRANCH_PREFIX, TRY_PREFIX } from './branch-name';
 export { copyJournalKey, COPY_JOURNAL_PREFIX, readCopyJournal, CopyJournal } from './copy-journal';
 export { forgetParked, stopCopyStack, wakeCopyStack, type CopyOwner } from './copy-stack-park';
+export { recordOrphanStack, sweepOrphanStacks } from './orphan-stacks';
 export { removeScratch } from './scratch-gate';
 export { seedAndInstall } from './worktree-prepare';
 export {
@@ -15,6 +16,7 @@ export { otherTasksRuns, pathsLanesCommitted } from './lane-committed';
 export { folderOwners } from './folder-owners';
 export { landBranchRange, landedRunOf, landLaneWork } from './lane-landing';
 export { laneLandingDetail, recordLanding } from './landing-record';
+export { hasLocalBase } from './base-ref';
 export {
   createBaseUpdates,
   gateNote,
@@ -41,6 +43,7 @@ export {
   PassCopyMissingError,
   passCheckout,
   refuseBeforeReady,
+  resumeReadyPasses,
   retryPassCopy,
   type PassCopyDeps,
   type PassCopyRuns,
@@ -64,6 +67,7 @@ export { createBatchStarter, type BatchStarter } from './start';
 export { keptRevertOf } from './left-out-settle';
 export { leftOut } from './batch-members';
 export { subscribeCopyQueue } from './copy-queue';
+export { mergeBlockers, subscribeMergeWaits } from './merge-wait';
 export { copySlots, type CopyHolder, type CopySlots } from './copy-slots';
 export {
   newPageTasks,
@@ -196,6 +200,7 @@ export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards, resumeRestoredBatch } from './branch-ready';
 export {
   resolveCoveredFindingCards,
+  resolveFinishedAssumptionCards,
   resolveFinishedFailedCards,
   resolveRerunFailedCards,
   resolveOverBatchCards,
@@ -212,7 +217,11 @@ export {
 } from './branch-sweep';
 export { createFinishedWorkSweep } from './finished-work-sweep';
 export { countPrunedBackups, readCleanupReport } from './cleanup-report';
-export { closeGoneMergedWorktreeCards, createHandMadeFolderLook } from './hand-made-worktrees';
+export {
+  closeGoneMergedWorktreeCards,
+  closeGoneOrphanWorktreeCards,
+  createHandMadeFolderLook,
+} from './hand-made-worktrees';
 export { undoHandMadeRemoval } from './hand-made-undo';
 export {
   batchLaunchVerdict,
@@ -222,7 +231,7 @@ export {
 } from './launch-rule';
 export { recoverBatches } from './recover';
 export { moveRetiredLandings } from './retired-landings';
-export { checkoutChanges, workstreamChanges } from './workstream-changes';
+export { checkoutChanges, MAX_CHANGES_DIFF_BYTES, workstreamChanges } from './workstream-changes';
 export {
   diffOfRanges,
   filesOfCommits,

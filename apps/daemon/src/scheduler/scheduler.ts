@@ -939,17 +939,29 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           : (byPass.get(ask.pass.id) ?? 0);
       waitForSession(ws.id, working);
     };
-    // Work the builder is watching in the UI Workbench, a pass's pages and its copy's setup, goes first
-    // after what the builder sent with Run Next: a freed lane goes to it before the background queue.
+    // App setup the builder waits on: a pass's copy setup or an onboarding repair.
+    const setsUpApp = (task: { setsUpPass: unknown; repairsProject: unknown }): boolean =>
+      task.setsUpPass !== null || task.repairsProject !== null;
+    // Work the builder is watching, a pass's pages and app setup, goes first after what the builder sent
+    // with Run Next: a freed lane goes to it before the background queue.
     const watched = (ws: WorkstreamRow): number => {
       const task = reads.task(ws.taskId);
-      return reads.passOf(task) !== undefined || task.setsUpPass !== null ? 0 : 1;
+      return reads.passOf(task) !== undefined || setsUpApp(task) ? 0 : 1;
     };
     const rank = (ws: WorkstreamRow): number => (ws.runNextAt !== null ? 0 : 1 + watched(ws));
     const line = reads.runs.toSorted((a, b) => rank(a) - rank(b) || queueOrder(a, b));
     // Open passes whose page this tick held for Your folder being off the pass's branch.
     const folderHeld = new Set<PassId>();
     for (const ws of line) {
+      // A batch held for a merge has no branch to run on, so the merge is what its runs wait for, whatever
+      // else would also hold them.
+      const merge = queueWait.dependency(reads.mergeWaits(ws.batchId), ws.batchId, (id) =>
+        reads.carded(ws.projectId, id),
+      );
+      if (merge !== null) {
+        found(ws.id, merge);
+        continue;
+      }
       // A paused account is what its runs wait for, whatever lane or folder wait also holds them. This only
       // reads the pause: `blocked`, below, is still asked for a run that reaches it, and raises the cards.
       const accountPause = opts.accounts.pauseOf(reads.project(ws.projectId).accountId);
@@ -1084,7 +1096,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           projectId: project.id,
           accountId: account.id,
           pass: inPass && { id: inPass.id, pageCap: inPass.pageCap },
-          setsUp: task.setsUpPass,
+          setup: setsUpApp(task),
           global: opts.caps.global,
           maxLanes: project.maxLanes,
           accountCap: account.laneCap,
@@ -1095,7 +1107,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         // A project's own limit is never freed by a warm session, which it does not count.
         if (
           inPass === null &&
-          task.setsUpPass === null &&
+          !setsUpApp(task) &&
           (byProject.get(project.id) ?? 0) >= project.maxLanes
         ) {
           // A copy still in line has no checkout to run in, so its holders say more than the lanes.

@@ -4,7 +4,7 @@ import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
 import { CODEX_INITIALIZE } from './codex-account-read';
 import { InitializeResponse } from './codex-protocol';
-import { stopLoginProcess } from './login-stop';
+import { stopLoginProcess, whenAborted } from './login-stop';
 import { StdioRpcError, type StdioRpc } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
 import {
@@ -140,9 +140,13 @@ export async function startCodexLogin(
     rpc.notify('initialized');
     return rpc.call('account/login/start', { type: 'chatgpt' }, LoginStartResponse);
   })();
+  const stop = whenAborted(
+    login.signal,
+    new AccountLoginError('The sign-in was stopped before it started'),
+  );
   let started: z.infer<typeof LoginStartResponse>;
   try {
-    started = await Promise.race([start, startDeadline]);
+    started = await Promise.race([start, startDeadline, stop.aborted]);
   } catch (error) {
     settle({ ok: false, message: 'The sign-in did not start.' });
     await outcome;
@@ -155,6 +159,7 @@ export async function startCodexLogin(
     throw error;
   } finally {
     startTimer.cancel();
+    stop.done();
     // Whichever of the start and its deadline lost the race must not become an unhandled rejection.
     start.catch(() => undefined);
     startDeadline.catch(() => undefined);

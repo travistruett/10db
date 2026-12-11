@@ -1,6 +1,7 @@
 import {
   OnboardingState,
   OnboardingStep,
+  OnboardingStopReason,
   type OnboardingRunDto,
   type ProjectId,
 } from '@10db/contracts';
@@ -96,7 +97,7 @@ export function onboardingEndedWords(
       };
     case OnboardingState.Failed:
       // A run the builder stopped needs no telling.
-      if (run.failure?.sentence.startsWith('You stopped it') === true) return null;
+      if (run.failure?.stopReason === OnboardingStopReason.ByYou) return null;
       return {
         title: `App setup failed for ${projectName}: ${FAILED_STEP_WORDS[run.failure?.step ?? OnboardingStep.Page]}`,
         body: run.failure?.sentence ?? 'A step failed.',

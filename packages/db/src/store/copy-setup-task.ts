@@ -6,7 +6,7 @@ import {
   type TaskId,
   type TaskInput,
 } from '@10db/contracts';
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 import { insertTask } from './tasks';
@@ -45,13 +45,7 @@ export function openCopySetupTasks(db: DbReader, passId: PassId): TaskId[] {
   return db
     .select({ id: schema.tasks.id })
     .from(schema.tasks)
-    .where(
-      and(
-        eq(schema.tasks.copySetupPassId, passId),
-        isNotNull(schema.tasks.copySetupPassId),
-        eq(schema.tasks.status, TaskStatus.Open),
-      ),
-    )
+    .where(and(eq(schema.tasks.copySetupPassId, passId), eq(schema.tasks.status, TaskStatus.Open)))
     .orderBy(desc(schema.tasks.createdAt))
     .all()
     .map((row) => row.id);

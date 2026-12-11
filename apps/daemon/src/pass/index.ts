@@ -30,6 +30,7 @@ export { joinPass, type PassJoined } from './join';
 export { livePassViews } from './live';
 export { passStartPreview } from './start-preview';
 export { createTurnFiles, openTurn, taskTurns, turnFileDiff, turnLog } from './turns';
+export { passTurnChanges } from './turn-changes';
 export { passView } from './view';
 export { holdRef, sharedRef } from './shared-hold';
 export { askShared, withdrawSharedAsks } from './shared-ask';
@@ -55,7 +56,7 @@ export { createPassCloses, type PassCloses } from './close';
 export { answerMoveToCopy, askMoveToCopy, type MoveToCopyDeps } from './move-copy';
 export { reopenSignedOffPage } from './reopen';
 export { subscribeMergedPasses } from './merged-open';
-export { openFailure, postFirstMessages } from './first-messages';
+export { openFailure } from './open-failure';
 export {
   createEditorLookup,
   createFolderOpener,

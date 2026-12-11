@@ -8,6 +8,7 @@ import {
   TaskStatus,
   WorkspaceMode,
   WorkstreamState,
+  type AutoStartHold,
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
@@ -20,6 +21,7 @@ import {
   insertTask,
   insertWorkstream,
   listInbox,
+  pageActivity,
   listWorkstreams,
   patchProject,
   patchTask,
@@ -32,7 +34,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
 import { createGit } from '../git';
-import { createAutoStartCards } from '../inbox';
+import { createAutoStartNotices } from '../inbox';
+import { createLinearStartGate, linearStartHolds } from '../linear';
 import { silentLogger } from '../log';
 import { createLanePull, createQueueWaits, createScheduler } from '../scheduler';
 import { startTaskWithPlan } from '../team';
@@ -80,6 +83,19 @@ async function pulling(
     },
   };
   const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
+  /** What each linked issue's start check answers, by issue key, and the tasks checked. */
+  const linear = { holds: new Map<string, AutoStartHold>(), checked: [] as string[] };
+  const linearGate = createLinearStartGate({
+    state: engine.state,
+    clock: engine.clock,
+    logger: silentLogger,
+    // The reporter's model run reads Linear; here each issue answers what the test set.
+    check: (taskId) => {
+      const task = getTask(engine.store.db, taskId);
+      linear.checked.push(task.title);
+      return Promise.resolve(linear.holds.get(task.external?.id ?? '') ?? null);
+    },
+  });
   const lanePull = createLanePull({
     state: engine.state,
     clock: engine.clock,
@@ -88,9 +104,10 @@ async function pulling(
     held: () => knobs.held,
     accounts: engine.accounts,
     ceiling: { reached: () => null, raise: () => undefined },
-    cards: createAutoStartCards({ state: engine.state, inbox: engine.inbox }),
+    notices: createAutoStartNotices({ state: engine.state }),
     joiningProblem: () => null,
     copyUnfit: (_project, task) => (task.title === knobs.unfit ? 'set a gate command first' : null),
+    linearGate,
     start: (task) => {
       tried.push(task.title);
       if (knobs.refuse && task.title === 'Refused') throw new Error('the checkout has changes');
@@ -122,7 +139,13 @@ async function pulling(
   return {
     knobs,
     tried,
-    file: (title: string, dependsOn: readonly TaskId[] = [], area = 'api'): TaskDto =>
+    linear,
+    file: (
+      title: string,
+      dependsOn: readonly TaskId[] = [],
+      area = 'api',
+      issue: string | null = null,
+    ): TaskDto =>
       engine.state.write((ctx) =>
         insertTask(ctx, projectId, {
           title,
@@ -131,6 +154,16 @@ async function pulling(
           rigor: Rigor.Light,
           dependsOn: [...dependsOn],
           workspaceMode: WorkspaceMode.Worktree,
+          ...(issue === null
+            ? {}
+            : {
+                external: {
+                  kind: 'linear' as const,
+                  id: issue,
+                  issueId: `issue-${issue}`,
+                  url: `https://linear.app/ampsio/issue/${issue}`,
+                },
+              }),
         }),
       ),
     tick: async (): Promise<void> => {
@@ -183,7 +216,7 @@ describe('the lane pull', () => {
     await tick();
     expect(runs()).toMatchObject([{ taskTitle: 'First', state: 'DONE' }]);
 
-    // On again, up to the day's limit of two, with one card however many ticks find it reached.
+    // On again, up to the day's limit of two, with one notice, and no card, however many ticks find it reached.
     knobs.refuse = false;
     turn(true);
     await tick();
@@ -195,7 +228,12 @@ describe('the lane pull', () => {
     const cards = listInbox(engine.store.db, { states: [InboxState.Open] }).filter((c) =>
       c.title.startsWith('Auto-start'),
     );
-    expect(cards).toHaveLength(1);
+    expect(cards).toHaveLength(0);
+    const limitNotices = pageActivity(engine.store.db, {
+      project: engine.project.id,
+      pageSize: 50,
+    }).rows.filter((r) => r.line.startsWith("Auto-start reached today's limit"));
+    expect(limitNotices).toHaveLength(1);
   });
 
   it('sends a task that can’t be a copy to Your folder and leaves it for the builder', async () => {
@@ -415,5 +453,37 @@ describe('the lane pull', () => {
     );
     await tick();
     expect(tried).toEqual(['Other', 'Dependent']);
+  });
+
+  it('waits for a linked task’s Linear check, then passes over one its issue holds', async () => {
+    const { tried, linear, file, tick, turn } = await pulling({});
+    const planned = file('Planned', [], 'api', 'AMP-110');
+    const blocked = file('Blocked', [], 'api', 'AMP-111');
+    file('Clear', [], 'api', 'AMP-112');
+    linear.holds.set('AMP-110', { planFirst: true, blockedBy: [] });
+    linear.holds.set('AMP-111', { planFirst: false, blockedBy: ['AMP-12'] });
+
+    // Each linked task's issue is read before the pull takes it, and the tasks below wait for the answer.
+    turn(true, 10);
+    await tick();
+    expect(linear.checked).toEqual(['Planned']);
+    expect(tried).toEqual([]);
+    await tick();
+    await tick();
+    expect(linear.checked).toEqual(['Planned', 'Blocked', 'Clear']);
+    expect(tried).toEqual([]);
+
+    // Held for planning first and for an open blocker; the clear one is pulled, and nothing is read again.
+    await tick();
+    expect(tried).toEqual(['Clear']);
+    expect(linear.checked).toHaveLength(3);
+    const holds = linearStartHolds(engine.store.db, [
+      getTask(engine.store.db, planned.id),
+      getTask(engine.store.db, blocked.id),
+    ]);
+    expect(Object.fromEntries(holds)).toEqual({
+      [planned.id]: { planFirst: true, blockedBy: [] },
+      [blocked.id]: { planFirst: false, blockedBy: ['AMP-12'] },
+    });
   });
 });

@@ -140,7 +140,7 @@ describe('starting in worktree mode', () => {
     expect(listBatches(h.store.db)).toHaveLength(1);
   });
 
-  it("a set with a chain and an independent task makes two batches, titled after the chain's first task", async () => {
+  it("a set with a chain and an independent task makes one batch, titled after the chain's first task", async () => {
     const alpha = h.addTask('Alpha');
     const beta = h.addTask('Beta', { areas: ['ui'], dependsOn: [alpha.id] });
     const gamma = h.addTask('Gamma');
@@ -148,23 +148,17 @@ describe('starting in worktree mode', () => {
       title: 'Beta',
       taskIds: [beta.id, alpha.id, gamma.id],
     });
-    expect(started.map((b) => [b.title, b.state])).toEqual([
-      ['Alpha', 'CUTTING'],
-      ['Gamma', 'CUTTING'],
-    ]);
+    expect(started.map((b) => [b.title, b.state])).toEqual([['Alpha', 'CUTTING']]);
     await h.jobs.idle();
-    const [chain, single] = started.map((b) => getBatch(h.store.db, b.id));
-    if (!chain || !single) throw new Error('two batches expected');
-    expect(listWorkstreams(h.store.db, { batchId: chain.id }).map((w) => w.taskId)).toEqual([
+    const batch = getBatch(h.store.db, h.only(started).id);
+    expect(listWorkstreams(h.store.db, { batchId: batch.id }).map((w) => w.taskId)).toEqual([
       beta.id,
       alpha.id,
-    ]);
-    expect(listWorkstreams(h.store.db, { batchId: single.id }).map((w) => w.taskId)).toEqual([
       gamma.id,
     ]);
-    expect([chain.state, single.state]).toEqual(['OPEN', 'OPEN']);
-    expect(chain.branch).toBe(batchBranchName('Alpha', chain.id));
-    expect(locked()).toHaveLength(2);
+    expect(batch.state).toBe('OPEN');
+    expect(batch.branch).toBe(batchBranchName('Alpha', batch.id));
+    expect(locked()).toHaveLength(1);
   });
 
   it('starts while another batch of the project is cutting or shipping', async () => {
@@ -475,12 +469,11 @@ describe('refusing a worktree cut', () => {
       title: 'gh is not installed',
     },
     {
-      name: 'a dependency is not merged',
+      name: "a dependency's batch was abandoned",
       arrange: (x) => {
-        // Done in a batch that shipped with its pull request still open; made in the database only,
-        // so the git state the row checks holds nothing of it.
+        // Made in the database only, so the git state the row checks holds nothing of it.
         const dep = x.addTask('Dep', { areas: ['ui'] });
-        const shipped = x.state.write((c) => {
+        const abandoned = x.state.write((c) => {
           const b = insertBatch(c, { projectId: x.project.id, title: 'Dep', baseBranch: 'main' });
           return transitionBatch(c, b.id, {
             to: 'OPEN',
@@ -490,15 +483,11 @@ describe('refusing a worktree cut', () => {
         const ws = x.state.write((c) =>
           insertWorkstream(c, dep.id, {
             first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-            batchId: shipped.id,
+            batchId: abandoned.id,
           }),
         );
         x.settle(ws.id, 'DONE');
-        const url = x.gh.openPr('10db/dep-0a1b2c3d');
-        x.state.write((c) => {
-          transitionBatch(c, shipped.id, { to: 'SHIPPING' });
-          transitionBatch(c, shipped.id, { to: 'SHIPPED', patch: { prUrl: url } });
-        });
+        x.state.write((c) => transitionBatch(c, abandoned.id, { to: 'ABANDONED' }));
         return Promise.resolve(x.addTask('Alpha', { dependsOn: [dep.id] }));
       },
       title: 'depend on code that is not on the base branch',

@@ -202,10 +202,12 @@ export interface PromptInput {
   /** For a QA step in the builder's folder: their running app, and whether 10db signs the browser in. */
   readonly qaBuilderApp?: { readonly appUrl: AppUrl; readonly devLogin: boolean };
   /**
-   * For a QA step in a copy whose app 10db's runtime runs: where it answers, or the sentence for why it
-   * could not be started. Absent where the step starts the app itself or the project has none.
+   * For a QA step in a copy whose app 10db's runtime holds: where it answers and whether a pass runs it, or the
+   * sentence for why there is none. Absent where the step starts the app itself or the project has none.
    */
-  readonly qaRuntimeApp?: { readonly appUrl: AppUrl } | { readonly problem: string };
+  readonly qaRuntimeApp?:
+    | { readonly appUrl: AppUrl; readonly pass: boolean }
+    | { readonly problem: string };
   /**
    * For a `feedback` action: the builder's message as the session reads it, and the thread's digest a
    * session with no conversation to resume starts from (null for one that resumes it).
@@ -635,7 +637,7 @@ const RULES = [
   '10db reviews your work in its own Review step and runs the full gate itself: never file or wait on a task to get a review by another model, to run the gate, or to ask the builder.',
   // In the brief as well as the persona: a builder's edited persona is never overwritten.
   'A task is about one pull request, design and docs included. When a design or docs change would grow past about 300 lines, stop at a coherent point so what you have stands on its own, and file each remaining section with mcp__10db__file_follow_up (one call each, a new opId): 10db parks it in the Icebox column and names this task in its description.',
-  "If the work can't go on until another task lands, file it with propose (prerequisite: true) or name the existing task, then call mcp__10db__wait_on_prerequisite and end your turn: the run waits for it and starts again from your handoff. Don't hand off just to check later whether it landed. Never ask the builder for a prerequisite: propose files it with no card. When the work you need is already committed on another lane's branch (10db/lane/<id>) that has not landed, wait on its owner by naming that branch or a commit on it in wait_on_prerequisite; never propose a task to land or recover it. A prerequisite that makes a file or command available names its exact path or command in its criteria and is done only when your own copy can see it; if after it lands you still can't, say so in your handoff instead of building without it.",
+  "If the work can't go on until another task lands, file it with propose (prerequisite: true) or name the existing task, then call mcp__10db__wait_on_prerequisite and end your turn: the run waits for it and starts again from your handoff. Don't hand off just to check later whether it landed. Never ask the builder for a prerequisite: propose files it with no card. When what is missing is the builder's to make (a plan, a spec, a product decision), propose it with needsBuilder: true instead: 10db asks the builder on one card and the run holds on it. When the work you need is already committed on another lane's branch (10db/lane/<id>) that has not landed, wait on its owner by naming that branch or a commit on it in wait_on_prerequisite; never propose a task to land or recover it. A prerequisite that makes a file or command available names its exact path or command in its criteria and is done only when your own copy can see it; if after it lands you still can't, say so in your handoff instead of building without it.",
   "A criterion you can't prove from your own copy (a live run, a real device) is not a blocker: build what you can and leave that criterion unproven; 10db asks the builder to try it once the change is in their hands.",
   'When the acceptance criteria are met and committed, end your turn.',
   HAND_OFF_RULE,
@@ -1351,8 +1353,9 @@ function qaBrowserSection(
 }
 
 /**
- * A QA step in a copy whose app 10db started: the lane browser reaches it, the step starts nothing, and where
- * the start failed it checks by reading and says what it could not drive.
+ * A QA step in a copy whose app 10db's runtime holds, one it started or the one a pass runs: the lane browser
+ * reaches it, the step starts nothing, and where there is none it checks by reading and says what it could not
+ * drive.
  */
 function runtimeAppSection(runtimeApp: NonNullable<PromptInput['qaRuntimeApp']>): string {
   const head =
@@ -1367,9 +1370,12 @@ function runtimeAppSection(runtimeApp: NonNullable<PromptInput['qaRuntimeApp']>)
       `10db could not start the app for this copy: ${why}. Your read-only shell cannot start one, so check each acceptance criterion by reading the code and its end-to-end flows, and list the criteria you could not exercise under "Not verified here", with why. Do not reject for that.`,
     ].join(' ');
   }
+  const [running, ending] = runtimeApp.pass
+    ? ["This pass's app is running", 'the pass runs it, and the builder watches it too']
+    : ["10db has started this copy's app", '10db stops it when you finish'];
   return [
     head,
-    `10db has started this copy's app, and it answers at ${runtimeApp.appUrl}. Your browser reaches that address, and only that address, besides servers this lane started. Don't start or restart the app: your shell cannot, and 10db stops it when you finish.`,
+    `${running}, and it answers at ${runtimeApp.appUrl}. Your browser reaches that address, and only that address, besides servers this lane started. Don't start or restart the app: your shell cannot, and ${ending}.`,
     "Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, ending on the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, its last page first; a flow that only looked around or could not reach the change is not named.",
     tail,
   ].join(' ');

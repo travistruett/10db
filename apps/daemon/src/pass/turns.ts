@@ -132,7 +132,7 @@ export interface PassTurnsDeps {
 }
 
 /** The commit a turn's work is compared with: the run's kept commit before it, else the tip it was kept on. */
-function comparedWith(turns: readonly PassTurnDto[], turn: PassTurnDto): string | null {
+export function comparedWith(turns: readonly PassTurnDto[], turn: PassTurnDto): string | null {
   const before = turns
     .filter((t) => t.workstreamId === turn.workstreamId && t.seq < turn.seq && t.keptSha !== null)
     .at(-1);
@@ -233,9 +233,10 @@ export function openTurn(state: StateStore, taskId: TaskId, turnId: PassTurnId):
 const TURN_DIFF_BYTES = 256 * 1024;
 
 /**
- * What one turn changed in one file, as hunks: its kept commit against the one it is compared with
- * (`comparedWith`), only `path`. A path that is not a relative one inside the project is refused (400) before
- * git is asked; a turn that kept nothing shows no hunks. Reads only.
+ * What one turn changed in one file, as hunks, from the commits `taskTurns` lists the file from: a page
+ * file's from the turn's kept commit against the one it is compared with (`comparedWith`), else a shared
+ * file's from the turn's own hold that kept it, only `path`. A path that is not a relative one inside the
+ * project is refused (400) before git is asked; a file the turn did not change shows no hunks. Reads only.
  */
 export async function turnFileDiff(
   deps: Pick<PassTurnsDeps, 'db' | 'git'>,
@@ -249,19 +250,36 @@ export async function turnFileDiff(
   const turns = listTaskTurns(deps.db, taskId);
   const turn = turns.find((t) => t.id === turnId);
   if (turn === undefined) throw new NotFoundError("This page's turn", turnId);
+  const none = { hunks: [], truncated: false };
+  const passId = passOfRun(deps.db, turn);
+  if (passId === null) return none;
   const from = comparedWith(turns, turn);
-  if (turn.keptSha === null || from === null || from === turn.keptSha)
-    return { hunks: [], truncated: false };
-  const { diff, truncated } = await deps.git.diffSince(
-    project.repoPath,
-    from,
-    turn.keptSha,
-    TURN_DIFF_BYTES,
-    { only: [path] },
-  );
-  const parsed = hunksOfPatch(diff);
-  return {
-    hunks: [...(parsed?.hunks ?? [])],
-    truncated: truncated || (parsed?.truncated ?? false),
-  };
+  const ranges: { readonly base: string; readonly head: string }[] = [];
+  if (
+    turn.keptSha !== null &&
+    from !== null &&
+    from !== turn.keptSha &&
+    pageMatcher(deps.db, project, task, passId)(path)
+  )
+    ranges.push({ base: from, head: turn.keptSha });
+  const holds = listHolds(deps.db, passId);
+  for (const { hold, change } of sharedKeptIn(turn, holds, listSharedChanges(deps.db, passId)))
+    if (change.paths.includes(path)) ranges.push({ base: `${hold.recordSha}^`, head: change.sha });
+  // The first that changed the file is the one the turn's list counted.
+  for (const { base, head } of ranges) {
+    const { diff, truncated } = await deps.git.diffSince(
+      project.repoPath,
+      base,
+      head,
+      TURN_DIFF_BYTES,
+      { only: [path] },
+    );
+    if (diff === '') continue;
+    const parsed = hunksOfPatch(diff);
+    return {
+      hunks: [...(parsed?.hunks ?? [])],
+      truncated: truncated || (parsed?.truncated ?? false),
+    };
+  }
+  return none;
 }

@@ -896,6 +896,19 @@ export function waitingOnBaseHead(key: string): string | null {
   return key.startsWith(prefix) ? key.slice(prefix.length) : null;
 }
 
+/** A job the base fails as the pull request does, and what its log there says is wrong, if it says. */
+const BaseMatchedJob = z.object({ job: z.string(), cause: z.string().nullable() });
+export type BaseMatchedJob = z.infer<typeof BaseMatchedJob>;
+
+/** The matched jobs as one phrase, naming at most three. */
+const namedJobs = (matched: readonly BaseMatchedJob[]): string => {
+  const names = matched.map((m) => m.job);
+  const shown =
+    names.length > 3 ? [...names.slice(0, 2), `${String(names.length - 2)} more jobs`] : names;
+  const last = shown.at(-1) ?? '';
+  return shown.length < 2 ? last : `${shown.slice(0, -1).join(', ')} and ${last}`;
+};
+
 /** What is stored of a pull request head that waits on a base that is not green. */
 export interface WaitingOnBaseRecord {
   /** Epoch milliseconds when the watch first saw the head failing like the base. */
@@ -905,6 +918,8 @@ export interface WaitingOnBaseRecord {
   readonly asked: boolean;
   /** The wait outlived its hour and goes on for the fix task of the base. */
   readonly fixing: boolean;
+  /** The jobs last seen failing on the base as on this head. */
+  readonly matched: readonly BaseMatchedJob[];
 }
 
 /** Reads a stored waiting-on-base notice's record; null when it has none or cannot be read. */
@@ -913,10 +928,12 @@ export function waitingOnBaseRecord(notice: Notice): WaitingOnBaseRecord | null 
   try {
     const parsed: unknown = JSON.parse(notice.record);
     if (typeof parsed !== 'object' || parsed === null) return null;
-    const { since, checks, asked, fixing } = parsed as Record<string, unknown>;
+    const { since, checks, asked, fixing, matched } = parsed as Record<string, unknown>;
     if (typeof since !== 'number' || !Array.isArray(checks)) return null;
     if (!checks.every((c): c is string => typeof c === 'string')) return null;
-    return { since, checks, asked: asked === true, fixing: fixing === true };
+    // A record without the matched jobs still says what the head waits on.
+    const jobs = z.array(BaseMatchedJob).catch([]).parse(matched);
+    return { since, checks, asked: asked === true, fixing: fixing === true, matched: jobs };
   } catch {
     return null;
   }
@@ -926,13 +943,22 @@ export const waitingOnBaseNotice = (
   head: string,
   base: string,
   record: WaitingOnBaseRecord,
-): Notice => ({
-  key: waitingOnBaseKey(head),
-  tone: 'info',
-  line: `Failing checks are not green on ${base} either; 10db started no fix and waits for ${base}`,
-  body: `${record.checks.map((c) => `"${c}"`).join(', ')} failed here and ${record.checks.length === 1 ? 'is' : 'are'} not green on ${base} (failing, cancelled or still running there), so 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still failing after an hour, 10db starts one fix task for ${base} that every waiting pull request shares; a check only cancelled or still running there by then counts as this pull request's own.`,
-  record: JSON.stringify(record),
-});
+): Notice => {
+  const { matched } = record;
+  const found =
+    matched.length === 0
+      ? `Failing checks are not green on ${base} either`
+      : `${namedJobs(matched)} also ${matched.length === 1 ? 'fails' : 'fail'} on ${base}`;
+  const causes = matched.flatMap((m) => (m.cause === null ? [] : [`- ${m.job}: ${m.cause}`]));
+  const said = causes.length === 0 ? '' : `\n\nWhat ${base} says is wrong:\n${causes.join('\n')}`;
+  return {
+    key: waitingOnBaseKey(head),
+    tone: 'info',
+    line: `${found}; 10db started no fix and waits for ${base}`,
+    body: `${record.checks.map((c) => `"${c}"`).join(', ')} failed here and ${record.checks.length === 1 ? 'is' : 'are'} not green on ${base} (failing, cancelled or still running there), so 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still failing after an hour, 10db starts one fix task for ${base} that every waiting pull request shares; a check only cancelled or still running there by then counts as this pull request's own.${said}`,
+    record: JSON.stringify(record),
+  };
+};
 
 /** A check this pull request leaves to the CI fix of another one, the lead. */
 const SharedFixWait = z.object({
@@ -1199,10 +1225,16 @@ export const updateNotices = {
       resolved.length === 0
         ? ''
         : `\n\nThe merge settled these conflicts itself:\n${listPaths(resolved.map((r) => r.path))}`;
+    // The wait this merge ends is still on the batch, with the jobs it matched on the base.
+    const matched = batch.notices.flatMap((notice) =>
+      waitingOnBaseHead(notice.key) === null ? [] : (waitingOnBaseRecord(notice)?.matched ?? []),
+    );
+    const failed =
+      matched.length === 0 ? `checks ${base} failed too` : `${namedJobs(matched)} as ${base} did`;
     return {
       key: NOTICE_KEY.update,
       tone: 'info',
-      line: `10db merged ${base} into the pull request, which failed checks ${base} failed too`,
+      line: `10db merged ${base} into the pull request, which failed ${failed}`,
       body: `The pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} failed required checks that ${base} failed as well, so 10db started no fix. ${base} passes them again, so 10db merged ${base} into its branch, checked the result as it checks work before it ships, and pushed it: its checks now run on a head that holds the fix.${settled}`,
     };
   },

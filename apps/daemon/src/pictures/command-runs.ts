@@ -10,7 +10,7 @@ import {
   type ProjectDto,
   type ProjectId,
 } from '@10db/contracts';
-import { getAppSetting, getProject, setAppSetting, type TendbDatabase } from '@10db/db';
+import { getAppSetting, setAppSetting, type TendbDatabase } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -24,7 +24,10 @@ import { browserDir } from './storage-state';
 
 /** How a run went; the time is the recorder's. */
 export type CommandOutcome = Omit<CommandRunDto, 'at' | 'step' | 'sha'> &
-  Partial<Pick<CommandRunDto, 'step' | 'sha'>>;
+  Partial<Pick<CommandRunDto, 'step' | 'sha'>> & {
+    /** The project's app address as the command started: a change landing meanwhile is not what it ran. */
+    readonly appUrl: string | null;
+  };
 
 export type CommandRecorder = (
   projectId: ProjectId,
@@ -54,7 +57,7 @@ export function createCommandRecorder(
   /** Called once a run is kept, so what reads the runs can read them again. */
   onRecorded?: (projectId: ProjectId) => void,
 ): CommandRecorder {
-  return (projectId, intent, command, outcome) => {
+  return (projectId, intent, command, { appUrl, ...outcome }) => {
     try {
       state.write((ctx) => {
         setAppSetting(ctx, keyOf(projectId, intent), {
@@ -64,7 +67,7 @@ export function createCommandRecorder(
           step: outcome.step ?? null,
           sha: outcome.sha ?? null,
           at: ctx.now,
-          commandHash: hashOf(intent, command, getProject(ctx.tx, projectId).appUrl),
+          commandHash: hashOf(intent, command, appUrl),
         });
       });
       onRecorded?.(projectId);

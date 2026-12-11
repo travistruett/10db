@@ -57,6 +57,10 @@ const NOTICE_TYPES = [
   { name: 'hand-made-removed', matches: startsWith('hand-made-removed:') },
   { name: 'hand-made-spotlight-done', matches: startsWith('hand-made-spotlight-done:') },
   { name: 'flaky-check', matches: startsWith('flaky-check:') },
+  // `docker-needed:` is a different prefix: that note asks whether Docker turns on, so it stays a card.
+  { name: 'docker-on', matches: startsWith('docker-on:') },
+  { name: 'auto-start-limit', matches: startsWith('auto-start-limit:') },
+  { name: 'gatekeeper-scan', matches: startsWith('machine-gatekeeper-scan') },
   {
     // A report card shares the prefix: only the failed run's card, which has no answer, is a notice.
     name: 'radar-run-failed',

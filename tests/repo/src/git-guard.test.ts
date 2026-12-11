@@ -18,7 +18,8 @@ import { repoRoot } from './workspace';
 
 const HOOK = resolve(repoRoot, '.claude/hooks/git-guard.mjs');
 
-type Outcome = 'allow' | 'deny' | 'ask' | 'warn';
+// `allow` is no output at all; `approve` is a Codex PermissionRequest answered with allow.
+type Outcome = 'allow' | 'deny' | 'ask' | 'warn' | 'approve';
 /** A command the guard judges, the outcome it must give, and a name for the case. */
 type Row = readonly [name: string, command: string, expected: Outcome];
 
@@ -57,8 +58,9 @@ afterAll(() => {
 function runHook(
   stdin: string,
   env: Record<string, string> = {},
+  args: readonly string[] = [],
 ): { outcome: Outcome; reason: string; exit: number | null } {
-  const result = spawnSync(process.execPath, [HOOK], {
+  const result = spawnSync(process.execPath, [HOOK, ...args], {
     input: stdin,
     encoding: 'utf8',
     env: { PATH: process.env['PATH'] ?? '', ...env },
@@ -71,9 +73,17 @@ function runHook(
       permissionDecision?: 'deny' | 'ask';
       permissionDecisionReason?: string;
       additionalContext?: string;
+      decision?: { behavior: 'allow' | 'deny'; message?: string };
     };
   };
   const specific = parsed.hookSpecificOutput ?? {};
+  if (specific.decision) {
+    return {
+      outcome: specific.decision.behavior === 'allow' ? 'approve' : 'deny',
+      reason: specific.decision.message ?? '',
+      exit: result.status,
+    };
+  }
   if (specific.permissionDecision) {
     return {
       outcome: specific.permissionDecision,
@@ -656,13 +666,24 @@ describe("git guard with another session's work already staged", TABLE, () => {
     expect(runHook(bash("git add a.ts && git commit -m 'x'", dirty)).reason).toContain('other.ts');
   });
 
-  it('reads the index from where a relative cd leads, CDPATH or not', () => {
+  it('judges the index where a cd leads only when CDPATH cannot redirect it', () => {
     // A retry: src/c.ts is already staged, and the command adds it again from inside src/.
     const retry = makeRepo(['src/c.ts']);
     try {
-      expect(runHook(bash("cd src && git add c.ts && git commit -m 'x'", retry.dir)).outcome).toBe(
-        'allow',
+      const rest = "git add c.ts && git commit -m 'x'";
+      const sibling = join(retry.dir, 'sibling');
+      mkdirSync(sibling);
+      expectOutcomes(
+        [
+          ['cd ./name is followed', `cd ./src && ${rest}`, 'allow'],
+          ['cd name may land elsewhere', `cd src && ${rest}`, 'ask'],
+          ['a script after cd name', `cd src && bash -c "${rest}"`, 'ask'],
+          ['nothing added, wherever it runs', "cd src && git commit -m 'x'", 'deny'],
+          ['a pathspec commit needs no index', "cd src && git commit -m 'x' -- c.ts", 'allow'],
+        ],
+        retry.dir,
       );
+      expectOutcomes([['cd ../name is followed', `cd ../src && ${rest}`, 'allow']], sibling);
     } finally {
       retry.remove();
     }
@@ -722,7 +743,7 @@ describe('git guard finishing a merge that stopped on conflicts', TABLE, () => {
           ['one conflicted path left out', `git add a.ts && ${subject}`, 'deny'],
           ['no path named', subject, 'deny'],
           ['only the clean path named', `git add incoming.ts && ${subject}`, 'deny'],
-          ['from a subdirectory', `cd src && git add ../a.ts c.ts && ${subject}`, 'allow'],
+          ['from a subdirectory', `cd ./src && git add ../a.ts c.ts && ${subject}`, 'allow'],
         ],
         repo.dir,
       );
@@ -986,6 +1007,26 @@ describe('git guard in an agent worktree beside the checkout', TABLE, () => {
     expect
       .soft(own.reason, 'own worktree: git checkout -- .')
       .toContain('git show <ref>:./<path> > <path>');
+  });
+
+  // Codex asks about every restore by prefix rule, then asks the PermissionRequest hook. In a
+  // sub-agent the hook approves only the discard the Claude guard lets through.
+  it('approves a Codex sub-agent discarding named files in its own worktree, and nothing else', () => {
+    const request = (command: string, cwd: string, extra: Record<string, unknown> = {}) =>
+      runHook(
+        bash(command, cwd, { hook_event_name: 'PermissionRequest', ...extra }),
+        { CLAUDE_PROJECT_DIR: checkout.dir },
+        ['--codex'],
+      ).outcome;
+    const sub = { agent_id: 'a1' };
+    expect.soft(request('git restore a.ts', agent, sub), 'own worktree').toBe('approve');
+    expect
+      .soft(request('git checkout -- a.ts', agent, sub), 'own worktree, checkout')
+      .toBe('approve');
+    expect.soft(request('git restore a.ts', checkout.dir, sub), 'the checkout').toBe('deny');
+    expect.soft(request('git restore .', agent, sub), 'the whole tree').toBe('deny');
+    expect.soft(request('curl https://example.com', agent, sub), 'not git').toBe('allow');
+    expect.soft(request('git restore a.ts', agent), 'main session').toBe('allow');
   });
 
   // A cd the guard can read, joined by `&&` so a failed cd stops the line before git, is followed:
@@ -1326,6 +1367,124 @@ describe('git guard judging a push in the directory the command runs in', TABLE,
   });
 });
 
+// The rules guard this repository: the checkout and its worktrees, which share one git directory.
+// CLAUDE_PROJECT_DIR names it, as it does when Claude Code runs the hook. Git that certainly runs
+// in another repository is not judged; anywhere the guard can't tell still is.
+describe('git guard in a command that runs in another repository', TABLE, () => {
+  let layout: string;
+  let checkout: ThrowawayRepo;
+  let other: ThrowawayRepo;
+  let worktree: string;
+
+  const onMain = (name: string): ThrowawayRepo => {
+    const repo = createThrowawayRepo('10db-guard', join(layout, name));
+    repo.stage('a.ts', 'x\n');
+    repo.commit('seed');
+    repo.git('branch', '-m', 'main');
+    return repo;
+  };
+
+  beforeAll(() => {
+    layout = mkdtempSync(join(tmpdir(), '10db-guard-repo-'));
+    checkout = onMain('10db');
+    other = onMain('other');
+    worktree = join(layout, 'lanes', 'one');
+    checkout.git('worktree', 'add', '-q', '-b', 'feat/one', worktree);
+  });
+
+  afterAll(() => {
+    rmSync(layout, { recursive: true, force: true });
+  });
+
+  // OTHER, MAIN and WT stand for the other repository, this checkout and its worktree.
+  const expectIn = (rows: readonly (readonly [string, string, string, Outcome])[]): void => {
+    const place = (text: string): string =>
+      text
+        .replaceAll('OTHER', other.dir)
+        .replaceAll('MAIN', checkout.dir)
+        .replaceAll('WT', worktree);
+    for (const [name, command, from, expected] of rows) {
+      const { outcome } = runHook(bash(place(command), place(from)), {
+        CLAUDE_PROJECT_DIR: checkout.dir,
+      });
+      expect.soft(outcome, `${name}: ${command} from ${from}`).toBe(expected);
+    }
+  };
+
+  it('lets git that runs in another repository through', () => {
+    expectIn([
+      ['git -C', 'git -C OTHER push origin main', 'MAIN', 'allow'],
+      ['cd', 'cd OTHER && git push origin main', 'MAIN', 'allow'],
+      ['the session directory', 'git push origin main', 'OTHER', 'allow'],
+      ['a script after a cd', "cd OTHER && bash -c 'git push origin main'", 'MAIN', 'allow'],
+      ['another rule', 'git -C OTHER reset --hard', 'MAIN', 'allow'],
+    ]);
+  });
+
+  // Codex names no project directory; the project is the checkout the guard script lives in.
+  it('takes the guard’s own checkout as the project under Codex', () => {
+    const codex = (cwd: string) =>
+      runHook(bash('git push origin main', cwd, { agent_id: 'a1' }), {}, ['--codex']).outcome;
+    expect.soft(codex(other.dir), 'another repository').toBe('allow');
+    expect.soft(codex(repoRoot), 'the guard’s checkout').toBe('deny');
+  });
+
+  it('judges git in this repository, and git it cannot place, as before', () => {
+    expectIn([
+      ['the checkout', 'git push origin main', 'MAIN', 'ask'],
+      ['a worktree', 'git push origin main', 'WT', 'ask'],
+      ['git -C a worktree from elsewhere', 'git -C WT push origin main', 'OTHER', 'ask'],
+      ['git -C a missing directory', 'git -C /no/such push origin main', 'OTHER', 'ask'],
+      ['git -C a variable', 'git -C $D push origin main', 'OTHER', 'ask'],
+      ['cd to a path it cannot read', 'cd ~/x && git push origin main', 'OTHER', 'ask'],
+      ['a cd that may not run', 'true || cd MAIN; git push origin main', 'OTHER', 'ask'],
+      [
+        'an exported GIT_DIR',
+        'export GIT_DIR=MAIN/.git && git -C OTHER push origin main',
+        'MAIN',
+        'ask',
+      ],
+      [
+        'a wrapper that moves a script',
+        "env -C MAIN bash -c 'git push origin main'",
+        'OTHER',
+        'ask',
+      ],
+      [
+        'config that reaches every repository',
+        'git -C OTHER config --global core.hooksPath /x',
+        'MAIN',
+        'deny',
+      ],
+      [
+        'config that GIT_CONFIG points at this repository',
+        'GIT_CONFIG=MAIN/.git/config git -C OTHER config core.hooksPath /x',
+        'MAIN',
+        'deny',
+      ],
+    ]);
+  });
+
+  it('judges git after the shell may have left the other repository', () => {
+    expectIn(
+      [
+        ['a subshell over lines', '(\n  cd OTHER\n  git pull\n)\ngit push origin main'],
+        ['a subshell closed after a ;', '(cd OTHER; git pull;); git push origin main'],
+        [
+          'a substitution sent to the background',
+          'cd OTHER && echo $(date) & git push origin main',
+        ],
+        [
+          'an if body that may not run',
+          'if false; then\n  true\n  cd OTHER\nfi\ngit push origin main',
+        ],
+        ['a group that is piped away', '{\n  cd OTHER\n} | cat\ngit push origin main'],
+        ['an || after a cd that may not run', 'false && cd OTHER && true || git push origin main'],
+      ].map(([name = '', command = '']) => [name, command, 'MAIN', 'ask'] as const),
+    );
+  });
+});
+
 // The repository squash-merges, so a merged branch is never an ancestor of main and only `-D`
 // deletes it. A branch whose pull request merged and whose tip is that pull request's head commit
 // loses nothing, so deleting it doesn't ask. A fake `gh` on PATH answers from FAKE_GH_OUT.
@@ -1583,6 +1742,26 @@ describe('git guard inside a subagent', TABLE, () => {
         'agent_type without agent_id',
       )
       .toBe('ask');
+  });
+
+  // Codex runs the guard with --codex. Codex rejects an ask, so a sub-agent gets the Claude
+  // subagent's deny; the main session gets nothing, so Codex's own rules prompt as before.
+  it('gives a Codex sub-agent the same deny and leaves the Codex main session to Codex', () => {
+    const project = { CLAUDE_PROJECT_DIR: clean };
+    const codex = (command: string, extra: Record<string, unknown>) =>
+      runHook(bash(command, clean, extra), project, ['--codex']);
+    for (const command of ['git push origin main', 'git reset --hard HEAD', 'git stash']) {
+      const claude = runHook(bash(command, clean, { agent_id: 'a1' }), project);
+      const { outcome, reason } = codex(command, { agent_id: 'a1', agent_type: 'worker' });
+      expect.soft(outcome, `sub-agent: ${command}`).toBe('deny');
+      expect.soft(reason, `sub-agent reason: ${command}`).toBe(claude.reason);
+      expect.soft(codex(command, {}).outcome, `main session: ${command}`).toBe('allow');
+    }
+    expect.soft(codex('git add -A', { agent_id: 'a1' }).outcome, 'a deny stays').toBe('deny');
+    expect.soft(codex('git add -A', {}).outcome, 'main session: a deny').toBe('allow');
+    expect
+      .soft(codex('pnpm vitest run | tail -5', { agent_id: 'a1' }).outcome, 'a warn')
+      .toBe('allow');
   });
 });
 

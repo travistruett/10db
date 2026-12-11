@@ -171,6 +171,7 @@ export function createAppStart(deps: AppStartDeps): AppStart {
         deps.ran?.(project.id, AppCommandIntent.Start, project.appStartCommand, {
           ...run,
           where: CommandRunPlace.Folder,
+          appUrl: project.appUrl,
         });
     };
 

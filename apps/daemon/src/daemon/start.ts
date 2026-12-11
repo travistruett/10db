@@ -64,6 +64,8 @@ import {
   harnessesOf,
   SecondOpinionState,
   OnboardingState,
+  OnboardingStopReason,
+  BrowserState,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -182,6 +184,7 @@ import {
   createConventionReader,
   createLinearReconciler,
   createLinearReporter,
+  createLinearStartGate,
   loopLinkHolderOf,
   queueIssueCheck,
   rereadLoopRuns,
@@ -308,6 +311,7 @@ import {
   resumeRestoredBatch,
   moveRetiredLandings,
   createPassCopyRuns,
+  resumeReadyPasses,
   openPass,
   retryPassCopy,
   readPnpmVersion,
@@ -318,6 +322,7 @@ import {
   keptRoot,
   closeFinishedSkippedCards,
   resolveCoveredFindingCards,
+  resolveFinishedAssumptionCards,
   resolveFinishedFailedCards,
   resolveRerunFailedCards,
   resolveOverBatchCards,
@@ -325,6 +330,7 @@ import {
   settleLeftOutByReviewCards,
   runSecondReviews,
   closeGoneMergedWorktreeCards,
+  closeGoneOrphanWorktreeCards,
   countPrunedBackups,
   createFinishedWorkSweep,
   createHandMadeFolderLook,
@@ -337,6 +343,7 @@ import {
   settleClosedPass,
   copyIdForBatch,
   subscribeCopyQueue,
+  subscribeMergeWaits,
   subscribeKeptWorkLanding,
   subscribeLaneBranchSweep,
   subscribePassSettles,
@@ -348,6 +355,7 @@ import {
   networkCall,
   raiseSkippedCard,
   skipFollowUpStarter,
+  sweepOrphanStacks,
   sweepUnlistedRuns,
   taskChangedFiles,
   templatesRoot,
@@ -370,8 +378,7 @@ import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
   ACCOUNT_NAMES_VERIFIED_ON,
-  AgentState,
-  AgentTool,
+  type AgentTool,
   CODEX_VERIFIED_ON,
   ModelNotLaunchableError,
   sessionConfigDir,
@@ -391,7 +398,7 @@ import {
   type ResolvedTools,
   projectAgentOf,
   type AccountAgent,
-  HARNESS_TRAITS,
+  toolReadyOn,
 } from '../environment';
 import { outboundFetch } from '../outbound';
 import {
@@ -432,7 +439,7 @@ import {
   clearPictureSignInCard,
   createAutoCeilingAnswers,
   createAutoCeilingCards,
-  createAutoStartCards,
+  createAutoStartNotices,
   createGuardrailAnswers,
   createInboxService,
   createCreditsCard,
@@ -798,7 +805,6 @@ import {
   createRepair,
   leftoversOf,
   onboardingTools,
-  STOPPED_SENTENCE,
   watchStacks,
   type Onboarding,
 } from '../onboarding';
@@ -3536,6 +3542,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
       resolveFinishedFailedCards(state.db, inbox);
+      resolveFinishedAssumptionCards(state.db, inbox);
       resolveRerunFailedCards(state.db, inbox);
       resolveCoveredFindingCards(state.db, inbox);
       // A fix task that was cancelled leaves its run's checks with no attempt: that run raises its card now.
@@ -3605,8 +3612,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const closedAtStart =
     closeFinishedSkippedCards(state.db, inbox) +
     closeGoneMergedWorktreeCards(state.db, inbox) +
+    closeGoneOrphanWorktreeCards(state.db, inbox) +
     resolveOverBatchCards(state.db, inbox) +
     resolveFinishedFailedCards(state.db, inbox) +
+    resolveFinishedAssumptionCards(state.db, inbox) +
     resolveRerunFailedCards(state.db, inbox) +
     resolveCoveredFindingCards(state.db, inbox) +
     accounts.closeIdleStartCards(waitsToStart) +
@@ -3645,16 +3654,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     paused: (id) => accountPauses.pausedFor(id) !== null,
     scratchRoot: tmpdir(),
-    toolReady: (harness) => {
-      switch (HARNESS_TRAITS[harness].tool) {
-        case AgentTool.Codex: {
-          const status = opts.agents?.statuses().find((s) => s.tool === AgentTool.Codex);
-          return status?.state === AgentState.Ready && status.path !== null;
-        }
-        case AgentTool.Claude:
-          return true;
-      }
-    },
+    toolReady: (harness) => toolReadyOn(opts.agents, harness),
   };
   const answerWriter = createAnswerWriter(projectQuestions);
   sessionJudge = createSessionJudge(projectQuestions);
@@ -3773,7 +3773,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     copyName,
     statusAt: appStatusAt,
   };
-  // Every copy app that is not a pass's runs here: a task's Preview, a lane's pictures, a command test.
+  // Every copy app that is not a pass's runs here: a task's Preview, a lane's pictures, a command test. A pass's
+  // task is held on the app its pass runs.
   const copyAppRuntime = createAppRuntime({
     delivery: { ...delivery, logger: logger.child({ component: 'app-runtime' }) },
     dataDir: opts.dataDir,
@@ -3792,6 +3793,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             },
           )
         : null,
+    // Asked only at a hold, by which time the pass apps below exist.
+    passLedger: (passId) => passApps.ledgerPath(passId),
   });
   appRuntime = copyAppRuntime;
   // The command test: the project's start, sign-in and teardown, in a copy made for it and removed.
@@ -4149,7 +4152,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     logger: logger.child({ component: 'base-red' }),
   });
+  // A profile copy's stack left by a Docker outage goes once the engine answers: now, then on that minute.
+  const orphanSweeps = new AbortController();
+  let sweepingOrphans = false;
+  const sweepOrphans = (): void => {
+    if (sweepingOrphans) return;
+    sweepingOrphans = true;
+    void sweepOrphanStacks(delivery, orphanSweeps.signal)
+      .catch((error: unknown) => {
+        logger.warn({ err: error }, 'left copy stacks not swept');
+      })
+      .finally(() => {
+        sweepingOrphans = false;
+      });
+  };
+  sweepOrphans();
   let copyRecheck = clock.setTimeout(function recheckCopies() {
+    sweepOrphans();
     try {
       shipper.recheckCopies();
       passCloses.recheck();
@@ -4239,6 +4258,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // recovery left a waiting copy as it was, so one whose room opened while the daemon was down goes on.
   const unsubscribeCopyQueue = subscribeCopyQueue(bus, starter);
   starter.advanceCopyQueue();
+  // A batch held for a merge is cut once the merge is read, and once now, for one read while the
+  // daemon was down.
+  const unsubscribeMergeWaits = subscribeMergeWaits(bus, starter);
+  starter.advanceMergeWaits();
   // A pass that closes unsettled gets its Move card, and each closed pass is looked at again; a
   // started task's saved work goes once its work lands.
   const unsubscribePassSettles = subscribePassSettles(bus, delivery);
@@ -4465,28 +4488,29 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       deliver: (taskId, messageId, how) => createdRunner.deliverMessage(taskId, messageId, how),
     },
   });
-  const { appMcpPlan, projectMcpServers, ...trust } = createTrustServices({
-    state,
-    precedents,
-    builderHome,
-    laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
-    worktreeBase: worktreeRoot,
-    login: {
-      configDir: () => launcher.loginConfigDir(),
-      codexHome: () => launcher.loginCodexHome(),
-    },
-    laneSandbox,
-    adapter,
-    judge,
-    log: logger.child({ component: 'trust' }),
-    loginEnv: () => launcher.projectEnv(),
-  });
+  const { appMcpPlan, signInPlans, projectMcpServers, connectorsOff, ...trust } =
+    createTrustServices({
+      state,
+      precedents,
+      builderHome,
+      laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
+      worktreeBase: worktreeRoot,
+      login: {
+        configDir: () => launcher.loginConfigDir(),
+        codexHome: () => launcher.loginCodexHome(),
+      },
+      laneSandbox,
+      adapter,
+      judge,
+      log: logger.child({ component: 'trust' }),
+      loginEnv: () => launcher.projectEnv(),
+    });
   const mcpSignIns = createMcpSignIns({
     state,
     adapter,
     launcher,
     clock,
-    plan: appMcpPlan,
+    plans: signInPlans,
     logger: logger.child({ component: 'mcp-sign-ins' }),
   });
   const linearSignIns = createLinearSignIns({
@@ -4494,6 +4518,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     plan: appMcpPlan,
     mcpSignIns,
     connectorNames: (account) => adapter.cachedConnectorNames?.(account),
+    connectorsOff,
   });
   const figmaSignIns = createFigmaSignIns({
     state,
@@ -4715,7 +4740,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         return;
       }
       // A run the builder stopped leaves no card: it only closes an earlier outcome's.
-      const stopped = run.failure?.sentence === STOPPED_SENTENCE;
+      const stopped = run.failure?.stopReason === OnboardingStopReason.ByYou;
       if (
         run.state === OnboardingState.Proved ||
         (run.state === OnboardingState.Failed && !stopped)
@@ -4727,6 +4752,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       runtime: copyAppRuntime,
       leftovers: (copy) => leftoversOf({ lsof: runLsof, engine: delivery.copyContainers }, copy),
       stacks: (roots) => watchStacks(delivery.copyContainers, roots),
+      browserRefused: () => browserHost?.status().state === BrowserState.Refused,
       clock,
     }),
   });
@@ -5076,9 +5102,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         autoCeilingCards.raise(projectId, waiting);
       },
     },
-    cards: createAutoStartCards({ state, inbox }),
+    notices: createAutoStartNotices({ state }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
     copyUnfit: (project, task) => starter.copyUnfit(project, task),
+    linearGate: createLinearStartGate({
+      state,
+      clock,
+      logger: logger.child({ component: 'linear-start' }),
+      check: (taskId) => linearReporter.startCheck(taskId),
+    }),
     // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.
     start: (task) => {
       const own = { selfStarted: true, pulled: true };
@@ -5095,6 +5127,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     inbox,
     logger: logger.child({ component: 'sign-in-repair' }),
+    appPreviewHealth: (projectId) => appPreviewHealth.read(projectId),
     // 10db started it by itself, so its run counts toward, and waits at, the daily ceiling.
     begin: (taskId) => {
       const task = getTask(db, taskId);
@@ -5782,20 +5815,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const port = (server.address() as AddressInfo).port;
   listenPort = port;
   listening.resolve(port);
-  // A pass whose copy was ready has no app running after a restart: each starts again, keeping its port when
-  // free, and its sign-in and first page are checked again.
-  // A copy whose app waits on Work It Out is checked only once it can pick its app up.
-  for (const pass of listLivePasses(state.db)) {
-    if (pass.copy.state !== PassCopyState.Ready) continue;
-    if (pass.copy.wait?.kind === PassCopyWaitKind.WorkItOut) {
-      passCopies.pickUp(pass.id);
-      continue;
-    }
-    // The draft a pass ran is its own; the project's file stands in for it once it is merged.
-    const draft = onboarding.passDraft(pass.projectId);
-    if (draft !== null) passApps.useDraft(pass.id, draft);
-    passCopies.verify(pass.id);
-  }
+  resumeReadyPasses(state.db, { apps: passApps, runs: passCopies, onboarding });
   // A move the restart interrupted finishes now that the server answers; its starts were held meanwhile.
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;
@@ -5966,8 +5986,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const loginStopped = accountService.stop().catch((error: unknown) => {
         logger.warn({ err: error }, 'could not stop the sign-in');
       });
+      // An account probe under way gives up on its agent, so the waits on `preparer.idle()` below stay short.
+      preparer.stop();
       unsubscribeShip();
       unsubscribeCopyQueue();
+      unsubscribeMergeWaits();
       unsubscribeLinearEvents();
       unsubscribeIssueMatches();
       unsubscribePassSettles();
@@ -5994,6 +6017,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       copyRecheck.cancel();
       await projectFiles.stop();
       baseRedFetches.abort();
+      orphanSweeps.abort();
       reviewCardSweep.cancel();
       await pictures?.stop();
       await appStart?.stop();

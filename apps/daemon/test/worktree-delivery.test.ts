@@ -196,10 +196,15 @@ describe('worktree mode through the daemon', () => {
     });
     const before = snapshot();
 
-    const started = await api.post(`/projects/${project.id}/batches`, BatchStartResult, {
-      title: 'Three widgets',
-      taskIds: tasks.map((t) => t.id),
-    });
+    // One start each: tasks started together would share a copy.
+    const started: BatchDto[] = [];
+    for (const task of tasks)
+      started.push(
+        ...(await api.post(`/projects/${project.id}/batches`, BatchStartResult, {
+          title: task.title,
+          taskIds: [task.id],
+        })),
+      );
     expect(started.map((b) => b.state)).toEqual(['CUTTING', 'CUTTING', 'CUTTING']);
     expect(started.map((b) => b.title).sort()).toEqual([...TITLES]);
 
@@ -330,10 +335,11 @@ describe('holding a queued task in worktree mode', () => {
     // One lane: Alpha runs and Beta waits for it, queued in a worktree of its own.
     const { api, project, tasks, request, answerQuestions } = await start('true', 1);
     const main = remote.repo.path;
-    await api.post(`/projects/${project.id}/batches`, BatchStartResult, {
-      title: 'Widgets',
-      taskIds: tasks.slice(0, 2).map((t) => t.id),
-    });
+    for (const task of tasks.slice(0, 2))
+      await api.post(`/projects/${project.id}/batches`, BatchStartResult, {
+        title: task.title,
+        taskIds: [task.id],
+      });
     const queued = await waitForAsync(async () => {
       const batches = await api.get(`/projects/${project.id}/batches`, z.array(BatchDto));
       const runs = await api.get('/workstreams', z.array(WorkstreamSummaryDto));

@@ -64,7 +64,12 @@
   an `ActivityPageDto` from `pageActivity` (`packages/db/src/store/activity.ts`): notices newest first, a repeat of
   one key, project and task within 10 minutes folded into one row with a count (`groupNotices`). A project's page
   includes its tasks' notices. It reads the events table, so it needs no migration.
-- At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the 16 kinds that are notices
+- Three updates that were cards are notices: Docker turned on by 10db (`postDockerOnNotice`, key `docker-on:<project>`;
+  Settings › Sandbox turns it off, and a notice has no Turn It Off action, as that would need a new decision rule and
+  undo move), Auto-start reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the
+  Gatekeeper scan tip (`load/gatekeeper-card.ts`, an app notice once per install; a notice carries no link, so it
+  names the Privacy & Security pane in words). The Docker-needed card stays an ask.
+- At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the 19 kinds that are notices
   now, one write each, with the reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
   body or option count where an ask shares the prefix. A new notice kind that replaces a card adds a row and a
   near-miss row to its table.
@@ -114,6 +119,12 @@
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`
   writes and the card closes) or, with none open, records the same verdict itself. A hash that is no longer current is
   a `ConflictError`.
+- A question card whose lane went ahead on an option (`detail.assumedOption`) is resolved by `resolveFinishedAssumptionCards`
+  (`delivery/stale-cards.ts`, at start and on `task.changed`) once its task is done (`Landed with "<option>"`) or closed;
+  the builder then overrides by filing a task. An unassumed question holds a run and is never touched; the assumption
+  row settles `unanswered` through `settleClosedAssumptions`. An orphaned-worktree card (`worktree-orphan:<path>`,
+  `worktree-orphan-ignored:<path>`) closes at start and on each hand-made folder look once its path is gone
+  (`closeGoneOrphanWorktreeCards`).
 - A skipped-calls card (`closeFinishedSkippedCards`) closes when its task is done or abandoned; a later run of the task finishing makes it done. The calls it listed stay in the task's drawer, whose Run These Now (`POST /workstreams/:id/skips/run`, `runSkippedCalls`) makes the follow-up the card's answer makes. A finished task's run raises a card only for config it wrote (`detail.listsConfig`), which waits on the builder's approval, or for doubts its lane was refused a hold on (`wasDoubtBlocked`); either card outlasts the task. A guardrail config path (`guardrailOf` not null) is left off the card only while the guardrail hold card (`guardrail-hold:<root>`) of the run's pull request is open; otherwise (local copy, failed run, pull request not read yet) every config path is listed. When the hold card is raised, `dropHeldConfigFromSkippedCards` takes those paths off the open skipped cards of the batches that ship into it, and resolves one left with nothing. It keeps Dismiss, also when it rides on a failed run's card.
 - The precedent card (`precedent-card.ts`) is one per project. `refreshPrecedentCard` drops each candidate that
   already has a `trust_precedents` row, read inside its write, and `precedent-service.ts` computes the candidates
@@ -264,3 +275,7 @@
 - `onboarding-card.ts`: the one card for a project whose app 10db worked out (proved) or could not (failed), raised from
   the onboarding service's `ended` and closed on commit, a new outcome or removal; Not Now closes it
   (`apps/daemon/src/onboarding/AGENTS.md`).
+
+- The nothing-built card is titled `Nothing was built: <task title>`; the review's blocker is the first line of its
+  body, not the title. That card offers Change the Task and Drop It only: Park the task is answered for a live
+  run's question (`park-answer.ts` skips an ended run), so a failed run's card does not carry it.

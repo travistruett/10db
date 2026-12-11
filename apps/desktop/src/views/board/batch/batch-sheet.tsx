@@ -46,11 +46,8 @@ function ModeNote({ mode }: { readonly mode: SheetMode }) {
         </Text>
       );
     case 'worktrees':
-      return (
-        <Text size="sm" c="dimmed">
-          Each task gets its own copy, branch and pull request.
-        </Text>
-      );
+      // Every ticked task goes in a copy, so the note on copies says it all.
+      return null;
     case 'join':
       return <Text size="sm">{`These tasks join ${mode.title}, on its branch.`}</Text>;
     case 'fix':
@@ -63,7 +60,7 @@ function ModeNote({ mode }: { readonly mode: SheetMode }) {
   }
 }
 
-/** Tasks that go in a separate copy, said under the shared batch's own note when the two mix. */
+/** What the tasks that go in a separate copy get, under the shared batch's own note when the two mix. */
 function CopiesNote({ titles }: { readonly titles: readonly string[] }) {
   const [only] = titles;
   if (only === undefined) return null;
@@ -71,7 +68,7 @@ function CopiesNote({ titles }: { readonly titles: readonly string[] }) {
     <Text size="sm" c="dimmed">
       {titles.length === 1
         ? `${only} gets its own copy, branch and pull request.`
-        : `${String(titles.length)} tasks each get their own copy, branch and pull request.`}
+        : 'Tasks in separate copies that start together share a copy, branch and pull request. One that ships alone, needs its own copy or lands elsewhere gets its own.'}
     </Text>
   );
 }
@@ -117,7 +114,7 @@ function Choices({ project, proposal, onStarted }: ChoicesProps) {
   return (
     <Stack>
       <ModeNote mode={mode} />
-      {mode.kind === 'worktrees' ? null : <CopiesNote titles={copyTitles} />}
+      <CopiesNote titles={copyTitles} />
       {mode.kind === 'new_batch' ? (
         <>
           <TextInput

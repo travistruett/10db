@@ -764,6 +764,7 @@ export function createReporterPreparer(
     return {
       sandbox: sandboxed?.spec ?? null,
       yourMcpServers,
+      claudeConnectorsOff: yours.connectorsOff,
       credentialsExpireAt: null,
       track: (pid) => {
         tracked = true;

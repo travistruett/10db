@@ -10,15 +10,6 @@ import { patchProject, type WriteContext } from '@10db/db';
 import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 
-const DOCKER_DETAIL = 'dockerAuto';
-
-/** The answers the note offers; the card shows them as written. */
-export const DockerChoice = {
-  Keep: 'Keep it on',
-  TurnOff: 'Turn it off',
-} as const;
-export type DockerChoice = (typeof DockerChoice)[keyof typeof DockerChoice];
-
 /**
  * Why 10db turned Docker on: only what the committed base branch shows. A docker call a gate ran
  * and the sandbox refused is not a reason, because lane-written code can make one.
@@ -35,44 +26,31 @@ const REASON: Readonly<Record<DockerWhy, string>> = {
 };
 
 /**
- * The one note 10db leaves when it turns a project's Docker switch on by itself: what it did and why,
- * with the warning the switch carries and an answer that turns it off again. It folds into the
- * project's open note, so a project gets one, and answering Turn it off records the builder's
- * choice, which 10db's own turning on never overrides (`projects.sandbox_docker_opt_out`).
+ * The notice 10db leaves when it turns a project's Docker switch on by itself: what it did and why,
+ * with the warning the switch carries and where to turn it off. It asks nothing; Settings › Sandbox
+ * records the builder's choice, which 10db's own turning on never overrides
+ * (`projects.sandbox_docker_opt_out`). The key is the project's, so a notice swept from an older card of
+ * it (`daemon/notice-sweep.ts`) matches.
  */
-export function raiseDockerOnNote(
-  deps: { readonly inbox: InboxService },
+export function postDockerOnNotice(
+  deps: { readonly inbox: Pick<InboxService, 'notice'> },
   input: {
     readonly project: { readonly id: ProjectId; readonly name: string };
     readonly why: DockerWhy;
   },
-): InboxItemDto {
-  return deps.inbox.flag({
+): void {
+  deps.inbox.notice({
+    tier: CardTier.Notice,
     projectId: input.project.id,
-    workstreamId: null,
-    tier: CardTier.Ask,
-    urgency: Urgency.Low,
-    closesWhen: BY_ANSWER,
-    decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `Docker is on for ${input.project.name}'s checks and tasks`,
+    taskId: null,
+    key: `docker-on:${input.project.id}`,
+    tone: 'info',
+    line: `Docker is on for ${input.project.name}'s checks and tasks`,
     body: [
       REASON[input.why],
       'A container can mount any folder on this Mac and reach every local port, so a check or task with Docker can reach outside the sandbox, past Allow localhost too.',
       'Settings › Sandbox has the switch; if you turn it off, 10db will not turn it on again.',
     ].join('\n'),
-    options: [
-      {
-        label: DockerChoice.Keep,
-        description: 'Checks and every task in this project can use docker compose',
-      },
-      {
-        label: DockerChoice.TurnOff,
-        description: 'Checks and tasks get the Docker refusal again; 10db does not turn it back on',
-      },
-    ],
-    recommendation: DockerChoice.Keep,
-    detail: { [DOCKER_DETAIL]: true },
-    foldKey: `docker-on:${input.project.id}`,
   });
 }
 
@@ -132,9 +110,9 @@ export function raiseDockerMayBeNeededNote(
 }
 
 /**
- * An answer on either Docker note sets the project's switch in the answer's own transaction, as the
- * builder's own setting does: Turn it off and Keep it off turn it off as a choice 10db keeps, Turn
- * Docker on turns it on. Any other card, and Keep it on, is left alone.
+ * An answer on the Docker-needed note sets the project's switch in the answer's own transaction, as the
+ * builder's own setting does: Turn Docker on turns it on, Keep it off turns it off as a choice 10db keeps.
+ * Any other card is left alone.
  */
 export function applyDockerChoice(
   ctx: WriteContext,
@@ -142,11 +120,6 @@ export function applyDockerChoice(
   answer: InboxAnswer,
 ): void {
   if (item.kind !== InboxKind.Flag) return;
-  if (item.detail?.[DOCKER_DETAIL] === true) {
-    if (answer.choice === DockerChoice.TurnOff)
-      patchProject(ctx, item.projectId, { sandboxDocker: false });
-    return;
-  }
   if (item.detail?.[DOCKER_NEEDED_DETAIL] !== true) return;
   if (answer.choice === DockerNeededChoice.TurnOn)
     patchProject(ctx, item.projectId, { sandboxDocker: true });

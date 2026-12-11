@@ -1,4 +1,13 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { getBatch } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -47,7 +56,68 @@ async function lane(edited: Record<string, string>) {
   return { batch, changes, path: pathOf(batch) };
 }
 
+/** A cut copy of a project whose only pnpm lockfile is in `amps/frontend`, with a package outside it. */
+async function nestedLane() {
+  h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
+  h.commit('.gitignore', 'node_modules/\n');
+  h.commit('amps/frontend/package.json', manifest({}));
+  h.commit('amps/frontend/pnpm-lock.yaml', 'lockfileVersion: 9\n');
+  h.commit('tools/package.json', manifest({}));
+  h.git$('push', '-q', 'origin', 'main');
+  const started = h.starter.startTask(h.addTask('Alpha').id);
+  await h.jobs.idle();
+  const batch = getBatch(h.store.db, started.id);
+  const path = pathOf(batch);
+  const changes = createDependencyChanges(h.ctx, createBaseUpdates(h.ctx));
+  const edit = (file: string): void => {
+    writeFileSync(join(path, file), manifest({ 'left-pad': '1.3.0' }));
+  };
+  return { batch, changes, path, edit };
+}
+
 describe('installing a lane’s dependency change in its copy', () => {
+  it('installs in the subfolder whose lockfile owns the changed manifest, naming one no lockfile covers', async () => {
+    const { batch, changes, path, edit } = await nestedLane();
+    edit('amps/frontend/package.json');
+    edit('tools/package.json');
+    const before = h.pnpm.calls().length;
+    h.pnpm.makes({
+      'pnpm-lock.yaml': LOCKFILE,
+      'node_modules/left-pad/index.js': 'module.exports = 1;\n',
+    });
+    const result = await changes.install(batch.id, signal);
+    expect(result).toMatchObject({ kind: 'installed', uncovered: ['tools/package.json'] });
+    expect(result.kind === 'installed' && result.changed).toContain('amps/frontend/pnpm-lock.yaml');
+    expect(h.pnpm.calls()).toHaveLength(before + 1);
+    expect(h.pnpm.calls().at(-1)).toContain('/amps/frontend | install --no-frozen-lockfile');
+    expect(readFileSync(join(path, 'amps/frontend/pnpm-lock.yaml'), 'utf8')).toBe(LOCKFILE);
+  });
+
+  it('installs nothing and names the changed manifests when no lockfile covers them', async () => {
+    const { batch, changes, edit } = await nestedLane();
+    edit('tools/package.json');
+    const before = h.pnpm.calls().length;
+    const result = await changes.install(batch.id, signal);
+    expect(result).toMatchObject({ kind: 'refused' });
+    expect(result.kind === 'refused' && result.reason).toContain('tools/package.json');
+    expect(h.pnpm.calls()).toHaveLength(before);
+  });
+
+  it('never installs in a folder the lane swapped for a link out of its copy', async () => {
+    const { batch, changes, path } = await nestedLane();
+    const outside = mkdtempSync(join(tmpdir(), '10db-outside-'));
+    writeFileSync(join(outside, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n');
+    mkdirSync(join(outside, 'node_modules'));
+    writeFileSync(join(outside, 'node_modules', '.modules.yaml'), 'storeDir: elsewhere\n');
+    rmSync(join(path, 'amps/frontend'), { recursive: true });
+    symlinkSync(outside, join(path, 'amps/frontend'));
+    const before = h.pnpm.calls().length;
+    expect(await changes.install(batch.id, signal)).toMatchObject({ kind: 'refused' });
+    expect(h.pnpm.calls()).toHaveLength(before);
+    expect(existsSync(join(outside, 'node_modules', '.modules.yaml'))).toBe(true);
+    rmSync(outside, { recursive: true, force: true });
+  });
+
   it('resolves and installs a pinned dependency the lane added, so the lockfile changes and every package resolves', async () => {
     const { batch, changes, path } = await lane({ 'left-pad': '1.3.0' });
     const before = h.pnpm.calls().length;

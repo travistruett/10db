@@ -3,8 +3,8 @@ import {
   PickArrived,
   PickRemoved,
   PreviewShowComposer,
+  TaskId,
   type ProjectId,
-  type TaskId,
 } from '@10db/contracts';
 import { z } from 'zod';
 import { invoke } from '@tauri-apps/api/core';
@@ -31,19 +31,34 @@ export interface PreviewTarget {
 /** Whether this window can open a Preview: only the desktop app has one, and only on This Mac, where the app runs. */
 export const previewAvailable = (): boolean => isTauri() && remoteHost() === null;
 
-// The task each project's Preview window was last opened for, as this window knows it.
-const shownFor = new Map<ProjectId, TaskId | null>();
+// The task each project's Preview window was last opened for, as this window knows it. A Preview outlives a
+// webview reload, so this lives in the window's session storage.
+const SHOWN_FOR_KEY = 'tendb.preview.shownFor';
+const ShownFor = z.record(z.string(), TaskId.nullable());
+
+function readShownFor(): z.infer<typeof ShownFor> {
+  try {
+    const parsed = ShownFor.safeParse(JSON.parse(sessionStorage.getItem(SHOWN_FOR_KEY) ?? '{}'));
+    return parsed.success ? parsed.data : {};
+  } catch {
+    return {};
+  }
+}
+
+const writeShownFor = (shown: z.infer<typeof ShownFor>): void => {
+  sessionStorage.setItem(SHOWN_FOR_KEY, JSON.stringify(shown));
+};
 
 /** The task the project's Preview was last opened for (null: none); undefined when this window opened none. */
 export const previewShownFor = (projectId: ProjectId): TaskId | null | undefined =>
-  shownFor.get(projectId);
+  readShownFor()[projectId];
 
 /** Opens, or reuses, the project's Preview on the page's route; its picks go to that page's draft. */
 export async function openPreview(target: PreviewTarget): Promise<void> {
   // Bundled on first use, so a window that never opens a preview never builds it.
   const { default: picker } = await import('virtual:picker-source');
   await invoke('open_preview', { ...target, picker });
-  shownFor.set(target.projectId, target.taskId);
+  writeShownFor({ ...readShownFor(), [target.projectId]: target.taskId });
 }
 
 /** Drops picks from the project's Preview, saying `notice` there when there is one. */
@@ -66,7 +81,8 @@ export async function flashPreviewPick(projectId: ProjectId, pickId: string): Pr
 export async function closePreview(projectId: ProjectId): Promise<void> {
   if (!isTauri()) return;
   await invoke('close_preview', { projectId });
-  shownFor.delete(projectId);
+  const { [projectId]: _closed, ...rest } = readShownFor();
+  writeShownFor(rest);
 }
 
 /** The copies whose apps the open Preview windows show. */

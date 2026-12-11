@@ -47,16 +47,31 @@ function printed(log: string): string[] {
   return lines;
 }
 
+/** The lines of the logs that may say something of a failure, and of those the ones that say what is wrong. */
+function read(logs: readonly string[]): { readonly lines: string[]; readonly wrong: string[] } {
+  const lines = logs
+    .flatMap(printed)
+    .filter((line) => !GENERIC.test(line) && !PASSED.test(line) && !BOILERPLATE.test(line));
+  return { lines, wrong: lines.filter((line) => WRONG.test(line.replace(NONE_WRONG, ''))) };
+}
+
+/** The longest line of a log a notice quotes. */
+const REASON_CHARS = 200;
+
+/** The first line of the logs that says what is wrong, to show a person; null when none does. */
+export function ciFailureReason(logs: readonly string[]): string | null {
+  const first = read(logs).wrong[0]?.replace(/^##\[error\]/, '');
+  if (first === undefined) return null;
+  return first.length > REASON_CHARS ? `${first.slice(0, REASON_CHARS)}…` : first;
+}
+
 /**
  * A fingerprint of why a check failed, from the logs of its failing jobs: the lines that say what is
  * wrong, whatever their order, time or commit. Two pull requests with the same one fail for the same
  * cause. Null when no line says more than that a command failed, so nothing is taken to be shared.
  */
 export function ciFailureCause(logs: readonly string[]): string | null {
-  const lines = logs
-    .flatMap(printed)
-    .filter((line) => !GENERIC.test(line) && !PASSED.test(line) && !BOILERPLATE.test(line));
-  const wrong = lines.filter((line) => WRONG.test(line.replace(NONE_WRONG, '')));
+  const { lines, wrong } = read(logs);
   if (wrong.length === 0) return null;
   const said = [...new Set([...wrong, ...lines.filter((line) => PATH_ONLY.test(line))])].sort();
   return createHash('sha256').update(said.join('\n')).digest('hex').slice(0, 16);

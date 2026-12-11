@@ -197,6 +197,65 @@ describe('a Codex session', () => {
     await handle.stop();
   });
 
+  it('turns off all but one of the skills Codex lists under one name, a command first, and says why', async () => {
+    const commands = join(root, 'codex-commands');
+    await mkdir(commands);
+    const listed = (name: string, path: string, scope = 'user') => ({
+      name,
+      path,
+      scope,
+      enabled: true,
+    });
+    // Codex lists real paths, and a command's can sort before the skill's.
+    const command = join(await realpath(commands), 'ship/SKILL.md');
+    const server = fakeAppServer({
+      ...FINE,
+      'skills/extraRoots/set': {},
+      'skills/list': {
+        data: [
+          {
+            skills: [
+              listed('ship', command),
+              listed('ship', '/home/skills/not-ship/SKILL.md'),
+              listed('twin', '/home/skills/one/SKILL.md'),
+              listed('twin', '/home/skills/two/SKILL.md'),
+              listed('writer', '/codex/skills/.system/writer/SKILL.md', 'system'),
+              listed('writer', '/home/skills/writer/SKILL.md'),
+              listed('project:twin', '/setup/project/skills/twin/SKILL.md'),
+            ],
+          },
+        ],
+      },
+    });
+    const handle = startCodexSession(
+      specOf({ setup: { plugins: [], skillRoots: [commands], skillOverrides: {} } }),
+      depsOf(server),
+    );
+    expect(await firstEvent(handle)).toMatchObject({ type: 'started' });
+    await vi.waitFor(
+      () => {
+        expect(methods(server)).toContain('turn/start');
+      },
+      { timeout: 20_000 },
+    );
+    const sent = (method: string) => server.sent().find((r) => r.method === method)?.params;
+    const off = [command, '/home/skills/two/SKILL.md', '/codex/skills/.system/writer/SKILL.md'];
+    expect(sent('thread/start')).toMatchObject({
+      config: {
+        skills: {
+          include_instructions: true,
+          config: off.map((path) => ({ path, enabled: false })),
+        },
+      },
+    });
+    const prompt = JSON.stringify(sent('turn/start'));
+    expect(prompt).toContain(
+      '/home/skills/two/SKILL.md: Codex lists it as `twin`, the same name as /home/skills/one/SKILL.md',
+    );
+    expect(prompt).toContain('Do the task');
+    await handle.stop();
+  });
+
   describe('a command its sandbox blocked', () => {
     const GRANULAR = {
       granular: {

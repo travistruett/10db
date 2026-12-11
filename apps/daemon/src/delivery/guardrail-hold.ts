@@ -106,7 +106,7 @@ export async function readGuardrailHold(
     const base = await pullRequestBase(deps.git, input.checkout, input.root, input.head);
     if (base === null) return unreadable();
     const paths = await deps.git.filesChangedBetween(input.checkout, base, input.head);
-    const hits = guardrailHits(paths);
+    const hits = guardrailHits(paths, await deps.git.hooksFolders(input.checkout));
     if (hits.length === 0)
       return {
         action: holdAction({ hits: 0, diffHash: null, approved }),

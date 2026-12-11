@@ -13,37 +13,6 @@ function covers(wide: QueryKey, narrow: QueryKey): boolean {
   return wide.length <= narrow.length && hashKey(narrow.slice(0, wide.length)) === hashKey(wide);
 }
 
-/** The queries whose first read is to be followed by another, by hash, so a burst asks for one. */
-const followed = new WeakMap<QueryClient, Set<string>>();
-
-/**
- * Invalidates every query under `queryKey`, a query's first read included. An
- * invalidation restarts a read in flight only for a query that already has data; one still on its first read
- * keeps that read and comes back fresh, so whatever the read missed would stay missing until some later event.
- * Such a query is invalidated again once its first read lands. The read is not cancelled: a steady stream of
- * events would then keep a slow list from ever loading.
- */
-function invalidateWithFirstReads(queryClient: QueryClient, queryKey: QueryKey): void {
-  const filters = { queryKey };
-  const pending = followed.get(queryClient) ?? new Set<string>();
-  followed.set(queryClient, pending);
-  const firstReads = queryClient
-    .getQueryCache()
-    .findAll({ ...filters, fetchStatus: 'fetching' })
-    .filter((query) => query.state.data === undefined && !pending.has(query.queryHash));
-  for (const query of firstReads) {
-    const read = query.promise;
-    if (read === undefined) continue;
-    pending.add(query.queryHash);
-    const again = (): void => {
-      pending.delete(query.queryHash);
-      void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
-    };
-    read.then(again, again);
-  }
-  void queryClient.invalidateQueries(filters);
-}
-
 export interface InvalidationBatch {
   /** Holds these keys until the window ends. The first held key starts the window; later ones join it. */
   readonly add: (keys: readonly QueryKey[]) => void;
@@ -71,7 +40,7 @@ export function createInvalidationBatch(
     // restart that fetch.
     for (const key of keys) {
       if (keys.some((other) => other !== key && covers(other, key))) continue;
-      invalidateWithFirstReads(queryClient, key);
+      void queryClient.invalidateQueries({ queryKey: key });
     }
   }
 

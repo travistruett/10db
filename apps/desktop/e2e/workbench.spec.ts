@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { ANSWERER_HEADER, Answerer } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, AreaDef, WorkbenchSetupDto } from '@10db/contracts';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
@@ -74,6 +74,7 @@ const Live = z.array(
 );
 const TaskIds = z.array(z.looseObject({ id: z.string() }));
 const TaskAreas = z.array(z.looseObject({ title: z.string(), areas: z.array(z.string()) }));
+const Labelled = z.array(z.looseObject({ id: z.string(), areas: z.array(AreaDef) }));
 
 /** Setup's primary button: "Add 3 Pages" while pages are ticked, "Apply" when only settings change. */
 const APPLY = /^(Apply|Add \d+ Pages?)$/;
@@ -787,6 +788,55 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(page.getByText('App setup failed.')).toBeVisible({ timeout: 120_000 });
   await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
   await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeEnabled();
+
+  // A project whose pages were saved with no labels: when names are all the setup would change, it
+  // says so, offers the rename as one ticked choice, and saves it.
+  const relabelId = await createProject(
+    request,
+    'workbench-relabel',
+    [{ name: 'repo', globs: ['**'], catchAll: true }],
+    {
+      'package.json': JSON.stringify({ name: 'relabel-app' }),
+      'src/router.tsx': [
+        "import { createRoute } from '@tanstack/react-router';",
+        "import { MySettingsView } from './views/my-settings/my-settings-view';",
+        "const mine = createRoute({ path: '/my-settings', component: MySettingsView });",
+        '',
+      ].join('\n'),
+      'src/views/my-settings/my-settings-view.tsx': 'export const MySettingsView = () => null;\n',
+    },
+  );
+  const proposal = await request.post(`${daemonUrl}/projects/${relabelId}/workbench-setup`, {
+    headers: auth,
+  });
+  expect(proposal.ok()).toBe(true);
+  const unnamed = await request.patch(`${daemonUrl}/projects/${relabelId}`, {
+    headers: auth,
+    data: {
+      areas: WorkbenchSetupDto.parse(await proposal.json()).areas.proposed.map((area) => ({
+        ...area,
+        label: undefined,
+      })),
+    },
+  });
+  expect(unnamed.ok()).toBe(true);
+  await page.evaluate((id) => {
+    window.localStorage.setItem('tendb.project', JSON.stringify(id));
+  }, relabelId);
+  await page.goto('/settings/areas');
+  await page.getByRole('button', { name: 'More ways to add areas' }).click();
+  await page.getByRole('menuitem', { name: /^Suggest from the Repository/ }).click();
+  const relabel = page.getByRole('dialog', { name: 'Pages in workbench-relabel' });
+  await expect(relabel.getByText(/^No new pages\./)).toBeVisible();
+  await expect(relabel.getByRole('checkbox', { name: 'Rename 1 page' })).toBeChecked();
+  await relabel.getByRole('button', { name: 'Rename 1 Page', exact: true }).click();
+  await expect(relabel).toHaveCount(0);
+  const projects = await request.get(`${daemonUrl}/projects`, { headers: auth, maxRetries: 2 });
+  expect(
+    Labelled.parse(await projects.json())
+      .find((project) => project.id === relabelId)
+      ?.areas.find((area) => area.name === 'my-settings')?.label,
+  ).toBe('My Settings');
 });
 
 // Pick on Page spec §4, §5: in the desktop app a page's Preview hands its picks to the page's draft.
@@ -918,17 +968,31 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(page.getByText(/Which page is it for/)).toBeVisible();
   await page.getByRole('button', { name: 'Drop the Note' }).click();
   await expect(page.getByText(/Which page is it for/)).toHaveCount(0);
+  // A note taken back in the Preview while it still waits its turn to be placed leaves no chip.
+  await page.evaluate(
+    (payload) => {
+      const { emitTauri } = window as unknown as { emitTauri: (e: string, p: unknown) => void };
+      emitTauri('preview-pick', payload);
+      emitTauri('preview-pick-removed', { taskId: null, pickId: payload.pick.id });
+    },
+    {
+      projectId,
+      taskId: null,
+      pick: { ...pick, id: 'pk_gone', route: '/profile', note: 'never mind this one' },
+      crop: null,
+    },
+  );
   // A second note, on another page, goes to that page's task: the window names no task, so each note is
   // placed by its own route.
   await emitPick('/profile', 'pk_profile');
   await row(page, 'Profile')
     .getByRole('button', { name: /^Profile/ })
     .click();
-  await expect(
-    page
-      .getByRole('region', { name: 'Profile' })
-      .getByRole('region', { name: 'Picks from the page' }),
-  ).toContainText('make it the secondary style');
+  const profilePicks = page
+    .getByRole('region', { name: 'Profile' })
+    .getByRole('region', { name: 'Picks from the page' });
+  await expect(profilePicks).toContainText('make it the secondary style');
+  await expect(profilePicks).not.toContainText('never mind this one');
   await row(page, 'Settings')
     .getByRole('button', { name: /^Settings/ })
     .click();

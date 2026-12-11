@@ -1,11 +1,12 @@
-import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInvalidationBatch } from './invalidation-batch';
+import { DaemonQueryClient } from './query-client';
 
 const WINDOW_MS = 1000;
 
 describe('createInvalidationBatch', () => {
-  const client = new QueryClient();
+  const client = new DaemonQueryClient();
   const fetches: Record<string, number> = {};
 
   function watch(queryKey: readonly string[]): () => void {
@@ -54,14 +55,14 @@ describe('createInvalidationBatch', () => {
     stop();
   });
 
-  it('reads a list again when an event arrives during its first read', async () => {
+  /** A list still on its first read, which answers with what was true when it began. */
+  function slowFirstRead() {
     let finish: (value: string) => void = () => undefined;
     const reads: string[] = [];
     const observer = new QueryObserver(client, {
       queryKey: ['work'],
       queryFn: () => {
         reads.push('started');
-        // The first read is slow and answers with what was true before the event.
         if (reads.length > 1) return Promise.resolve('after the event');
         return new Promise<string>((resolve) => {
           finish = resolve;
@@ -70,15 +71,40 @@ describe('createInvalidationBatch', () => {
       staleTime: Infinity,
     });
     const stop = observer.subscribe(() => undefined);
+    return {
+      reads,
+      observer,
+      stop,
+      land: () => {
+        finish('before the event');
+      },
+    };
+  }
+
+  it('reads a list again when an event arrives during its first read', async () => {
+    const list = slowFirstRead();
     const batch = createInvalidationBatch(client, WINDOW_MS);
     batch.add([['work']]);
     await vi.advanceTimersByTimeAsync(WINDOW_MS);
-    expect(reads).toHaveLength(1);
-    finish('before the event');
+    expect(list.reads).toHaveLength(1);
+    list.land();
     await vi.advanceTimersByTimeAsync(0);
-    expect(reads).toHaveLength(2);
-    expect(observer.getCurrentResult().data).toBe('after the event');
-    stop();
+    expect(list.reads).toHaveLength(2);
+    expect(list.observer.getCurrentResult().data).toBe('after the event');
+    list.stop();
+  });
+
+  it('reads a list once more for mutations during its first read, and answers them after it', async () => {
+    const list = slowFirstRead();
+    const mutations = [
+      client.invalidateQueries({ queryKey: ['work'] }),
+      client.invalidateQueries({ queryKey: ['work'] }),
+    ];
+    list.land();
+    await Promise.all(mutations);
+    expect(list.reads).toHaveLength(2);
+    expect(list.observer.getCurrentResult().data).toBe('after the event');
+    list.stop();
   });
 
   it('drops what it holds when cancelled', async () => {

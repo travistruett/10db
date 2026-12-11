@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
@@ -254,6 +254,13 @@ describe('the test process environment', () => {
     expect(names.sort()).toEqual(['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']);
     expect(process.env['GIT_CONFIG_NOSYSTEM']).toBe('1');
     expect(readFileSync(process.env['GIT_CONFIG_GLOBAL'] ?? '', 'utf8')).toBe('');
+  });
+
+  it('keeps its global git config in this checkout, where runs elsewhere do not clean', () => {
+    const own = join(repoRoot, 'node_modules') + sep;
+    for (const path of [process.env['GIT_CONFIG_GLOBAL'], process.env['XDG_CONFIG_HOME']]) {
+      expect(path?.startsWith(own), path).toBe(true);
+    }
   });
 
   // Git reads `$XDG_CONFIG_HOME/git/ignore` (default `~/.config/git/ignore`) even with

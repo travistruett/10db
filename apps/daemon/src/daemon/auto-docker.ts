@@ -5,7 +5,7 @@ import {
   DockerWhy,
   dockerNeededFoldKey,
   raiseDockerMayBeNeededNote,
-  raiseDockerOnNote,
+  postDockerOnNotice,
   type InboxService,
 } from '../inbox';
 import type { Logger } from '../log';
@@ -32,7 +32,7 @@ export interface AutoDockerDeps {
  * Gives every project's gate its Docker switch as it stands now, and turns the switch on only when
  * the committed `origin/<base>` shows the need, unless the builder turned it off: the gate command,
  * or the Makefile target or script it runs there, is seen to call docker (`callsDocker`), and the
- * switch goes on before the gate runs, with the project's one Inbox note (`raiseDockerOnNote`).
+ * switch goes on before the gate runs, with a notice in Activity (`postDockerOnNotice`).
  *
  * A docker call the sandbox refused turns nothing on and reruns nothing: the gate runs lane-written
  * code, so a lane could cause the refusal. The failed result is the answer, and the project gets one
@@ -46,7 +46,7 @@ export function autoDocker(inner: GateRunner, deps: AutoDockerDeps): GateRunner 
     const enabled = deps.state.write((ctx) => autoEnableDocker(ctx, project.id));
     if (enabled === null) return false;
     deps.logger.info({ projectId: project.id, why }, 'turned Docker on for a project');
-    raiseDockerOnNote(deps, { project: { id: project.id, name: project.name }, why });
+    postDockerOnNotice(deps, { project: { id: project.id, name: project.name }, why });
     return true;
   }
 
