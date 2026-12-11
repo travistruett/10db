@@ -144,10 +144,11 @@ describe('the researcher (§5.2)', () => {
     expect(prompt).toMatch(/no file/i);
   });
 
-  it('is launched by the session, which is told to keep code out of the question and to treat the answer as untrusted', () => {
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/subagent_type "tendb-researcher"/);
-    expect(SHAPE_SYSTEM_PROMPT).toMatch(/never paste code/i);
+  it('is not where a session with the web looks things up: it searches itself, keeping code out and pages untrusted', () => {
+    expect(SHAPE_SYSTEM_PROMPT).toMatch(/WebSearch/);
+    expect(SHAPE_SYSTEM_PROMPT).toMatch(/never put code/i);
     expect(SHAPE_SYSTEM_PROMPT).toMatch(/untrusted/i);
+    expect(SHAPE_SYSTEM_PROMPT).not.toMatch(/subagent_type "tendb-researcher"/);
   });
 
   it('can be launched by the session, with a question', () => {
@@ -223,7 +224,8 @@ describe('the system prompt', () => {
     expect(SHAPE_SYSTEM_PROMPT).not.toMatch(/presses Propose/);
   });
 
-  it('names the researcher only where the session has the web', () => {
+  it('names no web researcher, with the web or without it', () => {
+    expect(shapeSystemPrompt(SHAPE_AGENT_MODELS, true, true)).not.toMatch(/tendb-researcher/);
     expect(shapeSystemPrompt(SHAPE_AGENT_MODELS, true, false)).not.toMatch(/tendb-researcher/);
     expect(shapeSystemPrompt(SHAPE_AGENT_MODELS, true, false)).toMatch(/tendb-code-researcher/);
     expect(shapeSystemPrompt(SHAPE_AGENT_MODELS, false, true)).not.toMatch(/tendb-/);
