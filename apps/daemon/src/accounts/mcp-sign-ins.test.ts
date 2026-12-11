@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import {
   AccountKind,
   EventType,
@@ -11,13 +15,16 @@ import {
 import { createTestStore, seedAccount, type Store } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryKeychain } from '../../test/fixtures';
+import { createAccountLists } from '../catalogue';
 import { ManualClock } from '../clock';
 import { createLauncher } from '../environment';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { silentLogger } from '../log';
 import type { YourMcpPlan } from '../session-setup';
-import { FakeAdapter } from '../sessions';
+import { createCodexAdapter, FakeAdapter } from '../sessions';
+import { createListRefresh } from './list-refresh';
 import { createMcpSignIns, type McpSignIns } from './mcp-sign-ins';
+import { createStartGate } from './start-gate';
 
 const NO_EXTRAS = {
   enabledTools: null,
@@ -56,15 +63,18 @@ let events: DaemonEvent[];
 let plans: readonly YourMcpPlan[];
 let codexId: AccountId;
 
-function service(base: Record<string, string> = { PATH: '/bin' }): McpSignIns {
+const launcher = () =>
+  createLauncher({
+    base: { PATH: '/bin' },
+    clientApp: 'test',
+    keychain: createMemoryKeychain(),
+  });
+
+function service(): McpSignIns {
   return createMcpSignIns({
     state,
     adapter,
-    launcher: createLauncher({
-      base,
-      clientApp: 'test',
-      keychain: createMemoryKeychain(),
-    }),
+    launcher: launcher(),
     clock,
     plans: () => plans,
     logger: silentLogger,
@@ -106,6 +116,97 @@ describe('a sign-in', () => {
       { timeout: 20_000 },
     );
     expect(JSON.stringify(events)).not.toContain('https://');
+  });
+
+  it('reads signed in to a list whose status read was under way when it ended', async () => {
+    let release: () => void = () => undefined;
+    adapter.mcpAuthGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const signIns = service();
+    const listing = signIns.list();
+    const started = signIns.start({ accountId: codexId, key });
+    await vi.waitFor(() => {
+      expect(adapter.mcpSignIns).toHaveLength(1);
+    });
+    adapter.completeMcpSignIn('linear', true);
+    await vi.waitFor(() => {
+      expect(changes()).toContain(McpSignInState.SignedIn);
+    });
+    release();
+    expect((await listing).rows.map((row) => row.state)).toEqual([McpSignInState.SignedIn]);
+    await started;
+  });
+});
+
+/** A Codex process that reads the start and never answers it; only SIGKILL ends it. */
+function silentCodex() {
+  const exits: ((code: number | null) => void)[] = [];
+  const child = {
+    pid: 4242,
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    kill: (signal?: NodeJS.Signals) => {
+      if (signal === 'SIGKILL') for (const exit of exits) exit(null);
+      return true;
+    },
+    once: (_event: 'exit', listener: (code: number | null) => void) => exits.push(listener),
+  };
+  let asked = false;
+  child.stdin.on('data', () => {
+    asked = true;
+  });
+  return { child, asked: () => asked };
+}
+
+describe('shutting down', () => {
+  it('does not wait out the start of a Codex that is slow to answer', async () => {
+    const codexHome = mkdtempSync(join(tmpdir(), '10db-sign-in-'));
+    const spawned: ReturnType<typeof silentCodex>[] = [];
+    const codex = createCodexAdapter({
+      codexPath: '/codex',
+      logger: silentLogger,
+      clock,
+      spawn: () => {
+        const slow = silentCodex();
+        spawned.push(slow);
+        return slow.child;
+      },
+    });
+    adapter.startMcpSignIn = (spec) =>
+      codex.startMcpSignIn({ ...spec, env: { ...spec.env, CODEX_HOME: codexHome } });
+    const signIns = service();
+    const lists = createListRefresh({
+      state,
+      clock,
+      adapter: codex,
+      launcher: launcher(),
+      startGate: createStartGate(),
+      lists: createAccountLists({ state, clock, catalogue: () => null, logger: silentLogger }),
+      dataDir: codexHome,
+      fetch,
+      logger: silentLogger,
+    });
+    const reading = lists.readOne(codexId);
+    const started = signIns.start({ accountId: codexId, key: LINEAR.key });
+    await vi.waitFor(() => {
+      expect(spawned.filter((slow) => slow.asked())).toHaveLength(2);
+    });
+    const began = clock.now().getTime();
+    let stopped = false;
+    const stopping = Promise.all([lists.stop(), signIns.stopAll()]).then(() => {
+      stopped = true;
+    });
+    await vi.waitFor(() => {
+      clock.advance(500);
+      expect(stopped).toBe(true);
+    });
+    expect(clock.now().getTime() - began).toBeLessThan(5_000);
+    await stopping;
+    await started;
+    await reading;
+    rmSync(codexHome, { recursive: true, force: true });
   });
 });
 

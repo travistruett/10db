@@ -609,6 +609,11 @@ export interface AccountProbeSpec {
   readonly harness: Provider;
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
+  /**
+   * Aborting it gives up on an agent that has not answered: Codex is stopped and the probe, or the sign-in's
+   * start, rejects. Claude Code's sign-in answers at once, and its probe runs on to its own deadline.
+   */
+  readonly signal?: AbortSignal;
 }
 
 /** The agent reported no account in time. */
@@ -718,6 +723,8 @@ export interface McpSignInSpec {
   readonly env: Readonly<Record<string, string>>;
   readonly name: string;
   readonly server: YourSessionServer;
+  /** Aborting it gives up on a start that has not answered: the agent is stopped and the call rejects. */
+  readonly signal?: AbortSignal;
 }
 
 /** Whether each of these servers is signed in on the account whose env this is. */

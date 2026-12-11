@@ -9,6 +9,7 @@ import { codexTakeoverCommand, codexTakeoverNotes } from './codex-takeover';
 import { codexMcpAuthStatus, startCodexMcpSignIn } from './codex-mcp-sign-in';
 import { codexHomes } from './codex-home';
 import { InitializeResponse } from './codex-protocol';
+import { whenAborted } from './login-stop';
 import { StdioRpcError, type StdioRpc } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
 import { startCodexSession } from './codex-session';
@@ -61,8 +62,12 @@ async function probeAccount(
     }, PROBE_MS);
   });
   const read = readAccount(rpc);
+  const stop = whenAborted(
+    probe.signal,
+    new AccountProbeError('The account read was stopped before Codex answered'),
+  );
   try {
-    return await Promise.race([read, deadline]);
+    return await Promise.race([read, deadline, stop.aborted]);
   } catch (error) {
     if (error instanceof AccountProbeError) throw error;
     if (error instanceof StdioRpcError)
@@ -70,6 +75,7 @@ async function probeAccount(
     throw error;
   } finally {
     timer.cancel();
+    stop.done();
     rpc.close();
     // Whichever of the read and the deadline lost the race must not become an unhandled rejection.
     read.catch(() => undefined);
