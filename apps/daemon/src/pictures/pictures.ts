@@ -76,8 +76,9 @@ import {
   type TaskPreviewOpenDto,
 } from '@10db/contracts';
 import { HARNESS_TRAITS } from '../environment';
-import { signInSetupTaskOf, startSignInRepair } from '../inbox';
+import { pictureSignInFoldKey, signInSetupTaskOf, startSignInRepair } from '../inbox';
 import {
+  findOpenByFoldKey,
   findOpenPass,
   findPass,
   getBatch,
@@ -307,6 +308,8 @@ export interface SignInReport {
   readonly output: string;
   /** What 10db says on the card of its own repair: what it does on a repeat, or why it starts none. */
   readonly repairLine?: string | null;
+  /** Which failure a counted check saw, so the card drops what it said of another. */
+  readonly fingerprint?: string;
 }
 
 export interface PicturesDeps {
@@ -2961,29 +2964,45 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
   }
 
-  /** What the repair's verdict needs that only an await can read: the app address and Docker. */
+  /**
+   * What the repair's verdict needs that only an await can read: the app address and Docker. A probe that
+   * throws reads as a stack that does not answer, so the failure is still counted and no repair starts.
+   */
   async function probeStack(
     project: ProjectDto,
   ): Promise<{ appAnswers: boolean; dockerAnswers: boolean | null }> {
+    const down = { appAnswers: false, dockerAnswers: null };
     const repair = deps.signInRepair;
-    if (repair === undefined) return { appAnswers: false, dockerAnswers: null };
-    const appAnswers =
-      deps.appAnswers === undefined || project.appUrl === null
-        ? false
-        : await deps.appAnswers(project.appUrl);
-    return { appAnswers, dockerAnswers: await repair.dockerAnswers(project) };
+    if (repair === undefined) return down;
+    try {
+      const appAnswers =
+        deps.appAnswers === undefined || project.appUrl === null
+          ? false
+          : await deps.appAnswers(project.appUrl);
+      return { appAnswers, dockerAnswers: await repair.dockerAnswers(project) };
+    } catch (error) {
+      log.warn({ projectId: project.id, err: errorText(error) }, 'the app stack not probed');
+      return down;
+    }
+  }
+
+  /** What counting a failed check came to; no fingerprint when none was counted. */
+  interface CountedFailure {
+    readonly task: TaskId | null;
+    readonly line: string | null;
+    readonly fingerprint?: string;
   }
 
   /**
    * Counts a failed check once and, when the same failure has repeated with the app and Docker answering,
-   * inserts the repair task in the same write. Answers the task to start once the write has committed, and
-   * the card's line about the repair.
+   * inserts the repair task in the same write. Answers the task to start once the write has committed, the
+   * card's line about the repair, and which failure it was.
    */
   function countFailedCheck(
     projectId: ProjectId,
     check: SignInCheckDto,
     stack: { appAnswers: boolean; dockerAnswers: boolean | null },
-  ): { task: TaskId | null; line: string | null } {
+  ): CountedFailure {
     const project = getProject(db, projectId);
     const repair = deps.signInRepair;
     return deps.state.write((ctx) => {
@@ -2992,8 +3011,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
         exitCode: check.exitCode,
         output: check.output,
       });
+      const { fingerprint } = record;
       if (repair === undefined || repair.onboardingRunning?.(projectId) === true)
-        return { task: null, line: null };
+        return { task: null, line: null, fingerprint };
       const ledger = signInRepairLedgerOf(ctx.tx, projectId);
       const ruleAsking = isRuleAsking(ctx.tx, projectId, DecisionRule.SignInRepair);
       const inputs = {
@@ -3013,7 +3033,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       } else if (verdict !== SignInRepairVerdict.Start)
         verdict = signInRepairVerdict({ ...inputs, ruleAsking });
       const line = signInRepairLine({ verdict, ledger, ruleAsking });
-      if (verdict !== SignInRepairVerdict.Start) return { task: null, line };
+      if (verdict !== SignInRepairVerdict.Start) return { task: null, line, fingerprint };
       const task = startSignInRepair(ctx, projectId, record.problem);
       if (task !== null)
         markRepairPending(
@@ -3022,7 +3042,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           { taskId: task, fingerprint: record.fingerprint },
           ctx.now,
         );
-      return { task, line: null };
+      return { task, line: null, fingerprint };
     });
   }
 
@@ -3037,7 +3057,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const stack = check.problem === null ? null : await probeStack(getProject(db, projectId));
     if (signal.aborted) return;
     signIns.set(projectId, { problem: check.problem, at: check.at });
-    let counted: { task: TaskId | null; line: string | null } = { task: null, line: null };
+    let counted: CountedFailure = { task: null, line: null };
     try {
       // A check that signed in but landed elsewhere failed with no command error: the record says so too.
       if (stack !== null) counted = countFailedCheck(projectId, check, stack);
@@ -3051,6 +3071,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       exitCode: check.exitCode,
       output: check.output,
       repairLine: counted.line,
+      ...(counted.fingerprint === undefined ? {} : { fingerprint: counted.fingerprint }),
     });
     if (counted.task !== null) deps.signInRepair?.start(counted.task);
   }
@@ -3169,13 +3190,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
       return check;
     }
     // A check stopped by a newer one, or by shutdown, says nothing of the project's sign-in. What is counted
-    // and announced is the dev login's: a page that failed after it signed in leaves the login working. The
-    // problem kept is the unmasked one, which the lane's closed sentences read.
+    // and announced is the dev login's: a page that failed after it signed in leaves the login working, whether
+    // the check reads failed or unchecked. The problem kept is the unmasked one, which the lane's closed
+    // sentences read.
     if (!signal.aborted) {
       const loginWorked =
-        check.state === SignInCheckState.Failed &&
-        verdict.failed !== null &&
-        !failsSignIn(verdict.failed);
+        check.route !== null && verdict.failed !== null && !failsSignIn(verdict.failed);
       await settleCheck(
         projectId,
         loginWorked
@@ -3497,7 +3517,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     projects: () => listProjects(db),
     project: (projectId) => getProject(db, projectId),
     check: checkSignIn,
-    failing: (projectId) => signInRecordOf(db, projectId) !== null,
+    // A card can stand with no record (a copy's failure cleared elsewhere): only a check closes it.
+    failing: (projectId) =>
+      signInRecordOf(db, projectId) !== null ||
+      findOpenByFoldKey(db, projectId, pictureSignInFoldKey(projectId)) !== undefined,
     setupOpen: (projectId) => signInSetupTaskOf(db, projectId) !== null,
     nothingToCheck: (projectId) => {
       signIns.delete(projectId);

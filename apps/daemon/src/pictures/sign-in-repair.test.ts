@@ -1,13 +1,18 @@
 import { readAppPreviewHealth } from '../app-preview-health';
-import { AppUrl, type TaskId } from '@10db/contracts';
-import { patchProject } from '@10db/db';
+import { AppUrl, SignInCheckState, type TaskId } from '@10db/contracts';
+import { findOpenByFoldKey, patchProject } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
 import { waitFor } from '../../test/fixtures';
 import { ManualClock } from '../clock';
-import { signInSetupTaskOf } from '../inbox';
+import {
+  clearPictureSignInCard,
+  pictureSignInFoldKey,
+  raisePictureSignInCard,
+  signInSetupTaskOf,
+} from '../inbox';
 import { silentLogger } from '../log';
 import { createGateRunner } from '../verify';
 import { ShotOutcome } from './camera';
@@ -25,7 +30,11 @@ const MIN = 60_000;
  * The service on a project whose dev login is `command`. Its start-up check is the first check: the project
  * has its login before the service starts, so that check runs and fails at once.
  */
-async function runChecks(command: string, camera: FakeCamera) {
+async function runChecks(
+  command: string,
+  camera: FakeCamera,
+  dockerAnswers: () => Promise<boolean | null> = () => Promise.resolve(null),
+) {
   h = createDeliveryHarness({});
   h.state.write((w) =>
     patchProject(w, h.project.id, {
@@ -35,6 +44,7 @@ async function runChecks(command: string, camera: FakeCamera) {
   );
   const clock = new ManualClock();
   const started: TaskId[] = [];
+  const cards = { state: h.ctx.state, inbox: h.inbox };
   const pictures = startPictures({
     state: h.ctx.state,
     bus: h.bus,
@@ -62,8 +72,13 @@ async function runChecks(command: string, camera: FakeCamera) {
     appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
     signInReporter: createSignInReporter({ state: h.ctx.state, now: () => clock.now() }),
     signInRepair: {
-      dockerAnswers: () => Promise.resolve(null),
+      dockerAnswers,
       start: (taskId) => started.push(taskId),
+    },
+    // As the daemon wires it.
+    onSignIn: (report) => {
+      if (report.problem === null) clearPictureSignInCard(cards, report.projectId);
+      else raisePictureSignInCard(cards, { ...report, problem: report.problem });
     },
     dataDir: h.dataDir,
     clock,
@@ -76,9 +91,11 @@ async function runChecks(command: string, camera: FakeCamera) {
   /** One more check, `MIN * minutes` on. */
   const checkAfter = async (minutes: number) => {
     clock.advance(minutes * MIN);
-    await pictures.checkSignIn(h.project.id);
+    return pictures.checkSignIn(h.project.id);
   };
-  return { record, started, checkAfter };
+  const card = () =>
+    findOpenByFoldKey(h.state.db, h.project.id, pictureSignInFoldKey(h.project.id));
+  return { record, card, cards, clock, started, checkAfter };
 }
 
 // Value: protects=a sign-in that fails the same way is counted once per check and starts exactly one
@@ -121,4 +138,54 @@ it('counts a sign-in that works but lands elsewhere', async () => {
   await checkAfter(10);
   expect(record()?.repeats).toBe(2);
   expect(started).toHaveLength(1);
+});
+
+// Value: protects=a failed check is counted and reported even when the stack cannot be probed;
+// fails_when=a throwing probe ends the check with no card; why_new=escaped bug: code review of the
+// merged repair found the probe outside any error handling; no_claim=which probe throws in real use.
+it('reports the check as failed when probing the stack throws', async () => {
+  const { card, started, checkAfter } = await runChecks('exit 3', new FakeCamera(), () =>
+    Promise.reject(new Error('the docker probe broke')),
+  );
+  const check = await checkAfter(10);
+  expect(check.state).toBe(SignInCheckState.Failed);
+  expect(card()).toBeDefined();
+  expect(started).toEqual([]);
+});
+
+// Value: protects=a sign-in that works again leaves no failure behind; fails_when=a check that signs
+// in but cannot judge its page keeps the record and card, or a card with no record waits a day;
+// why_new=escaped bug: both reached main with the repair; no_claim=a copy's failure is cleared.
+it('clears the failure once the login works, and rechecks a leftover card within the hour', async () => {
+  const camera = new FakeCamera();
+  camera.outcomes = [ShotOutcome.Elsewhere, ShotOutcome.Overlay];
+  const { record, card, cards, clock, checkAfter } = await runChecks(
+    'echo http://127.0.0.1:8801/login?t=abc',
+    camera,
+  );
+  await waitFor(() => card() ?? false);
+
+  const check = await checkAfter(10);
+  expect(check.state).toBe(SignInCheckState.Unchecked);
+  expect(record()).toBeNull();
+  expect(card()).toBeUndefined();
+
+  const raise = (more: { fingerprint?: string; refused?: string }) => {
+    raisePictureSignInCard(cards, {
+      projectId: h.project.id,
+      problem: 'left over',
+      exitCode: null,
+      output: '',
+      ...more,
+    });
+  };
+  // Why a repair could not start stays with that failure and leaves with it.
+  raise({ fingerprint: 'one', refused: 'the daily ceiling' });
+  raise({ fingerprint: 'one' });
+  expect(card()?.body).toContain('the daily ceiling');
+  raise({ fingerprint: 'another' });
+  expect(card()?.body).not.toContain('the daily ceiling');
+
+  clock.advance(60 * MIN);
+  await waitFor(() => card() === undefined);
 });

@@ -65,6 +65,7 @@ export {
   clearPictureSignInCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
+  pictureSignInFoldKey,
   raiseNoSignInOffer,
   raisePictureSignInCard,
   settleEndedSignInSetup,

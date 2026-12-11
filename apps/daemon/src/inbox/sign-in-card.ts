@@ -54,8 +54,13 @@ export interface PictureSignInFailure {
   readonly output: string;
   /** What 10db says of its own repair of this failure; absent keeps the card's last line. */
   readonly repairLine?: string | null;
-  /** Why 10db could not start the repair it tried; absent keeps the card's last reason. */
+  /**
+   * Why 10db could not start the repair it tried; absent keeps the card's last reason while the address, the
+   * command and the failure it was said of still stand.
+   */
   readonly refused?: string;
+  /** Which failure this is, equal for the same fault; absent where the caller has counted none. */
+  readonly fingerprint?: string;
 }
 
 interface CardDeps {
@@ -110,6 +115,34 @@ function standingCannotWords(db: DbReader, project: ProjectDto): CannotWords | n
   const same =
     words.data.appUrl === project.appUrl && words.data.devLoginCommand === project.devLoginCommand;
   return same ? words.data : null;
+}
+
+/** A refused repair start on the card: its reason, and what it was said of. */
+const Refusal = z.object({
+  reason: z.string(),
+  appUrl: z.string().nullable(),
+  devLoginCommand: z.string().nullable(),
+  fingerprint: z.string().nullable(),
+});
+type Refusal = z.infer<typeof Refusal>;
+
+/** The refusal this failure's card carries: the one just made, else the standing one while it still holds. */
+function refusalFor(
+  failure: PictureSignInFailure,
+  project: ProjectDto,
+  standing: unknown,
+): Refusal | null {
+  const about = { appUrl: project.appUrl, devLoginCommand: project.devLoginCommand };
+  if (failure.refused !== undefined)
+    return { ...about, reason: failure.refused, fingerprint: failure.fingerprint ?? null };
+  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
+  const kept = Refusal.safeParse(standing);
+  if (!kept.success) return null;
+  const holds =
+    kept.data.appUrl === about.appUrl &&
+    kept.data.devLoginCommand === about.devLoginCommand &&
+    (failure.fingerprint === undefined || failure.fingerprint === kept.data.fingerprint);
+  return holds ? kept.data : null;
 }
 
 function cannotLines(words: Pick<CannotWords, 'found' | 'decide'>): string[] {
@@ -182,13 +215,12 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
     failure.projectId,
     pictureSignInFoldKey(failure.projectId),
   )?.detail;
-  // A line or a refusal the card already carries stays until a newer one replaces it.
+  // A line the card already carries stays until a newer one replaces it.
   const repairLine =
     failure.repairLine === undefined
       ? z.string().nullable().catch(null).parse(standing?.[SIGN_IN_REPAIR_LINE])
       : failure.repairLine;
-  const refused =
-    failure.refused ?? z.string().nullable().catch(null).parse(standing?.[SIGN_IN_REPAIR_REFUSED]);
+  const refused = refusalFor(failure, project, standing?.[SIGN_IN_REPAIR_REFUSED]);
   // A setup task that ended leaves its last try on the card; a later failed check keeps it.
   const lastTry = SignInSetupTry.safeParse(
     findOpenByFoldKey(deps.state.db, failure.projectId, pictureSignInFoldKey(failure.projectId))
@@ -211,7 +243,7 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
       ...(lastTry.success ? tryLines(lastTry.data) : []),
       ...(refused === null
         ? []
-        : [`10db tried to repair it and could not start the task: ${refused}`]),
+        : [`10db tried to repair it and could not start the task: ${refused.reason}`]),
       `No picture of its pages is taken while this lasts, so none reaches Slack or Linear. ${SIGN_IN_CONTRACT}`,
       'Fix the command in Settings › App Preview, or let 10db set it up. 10db checks it again when it changes, when the daemon starts and once a day, and every hour while it fails. This card closes itself when it signs in.',
       ...(repairLine === null ? [] : [repairLine]),

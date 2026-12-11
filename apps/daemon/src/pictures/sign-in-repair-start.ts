@@ -48,6 +48,7 @@ export function createSignInRepairStarter(deps: {
       problem: record.problem,
       exitCode: record.exitCode,
       output: record.tail,
+      fingerprint: record.fingerprint,
       ...(refused === undefined ? {} : { refused }),
     });
   }

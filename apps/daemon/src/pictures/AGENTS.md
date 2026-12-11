@@ -71,10 +71,12 @@
   login, kept it from telling (no answer, an error overlay, a browser that could not open a down app). A 404/410 first page (`ShotOutcome.NotFound`) fails the check and breaks a preview; a login on another origin
   fails at `SignInStep.Origin`. Rest: `app-verify/AGENTS.md`. The output is masked (`sign-in-output.ts`: addresses, queries, the outbound scan's secret patterns and long
   bare tokens). It runs by itself once the API listens, when the app address or the dev login command changes (the
-  check under way is stopped), and every 24 h, for each live project with both; hourly while it fails with no setup task open and when `10db.json` or the base branch moves
+  check under way is stopped), and every 24 h, for each live project with both; hourly while it fails or its card is open
+  with no setup task open, and when `10db.json` or the base branch moves
   (`recheck`), and may start the app. A failure reports
   through `PicturesDeps.onSignIn`, and `daemon/start.ts` raises the project's one card (`inbox/sign-in-card.ts`), which
-  a check or a picture's sign-in that works closes; an `unchecked` check changes nothing. A cleared address closes its card.
+  a check or a picture's sign-in that works closes. An `unchecked` check that reached a page after the login worked
+  clears the failure as a working one does; one that reached none changes nothing. A cleared address closes its card.
 - Setting the sign-in up (`inbox/sign-in-card.ts`, `mcp/sign-in-setup-tool.ts`): the failed card, and the card a
   change that leaves an app address with no dev login raises (`PicturesDeps.onNoSignIn`, never at start-up, so Not
   Now holds), offer Set Up Sign-In. Its answer makes a Your-folder task naming one area (`signInSetupTask`) and a
@@ -92,7 +94,9 @@
   secrets, nothing cut), and keeps them in its detail (`SIGN_IN_CANNOT`, with the address and command they held
   for). A later failed sign-in that rewrites the card keeps those lines until the builder changes either.
 - A failed check counts once (`SignInReporter.checkFailed`); a repeat with the stack up starts the setup task
-  (`signInRepairVerdict`; `decisions/2026-12-08-a-repeated-sign-in-failure-starts-its-repair.md`).
+  (`signInRepairVerdict`; `decisions/2026-12-08-a-repeated-sign-in-failure-starts-its-repair.md`). A stack probe
+  that throws reads as a stack that does not answer. A refused start's reason stays on the card only while the
+  address, the command and the failure's fingerprint stand.
 - One command per intent: start (`appStartCommand`), sign in (`devLoginCommand`) and tear down
   (`copyTeardownCommand`). A committed `10db.json` that names one wins over Settings (`../project-file/AGENTS.md`);
   its app `url` is where a copy's app is looked for when the command prints no address, and the command is still
