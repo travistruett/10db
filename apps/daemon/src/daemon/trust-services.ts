@@ -395,22 +395,10 @@ export function createTrustServices(deps: {
       overrides: projectTrustOverrides(db, projectId, onInvalid),
       effective,
       preview: await preview(projectId, effective),
-<<<<<<< 0179559028eedb8730c3e45e0147906661fef0a7
       skills: builderSkillFolders(),
-      connectors: connectorNames(projectId),
-||||||| 697dcb37a
-      skills: [
-        ...new Set(findBuilderSkills(deps.builderHome, () => true).folders.map((s) => s.name)),
-      ],
-      connectors: connectorNames(projectId),
-=======
-      skills: [
-        ...new Set(findBuilderSkills(deps.builderHome, () => true).folders.map((s) => s.name)),
-      ],
       connectors,
       connectorsOffInClaude: offInClaude(projectId, connectors ?? []),
       connectorsOffByRepo: connectorAccount(projectId) !== null && repoTurnsConnectorsOff(repoPath),
->>>>>>> 62b702a8c6502d5efa078506f318a38ba576a252
     };
   };
 

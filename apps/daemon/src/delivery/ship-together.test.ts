@@ -5,6 +5,7 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { systemClock } from '../clock';
 import { createAutoStartNotices, flagFailedRun } from '../inbox';
 import { createJudge } from '../judge';
+import { StartGateAnswer } from '../linear';
 import { silentLogger } from '../log';
 import { cancelWorkstreamIn } from '../runner';
 import { createLanePull } from '../scheduler';
@@ -60,6 +61,7 @@ describe('two Ready tasks the judge says ship together', () => {
       notices: createAutoStartNotices({ state: h.state }),
       joiningProblem: (id) => h.starter.joiningProblem(id),
       copyUnfit: (project, task) => h.starter.copyUnfit(project, task),
+      linearGate: { answer: () => StartGateAnswer.Clear },
       start: () => {
         throw new Error('neither task starts alone');
       },

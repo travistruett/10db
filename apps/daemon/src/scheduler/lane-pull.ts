@@ -279,11 +279,6 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     return batch !== undefined && isMergeWaiting(db, batch.id);
   }
 
-<<<<<<< 0179559028eedb8730c3e45e0147906661fef0a7
-  function nextTask(project: ProjectDto, mayTake: (task: TaskDto) => boolean): TaskDto | null {
-||||||| 697dcb37a
-  function nextTask(project: ProjectDto): TaskDto | null {
-=======
   /**
    * Whether a pull-request project's task is not to be started now: its dependency's code is not on the
    * base branch by the PR watch's last read, or Your folder is held. It is not tried, so it is pulled
@@ -295,12 +290,15 @@ export function createLanePull(deps: LanePullDeps): LanePull {
   }
 
   /**
-   * The project's next task to start. A task whose Linear issue says to plan first or is blocked there is
-   * passed over, and is not tried, so it is pulled once its issue changes. While the first task that could
-   * start has its issue read, nothing below it is taken: the order holds until the read answers.
+   * The project's next task to start of those `mayTake` lets through. A task whose Linear issue says to
+   * plan first or is blocked there is passed over, and is not tried, so it is pulled once its issue
+   * changes. While the first task that could start has its issue read, the answer is `Checking` and
+   * nothing below it is taken: the order holds until the read answers.
    */
-  function nextTask(project: ProjectDto): TaskDto | null {
->>>>>>> 62b702a8c6502d5efa078506f318a38ba576a252
+  function nextTask(
+    project: ProjectDto,
+    mayTake: (task: TaskDto) => boolean,
+  ): TaskDto | typeof StartGateAnswer.Checking | null {
     const owed = new Set(listOwedTasks(db).map((t) => t.id));
     const { candidates } = proposeCandidates(db, project.id, 0);
     // Set from inside the callback, so held in an object the type checker does not narrow.
@@ -309,27 +307,24 @@ export function createLanePull(deps: LanePullDeps): LanePull {
       if (read.checking) return true;
       if (owed.has(id) || tried.get(project.id)?.has(id)) return true;
       if (deps.joiningProblem(id) !== null) return true;
-<<<<<<< 0179559028eedb8730c3e45e0147906661fef0a7
-      return !mayTake(getTask(db, id));
-||||||| 697dcb37a
       const task = getTask(db, id);
-      return leftForBuilder(project, task) || notStartable(project, task);
-=======
-      const task = getTask(db, id);
-      if (leftForBuilder(project, task) || notStartable(project, task)) return true;
+      if (!mayTake(task)) return true;
       const linear = deps.linearGate.answer(task);
       if (linear === StartGateAnswer.Checking) read.checking = true;
       return linear !== StartGateAnswer.Clear;
->>>>>>> 62b702a8c6502d5efa078506f318a38ba576a252
     });
-    return read.checking ? null : (next?.task ?? null);
+    return read.checking ? StartGateAnswer.Checking : (next?.task ?? null);
   }
 
   /**
    * The next task below `lead` that the rules let share its pull request, or the one named. The rules
    * pass only a copy task outside a landing, so none of them would start in Your folder.
    */
-  function partnerFor(project: ProjectDto, lead: TaskDto, named?: TaskId): TaskDto | null {
+  function partnerFor(
+    project: ProjectDto,
+    lead: TaskDto,
+    named?: TaskId,
+  ): TaskDto | typeof StartGateAnswer.Checking | null {
     const pairs = shipPartners(db, project);
     return nextTask(
       project,
@@ -366,10 +361,11 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     const spent = pulled >= project.autoStartPerDay;
     if (spent && deps.notices.raised(project, day)) return false;
     if (!canTake(project, countLanes(db))) return false;
-    const task = nextTask(
+    const first = nextTask(
       project,
       (next) => !leftForBuilder(project, next) && !notStartable(project, next),
     );
+    const task = first === StartGateAnswer.Checking ? null : first;
     if (task === null || questions.get(project.id)?.leadId !== task.id) drop(project.id);
     if (task === null) return false;
     if (spent) {
@@ -387,6 +383,8 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     const { together } = deps;
     if (asked === undefined && room && together !== undefined && !together.judge.off) {
       const partner = partnerFor(project, task);
+      // The pick waits while the partner's Linear issue is read.
+      if (partner === StartGateAnswer.Checking) return false;
       if (partner !== null) {
         ask(together, task, partner);
         return false;
@@ -395,6 +393,7 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     const answer = asked?.answer;
     const partner =
       room && answer?.together === true ? partnerFor(project, task, asked?.partnerId) : null;
+    if (partner === StartGateAnswer.Checking) return false;
     if (together === undefined || answer?.together !== true || partner === null) {
       drop(project.id);
       attempt(project, [task], () => {

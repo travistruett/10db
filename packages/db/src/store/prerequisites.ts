@@ -130,21 +130,11 @@ function waitingRun(db: DbReader, taskId: TaskId): WorkstreamId | null {
     : null;
 }
 
-<<<<<<< 0179559028eedb8730c3e45e0147906661fef0a7
-/** The open tasks that wait on this one, in Board order. */
-export function openDependents(
-  db: DbReader,
-  prerequisiteId: TaskId,
-): { id: TaskId; title: string }[] {
-||||||| 697dcb37a
-function openDependents(db: DbReader, prerequisiteId: TaskId): { id: TaskId; title: string }[] {
-=======
 /** The open tasks that depend on `prerequisiteId` directly, in board order. */
 export function openDependentsOf(
   db: DbReader,
   prerequisiteId: TaskId,
 ): { id: TaskId; title: string }[] {
->>>>>>> 62b702a8c6502d5efa078506f318a38ba576a252
   return db
     .select({ id: schema.tasks.id, title: schema.tasks.title })
     .from(schema.taskDeps)

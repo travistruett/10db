@@ -36,7 +36,7 @@ import {
   listShapeAttachments,
   listShapeLinks,
   listShapeProposals,
-  openDependents,
+  openDependentsOf,
   recordJudgeCallTask,
   recordJudgeOutcome,
   repointShapeLink,
@@ -436,7 +436,7 @@ export function splitBack(
         const task = ShapeProposalBody.goal.parse(from.body).tasks.find((t) => t.key === link.key);
         return task === undefined ? [] : [...task.depends_on, ...task.dependsOnOutside];
       });
-  for (const { id: dependent } of openDependents(ctx.tx, taskId)) {
+  for (const { id: dependent } of openDependentsOf(ctx.tx, taskId)) {
     if (made.has(dependent)) continue;
     const on = planDependencies(dependent).flatMap((key) => parts.get(key) ?? []);
     setTaskDependencies(ctx, dependent, [
