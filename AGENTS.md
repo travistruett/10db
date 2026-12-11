@@ -151,7 +151,8 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   session for hours: run a push as its own command (`cd <worktree> && git push`), never after `;`
   or a pipe, and leave merged branches undeleted.
 - `.claude/hooks/git-guard.mjs` (Claude Code) and `.codex/rules/default.rules` (Codex) enforce
-  these rules. Its exceptions (discarding named files in a hand-made worktree, a lone `branch -D`
+  these rules; the guard also runs as a Codex hook (`.codex/config.toml`) for Codex sub-agents,
+  once the builder trusts it in Codex. Its exceptions (discarding named files in a hand-made worktree, a lone `branch -D`
   of a merged branch), how it judges a bare push, its denies in a subagent or while
   `~/.10db/away` is set, its other asks and its off switch are in `tests/repo/AGENTS.md`.
 - Contributor rules (setup, commits and scopes, squash merges, signing, AI-assisted work) are in

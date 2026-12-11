@@ -1,26 +1,31 @@
 #!/usr/bin/env node
-// PreToolUse guard for Bash commands in this repository. It enforces the git rules in AGENTS.md.
+// PreToolUse guard for Bash commands in this repository. It enforces the git rules in AGENTS.md,
+// on git that runs in this repository or in a directory the guard can't place.
+// With --codex it is Codex's PreToolUse and PermissionRequest hook (`.codex/config.toml`), and
+// judges only inside a Codex sub-agent; see codexOutput.
 // Fail-open: any parse problem or internal error allows the command, because a broken guard must
-// never wedge a session. Kill switch: TENDB_GIT_GUARD=off in the environment Claude Code starts
-// with. A Bash command can't set it for the hook, and there is no kill-switch file an agent could
-// write.
+// never wedge a session. Kill switch: TENDB_GIT_GUARD=off in the environment Claude Code or Codex
+// starts with. A Bash command can't set it for the hook, and there is no kill-switch file an agent
+// could write.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * @typedef {{
  *   raw: string,
  *   words: string[],
  *   separator: string,
- *   closesExpansion: boolean,
+ *   endsSubshell: boolean,
  *   substitutions: string[],
  *   heredocs: string[],
  * }} Segment
  * `raw` keeps the segment text for quote-aware checks, `separator` is the operator that ended it,
- * `closesExpansion` is true when that operator is the `)` of a `$(...)`, `<(...)`, `>(...)` or
- * `$((...))` rather than of a subshell, `substitutions` holds the commands of `$(...)` and backticks that run inside double quotes or an
- * unquoted heredoc, and `heredocs` holds the bodies of heredocs fed to the segment.
+ * `endsSubshell` is true when the shell may leave a subshell after the segment: a `)`, backtick or
+ * `&` follows it before the next command, other than the `)` of a `$(...)`, `<(...)`, `>(...)` or
+ * `$((...))`. `substitutions` holds the commands of `$(...)` and backticks that run inside double
+ * quotes or an unquoted heredoc, and `heredocs` holds the bodies of heredocs fed to the segment.
  */
 
 /**
@@ -173,15 +178,20 @@ class Scanner {
    */
   endSegment(separator, closesExpansion = false) {
     this.endWord();
+    const endsSubshell = [')', '`', '&'].includes(separator) && !closesExpansion;
     if (this.raw.trim() !== '') {
       this.out.push({
         raw: this.raw.trim(),
         words: this.words,
         separator,
-        closesExpansion,
+        endsSubshell,
         substitutions: this.substitutions,
         heredocs: [],
       });
+    } else if (endsSubshell) {
+      // No command of its own, as in `(cd x; true;)`: the one before it carries the fact.
+      const last = this.out.at(-1);
+      if (last) last.endsSubshell = true;
     }
     this.raw = '';
     this.words = [];
@@ -650,17 +660,13 @@ const GIT_OPTIONS_WITH_VALUE = [
 ];
 
 /**
- * The git verb and its arguments, skipping leading `VAR=value` words, wrappers, and git's global
- * options. `config` collects every `-c key=value` and `--config-env key=VAR` passed to git itself,
- * and `dirs` every `-C <dir>`, in order. `retargeted` is true when something else points git at
- * another repository: `--git-dir`, `--work-tree`, a `GIT_DIR`-style assignment, or a wrapper's own
- * directory option (`env -C`, `sudo -D`, `--chdir`), which the guard doesn't follow.
+ * True when what comes before the command points it at another directory or repository: a
+ * `GIT_DIR`-style assignment, or a wrapper's own directory option (`env -C`, `sudo -D`,
+ * `--chdir`), which the guard doesn't follow.
  * @param {string[]} words
  */
-function gitSubcommand(words) {
-  let i = commandStart(words);
-  if (programAt(words, i) !== 'git') return null;
-  let retargeted = words.slice(0, i).some(
+function retargetedBeforeCommand(words) {
+  return words.slice(0, commandStart(words)).some(
     (w) =>
       // getopt takes a short option's value attached (`-CDIR`) or in the next word, and a
       // cluster can carry it (`-iCDIR`), so any C, D or R in a short option word counts.
@@ -669,6 +675,19 @@ function gitSubcommand(words) {
       /^-[A-Za-z]*[CDR]/.test(w) ||
       /^GIT_(DIR|WORK_TREE|COMMON_DIR)=/.test(w),
   );
+}
+
+/**
+ * The git verb and its arguments, skipping leading `VAR=value` words, wrappers, and git's global
+ * options. `config` collects every `-c key=value` and `--config-env key=VAR` passed to git itself,
+ * and `dirs` every `-C <dir>`, in order. `retargeted` is true when something else points git at
+ * another repository: `--git-dir`, `--work-tree`, or what `retargetedBeforeCommand` finds.
+ * @param {string[]} words
+ */
+function gitSubcommand(words) {
+  let i = commandStart(words);
+  if (programAt(words, i) !== 'git') return null;
+  let retargeted = retargetedBeforeCommand(words);
   i += 1;
   /** @type {string[]} */
   const config = [];
@@ -687,6 +706,9 @@ function gitSubcommand(words) {
 
 // Programs and keywords that can change the shell's directory, or run text that can.
 const DIRECTORY_CHANGERS = ['cd', 'pushd', 'popd', 'chdir', 'builtin', 'eval', 'source', '.'];
+// Words that open a compound command: a cd after one may be in a body that never runs, or in a
+// group that runs in a subshell.
+const COMPOUND_OPENERS = ['if', 'while', 'until', 'for', 'case', 'select', 'function', '{'];
 
 /**
  * True when a segment may change the directory the following segments run in: it names a
@@ -719,6 +741,18 @@ function resolveDirectory(base, target) {
   if (!posix.isAbsolute(target) && base === null) return null;
   const dir = posix.resolve(base ?? '/', target);
   return attempt(() => statSync(dir).isDirectory()) === true ? dir : null;
+}
+
+/**
+ * The directory git runs in when its shell is in `from`: where its `-C` options lead, or null when
+ * the guard can't tell.
+ * @param {{ dirs: string[], retargeted: boolean }} git
+ * @param {string | null} from
+ * @returns {string | null}
+ */
+function runDirectory(git, from) {
+  if (git.retargeted) return null;
+  return git.dirs.reduce((base, target) => resolveDirectory(base, target), from);
 }
 
 /**
@@ -832,6 +866,38 @@ function attempt(lookup) {
 function gitOutput(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 }
+
+/**
+ * Which repository `dir` is in: its git common directory, which a checkout and all its worktrees
+ * share, named by device and inode so two spellings of it compare equal. Null when `dir` is in no
+ * repository or git can't say.
+ * @param {string} dir
+ */
+function repositoryOf(dir) {
+  return attempt(() => {
+    const common = gitOutput(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    const { dev, ino } = statSync(common.replace(/\n$/, ''));
+    return `${dev}:${ino}`;
+  });
+}
+
+/**
+ * True when git in `dir` certainly works on another repository than the project's. False when
+ * either can't be told, so the rules still apply.
+ * @param {string | null} dir
+ * @param {string | undefined} project the project's directory, undefined when unknown
+ */
+function inAnotherRepository(dir, project) {
+  if (!project || dir === null) return false;
+  const ours = repositoryOf(project);
+  const theirs = repositoryOf(dir);
+  return ours !== null && theirs !== null && ours !== theirs;
+}
+
+// `git config` options, and the variable that stands for `--file`, that write a file other than
+// the config of the repository git runs in, so they can reroute this repository's hooks from
+// anywhere.
+const CONFIG_OTHER_FILE = /^(-f|--(glo|sys|fi)|GIT_CONFIG=)/;
 
 // Options a branch deletion may carry and still count as one plain delete: the delete flags, force
 // and quiet. `-r` (remote-tracking branches) and everything else is not one.
@@ -1238,36 +1304,42 @@ const SEVERITY = { warn: 1, ask: 2, deny: 3 };
  * `instead` names a way to reach the same end that needs no approval, for a subagent that can't ask.
  * @param {string} command
  * @param {string} cwd
+ * @param {string | undefined} project the project's directory; git in another repository is not
+ *   judged
  * @param {string} [whole] the command as the agent ran it, when `command` is a script nested in it
  * @param {string | null} [startDir] the directory `command` starts in, null when a `cd` before it
  *   left the guard unable to tell; `cwd` when it is the hook's own directory
- * @returns {Verdict | null} the most severe verdict any segment earns
+ * @returns {{ verdict: Verdict | null, ownDiscard: boolean }} the most severe verdict any segment
+ *   earns, and whether the command discards named files in an agent worktree, which the discard
+ *   exception lets through
  */
-function judge(command, cwd, whole = command, startDir = cwd) {
+function judge(command, cwd, project, whole = command, startDir = cwd) {
   const segs = segments(command);
   /** @type {Verdict[]} */
   const verdicts = [];
+  let sawOwnDiscard = false;
   /** @type {string[]} */
   const addedPaths = [];
   // The directory each segment runs in, as far as `cd` earlier in the command line moves it: null
-  // when the guard can't tell. Rules that read the repository fall back to `cwd` then, as before;
-  // a bare push into an unknown directory asks.
+  // when the guard can't tell. A bare push or a whole-index commit in an unknown directory asks;
+  // other lookups that read the repository fall back to `cwd` then.
   let dir = startDir;
   let touchedDirectory = startDir !== cwd;
   // Whether every segment of the current `&&`/`||` list so far was a cd that is certain to have run.
   let listCertain = true;
   // A cd that follows a command in its list may not have run when the next list starts.
   let uncertainAtListEnd = false;
-  // Past the first parenthesis or substitution, a cd may be in a subshell and not last.
+  // Past the first parenthesis, substitution or compound command, a cd may be in a subshell or in
+  // a body that never runs.
   let grouped = false;
   // Whether a cd in this command has moved `dir`. The scanner keeps no segment for the `(` or
   // backtick that opens a group, so a cd first in a subshell reads as a plain cd; once that group
   // closes, or a list goes to the background (bash runs a whole `a && b &` list in a subshell),
-  // the shell may be back where it was, so the directory becomes unknown.
+  // the shell may be back where it was (`endsSubshell`), so the directory becomes unknown.
   let followedCd = false;
-  // Whether a cd CDPATH may redirect has run. `dir` still guides the index and path lookups, but
-  // the decisions that need to know where git runs (a bare push, the discard exception) treat the
-  // directory as unknown.
+  // Whether a cd CDPATH may redirect has run. `dir` still guides the path lookups, but the
+  // decisions that need to know where git runs (a bare push, a whole-index commit, the discard
+  // exception) treat the directory as unknown.
   let searchedCd = false;
   /** @type {string | null | undefined} undefined until looked up; null when git can't say */
   let prefix;
@@ -1288,10 +1360,13 @@ function judge(command, cwd, whole = command, startDir = cwd) {
   for (const [index, seg] of segs.entries()) {
     const start = commandStart(seg.words);
     const previous = index > 0 ? segs[index - 1].separator : '';
-    if (['(', ')', '`'].includes(previous)) grouped = true;
+    if (['(', ')', '`'].includes(previous) || COMPOUND_OPENERS.includes(seg.words[0])) {
+      grouped = true;
+    }
     // A substitution's `)` leaves the shell where it was; a cd inside it already made `dir` null.
-    const closedExpansion = index > 0 && segs[index - 1].closesExpansion;
-    if (followedCd && [')', '`', '&'].includes(previous) && !closedExpansion) dir = null;
+    if (followedCd && segs[index - 1]?.endsSubshell) dir = null;
+    // After `||`, a cd that followed a command in its list may never have run.
+    if (previous === '||' && uncertainAtListEnd) dir = null;
     if (['', ';', '\n'].includes(previous)) {
       if (uncertainAtListEnd) dir = null;
       uncertainAtListEnd = false;
@@ -1311,11 +1386,25 @@ function judge(command, cwd, whole = command, startDir = cwd) {
       else followedCd = true;
     } else listCertain = false;
     const scripts = [nestedCommand(seg.words), ...seg.substitutions, ...stdinScripts(seg, start)];
+    // A script starts where the shell is, unless a CDPATH cd or a wrapper may have moved it.
+    const scriptDir = searchedCd || retargetedBeforeCommand(seg.words) ? null : dir;
     for (const inner of scripts) {
-      const verdict = inner === null ? null : judge(inner, cwd, whole, searchedCd ? null : dir);
-      if (verdict) verdicts.push(verdict);
+      const nested = inner === null ? null : judge(inner, cwd, project, whole, scriptDir);
+      if (nested?.verdict) verdicts.push(nested.verdict);
     }
-    if (seg.words.some((w) => HOOK_SKIP.test(w) && !HOOK_SKIP_HARMLESS.test(w))) {
+    const git = gitSubcommand(seg.words);
+    // Where git runs, as far as the decisions that depend on it can trust: unknown after a cd
+    // CDPATH may redirect.
+    const gitDir = searchedCd ? null : dir;
+    const runDir = git ? runDirectory(git, gitDir) : null;
+    // The git rules guard this repository: a git call that certainly runs in another one is not
+    // judged. A repository variable anywhere in the command may outrank where it seems to run.
+    const elsewhere =
+      git !== null &&
+      !GIT_REPOSITORY_VARIABLE.test(whole) &&
+      !(git.verb === 'config' && seg.words.some((x) => CONFIG_OTHER_FILE.test(x))) &&
+      inAnotherRepository(runDir, project);
+    if (!elsewhere && seg.words.some((w) => HOOK_SKIP.test(w) && !HOOK_SKIP_HARMLESS.test(w))) {
       verdicts.push({
         decision: 'deny',
         reason:
@@ -1382,9 +1471,12 @@ function judge(command, cwd, whole = command, startDir = cwd) {
         });
       }
     }
-    const git = gitSubcommand(seg.words);
-    if (git) {
+    if (git && !elsewhere) {
       const a = git.args;
+      // Where git runs, as the command line's `cd` and `-C` say. Null when a cd or retargeting can't
+      // be read, and then neither a bare push nor a whole-index commit guesses. The commit rule's
+      // index lookup does not follow `-C`.
+      const knownDir = touchedDirectory && GIT_REPOSITORY_VARIABLE.test(whole) ? null : runDir;
       if (
         a.some(isNoVerify) ||
         (git.verb === 'commit' && a.some((x) => /^-[a-zA-Z]*n[a-zA-Z]*$/.test(x)))
@@ -1463,6 +1555,21 @@ function judge(command, cwd, whole = command, startDir = cwd) {
             decision: 'ask',
             reason: 'Amending rewrites a commit. Make a new commit instead.',
           });
+        } else if (!namesPaths && knownDir === null) {
+          // Which index this takes can't be told, so none is read. With nothing added in this
+          // command it is denied, as it is in any directory.
+          const instead =
+            "Let the guard read the directory (any cd as ./<dir> or an absolute path; no $variables, pushd, source, eval, --git-dir or GIT_DIR), or, outside a merge, name the paths: git commit -m '...' -- <path> <path>.";
+          verdicts.push(
+            addedPaths.length === 0
+              ? { decision: 'deny', reason: `This commit would take the whole index. ${instead}` }
+              : {
+                  decision: 'ask',
+                  reason:
+                    'The guard cannot tell which directory this commit runs in, so it cannot tell what else is in the index it takes.',
+                  instead,
+                },
+          );
         } else if (!namesPaths) {
           // Without a pathspec, a commit takes the whole index. Allow it only when everything
           // staged was added by this same command, so another session's staged work is never swept in.
@@ -1474,13 +1581,15 @@ function judge(command, cwd, whole = command, startDir = cwd) {
           // path, none still holds conflict markers, and everything else staged is either named
           // by this command or a path the merge brought in. Anything staged after the merge
           // stopped is another piece of work and is not swept in.
-          const conflicts = mergeConflicts(dir ?? cwd);
+          // Never the index a CDPATH cd seems to lead to, even when `-C` then names a known one.
+          const indexDir = gitDir ?? cwd;
+          const conflicts = mergeConflicts(indexDir);
           const root = repoTop();
           if (conflicts !== null && conflicts.length > 0 && root) {
             const unnamed = conflicts.filter((p) => !addedPaths.includes(p));
             const marked = conflicts.filter((p) => holdsConflictMarkers(join(root, p)));
-            const staged = attempt(() => stagedPaths(dir ?? cwd));
-            const brought = attempt(() => mergeBroughtPaths(dir ?? cwd));
+            const staged = attempt(() => stagedPaths(indexDir));
+            const brought = attempt(() => mergeBroughtPaths(indexDir));
             const foreign =
               staged === null
                 ? []
@@ -1502,7 +1611,7 @@ function judge(command, cwd, whole = command, startDir = cwd) {
               });
             }
           } else {
-            const staged = attempt(() => stagedPaths(dir ?? cwd));
+            const staged = attempt(() => stagedPaths(indexDir));
             const foreign =
               staged === null
                 ? []
@@ -1519,20 +1628,11 @@ function judge(command, cwd, whole = command, startDir = cwd) {
         }
       }
       const pushTargets = git.verb === 'push' ? a.filter((x) => !x.startsWith('-')).slice(1) : [];
-      // A bare push sends the branch checked out where git runs: the directory the command line's
-      // `cd` and `-C` lead to. Unknown (null) when a cd or retargeting can't be read, and then it asks.
-      // Where git runs, as far as the decisions that depend on it can trust: unknown after a cd
-      // CDPATH may redirect.
-      const gitDir = searchedCd ? null : dir;
-      let pushDir = gitDir;
-      for (const target of git.dirs) pushDir = resolveDirectory(pushDir, target);
-      if (git.retargeted || (touchedDirectory && GIT_REPOSITORY_VARIABLE.test(whole))) {
-        pushDir = null;
-      }
+      // A bare push sends the branch checked out where git runs; when that is unknown, it asks.
       const pushesMain =
         git.verb === 'push' &&
         (pushTargets.some((t) => MAIN_REFSPEC.test(t)) ||
-          (pushTargets.length === 0 && (pushDir === null || currentBranch(pushDir) === 'main')));
+          (pushTargets.length === 0 && (knownDir === null || currentBranch(knownDir) === 'main')));
       // A `+` refspec forces the update and a `:` refspec deletes the remote ref.
       const rewritesRefs =
         git.verb === 'push' &&
@@ -1580,6 +1680,7 @@ function judge(command, cwd, whole = command, startDir = cwd) {
         ['checkout', 'restore'].includes(git.verb) &&
         isFileDiscard(git.verb, a, gitDir) &&
         inAgentWorktree(gitDir);
+      if (ownDiscard) sawOwnDiscard = true;
       // Whether git certainly runs in an agent worktree, for the hint shown to a subagent.
       const inOwnWorktree = () =>
         gitDir !== null &&
@@ -1599,7 +1700,7 @@ function judge(command, cwd, whole = command, startDir = cwd) {
           deletesOnlyMergedBranches(a, cwd)
         )
       ) {
-        const unknownBranch = git.verb === 'push' && pushTargets.length === 0 && pushDir === null;
+        const unknownBranch = git.verb === 'push' && pushTargets.length === 0 && knownDir === null;
         verdicts.push({
           decision: 'ask',
           reason: unknownBranch
@@ -1628,14 +1729,17 @@ function judge(command, cwd, whole = command, startDir = cwd) {
       }
     }
   }
-  if (verdicts.length === 0) return null;
+  if (verdicts.length === 0) return { verdict: null, ownDiscard: sawOwnDiscard };
   const worst = Math.max(...verdicts.map((v) => SEVERITY[v.decision]));
   const top = verdicts.filter((v) => SEVERITY[v.decision] === worst);
   const instead = [...new Set(top.flatMap((v) => (v.instead ? [v.instead] : [])))].join(' ');
   return {
-    decision: top[0].decision,
-    reason: top.map((v) => v.reason).join(' '),
-    ...(instead ? { instead } : {}),
+    verdict: {
+      decision: top[0].decision,
+      reason: top.map((v) => v.reason).join(' '),
+      ...(instead ? { instead } : {}),
+    },
+    ownDiscard: sawOwnDiscard,
   };
 }
 
@@ -1701,28 +1805,90 @@ function builderAway(now) {
   }
 }
 
+/**
+ * The verdict inside a subagent, Claude's or Codex's, where nobody can answer a prompt.
+ * @param {Verdict} verdict
+ * @returns {Verdict}
+ */
+function inSubagentVerdict(verdict) {
+  return unattended(
+    verdict,
+    'Nobody can approve a prompt inside a subagent, so this is denied instead of asked.',
+    'If no other way works, stop and report it as blocked, quoting the command.',
+  );
+}
+
+/**
+ * Codex runs the guard as a PreToolUse and a PermissionRequest hook. Its main session gets nothing
+ * from the guard: Codex's own rules (`.codex/rules/default.rules`) prompt there as before. A
+ * sub-agent can't answer a prompt, so it gets the Claude subagent's verdict: what the guard would
+ * ask about is denied with the reason and a way that needs no approval. Codex's PreToolUse takes
+ * only a deny, so an allow there writes nothing. The PermissionRequest hook answers Codex's own
+ * prompt: it approves only a discard of named files in an agent worktree, which the guard lets
+ * through, denies what the guard would ask about or deny, and leaves every other prompt, a sandbox
+ * or network escalation among them, to Codex.
+ * @param {{ hook_event_name?: unknown, agent_id?: unknown }} input
+ * @param {{ verdict: Verdict | null, ownDiscard: boolean }} judged
+ * @returns {object | null} the hook's output, null for none
+ */
+function codexOutput(input, judged) {
+  const inSubagent = typeof input.agent_id === 'string' && input.agent_id !== '';
+  if (!inSubagent) return null;
+  const verdict = judged.verdict === null ? null : inSubagentVerdict(judged.verdict);
+  if (input.hook_event_name === 'PermissionRequest') {
+    const hookEventName = 'PermissionRequest';
+    if (verdict === null) {
+      return judged.ownDiscard
+        ? { hookSpecificOutput: { hookEventName, decision: { behavior: 'allow' } } }
+        : null;
+    }
+    if (verdict.decision !== 'deny') return null;
+    return {
+      hookSpecificOutput: {
+        hookEventName,
+        decision: { behavior: 'deny', message: verdict.reason },
+      },
+    };
+  }
+  if (verdict?.decision !== 'deny') return null;
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: verdict.reason,
+    },
+  };
+}
+
 function main() {
   if (process.env.TENDB_GIT_GUARD === 'off') return;
+  const codex = process.argv.includes('--codex');
   const input = JSON.parse(readFileSync(0, 'utf8'));
   if (input?.tool_name !== 'Bash' || typeof input?.tool_input?.command !== 'string') return;
   const cwd = typeof input.cwd === 'string' ? input.cwd : process.cwd();
-  const judged = judge(input.tool_input.command, cwd);
-  if (!judged) return;
+  // Claude Code names the project in CLAUDE_PROJECT_DIR. Codex names none, so the project is the
+  // checkout this script lives in.
+  const project =
+    process.env.CLAUDE_PROJECT_DIR ||
+    (codex ? fileURLToPath(new URL('../..', import.meta.url)) : undefined);
+  const judged = judge(input.tool_input.command, cwd, project);
+  if (codex) {
+    const output = codexOutput(input, judged);
+    if (output) process.stdout.write(JSON.stringify(output));
+    return;
+  }
+  if (!judged.verdict) return;
   // The hook input carries agent_id only inside a subagent (or an in-process teammate).
   const inSubagent = typeof input.agent_id === 'string' && input.agent_id !== '';
   const verdict = inSubagent
-    ? unattended(
-        judged,
-        'Nobody can approve a prompt inside a subagent, so this is denied instead of asked.',
-        'If no other way works, stop and report it as blocked, quoting the command.',
-      )
+    ? inSubagentVerdict(judged.verdict)
     : builderAway(Date.now())
       ? unattended(
-          judged,
+          judged.verdict,
           'The builder is away (~/.10db/away), so this is denied instead of asked.',
           'If no other way works, skip it, note the command for the builder, and carry on with the rest.',
         )
-      : judged;
+      : judged.verdict;
   const hookSpecificOutput =
     verdict.decision === 'warn'
       ? { hookEventName: 'PreToolUse', additionalContext: verdict.reason }
