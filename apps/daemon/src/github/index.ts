@@ -27,7 +27,7 @@ export {
   type WatchedPullRequest,
 } from './gh';
 export type { WatchedCompare } from './watch-query';
-export { BaseCheckState, type BaseChecks } from './base-checks';
+export { BaseCheckState, type BaseChecks, type BaseJob, type BaseStatus } from './base-checks';
 export type { RateReading } from './rate-backoff';
 export { createGithubBudget, type GithubBudget } from './rate-budget';
 export { createConditionalGet } from './conditional-get';

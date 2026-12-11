@@ -14,7 +14,8 @@ import {
   BranchWorkflowRunsView,
   CommitCheckRunsView,
   judgeBaseChecks,
-  type BaseChecks,
+  type BaseJob,
+  type BaseStatus,
   type CommitCheckRun,
 } from './base-checks';
 import { createConditionalGet } from './conditional-get';
@@ -277,13 +278,13 @@ export interface Gh {
     call: GhCall,
   ): Promise<boolean>;
   /**
-   * The checks of `branch` that are not green, judged from its latest few commits (`base-checks.ts`).
-   * Throws a GhError when a call fails.
+   * The checks of `branch` that are not green and the jobs that failed them, judged from its latest
+   * few commits (`base-checks.ts`). Throws a GhError when a call fails.
    */
   baseChecks(
     input: { readonly repo: string; readonly branch: string },
     call: GhCall,
-  ): Promise<BaseChecks>;
+  ): Promise<BaseStatus>;
   /**
    * The status check contexts `branch` requires before a pull request into it merges: those of every
    * ruleset rule on it and of its classic branch protection, read as anyone who can read the
@@ -1316,7 +1317,13 @@ export function createGh(
         BranchWorkflowRunsView,
         `repos/${repo}/actions/runs?branch=${name}&per_page=100`,
       );
-      return judgeBaseChecks(commits, workflow_runs);
+      const { checks, failedLinks } = judgeBaseChecks(commits, workflow_runs);
+      const failedJobs = new Map<string, BaseJob>();
+      for (const [check, link] of failedLinks) {
+        const { runId, jobId } = jobIdsOfLink(link);
+        if (runId !== null && jobId !== null) failedJobs.set(check, { runId, jobId });
+      }
+      return { checks, failedJobs };
     },
     async baseRequiredContexts({ repo, branch }, call) {
       const name = encodeURIComponent(branch);
