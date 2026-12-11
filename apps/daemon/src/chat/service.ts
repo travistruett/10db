@@ -118,8 +118,9 @@ export class ChatArchiveWarning extends ConflictError {
 
 /** What a message to an archived chat is refused with. */
 export const CHAT_ARCHIVED = 'This session is archived.';
-/** What a send is refused with while Do It hands the chat's work to a task in a separate copy. */
-export const HANDING_OFF = 'This chat is handing its work to a task';
+/** What a message to a sealed chat, whose work moved to a task, is refused with. */
+export const SEALED_NO_MESSAGES =
+  'This session’s work moved to a task, so it takes no more messages.';
 /** What Show Plan Tasks is refused with on a chat whose work moved to a task. */
 export const SEALED_NO_PLAN = 'This session’s work moved to a task, so it has no Plan.';
 /** What archive is refused with while the task a chat was handed to is unfinished. */
@@ -749,7 +750,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     if (chat.archivedAt !== null) throw new ConflictError(CHAT_ARCHIVED);
     // A sealed chat runs no turn again: a message kept in it would wait for ever.
     if (getConversation(state.db, conversationId).state === ConversationState.Sealed)
-      throw new ConflictError(HANDING_OFF);
+      throw new ConflictError(SEALED_NO_MESSAGES);
     return keepBuilderMessage(input, {
       limits: {
         maxChars: TASK_MESSAGE_MAX_CHARS,

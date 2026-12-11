@@ -59,8 +59,10 @@
   a chat's wait from the folder's `waiting_chat` holder instead. A send with `folder: wait` parks its turn until the folder frees; a send with no `folder` takes the folder when it
   is free.
 - `finish-seals.ts` completes, once after recovery, a chat an old Do It linked to a task in a separate copy but did
-  not finish with. A pass opens in its own copy and never stops or waits for a chat's turn. A chat sealed into a copy can't be archived while the copy's task is
-  unfinished. `task-session.ts` is `GET /tasks/:taskId/session`; the Changes scope is `workstream-changes.ts`'s.
+  not finish with. Its tab closes only in the write that first stores the handed-over notice, so a chat the builder
+  reopened stays open. A pass opens in its own copy and never stops or waits for a chat's turn. A chat sealed into a
+  copy can't be archived while the copy's task is unfinished. `task-session.ts` is `GET /tasks/:taskId/session`; the
+  Changes scope is `pass/turn-changes.ts`'s.
 - `brief.ts` reads the chat back as a brief for old rows: it leaves out every `purpose: 'brief'` message and the reply
   it began.
 - Do It's tasks get a `chat_tasks` row on purpose (Recent counts them as filed, `edit_task` reaches them,

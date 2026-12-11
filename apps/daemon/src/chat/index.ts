@@ -16,7 +16,7 @@ export {
   CHAT_ARCHIVED,
   ChatArchiveWarning,
   createChatService,
-  HANDING_OFF,
+  SEALED_NO_MESSAGES,
   type ChatService,
   type ChatWorktrees,
 } from './service';
