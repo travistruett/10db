@@ -123,6 +123,11 @@ const MAX_RUNNER_RERUNS = 3;
 /** How long a pull request waits on a base that fails its checks before the failure counts as its own. */
 const BASE_WAIT_MS = 60 * 60_000;
 /**
+ * How many reads in a row may leave a pull request's distance behind its base unsaid before the
+ * landing line no longer counts as holding it for its turn: about an hour of rounds.
+ */
+export const UNREAD_BEHIND_MAX_ROUNDS = 30;
+/**
  * How long, in minutes, a shortage of runners is given before each rerun, by the reruns made so far,
  * and after the last one before the builder is told. A shortage comes in bursts of hours, so a rerun
  * at once lands inside the same burst.
@@ -445,12 +450,37 @@ export function createPrWatch(input: {
     landingLine.stored(root.repo, root.baseBranch) === LandingProtection.UpToDate;
   /** How far behind its base each pull request read this round, by root batch: null when it can't be said. */
   const behindNow = new Map<BatchId, number | null>();
+  /** How many reads in a row left each open pull request's distance behind its base unsaid. */
+  const behindUnread = new Map<BatchId, number>();
   /**
    * Whether the line will move this pull request itself: its base requires up-to-date branches and it
    * reads behind. Otherwise a recovered base is today's catch-up or rerun, never a wait for the line.
    */
   const lineWillMove = (root: BatchDto): boolean =>
     lineHolds(root) && (behindNow.get(root.id) ?? 0) > 0;
+  /**
+   * Whether the line has left this pull request out at this head. Its notices count too: the line
+   * forgets a branch that was not free at the start of each round, to check it again.
+   */
+  const lineSkipped = (root: BatchDto, head: string): boolean =>
+    lineRound?.skipped(root.id, head) === true ||
+    getBatch(ctx.state.db, root.id).notices.some(
+      (n) =>
+        (n.key === NOTICE_KEY.landingLine || n.key === NOTICE_KEY.landingLineBranch) &&
+        n.record === head,
+    );
+  /**
+   * Whether this pull request is waiting its turn in the line, so no time bound on a wait ends it: the
+   * line will move it, or GitHub has only lately stopped saying how far behind it is, and the line has
+   * not left it out.
+   */
+  const heldForTurn = (root: BatchDto, head: string): boolean => {
+    if (!lineHolds(root) || lineSkipped(root, head)) return false;
+    const behind = behindNow.get(root.id) ?? null;
+    return behind === null
+      ? (behindUnread.get(root.id) ?? 0) < UNREAD_BEHIND_MAX_ROUNDS
+      : behind > 0;
+  };
   /**
    * The batches whose failing spell has no checks card yet because the base's card covers every
    * failing check; the card is raised when a check fails that the base does not.
@@ -1560,11 +1590,11 @@ export function createPrWatch(input: {
       return required;
     };
     const fixing = was?.fixing === true;
-    // A pull request the line will move waits for its turn, however long, until its head moves.
+    // A pull request held for its turn in the line waits for it, however long.
     const outlived =
       was !== null &&
       !fixing &&
-      !(was.asked && lineWillMove(root)) &&
+      !(was.asked && heldForTurn(root, head)) &&
       now - was.since >= BASE_WAIT_MS;
     if ((fixing || outlived) && sorted.base.length > 0) {
       if (startTask === undefined) return own();
@@ -1914,6 +1944,9 @@ export function createPrWatch(input: {
       }
       const read = found.status;
       behindNow.set(root.id, found.behindBy);
+      if (read?.state === PrState.Open && found.behindBy === null)
+        behindUnread.set(root.id, (behindUnread.get(root.id) ?? 0) + 1);
+      else behindUnread.delete(root.id);
       answered = true;
       // A pass's pull request, while the pass holds its tasks or in a local project, is read for
       // merged and closed only: nothing below runs for it.
@@ -2106,6 +2139,7 @@ export function createPrWatch(input: {
             head: read.headSha ?? '',
             required: requiredOf(required),
             now: clock.now().getTime(),
+            heldForTurn: heldForTurn(root, read.headSha ?? ''),
             askNewHead: () => askNewHead(root, requiredOf(required), signal),
             signal,
           });
