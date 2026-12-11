@@ -69,8 +69,8 @@ export function parseLoginUrl(appUrl: AppUrl, output: string): string | null {
 
 /**
  * The origin of the last address on this Mac the dev login printed, on another origin than the app's, when it
- * printed no address on the app: the app it signs in to instead. Only a loopback origin is named, so no host
- * that could carry a token is kept; the path, which holds the token, never is.
+ * printed no address on the app: the app it signs in to instead. Only a loopback origin is named, never the
+ * path, which holds the token; a token-like name under `.localhost` is masked where the sentence is shown.
  */
 function otherLoginOrigin(appUrl: AppUrl, output: string): string | null {
   for (const line of output.split('\n').reverse()) {
@@ -150,6 +150,8 @@ export type SignInResult =
       readonly exitCode: number | null;
       /** The last lines the command printed, masked; empty when it printed none. */
       readonly output: string;
+      /** The sandbox refused the command Docker: the machine's setting, not the project's command. */
+      readonly dockerRefused?: true;
     };
 
 type SignInFailure = Extract<SignInResult, { readonly ok: false }>;
@@ -233,11 +235,13 @@ export async function runDevLogin(
       signal,
     });
     const problem = devLoginProblem(result);
-    if (problem !== null)
-      return failed(SignInStep.Command, problem, {
+    if (problem !== null) {
+      const failure = failed(SignInStep.Command, problem, {
         exitCode: result.timedOut || result.aborted ? null : result.exitCode,
         output: loginOutputTail(result.tail),
       });
+      return result.dockerRefused === true ? { ...failure, dockerRefused: true } : failure;
+    }
     printed = readFileSync(logPath, 'utf8');
     url = parseLoginUrl(appUrl, printed);
   } finally {
@@ -277,6 +281,7 @@ export async function signIn(
       where: site?.copy ? CommandRunPlace.Copy : CommandRunPlace.Folder,
       problem: result.ok ? null : result.problem,
       output: result.ok ? '' : result.output,
+      appUrl: project.appUrl,
     });
   return result;
 }

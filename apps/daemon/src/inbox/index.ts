@@ -2,7 +2,7 @@ export {
   DockerWhy,
   dockerNeededFoldKey,
   raiseDockerMayBeNeededNote,
-  raiseDockerOnNote,
+  postDockerOnNotice,
 } from './docker-card';
 export { answerFromRecord } from './answered-from-record';
 export { createCreditsCard } from './credits-card';
@@ -16,7 +16,7 @@ export {
   type AutoCeilingCards,
   type WaitingRun,
 } from './auto-ceiling-card';
-export { createAutoStartCards, type AutoStartCards } from './auto-start-card';
+export { createAutoStartNotices, type AutoStartNotices } from './auto-start-card';
 export { createGuardrailAnswers } from './guardrail-revert';
 export {
   guardrailDiffOf,
@@ -65,6 +65,7 @@ export {
   clearPictureSignInCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
+  pictureSignInFoldKey,
   raiseNoSignInOffer,
   raisePictureSignInCard,
   settleEndedSignInSetup,

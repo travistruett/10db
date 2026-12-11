@@ -109,6 +109,7 @@ import type {
   AreaProposalResult,
   DaemonEvent,
   FolderInspectResult,
+  ProjectBranchesDto,
   FoundHostDto,
   EvalManifest,
   EvalLiveRunId,
@@ -1274,6 +1275,8 @@ export interface ApiServices extends PlanRecordServices {
   reviewProjectMcp(projectId: ProjectId): McpServerStatusDto[];
   /** What a new project is prefilled from for the folder at `path`, or why it can't be one. */
   inspectFolder(path: string): Promise<FolderInspectResult>;
+  /** The project's branches, origin's first; none when its folder can't be read as a repository. */
+  projectBranches(projectId: ProjectId): Promise<ProjectBranchesDto>;
   /**
    * Areas for the repository at `path`, each with its globs and a reason, for a new project or for
    * Settings. Reads git's object store only and runs nothing the repository names. Aborting

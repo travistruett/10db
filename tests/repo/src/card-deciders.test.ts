@@ -30,7 +30,7 @@ const NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
   'apps/daemon/src/delivery/worktree-repair.ts': 1,
   'apps/daemon/src/inbox/app-start-card.ts': 1,
   'apps/daemon/src/inbox/credits-card.ts': 1,
-  'apps/daemon/src/inbox/docker-card.ts': 2,
+  'apps/daemon/src/inbox/docker-card.ts': 1,
   'apps/daemon/src/inbox/gate-host-card.ts': 1,
   'apps/daemon/src/inbox/guardrail-revert.ts': 1,
   'apps/daemon/src/inbox/hazard-card.ts': 1,

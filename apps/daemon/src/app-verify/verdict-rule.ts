@@ -18,6 +18,8 @@ export type AppStart =
       readonly why: AppStartWhy;
       readonly problem: string;
       readonly tail: string;
+      /** The sandbox refused the setup or start command Docker. */
+      readonly dockerRefused?: true;
     };
 
 /** The step an app that did not come up fails at: one that never answered in time is a timeout. */

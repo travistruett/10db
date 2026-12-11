@@ -29,6 +29,8 @@ export type SetupActionResult =
       /** A sentence saying what went wrong, by itself. */
       readonly problem: string;
       readonly output: string;
+      /** The sandbox refused the command Docker: the machine's setting, not the project's command. */
+      readonly dockerRefused?: true;
     };
 
 /**
@@ -51,6 +53,7 @@ export async function runSetupAction(
       where: CommandRunPlace.Copy,
       problem: result.ok ? null : result.problem,
       output: result.ok ? '' : result.output,
+      appUrl: project.appUrl,
     });
   return result;
 }
@@ -89,17 +92,20 @@ async function runInCopy(
       signal,
     });
     if (result.aborted) return { ok: false, problem: `${named} was stopped`, output: '' };
+    const refusal = result.dockerRefused === true ? ({ dockerRefused: true } as const) : {};
     if (result.timedOut)
       return {
         ok: false,
         problem: `${named} ran out of time after ${String(SETUP_ACTION_TIMEOUT_MS / 60_000)} minutes`,
         output: loginOutputTail(result.tail),
+        ...refusal,
       };
     if (result.exitCode !== 0)
       return {
         ok: false,
         problem: `${named} failed (exit ${String(result.exitCode)})`,
         output: loginOutputTail(result.tail),
+        ...refusal,
       };
     return { ok: true };
   } finally {

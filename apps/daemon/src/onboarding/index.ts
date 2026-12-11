@@ -1,4 +1,4 @@
-export { createOnboarding, STOPPED_SENTENCE, type Onboarding } from './onboarding';
+export { createOnboarding, type Onboarding } from './onboarding';
 export { createRepair } from './repair';
 export { onboardingTools } from './repair-tools';
 export { createProver } from './prove';

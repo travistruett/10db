@@ -6,6 +6,7 @@ import {
   copyJournalKey,
   madeWorktreeRoot,
   projectAtCheckout,
+  recordOrphanStack,
   removeScratch,
   seedAndInstall,
   TRY_PREFIX,
@@ -141,16 +142,15 @@ export async function retireCut(
       deps.copyStacks !== undefined &&
       deps.composeEngine !== undefined
     ) {
+      const stackProject = composeProjectFor(journal.copyId, journal.copyName);
       const removed = await removeCopyStack(
         { stacks: deps.copyStacks, compose: deps.composeEngine },
-        {
-          project: composeProjectFor(journal.copyId, journal.copyName),
-          folder: journal.path,
-        },
+        { project: stackProject, folder: journal.path },
       );
       if (removed.kind === 'removed' || removed.kind === 'failed')
         await options.parked?.forget(removed.ids);
-      if (removed.kind === 'engine_down')
+      if (removed.kind === 'engine_down') {
+        recordOrphanStack(deps.state, { copyId: journal.copyId, project: stackProject });
         deps.inbox.notice({
           projectId: project.id,
           tier: CardTier.Notice,
@@ -158,8 +158,9 @@ export async function retireCut(
           key: `copy-stack-engine-down:${journal.copyId}`,
           tone: 'warning',
           line: `Docker wasn't running, so 10db removed none of ${journal.copyName}'s containers`,
-          body: `${journal.copyName}'s Docker stack was not removed. Start Docker and remove it yourself if it is still there.`,
+          body: `${journal.copyName}'s Docker stack was not removed. 10db removes it once Docker is running again.`,
         });
+      }
       if (removed.kind === 'failed') {
         deps.logger.warn(
           { copyId: journal.copyId, failures: removed.failures },

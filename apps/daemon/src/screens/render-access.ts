@@ -147,6 +147,8 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "The app commands' last runs are Settings' own, and no screen Plan draws shows them.",
   '/projects/:projectId/commands/shot':
     "The signed-in picture shows the builder's app to Settings, not to a screen.",
+  '/projects/:projectId/branches':
+    "A project's branches are Settings' own picker, and no screen Plan draws shows them.",
   '/projects/:projectId/onboarding':
     "What 10db worked out of a project's app is the checklist's own, and no screen Plan draws shows it.",
   '/projects/:projectId/onboarding/picture':

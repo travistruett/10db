@@ -178,6 +178,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     eventsHead: () => 0,
     reviewProjectMcp: none,
     inspectFolder: none,
+    projectBranches: none,
     proposeAreas: none,
     listNetworkHosts: none,
     allowNetworkHost: none,

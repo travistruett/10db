@@ -16,6 +16,7 @@ import {
   getLocalCopy,
   getProject,
   getPullRequestCopy,
+  passCopyFacts,
   passOfBatch,
   patchLocalCopy,
   retirePullRequestCopy,
@@ -30,8 +31,9 @@ import { post, withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
 import { forgetParked, stopCopyStack, wakeCopyStack } from './copy-stack-park';
 import { clearShipCheck } from './gate-fix';
+import { forgetOrphanStack, recordOrphanStack } from './orphan-stacks';
 import { writeCopy as writePassCopy } from './pass-copy-write';
-import { removeScratch, SCRATCH_PREFIX } from './scratch-gate';
+import { removeScratch, teardownScratchBranchName } from './scratch-gate';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
 import { worktreeLockReason } from './worktree-cut';
 import { withTeardownLock } from './worktree-lock';
@@ -79,8 +81,13 @@ export async function skipTeardown(ctx: DeliveryContext, batchId: BatchId): Prom
     });
     const batch = getBatch(db, batchId);
     withdraw(ctx.state, ctx.inbox, batch.projectId, [teardownFoldKey(batchId)]);
+    const copyId =
+      pass !== undefined
+        ? passCopyFacts(db, pass.id).copyId
+        : (local?.copyId ?? getPullRequestCopy(db, batchId)?.copyId ?? null);
+    // A stack noted by an earlier try stays too, as the notice says.
+    if (copyId !== null) forgetOrphanStack(ctx.state, copyId);
     if (getProject(db, batch.projectId).repoFile?.copy != null) {
-      const copyId = local?.copyId ?? getPullRequestCopy(db, batchId)?.copyId ?? null;
       const name = (copyId === null ? null : getCopyName(db, copyId)) ?? batch.title;
       post(ctx.inbox, batch.projectId, {
         tier: CardTier.Notice,
@@ -330,9 +337,10 @@ async function removeStack(
   if (ctx.copyStacks === undefined || ctx.composeEngine === undefined) return true;
   const name = getCopyName(ctx.state.db, copy.copyId);
   const label = name ?? batch.title;
+  const stackProject = composeProjectFor(copy.copyId, name);
   const removed = await removeCopyStack(
     { stacks: ctx.copyStacks, compose: ctx.composeEngine },
-    { project: composeProjectFor(copy.copyId, name), folder: batch.worktreePath },
+    { project: stackProject, folder: batch.worktreePath },
   );
   switch (removed.kind) {
     case 'removed':
@@ -341,13 +349,14 @@ async function removeStack(
     case 'none':
       return true;
     case 'engine_down':
+      recordOrphanStack(ctx.state, { copyId: copy.copyId, project: stackProject });
       post(ctx.inbox, batch.projectId, {
         tier: CardTier.Notice,
         taskId: null,
         key: `copy-stack-engine-down:${batch.id}`,
         tone: 'warning',
         line: `Docker wasn't running, so 10db removed none of ${label}'s containers`,
-        body: `${label}'s Docker stack was not removed. Start Docker and remove it yourself if it is still there.`,
+        body: `${label}'s Docker stack was not removed. 10db removes it once Docker is running again.`,
       });
       return true;
     case 'failed':
@@ -372,7 +381,7 @@ async function runTeardown(
 ): Promise<boolean> {
   const project = getProject(ctx.state.db, batch.projectId);
   const main = project.repoPath;
-  const branch = `${SCRATCH_PREFIX}teardown-${batch.id.slice(-6)}`;
+  const branch = teardownScratchBranchName(batch.id);
   const path = worktreePathFor(madeWorktreeRoot(ctx.worktreeRoot), project, branch);
   let woke = false;
   try {

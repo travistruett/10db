@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0d0cb849-d413-472b-ad76-0088a9c29bba",
+  "id": "435ea9bc-a088-4c82-832f-4d804dd038d4",
   "prevId": "f471c818-c07e-43e9-bdac-94c75b87a443",
   "tables": {
     "aa_models": {
@@ -6298,6 +6298,13 @@
           "autoincrement": false,
           "default": false
         },
+        "copy_ran_draft": {
+          "name": "copy_ran_draft",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "copy_failed_step": {
           "name": "copy_failed_step",
           "type": "text",
@@ -6638,13 +6645,6 @@
         },
         "found_in": {
           "name": "found_in",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "source": {
-          "name": "source",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

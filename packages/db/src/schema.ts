@@ -2788,6 +2788,11 @@ export const passes = sqliteTable(
     copyState: text('copy_state').$type<PassCopyState>().notNull().default('gone'),
     /** Whether the copy has ever been `ready`; it never leaves `ready` while the pass is open after that. */
     copyEverReady: integer('copy_ever_ready', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * Whether the copy's app last started from a proved draft `10db.json` instead of the project's file, so a
+     * restart gives the draft back only to a pass that ran one. Null where it was never recorded.
+     */
+    copyRanDraft: integer('copy_ran_draft', { mode: 'boolean' }),
     /** The step that failed; null unless the copy is `failed`. */
     copyFailedStep: text('copy_failed_step').$type<PassCopyStep>(),
     /** One plain sentence about why the copy failed. */

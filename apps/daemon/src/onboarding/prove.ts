@@ -24,9 +24,8 @@ import {
 import { verdictSentence } from '../app-verify';
 import type { AppRuntime, RetiredCopy } from '../app-runtime';
 import type { Clock } from '../clock';
-import { loginOutputTail, maskedProse, NO_LEDGER_PROBLEM, ShotOutcome } from '../pictures';
+import { loginOutputTail, maskedProse, ShotOutcome } from '../pictures';
 import { checkConcreteHost, familiesFor, PUBLIC_DOWNLOAD_FAMILIES } from '../permissions';
-import { DOCKER_REFUSAL } from '../sandbox';
 import type { RunHosts } from './run-hosts';
 import type { TakeoverWatch } from './takeover';
 
@@ -75,6 +74,8 @@ export interface ProverDeps {
   readonly leftovers: (copy: RetiredCopy) => Promise<readonly string[]>;
   /** Watches the stacks started from the project's folder (`roots`) for a start that reaches them. */
   readonly stacks: (roots: readonly string[]) => TakeoverWatch;
+  /** Whether this daemon's browser for pictures is refused, so no first page can be proved. */
+  readonly browserRefused?: () => boolean;
   readonly clock: Clock;
   /** The hosts a proof allows for itself, which the daemon's gate for copies reads; shared with that gate. */
   readonly runHosts: RunHosts;
@@ -202,13 +203,19 @@ const loginPath = (landedUrl: string | null): boolean => {
 const fence = (text: string): string => `\`${text}\``;
 const masked = (text: string): string => maskedProse(text);
 
-function worked(file: ProjectFileActions, route: string | null) {
-  const { app, signIn, teardown } = file;
+/** What the proof ran. A copy profile starts the copies itself, so the file's app command is not named. */
+function worked(file: ProjectFileActions, profile: CopyProfile | null, route: string | null) {
+  const signIn = profile?.signIn ?? file.signIn;
+  const teardown = profile?.teardown ?? file.teardown;
+  const started =
+    file.app === undefined
+      ? 'its start command'
+      : `${fence(masked(file.app.command))}, its own port per copy`;
   return {
     app:
-      app === undefined
-        ? 'its start command'
-        : `${fence(masked(app.command))}, its own port per copy`,
+      profile === null
+        ? started
+        : `Docker Compose from the copy profile, served by ${fence(profile.compose.web.service)}, its own stack per copy`,
     signIn: signIn === undefined ? 'no sign-in needed' : fence(masked(signIn.command)),
     copies:
       teardown === undefined
@@ -308,11 +315,8 @@ export function createProver(deps: ProverDeps): Prover {
       if (step !== OnboardingStep.Page && !named) return '';
       return ` This page may need ${variant.adds.join(' and ')}: ${fence(variant.command)} starts them.`;
     };
-    /** A failure the project's own files can't fix: no browser roots, or Docker refused to a sandboxed command. */
-    const environmental = (text: string): boolean =>
-      text.includes(NO_LEDGER_PROBLEM) ||
-      text.includes(DOCKER_REFUSAL) ||
-      text.includes('Allow Docker in Settings');
+    /** The sandbox refused Docker to a command of the hold's. */
+    let dockerRefused = false;
     const failed = (
       step: OnboardingStep,
       sentence: string,
@@ -328,7 +332,7 @@ export function createProver(deps: ProverDeps): Prover {
       ),
       verdict,
       tookOver,
-      environment: environmental(`${sentence}\n${tail}${verdict?.problem ?? ''}`),
+      environment: dockerRefused || deps.browserRefused?.() === true,
     });
 
     say(OnboardingStep.Copy, OnboardingRowState.Running);
@@ -377,6 +381,7 @@ export function createProver(deps: ProverDeps): Prover {
         },
         signal,
       );
+      dockerRefused = (held.ok ? held.lease.dockerRefused : held.dockerRefused) === true;
       signal.throwIfAborted();
       await watching;
       const took = placed.copy === null ? null : await watch.after(placed.copy.folder);
@@ -517,7 +522,7 @@ export function createProver(deps: ProverDeps): Prover {
         copyName,
         route,
         elapsedMs: Math.max(0, deps.clock.now().getTime() - began),
-        worked: worked(input.file, route),
+        worked: worked(input.file, input.profile, route),
       },
     };
   }

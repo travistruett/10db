@@ -24,13 +24,20 @@ export function copyAppRuntime(
     readonly onGate?: (request: GateRequest) => void;
     /** Wraps the gate every command goes through: a stand-in for the sandbox that refuses hosts, or a registry of allowed ones. */
     readonly wrapGate?: (inner: GateRunner) => GateRunner;
+    /** The commands the sandbox refuses Docker: their result says so, as the gate runner reports it. */
+    readonly refusesDocker?: (command: string) => boolean;
+    /** The ledger of a pass's running app; absent, no pass app has one. */
+    readonly passLedger?: Parameters<typeof createAppRuntime>[0]['passLedger'];
   } = {},
 ): AppRuntime & { readonly signInDeps: SignInDeps } {
   const real = createGateRunner({ sandbox: null, logger: silentLogger });
   const counted: GateRunner = {
-    run: (request) => {
+    run: async (request) => {
       extra.onGate?.(request);
-      return real.run(request);
+      const result = await real.run(request);
+      return extra.refusesDocker?.(request.command) === true
+        ? { ...result, exitCode: 125, dockerRefused: true }
+        : result;
     },
   };
   const gate = extra.wrapGate?.(counted) ?? counted;
@@ -76,6 +83,7 @@ export function copyAppRuntime(
     camera: extra.camera ?? { shoot: unused },
     daemonPort: () => 4000,
     openLedger: () => null,
+    passLedger: extra.passLedger ?? (() => null),
     // An idle Mac with no engine and no process to measure.
     memory:
       extra.memory ??

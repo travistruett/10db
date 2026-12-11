@@ -48,7 +48,7 @@ export { keepScreen, pngSize, removeUnnamed, writePicture } from './picture-file
 export { keptRoute, pageAreaRoutes } from './kept-route';
 export { checkShotsOf, missingLines } from './design-shots';
 export { realAccountProblem } from './fictional-account';
-export { loginOutputTail, maskedProse } from './sign-in-output';
+export { loginOutputTail, maskedProse, signInFailsSentence } from './sign-in-output';
 export { parseLoginUrl, runDevLogin, signIn } from './sign-in';
 export type { SignInDeps, SignInProject, SignInResult, SignInStep } from './sign-in';
 export type { TaskCopy } from './copy-task';

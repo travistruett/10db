@@ -95,6 +95,10 @@ export const OnboardingProof = z.strictObject({
 });
 export type OnboardingProof = z.infer<typeof OnboardingProof>;
 
+/** Who ended a run before its steps did. */
+export const OnboardingStopReason = { ByYou: 'by_you' } as const;
+export type OnboardingStopReason = (typeof OnboardingStopReason)[keyof typeof OnboardingStopReason];
+
 export const OnboardingFailure = z.strictObject({
   step: z.enum(OnboardingStep),
   sentence: z.string(),
@@ -107,6 +111,8 @@ export const OnboardingFailure = z.strictObject({
   headline: z.string().nullable().default(null),
   /** The one thing a repair needs the builder to decide; null when nothing. */
   decide: z.string().nullable().default(null),
+  /** Set on a run that was stopped; absent when a step failed. */
+  stopReason: z.enum(OnboardingStopReason).optional(),
 });
 export type OnboardingFailure = z.infer<typeof OnboardingFailure>;
 

@@ -44,29 +44,47 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
   // While this checklist is drawn, the run's end is not also told by a toast.
   useEffect(() => showChecklist(projectId), [projectId]);
 
-  if (run.isPending) return <Loader size="sm" role="status" aria-label="Reading the checklist" />;
+  // Every state carries the close, so a checklist drawn over a pass can always be put away.
+  const close =
+    onHide === undefined ? null : (
+      <CloseButton size="sm" ml="auto" aria-label="Hide App Setup" onClick={onHide} />
+    );
+
+  if (run.isPending)
+    return (
+      <Group wrap="nowrap" gap="sm">
+        <Loader size="sm" role="status" aria-label="Reading the checklist" />
+        {close}
+      </Group>
+    );
   if (run.isError)
     return (
-      <Text size="sm" c="red" role="alert">
-        {run.error.message}
-      </Text>
+      <Group wrap="nowrap" align="flex-start" gap="sm">
+        <Text size="sm" c="red" role="alert">
+          {run.error.message}
+        </Text>
+        {close}
+      </Group>
     );
   const current = run.data;
   if (current === null)
     return (
-      <Stack gap="xs" align="flex-start" data-place={place}>
-        <Text size="sm" c="dimmed">
-          10db hasn't set up this project's app yet.
-        </Text>
-        <Button
-          loading={actions.start.isPending}
-          onClick={() => {
-            actions.start.mutate(true);
-          }}
-        >
-          Set Up the App
-        </Button>
-      </Stack>
+      <Group wrap="nowrap" align="flex-start" gap="sm" data-place={place}>
+        <Stack gap="xs" align="flex-start">
+          <Text size="sm" c="dimmed">
+            10db hasn't set up this project's app yet.
+          </Text>
+          <Button
+            loading={actions.start.isPending}
+            onClick={() => {
+              actions.start.mutate(true);
+            }}
+          >
+            Set Up the App
+          </Button>
+        </Stack>
+        {close}
+      </Group>
     );
   const running = isRunning(current.state);
   const ask = current.wait?.ask ?? null;
@@ -93,9 +111,7 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
             </Text>
           ) : null}
         </Group>
-        {onHide === undefined ? null : (
-          <CloseButton size="sm" aria-label="Hide App Setup" onClick={onHide} />
-        )}
+        {close}
       </Group>
 
       {proved ? (

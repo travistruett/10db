@@ -27,16 +27,16 @@
   failure leads with a few words of where it stopped (`onboarding/stopped-at.ts`).
   The daemon still accepts `POST /projects/:projectId/passes` on an unproved app, and such a pass keeps the wait above.
 - While a pass's copy is made ready the start page is `CopyProgress` (`copy-progress.tsx`): a `StepsBar` of Copy, Start app (Setup and Saved work only while they run), then Ready, with the running step's time, its sentence (`COPY_STEPS`) saying what it does, and, once the project has two starts on record, its usual time (`usualWords`, from `copy.usualReadyMs`), which says so when this start runs past twice that and at least 30 s more. While the queue holds the run a copy step waits on (`PassViewDto.copyWait`, from `copyWaitOf` in `pass/copy-wait.ts`), the running step is grey with "waiting" and how long, and the sentence is the scheduler's own (`copyWaitWords`); once the wait ends, the step's time counts from then. A page whose message is on its way shows the working line's "Waking up the session…" before its turn starts, and its thread holds the before picture's place while one is taken (`TaskScreensDto.beforePending`). While the copy starts or is set up, a collapsed "Show what it's doing" (`LiveLog`) reads `GET /passes/:passId/copy-log` every 2 s, only while open, and shows the daemon's masked last lines of the app command's output.
-- Once the pass a project's Preview showed ends (discarded or closed), `ProjectWorkbench` closes that Preview
-  (`closePreview`, the shell's `close_preview`), so no window is left on pages that are gone.
+- Once the pass a Preview showed ends, `ProjectWorkbench` closes it (`closePreview`). Preview and Try It state
+  (`desktop/preview.ts`, `board/try-it-tasks.ts`) live in `sessionStorage`, surviving a reload.
 - A ready pass's header says what the daemon's check of the app found (`pictures-line.tsx`, `PassCopyDto.verdict`): "Checking pictures…" while none is written, "Pictures blocked: <sentence>" with Try Again (`POST /passes/:passId/copy/retry`) when a step failed, and, while the app waits for memory, the ask with its options (the answer goes in the same retry). The copy's clock reads `copy.phaseAt`.
 - Preview the App (`open-app.tsx`): the header's "Preview `<base branch>`" runs the scratch app at the base branch
-  (`POST /projects/:projectId/app`) and opens the Preview with `taskId: null`; its tooltip says what it does and
-  costs, and a memory ask opens in a popover under it.
+  (`POST /projects/:projectId/app`) and opens the Preview with `taskId: null`; its tooltip says what it
+  costs, and a memory ask opens in a popover.
   A note made there (`taskId: null` in `PickArrived`) goes through `scratch-note.ts`: `pageAreaOfRoute` finds the page,
-  then a pass opens on it, Add Page joins it, or the pass already holding it is used; the chip is put in that page's
-  draft, the Preview opens again on that task and the window goes to `/workbench?task=`. A route that matches no page
-  is held (`scratch-app.ts`) and the start page asks which page it is for. The running apps
+  then a new pass, Add Page, or the pass already holding it takes it; the chip is put in that page's
+  draft and the window goes to `/workbench?task=`. An unplaced note (no page, a refusal or a timeout) is
+  held (`scratch-app.ts`) for the start page to ask about; placements are serial, so each must settle. A pick removed while queued (`scratchApps.remove`) gets no chip. The running apps
   (`shell/running-apps.tsx`) are a button left of it, and in the Board's task drawer.
 - A turn's files (`turn-files.tsx`) are quiet rows under its reply. A click opens one in the builder's editor at
   `firstLine`, the copy as workspace (open-in-editor `{ path, line }`); ⌥-click shows its change

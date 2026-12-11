@@ -42,7 +42,7 @@ export type TryItPage = z.infer<typeof TryItPage>;
 export const TaskPreviewDto = z.strictObject({
   expect: AppExpect.nullable(),
   /** The page Try It opens. */
-  page: TryItPage.nullable(),
+  page: TryItPage,
   /** Whether the app is cut from the task's committed work alone, which the card says. */
   committedOnly: z.boolean(),
   state: z.enum([
@@ -68,8 +68,8 @@ export const TaskPreviewOpenDto = z.discriminatedUnion('ok', [
     /** The copy whose app opened: the Preview window's own sign-in and cookie store are keyed by it. */
     copyId: CopyId,
     signedOutBecause: z.string().nullable(),
-    /** The page's route to open the Preview on. */
-    route: z.string().nullable(),
+    /** The page's route to open the Preview on; the app's root for a project's own app. */
+    route: z.string(),
   }),
   z.strictObject({ ok: z.literal(false), problem: z.string(), ask: AppBudgetAsk.nullable() }),
 ]);

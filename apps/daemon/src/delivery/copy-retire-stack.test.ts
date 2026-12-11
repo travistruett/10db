@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { opened, pathOf } from '../../test/delivery-worlds';
 import { keepParked, parkedContainers, type ComposeEngine, type CopyStacks } from '../sandbox';
-import { retireCopy } from './copy-retire';
+import { retireCopy, skipTeardown } from './copy-retire';
+import { sweepOrphanStacks } from './orphan-stacks';
 
 // Value: protects=a profile copy's compose stack is removed before its pinned teardown runs, and a
 // removal that fails keeps the copy; fails_when=the stack outlives its copy, the parked stack is woken
@@ -26,12 +27,12 @@ afterEach(() => {
 });
 
 /** A project whose 10db.json names a copy profile whose teardown notes that it ran. */
-function withProfile(): void {
+function withProfile(command = `echo teardown >> '${ran}'`): void {
   const text = JSON.stringify({
     actions: {},
     copy: {
       compose: { files: ['compose.yml'], web: { service: 'proxy', port: 80 } },
-      teardown: { name: 'Drop', command: `echo teardown >> '${ran}'` },
+      teardown: { name: 'Drop', command },
     },
   });
   h.state.write((c) => {
@@ -88,8 +89,8 @@ function engines(folder: string, options: { down?: boolean; fail?: boolean } = {
   return { events, stacks, compose };
 }
 
-async function closedCopy() {
-  withProfile();
+async function closedCopy(teardown?: string) {
+  withProfile(teardown);
   const { batch } = await opened(h);
   h.state.write((c) => {
     transitionBatch(c, batch.id, { to: 'SHIPPING' });
@@ -164,5 +165,50 @@ describe('retiring a profile copy removes its compose stack before its teardown'
     expect(h.notices().map((n) => n.line)).toEqual([
       expect.stringContaining("Docker wasn't running, so 10db removed none of"),
     ]);
+  });
+});
+
+// Value: protects=a stack left by a retire during a Docker outage is removed once Docker is back, and only
+// then; fails_when=the stack stays for good, or one whose folder still exists (a copy that is still there) or
+// one the builder chose to keep is removed with its volumes; why_new=recovery and data loss, an escaped bug
+// from M7 (#1551); no_claim=real Docker removes what the labels name.
+describe('a stack left by a retire while Docker was down', () => {
+  const never = (): AbortSignal => new AbortController().signal;
+  const retireDown = async (batch: Awaited<ReturnType<typeof closedCopy>>) => {
+    const down = engines(pathOf(batch), { down: true });
+    return retireCopy(
+      { ...h.ctx, copyStacks: down.stacks, composeEngine: down.compose },
+      batch.id,
+      never(),
+    );
+  };
+  const sweptOver = async (folder: string): Promise<readonly string[]> => {
+    const up = engines(folder);
+    await sweepOrphanStacks(
+      { ...h.ctx, copyStacks: up.stacks, composeEngine: up.compose },
+      never(),
+    );
+    return up.events;
+  };
+
+  it('is removed by a later sweep, once, and never while its folder exists', async () => {
+    const batch = await closedCopy();
+    const folder = pathOf(batch);
+    expect(await retireDown(batch)).toBe('retired');
+
+    expect(await sweptOver(h.repo)).toEqual([]);
+    expect(await sweptOver(folder)).toEqual(['removed']);
+    expect(await sweptOver(folder)).toEqual([]);
+  });
+
+  it('is left alone once the builder chose Remove anyway', async () => {
+    const batch = await closedCopy('exit 1');
+    const folder = pathOf(batch);
+    expect(await retireDown(batch)).toBe('failed');
+
+    await skipTeardown(h.ctx, batch.id);
+    expect(await retireCopy(h.ctx, batch.id, never())).toBe('retired');
+
+    expect(await sweptOver(folder)).toEqual([]);
   });
 });

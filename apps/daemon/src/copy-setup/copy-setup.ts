@@ -83,9 +83,10 @@ export interface CopySetup {
   /**
    * Drops what an earlier setup session left in the pass's copy, as `run` does first: the session ends, the last
    * clean teardown it ran is run, and the copy goes back to its start. Safe to repeat; a copy with no session
-   * left only has its files restored.
+   * left only has its files restored. A stop cuts the teardown and leaves the files as they are, so a Discard or
+   * a shutdown never waits on it; the session still ends and its teardown stays pinned.
    */
-  abandon(passId: PassId): Promise<void>;
+  abandon(passId: PassId, signal: AbortSignal): Promise<void>;
 }
 
 export interface CopySetupDeps {
@@ -356,20 +357,22 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       const left = lastCleanTeardown(ranCommands(db, taskId));
       if (left !== null) {
         pinTeardown(passId, left, startSha);
-        await runTeardown(passId, left, signal);
+        // Stopped: what the pin holds runs when the copy is retired.
+        if (!isStopped(signal)) await runTeardown(passId, left, signal);
       }
     }
     return true;
   }
 
-  async function abandon(passId: PassId): Promise<void> {
+  async function abandon(passId: PassId, signal: AbortSignal): Promise<void> {
     const pass = getPass(db, passId);
     const project = getProject(db, pass.projectId);
     const folder = pass.copy.folder;
     const branch = getBatch(db, pass.batchId).branch;
     if (folder === null || branch === null || passCopyFacts(db, passId).copyId === null) return;
     const restore = await restorerOf(pass, project, folder, branch);
-    await dropEarlier(passId, new AbortController().signal);
+    await dropEarlier(passId, signal);
+    if (isStopped(signal)) return;
     await restore();
   }
 

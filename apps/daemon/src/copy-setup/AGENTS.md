@@ -55,9 +55,11 @@ commands once and 10db saves them after checking them itself.
   last 20 steps (`setupSessionSteps`: one line per tool call, its tool and subject, or per message, masked; never a
   call's output), read from the pass's open setup task's transcript only.
 - `delivery/pass-copy.ts` no longer runs the setup (`run`): a pass whose app isn't worked out waits on Work It Out
-  (`work-it-out-gate.ts`). It calls only `abandon(passId)`, for a copy a restart found at `setting_up`: the open
-  session's lane and task end, the last clean teardown it ran is run, and the copy goes back to its start. The
-  rest of this folder is deleted once Ampsio, 10db and Orgtools pass.
+  (`work-it-out-gate.ts`). It calls only `abandon(passId, signal)`, for a copy a restart found at `setting_up`: the
+  open session's lane and task end, the last clean teardown it ran is run, and the copy goes back to its start. The
+  run's signal cuts it, so Discard and quit never wait on the teardown: it stays pinned for the retire, and the copy
+  stays `setting_up` for a restart to restore. The rest of this folder is deleted once Ampsio, 10db and Orgtools
+  pass.
 - `save_copy_setup` takes a dev login only for copies (`copyDevLoginCommand`): the brief hands the session the
   project's dev login and asks for one that signs in at `$TENDB_APP_URL` to the copy's own data when the project's
   doesn't. It is handed on, as the other commands are, only as a Bash call of the session that exited 0, one naming
