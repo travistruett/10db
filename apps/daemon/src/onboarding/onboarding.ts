@@ -51,6 +51,7 @@ import type { Git } from '../git';
 import type { Logger } from '../log';
 import { githubRepoOf, PrState } from '../github';
 import { loginOutputTail, maskedProse } from '../pictures';
+import { PROPOSAL_BRANCH } from '../project-file';
 import {
   abandonDraftCommit,
   draftFileText,
@@ -998,6 +999,13 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     }
   }
 
+  /** A commit the builder asked for and a restart cut off goes on: it finds what the first try made. */
+  function resumeCommit(projectId: ProjectId): void {
+    api.commit(projectId, stopping.signal).catch((error: unknown) => {
+      deps.logger.warn({ err: error, projectId }, 'onboarding could not finish a commit');
+    });
+  }
+
   const api: Onboarding = {
     start(projectId, why, options) {
       if (committing.has(projectId)) throw new ConflictError('10db.json is being committed.');
@@ -1243,6 +1251,15 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       };
       const pr = await deps.delivery.gh.prView({ repo: slug, ref: record.commit.url }, net);
       if (pr === null || pr.state === PrState.Open) return;
+      // A push a restart cut off may have reached the branch: origin says which of 10db's commits it holds.
+      const held =
+        record.pending === null
+          ? undefined
+          : (await deps.git.originBranchTips(project.repoPath, PROPOSAL_BRANCH, net)).get(
+              PROPOSAL_BRANCH,
+            );
+      // A commit in flight settles the run itself.
+      if (committing.has(projectId)) return;
       const current = readRecord(deps.state.db, projectId);
       if (current?.commit === null || current?.commit.url !== record.commit.url) return;
       if (pr.state === PrState.Merged) {
@@ -1252,12 +1269,13 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         return;
       }
       // Closed unmerged: the proposal is dropped, the run goes back to proved, and the branch's tip is kept so the
-      // next Commit leases it.
+      // next Commit leases it. A push still pending goes too, so no restart opens another without a click.
       save({
         ...current,
         state: OnboardingState.Proved,
         commit: null,
-        closedSha: current.commit.sha,
+        pending: null,
+        closedSha: held !== undefined && held === current.pending?.sha ? held : current.commit.sha,
         notNow: false,
       });
       deps.pullRequestClosed?.(
@@ -1367,25 +1385,35 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
               break;
             }
             case OnboardingState.Proved:
-              // A commit the builder asked for and a restart cut off goes on: it finds what the first try made.
-              if (record.pending !== null)
-                api.commit(project.id, stopping.signal).catch((error: unknown) => {
-                  deps.logger.warn(
-                    { err: error, projectId: project.id },
-                    'onboarding could not finish a commit',
-                  );
-                });
+              if (record.pending !== null) resumeCommit(project.id);
               if (record.tip !== null && record.tip !== record.baseSha) {
                 const kept = await deps.git.keptRefs(project.repoPath, onboardingRef(project.id));
                 if (kept.length === 0)
                   await keepDraftRef(deps.git, project.repoPath, project.id, record.tip);
               }
               break;
-            case OnboardingState.Committed:
+            case OnboardingState.Committed: {
+              if (record.commit === null || record.commit.merged) break;
+              // A push to the open pull request that a restart cut off: the pull request is read first, so one
+              // merged or closed while the daemon was down gets no second one.
+              if (record.pending !== null)
+                await api.watchCommit(project.id, stopping.signal).catch((error: unknown) => {
+                  deps.logger.warn(
+                    { err: error, projectId: project.id },
+                    'onboarding could not read the pull request',
+                  );
+                });
               // A commit that merged while the daemon was down is found by reading the base once.
-              if (record.commit !== null && !record.commit.merged)
-                await readBase(project.id, [], true);
+              await readBase(project.id, [], true);
+              const left = readRecord(deps.state.db, project.id);
+              if (
+                left?.state === OnboardingState.Committed &&
+                left.commit?.merged === false &&
+                left.pending !== null
+              )
+                resumeCommit(project.id);
               break;
+            }
             case OnboardingState.Failed:
             case OnboardingState.NoApp:
               break;
