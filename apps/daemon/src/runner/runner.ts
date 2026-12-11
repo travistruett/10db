@@ -3643,7 +3643,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   /**
    * A step that reported it can't go on ends its turn holding only its branch. An open one-way-door
    * question is the card it waits on; with none, a held card says why and lists the skipped calls. A
-   * question already answered sends the run straight back with the answer, as `park` does.
+   * question already answered sends the run straight back with the answer, as `park` does. An onboarding
+   * repair with no question raises no held card: its task is hidden, so it is left Verifying, as ended.
    */
   function holdBlocked(
     id: WorkstreamId,
@@ -3674,6 +3675,14 @@ export function createRunner(opts: RunnerOptions): Runner {
           outcome: AssumptionOutcome.Delivered,
           answer: card.answer.choice,
           changeTaskId: null,
+        });
+        return null;
+      }
+      if (question === undefined && onboardingProjectOf(ctx.tx, run.taskId) !== null) {
+        transitionWorkstream(ctx, id, {
+          to: S.Verifying,
+          fence,
+          reason: 'the setup session reported it is blocked',
         });
         return null;
       }
@@ -7970,16 +7979,16 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (await holdUncommitted(id, ctl, row, uncommitted)) await verify(id, ctl, asked);
       return;
     }
+    // An onboarding repair has nothing to check: it proves only through `prove_app`, and its task is hidden,
+    // so no gate runs and nobody is asked. It is left Verifying, which its watcher reads as ended.
+    if (onboardingProjectOf(db, row.taskId) !== null) return;
     // A project with a pre-check (pull request delivery) has each step checked by it, and the ship
     // runs it in place of the gate. Otherwise a project with a changed-packages check has each step
     // checked by it, and the ship gate runs the full gate command before the push. Without a gate
     // command the builder checks, as ever.
     // `final`: the full gate a Commit Directly task runs once, after its review and acceptance check pass.
-    // An onboarding repair runs no gate: it proves only through `prove_app`, which has no Docker of its own to give.
-    const repairs = onboardingProjectOf(db, row.taskId) !== null;
-    const gateCommand = repairs
-      ? null
-      : ((final ? finalCheck(project) : null)?.command ?? stepCheck(project)?.command ?? null);
+    const gateCommand =
+      (final ? finalCheck(project) : null)?.command ?? stepCheck(project)?.command ?? null;
     if (gateCommand === null) {
       await finishWithoutGate(id, ctl, row, checkout);
       return;

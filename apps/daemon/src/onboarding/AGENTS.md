@@ -66,9 +66,11 @@ What 10db works out of a project's app when it is added: one run per project, ke
 - **Repair** (`repair.ts`, `brief.ts`, `repair-tools.ts`): a failed proof of a run with `repairAllowed`, whose account is not
   blocked (`Repair.blocked`), goes to `repairing`. A hidden task (`tasks.onboarding_project_id`, `isSetupTask`) runs as a lane in a
   worktree of its own on branch `10db/work-out-app`, cut at the draft commit (an earlier session's edits on this base go on; a
-  branch from another base is kept under `refs/10db/abandoned/work-out-app-*`). It implements only (no gate: `verify` finishes it
-  without one; no base merge), Light rigor, project-scoped hazards, may edit files in no area (`editsUnowned`), and runs with
-  `sandboxDocker` false in its sandbox and judge. `prove_app` (`proveLane`) refuses a dirty tree, a HEAD off the run's sha, an
+  branch from another base is kept under `refs/10db/abandoned/work-out-app-*`). The scheduler ranks it as work the builder
+  watches. It implements only (no gate, no base merge), Light rigor, project-scoped hazards, may edit files in no area
+  (`editsUnowned`), and runs with `sandboxDocker` false in its sandbox and judge. Its task is hidden, so it ends with no
+  check, failed or held card: `verify` and a blocked report with no question leave it `VERIFYING`, which `over` reads as ended
+  and `end` cancels, and `flagFailedRun` skips it. A one-way-door question still raises its card. `prove_app` (`proveLane`) refuses a dirty tree, a HEAD off the run's sha, an
   unparseable 10db.json and a HEAD with no app, reads the draft at HEAD (so the fixed-name guard and variant are HEAD's), proves
   through the prover (a proof joins one in flight for the same HEAD; a different HEAD is told one runs) and waits at most
   min(tool timeout - 60 s, 10 min). A pass is one record write, the picture, the ref, then the run ends the lane; `recover`
