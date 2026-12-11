@@ -6,9 +6,28 @@ Tests that enforce the root `AGENTS.md`'s rules. The git guard's detail lives he
 ## The git guard
 
 `.claude/hooks/git-guard.mjs` (Claude Code) and `.codex/rules/default.rules` (Codex) enforce the root's git
-rules. The list in the root's Git section asks first, with these exceptions and judgments:
+rules, and the same guard runs as Codex's PreToolUse and PermissionRequest hook (`--codex`, declared in
+`.codex/config.toml`) for Codex sub-agents. The list in the root's Git section asks first, with these
+exceptions and judgments:
 
-- One exception, in the Claude guard
+- The Claude guard's git rules apply to this repository: the checkout and every worktree of it,
+  wherever it is, told by the git common directory they share with `CLAUDE_PROJECT_DIR`. A git call
+  that certainly runs in another repository (by the session's directory, or a `cd` or `git -C` the
+  guard can read) isn't judged at all, so no push, `reset --hard` or `--no-verify` there asks or is
+  denied. A separate clone of 10db counts as another repository; GitHub's `main-protection` ruleset
+  still holds its `main`. A call is judged as this repository's when the guard can't tell: a
+  variable, `~` or missing path, a directory in no repository, `--git-dir`, `--work-tree`, a
+  `GIT_DIR`-style variable anywhere in the command, a wrapper's directory option, no
+  `CLAUDE_PROJECT_DIR`, or a `git config` that writes `--global`, `--system` or `--file` (or the
+  file `GIT_CONFIG=` names). The `gh`,
+  `make github-settings`, `.git/hooks` and pipe-into-a-shell rules don't look at the directory.
+- By account: the Claude guard does this on a Claude plan, Bedrock and an API key alike. Codex (a
+  ChatGPT plan) keeps its prefix rules, which can't tell repositories apart: `git push origin main`
+  prompts in any repository, another one included, and `git -C <dir> push origin main` matches no
+  rule, so it prompts neither for another repository nor for this one. A Codex sub-agent also gets
+  the guard's scoping, with the checkout the guard script lives in as the project: in another
+  repository the guard gives no verdict, so Codex's prefix rules prompt as in the main session.
+- One exception, in the Claude guard and in a Codex sub-agent,
   and inside a worktree in `10db-worktrees.noindex/` (or the older `10db-worktrees/`) only: discarding named tracked files
   (`git checkout -- <file>`, `git restore <file>`) doesn't ask. It holds only where git runs: the
   command's cwd, or the directory that plain `cd <dir> &&` segments right before the git call lead
@@ -27,7 +46,8 @@ rules. The list in the root's Git section asks first, with these exceptions and 
 - A bare `git push` is judged in the directory the command runs in: the Claude guard follows a
   `cd` (and `git -C`) earlier in the same command line, so `cd ../10db-worktrees.noindex/x && git push`
   on a feature branch doesn't ask, while a `cd` to a checkout on main, or to a path it can't read
-  (a variable, substitution, `~`, glob, `pushd`, `eval`, a subshell, a `cd` that may not run, a
+  (a variable, substitution, `~`, glob, `pushd`, `eval`, a subshell, a `cd` that may not run, any
+  `cd` after an `if`, loop, `case`, function or `{` group, a
   relative name without `./` or `../`, which CDPATH may redirect, or zsh's stack entries `+N` and
   `-N`),
   still asks, as does a push after a subshell, backtick substitution or `&` that follows a `cd`. This
@@ -40,19 +60,39 @@ rules. The list in the root's Git section asks first, with these exceptions and 
   (`git diff --name-only HEAD...MERGE_HEAD`) or this command names. The conflicted paths are those
   still unmerged plus those an earlier `git add` resolved (the index's resolve-undo entries), so a
   retry passes too. Leaving one out, naming none, leaving markers, or a path staged after the merge
-  stopped that the merge didn't bring in denies. Codex's rules never stop a bare commit.
+  stopped that the merge didn't bring in denies. Where a bare push (above) couldn't tell its
+  directory, a CDPATH `cd src` among those, such a commit asks and reads no index, so other staged
+  work does not deny it there: whoever answers checks the index (a subagent, or away, denies). One
+  with nothing added is still denied. Codex's rules never stop a bare commit.
 - The Claude guard compares an absolute path by its real path, so `/tmp/x` and `/private/tmp/x`,
   or a path through any other symlink, name the same file.
 - Inside a subagent (the hook input carries `agent_id`), where nobody can answer, every ask in the
   Claude guard is a deny instead. Its reason keeps the rule, names a way that needs no approval
   where there is one, and otherwise says to stop and report the command as blocked; the main
-  session still asks. Codex's rules can't tell a subagent apart and keep prompting.
+  session still asks. A Codex sub-agent (its hook input carries `agent_id` too) gets the same: the
+  guard's PreToolUse hook denies what the Claude guard would ask about or deny, with the same
+  reason, before Codex prompts. When Codex's own rules prompt anyway, the PermissionRequest hook
+  answers: it approves a discard of named files in the sub-agent's own worktree (the exception
+  above), denies what the guard would ask about, and leaves every other prompt, a sandbox or
+  network escalation among them, to Codex. The Codex main session gets nothing from the hook and
+  prompts by its prefix rules as before; the away file doesn't reach it.
+- Trusting the Codex hook: Codex runs a project hook only after the builder trusts it. At startup
+  Codex shows "Hooks need review" for a new or changed hook; "Review hooks" or "Trust all and
+  continue" trusts it, and `/hooks` manages it later. Until then Codex skips the hook without a
+  word and its sub-agents prompt by the prefix rules as before. The trust covers the hook's entry in
+  `.codex/config.toml`, not the script, so a change to `git-guard.mjs` needs no new trust and a
+  change to the entry does. That makes the script a guardrail: the PermissionRequest entry lets it
+  approve a Codex prompt, so an edit to it could widen what a sub-agent gets approved with no new
+  review in Codex, and a pull request that touches it waits for the builder. A builder who wants the
+  denies without any approval trusts only the PreToolUse entry, and the discard then prompts.
+  Whether Codex 0.174 sends a sub-agent's execpolicy prompt to the PermissionRequest hook is not
+  yet proven live; if it doesn't, the own-worktree discard still prompts there.
 - While the builder is away the main session gets the same denies: `~/.10db/away` exists and was
   touched within a day (`touch ~/.10db/away` when the builder says they are going, `rm` it when
   they are back; it lapses on its own after a day). A deny then says to skip the command, note it
   for the builder and carry on. The file only turns asks into denies, so an agent may write it.
 - The Claude guard fails open; only `TENDB_GIT_GUARD=off` in the environment
-  Claude Code starts with disables it. It also asks before `gh pr merge --admin`, `gh api` writes
+  Claude Code (or Codex) starts with disables it. It also asks before `gh pr merge --admin`, `gh api` writes
   to rulesets, environments, secrets or the repository's own settings, and `make github-settings`
   (or running `scripts/github-settings.mjs` directly).
 

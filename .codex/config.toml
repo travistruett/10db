@@ -11,6 +11,32 @@ approval_policy = "on-request"
 [sandbox_workspace_write]
 network_access = true
 
+# The Claude git guard, run for Codex. In a sub-agent, where nobody can answer a prompt, a command
+# the guard would ask about is denied with its reason and a way that needs no approval, and a discard
+# of named files in the sub-agent's own 10db-worktrees.noindex/ worktree is approved. The main
+# session gets nothing from it and prompts by `.codex/rules/default.rules` as before
+# (tests/repo/AGENTS.md). Codex runs a project hook only once the builder has trusted it: Codex
+# shows "Hooks need review" at startup (or /hooks), and until then it skips these hooks silently and
+# sub-agents prompt as before. Changing either entry asks for trust again. A guard that can't run
+# lets the command through, as under Claude Code.
+#
+# Read before trusting: the PermissionRequest entry lets a script in the workspace approve a Codex
+# prompt, and the trust covers these entries, not the script. An edit to `git-guard.mjs` takes
+# effect with no new review and could widen what is approved, so review changes to that file as
+# guardrail changes. To keep the denies without any approval, trust only the PreToolUse entry: the
+# own-worktree discard then prompts.
+[[hooks.PreToolUse]]
+matcher = "Bash"
+hooks = [
+  { type = "command", command = "node \"$(git rev-parse --show-toplevel)/.claude/hooks/git-guard.mjs\" --codex", timeout = 30 },
+]
+
+[[hooks.PermissionRequest]]
+matcher = "Bash"
+hooks = [
+  { type = "command", command = "node \"$(git rev-parse --show-toplevel)/.claude/hooks/git-guard.mjs\" --codex", timeout = 30 },
+]
+
 # Public Mantine documentation; no credentials. Match the UI's Mantine release.
 [mcp_servers.mantine]
 command = "npx"
