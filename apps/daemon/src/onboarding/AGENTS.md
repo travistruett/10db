@@ -48,12 +48,20 @@ What 10db works out of a project's app when it is added: one run per project, ke
   a local-delivery project lands the file in the folder with `landBranchRange`, under a reservation of the
   folder, with an operation id so a rerun finds its commit. A file-only branch is made again on the base as it is
   at the click (a pull request) or lands from the proved tip, which refuses a base that changed `10db.json` since
-  the proof. A branch with other edits commits its tip. Keys of the base's file other than `actions` (a `copy`
-  section) are kept. A branch on origin that holds anything but 10db's own commits is refused with a sentence and
-  left alone; an open pull request whose head is one 10db commit changing only the file is adopted.
+  the proof. A branch with other edits commits its tip. Of the base's file's other top-level keys, those the
+  schema names (`PROJECT_FILE_KEYS`, such as `copy`) are kept and the rest dropped: the schema is strict, so one
+  unknown key would leave the committed file unusable. The checklist's file diff is taken the same way. A branch on
+  origin that holds anything but 10db's own commits is refused with a sentence and left alone; an open pull request
+  whose head is one 10db commit changing only the file is adopted.
 - The record keeps `pending` (what a restart looks for) and `closedSha` (the tip of a closed pull request's branch,
   which the next push leases). The minute sweep (`watchCommit`) reads the pull request: merged marks the commit
-  merged, closed unmerged takes the run back to proved with an Inbox item saying so.
+  merged, closed unmerged takes the run back to proved, drops `pending` and raises an Inbox item saying so.
+  `recover` finishes a `pending` commit from proved, or from committed and unmerged (a re-push of an open pull
+  request), where it reads the pull request and the base first so a merged or closed one gets no second one.
+- **A folder landing nobody pushed is proved again** when a path the run reads moves, if it changed `10db.json`
+  alone. The new run holds it as `landed` (`run-record.ts`). While the base's file is as it was at that proof and
+  the folder's base branch still holds the landed one, Notice drafts from the landed file, and a proof that leaves
+  it unchanged ends `committed` with the same commit, offering no Commit. Otherwise the base wins.
 - **A base file's `copy` profile is the draft's `profile`**, kept as it is (Notice drafts none): it makes `fromFile` true and `noApp` false, `fixedComposeName` null, and rides the proof through `AppTarget`'s `profile`, which `runProject` lays on `repoFile.copy`. A start or sign-in command a repair hands over drops the profile's own.
 - **Repair** (`repair.ts`, `brief.ts`, `repair-tools.ts`): a failed proof of a run with `repairAllowed`, whose account is not
   blocked (`Repair.blocked`), goes to `repairing`. A hidden task (`tasks.onboarding_project_id`, `isSetupTask`) runs as a lane in a
