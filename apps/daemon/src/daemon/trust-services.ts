@@ -20,6 +20,7 @@ import {
   deleteTrustGrant,
   getAccountRow,
   getProject,
+  listActiveProjects,
   listProjects,
   listTrustGrants,
 } from '@10db/db';
@@ -245,9 +246,10 @@ export function createTrustServices(deps: {
   };
 
   // A project without overrides plans as the app does, so only the projects with some are read again.
+  // An archived project starts no session, so its override adds no row.
   const signInPlans = (): readonly YourMcpPlan[] => [
     appMcpPlan(),
-    ...listProjects(db)
+    ...listActiveProjects(db)
       .filter((project) => Object.keys(projectTrustOverrides(db, project.id, onInvalid)).length > 0)
       .map((project) => projectPlan(project.id).plan),
   ];

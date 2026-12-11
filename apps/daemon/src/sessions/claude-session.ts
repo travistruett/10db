@@ -600,8 +600,9 @@ function signedOutText(name: string, where: McpSignInWhere): string {
     case McpSignInWhere.BuildersClaudeCode:
       return `${name} isn't signed in. Sign in to it in Claude Code: run \`claude\`, then \`/mcp\`.`;
     case McpSignInWhere.ThisAccount:
-      // The card lists the server whether a project's override or the app's switch turns it on.
-      return `${name} isn't signed in for this account. The builder signs in on its row under Settings › Trust › Your MCP Servers.`;
+      // An account in its own config folder has no Sign In button on the server's row: the card shows
+      // the command once, below its rows.
+      return `${name} isn't signed in for this account. Settings › Trust › Your MCP Servers shows the command that signs it in.`;
   }
 }
 
