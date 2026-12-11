@@ -21,12 +21,18 @@ when its turn ends and the answer sends it back. File It as a Task files the pre
 the task wait on it. The same check runs on an `ask_human` whose assumed option would file a new prerequisite. A
 prerequisite never joins a task in its own chain, which would be a loop.
 
+The Board marks each live auto-filed prerequisite with its depth in the chain. Auto-start also reads a task's own
+Linear issue before it takes the task (`linear/start-gate.ts`): an issue whose next step is to plan first, or that open
+issues block, is passed over and its card says why. The verdict is kept for an hour; an unreadable issue holds
+nothing, and the builder's Start never asks.
+
 ## Why
 
 On Ampsio, AMP-110 needed a plan that only a planning session with the builder could write. Over about 90 minutes 10db
 filed four nested prerequisites, each restating the same missing `plans/lists/monday-list`, with no card. A filed
 prerequisite's lane filing a further one was the cost the earlier decision accepted. A chain that keeps naming the
-same missing thing will not make progress, and the builder is the one who can end it.
+same missing thing will not make progress, and the builder is the one who can end it. AMP-110's roadmap entry
+said a planning session details its plan when it becomes ready, so Auto-start should not have taken it at all.
 
 What this gives up: a legitimate prerequisite of a prerequisite gets a card instead of a task, and a prerequisite
 that names a path its parent task is meant to create is carded too. Each costs the builder one answer.

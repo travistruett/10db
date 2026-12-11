@@ -212,7 +212,13 @@ import {
   speedProviderFor,
   type CatalogueSync,
 } from '../catalogue';
-import { linearLinkOf, linkableTask, tasksWithoutLinearLink, worksFromLinear } from '../linear';
+import {
+  linearLinkOf,
+  linearStartHolds,
+  linkableTask,
+  tasksWithoutLinearLink,
+  worksFromLinear,
+} from '../linear';
 import { dropPair } from '../mcp';
 import { placementAfterEdit, proposePlacement } from '../placement';
 import { chooseTaskAreas, type SizingService } from '../sizing';
@@ -985,15 +991,19 @@ export function createServices(deps: {
       const all = listTasks(db, projectId);
       // A chain's parents may be outside the window, so its depths are read from the whole list.
       const depths = prerequisiteDepths(all);
+      // Why Auto-start passes over a task, by the last read of its Linear issue.
+      const holds = linearStartHolds(db, all);
       const tasks = all
         .filter((t) => kept.has(t.id))
         .map((t) => {
           const attachmentCount = carried.get(t.id);
           const prerequisiteDepth = live(t) ? depths.get(t.id) : undefined;
+          const autoStartHold = live(t) ? holds.get(t.id) : undefined;
           return {
             ...t,
             ...(attachmentCount === undefined ? {} : { attachmentCount }),
             ...(prerequisiteDepth === undefined ? {} : { prerequisiteDepth }),
+            ...(autoStartHold === undefined ? {} : { autoStartHold }),
           };
         });
       if (!worksFromLinear(db, projectId)) return tasks;
