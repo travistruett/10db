@@ -384,7 +384,26 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
       headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
       data: { devLoginCommand: command },
     });
+  // The pass's pages each run their own Build cell until the builder picks; the pick goes with Start Pass.
+  const choice = page.locator('[data-start-bar]').getByRole('button', { name: 'Model and effort' });
+  await expect(choice).toHaveText("Each Task's Model");
+  await choice.click();
+  await page
+    .getByRole('menuitemradio', { name: /^Claude (Opus|Sonnet)/ })
+    .first()
+    .click();
+  await choice.click();
+  await page.getByRole('menuitem', { name: /^Effort/ }).hover();
+  await page.getByRole('menuitemradio', { name: 'High', exact: true }).click();
+  await expect(choice).toHaveText(/^Claude .+ High$/);
+  const opening = page.waitForRequest(
+    (sent) => sent.method() === 'POST' && /\/projects\/[^/]+\/passes$/.test(sent.url()),
+  );
   await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
+  expect((await opening).postDataJSON()).toMatchObject({
+    model: expect.stringMatching(/^claude-/),
+    effort: 'high',
+  });
   // The start page shows the copy's progress, and the workspace opens at once: the pass opens for page edits and
   // its pictures wait.
   const copyCard = page.getByRole('region', { name: "The pass's copy" });
