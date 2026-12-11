@@ -15,7 +15,8 @@ const VARYING: readonly (readonly [RegExp, string])[] = [
   [/\bports?\s+\d{2,5}\b/gi, 'port <port>'],
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<id>'],
   [/\b(pid|process)[ =:#]*\d+/gi, '$1 <pid>'],
-  [/\[\d{2,}\]/g, '[<pid>]'],
+  // Four digits or more, so a bracketed status such as [401] or [500] still names its own fault.
+  [/\[\d{4,}\]/g, '[<pid>]'],
   [/\b(?=[0-9a-f]*\d)[0-9a-f]{7,}\b/gi, '<id>'],
 ];
 
@@ -107,10 +108,12 @@ export function signInRepairLine(i: {
     case SignInRepairVerdict.AlreadyRepaired:
       return '10db already tried to repair this same failure, so it starts no other.';
     case SignInRepairVerdict.CoolingDown: {
+      // The daemon runs on the builder's Mac, so its zone is theirs. The end is under a day away, so the
+      // time of day alone names it.
       const until = new Date(
         Date.parse(i.ledger?.lastStartAt ?? '') + REPAIR_COOL_DOWN_MS,
-      ).toISOString();
-      return `10db started a repair less than a day ago; it may start another after ${until}.`;
+      ).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      return `10db started a repair less than a day ago, so it starts no other until ${until}.`;
     }
     case SignInRepairVerdict.BuilderAsks:
       return i.ruleAsking
