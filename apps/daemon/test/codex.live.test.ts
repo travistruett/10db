@@ -723,6 +723,10 @@ function yourSessionServers(
           disabledTools: [],
           startupTimeoutSec: null,
           toolTimeoutSec: null,
+          oauth: null,
+          scopes: null,
+          oauthResource: null,
+          unused: [],
         },
       },
     ]),
@@ -1420,6 +1424,10 @@ describe.skipIf(!live)(
           disabledTools: [],
           startupTimeoutSec: null,
           toolTimeoutSec: null,
+          oauth: null,
+          scopes: null,
+          oauthResource: null,
+          unused: [],
         },
       };
       const agent = signInAgentOf(world.account);

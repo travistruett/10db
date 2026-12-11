@@ -37,6 +37,7 @@ const github: YourMcpServerDto = {
   enabledTools: null,
   disabledTools: [],
   oauth: [],
+  codexUnused: [],
   sendsNoHeaders: false,
 };
 

@@ -3,6 +3,7 @@ import {
   ToolCallStatus,
   type AccountId,
   type LinearSignInRowDto,
+  type ProjectId,
   type ToolCallView,
 } from '@10db/contracts';
 import { mcpToolPrefix } from '../sessions';
@@ -10,6 +11,17 @@ import { mcpToolPrefix } from '../sessions';
 // Pure: whether a reporter run that left rows open was kept from Linear by its account's sign-in. A turn that
 // made no Linear call is not evidence of a missing sign-in by itself; a hold needs a real sign-in failure, a
 // check that says signed out, or nothing showing the account's Linear ever answered.
+
+/**
+ * How an account reaches Linear for one project. `connectorOff` says its only way, the claude.ai connector, is
+ * switched off there: the account's sign-in is fine, and other projects on it still reach Linear.
+ */
+export type LinearSignInRow = LinearSignInRowDto & { readonly connectorOff?: true };
+
+/** Reads those rows, from cached reads only. */
+export interface LinearSignInReads {
+  list(projectId: ProjectId): Promise<{ readonly rows: readonly LinearSignInRow[] }>;
+}
 
 /** What says a run without a Linear answer is no sign-in problem: Linear answered earlier, or the check says signed in. */
 export const ReachEvidence = { Answered: 'answered', SignedIn: 'signed_in' } as const;
@@ -51,9 +63,9 @@ export function checkShowsLinear(row: LinearSignInRowDto): boolean {
  */
 export function reportingAccount(
   own: AccountId,
-  rows: readonly LinearSignInRowDto[],
-  out: (accountId: AccountId, row: LinearSignInRowDto | undefined) => boolean,
-): { readonly accountId: AccountId; readonly row: LinearSignInRowDto | null } | null {
+  rows: readonly LinearSignInRow[],
+  out: (accountId: AccountId, row: LinearSignInRow | undefined) => boolean,
+): { readonly accountId: AccountId; readonly row: LinearSignInRow | null } | null {
   const ownRow = rows.find((r) => r.accountId === own);
   if (!out(own, ownRow)) return { accountId: own, row: ownRow ?? null };
   const others = rows.filter(

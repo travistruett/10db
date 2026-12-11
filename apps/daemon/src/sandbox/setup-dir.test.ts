@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { readPluginManifest } from '@10db/harness';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
+import { readFrontmatter } from './frontmatter';
 import { SandboxProfileError } from './profile';
 import { homeProtectedReads } from './protected-reads';
 import { createSetupDir, keepSetup, type KeptSetup, type SetupJudge } from './setup-dir';
@@ -523,27 +524,41 @@ describe('keepSetup and createSetupDir', () => {
             content: Buffer.from('#!/bin/sh\n'),
             mode: 0o700,
           },
-          {
-            relative: 'commands/c.md',
-            source: '.claude/commands/c.md',
-            content: Buffer.from('c'),
+          ...[
+            ['c', '---\ndescription: Do c\n---\nRun c.\n'],
+            ['off', '---\ndisable-model-invocation: true\n---\nOnly a person runs this.\n'],
+            ['p', 'Named like the skill.\n'],
+          ].map(([name = '', text = '']) => ({
+            relative: `commands/${name}.md`,
+            source: `.claude/commands/${name}.md`,
+            content: Buffer.from(text),
             mode: 0o600,
-          },
+          })),
         ],
       }),
       judge,
       home,
     );
     const project = made.setup.pluginDirs[0] ?? '';
+    const commands = join(made.setup.reads[0] ?? '', 'codex-commands');
     expect(project).toMatch(/\/project$/);
     expect(made.setup.pluginDirs).toHaveLength(1);
     expect(JSON.parse(readFileSync(join(project, '.claude-plugin/plugin.json'), 'utf8'))).toEqual({
       name: 'project',
     });
-    expect(readFileSync(join(project, 'commands/c.md'), 'utf8')).toBe('c');
+    expect(readFileSync(join(project, 'commands/c.md'), 'utf8')).toBe(
+      '---\ndescription: Do c\n---\nRun c.\n',
+    );
     expect(statSync(join(project, 'skills/p/run.sh')).mode & 0o777).toBe(0o700);
     expect(statSync(join(project, 'skills/p')).mode & 0o777).toBe(0o700);
-    expect(made.setup.skillRoots).toEqual([join(project, 'skills')]);
+    // Codex gets each command as a skill, but one only a person may run, or one named like a skill.
+    expect(made.setup.skillRoots).toEqual([join(project, 'skills'), commands]);
+    expect(readdirSync(commands)).toEqual(['c']);
+    const carried = readFrontmatter(readFileSync(join(commands, 'c/SKILL.md'), 'utf8'));
+    if ('refused' in carried) throw new Error(carried.refused);
+    expect(carried.pairs[0]).toEqual(['name', 'c']);
+    expect(String(carried.pairs[1]?.[1])).toContain('Do c');
+    expect(carried.body).toContain('Run c.');
     made.remove();
   });
 
@@ -553,6 +568,10 @@ describe('keepSetup and createSetupDir', () => {
     writeFileSync(join(plugin, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'p' }));
     skillAt(join(plugin, 'skills/x'));
     writeFileSync(join(plugin, '.mcp.json'), '{}');
+    mkdirSync(join(plugin, 'commands'));
+    writeFileSync(join(plugin, 'commands/run.md'), 'Run it.\n');
+    writeFileSync(join(outside, 'link.md'), 'Read through a link.\n');
+    symlinkSync(join(outside, 'link.md'), join(plugin, 'commands/link.md'));
     const made = createSetupDir(
       filesRoot,
       input({ plugins: [{ id: 'p@m', path: plugin }] }),
@@ -560,10 +579,14 @@ describe('keepSetup and createSetupDir', () => {
       home,
     );
     const wrapper = made.setup.pluginDirs[0] ?? '';
+    const commands = join(made.setup.reads[0] ?? '', 'codex-commands');
     expect(made.setup.pluginDirs).toEqual([join(made.setup.reads[0] ?? '', 'plugins/p')]);
     expect(readlinkSync(join(wrapper, 'skills'))).toBe(join(plugin, 'skills'));
     expect(existsSync(join(wrapper, '.mcp.json'))).toBe(false);
-    expect(made.setup.skillRoots).toEqual([join(plugin, 'skills')]);
+    // A plugin's command comes to Codex as a skill; one that is a link is never followed.
+    expect(made.setup.skillRoots).toEqual([join(plugin, 'skills'), commands]);
+    expect(readdirSync(commands)).toEqual(['run']);
+    expect(readFileSync(join(commands, 'run/SKILL.md'), 'utf8')).toContain('Run it.');
     expect(made.setup.loaded.plugins).toEqual(['p@m']);
     made.remove();
   });

@@ -84,6 +84,19 @@ export interface CodexServerExtras {
   readonly disabledTools: readonly string[];
   readonly startupTimeoutSec: number | null;
   readonly toolTimeoutSec: number | null;
+  /** A remote server's `oauth` client in `config.toml`, as Codex takes it; null where none of its keys is set. */
+  readonly oauth: CodexOAuthClient | null;
+  readonly scopes: readonly string[] | null;
+  readonly oauthResource: string | null;
+  /** The `oauth` keys `config.toml` sets that Codex sessions don't get, as `oauth.<key>`; names only, never a value. */
+  readonly unused: readonly string[];
+}
+
+/** The public keys of a `config.toml` server's `oauth` table that 10db hands Codex. */
+export interface CodexOAuthClient {
+  readonly clientId?: string;
+  readonly callbackPort?: number;
+  readonly callbackUrl?: string;
 }
 
 /** A repo MCP server as a session takes it: a stdio server only as its launch under the lane sandbox. */
@@ -193,8 +206,14 @@ export interface AgentSessionCore {
    * judged like the builder's own servers'. Other agents and accounts ignore it.
    */
   readonly claudeConnectors?: boolean;
-  /** The connectors, by the name Claude Code reports, the builder turned off for the project: never taken. */
+  /** The connectors, by the name Claude Code reports, off for the project in Settings › Trust or Claude Code: never taken. */
   readonly claudeConnectorsOff?: readonly string[];
+  /**
+   * Keeps the connectors in a repo whose `.claude/settings.json` turns them off: set only by a job of 10db's
+   * own whose connector the builder chose for the project (the Linear reporter). Otherwise a Claude plan
+   * session in such a repo takes none and says why.
+   */
+  readonly claudeConnectorsDespiteRepo?: boolean;
   /**
    * Runs before every tool call, before permission rules. An explore session's call also names the
    * subagent that made it; a lane's guard answers a plain `GuardVerdict`, which is a `ShapeVerdict`.
@@ -590,6 +609,11 @@ export interface AccountProbeSpec {
   readonly harness: Provider;
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
+  /**
+   * Aborting it gives up on an agent that has not answered: Codex is stopped and the probe, or the sign-in's
+   * start, rejects. Claude Code's sign-in answers at once, and its probe runs on to its own deadline.
+   */
+  readonly signal?: AbortSignal;
 }
 
 /** The agent reported no account in time. */
@@ -699,6 +723,8 @@ export interface McpSignInSpec {
   readonly env: Readonly<Record<string, string>>;
   readonly name: string;
   readonly server: YourSessionServer;
+  /** Aborting it gives up on a start that has not answered: the agent is stopped and the call rejects. */
+  readonly signal?: AbortSignal;
 }
 
 /** Whether each of these servers is signed in on the account whose env this is. */

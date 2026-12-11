@@ -1,5 +1,5 @@
 import type { ProjectId } from '@10db/contracts';
-import type { DbReader } from '@10db/db';
+import { getProject, type DbReader } from '@10db/db';
 import { mcpApprovals, trustSwitchesFor } from '../permissions';
 import type { LeftOut } from './left-out';
 import { readYourMcpConfig } from './your-mcp-config';
@@ -28,13 +28,16 @@ export function yourMcpForSession(args: {
   readonly onInvalid: (stored: unknown) => void;
 }): YourMcpPlan {
   const switches = trustSwitchesFor(args.db, args.projectId, args.onInvalid);
-  const { entries, fileProblems } = readYourMcpConfig({
+  const { entries, fileProblems, connectorsOffInClaude } = readYourMcpConfig({
     home: args.home,
     laneWritable: args.laneWritable,
     plugins: switches.yourMcpServers ? args.plugins : [],
+    // The project's own checkout, not a lane's worktree: that is the folder the builder runs Claude Code in.
+    projectPath: getProject(args.db, args.projectId).repoPath,
   });
   const planned = planYourMcp({
     entries,
+    connectorsOffInClaude,
     switches,
     approvals: mcpApprovals(args.db, args.onInvalid),
     projectServerNames: args.projectServerNames,

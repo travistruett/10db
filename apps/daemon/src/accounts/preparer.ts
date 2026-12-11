@@ -58,12 +58,17 @@ export interface AccountPreparer {
   ): void;
   /** Settles once every probe started so far has finished (tests). */
   idle(): Promise<void>;
+  /**
+   * The daemon is quitting: a probe under way gives up on the agent and raises no card, and no probe starts
+   * after. `idle()` then settles without waiting out a slow agent.
+   */
+  stop(): void;
 }
 
 export function createAccountPreparer(opts: {
   readonly state: StateStore;
   readonly clock: Clock;
-  readonly inbox: InboxService;
+  readonly inbox: Pick<InboxService, 'flag'>;
   readonly adapter: Pick<AgentAdapter, 'probeAccount'>;
   /** Where the models an account lists are kept, once the account check has passed. */
   readonly lists: AccountLists;
@@ -76,6 +81,7 @@ export function createAccountPreparer(opts: {
 }): AccountPreparer {
   const running = new Map<AccountId, Promise<void>>();
   const lastTried = new Map<AccountId, number>();
+  const stopping = new AbortController();
 
   const raise = (projectId: ProjectId, card: AccountCard): void => {
     opts.inbox.flag({
@@ -104,11 +110,14 @@ export function createAccountPreparer(opts: {
           harness,
           cwd: opts.dataDir,
           env: opts.launcher.probe(account).env,
+          signal: stopping.signal,
         });
       } finally {
         release();
       }
     } catch (error) {
+      // A probe the quit cut short says nothing about the account.
+      if (stopping.signal.aborted) return;
       // Probe errors name a timeout or a missing claude, never a credential. A signed-out directory
       // may answer nothing at all, so the card carries the sign-in command either way.
       raise(projectId, signInCard(account, error instanceof Error ? error.message : String(error)));
@@ -166,7 +175,7 @@ export function createAccountPreparer(opts: {
 
   /** Starts the identity probe unless one is already running for the account. */
   function probe(account: AccountRow, projectId: ProjectId): void {
-    if (running.has(account.id)) return;
+    if (stopping.signal.aborted || running.has(account.id)) return;
     const job = confirmIdentity(account, projectId)
       .catch((error: unknown) => {
         opts.logger.error(
@@ -181,7 +190,7 @@ export function createAccountPreparer(opts: {
   return {
     prepare(account, projectId) {
       const problem = unready(account);
-      if (!problem || running.has(account.id)) return;
+      if (!problem || stopping.signal.aborted || running.has(account.id)) return;
       // A Confirm card already waits on the builder, in this project or another: probing again would
       // only raise it again. One the builder put off with Later stays quiet until the account is saved.
       if (confirmPending(account)) return;
@@ -216,6 +225,9 @@ export function createAccountPreparer(opts: {
     },
     idle: async () => {
       await Promise.all([...running.values()]);
+    },
+    stop() {
+      stopping.abort();
     },
   };
 }

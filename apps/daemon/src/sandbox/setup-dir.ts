@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   statSync,
@@ -13,6 +14,7 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { foldPathCase } from '../guard';
+import { COMMAND_SKILLS_DIR, writeCommandSkills, type CommandSource } from './codex-command-skills';
 import { carriedEntries, wrapPlugin } from './plugin-wrapper';
 import { isSandboxPath, SandboxProfileError } from './profile';
 import { isEqualOrUnder } from './protected-reads';
@@ -105,6 +107,9 @@ const NEEDED_GROUND =
 const TOO_MANY = 'it holds more files than 10db reads to leave out MCP servers';
 const UNNAMEABLE =
   "a path in it holds a character the sandbox profile can't take ([ ] * ? { } \\ or a line break)";
+const COMMAND_SUFFIX = '.md';
+/** Past this, a plugin's command is not carried to Codex: the size 10db copies of a project file. */
+const COMMAND_MAX_BYTES = 256 * 1024;
 
 function isFolder(path: string): boolean {
   try {
@@ -439,10 +444,56 @@ function writeProject(project: string, files: SetupInput['projectFiles']): void 
   }
 }
 
+/** A command's name from a project copy's place, `commands/<name>.md`; null for anything else or deeper. */
+function projectCommandName(relativePath: string): string | null {
+  const prefix = `commands${sep}`;
+  if (!relativePath.startsWith(prefix) || !relativePath.endsWith(COMMAND_SUFFIX)) return null;
+  const name = relativePath.slice(prefix.length, -COMMAND_SUFFIX.length);
+  return name.includes(sep) ? null : name;
+}
+
+/**
+ * A kept plugin's commands: each regular `.md` file directly in its `commands` folder, never through a
+ * link, and none a rewrite leaves out or past the size 10db reads. Throws when the folder changed.
+ */
+function pluginCommands(plugin: KeptPlugin, origin: string): CommandSource[] {
+  const folder = join(plugin.real, 'commands');
+  if (!existsSync(folder) || !lstatSync(folder).isDirectory()) return [];
+  const commands: CommandSource[] = [];
+  for (const entry of readdirSync(folder).sort()) {
+    if (!entry.toLowerCase().endsWith(COMMAND_SUFFIX)) continue;
+    const file = join(folder, entry);
+    const stat = lstatSync(file);
+    if (!stat.isFile() || stat.size > COMMAND_MAX_BYTES) continue;
+    const rewrite = plugin.rewrites.find((r) => r.relative === `commands/${entry}`);
+    if (rewrite?.text === null) continue;
+    commands.push({
+      name: entry.slice(0, -COMMAND_SUFFIX.length),
+      text: rewrite?.text ?? readFileSync(file, 'utf8'),
+      origin,
+    });
+  }
+  return commands;
+}
+
+/** The folder names in each skill root, folded as the file system folds them; a root that can't be listed adds none. */
+function skillNamesIn(roots: readonly string[]): Set<string> {
+  const names = new Set<string>();
+  for (const root of roots) {
+    try {
+      for (const name of readdirSync(root)) names.add(foldPathCase(name));
+    } catch {
+      continue;
+    }
+  }
+  return names;
+}
+
 /**
  * Makes a session's setup dir in the files root, which no lane can write, and names the `.env*` files
  * under its reads for the profile to deny: `yours/` links the kept skill
- * folders, `project/` holds the project's cleaned copies, and `plugins/<name>/` wraps each kept plugin.
+ * folders, `project/` holds the project's cleaned copies, `plugins/<name>/` wraps each kept plugin, and
+ * `codex-commands/` holds the project's and the plugins' commands as skills, a root only Codex reads.
  */
 export function createSetupDir(
   filesRoot: string,
@@ -498,6 +549,12 @@ export function createSetupDir(
       if (kept.keptProjectFiles.some((f) => f.relative.startsWith(`skills${sep}`)))
         skillRoots.push(join(project, 'skills'));
     }
+    const commands: CommandSource[] = kept.keptProjectFiles.flatMap((file) => {
+      const name = projectCommandName(file.relative);
+      return name === null
+        ? []
+        : [{ name, text: file.content.toString('utf8'), origin: "The project's" }];
+    });
     const wrapped: string[] = [];
     // A plugin's skills are listed by name only; one the input already decides keeps its listing.
     let skillOverrides: Record<string, SkillListing> = {};
@@ -506,11 +563,13 @@ export function createSetupDir(
       const wrapper = join(dir, 'plugins', name);
       let notes: LeftOut[];
       let skills: string | null;
+      let ownCommands: CommandSource[];
       try {
         makeDir(wrapper);
         notes = wrapPlugin(plugin.real, wrapper, plugin.rewrites).leftOut;
         const inPlugin = join(plugin.real, 'skills');
         skills = existsSync(inPlugin) && lstatSync(inPlugin).isDirectory() ? inPlugin : null;
+        ownCommands = pluginCommands(plugin, `Plugin ${name}'s`);
       } catch (error) {
         // oxlint-disable-next-line 10db/no-sync-tree-removal -- the links this call made for one plugin
         rmSync(wrapper, { recursive: true, force: true });
@@ -520,11 +579,16 @@ export function createSetupDir(
       leftOut.push(...notes);
       pluginDirs.push(wrapper);
       wrapped.push(plugin.id);
+      commands.push(...ownCommands);
       if (skills !== null) {
         skillRoots.push(skills);
         skillOverrides = { ...skillOverrides, ...pluginSkillsByName(name, skills) };
       }
     }
+    // Only Codex reads the skill roots; Claude already gets each command through its plugin dir.
+    const codexCommands = join(dir, COMMAND_SKILLS_DIR);
+    if (writeCommandSkills(codexCommands, commands, skillNamesIn(skillRoots)).length > 0)
+      skillRoots.push(codexCommands);
     return {
       setup: {
         pluginDirs,

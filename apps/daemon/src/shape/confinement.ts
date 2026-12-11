@@ -140,9 +140,18 @@ const NOWHERE = '/var/empty/10db-shape';
 const ask = (reason: string): GuardVerdict => ({ decision: 'ask', reason });
 const ALLOW: GuardVerdict = { decision: 'allow' };
 
-/** The agents that may run a command: the session itself, and the code researchers it launches. */
+/**
+ * An agent of the builder's rather than Plan's: a plugin's (`<plugin>:<agent>`) or one of Claude Code's own,
+ * `general-purpose` when the call names none. It is confined as the code researcher is.
+ */
+const isBuilderAgent = (type: string | null | undefined): boolean =>
+  type === null || type === undefined || !type.startsWith(AGENT_PREFIX);
+
+/** The agents that may run a command: the session itself, its code researchers and the builder's agents. */
 const runsCommands = (call: ShapeCall): boolean =>
-  call.agentId === undefined || call.agentType === PLAN_CODE_RESEARCHER;
+  call.agentId === undefined ||
+  call.agentType === PLAN_CODE_RESEARCHER ||
+  isBuilderAgent(call.agentType);
 
 const BACKGROUND_REFUSAL =
   'A planning session runs its commands in the foreground only, so each ends before the turn does. Run it without run_in_background.';
@@ -201,7 +210,7 @@ function judgeCommand(call: ShapeCall, access: ShapeAccess): GuardVerdict {
     );
   if (!runsCommands(call))
     return deny(
-      `${call.toolName} is not available to the ${call.agentType ?? 'this'} agent: only the session and its code researchers run commands.`,
+      `${call.toolName} is not available to the ${call.agentType ?? 'this'} agent: only the session, its code researchers and the builder's agents run commands.`,
     );
   const outside = flagged(call.toolInput, 'dangerouslyDisableSandbox');
   if (outside && access.unsandboxed !== 'ask') return deny(UNSANDBOXED_REFUSAL);
@@ -363,19 +372,20 @@ function judgeRead(call: ShapeCall, access: ShapeAccess): GuardVerdict {
 
 /**
  * A skill is project or builder text, which the session and the agents that read the project hold anyway:
- * the session, a code researcher and a reviewer may use one. The researcher holds nothing of the project,
- * so it may not, nor may an agent Plan does not launch.
+ * the session, a code researcher, a reviewer and the builder's agents may use one. The researcher holds
+ * nothing of the project, so it may not.
  */
 function judgeSkill(call: ShapeCall): GuardVerdict {
   if (call.agentId === undefined) return ALLOW;
   const type = call.agentType;
   return type === PLAN_CODE_RESEARCHER ||
+    isBuilderAgent(type) ||
     (type !== undefined && (PLAN_REVIEWERS as readonly string[]).includes(type))
     ? ALLOW
     : deny(
         type === PLAN_RESEARCHER
           ? 'The researcher uses no skill: it holds nothing of the project, and a skill is project text.'
-          : `Only the session, a code researcher and a reviewer use a skill.`,
+          : `Only the session, a code researcher, a reviewer and the builder's agents use a skill.`,
       );
 }
 
@@ -413,7 +423,7 @@ function judgeAgentType(call: ShapeCall, access: ShapeAccess): GuardVerdict {
         ? "An agent runs on the session's model on this project's account; name no model."
         : `An agent runs on a model this project's account offers (${offered.join(', ')}), or on the session's model.`,
     );
-  if (type === PLAN_CODE_RESEARCHER) return ALLOW;
+  if (type === PLAN_CODE_RESEARCHER || isBuilderAgent(type)) return ALLOW;
   if (type === PLAN_RESEARCHER) {
     // The question is the only thing that reaches the researcher, and the researcher can send
     // requests: bounding it bounds what the session can hand across (§5.2).
@@ -429,7 +439,7 @@ function judgeAgentType(call: ShapeCall, access: ShapeAccess): GuardVerdict {
   return type !== null && (PLAN_REVIEWERS as readonly string[]).includes(type)
     ? ALLOW
     : deny(
-        `A Shape session launches only its reviewers (${PLAN_REVIEWERS.join(', ')}), the researcher and the code researcher.`,
+        `${type ?? 'This agent'} is not one of Plan's agents: a Shape session launches its reviewers (${PLAN_REVIEWERS.join(', ')}), the researcher, the code researcher and the builder's own agents.`,
       );
 }
 
@@ -483,8 +493,8 @@ const isProjectTool = (toolName: string): boolean =>
 
 /**
  * A web call. On a rules judge and on 10db's judge only the researcher touches the web. On a native judge the
- * session may too, and what passes the checks below goes on to Claude Code's own flow, auto mode's classifier
- * included: a bare allow is no decision (trust line §8). The checks stay 10db's either way, for the
+ * session and the agents it launches may too, and what passes the checks below goes on to Claude Code's own
+ * flow, auto mode's classifier included: a bare allow is no decision (trust line §8). The checks stay 10db's either way, for the
  * classifier makes none of them: a query's length, a page that is https, public and named.
  */
 function judgeWeb(call: ShapeCall, judge: JudgeKind | undefined): GuardVerdict {
