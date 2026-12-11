@@ -7,6 +7,7 @@ import {
   Verdict,
   type GateCheckDetail,
   type LandedPullRequest,
+  type LandingCheck,
   type LandingDetail,
   type WorkstreamId,
   type WorkstreamStep,
@@ -89,7 +90,7 @@ export function landingDetailOf(input: {
   readonly review: ReviewReading;
   readonly workTip: string | null;
   readonly workUnreadable: boolean;
-  readonly check: GateCheckDetail | null;
+  readonly check: LandingCheck | null;
   readonly checkGreen: boolean | null;
   readonly noCheck?: boolean;
   /** A pull request's required checks were green on the head that merged; null when not known. */

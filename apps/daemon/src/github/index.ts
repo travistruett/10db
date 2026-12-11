@@ -23,6 +23,7 @@ export {
   type PullRequest,
   type PullRequestStatus,
   type RequiredChecks,
+  type RequiredRun,
   type UpdateBranchResult,
   type WatchedPullRequest,
 } from './gh';

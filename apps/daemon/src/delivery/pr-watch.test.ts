@@ -2,6 +2,7 @@ import {
   findOpenByFoldKey,
   getBatch,
   insertBatch,
+  insertEvidence,
   insertWorkstream,
   landingOf,
   listEventsAfter,
@@ -13,7 +14,9 @@ import {
 } from '@10db/db';
 import {
   BuilderOwns,
+  EvidenceKind,
   FixBatchKind,
+  LandingRoute,
   type BatchId,
   type ProjectId,
   type WorkstreamId,
@@ -21,6 +24,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { waitFor } from '../../test/fixtures';
+import { ownedScopeOf } from '../acceptance';
 import { decidedByBuilder } from '../inbox';
 import { ManualClock } from '../clock';
 import { GhError, PrState, type CheckRollupItem, type Gh, type RequiredChecks } from '../github';
@@ -925,6 +929,7 @@ describe('the required checks of a pull request', () => {
       failing: [],
       pending: [],
       cancelled: [],
+      runs: [{ name: 'Build', skipped: false, startedAt: 1_000, completedAt: 91_000 }],
     });
     h.gh.setState(root.prUrl, 'MERGED');
     const w = watcher();
@@ -935,7 +940,7 @@ describe('the required checks of a pull request', () => {
     expect(landing(first)).toMatchObject({
       route: 'pull_request',
       landedSha: 'merge-abc',
-      check: null,
+      check: { head: 'abc', durationMs: 90_000, phases: [{ name: 'Build', seconds: 90 }] },
       pr: { headSha: 'abc', required: { state: 'passing', head: 'abc' } },
     });
     expect(landing(never)).toBeNull();
@@ -957,6 +962,25 @@ describe('the required checks of a pull request', () => {
     await round(w);
     expect(landing(second)).not.toBeNull();
     expect(reportedMerge()).toBe(mergedAt);
+
+    // 10db times the project by its pull request landings, passing over a newer one made locally.
+    const merged = landing(first);
+    if (merged?.check == null) throw new Error('no timed landing');
+    const timed = merged.check;
+    const local = { ...merged, route: LandingRoute.Lane, pr: null };
+    h.state.write((ctx) =>
+      insertEvidence(ctx, {
+        workstreamId: never,
+        kind: EvidenceKind.Landing,
+        command: null,
+        exitCode: null,
+        logPath: null,
+        commitShas: [],
+        summary: 'landed locally',
+        detail: { ...local, check: { ...timed, durationMs: 1, phases: [] } },
+      }),
+    );
+    expect(ownedScopeOf(h.store.db, h.project.id)).toEqual({ phases: ['build'], whole: true });
   });
 
   it('stores the required checks of an open pull request on its root batch, reads a pull request shared by two batches once per round, and records its status on both', async () => {

@@ -1871,6 +1871,7 @@ export function createPrWatch(input: {
       return await pullRequestLandingDetails({ db: ctx.state.db, git: ctx.git }, runs, {
         root: getBatch(ctx.state.db, root.id),
         required: required === null ? null : { ...requiredOf(required), head: headSha },
+        runs: required?.runs ?? null,
         read: { url: read.url, headSha, mergeSha, mergedAt },
       });
     } catch (error) {
