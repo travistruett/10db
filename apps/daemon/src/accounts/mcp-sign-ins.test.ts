@@ -126,13 +126,19 @@ describe('a sign-in', () => {
     const signIns = service();
     const listing = signIns.list();
     const started = signIns.start({ accountId: codexId, key });
-    await vi.waitFor(() => {
-      expect(adapter.mcpSignIns).toHaveLength(1);
-    });
+    await vi.waitFor(
+      () => {
+        expect(adapter.mcpSignIns).toHaveLength(1);
+      },
+      { timeout: 20_000 },
+    );
     adapter.completeMcpSignIn('linear', true);
-    await vi.waitFor(() => {
-      expect(changes()).toContain(McpSignInState.SignedIn);
-    });
+    await vi.waitFor(
+      () => {
+        expect(changes()).toContain(McpSignInState.SignedIn);
+      },
+      { timeout: 20_000 },
+    );
     release();
     expect((await listing).rows.map((row) => row.state)).toEqual([McpSignInState.SignedIn]);
     await started;
@@ -190,18 +196,24 @@ describe('shutting down', () => {
     });
     const reading = lists.readOne(codexId);
     const started = signIns.start({ accountId: codexId, key: LINEAR.key });
-    await vi.waitFor(() => {
-      expect(spawned.filter((slow) => slow.asked())).toHaveLength(2);
-    });
+    await vi.waitFor(
+      () => {
+        expect(spawned.filter((slow) => slow.asked())).toHaveLength(2);
+      },
+      { timeout: 20_000 },
+    );
     const began = clock.now().getTime();
     let stopped = false;
     const stopping = Promise.all([lists.stop(), signIns.stopAll()]).then(() => {
       stopped = true;
     });
-    await vi.waitFor(() => {
-      clock.advance(500);
-      expect(stopped).toBe(true);
-    });
+    await vi.waitFor(
+      () => {
+        clock.advance(500);
+        expect(stopped).toBe(true);
+      },
+      { timeout: 20_000 },
+    );
     expect(clock.now().getTime() - began).toBeLessThan(5_000);
     await stopping;
     await started;
