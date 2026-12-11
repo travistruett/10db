@@ -134,6 +134,8 @@ export interface AppLease {
   readonly signedIn: boolean;
   /** The first page's shot, for a hold through the picture; null otherwise. */
   readonly shot: Shot | null;
+  /** The check failed at a command the sandbox refused Docker. */
+  readonly dockerRefused?: true;
   release(): void;
 }
 
@@ -148,6 +150,8 @@ export type AppHeld =
       /** Set when the copy itself could not be made; the output is what it printed. */
       readonly copyProblem: boolean;
       readonly output: string;
+      /** The start failed at a command the sandbox refused Docker. */
+      readonly dockerRefused?: true;
     };
 
 export interface AppRuntime {
@@ -219,6 +223,7 @@ interface Verified {
   readonly verdict: AppVerdict;
   readonly signedIn: boolean;
   readonly shot: Shot | null;
+  readonly dockerRefused?: true;
 }
 
 /** One copy's app: what runs in it, who holds it, and what was last found of it. */
@@ -620,7 +625,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         );
         if (!ran.ok) {
           entry.state = EntryState.Stopped;
-          return { up: false, why: AppStartWhy.Error, problem: ran.problem, tail: ran.output };
+          return {
+            up: false,
+            why: AppStartWhy.Error,
+            problem: ran.problem,
+            tail: ran.output,
+            ...(ran.dockerRefused ? { dockerRefused: ran.dockerRefused } : {}),
+          };
         }
         entry.setupDone = true;
       }
@@ -664,6 +675,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         why: result.timedOut === true ? AppStartWhy.Silent : AppStartWhy.Exited,
         problem: result.problem,
         tail: result.output,
+        ...(result.dockerRefused ? { dockerRefused: result.dockerRefused } : {}),
       };
     } catch (error) {
       await endApp(entry);
@@ -1297,6 +1309,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         readonly output: string;
         readonly copyProblem: boolean;
         readonly ask: AppBudgetAsk | null;
+        readonly dockerRefused?: true;
       };
 
   const fail = (
@@ -1304,7 +1317,14 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     verdict: AppVerdict | null = null,
     output = '',
     copyProblem = false,
-  ): Acquired => ({ ok: false, verdict, problem, output, copyProblem, ask: null });
+  ): Extract<Acquired, { ok: false }> => ({
+    ok: false,
+    verdict,
+    problem,
+    output,
+    copyProblem,
+    ask: null,
+  });
 
   async function acquire(
     target: AppTarget,
@@ -1350,7 +1370,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const { verdict } = outcome;
       if (verdict.failed !== null && blocksStart(verdict.failed)) {
         await stopApp(entry, false);
-        return fail(verdictSentence(verdict), verdict, verdict.tail);
+        return {
+          ...fail(verdictSentence(verdict), verdict, verdict.tail),
+          ...(outcome.dockerRefused ? { dockerRefused: outcome.dockerRefused } : {}),
+        };
       }
       if (entry.appUrl === null) return fail(STOPPED_RUNTIME);
       kept = true;
@@ -1430,6 +1453,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           verdict: outcome.verdict,
           signedIn,
           shot: outcome.shot,
+          ...(outcome.dockerRefused ? { dockerRefused: outcome.dockerRefused } : {}),
         };
         entry.verified = outcome.verdict.failed === null ? found : null;
         return found;
@@ -1466,6 +1490,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       verdict,
       signedIn: acquired.held?.signedIn ?? false,
       shot: acquired.held?.shot ?? null,
+      ...(acquired.held?.dockerRefused ? { dockerRefused: acquired.held.dockerRefused } : {}),
       release: () => {
         if (released) return;
         released = true;
@@ -1488,6 +1513,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         ask: acquired.ask,
         copyProblem: acquired.copyProblem,
         output: acquired.output,
+        ...(acquired.dockerRefused ? { dockerRefused: acquired.dockerRefused } : {}),
       };
     const verdict = acquired.held?.verdict;
     if (verdict === undefined) {

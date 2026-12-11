@@ -22,8 +22,7 @@ import {
 import { verdictSentence } from '../app-verify';
 import type { AppRuntime, RetiredCopy } from '../app-runtime';
 import type { Clock } from '../clock';
-import { loginOutputTail, maskedProse, NO_LEDGER_PROBLEM, ShotOutcome } from '../pictures';
-import { DOCKER_REFUSAL } from '../sandbox';
+import { loginOutputTail, maskedProse, ShotOutcome } from '../pictures';
 import type { TakeoverWatch } from './takeover';
 
 // The proof of a draft 10db.json: the app starts in a throwaway copy the runtime cuts, signs in, loads its first
@@ -69,6 +68,8 @@ export interface ProverDeps {
   readonly leftovers: (copy: RetiredCopy) => Promise<readonly string[]>;
   /** Watches the stacks started from the project's folder (`roots`) for a start that reaches them. */
   readonly stacks: (roots: readonly string[]) => TakeoverWatch;
+  /** Whether this daemon's browser for pictures is refused, so no first page can be proved. */
+  readonly browserRefused?: () => boolean;
   readonly clock: Clock;
 }
 
@@ -236,11 +237,8 @@ export function createProver(deps: ProverDeps): Prover {
       if (step !== OnboardingStep.Page && !named) return '';
       return ` This page may need ${variant.adds.join(' and ')}: ${fence(variant.command)} starts them.`;
     };
-    /** A failure the project's own files can't fix: no browser roots, or Docker refused to a sandboxed command. */
-    const environmental = (text: string): boolean =>
-      text.includes(NO_LEDGER_PROBLEM) ||
-      text.includes(DOCKER_REFUSAL) ||
-      text.includes('Allow Docker in Settings');
+    /** The sandbox refused Docker to a command of the hold's. */
+    let dockerRefused = false;
     const failed = (
       step: OnboardingStep,
       sentence: string,
@@ -256,7 +254,7 @@ export function createProver(deps: ProverDeps): Prover {
       ),
       verdict,
       tookOver,
-      environment: environmental(`${sentence}\n${tail}${verdict?.problem ?? ''}`),
+      environment: dockerRefused || deps.browserRefused?.() === true,
     });
 
     say(OnboardingStep.Copy, OnboardingRowState.Running);
@@ -304,6 +302,7 @@ export function createProver(deps: ProverDeps): Prover {
         },
         signal,
       );
+      dockerRefused = (held.ok ? held.lease.dockerRefused : held.dockerRefused) === true;
       signal.throwIfAborted();
       await watching;
       const took = placed.copy === null ? null : await watch.after(placed.copy.folder);

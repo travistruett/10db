@@ -22,6 +22,7 @@ import {
   OnboardingWhy,
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
+  TaskStatus,
   isTerminal,
   parseProjectFile,
   type AppTarget,
@@ -37,6 +38,7 @@ import {
 import {
   getBatch,
   getProject,
+  getTask,
   insertTask,
   latestWorkstreamOf,
   listActiveProjects,
@@ -1124,8 +1126,12 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         throw new ConflictError('There is no failed run to open as a task.');
       if (record.state === OnboardingState.Repairing)
         throw new ConflictError('A setup session is still working on it.');
-      // One task a run: a second click finds the first.
-      if (record.openedTask !== null) return record.openedTask;
+      // One task a run: a second click finds the first, until the builder removes it.
+      if (
+        record.openedTask !== null &&
+        getTask(deps.state.db, record.openedTask).status !== TaskStatus.Cancelled
+      )
+        return record.openedTask;
       const project = getProject(deps.state.db, projectId);
       const input = openedTask({ project, failure: record.failure, draft: record.draft });
       return deps.state.write((ctx) => {

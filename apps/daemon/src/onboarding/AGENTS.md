@@ -25,6 +25,9 @@ What 10db works out of a project's app when it is added: one run per project, ke
   `sign_in_*` to SignIn, `page_*` and `picture` to Page), then releases, retires the copy and looks for what is
   left (`leftovers.ts`: a listener on its port, a process working in its folder, a container of a stack started
   from it). It never starts a stack whose draft has a `fixedComposeName`.
+- **A failure is the machine's by kind, never by its text.** `Proved.environment` is set only when the hold says the
+  sandbox refused a command Docker (`dockerRefused`, carried from the gate runner's result) or the daemon's picture
+  browser is refused (`ProverDeps.browserRefused`). A command's output is the project's to say anything in.
 - **`takeover.ts`** is the engine-side defence behind the guard, and watches by place, not by name: every container
   whose compose working directory is under the project's folder, read when the copy is cut and after the start. One
   recreated or gone, or a stack of the project's now mounting the copy, fails the Copy row. The copy is removed
@@ -64,7 +67,8 @@ What 10db works out of a project's app when it is added: one run per project, ke
   it unchanged ends `committed` with the same commit, offering no Commit. Otherwise the base wins.
 - **A base file's `copy` profile is the draft's `profile`**, kept as it is (Notice drafts none): it makes `fromFile` true and `noApp` false, `fixedComposeName` null, and rides the proof through `AppTarget`'s `profile`, which `runProject` lays on `repoFile.copy`. A start or sign-in command a repair hands over drops the profile's own.
 - **Repair** (`repair.ts`, `brief.ts`, `repair-tools.ts`): a failed proof of a run with `repairAllowed`, whose account is not
-  blocked (`Repair.blocked`), goes to `repairing`. A hidden task (`tasks.onboarding_project_id`, `isSetupTask`) runs as a lane in a
+  blocked (`Repair.blocked`: among other things, 10db's copy of the account's agent tool is not ready,
+  `environment/tool-ready.ts`), goes to `repairing`. A hidden task (`tasks.onboarding_project_id`, `isSetupTask`) runs as a lane in a
   worktree of its own on branch `10db/work-out-app`, cut at the draft commit (an earlier session's edits on this base go on; a
   branch from another base is kept under `refs/10db/abandoned/work-out-app-*`). The scheduler ranks it as work the builder
   watches. It implements only (no gate, no base merge), Light rigor, project-scoped hazards, may edit files in no area
@@ -77,6 +81,6 @@ What 10db works out of a project's app when it is added: one run per project, ke
   ends any session left open and re-attaches a living lane. `cannot_work_out` fails the run with masked words; a lane that ends
   without either fails "The setup session ended without a proof", a spent 30-minute clock "ran out of time". Try Again after a
   session proves the branch tip (`record.tip` is the branch tip while `sha` stays the base). Open as a Task is a normal Board task
-  carrying the failure, tail and draft.
+  carrying the failure, tail and draft; a run has one until the builder removes it, and the next click makes another.
 - Copy-setup's `setup-clock` and `session-steps` stay in `copy-setup/` and are read from its entry point (moving them made
   `copy-setup` import this module, a cycle through `mcp/server`); the repair reads them by task.

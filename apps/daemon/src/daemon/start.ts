@@ -64,6 +64,7 @@ import {
   harnessesOf,
   SecondOpinionState,
   OnboardingState,
+  BrowserState,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -374,8 +375,7 @@ import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
   ACCOUNT_NAMES_VERIFIED_ON,
-  AgentState,
-  AgentTool,
+  type AgentTool,
   CODEX_VERIFIED_ON,
   ModelNotLaunchableError,
   sessionConfigDir,
@@ -395,7 +395,7 @@ import {
   type ResolvedTools,
   projectAgentOf,
   type AccountAgent,
-  HARNESS_TRAITS,
+  toolReadyOn,
 } from '../environment';
 import { outboundFetch } from '../outbound';
 import {
@@ -3652,16 +3652,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     paused: (id) => accountPauses.pausedFor(id) !== null,
     scratchRoot: tmpdir(),
-    toolReady: (harness) => {
-      switch (HARNESS_TRAITS[harness].tool) {
-        case AgentTool.Codex: {
-          const status = opts.agents?.statuses().find((s) => s.tool === AgentTool.Codex);
-          return status?.state === AgentState.Ready && status.path !== null;
-        }
-        case AgentTool.Claude:
-          return true;
-      }
-    },
+    toolReady: (harness) => toolReadyOn(opts.agents, harness),
   };
   const answerWriter = createAnswerWriter(projectQuestions);
   sessionJudge = createSessionJudge(projectQuestions);
@@ -4750,6 +4741,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       runtime: copyAppRuntime,
       leftovers: (copy) => leftoversOf({ lsof: runLsof, engine: delivery.copyContainers }, copy),
       stacks: (roots) => watchStacks(delivery.copyContainers, roots),
+      browserRefused: () => browserHost?.status().state === BrowserState.Refused,
       clock,
     }),
   });

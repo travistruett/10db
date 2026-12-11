@@ -64,6 +64,8 @@ export type CopyAppResult =
       readonly output: string;
       /** The command ran out of time; its output ends with the line it was on. */
       readonly timedOut?: true;
+      /** The sandbox refused the command Docker: the machine's setting, not the project's command. */
+      readonly dockerRefused?: true;
       /** As on success: set when the run left processes up that the caller must end first. */
       readonly release?: () => Promise<void>;
     };
@@ -176,6 +178,8 @@ async function startCopyApp(
   const port = app?.port ?? copyAppPort(copy.copyId);
   let printed: string;
   let release: (() => Promise<void>) | undefined;
+  // Kept for every failure after the run: a command that swallows a refusal fails later, at its address.
+  let refusal: { readonly dockerRefused?: true } = {};
   try {
     const result = await deps.gate.run({
       project: {
@@ -198,6 +202,7 @@ async function startCopyApp(
       signal,
     });
     release = result.release;
+    if (result.dockerRefused === true) refusal = { dockerRefused: true };
     if (result.timedOut) {
       const output = loginOutputTail(result.tail);
       const last = output
@@ -210,6 +215,7 @@ async function startCopyApp(
         problem: `${inCopy} ran out of time after ${String(COPY_APP_TIMEOUT_MS / 60_000)} minutes${last === undefined ? '' : ` while: ${last.slice(0, LAST_LINE_CHARS)}`}`,
         output,
         timedOut: true,
+        ...refusal,
         ...(release === undefined ? {} : { release }),
       };
     }
@@ -219,12 +225,14 @@ async function startCopyApp(
         ok: false,
         problem: `${inCopy} needs Docker: turn on Allow Docker in Settings › Sandbox`,
         output: '',
+        ...refusal,
       };
     if (result.exitCode !== 0)
       return {
         ok: false,
         problem: `${inCopy} failed (exit ${String(result.exitCode)})`,
         output: loginOutputTail(result.tail),
+        ...refusal,
       };
     try {
       printed = readFileSync(logPath, 'utf8');
@@ -233,6 +241,7 @@ async function startCopyApp(
         ok: false,
         problem: `What ${inCopy.replace('The', 'the')} printed could not be read`,
         output: '',
+        ...refusal,
         ...(release === undefined ? {} : { release }),
       };
     }
@@ -245,6 +254,7 @@ async function startCopyApp(
     ok: false,
     problem,
     output,
+    ...refusal,
     ...kept,
   });
   // A profile's stack publishes on the port 10db picked, so a printed line says nothing.

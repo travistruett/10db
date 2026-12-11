@@ -150,6 +150,8 @@ export type SignInResult =
       readonly exitCode: number | null;
       /** The last lines the command printed, masked; empty when it printed none. */
       readonly output: string;
+      /** The sandbox refused the command Docker: the machine's setting, not the project's command. */
+      readonly dockerRefused?: true;
     };
 
 type SignInFailure = Extract<SignInResult, { readonly ok: false }>;
@@ -233,11 +235,13 @@ export async function runDevLogin(
       signal,
     });
     const problem = devLoginProblem(result);
-    if (problem !== null)
-      return failed(SignInStep.Command, problem, {
+    if (problem !== null) {
+      const failure = failed(SignInStep.Command, problem, {
         exitCode: result.timedOut || result.aborted ? null : result.exitCode,
         output: loginOutputTail(result.tail),
       });
+      return result.dockerRefused === true ? { ...failure, dockerRefused: true } : failure;
+    }
     printed = readFileSync(logPath, 'utf8');
     url = parseLoginUrl(appUrl, printed);
   } finally {
