@@ -1114,6 +1114,8 @@ export function createServices(deps: {
           ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
           ...(input.pages === undefined ? {} : { pages: input.pages }),
           ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
+          ...(input.model === undefined ? {} : { model: input.model }),
+          ...(input.effort === undefined ? {} : { effort: input.effort }),
         });
       } catch (error) {
         throw openFailure(error);

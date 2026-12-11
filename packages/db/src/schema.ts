@@ -2745,6 +2745,10 @@ export const passes = sqliteTable(
       .references((): AnySQLiteColumn => batches.id),
     /** How many pages the pass holds, and so how many of its lanes run (W11). */
     pageCap: integer('page_cap').notNull().default(4),
+    /** The model the builder picked for the pass's build sessions; null runs each task's Build cell. */
+    model: text('model'),
+    /** The effort the builder picked for them; null leaves each task's own. */
+    effort: text('effort').$type<Effort>(),
     /** The branch HEAD named when the pass opened. */
     returnBranch: text('return_branch').notNull(),
     /** The commit HEAD was at when the pass opened; the pass's branch starts here. */

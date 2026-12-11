@@ -169,6 +169,7 @@ import {
   onboardingProjectOf,
   getTask,
   passCopyFacts,
+  getPassChoice,
   getPassTurn,
   getTaskMessageRow,
   getWorkstream,
@@ -526,6 +527,7 @@ import {
   resolveStep,
   resolveSteps,
   rowProcess,
+  withPassChoice,
   type PlanInput,
 } from '../routing';
 import {
@@ -4342,7 +4344,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
     // A step whose model the account refused starts over in that model's tier.
     const plannedTier = findModelProfileOfModel(db, step.model)?.tier ?? undefined;
-    const task = getTask(db, row.taskId);
+    const own = getTask(db, row.taskId);
+    // A pass's page runs on what the builder picked for the pass, whatever its task asks for.
+    const pass = passOfWorkstream(db, row.id);
+    const task = pass ? withPassChoice(own, getPassChoice(db, pass.id), inputs.profiles) : own;
     // The effort and fallback rung the playbook gives this role now; the step keeps what it was planned with.
     const resolved = resolveSteps({
       rigor: task.effectiveRigor,

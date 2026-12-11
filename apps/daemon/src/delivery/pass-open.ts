@@ -17,6 +17,7 @@ import {
   type BatchDto,
   type BatchId,
   type ChatId,
+  type Effort,
   type GoalId,
   type Notice,
   type AreaDef,
@@ -33,8 +34,10 @@ import {
   acquireClaims,
   copyHazardNames,
   findOpenPass,
+  getAccountRow,
   getChat,
   getGoal,
+  getPassChoice,
   getProject,
   getTask,
   getWorkstreamRow,
@@ -51,7 +54,8 @@ import {
   passAreasOf,
 } from '@10db/db';
 import { refreshProjectFile } from '../project-file';
-import { insertPlannedWorkstream, resolveStepPlan } from '../team';
+import { offeredModels, withPassChoice } from '../routing';
+import { insertPlannedWorkstream, planTaskWith, readStepPlanInputs } from '../team';
 import type { DeliveryContext } from './context';
 import { copyIdOf } from '@10db/db';
 import { jobKey, JobQueue } from './jobs';
@@ -72,6 +76,10 @@ export interface PassOpenInput {
   readonly pages?: readonly string[];
   /** The goal those new tasks join; null or absent for none. */
   readonly goalId?: GoalId | null;
+  /** The model its build sessions run on; null or absent runs each task's Build cell. */
+  readonly model?: string | null;
+  /** The effort they run at; null or absent leaves each task's own. */
+  readonly effort?: Effort | null;
   /**
    * A pass of one, made from a chat's Do It: its one page is the whole project, with `title` and `brief`
    * for its task, and the chat linked to it in the open's own write. It replaces `taskIds` and `pages`.
@@ -145,11 +153,14 @@ function pageWaitNotice(area: string, shown: string, holder: TaskDto): Notice {
 }
 
 /**
- * What a task in a pass runs: the project's implement step alone (D21). A pass is reviewed once, at
- * its pull request, so no plan, review or QA step runs per turn.
+ * What a task in a pass runs: the implement step of its Build cell alone (D21), on the model and effort
+ * the builder picked for the pass. A pass is attended work and is reviewed once, at its pull request, so
+ * no plan, review or QA step runs per turn, and the step records no plan first.
  */
-export function passPlan(db: DbReader, task: TaskDto): StepPlanDto {
-  const plan = resolveStepPlan(db, task.id);
+export function passPlan(db: DbReader, task: TaskDto, passId: PassId): StepPlanDto {
+  const inputs = readStepPlanInputs(db, getProject(db, task.projectId));
+  const picked = getPassChoice(db, passId);
+  const plan = planTaskWith(withPassChoice(getTask(db, task.id), picked, inputs.profiles), inputs);
   const at = plan.steps.findIndex((step) => step.role === StepRole.Implement);
   const step = plan.steps[at];
   if (step === undefined)
@@ -159,7 +170,9 @@ export function passPlan(db: DbReader, task: TaskDto): StepPlanDto {
       `The implement step of "${task.title}" (need ${String(step.need)} intelligence) has no profile within the budget ceiling: ${step.reason}. Raise the ceiling or lower the need, or raise Spending Limit per Task in Settings › Harness.`,
     );
   // One page's implement step, whatever the task's rigor: no rigor plans this run.
-  return { rigor: null, steps: [step], overBudget: [] };
+  const build = { ...step };
+  delete build.plansFirst;
+  return { rigor: null, steps: [build], overBudget: [] };
 }
 
 /** Throws what refuses these tasks a pass in the project, read from the database; writes nothing. */
@@ -191,6 +204,14 @@ function refuseOpen(
     );
 }
 
+/** Throws when the project's account does not offer the model picked for a pass. */
+function refuseModel(db: DbReader, project: ProjectDto, model: string): void {
+  const { profiles } = readStepPlanInputs(db, project);
+  if (offeredModels(profiles).some((o) => o.model === model)) return;
+  const { label } = getAccountRow(db, project.accountId);
+  throw new InvalidError(`${model} is not offered by ${label}`);
+}
+
 /**
  * What the database alone refuses an open of a pass, thrown before anything is queued or waited for, and what
  * the open then works with. A request that would be refused whatever the folder does is never answered as waiting.
@@ -216,6 +237,7 @@ export function checkPassOpen(
     if (getChat(db, whole.chatId).projectId !== project.id)
       throw new InvalidError('That chat belongs to another project');
   }
+  if (input.model != null) refuseModel(db, project, input.model);
   const tasks = input.taskIds.map((id) => getTask(db, id));
   const newPages = newPageTasks(db, project, input.pages ?? [], input.goalId ?? null);
   refuseOpen(db, project, tasks, pageCap, newPages, whole !== undefined);
@@ -297,6 +319,8 @@ export async function openPass(
         projectId: project.id,
         name: input.name,
         pageCap,
+        model: input.model ?? null,
+        effort: input.effort ?? null,
         returnBranch: project.baseBranch,
         startSha: start,
         copyId: copyIdOf(batchId),
@@ -421,7 +445,7 @@ export function startPassTasks(
   const waiting: PassPageWait[] = [];
   const areas = passAreasOf(w.tx, passId);
   for (const task of tasks) {
-    const ws = insertPlannedWorkstream(w, task.id, passPlan(w.tx, task), batchId);
+    const ws = insertPlannedWorkstream(w, task.id, passPlan(w.tx, task, passId), batchId);
     const claimed = acquireClaims(w, {
       projectId: project.id,
       workstreamId: ws.id,
