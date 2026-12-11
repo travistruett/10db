@@ -60,3 +60,7 @@
   `~/.claude.json`); a Trust switch wins over that list
   (`docs/architecture/decisions/2026-12-10-a-connector-off-in-claude-code-stays-off.md`). A session that takes
   connectors passes `claudeConnectorsOff`.
+- A checkout whose `.claude/settings.json` sets `disableClaudeAiConnectors: true` gets no connectors, whatever
+  the switches say: `sessions/claude-session.ts` reads it (`repoTurnsConnectorsOff`) and says so in its note, and
+  Settings gets `connectorsOffByRepo`. Only the Linear reporter passes `claudeConnectorsDespiteRepo`
+  (`docs/architecture/decisions/2026-12-10-a-repo-that-turns-connectors-off-is-obeyed.md`).
