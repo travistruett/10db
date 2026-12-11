@@ -1748,6 +1748,13 @@ export function createApp(deps: ApiDeps) {
         ),
       ),
     )
+    .post('/shapes/:shapeId/tasks/:taskId/split', (c) => {
+      deps.services.splitShapeTask(
+        ShapeId.parse(c.req.param('shapeId')),
+        TaskId.parse(c.req.param('taskId')),
+      );
+      return c.body(null, 204);
+    })
     .post(
       '/shapes/:shapeId/decisions/:decisionId/withdraw',
       validator('json', (value): ShapeWithdrawInput => ShapeWithdrawInput.parse(value)),
@@ -2363,6 +2370,12 @@ export function createApp(deps: ApiDeps) {
       await deps.services.discardKeptWork(TaskId.parse(c.req.param('taskId')));
       return c.body(null, 204);
     })
+    .get('/tasks/:taskId/ship-together', (c) =>
+      c.json(deps.services.shipTogether(TaskId.parse(c.req.param('taskId')))),
+    )
+    .post('/tasks/:taskId/split-pull-request', async (c) =>
+      c.json(await deps.services.splitPullRequest(TaskId.parse(c.req.param('taskId'))), 202),
+    )
     .post('/projects/:projectId/workbench-setup', async (c) =>
       c.json(
         await deps.services.workbenchSetup(

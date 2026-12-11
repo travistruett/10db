@@ -212,6 +212,60 @@
                 "floor"
               ]
             },
+            "task_merge": {
+              "default": {
+                "enabled": true,
+                "model": "typesafe/jev-1.13",
+                "floor": 0.8
+              },
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "floor": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "enabled",
+                "model",
+                "floor"
+              ]
+            },
+            "ship_together": {
+              "default": {
+                "enabled": true,
+                "model": "typesafe/jev-1.13",
+                "floor": 0.8
+              },
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "floor": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "enabled",
+                "model",
+                "floor"
+              ]
+            },
             "task_rigor": {
               "default": {
                 "enabled": true,
@@ -375,6 +429,60 @@
               ]
             },
             "test_value": {
+              "default": {
+                "enabled": true,
+                "model": "typesafe/jev-1.13",
+                "floor": 0.8
+              },
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "floor": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "enabled",
+                "model",
+                "floor"
+              ]
+            },
+            "finding_sort": {
+              "default": {
+                "enabled": true,
+                "model": "typesafe/jev-1.13",
+                "floor": 0.8
+              },
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "floor": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "enabled",
+                "model",
+                "floor"
+              ]
+            },
+            "step_failure": {
               "default": {
                 "enabled": true,
                 "model": "typesafe/jev-1.13",

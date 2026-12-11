@@ -158,18 +158,14 @@ function evidenceRows(db: DbReader, shapeId: ShapeId, query: PlanRecordQuery): P
         ...e.anchors.map((a) => (a.kind === 'code' ? a.path : a.url)),
       ]),
   );
-  // Each task's newest check run, read once for every entry on the page.
-  const runs = listShapeLinks(db, shapeId).flatMap((l) =>
-    l.taskId === null
-      ? []
-      : [
-          {
-            taskId: l.taskId,
-            title: getTask(db, l.taskId).title,
-            rows: latestAnchorChecksOfTask(db, l.taskId),
-          },
-        ],
-  );
+  // Each task's newest check run, read once for every entry on the page. A task Convert made from
+  // several of the plan's has a link for each, and is read once.
+  const linked = new Set(listShapeLinks(db, shapeId).flatMap((l) => l.taskId ?? []));
+  const runs = [...linked].map((taskId) => ({
+    taskId,
+    title: getTask(db, taskId).title,
+    rows: latestAnchorChecksOfTask(db, taskId),
+  }));
   return entries.map((e) => ({
     key: e.key,
     kind: e.kind,
@@ -342,15 +338,22 @@ function pinOf(
 }
 
 function taskRows(db: DbReader, shapeId: ShapeId, query: PlanRecordQuery): PlanTaskRow[] {
-  return listShapeLinks(db, shapeId).flatMap((link): PlanTaskRow[] => {
-    if (link.taskId === null) return [];
-    const title = getTask(db, link.taskId).title;
-    if (!searched(query.q, [link.key, title])) return [];
-    const pin = pinOf(db, link.taskId);
+  // A task Convert made from several of the plan's has a link for each: one row, found by any key.
+  const keysOf = new Map<TaskId, [string, ...string[]]>();
+  for (const { taskId, key } of listShapeLinks(db, shapeId)) {
+    if (taskId === null) continue;
+    const keys = keysOf.get(taskId);
+    if (keys === undefined) keysOf.set(taskId, [key]);
+    else keys.push(key);
+  }
+  return [...keysOf].flatMap(([taskId, keys]): PlanTaskRow[] => {
+    const title = getTask(db, taskId).title;
+    if (!searched(query.q, [...keys, title])) return [];
+    const pin = pinOf(db, taskId);
     return [
       {
-        taskId: link.taskId,
-        key: link.key,
+        taskId,
+        key: keys[0],
         title,
         planRef: pin && {
           documentId: pin.documentId,

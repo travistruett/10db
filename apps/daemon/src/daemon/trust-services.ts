@@ -271,6 +271,10 @@ export function createTrustServices(deps: {
     return lines.length === 0 ? null : lines.join(' ');
   };
 
+  /** The builder's skill folders by name, whatever their switches. */
+  const builderSkillFolders = (): string[] =>
+    findBuilderSkills(deps.builderHome, () => true).folders.map((s) => s.name);
+
   const trustSettings = async (): Promise<TrustSettingsDto> => {
     const switches = appTrustSwitches(db, onInvalid);
     const tendbReady = await deps.judge.ready(JudgeDecision.CrossesLimit);
@@ -292,6 +296,7 @@ export function createTrustServices(deps: {
         on: switches.yourPlugins && (switches.plugins[plugin.id] ?? plugin.enabledInClaude),
       })),
       judges: accountJudges(db, deps.adapter),
+      skills: builderSkillFolders(),
       mcpServers: servers,
       mcpNotice: notice === '' ? null : notice,
     };
@@ -390,9 +395,7 @@ export function createTrustServices(deps: {
       overrides: projectTrustOverrides(db, projectId, onInvalid),
       effective,
       preview: await preview(projectId, effective),
-      skills: [
-        ...new Set(findBuilderSkills(deps.builderHome, () => true).folders.map((s) => s.name)),
-      ],
+      skills: builderSkillFolders(),
       connectors,
       connectorsOffInClaude: offInClaude(projectId, connectors ?? []),
       connectorsOffByRepo: connectorAccount(projectId) !== null && repoTurnsConnectorsOff(repoPath),

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Title } from './entities';
 import { TaskId } from './ids';
 import { PASS_PAGE_CAP_MAX, PassFileChange, PassTurnDto } from './passes';
+import { ShapeModelOption } from './shape-view';
 import { TASK_MESSAGE_MAX_CHARS } from './task-thread';
 import { ToolCallHunk } from './tool-call-view';
 
@@ -48,6 +49,8 @@ export type PassLackDto = z.infer<typeof PassLackDto>;
 export const PassStartDto = z.object({
   pages: z.array(PassStartPageDto),
   lacks: z.array(PassLackDto),
+  /** The models the project's account offers, any of which the pass may be started on. */
+  offered: z.array(ShapeModelOption),
   /** Why a pass cannot open now: the project has no page area, or a pass is already open. */
   refusal: z.object({ code: z.string(), message: z.string() }).nullable(),
 });

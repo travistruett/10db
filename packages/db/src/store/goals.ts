@@ -10,6 +10,7 @@ import {
   TaskStatus,
   type GoalBriefTask,
   type GoalCriterionDto,
+  type GoalCriterionId,
   type GoalDto,
   type GoalId,
   type GoalPatch,
@@ -454,6 +455,27 @@ function editCriteria(
         })
         .run(),
     );
+}
+
+/** Names another task as the one that proves a criterion, as Split Back does. */
+export function setGoalCriterionTask(
+  ctx: WriteContext,
+  criterionId: GoalCriterionId,
+  taskId: TaskId,
+): void {
+  const rows = ctx.tx
+    .update(schema.goalCriteria)
+    .set({ taskId, updatedAt: ctx.now })
+    .where(eq(schema.goalCriteria.id, criterionId))
+    .returning({ goalId: schema.goalCriteria.goalId })
+    .all();
+  for (const { goalId } of rows)
+    ctx.emit({
+      type: EventType.GoalChanged,
+      entityType: 'goal',
+      entityId: goalId,
+      data: { projectId: getGoal(ctx.tx, goalId).projectId },
+    });
 }
 
 /** The project's goals, oldest first. */

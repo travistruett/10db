@@ -14,6 +14,15 @@ export function effortsOf(
   return Object.values(Effort).filter((e) => offered.has(e));
 }
 
+/** Every effort any of the models offers, strongest last: what can be picked while no one model is. */
+export function effortsOfAny(
+  models: readonly string[],
+  rows: ReadonlyMap<string, ModelRowDto>,
+): readonly Effort[] {
+  const offered = new Set(models.flatMap((model) => effortsOf(model, rows)));
+  return Object.values(Effort).filter((e) => offered.has(e));
+}
+
 /** An effort as the menu words it: "xhigh" reads "Xhigh". */
 export function effortLabel(effort: Effort): string {
   return effort.charAt(0).toUpperCase() + effort.slice(1);
@@ -46,13 +55,20 @@ export function effortRun(
   return nearest ?? null;
 }
 
-/** The chip's words: the model's name and its effort ("… High"), the model alone when it runs at its own effort. */
+/**
+ * The chip's words: the model's name and its effort ("… High"), the model alone when it runs at its own effort.
+ * With no model it reads `automatic`, with the effort picked for it, and "Model" where a screen has no such choice.
+ */
 export function chipLabel(
   model: string | null,
   effort: Effort | null,
   rows: ReadonlyMap<string, ModelRowDto>,
+  automatic?: string,
 ): string {
-  if (model === null) return 'Model';
+  if (model === null) {
+    if (automatic === undefined) return 'Model';
+    return effort === null ? automatic : `${automatic} · ${effortLabel(effort)}`;
+  }
   const name = nameOf(model, rows);
   const run = effortRun(model, effort, rows);
   return run === null ? name : `${name} ${effortLabel(run)}`;

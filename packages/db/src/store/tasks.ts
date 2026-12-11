@@ -615,6 +615,29 @@ export function findOpenTaskByFirstLine(
   return row?.id ?? null;
 }
 
+/** An open task of the project, other than `except`, with `criterion` among its acceptance criteria, or null. */
+export function findOpenTaskByCriterion(
+  db: DbReader,
+  projectId: ProjectId,
+  except: TaskId,
+  criterion: string,
+): { readonly id: TaskId; readonly title: string } | null {
+  const row = db
+    .select({ id: schema.tasks.id, title: schema.tasks.title })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        eq(schema.tasks.status, TaskStatus.Open),
+        ne(schema.tasks.id, except),
+        sql`EXISTS (SELECT 1 FROM json_each(${schema.tasks.acceptanceCriteria}) WHERE value = ${criterion})`,
+      ),
+    )
+    .limit(1)
+    .get();
+  return row ?? null;
+}
+
 /**
  * The title of an open or done task of the project, other than `except` and created after `after`, whose
  * acceptance criteria include every one of `criteria` word for word, or null. A cancelled task asks for
@@ -2517,6 +2540,49 @@ export function patchTask(
     ...(fields.title === undefined ? {} : { data: { title: fields.title } }),
   });
   return getTask(ctx.tx, id);
+}
+
+/**
+ * Gives a task that has not started the words of one of the plan tasks it was made from, as Split Back
+ * does. Unlike `patchTask` it may leave the task with no acceptance criteria, as the plan task had none.
+ * The caller has checked that nothing started it.
+ */
+export function rewriteUnstartedTask(
+  ctx: WriteContext,
+  id: TaskId,
+  words: {
+    readonly title: string;
+    readonly why: string;
+    readonly description: string;
+    readonly acceptanceCriteria: readonly string[];
+  },
+): void {
+  const title = Title.parse(words.title);
+  const result = ctx.tx
+    .update(schema.tasks)
+    .set({
+      title,
+      why: Why.parse(words.why),
+      description: words.description,
+      acceptanceCriteria: [...words.acceptanceCriteria],
+      updatedAt: ctx.now,
+    })
+    .where(eq(schema.tasks.id, id))
+    .run();
+  if (result.changes === 0) throw new NotFoundError('task', id);
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id, data: { title } });
+}
+
+/** Replaces what a task waits on. The caller keeps the dependencies free of cycles. */
+export function setTaskDependencies(
+  ctx: WriteContext,
+  id: TaskId,
+  dependsOn: readonly TaskId[],
+): void {
+  ctx.tx.delete(schema.taskDeps).where(eq(schema.taskDeps.taskId, id)).run();
+  for (const dependsOnId of new Set(dependsOn))
+    ctx.tx.insert(schema.taskDeps).values({ taskId: id, dependsOnId }).run();
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
 }
 
 /**

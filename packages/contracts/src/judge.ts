@@ -39,9 +39,13 @@ export const JudgeDecision = {
   ApprovalRead: 'approval_read',
   /** Stakeholder questions: whether a reply answers, asks 10db, asks the builder, or is chatter. */
   ReplyKind: 'reply_kind',
+  /** Shape's Convert: should these small tasks of one goal be one task? */
+  TaskMerge: 'task_merge',
+  /** Auto-start: should the next two Ready tasks ship in one pull request? */
+  ShipTogether: 'ship_together',
   /** Sizing: how much process a task needs, one of the four rigors. */
   TaskRigor: 'task_rigor',
-  /** Sizing: whether a task touches one kind of work, asked once per kind. */
+  /** Sizing: which kinds of work a task touches: a yes/no question per kind in one call, or a choice per kind. */
   TaskKinds: 'task_kinds',
   /** Sizing: whether a task needs pictures: none, a before and an after, or those and a recording. */
   TaskPictures: 'task_pictures',
@@ -53,6 +57,13 @@ export const JudgeDecision = {
   CrossesLimitSecond: 'crosses_limit_second',
   /** Delivery: does a test a step added earn its place, or duplicate or fold into one that exists? */
   TestValue: 'test_value',
+  /**
+   * Delivery: is each blocking finding of a Review or QA rejection a fix the session makes now, or a follow-up
+   * task? One yes/no question per finding.
+   */
+  FindingSort: 'finding_sort',
+  /** Delivery: after a step's check fails with tries left, retry, step up a model, or ask the builder? */
+  StepFailure: 'step_failure',
   /** Acceptance: is each acceptance criterion of a finished task met by its change? One yes/no question per criterion. */
   Acceptance: 'acceptance',
   /** Acceptance: the same questions, asked of a stronger model, for a criterion the first call left unclear or not met. */
@@ -89,7 +100,10 @@ export const JudgeOutcome = {
   FallbackNoKey: 'fallback_no_key',
   FallbackTimeout: 'fallback_timeout',
   FallbackError: 'fallback_error',
-  /** A cancel or a shutdown cut the call short: there is no answer, and the call did not fail. */
+  /**
+   * The call did not fail, and nothing used it: a cancel or a shutdown cut it short, with no answer,
+   * or its answer came back and was never applied.
+   */
   Stopped: 'stopped',
   /** A decision in shadow (a Shape decision, a watchpoint's question): the answer was logged to be scored, and nothing acted on it. */
   Shadow: 'shadow',
@@ -174,6 +188,8 @@ export const JudgeConfig = z.object({
     [JudgeDecision.ReplyMatch]: shapeDecision(),
     [JudgeDecision.ApprovalRead]: shapeDecision(),
     [JudgeDecision.ReplyKind]: shapeDecision(),
+    [JudgeDecision.TaskMerge]: shapeDecision(),
+    [JudgeDecision.ShipTogether]: shapeDecision(),
     [JudgeDecision.TaskRigor]: shapeDecision(),
     [JudgeDecision.TaskKinds]: shapeDecision(),
     [JudgeDecision.TaskPictures]: shapeDecision(),
@@ -181,6 +197,8 @@ export const JudgeConfig = z.object({
     [JudgeDecision.CrossesLimit]: shapeDecision(),
     [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfig.default({ ...SECOND_OPINION_DECISION }),
     [JudgeDecision.TestValue]: shapeDecision(),
+    [JudgeDecision.FindingSort]: shapeDecision(),
+    [JudgeDecision.StepFailure]: shapeDecision(),
     [JudgeDecision.Acceptance]: JudgeDecisionConfig.default({ ...ACCEPTANCE_DECISION }),
     [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfig.default({
       ...ACCEPTANCE_SECOND_DECISION,
@@ -213,6 +231,8 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.ReplyMatch]: { ...DEFAULT_DECISION },
     [JudgeDecision.ApprovalRead]: { ...DEFAULT_DECISION },
     [JudgeDecision.ReplyKind]: { ...DEFAULT_DECISION },
+    [JudgeDecision.TaskMerge]: { ...DEFAULT_DECISION },
+    [JudgeDecision.ShipTogether]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskRigor]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskKinds]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskPictures]: { ...DEFAULT_DECISION },
@@ -220,6 +240,8 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.CrossesLimit]: { ...DEFAULT_DECISION, floor: LIMITS_FLOOR },
     [JudgeDecision.CrossesLimitSecond]: { ...SECOND_OPINION_DECISION },
     [JudgeDecision.TestValue]: { ...DEFAULT_DECISION },
+    [JudgeDecision.FindingSort]: { ...DEFAULT_DECISION },
+    [JudgeDecision.StepFailure]: { ...DEFAULT_DECISION },
     [JudgeDecision.Acceptance]: { ...ACCEPTANCE_DECISION },
     [JudgeDecision.AcceptanceSecond]: { ...ACCEPTANCE_SECOND_DECISION },
     [JudgeDecision.CriteriaKind]: { ...CRITERIA_KIND_DECISION },
@@ -302,6 +324,8 @@ export const JudgeConfigPatch = z
         [JudgeDecision.ReplyMatch]: JudgeDecisionConfigPatch,
         [JudgeDecision.ApprovalRead]: JudgeDecisionConfigPatch,
         [JudgeDecision.ReplyKind]: JudgeDecisionConfigPatch,
+        [JudgeDecision.TaskMerge]: JudgeDecisionConfigPatch,
+        [JudgeDecision.ShipTogether]: JudgeDecisionConfigPatch,
         [JudgeDecision.TaskRigor]: JudgeDecisionConfigPatch,
         [JudgeDecision.TaskKinds]: JudgeDecisionConfigPatch,
         [JudgeDecision.TaskPictures]: JudgeDecisionConfigPatch,
@@ -309,6 +333,8 @@ export const JudgeConfigPatch = z
         [JudgeDecision.CrossesLimit]: JudgeDecisionConfigPatch,
         [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfigPatch,
         [JudgeDecision.TestValue]: JudgeDecisionConfigPatch,
+        [JudgeDecision.FindingSort]: JudgeDecisionConfigPatch,
+        [JudgeDecision.StepFailure]: JudgeDecisionConfigPatch,
         [JudgeDecision.Acceptance]: JudgeDecisionConfigPatch,
         [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfigPatch,
         [JudgeDecision.CriteriaKind]: JudgeDecisionConfigPatch,

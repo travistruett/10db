@@ -171,7 +171,7 @@ import {
   patchTask,
   placeTaskByRule,
   placementRuleMoves,
-  judgeCallAnswer,
+  judgeCallSaidNo,
   readTaskSizing,
   recordJudgeOutcome,
   type WriteContext,
@@ -229,6 +229,8 @@ import {
   createFailedRestarts,
   readCleanupReport,
   runSkippedCalls,
+  shipTogetherOf,
+  splitShipTogether,
   undoHandMadeRemoval,
   workstreamChanges,
   type BatchStarter,
@@ -433,7 +435,7 @@ function recordOverrides(
       !held.has(key) &&
       !task.kindsOff.includes(key) &&
       call !== undefined &&
-      judgeCallAnswer(ctx.tx, call) === 'no'
+      judgeCallSaidNo(ctx.tx, call, key)
     )
       recordJudgeOutcome(ctx, call, JudgeOutcome.Overridden);
   }
@@ -1132,6 +1134,8 @@ export function createServices(deps: {
           ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
           ...(input.pages === undefined ? {} : { pages: input.pages }),
           ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
+          ...(input.model === undefined ? {} : { model: input.model }),
+          ...(input.effort === undefined ? {} : { effort: input.effort }),
           send: { firstMessage: input.firstMessage },
         });
       } catch (error) {
@@ -1210,6 +1214,22 @@ export function createServices(deps: {
     },
     renamePass: (passId, input) => deps.state.write((ctx) => renamePass(ctx, passId, input.name)),
     discardKeptWork: (taskId) => deps.discardKeptWork(taskId),
+    shipTogether: (taskId) => shipTogetherOf(db, getTask(db, taskId).id),
+    async splitPullRequest(taskId) {
+      refuseArchived(db, getTask(db, taskId).projectId);
+      const batches = await splitShipTogether(
+        {
+          state: deps.state,
+          cancel: (id) => deps.runner.cancel(id),
+          startApart: (projectId, input, apart) => deps.starter.startApart(projectId, input, apart),
+          inbox: deps.inbox,
+          shipper: deps.shipper,
+        },
+        taskId,
+      );
+      deps.scheduler.requestTick();
+      return batches;
+    },
     goalPassPages: (goalId) => goalPassPages({ db, git: deps.git }, goalId),
     taskTurns: (taskId) => taskTurns({ db, git: deps.git, files: turnFiles }, taskId),
     turnFileDiff: (taskId, turnId, path) =>

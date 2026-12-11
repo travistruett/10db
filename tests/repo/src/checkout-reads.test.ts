@@ -139,6 +139,7 @@ const BY_PATH: Record<string, string> = {
   'session-setup/installed-plugins.ts': BUILDER_HOME,
   'session-setup/imports.ts': `${BUILDER_HOME}; a target inside a lane-writable root opens by openInRoot`,
   'session-setup/instructions.ts': `${BUILDER_HOME}; checkout files open by openInRoot`,
+  'session-setup/kind-skills.ts': `${BUILDER_HOME}: the SKILL.md of a builder skill a kind names`,
   'session-setup/skill-listing.ts': BUILDER_HOME,
   'session-setup/your-mcp-config.ts': BUILDER_HOME,
   'sessions/before-text.ts': DESCRIPTOR_ONLY,

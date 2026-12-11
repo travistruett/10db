@@ -179,7 +179,8 @@ export function outcomeText(
       if (call.answer === 'review') return 'Ran the review';
       return 'Followed the answer';
     case JudgeOutcome.Stopped:
-      return 'Stopped before it answered';
+      // An answer can come back and still be dropped: its caller stopped, or never wrote it.
+      return call.answer === null ? 'Stopped before it answered' : 'Answered, but not applied';
     case JudgeOutcome.Shadow:
       return 'Logged in shadow; nothing shown';
     case JudgeOutcome.Overridden:

@@ -157,6 +157,8 @@ export const TrustSettingsDto = z.object({
   judges: z.array(AccountJudgeDto),
   /** Whether 10db's judge can answer now: a key, and its switches on. A `tendb` row reads the rules without it. */
   tendbReady: z.boolean(),
+  /** The builder's skill folders, by name, before any per-skill switch; a kind names one as `yours:<name>`. */
+  skills: z.array(SkillName).default([]),
   /** The builder's own MCP servers, each with its state and switch. */
   mcpServers: z.array(YourMcpServerDto),
   /** Said above the servers, such as a `CLAUDE_CONFIG_DIR` in the shell that 10db doesn't follow; else null. */

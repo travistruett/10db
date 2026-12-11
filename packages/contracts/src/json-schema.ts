@@ -112,6 +112,7 @@ import {
   BatchStartInput,
   BatchStartResult,
   ProjectViewDto,
+  ShipTogetherDto,
   TaskStartResult,
 } from './batches';
 import {
@@ -548,6 +549,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'batch-dto': BatchDto,
   'batch-start-input': BatchStartInput,
   'batch-start-result': BatchStartResult,
+  'ship-together-dto': ShipTogetherDto,
   'project-view-dto': ProjectViewDto,
   'auto-ceiling-today-dto': AutoCeilingTodayDto,
   'task-start-result': TaskStartResult,

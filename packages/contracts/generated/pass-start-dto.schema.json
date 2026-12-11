@@ -87,6 +87,37 @@
         ]
       }
     },
+    "offered": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "efficient",
+                  "balanced",
+                  "capable",
+                  "frontier"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "model",
+          "tier"
+        ]
+      }
+    },
     "refusal": {
       "anyOf": [
         {
@@ -113,6 +144,7 @@
   "required": [
     "pages",
     "lacks",
+    "offered",
     "refusal"
   ]
 }

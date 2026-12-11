@@ -1,10 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { builderSkillName } from '@10db/contracts';
 import { z } from 'zod';
 import { SkillListing, type SkillOverrides } from '../sandbox';
 
-/** The plugin the builder's own skills load under in a 10db session (`sandbox/setup-dir.ts`). */
-const YOURS_PLUGIN = 'yours';
 /** The namespace Claude Code gives a claude.ai-synced skill whose bare name is taken. */
 const SYNCED_NAMESPACE = 'anthropic-skills';
 
@@ -35,7 +34,7 @@ function builderOverrides(home: string): Record<string, SkillListing> {
     const listing = LISTINGS.find((l) => l === value);
     if (listing === undefined || listing === SkillListing.On) continue;
     kept[name] = listing;
-    if (!name.includes(':')) kept[`${YOURS_PLUGIN}:${name}`] = listing;
+    if (!name.includes(':')) kept[builderSkillName(name)] = listing;
   }
   return kept;
 }

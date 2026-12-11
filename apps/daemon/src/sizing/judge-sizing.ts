@@ -1,12 +1,19 @@
 import {
   JudgeDecision,
+  JudgeOutcome,
   Rigor,
   RIGORS,
   type KindDto,
   type TaskId,
   type JudgeCallId,
 } from '@10db/contracts';
-import { fenced, type JudgeAnswer, type JudgeRequest } from '../judge';
+import {
+  fenced,
+  type AssessAnswer,
+  type AssessRequest,
+  type JudgeAnswer,
+  type JudgeRequest,
+} from '../judge';
 
 export const RIGOR_QUESTION = 'How much process does this task need?';
 
@@ -74,17 +81,54 @@ export function rigorRequest(asked: Asked): JudgeRequest {
   };
 }
 
+type AskedKind = Pick<KindDto, 'key' | 'label' | 'description'>;
+
+const kindQuestion = (kind: AskedKind): string =>
+  `Does this task touch ${kind.label} (${kind.key}) work?`;
+const NOT_THE_KIND = 'It does not.';
+
 /** One kind's question, `yes` or `no`, with the kind's description as what `yes` means. */
-export function kindRequest(
-  kind: Pick<KindDto, 'key' | 'label' | 'description'>,
-  asked: Asked,
-): JudgeRequest {
+export function kindRequest(kind: AskedKind, asked: Asked): JudgeRequest {
   return {
     decision: JudgeDecision.TaskKinds,
     state: asked.state,
-    question: `Does this task touch ${kind.label} (${kind.key}) work?`,
+    question: kindQuestion(kind),
     options: ['yes', 'no'],
-    criteria: { yes: kind.description, no: 'It does not.' },
+    criteria: { yes: kind.description, no: NOT_THE_KIND },
+    taskId: asked.taskId,
+    ...withSignal(asked),
+  };
+}
+
+/** The likelier of yes and no, as the confidence of a choice between them is. */
+const sureness = (yes: number): number => Math.max(yes, 1 - yes);
+
+/**
+ * Every kind's question in one call, each answered on its own, so a task can get several. The call's row records the
+ * kinds likelier than not, and it acted when any kind's answer reaches the floor.
+ */
+export function kindsRequest(kinds: readonly AskedKind[], asked: Asked): AssessRequest {
+  return {
+    decision: JudgeDecision.TaskKinds,
+    state: { task: asked.state },
+    questions: Object.fromEntries(
+      kinds.map((kind) => [
+        kind.key,
+        {
+          instructions: kindQuestion(kind),
+          criteria: { true: kind.description, false: NOT_THE_KIND },
+        },
+      ]),
+    ),
+    read: (probabilities, floor) => {
+      const touched = Object.keys(probabilities).filter((key) => (probabilities[key] ?? 0) >= 0.5);
+      const confidence = Math.max(...Object.values(probabilities).map(sureness));
+      return {
+        answer: touched.length === 0 ? 'none' : touched.join(', '),
+        confidence,
+        outcome: confidence >= floor ? JudgeOutcome.Acted : JudgeOutcome.BelowFloor,
+      };
+    },
     taskId: asked.taskId,
     ...withSignal(asked),
   };
@@ -111,12 +155,26 @@ export function readRigor(answer: JudgeAnswer, floor: number): JudgedRigor | nul
   };
 }
 
+/** What the judge said of a kind, and the call that said so. */
+export interface JudgedKind {
+  readonly touches: boolean;
+  readonly callId: JudgeCallId;
+}
+
 /** What an answer at or above the floor said of a kind, with its call; none for a fallback or a low confidence. */
-export function readKind(
-  answer: JudgeAnswer,
-  floor: number,
-): { readonly touches: boolean; readonly callId: JudgeCallId } | null {
+export function readKind(answer: JudgeAnswer, floor: number): JudgedKind | null {
   if (answer.kind !== 'answered' || answer.confidence < floor) return null;
   if (answer.choice !== 'yes' && answer.choice !== 'no') return null;
   return { touches: answer.choice === 'yes', callId: answer.callId };
+}
+
+/** What one call about every kind said, by kind key, read at its floor as `readKind` reads one kind's answer. */
+export function readKinds(
+  answer: Extract<AssessAnswer, { readonly kind: 'answered' }>,
+): Map<string, JudgedKind> {
+  return new Map(
+    Object.entries(answer.probabilities)
+      .filter(([, yes]) => sureness(yes) >= answer.floor)
+      .map(([key, yes]) => [key, { touches: yes >= 0.5, callId: answer.callId }]),
+  );
 }

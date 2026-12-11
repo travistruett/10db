@@ -8,12 +8,13 @@ import {
   effortLabel,
   effortRun,
   effortsOf,
+  effortsOfAny,
   matching,
   nameOf,
   splitModels,
 } from './model-menu-options';
 
-/** The default effort's value: a radio group holds text, and null is what it means. */
+/** The value of a radio item that picks null: a radio group holds text. */
 const AUTOMATIC = '';
 
 export interface ModelMenuProps {
@@ -24,6 +25,11 @@ export interface ModelMenuProps {
   readonly picked: string | null;
   /** The effort picked; null runs the model's own. */
   readonly effort: Effort | null;
+  /**
+   * Words for naming no model, where what runs is chosen later and per piece of work: a first item, picked
+   * until a model is. The caller passes a null `default`, and Effort lists what any offered model has.
+   */
+  readonly automatic?: string;
   /** A turn runs or waits: a change takes effect between turns, so the chip is off and says so. */
   readonly busy: boolean;
   /** A pick is on its way. */
@@ -49,6 +55,7 @@ export function ModelMenu({
   default: defaultModel,
   picked,
   effort,
+  automatic,
   busy,
   pending = false,
   error = null,
@@ -61,19 +68,28 @@ export function ModelMenu({
 
   const rows = new Map((models.data ?? []).map((row) => [row.model, row]));
   const inUse = picked ?? defaultModel;
-  const efforts = effortsOf(inUse, rows);
+  const efforts =
+    inUse === null && automatic !== undefined
+      ? effortsOfAny(
+          offered.map((o) => o.model),
+          rows,
+        )
+      : effortsOf(inUse, rows);
   // The effort the next turn runs on, which the chip, the submenu's label and its radio all show.
   const runs = effortRun(inUse, effort, rows);
   const { main, more } = splitModels(offered, inUse);
   const found = matching(more, query, rows);
   const off = busy || pending;
 
-  const pickModel = (model: string): void => {
+  const pickModel = (value: string): void => {
     setOpened(false);
+    const model = value === AUTOMATIC ? null : value;
     if (model === inUse) return;
     // The effort stays while the new model offers it, else the model's own; until the list is known
-    // nothing says it doesn't, so it stays.
-    const kept = effort !== null && (rows.size === 0 || effortsOf(model, rows).includes(effort));
+    // nothing says it doesn't, so it stays. Naming no model rules no effort out.
+    const kept =
+      effort !== null &&
+      (model === null || rows.size === 0 || effortsOf(model, rows).includes(effort));
     onPick(model === defaultModel ? null : model, kept ? effort : null);
   };
   const pickEffort = (value: string): void => {
@@ -110,12 +126,15 @@ export function ModelMenu({
                 disabled={off}
                 rightSection={<IconChevronDown size={12} stroke={1.5} />}
               >
-                {chipLabel(inUse, effort, rows)}
+                {chipLabel(inUse, effort, rows, automatic)}
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
               <Menu.Label>Model</Menu.Label>
-              <Menu.RadioGroup value={inUse ?? ''} onChange={pickModel}>
+              <Menu.RadioGroup value={inUse ?? AUTOMATIC} onChange={pickModel}>
+                {automatic === undefined ? null : (
+                  <Menu.RadioItem value={AUTOMATIC}>{automatic}</Menu.RadioItem>
+                )}
                 {main.map(item)}
               </Menu.RadioGroup>
               <Menu.Divider />

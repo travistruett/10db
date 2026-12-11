@@ -417,6 +417,7 @@ export function ProposedPane({
             >
               <ProposedList
                 projectId={view.shape.projectId}
+                shapeId={view.shape.id}
                 groups={groups}
                 sizes={view.sizes}
                 preview={view.preview}

@@ -279,3 +279,12 @@ export {
   type SkipFollowUpDeps,
 } from './skip-follow-up';
 export { followUpStart } from './follow-up-start';
+export {
+  askShipTogether,
+  recordShipTogether,
+  shipPartners,
+  shipTogetherOf,
+  splitShipTogether,
+  type ShipTogetherCall,
+  type ShipTogetherJudge,
+} from './ship-together';

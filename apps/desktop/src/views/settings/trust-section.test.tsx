@@ -13,6 +13,7 @@ function serve() {
     plugins: [],
     judges: [],
     tendbReady: false,
+    skills: [],
     mcpServers: [],
     mcpNotice: null,
   };

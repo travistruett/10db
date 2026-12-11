@@ -3,8 +3,8 @@ import {
   isTerminal,
   latestPerTask,
   LEFT_OUT_NOTICE_KEY,
+  sendsBack,
   WorkstreamFailure,
-  Verdict,
   WorkstreamState,
   type BatchId,
   type WorkstreamDto,
@@ -51,9 +51,7 @@ export function secondReviewRequested(db: DbReader, id: WorkstreamId): boolean {
 export function secondReviewRejected(db: DbReader, run: WorkstreamDto): boolean {
   const asked = getAppSetting(db, key(run.id));
   if (typeof asked !== 'string') return false;
-  return run.steps.some(
-    (step) => step.result?.verdict === Verdict.Reject && step.result.at > asked,
-  );
+  return run.steps.some((step) => sendsBack(step.result) && (step.result?.at ?? '') > asked);
 }
 
 /** Records, in the write that sends the run back to its review, that the second review was asked for. */

@@ -64,6 +64,7 @@ import {
   harnessesOf,
   SecondOpinionState,
   OnboardingState,
+  TITLE_MAX,
   OnboardingStopReason,
   BrowserState,
 } from '@10db/contracts';
@@ -409,7 +410,7 @@ import {
   type StateStore,
 } from '../events';
 import { createGit, memoryPinStore, resolveGit, runGit } from '../git';
-import { readCommitted, readComposeServices } from '../folders';
+import { oneLine, readCommitted, readComposeServices } from '../folders';
 import { createHazardAssessor, subscribeHazardAssessment } from '../hazards';
 import {
   announceCoverage,
@@ -2907,6 +2908,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'shape' }),
     filesDir: shapesDir,
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
+    judge,
     screens,
     pictures: picturesNow,
     figmaFetch: opts.figmaFetch ?? outbound,
@@ -5118,6 +5120,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         services.startBatch(task.projectId, { title: task.title, taskIds: [task.id] }, own);
       else services.startTask(task.id, undefined, own);
     },
+    together: {
+      judge,
+      start: ([lead, partner]) =>
+        services.startBatch(
+          lead.projectId,
+          {
+            title: oneLine(`${lead.title}; ${partner.title}`, TITLE_MAX),
+            taskIds: [lead.id, partner.id],
+          },
+          { selfStarted: true, pulled: true },
+        ),
+      wake: () => {
+        createdScheduler.requestTick();
+      },
+    },
     logger: logger.child({ component: 'lane-pull' }),
   });
   startSignInSetup = (taskId) => {
@@ -5972,6 +5989,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         },
       );
       createdScheduler.stop();
+      await lanePull?.stop();
       // A step that settles during the rest of the stop must not start a new paid run: sweeps end first.
       await evalSweeps.stopAll();
       stallSweep.stop();

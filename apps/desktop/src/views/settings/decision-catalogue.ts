@@ -71,6 +71,17 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Acting,
     note: 'Each question goes to the model with the task, its criteria, the change and the gate’s result. Off, or with no account to answer, the run goes on as before.',
   },
+  [JudgeDecision.ShipTogether]: {
+    group: DecisionGroup.Delivery,
+    label: 'One Pull Request or Two',
+    asks: 'When Auto-start takes a task: should it and the next Ready task ship in one pull request?',
+    onAnswer:
+      'One pull request: both start in one batch, and Split on either task gives it its own. Apart: the first starts alone.',
+    whenUnsure: 'The first starts alone.',
+    fellBack: 'the first started alone',
+    mode: DecisionMode.Acting,
+    note: 'The model reads each task’s title, description, criteria, areas and goal title. Only pull-request projects, and only tasks the playbook lets share a pull request. Tasks of one goal join its batch without being asked about, and a task you split is never grouped again.',
+  },
   [JudgeDecision.AcceptanceSecond]: {
     group: DecisionGroup.Delivery,
     label: 'Second Opinion on Criteria',
@@ -141,6 +152,28 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Acting,
     note: 'Each new test goes to the model through OpenRouter with its commit’s value card, the tests next to it and the names of the files it imports.',
   },
+  [JudgeDecision.FindingSort]: {
+    group: DecisionGroup.Delivery,
+    label: 'Fix Now or Follow Up',
+    asks: 'When a Review or QA step rejects work: can each blocking finding wait for a follow-up task, or should it be fixed now? One yes/no question for each finding.',
+    onAnswer:
+      'Every finding can wait: each is filed as a task and the work goes on without being sent back. Any other answer sends the work back. A new security or data-loss problem is never asked about.',
+    whenUnsure: 'The work is sent back.',
+    fellBack: 'the work was sent back',
+    mode: DecisionMode.Acting,
+    note: 'The model reads the task’s title, description and criteria and each blocking finding’s text and location, never the change.',
+  },
+  [JudgeDecision.StepFailure]: {
+    group: DecisionGroup.Delivery,
+    label: 'What a Failed Check Does',
+    asks: 'When a step’s check fails and the run still has tries left: retry on the same model, step up a model, or ask you?',
+    onAnswer:
+      'Retry sends the work back on the same model, Step Up sends it back on a stronger one where there is one, and Ask stops the run with a card for you. It never gives more tries than the limit.',
+    whenUnsure: 'The work is sent back on a stronger model.',
+    fellBack: 'the work was sent back on a stronger model',
+    mode: DecisionMode.Acting,
+    note: 'The model reads the task’s title, description and criteria, the model that ran, the check’s command and the lines of its output that name a failure.',
+  },
   [JudgeDecision.CrossesLimit]: {
     group: DecisionGroup.Trust,
     label: 'Whether an Action Could Do Harm',
@@ -176,7 +209,7 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
   [JudgeDecision.TaskKinds]: {
     group: DecisionGroup.Sizing,
     label: 'What a Task Touches',
-    asks: 'Does this task touch this kind of work? Asked once for each kind.',
+    asks: 'For each kind of work: does this task touch it? All in one call, or one call a kind with a model that can’t answer several at once.',
     onAnswer: 'Yes: the task gets the kind, unless you took it off. No: it doesn’t.',
     whenUnsure: 'The rules decide.',
     fellBack: 'the rules decided',
@@ -222,6 +255,17 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
       'A prerequisite is refused when its words match a short phrase list; a blocked report goes through.',
     fellBack: 'the phrase list decided a prerequisite, and a blocked report went through',
     mode: DecisionMode.Acting,
+  },
+  [JudgeDecision.TaskMerge]: {
+    group: DecisionGroup.Plan,
+    label: 'One Task or Several',
+    asks: 'When you convert a goal: should its small tasks in the same areas be one task? One question for each such set.',
+    onAnswer:
+      'One task: they are made as one, Accept and Start leaves it for you to start, and Split Back on the goal takes it apart. Separate: each is its own task.',
+    whenUnsure: 'Each is its own task.',
+    fellBack: 'each stayed its own task',
+    mode: DecisionMode.Acting,
+    note: 'The model reads the goal’s title and objective and each task’s title, why, description, criteria and areas. A task is never asked about if you edited it, it has a plan section, an issue, a question, a diagram or a landing, or you split it back before.',
   },
   [JudgeDecision.ShapeReady]: {
     group: DecisionGroup.Plan,
