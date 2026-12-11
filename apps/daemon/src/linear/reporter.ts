@@ -16,6 +16,7 @@ import {
   ToolCallStatus,
   type LinearLinkResult,
   type AccountId,
+  type AutoStartHold,
   type ConversationId,
   type LinearPostDto,
   type LinearPostId,
@@ -130,6 +131,7 @@ import {
   readMatchAnswer,
   teamKeysOf,
 } from './issue-match';
+import { readStartCheck, START_CHECK_STARTER, startCheckBrief } from './start-check';
 import { linearLinkOf } from './task-link';
 
 // The Linear reporter's run: one timer per task, one short session per run,
@@ -284,6 +286,12 @@ export interface LinearReporter {
    * of. Never an issue another live task holds. It never writes to Linear and never throws.
    */
   match(taskId: TaskId, named: string | null): Promise<LinearLinkResult>;
+  /**
+   * Reads the task's own linked Linear issue in a read-only run, through the account's own sign-in, to say why
+   * Auto-start passes over it: its next step is to plan first, or open issues block it. Null when nothing holds
+   * it, for a task with no link, and when the run can't read the issue. It never writes and never throws.
+   */
+  startCheck(taskId: TaskId): Promise<AutoStartHold | null>;
   /** The reporter's preToolUse for its own session. */
   verdict(sessionId: SessionId, req: ShapeToolRequest): ShapeVerdict;
   /**
@@ -438,9 +446,14 @@ interface Flight {
     readonly afterSeq: number;
     /**
      * A match run: the brief that says what to look for, and the text of every Linear answer the run read, which
-     * is what its answer is checked against. It resolves with the session's raw last message.
+     * is what its answer is checked against. It resolves with the session's raw last message. A start check is a
+     * match run with its own brief and its own first message (`starter`).
      */
-    readonly match: { readonly brief: string; readonly seen: string[] } | null;
+    readonly match: {
+      readonly brief: string;
+      readonly seen: string[];
+      readonly starter?: string;
+    } | null;
   } | null;
   /** The Linear reads a snapshot or match run has made. */
   reads: number;
@@ -827,7 +840,7 @@ export function createLinearReporter(
           ? REPORTER_STARTER
           : snapshot.match === null
             ? SNAPSHOT_STARTER
-            : MATCH_STARTER,
+            : (snapshot.match.starter ?? MATCH_STARTER),
       );
     } catch (error) {
       settle(flight, error instanceof Error ? error.message : String(error));
@@ -1591,6 +1604,27 @@ export function createLinearReporter(
       } catch (error) {
         log.warn({ err: error, taskId }, 'the Linear issue match failed');
         return none(error instanceof Error ? error.message : String(error));
+      }
+    },
+
+    async startCheck(taskId) {
+      try {
+        const link = getTask(state.db, taskId).external;
+        if (link?.kind !== 'linear') return null;
+        const seen: string[] = [];
+        const read = await readRun(taskId, {
+          brief: startCheckBrief(link),
+          seen,
+          starter: START_CHECK_STARTER,
+        });
+        if (read.kind === 'missing') {
+          log.info({ taskId, reason: read.reason }, 'the Linear start check could not read');
+          return null;
+        }
+        return readStartCheck(read.text, seen);
+      } catch (error) {
+        log.warn({ err: error, taskId }, 'the Linear start check failed');
+        return null;
       }
     },
 

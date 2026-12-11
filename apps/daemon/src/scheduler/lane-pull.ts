@@ -32,6 +32,7 @@ import type { Clock } from '../clock';
 import { awaitsMergedDependency, folderLanding, START_REFUSED_OF_THESE_TASKS } from '../delivery';
 import type { StateStore } from '../events';
 import { cardsResolvedByEvent, type AutoCeilingCards, type AutoStartNotices } from '../inbox';
+import { StartGateAnswer, type LinearStartGate } from '../linear';
 import type { Logger } from '../log';
 import { nextToPull } from '../picker';
 import { proposeCandidates } from '../team';
@@ -62,6 +63,8 @@ export interface LanePullDeps {
   readonly joiningProblem: (taskId: TaskId) => string | null;
   /** Why a local project's task can't be a separate copy; null when it can. */
   readonly copyUnfit: (project: ProjectDto, task: TaskDto) => string | null;
+  /** Whether a task's own Linear issue lets Auto-start take it: clear, being read, or held. */
+  readonly linearGate: Pick<LinearStartGate, 'answer'>;
   /** Starts the task as the Board's Start does, marked as pulled. Throws when the start is refused. */
   readonly start: (task: TaskDto) => void;
   readonly logger: Logger;
@@ -207,16 +210,27 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     return awaitsMergedDependency(db, task, null) || folderHeld(project, task);
   }
 
+  /**
+   * The project's next task to start. A task whose Linear issue says to plan first or is blocked there is
+   * passed over, and is not tried, so it is pulled once its issue changes. While the first task that could
+   * start has its issue read, nothing below it is taken: the order holds until the read answers.
+   */
   function nextTask(project: ProjectDto): TaskDto | null {
     const owed = new Set(listOwedTasks(db).map((t) => t.id));
     const { candidates } = proposeCandidates(db, project.id, 0);
+    // Set from inside the callback, so held in an object the type checker does not narrow.
+    const read = { checking: false };
     const next = nextToPull(candidates, (id) => {
+      if (read.checking) return true;
       if (owed.has(id) || tried.get(project.id)?.has(id)) return true;
       if (deps.joiningProblem(id) !== null) return true;
       const task = getTask(db, id);
-      return leftForBuilder(project, task) || notStartable(project, task);
+      if (leftForBuilder(project, task) || notStartable(project, task)) return true;
+      const linear = deps.linearGate.answer(task);
+      if (linear === StartGateAnswer.Checking) read.checking = true;
+      return linear !== StartGateAnswer.Clear;
     });
-    return next?.task ?? null;
+    return read.checking ? null : (next?.task ?? null);
   }
 
   /** Starts the project's next task, or says which limit holds it back. True once a start was tried. */

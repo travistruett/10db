@@ -184,6 +184,7 @@ import {
   createConventionReader,
   createLinearReconciler,
   createLinearReporter,
+  createLinearStartGate,
   loopLinkHolderOf,
   queueIssueCheck,
   rereadLoopRuns,
@@ -5102,6 +5103,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     notices: createAutoStartNotices({ state }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
     copyUnfit: (project, task) => starter.copyUnfit(project, task),
+    linearGate: createLinearStartGate({
+      state,
+      clock,
+      logger: logger.child({ component: 'linear-start' }),
+      check: (taskId) => linearReporter.startCheck(taskId),
+    }),
     // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.
     start: (task) => {
       const own = { selfStarted: true, pulled: true };
