@@ -60,8 +60,8 @@ export function ShipTogether({ task }: { readonly task: TaskDto }) {
         }
       >
         <Text size="sm">
-          Give this task a pull request of its own? Its run stops and starts again from the base
-          branch, without anything it hasn't committed. 10db won't group it again.
+          Give this task a pull request of its own? It starts again from the base branch, without
+          anything it hasn't committed. 10db won't group it again.
         </Text>
       </FormModal>
     </>

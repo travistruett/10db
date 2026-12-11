@@ -19,10 +19,13 @@
   alone.
 - The question runs off the scheduler tick, and that project's pull waits for the answer.
 - Each call is a `judge_calls` row with its answer (`one_pull_request` or `apart`). An answer to group that is never
-  applied (the next task changed, Auto-start went off, the daemon stopped, the start was refused) is `stopped`.
+  applied (the next task changed, Auto-start went off, the daemon stopped, the start was refused at once) is
+  `stopped`.
 - The task drawer says which task it ships with and offers Split while the batch is cutting or open, the other task
-  is still in it and this task's run has committed nothing. Split cancels the run, starts the task again in a batch
+  is still in it and this task's run has committed nothing and is not done. Split starts the task again in a batch
   of its own, records the call as `overridden` and pins the task: it is never grouped by the judge again.
+- Split cancels a run that has not ended first. A failed run can't be cancelled, so it is left behind as when a task
+  starts over: its cards close and the shared batch stops waiting on it once the new run's cut ends.
 - The grouping and the pin are app settings (`ship-together:<task id>`, `ship-together-split:<task id>`), so there
   is no migration.
 - An API account answers directly and a Claude or ChatGPT plan login in a one-shot session, as for the other

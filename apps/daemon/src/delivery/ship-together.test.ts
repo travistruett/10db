@@ -3,11 +3,13 @@ import { listBatches, listJudgeCalls, listWorkstreams, patchProject } from '@10d
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { systemClock } from '../clock';
-import { createAutoStartNotices } from '../inbox';
+import { createAutoStartNotices, flagFailedRun } from '../inbox';
 import { createJudge } from '../judge';
 import { silentLogger } from '../log';
+import { cancelWorkstreamIn } from '../runner';
 import { createLanePull } from '../scheduler';
-import { splitShipTogether } from './ship-together';
+import { members as batchMembers } from './batch-members';
+import { shipTogetherOf, splitShipTogether } from './ship-together';
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -33,7 +35,11 @@ const openRouterSaying =
   };
 
 describe('two Ready tasks the judge says ship together', () => {
-  it('start as one batch, with the call logged, until the builder splits them', async () => {
+  it.each([
+    { split: 'queued', failed: false },
+    // A failed run can't be cancelled, and it is the one that holds its partner up.
+    { split: 'failed', failed: true },
+  ])('start as one batch until the builder splits the $split one out', async ({ failed }) => {
     h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
     const projectId = h.project.id;
     h.state.write((w) => patchProject(w, projectId, { autoStart: true, autoStartPerDay: 5 }));
@@ -97,14 +103,33 @@ describe('two Ready tasks the judge says ship together', () => {
       );
     expect(call()).toMatchObject({ answer: 'one_pull_request', outcome: JudgeOutcome.Acted });
 
+    if (failed) {
+      const runOf = (taskId: TaskId) =>
+        h.only(
+          listWorkstreams(h.store.db, { batchId: shared.id }).filter((r) => r.taskId === taskId),
+        );
+      h.settle(runOf(alpha.id).id, 'DONE');
+      h.settle(runOf(beta.id).id, 'FAILED');
+      h.state.write((w) => {
+        flagFailedRun(w, runOf(beta.id), { body: 'The gate failed.' });
+      });
+      // A finished run has nothing left to start again.
+      expect(shipTogetherOf(h.store.db, alpha.id)?.canSplit).toBe(false);
+    }
+
     await splitShipTogether(
       {
         state: h.state,
+        // The runner's write for a run with no live session.
         cancel: (id) => {
-          h.settle(id, 'CANCELLED');
+          h.state.write((w) => {
+            cancelWorkstreamIn(w, id, null, 'cancelled by the builder');
+          });
           return Promise.resolve();
         },
         startApart: (project, input, apart) => h.starter.startApart(project, input, apart),
+        inbox: h.inbox,
+        shipper: h.shipper,
       },
       beta.id,
     );
@@ -113,5 +138,9 @@ describe('two Ready tasks the judge says ship together', () => {
     expect(call().outcome).toBe(JudgeOutcome.Overridden);
     const own = h.only(listBatches(h.store.db).filter((b) => b.id !== shared.id));
     expect(members(own)).toEqual([beta.id]);
+    expect(h.cards()).toEqual([]);
+    // The shared batch no longer waits on the run the task left.
+    if (failed)
+      expect(batchMembers(h.store.db, shared.id).map((run) => run.taskId)).toEqual([alpha.id]);
   });
 });

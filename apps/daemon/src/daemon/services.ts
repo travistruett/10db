@@ -1202,6 +1202,8 @@ export function createServices(deps: {
           state: deps.state,
           cancel: (id) => deps.runner.cancel(id),
           startApart: (projectId, input, apart) => deps.starter.startApart(projectId, input, apart),
+          inbox: deps.inbox,
+          shipper: deps.shipper,
         },
         taskId,
       );

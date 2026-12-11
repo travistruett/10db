@@ -33,11 +33,13 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
+import type { InboxService } from '../inbox';
 import { fenced, type Judge, type NoulQuestion } from '../judge';
 import { committed } from './batch-members';
 import { goalJoin } from './goal-batches';
 import { goalShipping, openCopyBatches } from './goal-shipping';
 import { same } from './landing';
+import type { Shipper } from './ship';
 
 // Right-sized work §11. When Auto-start takes a task, the judge may say that the next Ready one ships
 // with it, whatever their goals. Rules go first; the pair starts as one batch, which is one pull
@@ -199,7 +201,8 @@ function groupingOf(db: DbReader, taskId: TaskId): Grouping | null {
     batch,
     partnerId: record.partnerId,
     callId: record.callId,
-    canSplit: open && !committed(db, run),
+    // A finished run has nothing left to start again.
+    canSplit: open && run.state !== WorkstreamState.Done && !committed(db, run),
   };
 }
 
@@ -218,12 +221,15 @@ export interface SplitShipTogetherDeps {
   readonly state: StateStore;
   readonly cancel: (id: WorkstreamId) => Promise<void>;
   readonly startApart: (projectId: ProjectId, input: BatchStartInput, apart: BatchId) => BatchDto[];
+  readonly inbox: Pick<InboxService, 'cancelForWorkstream'>;
+  readonly shipper: Pick<Shipper, 'checkBatch'>;
 }
 
 /**
- * The builder's override of a grouping, while the task has committed nothing: its run is cancelled, it
- * starts again in a batch of its own, the call counts as wrong and the task is never grouped again.
- * What the cancelled run had not committed stays behind in the shared copy.
+ * The builder's override of a grouping, while the task has committed nothing: it starts again in a
+ * batch of its own, the call counts as wrong and the task is never grouped again. A run that has not
+ * ended is cancelled first; a failed one is left behind, as when a task starts over. What the run had
+ * not committed stays behind in the shared copy.
  */
 export async function splitShipTogether(
   deps: SplitShipTogetherDeps,
@@ -234,16 +240,28 @@ export async function splitShipTogether(
   const grouping = groupingOf(db, taskId);
   if (grouping?.canSplit !== true)
     throw new ConflictError(`${task.title} can't leave its pull request now`);
-  await deps.cancel(grouping.run.id);
+  const failed = grouping.run.state === WorkstreamState.Failed;
+  if (!failed) {
+    await deps.cancel(grouping.run.id);
+    // The session may have committed while it stopped.
+    if (committed(db, grouping.run))
+      throw new ConflictError(`${task.title} committed as it stopped, so it stays where it is`);
+  }
   deps.state.write((w) => {
     recordJudgeOutcome(w, grouping.callId, JudgeOutcome.Overridden);
     setAppSetting(w, splitSetting(taskId), true);
     deleteAppSetting(w, recordSetting(taskId));
     deleteAppSetting(w, recordSetting(grouping.partnerId));
   });
-  return deps.startApart(
+  const batches = deps.startApart(
     task.projectId,
     { title: task.title, taskIds: [taskId] },
     grouping.batch.id,
   );
+  if (failed) {
+    // Its card's Retry would be refused now, and nothing else tells the batch to stop waiting on it.
+    deps.inbox.cancelForWorkstream(grouping.run.id);
+    deps.shipper.checkBatch(grouping.batch.id);
+  }
+  return batches;
 }
