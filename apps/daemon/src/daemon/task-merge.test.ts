@@ -71,7 +71,7 @@ function plan(yes: number) {
     state,
     clock: systemClock,
     fetch: openRouterSaying(yes),
-    readCredential: () => Promise.resolve({ kind: 'openrouter', key: 'test-key-0123456789' }),
+    readCredential: () => Promise.resolve({ kind: 'openrouter', key: 'router-key-0123' }),
     decisionModelIds: () => null,
     off: false,
     logger: silentLogger,

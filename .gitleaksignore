@@ -5,3 +5,7 @@ apps/daemon/test/pictures-api.test.ts:generic-api-key:188
 # A fake OpenRouter key in a test that proves the scrubber hides it in a run's output; not a secret.
 16015b5c8f665b91f9d81bf5a202a1f444e2a4d6:apps/daemon/src/verify/secret-scrub.test.ts:generic-api-key:4
 apps/daemon/src/verify/secret-scrub.test.ts:generic-api-key:4
+# A made-up OpenRouter key that tests hand the judge, whose network is faked; not a secret. The files
+# no longer hold it, but the scan reads each commit that added it.
+59b24189572d2036306b046cf6631610c6d38eb8:apps/daemon/src/shape/task-merge.test.ts:generic-api-key:70
+ba1c0badc14f8f5a7d1b39cfa8556c9f449c9162:apps/daemon/src/delivery/ship-together.test.ts:generic-api-key:65

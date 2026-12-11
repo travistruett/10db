@@ -70,7 +70,7 @@ describe('two Ready tasks the judge says ship together', () => {
           state: h.state,
           clock: systemClock,
           fetch: openRouterSaying(0.95),
-          readCredential: () => Promise.resolve({ kind: 'openrouter', key: 'test-key-0123456789' }),
+          readCredential: () => Promise.resolve({ kind: 'openrouter', key: 'router-key-0123' }),
           decisionModelIds: () => null,
           off: false,
           logger: silentLogger,
