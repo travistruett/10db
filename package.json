@@ -34,7 +34,6 @@
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "8.3.5",
     "vite-plus": "1.9.0",
-    "vitest": "5.0.5",
-    "yaml": "2.9.1"
+    "vitest": "5.0.5"
   }
 }
