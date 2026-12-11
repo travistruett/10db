@@ -25,7 +25,8 @@
 - **A pass whose app isn't worked out waits on Work It Out** (`work-it-out-gate.ts`, before `apps.ensure`; the
   rule order is in its doc and test). A waiting copy is `ready` with wait `work_it_out` and picks its app up
   (`pickUp`, on `onboarding.changed`, `project.changed` and at start-up). A run that found no app still checks
-  and asks the pictures again when the project has an app address.
+  and asks the pictures again when the project has an app address. The draft a copy ran is held in memory, so a
+  restart gives it back from `copy_ran_draft` (`giveDraftBack`), never to a copy that recorded it ran none.
 - `stalled-auto-merge.ts` merges what auto-merge left: `decisions/2026-12-03-10db-merges-a-pull-request-auto-merge-left-open.md`.
 - Read a lane tip with `laneTip`, not `branchTip`:
   `decisions/2026-12-04-a-done-lane-runs-branch-is-deleted-and-its-tip-kept-under-refs-10db.md`.

@@ -42,6 +42,7 @@ export {
   PassCopyMissingError,
   passCheckout,
   refuseBeforeReady,
+  resumeReadyPasses,
   retryPassCopy,
   type PassCopyDeps,
   type PassCopyRuns,

@@ -308,6 +308,7 @@ import {
   resumeRestoredBatch,
   moveRetiredLandings,
   createPassCopyRuns,
+  resumeReadyPasses,
   openPass,
   retryPassCopy,
   readPnpmVersion,
@@ -5804,20 +5805,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const port = (server.address() as AddressInfo).port;
   listenPort = port;
   listening.resolve(port);
-  // A pass whose copy was ready has no app running after a restart: each starts again, keeping its port when
-  // free, and its sign-in and first page are checked again.
-  // A copy whose app waits on Work It Out is checked only once it can pick its app up.
-  for (const pass of listLivePasses(state.db)) {
-    if (pass.copy.state !== PassCopyState.Ready) continue;
-    if (pass.copy.wait?.kind === PassCopyWaitKind.WorkItOut) {
-      passCopies.pickUp(pass.id);
-      continue;
-    }
-    // The draft a pass ran is its own; the project's file stands in for it once it is merged.
-    const draft = onboarding.passDraft(pass.projectId);
-    if (draft !== null) passApps.useDraft(pass.id, draft);
-    passCopies.verify(pass.id);
-  }
+  resumeReadyPasses(state.db, { apps: passApps, runs: passCopies, onboarding });
   // A move the restart interrupted finishes now that the server answers; its starts were held meanwhile.
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;
