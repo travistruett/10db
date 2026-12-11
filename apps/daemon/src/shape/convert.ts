@@ -65,6 +65,13 @@ import {
 import { proposePlacement } from '../placement';
 import { appendRevision } from '../plan-record';
 import { judgeMilestones, type Milestone } from './milestone-cut';
+import {
+  askedAbout,
+  mergedBrief,
+  recordTaskMerge,
+  stopTaskMerges,
+  type TaskMerge,
+} from './task-merge';
 import { removedKeys } from './validate';
 import { buildPlanWorld, tasksInside } from './world';
 
@@ -255,6 +262,7 @@ export function convertProposals(
   proposalIds: readonly ShapeProposalId[],
   joiningProblem: JoiningProblem = () => null,
   cut?: readonly MilestoneCut[],
+  merges: readonly TaskMerge[] = [],
 ): ConvertOutcome {
   const rows = listShapeProposals(ctx.tx, shapeId);
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -471,7 +479,10 @@ export function convertProposals(
     errors.push(
       `These depend on each other's tasks and cannot be ordered: ${sorted.cycle.join(', ')}`,
     );
-  if (errors.length > 0 || 'cycle' in sorted) return { ok: false, errors };
+  if (errors.length > 0 || 'cycle' in sorted) {
+    stopTaskMerges(ctx, merges);
+    return { ok: false, errors };
+  }
 
   // Writes. A call that converts something is one Accept, recorded before its first write.
   const accept = pending.length > 0 ? insertShapeAccept(ctx, shapeId) : null;
@@ -501,6 +512,7 @@ export function convertProposals(
     });
   };
 
+  const applied = new Set<TaskMerge>();
   for (const row of sorted.order) {
     if (row.kind === 'goal') {
       const goal = ShapeProposalBody.goal.parse(row.body);
@@ -534,13 +546,22 @@ export function convertProposals(
       // that key is the brief's own, not an outside one. A live key stays outside, so the store
       // still refuses a collision the check above missed rather than writing a second task.
       const briefKeys = new Set(goal.tasks.map((t) => t.key));
+      const merging = merges.filter((m) => m.proposalId === row.id && m.asked === askedAbout(row));
+      const one = mergedBrief({ ...brief, tasks: kept }, outside, merging);
+      // Two outside keys may stand for one merged task, which is waited on once.
+      const dependsOnOutside = Object.fromEntries(
+        Object.entries(one.outside).map(([key, named]) => [
+          key,
+          [...new Map(named.map((other) => [taskIds.get(other) ?? other, other])).values()],
+        ]),
+      );
       const written = insertGoal(ctx, project.id, {
-        brief: { ...brief, tasks: kept },
+        brief: one.brief,
         placeTask: (areas) => proposePlacement(project, { areas, kinds: [] }),
         outsideKeys: new Map(
           [...taskIds].filter(([key]) => !(briefKeys.has(key) && removed.has(key))),
         ),
-        dependsOnOutside: outside,
+        dependsOnOutside,
       });
       insertShapeLink(ctx, { shapeId, proposalId: row.id, key: row.key, goalId: written.goal.id });
       goalIds.set(row.key, written.goal.id);
@@ -551,6 +572,18 @@ export function convertProposals(
         insertShapeLink(ctx, { shapeId, proposalId: row.id, key, taskId: id });
         // A diagram on a goal's task, kept by its key, follows the task as one on a task row does.
         linkShapeAttachments(ctx, shapeId, key, { taskId: id });
+      }
+      // Each task a merge took in has its key stand for the one task made.
+      for (const merge of merging) {
+        const [first = '', ...rest] = merge.keys;
+        const id = written.taskIds.get(first);
+        if (id === undefined) continue;
+        for (const key of rest) {
+          taskIds.set(key, id);
+          insertShapeLink(ctx, { shapeId, proposalId: row.id, key, taskId: id });
+        }
+        recordTaskMerge(ctx, shapeId, id, merge);
+        applied.add(merge);
       }
       for (const t of goal.tasks) {
         const id = written.taskIds.get(t.key);
@@ -584,7 +617,7 @@ export function convertProposals(
         title: task.title,
         why: task.why,
         description: task.description,
-        dependsOn: task.dependsOn.flatMap((key) => taskIds.get(key) ?? []),
+        dependsOn: [...new Set(task.dependsOn.flatMap((key) => taskIds.get(key) ?? []))],
       };
       const input = {
         ...base,
@@ -606,10 +639,15 @@ export function convertProposals(
     }
   }
 
+  stopTaskMerges(
+    ctx,
+    merges.filter((m) => !applied.has(m)),
+  );
+
   // Each kept landing becomes a group its tasks belong to (§10.4), once the tasks exist.
   for (const row of pending.filter((r) => r.kind === 'landing')) {
     const landing = ShapeProposalBody.landing.parse(row.body);
-    const members = landing.keys.flatMap((key) => taskIds.get(key) ?? []);
+    const members = [...new Set(landing.keys.flatMap((key) => taskIds.get(key) ?? []))];
     insertLandingGroup(ctx, {
       projectId: project.id,
       title: landing.title,
@@ -760,7 +798,7 @@ export function convertProposals(
     return {
       key: row.key,
       kind: row.kind,
-      taskIds: mine.flatMap((l) => (l.taskId === null ? [] : [l.taskId])),
+      taskIds: [...new Set(mine.flatMap((l) => (l.taskId === null ? [] : [l.taskId])))],
       ...(goalId ? { goalId } : {}),
       ...(decisionId ? { decisionId } : {}),
       ...(principleId ? { principleId } : {}),

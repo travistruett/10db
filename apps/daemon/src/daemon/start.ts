@@ -2903,6 +2903,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'shape' }),
     filesDir: shapesDir,
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
+    judge,
     screens,
     pictures: picturesNow,
     figmaFetch: opts.figmaFetch ?? outbound,

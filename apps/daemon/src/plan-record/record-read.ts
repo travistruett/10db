@@ -158,18 +158,14 @@ function evidenceRows(db: DbReader, shapeId: ShapeId, query: PlanRecordQuery): P
         ...e.anchors.map((a) => (a.kind === 'code' ? a.path : a.url)),
       ]),
   );
-  // Each task's newest check run, read once for every entry on the page.
-  const runs = listShapeLinks(db, shapeId).flatMap((l) =>
-    l.taskId === null
-      ? []
-      : [
-          {
-            taskId: l.taskId,
-            title: getTask(db, l.taskId).title,
-            rows: latestAnchorChecksOfTask(db, l.taskId),
-          },
-        ],
-  );
+  // Each task's newest check run, read once for every entry on the page. A task Convert made from
+  // several of the plan's has a link for each, and is read once.
+  const linked = new Set(listShapeLinks(db, shapeId).flatMap((l) => l.taskId ?? []));
+  const runs = [...linked].map((taskId) => ({
+    taskId,
+    title: getTask(db, taskId).title,
+    rows: latestAnchorChecksOfTask(db, taskId),
+  }));
   return entries.map((e) => ({
     key: e.key,
     kind: e.kind,

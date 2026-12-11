@@ -49,6 +49,7 @@ export type ShapeApiServices = Pick<
   | 'shapeStartCounts'
   | 'removeDraftGoal'
   | 'undoShapeAccept'
+  | 'splitShapeTask'
   | 'withdrawShapeDecision'
   | 'withdrawShapePrinciple'
   | 'resumeShape'
@@ -208,6 +209,9 @@ export function createShapeServices(deps: {
     },
     shapeStartCounts: (shapeId, proposalIds) => shape.startCounts(shapeId, proposalIds),
     undoShapeAccept: (shapeId, acceptId) => shape.undoAccept(shapeId, acceptId),
+    splitShapeTask: (shapeId, taskId) => {
+      shape.splitTask(shapeId, taskId);
+    },
     resumeShape: (id, event) => shape.resume(id, event),
     getGoalShape: (goalId) => shapeOf(findShapeLinkOfGoal(state.db, goalId)?.shapeId),
     getTaskShape: (taskId) => shapeOf(findShapeLinkOfTask(state.db, taskId)?.shapeId),

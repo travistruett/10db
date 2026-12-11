@@ -321,6 +321,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     withdrawShapeDecision: track('withdrawShapeDecision'),
     withdrawShapePrinciple: track('withdrawShapePrinciple'),
     undoShapeAccept: track('undoShapeAccept'),
+    splitShapeTask: track('splitShapeTask'),
     shapeStartCounts: track('shapeStartCounts'),
     resumeShape: track('resumeShape'),
     getGoalShape: track('getGoalShape'),

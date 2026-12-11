@@ -128,6 +128,21 @@ function derive(
   return null;
 }
 
+/** Each task of a proposal that can be sized, by its key. */
+export function proposedSizes(
+  db: DbReader,
+  projectId: ProjectId,
+  row: ShapeProposalRow,
+): Map<string, { readonly size: TaskSize; readonly hours: number }> {
+  const buckets = bucketHours(db, projectId);
+  const out = new Map<string, Derived>();
+  for (const task of proposedTasks(row)) {
+    const derived = derive(db, task, buckets);
+    if (derived !== null) out.set(task.key, derived);
+  }
+  return out;
+}
+
 interface Sized extends Derived {
   readonly task: ProposedTask;
   /** What Convert made of the task, once it has. */
@@ -151,7 +166,9 @@ function sizedTasks(db: DbReader, shapeId: ShapeId): Sized[] {
         null;
       const taskId = link?.taskId ?? null;
       let actualHours: number | null = null;
-      if (taskId !== null && getTask(db, taskId).status === TaskStatus.Done) {
+      // A task Convert made from several has one lane time, which is no one of theirs.
+      const merged = links.filter((l) => l.taskId === taskId).length > 1;
+      if (taskId !== null && !merged && getTask(db, taskId).status === TaskStatus.Done) {
         const lane = laneTimesOf(db, [taskId]).get(taskId);
         actualHours = lane === undefined ? null : lane.minutes / 60;
       }

@@ -752,6 +752,11 @@ export interface ApiServices extends PlanRecordServices {
    * ConflictError (409), in words, for a task that has a run or a dependent.
    */
   undoShapeAccept(shapeId: ShapeId, acceptId: ShapeAcceptId): ShapeUndoAcceptResult;
+  /**
+   * Split Back: takes a task Convert made from several apart again. InvalidError (400) for any other
+   * task; ConflictError (409) once it has started.
+   */
+  splitShapeTask(shapeId: ShapeId, taskId: TaskId): void;
   /** What Accept and Start would do with these pending proposals, for the confirm; writes nothing. */
   shapeStartCounts(shapeId: ShapeId, proposalIds: readonly ShapeProposalId[]): ShapeStartCountsDto;
   /** Withdraw Decision: a decision the conversation wrote; throws ConflictError unless it is the head of its chain. */

@@ -130,7 +130,11 @@ function waitingRun(db: DbReader, taskId: TaskId): WorkstreamId | null {
     : null;
 }
 
-function openDependents(db: DbReader, prerequisiteId: TaskId): { id: TaskId; title: string }[] {
+/** The open tasks that wait on this one, in Board order. */
+export function openDependents(
+  db: DbReader,
+  prerequisiteId: TaskId,
+): { id: TaskId; title: string }[] {
   return db
     .select({ id: schema.tasks.id, title: schema.tasks.title })
     .from(schema.taskDeps)

@@ -6,6 +6,7 @@ import {
   ConversationProfile,
   EventType,
   InvalidError,
+  MilestoneMark,
   shapeFileRefusal,
   NotFoundError,
   parseItemBody,
@@ -43,6 +44,7 @@ import {
   type ShapeStartCountsDto,
   type ShapeViewDto,
   type StartShapeInput,
+  type TaskId,
 } from '@10db/contracts';
 import {
   countShapeFiles,
@@ -147,6 +149,7 @@ import {
   unpinProposal as unpinRow,
 } from './rounds';
 import type { ShapeLaunch } from './session-launch';
+import { askTaskMerges, splitBack, stopTaskMerges, type TaskMergeJudge } from './task-merge';
 import { createShapeToolHandlers, type ShapeToolDeps } from './tools';
 import {
   removeDraftGoalOf,
@@ -213,6 +216,8 @@ export interface ShapeServiceDeps {
   readonly figmaFetch?: ShapeToolDeps['figmaFetch'];
   /** Opens a page in the builder's browser; `/usr/bin/open` by default. */
   readonly openUrl?: (url: string) => Promise<void>;
+  /** Asked at Convert whether some of a goal's small tasks are one; absent, they are made as proposed. */
+  readonly judge?: TaskMergeJudge;
 }
 
 /** A file as the input hands it over: the name the browser reported, and its bytes. */
@@ -356,13 +361,19 @@ export interface ShapeService {
   withdrawPrinciple(shapeId: ShapeId, principleId: PrincipleId, reason: string): void;
   /**
    * Converts the selected proposals in one write; a turn that runs goes on. A Plan with more than five
-   * milestones waiting needs the builder's `cut` of them (`judgeMilestones`).
+   * milestones waiting needs the builder's `cut` of them (`judgeMilestones`). The judge is asked first
+   * which of a goal's small tasks are one task.
    */
   convert(
     shapeId: ShapeId,
     proposalIds: readonly ShapeProposalId[],
     options?: { cut?: readonly MilestoneCut[] },
   ): Promise<ConvertOutcome>;
+  /**
+   * Split Back: takes a task Convert made from several apart again. Throws InvalidError for any other
+   * task and ConflictError once it has started.
+   */
+  splitTask(shapeId: ShapeId, taskId: TaskId): void;
   /** The handlers the MCP endpoint serves a conversation's session. */
   readonly toolsFor: ShapeToolsFor;
   /** What a chat with a plan adds to its session, which the chat's hooks compose. */
@@ -1292,16 +1303,27 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       await engine.stop(conversationOf(shapeId));
     },
 
-    convert(shapeId, proposalIds, options) {
+    async convert(shapeId, proposalIds, options) {
+      const needed = (options?.cut ?? []).filter((c) => c.mark === MilestoneMark.Needed);
+      const merges =
+        deps.judge === undefined
+          ? []
+          : await askTaskMerges(
+              deps.judge,
+              state.db,
+              shapeId,
+              new Set([...proposalIds, ...needed.map((c) => c.proposalId)]),
+            );
       // One write: a turn that runs goes on, and reads the rows as they stand when it next looks.
-      return Promise.resolve(
-        state.write((ctx) => {
+      try {
+        return state.write((ctx) => {
           const outcome = convertProposals(
             ctx,
             shapeId,
             proposalIds,
             deps.joiningProblem,
             options?.cut,
+            merges,
           );
           if (outcome.ok && outcome.createdNow > 0)
             insertShapeMessage(ctx, shapeId, {
@@ -1310,8 +1332,20 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
               body: `Converted ${String(outcome.createdNow)} ${outcome.createdNow === 1 ? 'proposal' : 'proposals'}`,
             });
           return outcome;
-        }),
-      );
+        });
+      } catch (error) {
+        if (merges.length > 0)
+          state.write((ctx) => {
+            stopTaskMerges(ctx, merges);
+          });
+        throw error;
+      }
+    },
+
+    splitTask(shapeId, taskId) {
+      state.write((ctx) => {
+        splitBack(ctx, shapeId, taskId, deps.joiningProblem);
+      });
     },
 
     toolsFor,

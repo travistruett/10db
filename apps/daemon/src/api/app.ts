@@ -1748,6 +1748,13 @@ export function createApp(deps: ApiDeps) {
         ),
       ),
     )
+    .post('/shapes/:shapeId/tasks/:taskId/split', (c) => {
+      deps.services.splitShapeTask(
+        ShapeId.parse(c.req.param('shapeId')),
+        TaskId.parse(c.req.param('taskId')),
+      );
+      return c.body(null, 204);
+    })
     .post(
       '/shapes/:shapeId/decisions/:decisionId/withdraw',
       validator('json', (value): ShapeWithdrawInput => ShapeWithdrawInput.parse(value)),
