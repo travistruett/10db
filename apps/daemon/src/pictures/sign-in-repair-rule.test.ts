@@ -3,6 +3,7 @@ import type { SignInRecord } from './sign-in-record';
 import type { SignInRepairLedger } from './sign-in-repair-ledger';
 import {
   signInFingerprint,
+  signInRepairLine,
   signInRepairVerdict,
   SignInRepairVerdict as V,
 } from './sign-in-repair-rule';
@@ -133,4 +134,22 @@ it('fingerprints the same failure alike and another failure apart', () => {
       tail: 'error: relation "users" does not exist\nmake: *** [dev-login] Error 1',
     }),
   ).not.toBe(a);
+  // A status in brackets names the fault; a process id in brackets does not.
+  const bracket = (n: string): string =>
+    signInFingerprint({ ...base, tail: `web[${n}]: request failed` });
+  expect(bracket('401')).not.toBe(bracket('500'));
+  expect(bracket('48213')).toBe(bracket('77102'));
+});
+
+// Value: protects=the card names the cool-down's end as a time of day; fails_when=it prints an ISO
+// string; why_new=escaped bug: the card showed a raw ISO time; no_claim=the builder's locale or zone.
+it('says when the cool-down ends as a local time', () => {
+  const lastStartAt = new Date(2026, 11, 8, 14, 40).toISOString();
+  expect(
+    signInRepairLine({
+      verdict: V.CoolingDown,
+      ledger: ledger({ lastStartAt }),
+      ruleAsking: false,
+    }),
+  ).toMatch(/starts no other until 2:40\sPM\.$/u);
 });

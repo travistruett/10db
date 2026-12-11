@@ -3,9 +3,9 @@ import type { Clock, Timer } from '../clock';
 import type { Logger } from '../log';
 
 // When a project's sign-in is checked by itself: once the daemon listens, whenever its app address or
-// dev login command changes, and once a day for each project that has both. While its sign-in is failing
-// with no setup task open it is checked every hour as well, and when its code changes (`recheck`), so a
-// fix made by hand is seen and the card closes.
+// dev login command changes, and once a day for each project that has both. While its sign-in is failing,
+// or its failure card is open, with no setup task open it is checked every hour as well, and when its code
+// changes (`recheck`), so a fix made by hand is seen and the card closes.
 
 /** How often the daily check runs. */
 export const SIGN_IN_CHECK_EVERY_MS = 24 * 60 * 60_000;
@@ -35,7 +35,7 @@ export interface SignInScheduleDeps {
   >[];
   /** Runs the check; `fresh` stops one under way, whose project changed since it began. */
   readonly check: (projectId: ProjectId, fresh: boolean) => Promise<unknown>;
-  /** Whether the project's sign-in is failing: a failed check left its record. */
+  /** Whether the project's sign-in is failing: a failed check left its record, or its card is open. */
   readonly failing: (projectId: ProjectId) => boolean;
   /** Whether a task is setting the project's sign-in up. */
   readonly setupOpen: (projectId: ProjectId) => boolean;

@@ -33,20 +33,20 @@
   call's wait is told to the lane as a note. Once a fetch works after a refusal, the missed afters are asked again,
   `decisions/2026-11-26-an-after-picture-waits-for-the-browser-fetch.md`). It follows the bus: a local copy's task
   gets its after only when its batch is SHIPPED, once the change is in the project (a copy with its own app is
-  below), and start-up catches up the befores and last hour's afters that are missing. Which tasks and routes: `picture-routes.ts` (a pass page,
+  below), and start-up catches up missing befores and last hour's afters. Which tasks and routes: `picture-routes.ts` (a pass page,
   or a Your-folder or `taskInPicturedCopy` task naming a page area whose route loads, no `[`/`:` segment; every route × the project's
   matrix). The before rule (`before-rule.ts`): a before is asked only while no task of its pass has a turn or
   put-back work (a pass page) or the task has no session (any other), no kept work, no judge `none` (`readTaskPicturesNeed`); a copy task needs `pictures`, or no answer and `takesPictures`. It is dropped when a session of the task reported a
   Write, Edit, MultiEdit, NotebookEdit or any Bash call (Codex's `command` and `apply_patch`) at or before the shot's end, or when a Codex session of the task started by then (Codex reports a call only once it ran); the write check runs when it is asked too. A task's first launch
   waits for its before through `RunnerOptions.awaitBeforePicture`, before its session exists, at most `BEFORE_WAIT_MS` (20 s); a copy task's with its own copy app waits 25 min (`BEFORE_HOLD_MAX_MS`), a pass page's for every before of its pass; a stop ends the before. Files (`picture-files.ts`): `<data dir>/screens/<2 hex>/<sha256>.png`,
   0600 (directories 0700), written under a temporary name and renamed before the row; a turn picture the store
-  does not keep (the same hash as the last) leaves no file. The dev login (`sign-in.ts`) runs the project's
+  skips (same hash as the last) leaves no file. The dev login (`sign-in.ts`) runs the project's
   command through the unslotted gate runner under the gate sandbox with no project id, so it never turns Docker
-  on, for at most 60 s; its log holds a token, so it is `<data dir>/browser/<project id>/login-<ms>.log`, made
-  0600 before the command writes it and deleted once read; the address is never logged. The storage state is
+  on, for at most 60 s; its log holds a token: `<data dir>/browser/<project id>/login-<ms>.log`,
+  0600 before the command writes, deleted once read; the address is never logged. The storage state is
   `<data dir>/browser/<project id>/state.json` (0600, temp and rename), read back through zod
   (`storage-state.ts`). The state is forgotten when the app address or the dev login command changes. A capture signs in when no state is kept, and once again when a page lands elsewhere; a
-  page still elsewhere says so once on the task's thread (`ELSEWHERE_NOTICE`) and on the status line. A route still elsewhere after a fresh sign-in is not signed in for again for that task, and a dev login stopped with its capture leaves the last sign-in as it was. No picture is taken before the API listens (`PicturesDeps.daemonPort`), nor of an app address on its port, checked again before each sign-in and shot. A refused browser fetch is tried again on the next ask after ten minutes, or when a pass opens. Start-up holds back the afters of a closing or abandoned pass, and removes dev login logs a stopped daemon left. Each capture logs its route, outcome and bytes; one that keeps nothing says why. `GET /tasks/:taskId/screens`, `GET
+  page still elsewhere says so once on the task's thread (`ELSEWHERE_NOTICE`) and on the status line. A route still elsewhere after a fresh sign-in gets no further sign-in for that task, and a dev login stopped with its capture leaves the last sign-in as it was. No picture is taken before the API listens (`PicturesDeps.daemonPort`), nor of an app address on its port, checked again before each sign-in and shot. A refused browser fetch is retried on the next ask after ten minutes or when a pass opens. Start-up holds back the afters of a closing or abandoned pass, and removes dev login logs a stopped daemon left. Each capture logs its route, outcome and bytes; one that keeps nothing says why. `GET /tasks/:taskId/screens`, `GET
   /screens/:screenId` (a PNG, private and immutable; 404 once pruned) and `GET /projects/:projectId/pictures`
   are refused to screens. `DaemonOptions.pictures` is `{ kind: 'pinned' }` from the entry point; tests give a
   camera (`test/fake-camera.ts`); absent, the daemon takes no pictures and fetches nothing. No picture is
@@ -59,8 +59,8 @@
   again) and run by `runSteps` under 20 s for the steps and 5 s an action. Each step finds one element by role, label, text or
   test id (never CSS: none is `NoMatch`, several `ManyMatched`), acts, settles up to 3 s, must land on a `keptRoute` page area
   (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
-  paths on any page with links; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on its
-  first visit), not the 5 s an action gets, within the story's 20 s.
+  paths on any page with links; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on
+  first visit), not an action's 5 s, within the story's 20 s.
   A step's `why` is a `StoryFailure` key, never an error message, target or page text (the message is logged, masked).
 - The sign-in check (`app-verify/` runs it; `sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
   Settings › App Preview's Check Sign-In): the dev login is a contract (it creates its fictional user, runs only against the dev database, is safe to repeat and prints one sign-in URL or path), so it is checked.
@@ -71,10 +71,12 @@
   login, kept it from telling (no answer, an error overlay, a browser that could not open a down app). A 404/410 first page (`ShotOutcome.NotFound`) fails the check and breaks a preview; a login on another origin
   fails at `SignInStep.Origin`. Rest: `app-verify/AGENTS.md`. The output is masked (`sign-in-output.ts`: addresses, queries, the outbound scan's secret patterns and long
   bare tokens). It runs by itself once the API listens, when the app address or the dev login command changes (the
-  check under way is stopped), and every 24 h, for each live project with both; hourly while it fails with no setup task open and when `10db.json` or the base branch moves
+  check under way is stopped), and every 24 h, for each live project with both; hourly while it fails or its card is open
+  and no setup task is; and when `10db.json` or the base branch moves
   (`recheck`), and may start the app. A failure reports
   through `PicturesDeps.onSignIn`, and `daemon/start.ts` raises the project's one card (`inbox/sign-in-card.ts`), which
-  a check or a picture's sign-in that works closes; an `unchecked` check changes nothing. A cleared address closes its card.
+  a working check or picture sign-in closes, as does an `unchecked` check that got past the login; other
+  `unchecked` ones change nothing. A cleared address closes it too.
 - Setting the sign-in up (`inbox/sign-in-card.ts`, `mcp/sign-in-setup-tool.ts`): the failed card, and the card a
   change that leaves an app address with no dev login raises (`PicturesDeps.onNoSignIn`, never at start-up, so Not
   Now holds), offer Set Up Sign-In. Its answer makes a Your-folder task naming one area (`signInSetupTask`) and a
@@ -92,7 +94,8 @@
   secrets, nothing cut), and keeps them in its detail (`SIGN_IN_CANNOT`, with the address and command they held
   for). A later failed sign-in that rewrites the card keeps those lines until the builder changes either.
 - A failed check counts once (`SignInReporter.checkFailed`); a repeat with the stack up starts the setup task
-  (`signInRepairVerdict`; `decisions/2026-12-08-a-repeated-sign-in-failure-starts-its-repair.md`).
+  (`signInRepairVerdict`; `decisions/2026-12-08-a-repeated-sign-in-failure-starts-its-repair.md`). A throwing stack
+  probe reads as a down stack. A refused start's reason lasts while its address, command and fingerprint stand.
 - One command per intent: start (`appStartCommand`), sign in (`devLoginCommand`) and tear down
   (`copyTeardownCommand`). A committed `10db.json` that names one wins over Settings (`../project-file/AGENTS.md`);
   its app `url` is where a copy's app is looked for when the command prints no address, and the command is still
@@ -130,7 +133,7 @@
   at start and every 24 h, turn pictures of a task done or cancelled 14 days ago are marked pruned, and every
   file only pruned rows name is deleted, a failed removal included; befores and afters are kept. `TaskScreensDto.fromGoal` holds, for a task in
   a goal, the newest after (else before) each other task of the goal kept on its page route.
-- On-demand pictures for a design check (`decisions/2026-11-20-design-review-shows-the-app-to-the-sessions-model.md`): `PageCamera.drawHtml` draws a mock-up's HTML (`mockupDocument` and `MOCKUP_CSP` from `@10db/contracts`, the one copy the window's iframe also reads) in a context with JavaScript off, no proxy reach (`reach` null: only `about:blank` and `data:` pass, the proxy refuses everything) and every other request refused; `browser.live.test.ts` holds all four layers at once. `Pictures.shootNow` shoots the routes in the first viewport and theme of the project's matrix, signed in as a capture is, through the host's one-at-a-time `use`, after `holdApp` (the preview's `hold`) says the app answers; it answers `{ shots, missing }` with each missing route's reason, and keeps files only (`writePicture`), no task row. `drawMockup` caches the drawn PNG in memory by the hash of HTML, viewport and theme. `design_checks` rows (`checkShotsOf`, `design-shots.ts`) name their files, so `removeUnnamed` also asks `designCheckNames`; `prune.ts` deletes a check 14 days after its task is done or cancelled, or, with no task (a Design review), 14 days after it was made. `GET /tasks/:taskId/design-checks`, `/design-checks/:checkId/mockup` and `/shots/:index` are refused to screens.
+- On-demand pictures for a design check (`decisions/2026-11-20-design-review-shows-the-app-to-the-sessions-model.md`): `PageCamera.drawHtml` draws a mock-up's HTML (`@10db/contracts`' `mockupDocument` and `MOCKUP_CSP`, shared with the window's iframe) in a context with JavaScript off, no proxy reach (`reach` null: only `about:blank` and `data:` pass, the proxy refuses everything) and every other request refused; `browser.live.test.ts` holds all four layers at once. `Pictures.shootNow` shoots the routes in the matrix's first viewport and theme, signed in as a capture is, through the host's one-at-a-time `use`, after `holdApp` (the preview's `hold`) says the app answers; it answers `{ shots, missing }` (each missing route's reason) and writes files only (`writePicture`). `drawMockup` caches the drawn PNG in memory by the hash of HTML, viewport and theme. `design_checks` rows (`checkShotsOf`, `design-shots.ts`) name their files, so `removeUnnamed` also asks `designCheckNames`; `prune.ts` deletes a check 14 days after its task ends, or after it was made when it has no task (a Design review). `GET /tasks/:taskId/design-checks`, `/design-checks/:checkId/mockup` and `/shots/:index` are refused to screens.
 - A pass page's pictures, a before included, are taken at its pass's copy: `resolveSite`, capture's skip and
   `siteStands` all key on the request's `passId`, so a pass page never falls back to the shared app (`copyOfPass`:
   the copy `ready`, with its folder and `appUrl`); one whose copy is not ready takes none, and `siteStands`
