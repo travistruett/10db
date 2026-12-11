@@ -1,10 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  AppUrl,
   ConversationOwnerKind,
   ConversationProfile,
   ConversationState,
   mintId,
+  OnboardingRunDto,
+  OnboardingState,
+  OnboardingWhy,
   WHOLE_PROJECT_PAGE,
   WorkstreamState,
   type PassId,
@@ -21,6 +25,7 @@ import {
   listItems,
   listPassTasks,
   madeByPass,
+  patchProject,
   getTask,
   getWorkstream,
   insertWorkstream,
@@ -520,5 +525,69 @@ describe('a pass opens in its own copy', () => {
 
     expect(starts).toBe(2);
     expect(failedCards()).toHaveLength(0);
+  });
+
+  it('checks the app and asks the pictures again when Work It Out finds no app for a project with an app address', async () => {
+    harness();
+    h.state.write((w) =>
+      patchProject(w, h.project.id, {
+        appUrl: AppUrl.parse('http://127.0.0.1:41234'),
+        sandboxLoopback: true,
+      }),
+    );
+    const people = page('People: UI work', ['people']);
+    let found: OnboardingRunDto | null = null;
+    const checked: PassId[] = [];
+    const asked: PassId[] = [];
+    const runs = createPassCopyRuns(h.ctx, {
+      ...copyDeps,
+      apps: {
+        ...copyDeps.apps,
+        verify: (id) => {
+          checked.push(id);
+          return Promise.resolve(null);
+        },
+      },
+      onboarding: { ...copyDeps.onboarding, get: () => found, isWorkedOut: () => false },
+      askAgain: (id) => {
+        asked.push(id);
+      },
+    });
+    const { pass } = await openPass(
+      h.ctx,
+      { projectId: h.project.id, name: 'Polish pages', taskIds: [people.id] },
+      { ...LEASE, copies: runs },
+    );
+    await waitFor(() => copyOf(pass.id).state === 'ready' && !runs.active(pass.id));
+    expect(copyOf(pass.id).wait?.kind).toBe('work_it_out');
+
+    found = OnboardingRunDto.parse({
+      projectId: h.project.id,
+      state: OnboardingState.NoApp,
+      why: OnboardingWhy.Pass,
+      attempt: 1,
+      background: true,
+      repairAllowed: false,
+      startedAt: '2026-12-11T00:00:00.000Z',
+      endedAt: null,
+      baseSha: null,
+      sha: null,
+      facts: [],
+      rows: [],
+      draft: {},
+      branchChanges: [],
+      variant: null,
+      proof: null,
+      failure: null,
+      repair: null,
+      commit: null,
+      wait: null,
+    });
+    runs.pickUp(pass.id);
+    await waitFor(() => !runs.active(pass.id));
+
+    expect(copyOf(pass.id).wait).toBeNull();
+    expect(checked).toEqual([pass.id]);
+    expect(asked).toEqual([pass.id]);
   });
 });

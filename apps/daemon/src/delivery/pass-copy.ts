@@ -429,7 +429,7 @@ export async function preparePassCopy(
 
   // A copy a restart found at the setup: its session is dropped and the copy put back to its start.
   if (state === PassCopyState.SettingUp) {
-    await deps.setup.abandon(passId);
+    await deps.setup.abandon(passId, signal);
     if (!live()) return;
     waitForWorkItOut(true);
   }
@@ -481,7 +481,8 @@ export async function preparePassCopy(
  * A ready copy whose app waited on Work It Out picks it up once 10db has worked it out: a proved draft that
  * changes only 10db.json is used at once, a worked-out project starts as usual (from the effective file), and a
  * run that found no app clears the wait. Anything else leaves the copy waiting. The app is checked after it
- * starts, and the pictures the wait held back are asked again.
+ * starts, and the pictures the wait held back are asked again; a project with no app and no app address has
+ * nothing to check, so its verdict is left as it is.
  */
 export async function pickUpPassCopy(
   ctx: DeliveryContext,
@@ -496,13 +497,15 @@ export async function pickUpPassCopy(
     return copy.state === PassCopyState.Ready && copy.wait?.kind === PassCopyWaitKind.WorkItOut;
   };
   if (!live() || !waiting()) return;
-  const gate = workItOutGate(deps.onboarding, getProject(db, getPass(db, passId).projectId));
+  const project = getProject(db, getPass(db, passId).projectId);
+  const gate = workItOutGate(deps.onboarding, project);
   if (gate.kind === 'wait') return;
   if (gate.kind === 'draft') deps.apps.useDraft(passId, gate.file);
+  const nothingToCheck = gate.kind === 'no_app' && project.appUrl === null;
   ctx.state.write((w) => {
-    writeCopy(w, passId, { wait: null, ...(gate.kind === 'no_app' ? {} : { verdict: null }) });
+    writeCopy(w, passId, { wait: null, ...(nothingToCheck ? {} : { verdict: null }) });
   });
-  if (gate.kind === 'no_app') return;
+  if (nothingToCheck) return;
   await deps.apps.verify(passId, signal);
   if (live()) deps.askAgain?.(passId);
 }
