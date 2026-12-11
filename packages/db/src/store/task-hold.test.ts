@@ -3,6 +3,7 @@ import {
   BoardStatus,
   ConflictError,
   EventType,
+  GoalStatus,
   TaskHasDependentsError,
   TaskStartedError,
   TaskStatus,
@@ -27,6 +28,8 @@ import {
   setWorkstreamNotice,
   transitionWorkstream,
 } from './workstreams';
+import { goalDigest, listGoalSummaries } from './goal-digest';
+import { insertGoal } from './goals';
 import { HoldReason, holdTask, resumeTask } from './holds';
 import { insertPass, leavePass } from './passes';
 import { insertSession } from './sessions';
@@ -39,7 +42,9 @@ import {
   listTasks,
   moveTask,
   removeTaskFromBoard,
+  reopenTask,
 } from './tasks';
+import { insertPerson } from './team';
 import { createTestStore, seedProject } from './test-support';
 
 let store: Store;
@@ -309,12 +314,28 @@ describe('removeTaskFromBoard', () => {
 
 describe('closing a task taken out of a pass', () => {
   it('moves it to Done and keeps it there when the pass it left ships, but no other cancelled run', () => {
-    const projectId = seedProject(store).id;
+    const projectId = seedProject(store, {
+      delivery: 'pull_request',
+      workspaceMode: 'worktree',
+    }).id;
     const draft = (title: string, dependsOn: TaskId[] = []) =>
       store.write((ctx) =>
         insertTask(ctx, projectId, { title, acceptanceCriteria: ['x'], areas: ['api'], dependsOn }),
       ).value;
-    const page = draft('Inbox: UI work');
+    const owner = store.write((ctx) => insertPerson(ctx, { handle: 'sam', name: 'Sam' })).value;
+    const { goal, taskIds } = store.write((ctx) =>
+      insertGoal(ctx, projectId, {
+        ownerId: owner.id,
+        brief: {
+          title: 'Polish the Inbox',
+          objective: 'The Inbox reads well',
+          tasks: [{ key: 'page', title: 'Inbox: UI work', criteria: ['x'], areas: ['api'] }],
+        },
+      }),
+    ).value;
+    const pageId = taskIds.get('page');
+    if (pageId === undefined) throw new Error('the goal made no task');
+    const page = getTask(store.db, pageId);
     const next = draft('Next', [page.id]);
     const { batch } = store.write((ctx) =>
       insertPass(ctx, {
@@ -364,6 +385,17 @@ describe('closing a task taken out of a pass', () => {
     const ready = { dependsOn: [page.id], boardStatus: BoardStatus.Ready };
     expect(getTask(store.db, next.id)).toMatchObject(ready);
     expect(listTasks(store.db, projectId).find((t) => t.id === next.id)).toMatchObject(ready);
+    // Its goal counts it as merged, not as in review behind the pass's pull request.
+    const merged = { status: GoalStatus.Done, progress: { merged: 1, inReview: 0 } };
+    expect(goalDigest(store.db, goal.id, null)).toMatchObject(merged);
+    expect(listGoalSummaries(store.db, projectId).goals[0]?.digest).toMatchObject(merged);
+    // Nor does that pull request closing reopen it.
+    store.db
+      .update(schema.batches)
+      .set({ prState: PullRequestState.Closed })
+      .where(eq(schema.batches.id, batch.id))
+      .run();
+    expect(() => store.write((ctx) => reopenTask(ctx, page.id))).toThrow(ConflictError);
 
     const stopped = seedQueuedIn(projectId, 'Cancelled in Factory');
     walk(stopped.ws.id, [S.Cancelled]);

@@ -87,6 +87,7 @@ import { dropPendingLinearPosts } from './linear-posts';
 import { queuedCopyBatchIds } from './local-copies';
 import { getProposal } from './knowledge';
 import { getProject } from './projects';
+import { batchOfRun } from './run-batch';
 import type { DbReader, WriteContext } from './store';
 import { releaseClaims } from './claims';
 import { liveHeldCard } from './inbox';
@@ -1442,20 +1443,6 @@ interface TaskFacts {
   readonly criterionMarks: readonly CriterionMark[];
 }
 
-/**
- * The join from a task's run to its batch, with the task joined first. A cancelled run left in the
- * batch of a pass the task is no longer in joins none: that batch says nothing of where the task
- * stands, nor of where its work is.
- */
-const batchOfRun = and(
-  eq(schema.batches.id, schema.workstreams.batchId),
-  or(
-    ne(schema.workstreams.state, WorkstreamState.Cancelled),
-    isNull(schema.batches.passId),
-    eq(schema.batches.passId, schema.tasks.passId),
-  ),
-);
-
 const latestRunColumns = {
   id: schema.workstreams.id,
   state: schema.workstreams.state,
@@ -2239,7 +2226,8 @@ function latestPullRequest(
       prState: schema.batches.prState,
     })
     .from(schema.workstreams)
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .leftJoin(schema.batches, batchOfRun)
     .where(eq(schema.workstreams.taskId, taskId))
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
     .limit(1)
