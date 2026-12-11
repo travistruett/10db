@@ -1,4 +1,5 @@
 import {
+  ConflictError,
   ConversationItemKind,
   DeniedBy,
   LinearVia,
@@ -8,7 +9,6 @@ import {
   TrustSurface,
   type AccountId,
   type Effort,
-  type LinearSignInsDto,
   type Provider,
   type ProjectId,
   type SessionId,
@@ -24,6 +24,8 @@ import type { YourSessionServer } from '../sessions';
 import { buildTrustPolicy, precedentLines, sessionDevAccess } from '../trust';
 import { readReporterFacts, reporterBrief } from './reporter-brief';
 import { linearToolPrefixes, runToolNames } from './reporter-guard';
+import type { LinearSignInReads } from './reporter-reach';
+import { connectorOffNote } from './sign-in-needed';
 import {
   authorizedLinearServer,
   createLinearCommentWriter,
@@ -67,6 +69,8 @@ export interface ReporterPrepared {
   readonly sandbox: LaneSandboxSpec | null;
   /** Only the account's `mcp.linear.app` entries. */
   readonly yourMcpServers: Readonly<Record<string, YourSessionServer>>;
+  /** The claude.ai connectors off for the project, as every session's. */
+  readonly claudeConnectorsOff: readonly string[];
   readonly credentialsExpireAt: string | null;
   track(pid: number): void;
   release(): Promise<void>;
@@ -77,7 +81,7 @@ export interface ReporterHooksDeps {
   readonly log: Logger;
   readonly mcp: { readonly url: string };
   readonly runs: LinearReporterRuns & Pick<LinearReporter, 'verdict' | 'toolResult'>;
-  readonly signIns: { list(): Promise<LinearSignInsDto> };
+  readonly signIns: LinearSignInReads;
   /** How 10db writes a comment through a Linear server it can sign in to; the production way when absent. */
   readonly commentWriter?: (server: {
     readonly url: string;
@@ -129,9 +133,12 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
     });
     try {
       // The claude.ai connector is loaded only on a plan whose Linear is one, or whose connector list is unread.
-      const row = (await deps.signIns.list()).rows.find(
+      const row = (await deps.signIns.list(conv.projectId)).rows.find(
         (r) => r.accountId === launch.account.accountId,
       );
+      // Switched off since the pickup: a run with no Linear would read as signed out.
+      if (row?.connectorOff === true && Object.keys(prepared.yourMcpServers).length === 0)
+        throw new ConflictError(connectorOffNote(row.accountLabel));
       const connector =
         usesClaudeAiConnectors(harness, launch.account.kind) &&
         row !== undefined &&
@@ -209,6 +216,9 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
           projectMcpServers: {},
           yourMcpServers: prepared.yourMcpServers,
           claudeConnectors: connector,
+          claudeConnectorsOff: prepared.claudeConnectorsOff,
+          // The builder bound Linear to this project; a repo turning connectors off is about its work sessions.
+          claudeConnectorsDespiteRepo: true,
           canUseTool: () =>
             Promise.resolve({ behavior: 'deny', message: NOTHING_TO_ASK, by: DeniedBy.TenDb }),
           preToolUse: (req) => deps.runs.verdict(start.sessionId, req),

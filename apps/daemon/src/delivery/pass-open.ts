@@ -38,10 +38,12 @@ import {
   getProject,
   getTask,
   getWorkstreamRow,
+  insertBuilderMessage,
   insertPass,
   insertPassPageTask,
   insertWholeProjectTask,
   linkChatToTask,
+  listPassTasks,
   storeHandedTo,
   markTasksMadeByPass,
   passHoldingTask,
@@ -82,6 +84,12 @@ export interface PassOpenInput {
     readonly chatId: ChatId;
     readonly acceptanceCriteria?: readonly string[];
   };
+  /**
+   * Each page's first turn starts from a message, written with the pass: `firstMessage`, else the task's
+   * description. A page the open made a task for from a page name has none, so it waits for the builder's
+   * first word. Absent, nothing is sent.
+   */
+  readonly send?: { readonly firstMessage: string | undefined };
 }
 
 /** What a put-back of a task's saved work did: the files it wrote, and those it left and named. */
@@ -330,6 +338,7 @@ export async function openPass(
       stackOn(w, id, target);
       const leaseExpiresAt = new Date(ctx.clock.now().getTime() + deps.leaseMs).toISOString();
       const waiting = startPassTasks(w, project, id, inserted.batch.id, pageTasks, leaseExpiresAt);
+      if (input.send) sendFirstMessages(w, id, input.send.firstMessage);
       return { ...inserted, waiting };
     });
     ctx.logger.info(
@@ -341,6 +350,18 @@ export async function openPass(
       batch: written.batch,
       waiting: written.waiting,
     };
+  }
+}
+
+/** Writes the message each page of the pass starts from (`PassOpenInput.send`), in the caller's write. */
+function sendFirstMessages(
+  w: WriteContext,
+  passId: PassId,
+  firstMessage: string | undefined,
+): void {
+  for (const task of listPassTasks(w.tx, passId)) {
+    const body = firstMessage ?? task.description;
+    if (body.trim() !== '') insertBuilderMessage(w, task.id, { body, files: [] });
   }
 }
 

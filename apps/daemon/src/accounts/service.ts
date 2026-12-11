@@ -171,6 +171,8 @@ export function createAccountService(deps: {
   /** The one sign-in in progress, or being started, across all accounts. */
   let connecting: ConnectSlot | null = null;
   let stopping = false;
+  /** Aborted as the daemon stops, so a sign-in still starting is given up rather than waited out. */
+  const shutdown = new AbortController();
 
   const pauses = (): AccountPauseDto[] =>
     listAccounts(db, { includeArchived: true }).flatMap((account) => {
@@ -392,6 +394,7 @@ export function createAccountService(deps: {
           harness: signInHarnessOf(row.kind),
           cwd: deps.dataDir,
           env: launch.env,
+          signal: shutdown.signal,
         });
       } catch (error) {
         connecting = null;
@@ -454,7 +457,8 @@ export function createAccountService(deps: {
       const slot = connecting;
       if (slot === null) return;
       slot.endedBy ??= 'shutdown';
-      // A sign-in still starting is cancelled by `connect` the moment it has started.
+      shutdown.abort();
+      // A start that answers anyway is cancelled by `connect` the moment it has started.
       await slot.login?.cancel();
       await slot.over;
     },

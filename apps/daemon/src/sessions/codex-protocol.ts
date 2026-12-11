@@ -100,6 +100,22 @@ export const HooksListResponse = z.looseObject({
 /** `skills/extraRoots/set` answers an empty object (0.167.0's `SkillsExtraRootsSetResponse`). */
 export const SkillsExtraRootsResponse = z.looseObject({});
 
+/** `skills/list`: each skill by the name Codex gives it and the real path of its `SKILL.md`. */
+export const SkillsListResponse = z.looseObject({
+  data: z.array(
+    z.looseObject({
+      skills: z.array(
+        z.looseObject({
+          name: z.string(),
+          path: z.string(),
+          scope: z.string(),
+          enabled: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+});
+
 export const ThreadResponse = z.looseObject({
   thread: z.looseObject({ id: z.string() }),
   model: z.string(),

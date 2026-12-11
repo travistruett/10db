@@ -68,8 +68,13 @@ export const YourMcpServerDto = z.strictObject({
   /** The tool filters an approval covers, as `config.toml` sets them: null where no allow list is set. */
   enabledTools: z.array(z.string()).nullable(),
   disabledTools: z.array(z.string()),
-  /** A remote server's `oauth` block as text, which an approval covers: its keys and values, or none. */
+  /**
+   * A remote server's sign-in settings as text, which an approval covers: a `~/.claude.json` `oauth` block, or
+   * `config.toml`'s public client keys, scopes and resource. Never a client secret.
+   */
   oauth: z.array(McpConfigEntry),
+  /** The sign-in settings the server's file sets that Codex sessions don't get, by name: never a value. */
+  codexUnused: z.array(z.string()),
   /** A remote server with no header and no bearer token, which likely signs in with OAuth. */
   sendsNoHeaders: z.boolean(),
 });

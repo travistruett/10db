@@ -405,7 +405,8 @@ export function unlinkChatFromTask(ctx: WriteContext, chatId: ChatId, taskId: Ta
 
 /**
  * Stores the notice that Do It handed the chat's work to a task, in the caller's write, and with `closeTab`
- * takes the chat's tab away, since the task's tab takes its place. Stored once per task.
+ * takes the chat's tab away, since the task's tab takes its place. Once per task: with the notice already
+ * stored it changes nothing, so a tab the builder reopened stays open.
  */
 export function storeHandedTo(
   ctx: WriteContext,
@@ -419,12 +420,12 @@ export function storeHandedTo(
     const parsed = HandedToNotice.safeParse(item.body);
     return parsed.success && parsed.data.taskId === notice.taskId;
   });
-  if (!stored)
-    insertItem(ctx, row.conversationId, {
-      author: ConversationItemAuthor.System,
-      kind: ConversationItemKind.Notice,
-      body: notice,
-    });
+  if (stored) return;
+  insertItem(ctx, row.conversationId, {
+    author: ConversationItemAuthor.System,
+    kind: ConversationItemKind.Notice,
+    body: notice,
+  });
   if (closeTab) placeTab(ctx, chatId, null);
   changed(ctx, row);
 }

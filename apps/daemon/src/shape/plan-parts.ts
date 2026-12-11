@@ -125,12 +125,11 @@ export interface PlanIntake {
 export interface PlanParts {
   /** Appended to the chat's system prompt: Shape's prompt rewritten (no read-only, no Propose). */
   systemPrompt(agentModels: readonly string[], subagents: boolean, web: boolean): string;
-  /** 10db's planning agents, named `tendb-*`; {} without subagents; no researcher without the web. */
-  agents(
-    sandboxed: boolean,
-    subagents: boolean,
-    web: boolean,
-  ): Readonly<Record<string, ShapeAgentDefinition>>;
+  /**
+   * 10db's planning agents, named `tendb-*`; {} without subagents. No web researcher: a chat's web is the
+   * session's own, where its judge lets it reach the web at all.
+   */
+  agents(sandboxed: boolean, subagents: boolean): Readonly<Record<string, ShapeAgentDefinition>>;
   /** The plan's folder, made if missing, which the session reads as it reads its chat folder. */
   filesDir(shapeId: ShapeId): string;
   /**
@@ -408,13 +407,12 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
   return {
     systemPrompt: shapeSystemPrompt,
 
-    agents(sandboxed, subagents, web) {
+    agents(sandboxed, subagents) {
       if (!subagents) return {};
       const { agents } = shapeToolset(sandboxed);
-      // The researcher is the only agent that reaches the web: without the web it has nothing to do.
-      return web
-        ? agents
-        : Object.fromEntries(Object.entries(agents).filter(([name]) => name !== PLAN_RESEARCHER));
+      return Object.fromEntries(
+        Object.entries(agents).filter(([name]) => name !== PLAN_RESEARCHER),
+      );
     },
 
     filesDir(shapeId) {

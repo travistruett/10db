@@ -20,6 +20,7 @@ import {
   deleteTrustGrant,
   getAccountRow,
   getProject,
+  listActiveProjects,
   listProjects,
   listTrustGrants,
 } from '@10db/db';
@@ -44,7 +45,7 @@ import {
   type LaneSandbox,
   type SetupInput,
 } from '../sandbox';
-import type { AgentAdapter } from '../sessions';
+import { repoTurnsConnectorsOff, type AgentAdapter } from '../sessions';
 import {
   findBuilderSkills,
   InstalledPluginsError,
@@ -53,6 +54,7 @@ import {
   planYourMcp,
   readInstalledPlugins,
   readYourMcpConfig,
+  yourMcpForSession,
   yourMcpServerDtos,
   type InstalledPlugin,
   type YourMcpPlan,
@@ -141,8 +143,12 @@ export function createTrustServices(deps: {
 }): TrustServices & {
   /** The builder's servers as a session on the app-wide switches would plan them. */
   readonly appMcpPlan: () => YourMcpPlan;
+  /** The app-wide plan, then each project's plan whose trust overrides could make it differ, read now. */
+  readonly signInPlans: () => readonly YourMcpPlan[];
   /** The builder's servers as a project's sessions would see them, on its effective switches, read now. */
   readonly projectMcpServers: (projectId: ProjectId) => ProjectMcpServers;
+  /** The claude.ai connectors a project's sessions leave out, read now. */
+  readonly connectorsOff: (projectId: ProjectId) => readonly string[];
 } {
   const db = deps.state.db;
   const onInvalid = warnInvalidTrust(deps.log);
@@ -182,17 +188,23 @@ export function createTrustServices(deps: {
     return { servers, fileProblems, entries, approvals };
   };
 
-  const projectMcpServers = (projectId: ProjectId): ProjectMcpServers => {
+  /** The builder's servers planned on a project's effective switches, read now. */
+  const projectPlan = (projectId: ProjectId) => {
     const switches = trustSwitchesFor(db, projectId, onInvalid);
-    const { servers, entries, approvals } = yourServers(switches);
+    const read = yourServers(switches);
     const plan = planYourMcp({
-      entries,
+      entries: read.entries,
       switches,
-      approvals,
+      approvals: read.approvals,
       projectServerNames: [],
       loginEnv: deps.loginEnv(),
       localBinding: getProject(db, projectId).sandboxLoopback,
     });
+    return { ...read, switches, plan };
+  };
+
+  const projectMcpServers = (projectId: ProjectId): ProjectMcpServers => {
+    const { switches, servers, entries, plan } = projectPlan(projectId);
     const used = new Set(entries.flatMap((e) => (e.pluginId === null ? [] : [e.pluginId])));
     const off = installedPlugins(deps.builderHome).filter((plugin) => !used.has(plugin.id));
     const offEntries =
@@ -232,6 +244,15 @@ export function createTrustServices(deps: {
       localBinding: listProjects(db).some((project) => project.sandboxLoopback),
     });
   };
+
+  // A project without overrides plans as the app does, so only the projects with some are read again.
+  // An archived project starts no session, so its override adds no row.
+  const signInPlans = (): readonly YourMcpPlan[] => [
+    appMcpPlan(),
+    ...listActiveProjects(db)
+      .filter((project) => Object.keys(projectTrustOverrides(db, project.id, onInvalid)).length > 0)
+      .map((project) => projectPlan(project.id).plan),
+  ];
 
   /** Said above the servers when the builder's shell points Claude Code or Codex somewhere else. */
   const mcpNotice = (): string | null => {
@@ -299,7 +320,7 @@ export function createTrustServices(deps: {
             leftOut: [],
           }
         : await deps.laneSandbox.judgeSetup(project, plan.input, checkouts);
-    // A harness that inlines skills gets a plugin's skills as text, so the preview names a plugin as its skills only.
+    // A harness that inlines skills gets a plugin's skills and commands as text, so the preview names them alone.
     const skillsOnly =
       HARNESS_TRAITS[requireProjectHarness(project, getAccountRow(db, project.accountId))]
         .skills === 'inline';
@@ -323,29 +344,47 @@ export function createTrustServices(deps: {
         })),
       ],
       plugins: judged.loaded.plugins.map((id) => ({
-        what: skillsOnly ? `${id} (its skills only)` : id,
+        what: skillsOnly ? `${id} (its skills and commands)` : id,
         from: 'yourPlugins' as const,
       })),
       leftOut: [...planned, ...refused],
     };
   };
 
-  /** The connectors the project's account last read; null on an account that has none or before a read. */
-  const connectorNames = (projectId: ProjectId): string[] | null => {
+  /** The project's account as its connectors are read, or null when it has none. */
+  const connectorAccount = (projectId: ProjectId) => {
     const project = getProject(db, projectId);
     const account = getAccountRow(db, project.accountId);
     const harness = projectHarness(project, account);
     if (harness === null || !usesClaudeAiConnectors(harness, account.kind)) return null;
-    const names = deps.adapter.cachedConnectorNames?.({
-      id: account.id,
-      kind: account.kind,
-      harness,
-    });
+    return { id: account.id, kind: account.kind, harness };
+  };
+
+  /** The connectors the project's account last read; null on an account that has none or before a read. */
+  const connectorNames = (projectId: ProjectId): string[] | null => {
+    const account = connectorAccount(projectId);
+    if (account === null) return null;
+    const names = deps.adapter.cachedConnectorNames?.(account);
     return names === undefined || names === null ? null : [...names].sort();
   };
 
+  /** Those of `names` the builder's Claude Code has off for the project. */
+  const offInClaude = (projectId: ProjectId, names: readonly string[]): string[] => {
+    if (names.length === 0) return [];
+    const off = new Set(
+      readYourMcpConfig({
+        home: deps.builderHome,
+        laneWritable: writableRoots().map((root) => root.path),
+        plugins: [],
+        projectPath: getProject(db, projectId).repoPath,
+      }).connectorsOffInClaude,
+    );
+    return names.filter((name) => off.has(name));
+  };
+
   const projectTrust = async (projectId: ProjectId): Promise<ProjectTrustDto> => {
-    getProject(db, projectId);
+    const { repoPath } = getProject(db, projectId);
+    const connectors = connectorNames(projectId);
     const effective = trustSwitchesFor(db, projectId, onInvalid);
     return {
       overrides: projectTrustOverrides(db, projectId, onInvalid),
@@ -354,7 +393,9 @@ export function createTrustServices(deps: {
       skills: [
         ...new Set(findBuilderSkills(deps.builderHome, () => true).folders.map((s) => s.name)),
       ],
-      connectors: connectorNames(projectId),
+      connectors,
+      connectorsOffInClaude: offInClaude(projectId, connectors ?? []),
+      connectorsOffByRepo: connectorAccount(projectId) !== null && repoTurnsConnectorsOff(repoPath),
     };
   };
 
@@ -370,9 +411,30 @@ export function createTrustServices(deps: {
     };
   };
 
+  /** As a session plans them; no server or plugin of the builder's bears on the list. */
+  const connectorsOff = (projectId: ProjectId): readonly string[] =>
+    yourMcpForSession({
+      db,
+      home: deps.builderHome,
+      projectId,
+      projectServerNames: [],
+      loginEnv: {},
+      laneWritable: writableRoots().map((root) => root.path),
+      localBinding: false,
+      plugins: [],
+      onInvalid: (stored) => {
+        deps.log.warn(
+          { stored },
+          'a stored MCP approvals or switch value is not a shape 10db reads',
+        );
+      },
+    }).connectorsOff;
+
   return {
     appMcpPlan,
+    signInPlans,
     projectMcpServers,
+    connectorsOff,
     trustSettings,
     async setTrustSwitches(switches) {
       deps.state.write((ctx) => {

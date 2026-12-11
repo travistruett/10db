@@ -566,6 +566,20 @@ describe('a chat with a plan', () => {
       'deny',
     ],
     ['the main session proposes', mcp('propose_plan'), 'allow'],
+    [
+      "the session launches a builder's plugin agent",
+      {
+        toolName: 'Agent',
+        input: { subagent_type: 'figma:design-check', prompt: 'x' },
+        agentType: undefined,
+      },
+      'allow',
+    ],
+    [
+      "a builder's plugin agent cannot report",
+      mcp('report_finding', { agentId: 'a1', agentType: 'figma:design-check' }),
+      'deny',
+    ],
   ] as const)('%s', (_name, call, decision) => {
     const verdict = judgeChatCall(call, withPlan());
     expect(verdict.decision).toBe(decision);

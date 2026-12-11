@@ -13,3 +13,6 @@ export { isLoopRun, loopLinkHolderOf, queueIssueCheck } from './loop';
 export { rereadLoopRuns } from './loop-reread';
 export { linkableTask, subscribeIssueMatches, worksFromLinear } from './issue-match-events';
 export { isLaneLinearRead, isLinearServer, laneLinearPrefixes } from './lane-reads';
+export { isLinearConnector } from './reporter-guard';
+export type { LinearSignInRow } from './reporter-reach';
+export { connectorOffNote } from './sign-in-needed';

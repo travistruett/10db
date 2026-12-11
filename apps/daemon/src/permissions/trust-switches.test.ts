@@ -35,6 +35,8 @@ describe('trust switches', () => {
       plugins: { 'p@m': false },
       yourMcpServers: false,
       mcpServers: { [github]: false },
+      skills: { debugging: false },
+      connectors: { 'claude.ai Gmail': false },
     };
     test.store.write((ctx) => {
       setAppTrustSwitches(ctx, set);

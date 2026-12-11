@@ -87,6 +87,7 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
       'vercel.json': JSON.stringify({ alias: ['app.acme-prod.dev'] }, null, 2),
       '.claude/skills/deploy/SKILL.md':
         '---\nname: deploy\ndescription: Ships the app\n---\nShip it.\n',
+      '.claude/settings.json': JSON.stringify({ disableClaudeAiConnectors: true }),
       // Results are local output a project keeps out of git, as ampsio does.
       '.gitignore': 'evals/reports/\n',
       'evals/ingest/mapping.py': 'DATASET = None\n',
@@ -108,6 +109,11 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
     page
       .getByRole('list', { name: 'Project Skills, Commands and Agents items' })
       .getByText('project:deploy'),
+  ).toBeVisible();
+
+  // The repo turns claude.ai connectors off, and the connectors card says so.
+  await expect(
+    page.getByRole('main').getByText('its .claude/settings.json sets disableClaudeAiConnectors'),
   ).toBeVisible();
 
   // Production: a proposal with its source, added with one click.

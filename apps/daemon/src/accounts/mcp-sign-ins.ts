@@ -74,25 +74,31 @@ function sendsAuthorization(headers: Readonly<Record<string, string>> | null): b
   );
 }
 
-/** The planned servers a sign-in can matter for: remote ones that send no Authorization header, in plan order. */
-function signInCandidates(plan: Pick<YourMcpPlan, 'remote'>): SignInCandidate[] {
-  return Object.entries(plan.remote).flatMap(([name, remote]) =>
-    !sendsAuthorization(remote.headers)
-      ? [
-          {
-            key: remote.key,
-            name,
-            url: remote.url,
-            server: {
-              connect: { type: remote.type, url: remote.url, headers: remote.headers },
-              claudeName: remote.claudeName,
-              claudeOAuth: remote.oauth,
-              codex: remote.codex,
-            },
-          },
-        ]
-      : [],
-  );
+/**
+ * The planned servers a sign-in can matter for: remote ones that send no Authorization header, from every plan
+ * in order, each key once as its first plan has it. A server named like one already listed under another key is
+ * left out, since an agent reports sign-in states by name.
+ */
+function signInCandidates(plans: readonly Pick<YourMcpPlan, 'remote'>[]): SignInCandidate[] {
+  const candidates: SignInCandidate[] = [];
+  for (const plan of plans) {
+    for (const [name, remote] of Object.entries(plan.remote)) {
+      if (sendsAuthorization(remote.headers)) continue;
+      if (candidates.some((c) => c.key === remote.key || c.name === name)) continue;
+      candidates.push({
+        key: remote.key,
+        name,
+        url: remote.url,
+        server: {
+          connect: { type: remote.type, url: remote.url, headers: remote.headers },
+          claudeName: remote.claudeName,
+          claudeOAuth: remote.oauth,
+          codex: remote.codex,
+        },
+      });
+    }
+  }
+  return candidates;
 }
 
 /** A claude.ai connector account of the stored rows. */
@@ -127,8 +133,8 @@ export function createMcpSignIns(deps: {
   readonly adapter: Pick<AgentAdapter, 'startMcpSignIn' | 'mcpAuthStatus'>;
   readonly launcher: Pick<Launcher, 'probe' | 'loginConfigDir'>;
   readonly clock: Clock;
-  /** The builder's servers as a session on the app's switches would get them. */
-  readonly plan: () => YourMcpPlan;
+  /** The builder's servers as a session on the app's switches, or on any project's override, would get them; the app's first. */
+  readonly plans: () => readonly YourMcpPlan[];
   readonly logger: Pick<Logger, 'warn'>;
 }): McpSignIns {
   const db = deps.state.db;
@@ -141,10 +147,13 @@ export function createMcpSignIns(deps: {
     { readonly at: number; readonly read: Read; readonly asked: string }
   >();
   const inFlight = new Map<AccountId, { readonly asked: string; readonly read: Promise<Read> }>();
-  /** Bumped when an account's sign-in ends, so a read that began before it is not kept. */
+  /** Bumped when an account's sign-in ends, so a read that began before it is neither kept nor shown. */
   const generation = new Map<AccountId, number>();
+  const generationOf = (accountId: AccountId): number => generation.get(accountId) ?? 0;
   /** Sign-in starts that have not yet answered; shutdown waits for them. */
   const starting = new Set<Promise<unknown>>();
+  /** Aborted as the daemon stops: a start that has not answered is given up, and no more reads begin. */
+  const shutdown = new AbortController();
 
   const emit = (accountId: AccountId, key: YourMcpServerKey, state: McpSignInState): void => {
     const data: McpSignInChangedData = { accountId, key, state };
@@ -162,6 +171,7 @@ export function createMcpSignIns(deps: {
     accountId: AccountId,
     candidates: readonly SignInCandidate[],
   ): Promise<Read> => {
+    if (shutdown.signal.aborted) return { kind: 'unreadable', message: UNREADABLE };
     const row = findAccountRow(db, accountId);
     if (row === undefined) return { kind: 'unreadable', message: UNREADABLE };
     const harness = harnessesOf(row.kind)[0];
@@ -216,12 +226,12 @@ export function createMcpSignIns(deps: {
       return Promise.resolve(cached.read);
     const running = inFlight.get(accountId);
     if (running?.asked === asked) return running.read;
-    const began = generation.get(accountId) ?? 0;
+    const began = generationOf(accountId);
     const started = readStatus(accountId, candidates)
       .then((read) => {
         // A failure is not kept, and neither is a read that began before a sign-in ended: it may show the
         // server signed out after it signed in.
-        if (read.kind === 'read' && (generation.get(accountId) ?? 0) === began)
+        if (read.kind === 'read' && generationOf(accountId) === began)
           cache.set(accountId, { at: now, read, asked });
         return read;
       })
@@ -259,7 +269,7 @@ export function createMcpSignIns(deps: {
     });
 
   const list = async (): Promise<McpSignInsDto> => {
-    const candidates = signInCandidates(deps.plan());
+    const candidates = signInCandidates(deps.plans());
     const accounts = listAccounts(db);
     if (candidates.length === 0)
       return { rows: [], terminal: [], candidates: [], ownClaudeCode: [] };
@@ -274,12 +284,24 @@ export function createMcpSignIns(deps: {
         { account, candidates: candidates.filter((c) => harnessReadsServer(harness, c.key)) },
       ];
     });
-    const reads = await Promise.all(
-      driven.map(({ account, candidates: seen }) => statusOf(account.id, seen)),
-    );
+    // A sign-in can end while any account's read is out; that account is read again, or its row would read
+    // as it did before. Nothing awaits between the last check and the rows.
+    const taken = new Map<AccountId, { readonly began: number; readonly read: Read }>();
+    let stale = driven;
+    while (stale.length > 0) {
+      await Promise.all(
+        stale.map(async ({ account, candidates: seen }) => {
+          const began = generationOf(account.id);
+          taken.set(account.id, { began, read: await statusOf(account.id, seen) });
+        }),
+      );
+      stale = driven.filter(
+        ({ account }) => taken.get(account.id)?.began !== generationOf(account.id),
+      );
+    }
     return {
-      rows: driven.flatMap(({ account, candidates: seen }, index) => {
-        const read = reads[index];
+      rows: driven.flatMap(({ account, candidates: seen }) => {
+        const read = taken.get(account.id)?.read;
         return read === undefined ? [] : rowsFor(account, seen, read);
       }),
       terminal: accounts.flatMap((account) =>
@@ -314,7 +336,7 @@ export function createMcpSignIns(deps: {
     if (slots.get(id) !== slot) return;
     cache.delete(accountId);
     inFlight.delete(accountId);
-    generation.set(accountId, (generation.get(accountId) ?? 0) + 1);
+    generation.set(accountId, generationOf(accountId) + 1);
     if (outcome.ok) {
       slots.delete(id);
       emit(accountId, key, McpSignInState.SignedIn);
@@ -331,7 +353,7 @@ export function createMcpSignIns(deps: {
     if (account === undefined || account.archived)
       throw new NotFoundError('account', input.accountId);
     const harness = harnessesOf(account.kind)[0];
-    const candidate = signInCandidates(deps.plan()).find((c) => c.key === input.key);
+    const candidate = signInCandidates(deps.plans()).find((c) => c.key === input.key);
     if (candidate === undefined) throw new NotFoundError('mcp server', input.key);
     if (harness === undefined || !drivenBy10db(harness))
       throw new ConflictError(
@@ -369,6 +391,7 @@ export function createMcpSignIns(deps: {
           env,
           name: candidate.name,
           server: candidate.server,
+          signal: shutdown.signal,
         });
         if (slots.get(id) !== slot) {
           // The daemon is stopping: nothing is left waiting on the browser.
@@ -406,12 +429,16 @@ export function createMcpSignIns(deps: {
         ([, slot]) => slot.state === McpSignInState.SigningIn,
       );
       for (const [id] of stopping) slots.delete(id);
+      shutdown.abort();
       cache.clear();
-      for (const [, slot] of stopping) {
-        await slot.handle?.cancel();
-        emit(slot.accountId, slot.key, McpSignInState.NotSignedIn);
-      }
-      // A start that has not answered cancels its own sign-in when it finds its slot gone.
+      // Together, so a quit waits one process's stop and not one after another.
+      await Promise.all(
+        stopping.map(async ([, slot]) => {
+          await slot.handle?.cancel();
+          emit(slot.accountId, slot.key, McpSignInState.NotSignedIn);
+        }),
+      );
+      // A start that answers anyway cancels its own sign-in when it finds its slot gone.
       await Promise.all([...starting]);
     },
   };

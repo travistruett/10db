@@ -64,7 +64,7 @@ export interface YourMcpPlan {
   readonly leftOut: readonly LeftOut[];
   /** Whether the session takes the builder's claude.ai connectors: the same switch as the servers. */
   readonly connectorsOn: boolean;
-  /** The connectors, by the name Claude Code reports, the builder turned off for the project. */
+  /** The connectors, by the name Claude Code reports, off for the project in Settings › Trust or Claude Code. */
   readonly connectorsOff: readonly string[];
 }
 
@@ -257,13 +257,20 @@ export function planYourMcp(args: {
   readonly loginEnv: Readonly<Record<string, string>>;
   /** Whether the session's sandbox lets commands bind local ports: the project's loopback switch. */
   readonly localBinding: boolean;
+  /** The names Claude Code has off for the project (`readYourMcpConfig`). */
+  readonly connectorsOffInClaude?: readonly string[];
 }): YourMcpPlan {
   const stdio: Record<string, YourStdioPlan> = {};
   const remote: Record<string, YourRemotePlan> = {};
   const leftOut: LeftOut[] = [];
   if (!args.switches.yourMcpServers)
     return { stdio, remote, leftOut, connectorsOn: false, connectorsOff: [] };
-  const connectorsOff = Object.entries(args.switches.connectors)
+  // A switch in Settings › Trust wins over Claude Code's own list.
+  const connectorSwitches = {
+    ...Object.fromEntries((args.connectorsOffInClaude ?? []).map((name) => [name, false])),
+    ...args.switches.connectors,
+  };
+  const connectorsOff = Object.entries(connectorSwitches)
     .filter(([, on]) => !on)
     .map(([name]) => name);
   const taken = new Map<string, YourMcpEntry>();

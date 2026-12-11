@@ -36,6 +36,7 @@ import { laneFilesystemEntries } from './codex-lane-permissions';
 import { CODEX_MCP_STATUS_BOUND_MS, McpAuthState, readCodexMcpAuth } from './codex-mcp-auth';
 import { refusedToolCalls } from './codex-refused-calls';
 import { codexMcpResult } from './codex-tool-calls';
+import { NO_REPEATED_SKILLS, repeatedSkills, type RepeatedSkills } from './codex-skill-names';
 import {
   createTurnState,
   hasKnownShape,
@@ -59,6 +60,7 @@ import {
   SERVER_REQUEST_RESOLVED,
   ServerRequestResolved,
   SkillsExtraRootsResponse,
+  SkillsListResponse,
   ThreadResponse,
   TurnCompleted,
   TurnStarted,
@@ -572,9 +574,13 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     error.code !== CLIENT_ERROR_CODE &&
     refusesModel(error.message);
 
+  /** The skills the thread turns off for sharing a name, read once the roots are set. */
+  let repeated: RepeatedSkills = NO_REPEATED_SKILLS;
+
   /**
    * The setup's skill folders, listed by this session's own app-server before its thread starts (live
-   * check L4: `skills.config` adds no folders). A root Codex refuses ends the start with no prompt.
+   * check L4: `skills.config` adds no folders). A root Codex refuses ends the start with no prompt; a
+   * list it won't give leaves every skill on.
    */
   const setSkillRoots = async (): Promise<void> => {
     const roots = spec.setup?.skillRoots ?? [];
@@ -585,6 +591,20 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       if (error instanceof StdioRpcError || error instanceof CallTimeout)
         throw sandboxRefused("Codex refused the session's skill folders.");
       throw error;
+    }
+    try {
+      const listed = await ask(
+        'skills/list',
+        { cwds: [spec.cwd], forceReload: true },
+        SkillsListResponse,
+      );
+      repeated = repeatedSkills(listed, roots);
+    } catch (error) {
+      if (!(error instanceof StdioRpcError || error instanceof CallTimeout)) throw error;
+      log.warn(
+        { why: howItFailed(error) },
+        'codex did not list its skills; two of one name may both show',
+      );
     }
   };
 
@@ -628,7 +648,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       ...approvals,
       // A Full access chat's thread runs Codex's own full-access mode; the home's lane profile gives way to it.
       ...(fullAccess ? { sandbox: FULL_ACCESS_SANDBOX } : {}),
-      config: codexThreadConfig(at, secretFiles, knownFeatures),
+      config: codexThreadConfig(at, secretFiles, knownFeatures, repeated.off),
       ...(developerInstructions === null ? {} : { developerInstructions }),
     };
     // macOS's sandbox compiler has a size limit, and a profile past it runs no command: the count shows how near one is.
@@ -717,11 +737,13 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         pause(CODEX_MCP_STATUS_BOUND_MS).then((): null => null),
       ]);
       if (states === null) return [];
+      // The card is on All Projects' Trust page, not a project's, and has the server's row even when only
+      // the project's override turns it on.
       return remote
         .filter((name) => states[name] === McpAuthState.NotSignedIn)
         .map(
           (name) =>
-            `Note from 10db: ${name} isn't signed in for this account. The builder signs in to it under Settings › Trust. It is not in this session; don't look for its tools.`,
+            `Note from 10db: ${name} isn't signed in for this account. The builder signs in on its row under Settings › All Projects › Trust › Your MCP Servers. It is not in this session; don't look for its tools.`,
         );
     } catch (error) {
       if (error instanceof SessionOver) throw error;
@@ -1326,6 +1348,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         : [
             `Note from 10db: Ignore any earlier note that this session reads the whole Mac: its commands read only the project, as Codex didn't take 10db's read settings (${closedBecause}).`,
           ]),
+      ...(repeated.note === null ? [] : [repeated.note]),
       ...(await signedOutNotes(thread.thread.id)),
     ];
     // Set before the call: a prompt that may have gone out is never a start failure.

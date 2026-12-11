@@ -16,7 +16,7 @@ import { InitializeResponse } from './codex-protocol';
 import { StdioRpcError, type StdioRpc } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
 import { codexYourServers } from './codex-your-servers';
-import { stopLoginProcess } from './login-stop';
+import { stopLoginProcess, whenAborted } from './login-stop';
 import {
   LOGIN_MS,
   McpSignInError,
@@ -50,6 +50,7 @@ export const MCP_AUTH_STATUS_MS = 6_000;
 const PORT_MESSAGE =
   'Codex could not listen for the sign-in on its callback port: another program is using it. Close it and try Sign in again.';
 const NOT_FINISHED = "The sign-in didn't finish. Try Sign in again.";
+const GIVEN_UP = 'The sign-in was stopped before it started.';
 
 const ThreadStarted = z.looseObject({ thread: z.looseObject({ id: z.string().min(1) }) });
 const LoginResponse = z.looseObject({
@@ -96,7 +97,8 @@ interface OpenHome {
 /**
  * The one way status reads and sign-ins start Codex: the account's config written first, the same `HOME`
  * sessions use, `initialize`, then an ephemeral thread that carries exactly `servers`, so Codex reads and
- * signs in the same servers a session would. Rejects with an `McpSignInError`, the process closed.
+ * signs in the same servers a session would. Rejects with an `McpSignInError`, the process closed, when the
+ * start fails, takes longer than `startMs`, or `signal` aborts first.
  */
 export async function openCodexHome(
   deps: McpSignInDeps,
@@ -104,6 +106,7 @@ export async function openCodexHome(
   env: Readonly<Record<string, string>>,
   servers: Readonly<Record<string, YourSessionServer>>,
   startMs: number = START_MS,
+  signal?: AbortSignal,
 ): Promise<OpenHome> {
   const clock = deps.clock ?? systemClock;
   const { codexHome, home } = codexChildHome(env);
@@ -116,6 +119,7 @@ export async function openCodexHome(
     );
     throw new McpSignInError('The Codex folder of the account could not be prepared.');
   }
+  if (signal?.aborted === true) throw new McpSignInError(GIVEN_UP);
   const rpc = createCodexRpc(
     (deps.spawn ?? spawnAppServer)(deps.codexPath, { ...env, HOME: home }),
     deps.logger,
@@ -151,8 +155,9 @@ export async function openCodexHome(
       ThreadStarted,
     );
   })();
+  const stop = whenAborted(signal, new McpSignInError(GIVEN_UP));
   try {
-    const thread = await Promise.race([start, deadline]);
+    const thread = await Promise.race([start, deadline, stop.aborted]);
     return {
       rpc,
       call: (method, params, schema) => rpc.call(method, params, schema),
@@ -167,6 +172,7 @@ export async function openCodexHome(
     throw error;
   } finally {
     timer.cancel();
+    stop.done();
     // Whichever of the start and its deadline lost the race must not become an unhandled rejection.
     start.catch(() => undefined);
     deadline.catch(() => undefined);
@@ -215,7 +221,14 @@ export async function startCodexMcpSignIn(
 ): Promise<McpSignIn> {
   const clock = deps.clock ?? systemClock;
   const openPage = deps.openPage ?? openWithSystem;
-  const opened = await openCodexHome(deps, spec.kind, spec.env, { [spec.name]: spec.server });
+  const opened = await openCodexHome(
+    deps,
+    spec.kind,
+    spec.env,
+    { [spec.name]: spec.server },
+    START_MS,
+    spec.signal,
+  );
   const { rpc, threadId } = opened;
 
   let settled = false;
@@ -284,9 +297,10 @@ export async function startCodexMcpSignIn(
     { name: spec.name, threadId, timeoutSecs: LOGIN_MS / 1_000 },
     LoginResponse,
   );
+  const stop = whenAborted(spec.signal, new McpSignInError(GIVEN_UP));
   let answered: z.infer<typeof LoginResponse>;
   try {
-    answered = await Promise.race([request, startDeadline]);
+    answered = await Promise.race([request, startDeadline, stop.aborted]);
   } catch (error) {
     settle({ ok: false, message: 'The sign-in did not start.' });
     await outcome;
@@ -298,6 +312,7 @@ export async function startCodexMcpSignIn(
     throw error;
   } finally {
     timer.cancel();
+    stop.done();
     request.catch(() => undefined);
     startDeadline.catch(() => undefined);
   }

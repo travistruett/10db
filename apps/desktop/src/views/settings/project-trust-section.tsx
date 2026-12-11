@@ -124,6 +124,10 @@ function itemValue(
 const CONNECTORS_LINE =
   'Only Claude plan accounts have claude.ai connectors. The list shows once a Claude plan session has read it.';
 
+/** Why a repo's own setting leaves the switches with nothing to do. */
+const CONNECTORS_OFF_BY_REPO =
+  'Off in this project: its .claude/settings.json sets disableClaudeAiConnectors, so sessions here take no claude.ai connectors. Linear updates still use your Linear connector.';
+
 /** One card of Default/On/Off switches, one row per item of the builder's, all on unless turned off. */
 function ItemSwitches({
   title,
@@ -260,6 +264,8 @@ export function ProjectTrustSection({ project }: { readonly project: ProjectDto 
   const overrides = trust.data?.overrides;
   const skills = trust.data?.skills ?? [];
   const connectors = trust.data?.connectors ?? [];
+  const offInClaude = new Set(trust.data?.connectorsOffInClaude);
+  const offByRepo = trust.data?.connectorsOffByRepo === true;
   const onSet = (field: ItemRecord, key: string, value: boolean | undefined) => {
     set.mutate((saved) => withItem(saved, field, key, value));
   };
@@ -364,11 +370,15 @@ export function ProjectTrustSection({ project }: { readonly project: ProjectDto 
         )}
         <ItemSwitches
           title="Your claude.ai Connectors"
-          description={CONNECTORS_LINE}
+          description={offByRepo ? CONNECTORS_OFF_BY_REPO : CONNECTORS_LINE}
           field={ItemRecord.Connectors}
-          items={connectors.map((name) => ({ key: name, label: name }))}
+          items={connectors.map((name) => ({
+            key: name,
+            label: name,
+            ...(offInClaude.has(name) ? { line: 'Off in Claude Code.', on: false } : {}),
+          }))}
           overrides={overrides}
-          disabled={!onClaudePlan}
+          disabled={!onClaudePlan || offByRepo}
           onSet={onSet}
         />
         <RepoMcpServers projectId={project.id} />

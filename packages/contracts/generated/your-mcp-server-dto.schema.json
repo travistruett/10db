@@ -159,6 +159,12 @@
         ]
       }
     },
+    "codexUnused": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "sendsNoHeaders": {
       "type": "boolean"
     }
@@ -184,6 +190,7 @@
     "enabledTools",
     "disabledTools",
     "oauth",
+    "codexUnused",
     "sendsNoHeaders"
   ],
   "additionalProperties": false

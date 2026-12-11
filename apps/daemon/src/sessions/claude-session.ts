@@ -100,6 +100,7 @@ import { TENDB_MCP_SERVER } from './project-mcp';
 import {
   fullAccessSettingsBillingProblem,
   projectSettingsBillingProblem,
+  repoTurnsConnectorsOff,
 } from './project-settings';
 import { settleWithin } from './settle-within';
 import type { SignInCheck, SignInState } from './sign-in-check';
@@ -599,8 +600,25 @@ function signedOutText(name: string, where: McpSignInWhere): string {
     case McpSignInWhere.BuildersClaudeCode:
       return `${name} isn't signed in. Sign in to it in Claude Code: run \`claude\`, then \`/mcp\`.`;
     case McpSignInWhere.ThisAccount:
-      return `${name} isn't signed in for this account. Settings › Trust shows how to sign in.`;
+      // The card is on All Projects' Trust page, not a project's, even when only the project's override turns
+      // the server on. An account in its own config folder has no Sign In button on the server's row: the
+      // card shows the command once, below its rows.
+      return `${name} isn't signed in for this account. Settings › All Projects › Trust › Your MCP Servers shows the command that signs it in.`;
   }
+}
+
+const CONNECTORS_OFF_BY_REPO_NOTE =
+  "Note from 10db: your claude.ai connectors are off in this session: this repo's .claude/settings.json sets disableClaudeAiConnectors. Don't look for their tools.";
+
+/**
+ * Whether the repo turns off the connectors this session would have had: those 10db relays, or in Full
+ * access those Claude Code reads itself. Claude Code reads the repo's file only in some profiles, so 10db
+ * reads it for every one.
+ */
+function connectorsOffByRepo(spec: ClaudeSession['spec'], fullAccess: boolean): boolean {
+  if (spec.account.kind !== AccountKind.ClaudeSubscription) return false;
+  if (spec.claudeConnectors !== true && !fullAccess) return false;
+  return spec.claudeConnectorsDespiteRepo !== true && repoTurnsConnectorsOff(spec.cwd);
 }
 
 /**
@@ -624,7 +642,7 @@ function connectorsNote(
     ),
     ...(turnedOff.length > 0
       ? [
-          `Note from 10db: claude.ai connectors turned off in Settings › Trust: ${turnedOff.join(', ')}. They are not in this session; don't look for their tools.`,
+          `Note from 10db: claude.ai connectors turned off in Settings › Trust or Claude Code: ${turnedOff.join(', ')}. They are not in this session; don't look for their tools.`,
         ]
       : []),
   ].join('\n');
@@ -1206,8 +1224,11 @@ function startSession(
     let connectorsMissing = false;
     let connectorsRefusedPath: string | null = null;
     let connectorsTurnedOff: string[] = [];
+    // A repo that turns them off needs no read: the session takes none.
+    const offByRepo = connectorsOffByRepo(spec, fullAccess);
     // Only a plan account has a claude.ai login; a keyed one never reads connectors, whatever the flag says.
     if (
+      !offByRepo &&
       spec.claudeConnectors === true &&
       spec.account.kind === AccountKind.ClaudeSubscription &&
       opts.connectors !== undefined
@@ -1296,6 +1317,7 @@ function startSession(
             `Note from 10db: This session's commands read only the project: Claude Code didn't take 10db's read settings (${attempt.closedBecause}).`,
           ]),
       ...(repoLeftOut.length > 0 ? [rules.failedServersNote(repoLeftOut)] : []),
+      ...(offByRepo ? [CONNECTORS_OFF_BY_REPO_NOTE] : []),
       ...(connectorsMissing || connectorsNeedAuth.length > 0 || connectorsTurnedOff.length > 0
         ? [
             connectorsNote(
