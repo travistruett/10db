@@ -1211,25 +1211,35 @@ function roundSection(
       'This is round 1 of your step. List every blocking finding you can see in one rejection, each in the findings of mcp__10db__complete_step with blocking: true, so the fix can address them together. A real problem that does not block goes in findings with blocking: false. Reject if and only if at least one finding blocks.',
     ];
   }
-  const lines = [
+  const round = String(reviewRound({ earlier: earlierResults }));
+  const fixCommits =
+    fix === null
+      ? []
+      : ['', `The fix's own commits: ${fix.commits.join(', ')}; files: ${fix.files.join(', ')}.`];
+  // Filed blockers were never sent back, so this round came from something after them, such as a failed check.
+  if (latest.followUps !== undefined)
+    return [
+      '',
+      `This is round ${round} of your step. The blocking findings of your last rejection were filed as follow-up tasks, so they were not sent back and no longer block. Check only what changed since, and what those changes broke. Do not read the whole change again for new problems.`,
+      '',
+      'Filed as follow-up tasks (do not block on these):',
+      numberedBlockers(latest),
+      ...fixCommits,
+      '',
+      'Mark a blocker with `fromFix: true`, or, for a new security or data-loss problem, with `newRisk`. Anything else you see is `blocking: false`. If the changes since broke nothing, approve.',
+    ];
+  return [
     '',
-    `This is round ${String(reviewRound({ earlier: earlierResults }))} of your step: the work was sent back after your last rejection. Check only whether each earlier blocking finding is fixed, and what the fix's own changes broke. Do not read the whole change again for new problems.`,
+    `This is round ${round} of your step: the work was sent back after your last rejection. Check only whether each earlier blocking finding is fixed, and what the fix's own changes broke. Do not read the whole change again for new problems.`,
     '',
     'Blocking findings from your earlier rounds (check only these):',
     latest.findings === undefined || latest.findings.length === 0
       ? findingNotes(latest.summary)
       : numberedBlockers(latest),
-  ];
-  if (fix !== null)
-    lines.push(
-      '',
-      `The fix's own commits: ${fix.commits.join(', ')}; files: ${fix.files.join(', ')}.`,
-    );
-  lines.push(
+    ...fixCommits,
     '',
     'Mark a blocker with `earlier` (its number above), with `fromFix: true`, or, for a new security or data-loss problem, with `newRisk`. Anything else you see is `blocking: false`. If every earlier finding is fixed and the fix broke nothing, approve.',
-  );
-  return lines;
+  ];
 }
 
 /** Evidence the run could not produce is not a defect: the reviewer lists it, and the work can pass with it. */

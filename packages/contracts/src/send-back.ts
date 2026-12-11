@@ -1,5 +1,13 @@
 import { StepRole, StepStatus, Verdict } from './states';
-import type { WorkstreamStep } from './steps';
+import type { StepResult, WorkstreamStep } from './steps';
+
+/**
+ * Whether a result sends the work back: a rejection, unless its blockers were filed as follow-ups and the work
+ * went on with them.
+ */
+export function sendsBack(result: StepResult | null | undefined): boolean {
+  return result?.verdict === Verdict.Reject && result.followUps === undefined;
+}
 
 /** Where a rejection goes: a plan review back to the plan, review and QA back to the implement step. */
 export function sendBackTarget(steps: readonly WorkstreamStep[], index: number): number {
@@ -23,7 +31,7 @@ export function retryTargetAfterRejection(
     !step ||
     step.role === StepRole.Implement ||
     step.status !== StepStatus.Failed ||
-    step.result?.verdict !== Verdict.Reject
+    !sendsBack(step.result)
   )
     return null;
   const to = sendBackTarget(steps, index);

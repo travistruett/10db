@@ -17,6 +17,8 @@ export function roundVerdict(
   round: ReviewRound,
 ): { readonly label: string; readonly color: 'green' | 'orange' | 'red' } {
   if (round.result.verdict !== Verdict.Reject) return { label: 'Approved', color: 'green' };
+  if (round.result.followUps !== undefined)
+    return { label: 'Filed as Follow-Ups', color: 'orange' };
   // The step's latest result is the rejection that used up the limit; its work shipped with it open.
   const step = steps[round.stepIndex];
   const shippedAtLimit = step?.shippedAtLimit !== undefined && step.result === round.result;

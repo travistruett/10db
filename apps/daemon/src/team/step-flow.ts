@@ -1,10 +1,10 @@
 import {
   retryTargetAfterRejection,
   sendBackTarget,
+  sendsBack,
   StepRole,
   StepStatus,
   ToolAccess,
-  Verdict,
   type WorkstreamStep,
 } from '@10db/contracts';
 
@@ -43,8 +43,7 @@ export function moveAfter(steps: readonly WorkstreamStep[], index: number): Step
   if (!step) return { kind: 'done' };
   if (step.role !== StepRole.Implement) {
     if (!step.result) return { kind: 'no_result' };
-    if (step.result.verdict === Verdict.Reject)
-      return { kind: 'send_back', to: sendBackTarget(steps, index) };
+    if (sendsBack(step.result)) return { kind: 'send_back', to: sendBackTarget(steps, index) };
   }
   const to = nextStepIndex(steps, index);
   return to === -1 ? { kind: 'done' } : { kind: 'advance', to };

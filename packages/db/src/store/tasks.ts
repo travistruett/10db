@@ -615,6 +615,29 @@ export function findOpenTaskByFirstLine(
   return row?.id ?? null;
 }
 
+/** An open task of the project, other than `except`, with `criterion` among its acceptance criteria, or null. */
+export function findOpenTaskByCriterion(
+  db: DbReader,
+  projectId: ProjectId,
+  except: TaskId,
+  criterion: string,
+): { readonly id: TaskId; readonly title: string } | null {
+  const row = db
+    .select({ id: schema.tasks.id, title: schema.tasks.title })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        eq(schema.tasks.status, TaskStatus.Open),
+        ne(schema.tasks.id, except),
+        sql`EXISTS (SELECT 1 FROM json_each(${schema.tasks.acceptanceCriteria}) WHERE value = ${criterion})`,
+      ),
+    )
+    .limit(1)
+    .get();
+  return row ?? null;
+}
+
 /**
  * The title of an open or done task of the project, other than `except` and created after `after`, whose
  * acceptance criteria include every one of `criteria` word for word, or null. A cancelled task asks for

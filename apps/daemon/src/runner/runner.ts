@@ -222,6 +222,7 @@ import {
   patchWorkstream,
   setHandingOff,
   questionRoutesForTask,
+  recordJudgeOutcome,
   recordProfileOutcome,
   releaseClaim,
   releaseClaims,
@@ -291,6 +292,7 @@ import {
   isLaneLinearRead,
   isLoopRun,
   laneLinearPrefixes,
+  loopLinkHolderOf,
   snapshotSection,
   type LinearSnapshot,
 } from '../linear';
@@ -610,6 +612,13 @@ import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverag
 import { planGate, planOf, raisePlanApproval, waitsForPlanApproval } from './plan-approval';
 import { outstandingFixEvidence } from './fix-evidence';
 import { builtNothing } from './built-nothing';
+import {
+  fileFindingFollowUps,
+  FindingSortAnswer,
+  findingSortRequest,
+  sortableBlockers,
+  type FindingSort,
+} from './finding-sort';
 import { blockerLine, nothingBuiltReason } from './nothing-built';
 import {
   ACCEPTANCE_DIFF_CAP,
@@ -3223,6 +3232,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     ending: {
       readonly reason: (qaSkipped: boolean) => string;
       readonly skipQa: boolean;
+      /** Runs first inside the write that moves the run on, so what it records lands with the move. */
+      readonly record?: (ctx: WriteContext) => void;
     },
   ): Promise<'next' | 'stop'> {
     const gateless = getProject(db, started.projectId).gateCommand === null;
@@ -3242,6 +3253,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const holdAfter: { after: AfterCommit | null } = { after: null };
     const ended = opts.state.write((ctx) => {
+      ending.record?.(ctx);
       countFinished(ctx, step);
       // A warning on a watched file reaches here only when no round was left to send the work back with it. A loop
       // run raises no card: it has no builder to ask.
@@ -3355,6 +3367,69 @@ export function createRunner(opts: RunnerOptions): Runner {
       return 'stop';
     }
     return ended.outcome;
+  }
+
+  /**
+   * Asks the judge whether every blocker of a Review or QA rejection can wait for a follow-up. The sort when they
+   * can, null to send the work back, and 'stop' when a stop ended the run while it was being asked.
+   */
+  async function sortRejection(
+    id: WorkstreamId,
+    ctl: Control,
+    row: WorkstreamRow,
+    step: WorkstreamStep,
+  ): Promise<FindingSort | null | 'stop'> {
+    const blockers = sortableBlockers(step.role, step.result);
+    if (opts.judge.off || blockers.length === 0) return null;
+    // A loop issue is done only once its work reads verified, which a follow-up nobody starts never would.
+    if (isLoopRun(db, row) || loopLinkHolderOf(db, row.taskId) !== null) return null;
+    // A warning on a watched file is fixed in the lane, as an approval's is, so the builder is not asked about it.
+    const warned = warningsOnHits(
+      warningsIn(step.result?.watchpointNotes ?? []),
+      newestWatchpointRow(listEvidence(db, id))?.detail ?? null,
+    );
+    if (warned.size > 0) return null;
+    // A run with no commits has nothing to ship without its findings.
+    if (builtNothing({ role: step.role, commits: await ownCommitCount(row) })) return null;
+    const task = getTask(db, row.taskId);
+    if (!(await opts.judge.ready(JudgeDecision.FindingSort, { projectId: task.projectId })))
+      return null;
+    const asking = new AbortController();
+    ctl.acceptAbort = asking;
+    if (ctl.stopReason !== null && ctl.stopReason !== 'paused') asking.abort();
+    try {
+      const request = findingSortRequest(
+        {
+          workstreamId: id,
+          taskId: row.taskId,
+          projectId: task.projectId,
+          title: task.title,
+          description: task.description,
+          criteria: task.acceptanceCriteria,
+          blockers,
+        },
+        asking.signal,
+      );
+      const answer = await opts.judge.assess(request);
+      if (asking.signal.aborted) {
+        if (answer.kind === 'answered')
+          opts.state.write((ctx) => {
+            recordJudgeOutcome(ctx, answer.callId, JudgeOutcome.Stopped);
+          });
+        if (stopRequested(ctl) === 'cancelled') {
+          cancelNow(id, ctl.fence);
+          return 'stop';
+        }
+        return leavesStateAlone(stopRequested(ctl)) ? 'stop' : null;
+      }
+      if (answer.kind !== 'answered') return null;
+      const reading = request.read(answer.probabilities, answer.floor);
+      return reading.answer === FindingSortAnswer.FollowUp
+        ? { role: step.role, blockers, confidence: reading.confidence }
+        : null;
+    } finally {
+      ctl.acceptAbort = null;
+    }
   }
 
   /** After a read-only step's session: the next step in this lane, DONE, a rework, or a failure. */
@@ -3522,6 +3597,26 @@ export function createRunner(opts: RunnerOptions): Runner {
           );
           return 'stop';
         }
+        // Blockers that can all wait are filed as tasks, and the work goes on as an approval's would.
+        const sort = await sortRejection(id, ctl, row, step);
+        if (sort === 'stop') return 'stop';
+        if (sort !== null)
+          return finishApproved(id, ctl, row, step, {
+            reason: (qaSkipped) =>
+              `${step.role} rejected; its blocking findings were filed as follow-ups${qaSkipped ? '; QA skipped: only docs changed' : ''}`,
+            skipQa: docsOnly,
+            record: (ctx) => {
+              const followUps = fileFindingFollowUps(ctx, row.taskId, sort);
+              const current = getWorkstreamRow(ctx.tx, id);
+              patchWorkstream(ctx, id, ctl.fence, {
+                steps: current.steps.map((s, i) =>
+                  i === current.stepIndex && s.result
+                    ? { ...s, result: { ...s.result, followUps } }
+                    : s,
+                ),
+              });
+            },
+          });
         const target = row.steps[move.to];
         if (!target) return 'stop';
         // A row that fixes in the step's own session resumes it, on its own model and effort, so nothing
