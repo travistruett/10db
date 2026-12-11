@@ -74,6 +74,8 @@ const Live = z.array(
 );
 const TaskIds = z.array(z.looseObject({ id: z.string() }));
 const TaskAreas = z.array(z.looseObject({ title: z.string(), areas: z.array(z.string()) }));
+/** Titles only: the list's row for a task done and merged names no areas. */
+const TaskTitles = z.array(z.looseObject({ title: z.string() }));
 const Labelled = z.array(z.looseObject({ id: z.string(), areas: z.array(AreaDef) }));
 
 /** Setup's primary button: "Add 3 Pages" while pages are ticked, "Apply" when only settings change. */
@@ -549,7 +551,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
     headers: auth,
     maxRetries: 2,
   });
-  expect(TaskAreas.parse(await named.json()).map((task) => task.title)).toContain(
+  expect(TaskTitles.parse(await named.json()).map((task) => task.title)).toContain(
     'Loosen the padding on Settings',
   );
 
