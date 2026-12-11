@@ -100,5 +100,7 @@ export function readDescription(reply: string): PageDescription | null {
   if (!answer.success) return null;
   const headline = asHeadline(answer.data.headline);
   if (headline === '') return null;
-  return { headline, body: answer.data.body.trim().slice(0, BODY_MAX) };
+  // git refuses a commit message with a NUL byte; only the line breaks and tabs are wanted.
+  const body = answer.data.body.replace(/[^\P{Cc}\n\t]/gu, '');
+  return { headline, body: body.trim().slice(0, BODY_MAX) };
 }

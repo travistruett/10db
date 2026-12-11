@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Title } from './entities';
 import { GitObjectName } from './git-names';
 import { PassId, TaskId } from './ids';
 import { SharedSeq } from './pass-shared';
@@ -23,6 +24,8 @@ export const PassPageSignedOffData = z.object({
   landedSha: GitObjectName.nullable(),
   files: z.array(z.string()),
   sharedLanded: z.array(SharedSeq),
+  /** The title this sign-off gave the page's task; absent when it gave none. */
+  title: Title.optional(),
 });
 export type PassPageSignedOffData = z.infer<typeof PassPageSignedOffData>;
 

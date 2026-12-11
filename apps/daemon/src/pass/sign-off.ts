@@ -35,6 +35,7 @@ import {
   getWorkstreamRow,
   insertSignOffWait,
   insertSystemNotice,
+  lastSignOffTitle,
   latestPassTurn,
   listPassTasks,
   listPassesIn,
@@ -323,9 +324,15 @@ export function cancelSignOffWait(deps: PassWorkDeps, passId: PassId, taskId: Ta
   });
 }
 
-/** Whether nobody has named the page's task: it has the name its pass gave it. */
-function unnamed(db: DbReader, task: TaskDto): boolean {
-  return hasPageTaskTitle(getProject(db, task.projectId), task);
+/**
+ * Whether a sign-off may rename the page's task: it has the name its pass gave it, or the one its
+ * last sign-off to name it wrote. Any other name is the builder's own.
+ */
+function renamable(db: DbReader, task: TaskDto): boolean {
+  return (
+    hasPageTaskTitle(getProject(db, task.projectId), task) ||
+    lastSignOffTitle(db, task.projectId, task.id) === task.title
+  );
 }
 
 /**
@@ -371,12 +378,12 @@ async function pageChange(
 }
 
 /**
- * The commit message of a page's sign-off (spec §9.2, call 10): the page's name, or its description's
- * headline while nobody has named it, then what changed.
+ * The commit message of a page's sign-off (spec §9.2, call 10): its description's headline, or the
+ * task's title where the builder named it or nothing described it, then what changed.
  */
 function signOffMessage(db: DbReader, taskId: TaskId, described: PageDescription | null): string {
   const task = getTask(db, taskId);
-  const subject = described !== null && unnamed(db, task) ? described.headline : task.title;
+  const subject = described !== null && renamable(db, task) ? described.headline : task.title;
   const body = described?.body ?? '';
   return `${subject}\n\n${body === '' ? '' : `${body}\n\n`}10db-task: ${taskId}\n`;
 }
@@ -405,6 +412,8 @@ export function finishSignOff(
     readonly files: readonly string[];
     readonly shared: readonly LandedShared[];
     readonly indexStale: boolean;
+    /** The title the sign-off gives the task, which the caller writes. */
+    readonly newTitle?: string;
   },
 ): void {
   const row = getWorkstreamRow(ctx.tx, input.workstreamId);
@@ -485,6 +494,7 @@ export function finishSignOff(
       landedSha: input.landedSha,
       files: [...input.files],
       sharedLanded: input.shared.filter((s) => s.landedSha !== null).map((s) => s.seq),
+      ...(input.newTitle === undefined ? {} : { title: input.newTitle }),
     },
   });
 }
@@ -518,8 +528,11 @@ export async function signOffSteps(
     return { kind: 'not_now', reason };
   };
   if (pass === undefined || ws === null) return notNow(`${task.title} is in no pass`);
-  if (input.from === SignOffFrom.Wait && !listSignOffWaits(db).some((w) => w.taskId === task.id))
-    return { kind: 'not_now', reason: 'the sign-off no longer waits' };
+  // Whatever ended a wait (Cancel Commit, a message, a close) has said so: nothing more is written.
+  const noLongerWaits: SignOffOutcome = { kind: 'not_now', reason: 'the sign-off no longer waits' };
+  const waitEnded = (): boolean =>
+    input.from === SignOffFrom.Wait && !listSignOffWaits(db).some((w) => w.taskId === task.id);
+  if (waitEnded()) return noLongerWaits;
   const wanted = input.from === SignOffFrom.Close ? PassState.Closing : PassState.Open;
   if (pass.state !== wanted) return notNow(`the pass is ${pass.state.toLowerCase()}`);
   if (getWorkstreamRow(db, ws).state === S.Done)
@@ -533,6 +546,7 @@ export async function signOffSteps(
   // A message that came as the session stopped starts the page's next turn: nothing lands.
   if (input.from !== SignOffFrom.Close && (!isReady(db, ws, true) || messageWaits(db, task.id)))
     return notNow('the page took a message as its session stopped');
+  if (waitEnded()) return noLongerWaits;
   const others = othersNeeded(db, pass.id, task.id);
   if (others.length > 0 && input.from !== SignOffFrom.Close) {
     const hold = others[0];
@@ -559,7 +573,15 @@ export async function signOffSteps(
   // What changed is described before anything lands, since the commit is titled with it.
   const change = await pageChange(deps, pass, getTask(db, task.id));
   const described = change === null ? null : await deps.describePage(pass.projectId, change);
-  // The model takes a while: a message or an Abandon that came meanwhile still lands nothing.
+  // The model takes a while: an edit by hand made meanwhile is landed too.
+  if (change !== null) await foldHandEdits(deps, { workstreamId: ws });
+  // A wait ends here, in one write, so Cancel Commit is either heeded or no longer offered.
+  if (
+    input.from === SignOffFrom.Wait &&
+    !deps.state.write((ctx) => deleteSignOffWait(ctx, task.id))
+  )
+    return noLongerWaits;
+  // A message or an Abandon that came meanwhile still lands nothing.
   const now = getPass(db, pass.id).state;
   if (now !== wanted) return notNow(`the pass is ${now.toLowerCase()}`);
   if (input.from !== SignOffFrom.Close && (!isReady(db, ws, true) || messageWaits(db, task.id)))
@@ -627,6 +649,13 @@ export async function signOffSteps(
       reopenReady(ctx, ws);
       return reason;
     }
+    // A name the builder gave the task, before or during the sign-off, is kept.
+    const signed = getTask(ctx.tx, task.id);
+    const title = Title.safeParse(name);
+    const newTitle =
+      title.success && title.data !== signed.title && renamable(ctx.tx, signed)
+        ? title.data
+        : undefined;
     finishSignOff(ctx, {
       passId: pass.id,
       taskId: task.id,
@@ -635,12 +664,9 @@ export async function signOffSteps(
       files,
       shared,
       indexStale,
+      ...(newTitle === undefined ? {} : { newTitle }),
     });
-    // A name the builder gave the task, before or during the sign-off, is kept.
-    const signed = getTask(ctx.tx, task.id);
-    const title = Title.safeParse(name);
-    if (title.success && title.data !== signed.title && unnamed(ctx.tx, signed))
-      patchTask(ctx, task.id, { title: title.data });
+    if (newTitle !== undefined) patchTask(ctx, task.id, { title: newTitle });
     return null;
   });
   // A branch the sign-off moved, its own commit or a shared change, is pushed to the pass's open pull
