@@ -50,7 +50,7 @@ export function OpenTheApp({ project }: { readonly project: ProjectViewDto }) {
       await openPreview({
         projectId: project.id,
         appUrl,
-        route: '/',
+        route: opened.route,
         taskId: null,
         pageLabel: project.name,
         repoPath: project.repoPath,

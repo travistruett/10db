@@ -60,7 +60,7 @@ export function createProjectApp(deps: {
             signedIn: opened.signedIn,
             copyId: opened.copyId,
             signedOutBecause: opened.signedOutBecause,
-            route: null,
+            route: '/',
           }
         : { ok: false, problem: opened.problem, ask: opened.ask };
     },
