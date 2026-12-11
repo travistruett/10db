@@ -54,6 +54,7 @@ import { appendRevision } from './revisions';
 import {
   bundleStatement,
   changedFields,
+  headlined,
   parsedGoal,
   restateAsTask,
   restateInGoal,
@@ -180,7 +181,8 @@ interface ProposalPlan {
 /** A JSON value from a parsed proposal body: zod answered plain JSON for JSON input. */
 const asJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 
-function taskFields(task: BundleTask, numbering: Numbering) {
+function taskFields(stated: BundleTask, numbering: Numbering) {
+  const task = headlined(stated);
   return {
     key: task.key,
     title: task.title,
@@ -369,7 +371,8 @@ function planProposals(
    * goes to a `change_task` when it can, and the rest is named once in what was left alone.
    */
   const converted = (task: BundleTask, was: ConvertedTask, goal: BundleGoal | null): void => {
-    const now = bundleStatement(task, task.planRef ? translated(task.planRef, numbering) : null);
+    const planRef = task.planRef ? translated(task.planRef, numbering) : null;
+    const now = bundleStatement(headlined(task), planRef);
     const stated = statedOf(task.key, goal?.key ?? null) ?? boardStatement(was, now);
     const changed = changedFields(now, stated);
     if (changed.length === 0) return;

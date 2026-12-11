@@ -1,4 +1,5 @@
 import {
+  cutTitle,
   ShapeProposalBody,
   type BundleTask,
   type PlanGoal,
@@ -38,6 +39,22 @@ export const STATEMENT_FIELDS: readonly StatementField[] = [
 ];
 
 const sorted = (keys: readonly string[]): string[] => [...keys].sort();
+
+/** The longest name an imported task takes, so its Board card reads at a glance. */
+const HEADLINE_MAX = 80;
+
+/**
+ * A bundle task as the Plan names it: a longer title is cut at a word, and the whole of it opens the
+ * description so nothing the bundle said is lost.
+ */
+export function headlined(task: BundleTask): BundleTask {
+  if (task.title.length <= HEADLINE_MAX) return task;
+  return {
+    ...task,
+    title: cutTitle(task.title, HEADLINE_MAX),
+    description: [task.title, task.description].filter((text) => text !== '').join('\n\n'),
+  };
+}
 
 /** A bundle task's statement, its planRef already in the record's revision numbers. */
 export function bundleStatement(task: BundleTask, planRef: PlanRef | null): TaskStatement {

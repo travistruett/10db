@@ -6,6 +6,7 @@ import {
   ProjectDto,
   ShapeDto,
   ShapeViewDto,
+  TaskDto,
   type ProjectId,
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -16,6 +17,7 @@ import { apiClient } from './api-client';
 import { createTempRepo, tempDir } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 import { bundleJson, P1_BODY } from './plan-bundle-fixture';
+import { taskListOf } from './task-list';
 
 let data: { path: string; cleanup(): void };
 let repo: { path: string; cleanup(): void };
@@ -71,9 +73,15 @@ async function seed(): Promise<ProjectId> {
   return project.id;
 }
 
+const LONG_TITLE =
+  'Document pairing, from the first tailnet ping to a revoked device, for someone who has never set up a host';
+
 /** Writes the fixture bundle into the effort folder, the plan's text in a file beside it. */
 function writeBundle(projectId: ProjectId) {
   const json = bundleJson(projectId);
+  // The loose task is named by a whole sentence, as a bundle made from plan text can be.
+  const loose = json['tasks'] as { title: string; description?: string }[];
+  for (const task of loose) Object.assign(task, { title: LONG_TITLE, description: 'In the docs.' });
   const docs = json['documents'] as { key: string; revisions: Record<string, unknown>[] }[];
   const p1 = docs.find((d) => d.key === 'p1')?.revisions[0];
   if (p1) {
@@ -124,6 +132,26 @@ describe('POST /projects/:projectId/plans/import', () => {
     expect(rehearse).toMatchObject({
       status: 400,
       body: { message: 'This Plan was imported. Re-import to change it.' },
+    });
+
+    // A Board card is named by a headline; the whole sentence opens the description.
+    await api().post(`/shapes/${result.shapeId}/convert`, z.unknown(), {
+      proposalIds: view.proposals.map((p) => p.id),
+    });
+    const tasks = await api().get(`/projects/${projectId}/tasks`, taskListOf(projectId));
+    const card = tasks.find((t) => t.title.startsWith('Document'));
+    expect(card?.title).toBe(
+      'Document pairing, from the first tailnet ping to a revoked device, for someone',
+    );
+    const whole = await api().get(`/tasks/${card?.id ?? ''}`, TaskDto);
+    expect(whole.description).toBe(`${LONG_TITLE}\n\nIn the docs.`);
+    // The same bundle again changes nothing: the Plan compares headline with headline.
+    const again = await post(`/projects/${projectId}/plans/import`, {
+      bundlePath: writeBundle(projectId),
+    });
+    expect(PlanImportResult.parse(again.body).changes.proposals).toMatchObject({
+      replaced: [],
+      changeTasks: [],
     });
   });
 });
