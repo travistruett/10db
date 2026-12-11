@@ -23,6 +23,7 @@ import {
   getProject,
   getShape,
   getTask,
+  isSpentTask,
   latestWorkstreamOf,
   listPeople,
   listShapeLinks,
@@ -84,6 +85,13 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
   const pinned = proposals.filter(
     (r) => r.state === ShapeProposalState.Pending && r.pinned.length > 0,
   );
+  const unstartedProblem = (id: TaskId): string | null => {
+    if (!created.has(id)) return `${id} was not created by this conversation`;
+    const task = getTask(db, id);
+    if (task.status !== TaskStatus.Open || latestWorkstreamOf(db, id) !== undefined)
+      return `${id} (${task.title}) has started`;
+    return null;
+  };
   return {
     areaNames: [...project.areas.map((a) => a.name), ...project.hazards.map((h) => h.name)],
     people: listPeople(db),
@@ -159,12 +167,7 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
       if (row.withdrawnAt !== null) return `${id} has been withdrawn`;
       return decisionSuccessor(db, row.id) === null ? null : `${id} has been superseded`;
     },
-    unstartedProblem(id) {
-      if (!created.has(id)) return `${id} was not created by this conversation`;
-      const task = getTask(db, id);
-      if (task.status !== TaskStatus.Open || latestWorkstreamOf(db, id) !== undefined)
-        return `${id} (${task.title}) has started`;
-      return null;
-    },
+    unstartedProblem,
+    removalProblem: (id) => (created.has(id) && isSpentTask(db, id) ? null : unstartedProblem(id)),
   };
 }

@@ -1905,7 +1905,8 @@ export function cancelTask(ctx: WriteContext, id: TaskId): TaskDto {
 }
 
 /**
- * Remove from the Board and the builder's `remove_task` tool: as `cancelTask`, and also a task with
+ * Remove from the Board, the builder's `remove_task` tool and a removal Plan converts: as `cancelTask`,
+ * and also a task with
  * nothing left in it (`isSpentTask`), whose runs were all cancelled, as one an abandoned pass sent
  * back leaves. Every other refusal of `cancelTask` holds: an open task waiting on it, a batch being
  * cut, a task not open. A task whose runs all ended, one of them failed or finished and the latest
@@ -2442,10 +2443,11 @@ function endedAndCancelled(db: DbReader, id: TaskId): EndedTask | null {
 }
 
 /**
- * Whether the task has nothing left in it: it has runs and every one is cancelled, it is in no pass
- * and it has no saved work. `removeTaskFromBoard` removes such a task.
+ * Whether the task is open with nothing left in it: it has runs and every one is cancelled, it is in no
+ * pass and it has no saved work. `removeTaskFromBoard` removes such a task, and Plan may propose its
+ * removal.
  */
-function isSpentTask(db: DbReader, id: TaskId): boolean {
+export function isSpentTask(db: DbReader, id: TaskId): boolean {
   const row = db
     .select({
       status: schema.tasks.status,
@@ -2456,7 +2458,7 @@ function isSpentTask(db: DbReader, id: TaskId): boolean {
     .where(eq(schema.tasks.id, id))
     .get();
   if (!row) throw new NotFoundError('task', id);
-  if (row.status === TaskStatus.Cancelled || row.passId !== null || row.keptWorkSha !== null)
+  if (row.status !== TaskStatus.Open || row.passId !== null || row.keptWorkSha !== null)
     return false;
   const runs = db
     .select({ state: schema.workstreams.state })
