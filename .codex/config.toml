@@ -19,6 +19,12 @@ network_access = true
 # shows "Hooks need review" at startup (or /hooks), and until then it skips these hooks silently and
 # sub-agents prompt as before. Changing either entry asks for trust again. A guard that can't run
 # lets the command through, as under Claude Code.
+#
+# Read before trusting: the PermissionRequest entry lets a script in the workspace approve a Codex
+# prompt, and the trust covers these entries, not the script. An edit to `git-guard.mjs` takes
+# effect with no new review and could widen what is approved, so review changes to that file as
+# guardrail changes. To keep the denies without any approval, trust only the PreToolUse entry: the
+# own-worktree discard then prompts.
 [[hooks.PreToolUse]]
 matcher = "Bash"
 hooks = [

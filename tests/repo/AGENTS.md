@@ -78,9 +78,12 @@ exceptions and judgments:
   continue" trusts it, and `/hooks` manages it later. Until then Codex skips the hook without a
   word and its sub-agents prompt by the prefix rules as before. The trust covers the hook's entry in
   `.codex/config.toml`, not the script, so a change to `git-guard.mjs` needs no new trust and a
-  change to the entry does. Whether Codex 0.174 sends a sub-agent's execpolicy prompt to the
-  PermissionRequest hook is not yet proven live; if it doesn't, the own-worktree discard still
-  prompts there.
+  change to the entry does. That makes the script a guardrail: the PermissionRequest entry lets it
+  approve a Codex prompt, so an edit to it could widen what a sub-agent gets approved with no new
+  review in Codex, and a pull request that touches it waits for the builder. A builder who wants the
+  denies without any approval trusts only the PreToolUse entry, and the discard then prompts.
+  Whether Codex 0.174 sends a sub-agent's execpolicy prompt to the PermissionRequest hook is not
+  yet proven live; if it doesn't, the own-worktree discard still prompts there.
 - While the builder is away the main session gets the same denies: `~/.10db/away` exists and was
   touched within a day (`touch ~/.10db/away` when the builder says they are going, `rm` it when
   they are back; it lapses on its own after a day). A deny then says to skip the command, note it
