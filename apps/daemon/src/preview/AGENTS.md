@@ -10,13 +10,15 @@
   500 within 3 minutes and, with a dev login, a signed-in load that stays on it (`signedInLoad`); a 500 or a sign-in
   landing, an `appStartCommand` or a failing copy app command is `stack`, except one that ran out of time, which fails the pass at App for Try Again (a slow command is not a wrong one). `copyLog(passId)` is the masked tail of the running command's log (`GET /passes/:passId/copy-log`, only while the copy is starting or being set up). A sign-in landing's words carry why the
   dev login didn't sign in (it printed an address on another origin, it failed, or the page was sent away), so the
-  setup it sends the pass to starts from the cause. Its processes are in a ledger; an exit
+  setup it sends the pass to starts from the cause. Its processes are in a ledger (`ledgerPath(passId)`, while
+  healthy: what a QA step's browser trusts); an exit
   after it was healthy restarts at most 3 times in 10 minutes (`restart-budget.ts`), then the header's
   `preview-server` notice says "The preview stopped" with the output's tail and Restart Preview. Once the copy was
   ready nothing here writes a copy state. Words carry no command. It stops at a retry, a restart, `retiring` and
   shutdown; a started daemon runs `ensure` again for each ready pass. Shutdown calls `stopAll`, which ends every app and start it holds, not only a live pass's: an abandoned pass's app is not stopped by its row.
 - `useDraft(passId, file)` lays a proved draft `10db.json` over the project for one pass (`project-file`'s
   `withDraftFile`): its start, launch and check read it before `project.repoFile`, until the pass's copy goes.
+  It is held in memory only; the pass row (`copy_ran_draft`) says whether a restart gives it back.
 - A `10db.json` in a pass app's start (`../project-file/AGENTS.md`): the port is picked and written before the
   file's `setup` action, which runs once per command in a daemon run with the port the app then gets.
   `setupAction(passId)` names the action running now, and `PassChanged` is emitted when it begins and ends.

@@ -67,6 +67,7 @@ export function usePreviewPicks(): void {
       }
       const here = { ...scratch.current, project };
       void placeScratchNote(here, arrived).then(async (result) => {
+        if (!result.placed && result.removed) return;
         if (result.placed) {
           await go.current({ to: '/workbench', search: { task: result.taskId } });
         } else {
@@ -101,6 +102,7 @@ export function usePreviewPicks(): void {
     let gone = false;
     void listenToPreviews({
       picked: (arrived) => {
+        scratchApps.arrived(arrived.pick.id);
         if (arrived.taskId === null) {
           placeNote.current(arrived);
           return;
@@ -114,11 +116,10 @@ export function usePreviewPicks(): void {
         sessionDrafts.set(key, draft);
       },
       removed: ({ taskId: named, pickId }) => {
+        // Also for a note already placed: an edit of it may still be waiting its turn.
+        scratchApps.remove(pickId);
         const taskId = named ?? scratchApps.taskOf(pickId);
-        if (taskId === undefined) {
-          scratchApps.release(pickId);
-          return;
-        }
+        if (taskId === undefined) return;
         const key = draftKey.task(taskId);
         sessionDrafts.set(key, withoutPick(sessionDrafts.get(key), pickId));
       },

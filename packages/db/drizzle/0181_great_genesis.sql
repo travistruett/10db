@@ -1,0 +1,1 @@
+ALTER TABLE `passes` ADD `copy_ran_draft` integer;

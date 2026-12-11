@@ -2,17 +2,21 @@ import {
   ConflictError,
   OnboardingState,
   OnboardingWhy,
+  parseProjectFile,
   type ProjectFileActions,
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
+import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { FakeCamera } from '../../test/fake-camera';
 import { createFolderHold } from '../folder-hold';
 import { GhError, PrState } from '../github';
 import { silentLogger } from '../log';
 import { refreshProjectFile } from '../project-file';
 import { makeDraftCommit } from './branch';
 import { commitOnboarding, FOREIGN_BRANCH_SENTENCE, type CommitDeps } from './commit';
+import { createOnboarding, createProver } from './index';
 import { initialRows, readRecord, runDto, writeRecord, type OnboardingRecord } from './run-record';
 
 let h: DeliveryHarness;
@@ -70,12 +74,36 @@ async function provedRun(baseSha: string, patch: Partial<OnboardingRecord> = {})
     openedTask: null,
     pending: null,
     closedSha: null,
+    landed: null,
     ...patch,
   };
   h.state.write((ctx) => {
     writeRecord(ctx, record);
   });
   return { record, tip: made.tip };
+}
+
+/** The onboarding service as a daemon builds it at a start; nothing here reaches a proof. */
+function restarted() {
+  const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
+    camera: new FakeCamera(),
+  });
+  const { gh, folderHold, networkEnv, limits } = deps();
+  return createOnboarding({
+    state: h.state,
+    git: h.git,
+    clock: h.ctx.clock,
+    logger: silentLogger,
+    dataDir: h.dataDir,
+    delivery: { gh, folderHold, networkEnv, limits },
+    runtime,
+    prover: createProver({
+      runtime,
+      leftovers: () => Promise.resolve([]),
+      stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(null) }),
+      clock: h.ctx.clock,
+    }),
+  });
 }
 
 const project = () => getProject(h.state.db, h.project.id);
@@ -88,12 +116,23 @@ const runOf = () => {
 describe('Commit 10db.json through real git', () => {
   it('lands in the folder on its base, finds its own commit on a rerun, and refuses a same-path base change', async () => {
     h = createDeliveryHarness({ delivery: 'local' }, { trigger: false });
+    // The base's own file has a key 10db does not know, which makes the whole file unusable.
+    const kept = {
+      $schema: 'https://example.com/10db.json',
+      copy: {
+        compose: { files: ['compose.yaml'], web: { service: 'web', port: 80 } },
+        teardown: { name: 'Remove', command: 'make down' },
+      },
+    };
+    h.commit('10db.json', JSON.stringify({ ...kept, stray: true, actions: {} }));
     const base = h.git$('rev-parse', 'HEAD');
     await provedRun(base);
 
     const landed = await commitOnboarding(deps(), project(), runOf(), abort.signal);
     expect(landed).toMatchObject({ kind: 'folder', url: null, merged: false });
-    expect(JSON.parse(h.git$('show', 'main:10db.json')) as unknown).toEqual({ actions: DRAFT });
+    const written = h.git$('show', 'main:10db.json');
+    expect(JSON.parse(written) as unknown).toEqual({ ...kept, actions: DRAFT });
+    expect(parseProjectFile(written).problem).toBeNull();
     const after = h.git$('rev-parse', 'main');
     expect(after).toBe(landed.sha);
 
@@ -214,6 +253,43 @@ describe('Commit 10db.json through real git', () => {
     const retried = await commitOnboarding(deps(), project(), runOf(), abort.signal);
     expect(h.origin$('rev-parse', `refs/heads/${branch}`)).toBe(retried.sha);
     expect(h.gh.prCreates()).toHaveLength(2);
+
+    // A restart cuts off a Commit that was pushing to the open pull request again: the next daemon finishes it.
+    const moved = h.teammatePush('main', 'notes.txt', 'moved');
+    h.git$('fetch', 'origin');
+    const { tip: next } = await provedRun(moved);
+    await provedRun(moved, {
+      state: OnboardingState.Committed,
+      commit: retried,
+      pending: { sha: next, branch, expect: retried.sha },
+    });
+    const onboarding = restarted();
+    await onboarding.recover();
+    await expect
+      .poll(() => readRecord(h.state.db, h.project.id)?.pending, { timeout: 20_000 })
+      .toBeNull();
+    const pushed = h.origin$('rev-parse', `refs/heads/${branch}`);
+    expect(h.origin$('rev-parse', `${pushed}^`)).toBe(moved);
+    expect(runOf().commit).toMatchObject({ url: retried.url, sha: pushed, merged: false });
+    expect(h.gh.prCreates()).toHaveLength(2);
+
+    // The push reached origin before the restart and the pull request was closed since: no other is opened
+    // without a click, and that click still knows the branch as 10db's.
+    if (retried.url === null) throw new Error('there is no pull request to close');
+    h.gh.setState(retried.url, PrState.Closed);
+    await provedRun(moved, {
+      state: OnboardingState.Committed,
+      commit: retried,
+      pending: { sha: pushed, branch, expect: retried.sha },
+    });
+    await restarted().recover();
+    expect(readRecord(h.state.db, h.project.id)).toMatchObject({
+      state: OnboardingState.Proved,
+      commit: null,
+      pending: null,
+      closedSha: pushed,
+    });
+    await onboarding.stop();
   });
 
   it('lays the commit over a base with no file until the base holds one, and reads a local base with no origin', async () => {
