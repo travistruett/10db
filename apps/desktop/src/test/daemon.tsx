@@ -18,7 +18,7 @@ import {
 } from '@10db/contracts';
 import { CodeHighlightAdapterProvider } from '@mantine/code-highlight';
 import { MantineProvider } from '@mantine/core';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -33,6 +33,7 @@ import { App } from '../app';
 import { shikiAdapter } from '../conversation/shiki';
 import type { ConnectionResolver, DaemonConnection } from '../daemon/connection';
 import { DaemonProvider, type DaemonIntervals } from '../daemon/provider';
+import { DaemonQueryClient } from '../daemon/query-client';
 import { createAppRouter, type AppRouter } from '../router';
 import type { ShellStartupReader } from '../startup/startup-steps';
 import { cssVariablesResolver, theme } from '../theme';
@@ -346,7 +347,7 @@ export interface RenderOptions {
 const resolveTest: ConnectionResolver = () => Promise.resolve(TEST_CONNECTION);
 
 function testQueryClient(): QueryClient {
-  return new QueryClient({
+  return new DaemonQueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
 }

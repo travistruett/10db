@@ -1,6 +1,8 @@
-import { EventsHead, type DaemonEvent } from '@10db/contracts';
+import { DesignCheckDto, EventsHead, mintId, type DaemonEvent, type TaskId } from '@10db/contracts';
+import type { QueryKey } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
-import { http, HttpResponse, type HttpHandler } from 'msw';
+import { http, HttpResponse, type HttpHandler, type JsonBodyType } from 'msw';
+import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { baseHandlers, daemonUrl, eventStream, renderWithDaemon, server } from '../test/daemon';
 import { daemonEvent, workstreamDto } from '../test/fixtures';
@@ -11,8 +13,9 @@ import {
   invalidationsFor,
   useEventStream,
 } from './events';
-import { useProjects, useWorkstreams } from './queries';
+import { queryKeys, useProjects, useWorkstreams } from './queries';
 import { runsOf } from './run-live';
+import { designCheckKeys, useTaskDesignCheck } from './screen-queries';
 
 function Stream({ onEvent }: { readonly onEvent?: (event: DaemonEvent) => void }) {
   useEventStream(onEvent);
@@ -27,6 +30,11 @@ function ProjectCount() {
 function RunState() {
   const runs = useWorkstreams({ active: false });
   return <p>{runs.data?.map((run) => run.state).join(',') ?? '-'}</p>;
+}
+
+function DesignCheckCount({ taskId }: { readonly taskId: TaskId }) {
+  const checks = useTaskDesignCheck(taskId).data?.checks;
+  return <p>{checks === undefined ? '-' : `${String(checks.length)} design check`}</p>;
 }
 
 /**
@@ -58,7 +66,137 @@ function listBeforeHead(): {
   };
 }
 
+/** An answer the daemon is still building: the first read gets `before` once `land` is called, later ones `after`. */
+function slowFirstRead(before: JsonBodyType, after: JsonBodyType) {
+  let reads = 0;
+  let land: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  return {
+    reads: () => reads,
+    land: () => {
+      land();
+    },
+    answer: async () => {
+      reads += 1;
+      if (reads > 1) return HttpResponse.json(after);
+      await held;
+      return HttpResponse.json(before);
+    },
+  };
+}
+
+/**
+ * Opens the stream before `view` mounts, so the refetch at open is not what reads `view`'s list again. A frame
+ * arrives only on an open socket, so the first one heard says the open is behind us.
+ */
+async function openStreamThenMount(view: ReactElement, handlers: readonly HttpHandler[]) {
+  const sockets: { send: (data: string) => void }[] = [];
+  const heard: number[] = [];
+  server.use(
+    eventStream.addEventListener('connection', ({ client }) => {
+      sockets.push(client);
+      client.send(JSON.stringify(daemonEvent({ seq: 1 })));
+    }),
+    ...handlers,
+    ...baseHandlers(),
+  );
+  const stream = (
+    <Stream
+      onEvent={(event) => {
+        heard.push(event.seq);
+      }}
+    />
+  );
+  const { queryClient, rerender } = renderWithDaemon(<>{stream}</>);
+  await waitFor(() => {
+    expect(heard).toEqual([1]);
+  });
+  rerender(
+    <>
+      {stream}
+      {view}
+    </>,
+  );
+  return {
+    send: (event: DaemonEvent) => sockets[0]?.send(JSON.stringify(event)),
+    /** Resolves once the event's invalidation has reached the query, its first read still out. */
+    invalidated: (queryKey: QueryKey) =>
+      waitFor(
+        () => {
+          expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+        },
+        // A run's patch waits out the invalidation window before it reaches the lists.
+        { timeout: 5000 },
+      ),
+  };
+}
+
 describe('useEventStream', () => {
+  it('shows a run changed while the run list is on its first read', async () => {
+    const run = workstreamDto({ state: 'RUNNING' });
+    const changed = { ...run, state: 'WAITING_HUMAN' };
+    const list = slowFirstRead([run], [changed]);
+    const stream = await openStreamThenMount(<RunState />, [
+      http.get(daemonUrl('/workstreams'), list.answer),
+      http.get(daemonUrl('/workstreams/:id'), () => HttpResponse.json(changed)),
+    ]);
+    await waitFor(() => {
+      expect(list.reads()).toBe(1);
+    });
+    stream.send(
+      daemonEvent({
+        seq: 9,
+        type: 'workstream.changed',
+        entityType: 'workstream',
+        entityId: run.id,
+        data: { from: 'RUNNING', to: 'WAITING_HUMAN', reason: null },
+      }),
+    );
+    await stream.invalidated(queryKeys.workstreams(false));
+    list.land();
+    expect(await screen.findByText('WAITING_HUMAN')).toBeTruthy();
+    expect(list.reads()).toBe(2);
+  });
+
+  it("shows a design check kept while the task's checks are on their first read", async () => {
+    const taskId = mintId('Task');
+    const check = DesignCheckDto.parse({
+      id: mintId('DesignCheck'),
+      projectId: mintId('Project'),
+      shapeId: null,
+      taskId,
+      attachmentId: mintId('ShapeAttachment'),
+      purpose: 'lane_check',
+      mockupSha256: null,
+      shots: [],
+      designMdPath: null,
+      verdict: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const checks = slowFirstRead({ taskId, checks: [] }, { taskId, checks: [check] });
+    const stream = await openStreamThenMount(<DesignCheckCount taskId={taskId} />, [
+      http.get(daemonUrl('/tasks/:taskId/design-checks'), checks.answer),
+    ]);
+    await waitFor(() => {
+      expect(checks.reads()).toBe(1);
+    });
+    stream.send(
+      daemonEvent({
+        seq: 9,
+        type: 'task.changed',
+        entityType: 'task',
+        entityId: taskId,
+        data: { designCheckId: check.id },
+      }),
+    );
+    await stream.invalidated(designCheckKeys.of(taskId));
+    checks.land();
+    expect(await screen.findByText('1 design check')).toBeTruthy();
+    expect(checks.reads()).toBe(2);
+  });
+
   it('starts at the head instead of replaying history', async () => {
     const urls: string[] = [];
     server.use(
