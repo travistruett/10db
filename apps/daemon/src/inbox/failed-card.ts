@@ -17,6 +17,7 @@ import {
 import {
   findOpenByFoldKey,
   getTask,
+  onboardingProjectOf,
   updateInboxItem,
   type DbReader,
   type Json,
@@ -93,8 +94,10 @@ function failedBrief(input: {
  * Raises the task's failed card in the caller's write, or folds the failure into the one already open:
  * the card then speaks for this run, its answers act on it, and its title counts the runs. The earlier
  * runs leave its targets but keep the minutes they waited on it, as a lane cancelled off a card does.
+ * An onboarding repair raises none: its task is hidden, and the onboarding run says how it ended.
  */
 export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: FailedCardContent): void {
+  if (onboardingProjectOf(ctx.tx, run.taskId) !== null) return;
   const foldKey = failedCardKey(run.taskId);
   const open = findOpenByFoldKey(ctx.tx, run.projectId, foldKey);
   const earlier = (open?.targets ?? []).map((t) => t.workstreamId).filter((id) => id !== run.id);

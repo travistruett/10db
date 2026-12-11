@@ -13,7 +13,7 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   one (`127.0.0.1`, `*` or `0.0.0.0` connects to `127.0.0.1`, else `[::1]`, `::` to `::1`).
 - **The runtime app rule** (`runtime-app.ts`, `runtimeAppFor`): a QA step in a copy whose app 10db's runtime holds
   (`runner/qa-app-hold.ts`) reaches that app's port (`PortSession.runtimeApp`, fixed at session start from the
-  lease's address and the ledger the runtime kept for it). It sits after the ledger rule and before the builder
+  lease's address and the app's ledger, the runtime's or its pass's). It sits after the ledger rule and before the builder
   app rule: the port is owned when every `lsof` listener's chain reaches a member of that ledger file (read at
   each judgement, `runtimeMembers`) and none of the chain is a lane browser's pid, the listeners include a
   loopback address, and the probe's acceptors pass the same test. It needs neither the localhost switch nor a

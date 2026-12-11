@@ -1,29 +1,37 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { OnboardingState, OnboardingWhy, ProjectFileActions } from '@10db/contracts';
-import { getAppSetting, listAppSettings } from '@10db/db';
+import {
+  OnboardingState,
+  OnboardingStopReason,
+  OnboardingWhy,
+  ProjectFileActions,
+} from '@10db/contracts';
+import { getAppSetting, listAppSettings, openOnboardingTasks, removeTaskFromBoard } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
 import { tempDir } from '../../test/fixtures';
+import { AgentState, AgentTool, toolReadyOn } from '../environment';
 import { createFolderHold } from '../folder-hold';
 import { silentLogger } from '../log';
-import { createOnboarding, createProver, leftoversOf } from './index';
+import { createOnboarding, createProver, createRepair, leftoversOf } from './index';
 import { onboardingRef } from './branch';
+import type { Repair } from './repair';
 import { readRecord } from './run-record';
 
 let h: DeliveryHarness;
 let notes: string;
 /** The base's 10db.json, with `setup` as its setup command. */
-function seedFile(setup: string): void {
+function seedFile(setup: string, app = 'make up', signIn?: string): void {
   h.teammatePush(
     'main',
     '10db.json',
     JSON.stringify({
       actions: {
         setup: { name: 'Set up', command: setup },
-        app: { name: 'Start the app', command: 'make up' },
+        app: { name: 'Start the app', command: app },
+        ...(signIn === undefined ? {} : { signIn: { name: 'Sign in', command: signIn } }),
       },
     }),
   );
@@ -60,10 +68,37 @@ const worktrees = (): string[] =>
 /** What each daemon told of the runs that ended: told after the picture and the ref are kept. */
 const ended: string[] = [];
 
+/** A setup session on a Mac where 10db's copy of Claude Code was refused; its lane is never run. */
+const repairWithoutClaude = () =>
+  createRepair({
+    state: h.state,
+    git: h.git,
+    runner: { cancel: () => Promise.resolve() },
+    accounts: { pauseOf: () => null },
+    toolReady: (harness) =>
+      toolReadyOn(
+        { statuses: () => [{ tool: AgentTool.Claude, state: AgentState.Refused, path: null }] },
+        harness,
+      ),
+    waitOf: () => undefined,
+    onWorkQueued: () => undefined,
+    worktreeRoot: h.worktreeRoot,
+    clock: h.ctx.clock,
+    logger: silentLogger,
+  });
+
 /** Services over the harness's store, as one daemon start builds them. */
-function daemon(camera: FakeCamera, takenOver: string | null = null) {
-  const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), { camera });
+function daemon(
+  camera: FakeCamera,
+  takenOver: string | null = null,
+  extra: { readonly repair?: Repair; readonly refusesDocker?: (command: string) => boolean } = {},
+) {
+  const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
+    camera,
+    ...(extra.refusesDocker === undefined ? {} : { refusesDocker: extra.refusesDocker }),
+  });
   const onboarding = createOnboarding({
+    ...(extra.repair === undefined ? {} : { repair: extra.repair }),
     state: h.state,
     git: h.git,
     clock: h.ctx.clock,
@@ -160,6 +195,55 @@ describe('Prove through the real runtime and a real repository', () => {
     expect(existsSync(join(notes, 'db'))).toBe(true);
     expect(existsSync(join(notes, 'torn'))).toBe(true);
     expect(worktrees()).toHaveLength(1);
+
+    // One task a run, and a new one once the builder removed it.
+    const opened = onboarding.openAsTask(h.project.id);
+    expect(onboarding.openAsTask(h.project.id)).toBe(opened);
+    h.state.write((ctx) => removeTaskFromBoard(ctx, opened));
+    const again = onboarding.openAsTask(h.project.id);
+    expect(again).not.toBe(opened);
+    expect(onboarding.openAsTask(h.project.id)).toBe(again);
+  });
+
+  /** Marks a command the sandbox refuses Docker. */
+  const NO_DOCKER = '# no-docker';
+  it.each([
+    {
+      what: "a start whose own output talks about Docker is the project's",
+      file: { app: 'echo Allow Docker in Settings; exit 1' },
+      repairs: true,
+    },
+    {
+      what: "a setup refused Docker is the machine's",
+      file: { setup: `true ${NO_DOCKER}` },
+      repairs: false,
+    },
+    {
+      what: "a start refused Docker is the machine's",
+      file: { app: `make up ${NO_DOCKER}` },
+      repairs: false,
+    },
+    {
+      what: "a sign-in refused Docker is the machine's",
+      file: { signIn: `true ${NO_DOCKER}` },
+      repairs: false,
+    },
+  ])('$what', async ({ file, repairs }) => {
+    const { setup, app, signIn }: { setup?: string; app?: string; signIn?: string } = file;
+    seedFile(setup ?? 'true', app, signIn);
+    h.git$('fetch', 'origin');
+    const { onboarding } = daemon(new FakeCamera(), null, {
+      repair: repairWithoutClaude(),
+      refusesDocker: (command) => command.includes(NO_DOCKER),
+    });
+    onboarding.start(h.project.id, OnboardingWhy.WorkItOut, { repair: true });
+    await until(() => ended.includes(OnboardingState.Failed), 'the failure');
+
+    // Only a failure of the project's reaches the repair, which says why it can't run here.
+    expect(onboarding.get(h.project.id)?.failure?.repairBlocked).toEqual(
+      repairs ? expect.stringContaining("isn't installed and ready") : null,
+    );
+    expect(openOnboardingTasks(h.store.db, h.project.id)).toHaveLength(0);
   });
 
   it('says an app was set up before once it has proved, whatever a later setup does', async () => {
@@ -183,7 +267,42 @@ describe('Prove through the real runtime and a real repository', () => {
     expect(setUpBefore()).toBe(true);
     onboarding.start(h.project.id, OnboardingWhy.WorkItOut, { repair: false });
     expect(setUpBefore()).toBe(true);
-    await onboarding.halt(h.project.id);
+    // The builder's Stop is recorded as a typed reason, which keeps its end off the Inbox and notifications.
+    expect((await onboarding.halt(h.project.id))?.failure?.stopReason).toBe(
+      OnboardingStopReason.ByYou,
+    );
+  });
+
+  it('proves an unpushed folder landing again when the base moves, and offers no second Commit', async () => {
+    h.git$('merge', '--ff-only', 'origin/main');
+    const { onboarding } = daemon(new FakeCamera());
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Proved), 'the proof');
+    const { commit, draft } = await onboarding.commit(h.project.id, new AbortController().signal);
+    expect(commit).toMatchObject({ kind: 'folder', merged: false });
+
+    // Not pushed. Origin's base moves over a file the setup was read from, in a way that would draft a sign-in.
+    h.teammatePush(
+      'main',
+      'Makefile',
+      'up:\n\t@true\ncopy-teardown:\n\t@true\ndev-login:\n\t@true\n',
+    );
+    h.git$('fetch', 'origin');
+    ended.length = 0;
+    onboarding.baseRead(h.project.id, { fileChanged: false, paths: ['Makefile'] });
+    expect(stateOf()).toBe(OnboardingState.Noticing);
+    // Copies keep what the landed commit names while it is proved again.
+    expect(onboarding.proposal(h.project.id)?.sha).toBe(commit?.sha);
+    expect(onboarding.landedCommit(h.project.id)).toBe(commit?.sha);
+    await until(() => ended.length > 0, 'the second proof');
+
+    expect(onboarding.get(h.project.id)).toMatchObject({
+      state: OnboardingState.Committed,
+      attempt: 2,
+      commit,
+      draft,
+    });
+    expect(onboarding.proposal(h.project.id)?.sha).toBe(commit?.sha);
   });
 
   it('removes a copy whose start took over a stack without running its teardown', async () => {

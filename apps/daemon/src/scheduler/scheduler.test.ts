@@ -38,6 +38,7 @@ import {
   endPassTurn,
   insertBatch,
   insertCopySetupTask,
+  insertOnboardingTask,
   insertBuilderMessage,
   insertPassTurn,
   insertTakeOut,
@@ -1552,6 +1553,53 @@ describe('UI Workbench passes', () => {
     // The setup the builder waits on starts over both caps; the background run waits.
     expect(await scheduler({ global: 1 }).tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([setup.id]);
+    expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
+  });
+
+  // Value: protects=an onboarding repair the builder waits on starting over the machine cap and its project's
+  // lane limit; fails_when=the queue reads a repair as background work; why_new=scheduler admission, a review
+  // finding that escaped to main; no_claim=the account's lane limit or a real repair session
+  it('starts an onboarding repair at the daemon-wide cap, ahead of background work queued earlier', async () => {
+    const project = seedProject(store, {
+      delivery: 'pull_request',
+      areas: [...PAGES, { name: 'jobs', globs: ['jobs/**'] }],
+      maxLanes: 1,
+    });
+    const busy = add(project, ['jobs']);
+    moveWorkstream(busy.workstream.id, 'STARTING');
+    const background = add(project, ['jobs']);
+    // The repair runs in a worktree of its own, on the onboarding branch.
+    const copy = tempDir('repair');
+    onTestFinished(() => {
+      copy.cleanup();
+    });
+    branchOf.set(copy.path, '10db/work-out-app');
+    const batchId = mintId('Batch');
+    const repair = state.write((ctx) => {
+      insertBatch(ctx, {
+        id: batchId,
+        projectId: project.id,
+        title: 'Work out the app',
+        baseBranch: 'main',
+        autoMerge: false,
+        worktreePath: copy.path,
+      });
+      transitionBatch(ctx, batchId, {
+        to: 'OPEN',
+        patch: { branch: '10db/work-out-app', baseSha: 'a'.repeat(40) },
+      });
+      const task = insertOnboardingTask(
+        ctx,
+        { title: 'Work out the app', acceptanceCriteria: ['x'], areas: ['api'] },
+        project.id,
+      );
+      return insertWorkstream(ctx, task.id, {
+        batchId,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+    });
+    expect(await scheduler({ global: 1 }).tick()).toBe(1);
+    expect(launched.map((l) => l.id)).toEqual([repair.id]);
     expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
   });
 

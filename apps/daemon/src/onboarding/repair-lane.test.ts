@@ -7,14 +7,28 @@ import {
   OnboardingState,
   OnboardingWhy,
   VerifyStep,
+  WorkstreamState,
   type AppVerdict,
 } from '@10db/contracts';
-import { latestWorkstreamOf, listEvidence, listWorkstreams, openOnboardingTasks } from '@10db/db';
+import {
+  latestWorkstreamOf,
+  listEvidence,
+  listInbox,
+  listWorkstreams,
+  openOnboardingTasks,
+} from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import type { FakeScriptBook } from '../sessions';
 import { FakeGh } from '../../test/fake-gh';
-import { FAKE_SRT, homeOutsideTemp, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import {
+  FAKE_SRT,
+  homeOutsideTemp,
+  isolatedGitEnv,
+  tempDir,
+  waitFor,
+  type TempDir,
+} from '../../test/fixtures';
 import { ShotOutcome } from '../pictures';
 import type { AppHeld, AppRuntime } from '../app-runtime';
 import { DEFAULT_DELIVERY_LIMITS } from '../delivery';
@@ -262,3 +276,61 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
     });
   },
 );
+
+describe('a repair session that ends without a tool', () => {
+  let engine: TestEngine | null = null;
+  let root: TempDir | null = null;
+  afterEach(async () => {
+    await engine?.close();
+    engine = null;
+    root?.cleanup();
+    root = null;
+  });
+
+  it('raises no card for its hidden task', async () => {
+    root = tempDir('repair-end');
+    const worktreeRoot = realpathSync(root.path);
+    const git = createGit({ worktreeRoot, pins: memoryPinStore() });
+    engine = await createTestEngine(
+      { "10db works out Acme's app": [[{ do: 'turn_complete' }]] },
+      { name: 'Acme' },
+      { git, worktreeRoot },
+    );
+    const live = engine;
+    const repair = createRepair({
+      state: live.state,
+      git,
+      runner: live.runner,
+      accounts: live.accounts,
+      waitOf: () => undefined,
+      onWorkQueued: () => {
+        for (const taskId of openOnboardingTasks(live.store.db, live.project.id)) {
+          const run = latestWorkstreamOf(live.store.db, taskId);
+          if (run?.state === WorkstreamState.Queued) live.launch(run.id);
+        }
+      },
+      worktreeRoot,
+      clock: live.clock,
+      logger: silentLogger,
+    });
+    const taskId = repair.begin(live.project.id, {
+      failure: { step: 'sign_in', sentence: 'The sign-in failed', tail: '', repairBlocked: null },
+      sha: git$(live.repoPath, 'rev-parse', 'HEAD'),
+      draft: { app: { name: 'Start the app', command: 'make up' } },
+    });
+    const run = await waitFor(() => {
+      const latest = latestWorkstreamOf(live.store.db, taskId);
+      // Past its session and its checks: the runner holds it no longer.
+      return latest !== undefined &&
+        latest.state !== WorkstreamState.Queued &&
+        !live.runner.isRunning(latest.id)
+        ? latest
+        : undefined;
+    });
+    // Read before the session is ended, whose cancel withdraws whatever card was open.
+    expect(listInbox(live.store.db).map((item) => item.title)).toEqual([]);
+    await repair.end(taskId);
+    expect(latestWorkstreamOf(live.store.db, taskId)?.state).toBe(WorkstreamState.Cancelled);
+    expect(run.state).toBe(WorkstreamState.Verifying);
+  });
+});

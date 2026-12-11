@@ -64,6 +64,8 @@ import {
   harnessesOf,
   SecondOpinionState,
   OnboardingState,
+  OnboardingStopReason,
+  BrowserState,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -308,6 +310,7 @@ import {
   resumeRestoredBatch,
   moveRetiredLandings,
   createPassCopyRuns,
+  resumeReadyPasses,
   openPass,
   retryPassCopy,
   readPnpmVersion,
@@ -351,6 +354,7 @@ import {
   networkCall,
   raiseSkippedCard,
   skipFollowUpStarter,
+  sweepOrphanStacks,
   sweepUnlistedRuns,
   taskChangedFiles,
   templatesRoot,
@@ -373,8 +377,7 @@ import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
   ACCOUNT_NAMES_VERIFIED_ON,
-  AgentState,
-  AgentTool,
+  type AgentTool,
   CODEX_VERIFIED_ON,
   ModelNotLaunchableError,
   sessionConfigDir,
@@ -394,7 +397,7 @@ import {
   type ResolvedTools,
   projectAgentOf,
   type AccountAgent,
-  HARNESS_TRAITS,
+  toolReadyOn,
 } from '../environment';
 import { outboundFetch } from '../outbound';
 import {
@@ -801,7 +804,6 @@ import {
   createRepair,
   leftoversOf,
   onboardingTools,
-  STOPPED_SENTENCE,
   watchStacks,
   type Onboarding,
 } from '../onboarding';
@@ -3651,16 +3653,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     paused: (id) => accountPauses.pausedFor(id) !== null,
     scratchRoot: tmpdir(),
-    toolReady: (harness) => {
-      switch (HARNESS_TRAITS[harness].tool) {
-        case AgentTool.Codex: {
-          const status = opts.agents?.statuses().find((s) => s.tool === AgentTool.Codex);
-          return status?.state === AgentState.Ready && status.path !== null;
-        }
-        case AgentTool.Claude:
-          return true;
-      }
-    },
+    toolReady: (harness) => toolReadyOn(opts.agents, harness),
   };
   const answerWriter = createAnswerWriter(projectQuestions);
   sessionJudge = createSessionJudge(projectQuestions);
@@ -3779,7 +3772,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     copyName,
     statusAt: appStatusAt,
   };
-  // Every copy app that is not a pass's runs here: a task's Preview, a lane's pictures, a command test.
+  // Every copy app that is not a pass's runs here: a task's Preview, a lane's pictures, a command test. A pass's
+  // task is held on the app its pass runs.
   const copyAppRuntime = createAppRuntime({
     delivery: { ...delivery, logger: logger.child({ component: 'app-runtime' }) },
     dataDir: opts.dataDir,
@@ -3798,6 +3792,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             },
           )
         : null,
+    // Asked only at a hold, by which time the pass apps below exist.
+    passLedger: (passId) => passApps.ledgerPath(passId),
   });
   appRuntime = copyAppRuntime;
   // The command test: the project's start, sign-in and teardown, in a copy made for it and removed.
@@ -4155,7 +4151,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     logger: logger.child({ component: 'base-red' }),
   });
+  // A profile copy's stack left by a Docker outage goes once the engine answers: now, then on that minute.
+  const orphanSweeps = new AbortController();
+  let sweepingOrphans = false;
+  const sweepOrphans = (): void => {
+    if (sweepingOrphans) return;
+    sweepingOrphans = true;
+    void sweepOrphanStacks(delivery, orphanSweeps.signal)
+      .catch((error: unknown) => {
+        logger.warn({ err: error }, 'left copy stacks not swept');
+      })
+      .finally(() => {
+        sweepingOrphans = false;
+      });
+  };
+  sweepOrphans();
   let copyRecheck = clock.setTimeout(function recheckCopies() {
+    sweepOrphans();
     try {
       shipper.recheckCopies();
       passCloses.recheck();
@@ -4725,7 +4737,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         return;
       }
       // A run the builder stopped leaves no card: it only closes an earlier outcome's.
-      const stopped = run.failure?.sentence === STOPPED_SENTENCE;
+      const stopped = run.failure?.stopReason === OnboardingStopReason.ByYou;
       if (
         run.state === OnboardingState.Proved ||
         (run.state === OnboardingState.Failed && !stopped)
@@ -4737,6 +4749,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       runtime: copyAppRuntime,
       leftovers: (copy) => leftoversOf({ lsof: runLsof, engine: delivery.copyContainers }, copy),
       stacks: (roots) => watchStacks(delivery.copyContainers, roots),
+      browserRefused: () => browserHost?.status().state === BrowserState.Refused,
       clock,
     }),
   });
@@ -5793,20 +5806,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const port = (server.address() as AddressInfo).port;
   listenPort = port;
   listening.resolve(port);
-  // A pass whose copy was ready has no app running after a restart: each starts again, keeping its port when
-  // free, and its sign-in and first page are checked again.
-  // A copy whose app waits on Work It Out is checked only once it can pick its app up.
-  for (const pass of listLivePasses(state.db)) {
-    if (pass.copy.state !== PassCopyState.Ready) continue;
-    if (pass.copy.wait?.kind === PassCopyWaitKind.WorkItOut) {
-      passCopies.pickUp(pass.id);
-      continue;
-    }
-    // The draft a pass ran is its own; the project's file stands in for it once it is merged.
-    const draft = onboarding.passDraft(pass.projectId);
-    if (draft !== null) passApps.useDraft(pass.id, draft);
-    passCopies.verify(pass.id);
-  }
+  resumeReadyPasses(state.db, { apps: passApps, runs: passCopies, onboarding });
   // A move the restart interrupted finishes now that the server answers; its starts were held meanwhile.
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;
@@ -6006,6 +6006,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       copyRecheck.cancel();
       await projectFiles.stop();
       baseRedFetches.abort();
+      orphanSweeps.abort();
       reviewCardSweep.cancel();
       await pictures?.stop();
       await appStart?.stop();

@@ -176,6 +176,11 @@ export interface RunningPassApps extends PassApps {
    */
   stopAll(): Promise<void>;
   /**
+   * The ledger naming the processes of the pass's app while it answers; null otherwise, and where no ledger is
+   * kept. A restart opens a new one.
+   */
+  ledgerPath(passId: PassId): string | null;
+  /**
    * Where the pass's setup check of the handed commands writes its output (null: none now), so `copyLog`
    * shows it while 10db checks them. A path is read as the command prints; a tail is the masked output.
    */
@@ -1217,6 +1222,10 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     address(passId) {
       const entry = entries.get(passId);
       return entry?.healthy === true ? entry.appUrl : null;
+    },
+    ledgerPath(passId) {
+      const entry = entries.get(passId);
+      return entry?.healthy === true ? (entry.served?.ledger?.file ?? null) : null;
     },
     copyLog(passId) {
       const entry = entries.get(passId);

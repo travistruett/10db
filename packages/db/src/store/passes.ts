@@ -977,6 +977,8 @@ export interface PassCopyPatch {
   readonly teardownCommand?: string | null;
   readonly teardownSha?: string | null;
   readonly dependencies?: PassCopyDependencies | null;
+  /** Whether the copy's app starts from a proved draft in place of the project's file. */
+  readonly ranDraft?: boolean;
 }
 
 /**
@@ -1022,6 +1024,7 @@ export function patchPassCopy(w: WriteContext, passId: PassId, patch: PassCopyPa
   if (patch.wait !== undefined) set.copyWait = patch.wait;
   if (patch.teardownCommand !== undefined) set.teardownCommand = patch.teardownCommand;
   if (patch.teardownSha !== undefined) set.teardownSha = patch.teardownSha;
+  if (patch.ranDraft !== undefined) set.copyRanDraft = patch.ranDraft;
   const changed = w.tx
     .update(schema.passes)
     .set(set)
@@ -1063,6 +1066,8 @@ export interface PassCopyFacts {
   readonly teardownSha: string | null;
   /** True once the copy has been `ready`; it never leaves `ready` while the pass is open after that. */
   readonly everReady: boolean;
+  /** Whether the copy's app last started from a proved draft; null where it was never recorded. */
+  readonly ranDraft: boolean | null;
 }
 
 /** The copy facts commands and teardown need, which the pass's DTO leaves out. */
@@ -1074,6 +1079,7 @@ export function passCopyFacts(db: DbReader, passId: PassId): PassCopyFacts {
       teardownCommand: schema.passes.teardownCommand,
       teardownSha: schema.passes.teardownSha,
       everReady: schema.passes.copyEverReady,
+      ranDraft: schema.passes.copyRanDraft,
     })
     .from(schema.passes)
     .where(eq(schema.passes.id, passId))
