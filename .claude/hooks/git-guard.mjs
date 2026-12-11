@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// PreToolUse guard for Bash commands in this repository. It enforces the git rules in AGENTS.md.
+// PreToolUse guard for Bash commands in this repository. It enforces the git rules in AGENTS.md,
+// on git that runs in this repository or in a directory the guard can't place.
 // Fail-open: any parse problem or internal error allows the command, because a broken guard must
 // never wedge a session. Kill switch: TENDB_GIT_GUARD=off in the environment Claude Code starts
 // with. A Bash command can't set it for the hook, and there is no kill-switch file an agent could
@@ -650,17 +651,13 @@ const GIT_OPTIONS_WITH_VALUE = [
 ];
 
 /**
- * The git verb and its arguments, skipping leading `VAR=value` words, wrappers, and git's global
- * options. `config` collects every `-c key=value` and `--config-env key=VAR` passed to git itself,
- * and `dirs` every `-C <dir>`, in order. `retargeted` is true when something else points git at
- * another repository: `--git-dir`, `--work-tree`, a `GIT_DIR`-style assignment, or a wrapper's own
- * directory option (`env -C`, `sudo -D`, `--chdir`), which the guard doesn't follow.
+ * True when what comes before the command points it at another directory or repository: a
+ * `GIT_DIR`-style assignment, or a wrapper's own directory option (`env -C`, `sudo -D`,
+ * `--chdir`), which the guard doesn't follow.
  * @param {string[]} words
  */
-function gitSubcommand(words) {
-  let i = commandStart(words);
-  if (programAt(words, i) !== 'git') return null;
-  let retargeted = words.slice(0, i).some(
+function retargetedBeforeCommand(words) {
+  return words.slice(0, commandStart(words)).some(
     (w) =>
       // getopt takes a short option's value attached (`-CDIR`) or in the next word, and a
       // cluster can carry it (`-iCDIR`), so any C, D or R in a short option word counts.
@@ -669,6 +666,19 @@ function gitSubcommand(words) {
       /^-[A-Za-z]*[CDR]/.test(w) ||
       /^GIT_(DIR|WORK_TREE|COMMON_DIR)=/.test(w),
   );
+}
+
+/**
+ * The git verb and its arguments, skipping leading `VAR=value` words, wrappers, and git's global
+ * options. `config` collects every `-c key=value` and `--config-env key=VAR` passed to git itself,
+ * and `dirs` every `-C <dir>`, in order. `retargeted` is true when something else points git at
+ * another repository: `--git-dir`, `--work-tree`, or what `retargetedBeforeCommand` finds.
+ * @param {string[]} words
+ */
+function gitSubcommand(words) {
+  let i = commandStart(words);
+  if (programAt(words, i) !== 'git') return null;
+  let retargeted = retargetedBeforeCommand(words);
   i += 1;
   /** @type {string[]} */
   const config = [];
@@ -719,6 +729,18 @@ function resolveDirectory(base, target) {
   if (!posix.isAbsolute(target) && base === null) return null;
   const dir = posix.resolve(base ?? '/', target);
   return attempt(() => statSync(dir).isDirectory()) === true ? dir : null;
+}
+
+/**
+ * The directory git runs in when its shell is in `from`: where its `-C` options lead, or null when
+ * the guard can't tell.
+ * @param {{ dirs: string[], retargeted: boolean }} git
+ * @param {string | null} from
+ * @returns {string | null}
+ */
+function runDirectory(git, from) {
+  if (git.retargeted) return null;
+  return git.dirs.reduce((base, target) => resolveDirectory(base, target), from);
 }
 
 /**
@@ -832,6 +854,37 @@ function attempt(lookup) {
 function gitOutput(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 }
+
+/**
+ * Which repository `dir` is in: its git common directory, which a checkout and all its worktrees
+ * share, named by device and inode so two spellings of it compare equal. Null when `dir` is in no
+ * repository or git can't say.
+ * @param {string} dir
+ */
+function repositoryOf(dir) {
+  return attempt(() => {
+    const common = gitOutput(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    const { dev, ino } = statSync(common.replace(/\n$/, ''));
+    return `${dev}:${ino}`;
+  });
+}
+
+/**
+ * True when git in `dir` certainly works on another repository than the project's, which Claude
+ * Code names in CLAUDE_PROJECT_DIR. False when either can't be told, so the rules still apply.
+ * @param {string | null} dir
+ */
+function inAnotherRepository(dir) {
+  const project = process.env.CLAUDE_PROJECT_DIR;
+  if (!project || dir === null) return false;
+  const ours = repositoryOf(project);
+  const theirs = repositoryOf(dir);
+  return ours !== null && theirs !== null && ours !== theirs;
+}
+
+// `git config` options that write a file other than the config of the repository git runs in, so
+// they can reroute this repository's hooks from anywhere.
+const CONFIG_OTHER_FILE = /^(-f|--(glo|sys|fi))/;
 
 // Options a branch deletion may carry and still count as one plain delete: the delete flags, force
 // and quiet. `-r` (remote-tracking branches) and everything else is not one.
@@ -1311,11 +1364,25 @@ function judge(command, cwd, whole = command, startDir = cwd) {
       else followedCd = true;
     } else listCertain = false;
     const scripts = [nestedCommand(seg.words), ...seg.substitutions, ...stdinScripts(seg, start)];
+    // A script starts where the shell is, unless a CDPATH cd or a wrapper may have moved it.
+    const scriptDir = searchedCd || retargetedBeforeCommand(seg.words) ? null : dir;
     for (const inner of scripts) {
-      const verdict = inner === null ? null : judge(inner, cwd, whole, searchedCd ? null : dir);
+      const verdict = inner === null ? null : judge(inner, cwd, whole, scriptDir);
       if (verdict) verdicts.push(verdict);
     }
-    if (seg.words.some((w) => HOOK_SKIP.test(w) && !HOOK_SKIP_HARMLESS.test(w))) {
+    const git = gitSubcommand(seg.words);
+    // Where git runs, as far as the decisions that depend on it can trust: unknown after a cd
+    // CDPATH may redirect.
+    const gitDir = searchedCd ? null : dir;
+    const runDir = git ? runDirectory(git, gitDir) : null;
+    // The git rules guard this repository: a git call that certainly runs in another one is not
+    // judged. A repository variable anywhere in the command may outrank where it seems to run.
+    const elsewhere =
+      git !== null &&
+      !GIT_REPOSITORY_VARIABLE.test(whole) &&
+      !(git.verb === 'config' && git.args.some((x) => CONFIG_OTHER_FILE.test(x))) &&
+      inAnotherRepository(runDir);
+    if (!elsewhere && seg.words.some((w) => HOOK_SKIP.test(w) && !HOOK_SKIP_HARMLESS.test(w))) {
       verdicts.push({
         decision: 'deny',
         reason:
@@ -1382,8 +1449,7 @@ function judge(command, cwd, whole = command, startDir = cwd) {
         });
       }
     }
-    const git = gitSubcommand(seg.words);
-    if (git) {
+    if (git && !elsewhere) {
       const a = git.args;
       if (
         a.some(isNoVerify) ||
@@ -1521,14 +1587,7 @@ function judge(command, cwd, whole = command, startDir = cwd) {
       const pushTargets = git.verb === 'push' ? a.filter((x) => !x.startsWith('-')).slice(1) : [];
       // A bare push sends the branch checked out where git runs: the directory the command line's
       // `cd` and `-C` lead to. Unknown (null) when a cd or retargeting can't be read, and then it asks.
-      // Where git runs, as far as the decisions that depend on it can trust: unknown after a cd
-      // CDPATH may redirect.
-      const gitDir = searchedCd ? null : dir;
-      let pushDir = gitDir;
-      for (const target of git.dirs) pushDir = resolveDirectory(pushDir, target);
-      if (git.retargeted || (touchedDirectory && GIT_REPOSITORY_VARIABLE.test(whole))) {
-        pushDir = null;
-      }
+      const pushDir = touchedDirectory && GIT_REPOSITORY_VARIABLE.test(whole) ? null : runDir;
       const pushesMain =
         git.verb === 'push' &&
         (pushTargets.some((t) => MAIN_REFSPEC.test(t)) ||

@@ -4,6 +4,10 @@
 # assignment with any other value (`LEFTHOOK_EXCLUDE=gitleaks git commit`), a `bash -c` wrapper
 # and an implied `gh api` POST all go unmatched. The Claude guard parses the whole command; for
 # Codex, the required CI checks are the backstop.
+#
+# The Claude guard also judges only git that runs in this repository. A prefix rule can't see which
+# repository a command runs in: `git push origin main` prompts in any of them, and
+# `git -C <dir> push origin main` matches no rule here, whether <dir> is this repository or another.
 
 # Hooks are never skipped by an agent: lefthook is the fast local copy of the CI checks.
 prefix_rule(

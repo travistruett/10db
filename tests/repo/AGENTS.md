@@ -8,6 +8,20 @@ Tests that enforce the root `AGENTS.md`'s rules. The git guard's detail lives he
 `.claude/hooks/git-guard.mjs` (Claude Code) and `.codex/rules/default.rules` (Codex) enforce the root's git
 rules. The list in the root's Git section asks first, with these exceptions and judgments:
 
+- The Claude guard's git rules apply to this repository: the checkout and every worktree of it,
+  wherever it is, told by the git common directory they share with `CLAUDE_PROJECT_DIR`. A git call
+  that certainly runs in another repository (by the session's directory, or a `cd` or `git -C` the
+  guard can read) isn't judged at all, so no push, `reset --hard` or `--no-verify` there asks or is
+  denied. A separate clone of 10db counts as another repository; GitHub's `main-protection` ruleset
+  still holds its `main`. A call is judged as this repository's when the guard can't tell: a
+  variable, `~` or missing path, a directory in no repository, `--git-dir`, `--work-tree`, a
+  `GIT_DIR`-style variable anywhere in the command, a wrapper's directory option, no
+  `CLAUDE_PROJECT_DIR`, or a `git config` that writes `--global`, `--system` or `--file`. The `gh`,
+  `make github-settings`, `.git/hooks` and pipe-into-a-shell rules don't look at the directory.
+- By account: the Claude guard does this on a Claude plan, Bedrock and an API key alike. Codex (a
+  ChatGPT plan) keeps its prefix rules, which can't tell repositories apart: `git push origin main`
+  prompts in any repository, another one included, and `git -C <dir> push origin main` matches no
+  rule, so it prompts neither for another repository nor for this one.
 - One exception, in the Claude guard
   and inside a worktree in `10db-worktrees.noindex/` (or the older `10db-worktrees/`) only: discarding named tracked files
   (`git checkout -- <file>`, `git restore <file>`) doesn't ask. It holds only where git runs: the

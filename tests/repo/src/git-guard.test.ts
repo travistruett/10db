@@ -1326,6 +1326,91 @@ describe('git guard judging a push in the directory the command runs in', TABLE,
   });
 });
 
+// The rules guard this repository: the checkout and its worktrees, which share one git directory.
+// CLAUDE_PROJECT_DIR names it, as it does when Claude Code runs the hook. Git that certainly runs
+// in another repository is not judged; anywhere the guard can't tell still is.
+describe('git guard in a command that runs in another repository', TABLE, () => {
+  let layout: string;
+  let checkout: ThrowawayRepo;
+  let other: ThrowawayRepo;
+  let worktree: string;
+
+  const onMain = (name: string): ThrowawayRepo => {
+    const repo = createThrowawayRepo('10db-guard', join(layout, name));
+    repo.stage('a.ts', 'x\n');
+    repo.commit('seed');
+    repo.git('branch', '-m', 'main');
+    return repo;
+  };
+
+  beforeAll(() => {
+    layout = mkdtempSync(join(tmpdir(), '10db-guard-repo-'));
+    checkout = onMain('10db');
+    other = onMain('other');
+    worktree = join(layout, 'lanes', 'one');
+    checkout.git('worktree', 'add', '-q', '-b', 'feat/one', worktree);
+  });
+
+  afterAll(() => {
+    rmSync(layout, { recursive: true, force: true });
+  });
+
+  // OTHER, MAIN and WT stand for the other repository, this checkout and its worktree.
+  const expectIn = (rows: readonly (readonly [string, string, string, Outcome])[]): void => {
+    const place = (text: string): string =>
+      text
+        .replaceAll('OTHER', other.dir)
+        .replaceAll('MAIN', checkout.dir)
+        .replaceAll('WT', worktree);
+    for (const [name, command, from, expected] of rows) {
+      const { outcome } = runHook(bash(place(command), place(from)), {
+        CLAUDE_PROJECT_DIR: checkout.dir,
+      });
+      expect.soft(outcome, `${name}: ${command} from ${from}`).toBe(expected);
+    }
+  };
+
+  it('lets git that runs in another repository through', () => {
+    expectIn([
+      ['git -C', 'git -C OTHER push origin main', 'MAIN', 'allow'],
+      ['cd', 'cd OTHER && git push origin main', 'MAIN', 'allow'],
+      ['the session directory', 'git push origin main', 'OTHER', 'allow'],
+      ['a script after a cd', "cd OTHER && bash -c 'git push origin main'", 'MAIN', 'allow'],
+      ['another rule', 'git -C OTHER reset --hard', 'MAIN', 'allow'],
+    ]);
+  });
+
+  it('judges git in this repository, and git it cannot place, as before', () => {
+    expectIn([
+      ['the checkout', 'git push origin main', 'MAIN', 'ask'],
+      ['a worktree', 'git push origin main', 'WT', 'ask'],
+      ['git -C a worktree from elsewhere', 'git -C WT push origin main', 'OTHER', 'ask'],
+      ['git -C a missing directory', 'git -C /no/such push origin main', 'OTHER', 'ask'],
+      ['git -C a variable', 'git -C $D push origin main', 'OTHER', 'ask'],
+      ['cd to a path it cannot read', 'cd ~/x && git push origin main', 'OTHER', 'ask'],
+      ['a cd that may not run', 'true || cd MAIN; git push origin main', 'OTHER', 'ask'],
+      [
+        'an exported GIT_DIR',
+        'export GIT_DIR=MAIN/.git && git -C OTHER push origin main',
+        'MAIN',
+        'ask',
+      ],
+      [
+        'a wrapper that moves a script',
+        "env -C MAIN bash -c 'git push origin main'",
+        'OTHER',
+        'ask',
+      ],
+      [
+        'config that reaches every repository',
+        'git -C OTHER config --global core.hooksPath /x',
+        'MAIN',
+        'deny',
+      ],
+    ]);
+  });
+});
+
 // The repository squash-merges, so a merged branch is never an ancestor of main and only `-D`
 // deletes it. A branch whose pull request merged and whose tip is that pull request's head commit
 // loses nothing, so deleting it doesn't ask. A fake `gh` on PATH answers from FAKE_GH_OUT.
