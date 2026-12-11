@@ -89,6 +89,7 @@ export {
   declaredKinds,
   fileProposalByItself,
   planReviewRoute,
+  taskFieldsFromProposal,
   proposalCardBody,
   NEEDS_FILES_REASON,
   proposalOwns,
