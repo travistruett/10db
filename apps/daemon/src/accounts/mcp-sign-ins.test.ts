@@ -49,7 +49,7 @@ let state: StateStore;
 let clock: ManualClock;
 let adapter: FakeAdapter;
 let events: DaemonEvent[];
-let plan: YourMcpPlan;
+let plans: readonly YourMcpPlan[];
 let codexId: AccountId;
 
 function service(base: Record<string, string> = { PATH: '/bin' }): McpSignIns {
@@ -62,7 +62,7 @@ function service(base: Record<string, string> = { PATH: '/bin' }): McpSignIns {
       keychain: createMemoryKeychain(),
     }),
     clock,
-    plan: () => plan,
+    plans: () => plans,
     logger: silentLogger,
   });
 }
@@ -75,7 +75,7 @@ beforeEach(() => {
   bus.subscribe((event) => events.push(event));
   state = createStateStore(store, bus);
   adapter = new FakeAdapter({});
-  plan = planOf({ linear: LINEAR });
+  plans = [planOf({ linear: LINEAR })];
   codexId = seedAccount(store, { kind: AccountKind.CodexSignin, label: 'ChatGPT plan' }).id;
   events.length = 0;
 });
@@ -109,9 +109,17 @@ describe('which servers a sign-in matters for', () => {
   it('leaves out only a server that sends its own Authorization header', async () => {
     const figma = remote('figma', { 'X-Figma-Plugin-Bundle': 'claude-code/1.0' });
     const keyed = remote('keyed', { authorization: 'Bearer secret' });
-    plan = planOf({ figma, keyed });
+    plans = [planOf({ figma, keyed })];
     const listed = await service().list();
     expect(listed.candidates).toEqual([figma.key]);
     expect(listed.rows.map((row) => row.name)).toEqual(['figma']);
+  });
+
+  it('lists and signs in a server only a project override turns on', async () => {
+    plans = [planOf({}), planOf({ linear: LINEAR })];
+    const signIns = service();
+    const listed = await signIns.list();
+    expect(listed.rows.map((row) => row.key)).toEqual([LINEAR.key]);
+    await expect(signIns.start({ accountId: codexId, key: LINEAR.key })).resolves.toBeDefined();
   });
 });

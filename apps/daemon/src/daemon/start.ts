@@ -4470,28 +4470,29 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       deliver: (taskId, messageId, how) => createdRunner.deliverMessage(taskId, messageId, how),
     },
   });
-  const { appMcpPlan, projectMcpServers, connectorsOff, ...trust } = createTrustServices({
-    state,
-    precedents,
-    builderHome,
-    laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
-    worktreeBase: worktreeRoot,
-    login: {
-      configDir: () => launcher.loginConfigDir(),
-      codexHome: () => launcher.loginCodexHome(),
-    },
-    laneSandbox,
-    adapter,
-    judge,
-    log: logger.child({ component: 'trust' }),
-    loginEnv: () => launcher.projectEnv(),
-  });
+  const { appMcpPlan, signInPlans, projectMcpServers, connectorsOff, ...trust } =
+    createTrustServices({
+      state,
+      precedents,
+      builderHome,
+      laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
+      worktreeBase: worktreeRoot,
+      login: {
+        configDir: () => launcher.loginConfigDir(),
+        codexHome: () => launcher.loginCodexHome(),
+      },
+      laneSandbox,
+      adapter,
+      judge,
+      log: logger.child({ component: 'trust' }),
+      loginEnv: () => launcher.projectEnv(),
+    });
   const mcpSignIns = createMcpSignIns({
     state,
     adapter,
     launcher,
     clock,
-    plan: appMcpPlan,
+    plans: signInPlans,
     logger: logger.child({ component: 'mcp-sign-ins' }),
   });
   const linearSignIns = createLinearSignIns({

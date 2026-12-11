@@ -74,25 +74,31 @@ function sendsAuthorization(headers: Readonly<Record<string, string>> | null): b
   );
 }
 
-/** The planned servers a sign-in can matter for: remote ones that send no Authorization header, in plan order. */
-function signInCandidates(plan: Pick<YourMcpPlan, 'remote'>): SignInCandidate[] {
-  return Object.entries(plan.remote).flatMap(([name, remote]) =>
-    !sendsAuthorization(remote.headers)
-      ? [
-          {
-            key: remote.key,
-            name,
-            url: remote.url,
-            server: {
-              connect: { type: remote.type, url: remote.url, headers: remote.headers },
-              claudeName: remote.claudeName,
-              claudeOAuth: remote.oauth,
-              codex: remote.codex,
-            },
-          },
-        ]
-      : [],
-  );
+/**
+ * The planned servers a sign-in can matter for: remote ones that send no Authorization header, from every plan
+ * in order, each key once as its first plan has it. A server named like one already listed under another key is
+ * left out, since an agent reports sign-in states by name.
+ */
+function signInCandidates(plans: readonly Pick<YourMcpPlan, 'remote'>[]): SignInCandidate[] {
+  const candidates: SignInCandidate[] = [];
+  for (const plan of plans) {
+    for (const [name, remote] of Object.entries(plan.remote)) {
+      if (sendsAuthorization(remote.headers)) continue;
+      if (candidates.some((c) => c.key === remote.key || c.name === name)) continue;
+      candidates.push({
+        key: remote.key,
+        name,
+        url: remote.url,
+        server: {
+          connect: { type: remote.type, url: remote.url, headers: remote.headers },
+          claudeName: remote.claudeName,
+          claudeOAuth: remote.oauth,
+          codex: remote.codex,
+        },
+      });
+    }
+  }
+  return candidates;
 }
 
 /** A claude.ai connector account of the stored rows. */
@@ -127,8 +133,8 @@ export function createMcpSignIns(deps: {
   readonly adapter: Pick<AgentAdapter, 'startMcpSignIn' | 'mcpAuthStatus'>;
   readonly launcher: Pick<Launcher, 'probe' | 'loginConfigDir'>;
   readonly clock: Clock;
-  /** The builder's servers as a session on the app's switches would get them. */
-  readonly plan: () => YourMcpPlan;
+  /** The builder's servers as a session on the app's switches, or on any project's override, would get them; the app's first. */
+  readonly plans: () => readonly YourMcpPlan[];
   readonly logger: Pick<Logger, 'warn'>;
 }): McpSignIns {
   const db = deps.state.db;
@@ -259,7 +265,7 @@ export function createMcpSignIns(deps: {
     });
 
   const list = async (): Promise<McpSignInsDto> => {
-    const candidates = signInCandidates(deps.plan());
+    const candidates = signInCandidates(deps.plans());
     const accounts = listAccounts(db);
     if (candidates.length === 0)
       return { rows: [], terminal: [], candidates: [], ownClaudeCode: [] };
@@ -331,7 +337,7 @@ export function createMcpSignIns(deps: {
     if (account === undefined || account.archived)
       throw new NotFoundError('account', input.accountId);
     const harness = harnessesOf(account.kind)[0];
-    const candidate = signInCandidates(deps.plan()).find((c) => c.key === input.key);
+    const candidate = signInCandidates(deps.plans()).find((c) => c.key === input.key);
     if (candidate === undefined) throw new NotFoundError('mcp server', input.key);
     if (harness === undefined || !drivenBy10db(harness))
       throw new ConflictError(

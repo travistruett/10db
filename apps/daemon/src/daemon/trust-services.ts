@@ -142,6 +142,8 @@ export function createTrustServices(deps: {
 }): TrustServices & {
   /** The builder's servers as a session on the app-wide switches would plan them. */
   readonly appMcpPlan: () => YourMcpPlan;
+  /** The app-wide plan, then each project's plan whose trust overrides could make it differ, read now. */
+  readonly signInPlans: () => readonly YourMcpPlan[];
   /** The builder's servers as a project's sessions would see them, on its effective switches, read now. */
   readonly projectMcpServers: (projectId: ProjectId) => ProjectMcpServers;
   /** The claude.ai connectors a project's sessions leave out, read now. */
@@ -185,17 +187,23 @@ export function createTrustServices(deps: {
     return { servers, fileProblems, entries, approvals };
   };
 
-  const projectMcpServers = (projectId: ProjectId): ProjectMcpServers => {
+  /** The builder's servers planned on a project's effective switches, read now. */
+  const projectPlan = (projectId: ProjectId) => {
     const switches = trustSwitchesFor(db, projectId, onInvalid);
-    const { servers, entries, approvals } = yourServers(switches);
+    const read = yourServers(switches);
     const plan = planYourMcp({
-      entries,
+      entries: read.entries,
       switches,
-      approvals,
+      approvals: read.approvals,
       projectServerNames: [],
       loginEnv: deps.loginEnv(),
       localBinding: getProject(db, projectId).sandboxLoopback,
     });
+    return { ...read, switches, plan };
+  };
+
+  const projectMcpServers = (projectId: ProjectId): ProjectMcpServers => {
+    const { switches, servers, entries, plan } = projectPlan(projectId);
     const used = new Set(entries.flatMap((e) => (e.pluginId === null ? [] : [e.pluginId])));
     const off = installedPlugins(deps.builderHome).filter((plugin) => !used.has(plugin.id));
     const offEntries =
@@ -235,6 +243,14 @@ export function createTrustServices(deps: {
       localBinding: listProjects(db).some((project) => project.sandboxLoopback),
     });
   };
+
+  // A project without overrides plans as the app does, so only the projects with some are read again.
+  const signInPlans = (): readonly YourMcpPlan[] => [
+    appMcpPlan(),
+    ...listProjects(db)
+      .filter((project) => Object.keys(projectTrustOverrides(db, project.id, onInvalid)).length > 0)
+      .map((project) => projectPlan(project.id).plan),
+  ];
 
   /** Said above the servers when the builder's shell points Claude Code or Codex somewhere else. */
   const mcpNotice = (): string | null => {
@@ -414,6 +430,7 @@ export function createTrustServices(deps: {
 
   return {
     appMcpPlan,
+    signInPlans,
     projectMcpServers,
     connectorsOff,
     trustSettings,
