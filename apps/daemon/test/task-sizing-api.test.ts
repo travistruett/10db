@@ -3,6 +3,7 @@ import {
   AccountDto,
   BatchDto,
   DecisionStatsListDto,
+  JudgeCallsPageDto,
   JudgeDecision,
   JudgeStatusDto,
   KindDto,
@@ -24,12 +25,17 @@ let data: { path: string; cleanup(): void };
 let repo: { path: string; cleanup(): void };
 let daemon: RunningDaemon | null;
 let keychain: ReturnType<typeof createMemoryKeychain>;
-/** Each question OpenRouter was asked, held until a test lets it answer. */
-let held: { readonly rigor: boolean; answer(): void }[];
+/** Each sizing question OpenRouter was asked, held until a test lets it answer. */
+let held: { answer(): void }[];
 /** Once set, a question is answered as it arrives: at most four are asked at once, so the rest follow. */
 let answering: boolean;
 /** While true, a question is the test decision a switch of decisions' account asks. */
 let testDecision = false;
+/** Whether the model answers every kind in one call; a model that can't refuses yes/no questions. */
+let severalAtOnce: boolean;
+/** The one kind the fake judge says the task touches, however it is asked. */
+const TOUCHED = 'security';
+const KINDS_QUESTION = 'Does this task touch';
 const answerAll = (): void => {
   answering = true;
   for (const call of held) call.answer();
@@ -41,6 +47,7 @@ beforeEach(() => {
   daemon = null;
   held = [];
   answering = false;
+  severalAtOnce = true;
 });
 afterEach(async () => {
   answerAll();
@@ -65,32 +72,19 @@ function launch(sizingWaitMs: number, keychain: ReturnType<typeof createMemoryKe
     sizingWaitMs,
     fetch: (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const body = typeof init?.body === 'string' ? init.body : '';
+      const asksKinds = body.includes(KINDS_QUESTION);
       const nouls = noulAnswer(url, init?.body);
-      if (nouls !== null) return Promise.resolve(nouls);
+      // Other decisions' yes/no questions are answered at once; sizing's are held below.
+      if (nouls !== null && !asksKinds) return Promise.resolve(nouls);
       return new Promise<Response>((resolve, reject) => {
         // Like fetch, a question ends with the signal that was passed.
         init?.signal?.addEventListener('abort', () => {
           reject(new DOMException('Aborted', 'AbortError'));
         });
-        const rigor = typeof init?.body === 'string' && init.body.includes('"careful"');
         const call = {
-          rigor,
           answer: () => {
-            const choice = testDecision ? 'review' : rigor ? 'critical' : 'no';
-            resolve(
-              Response.json({
-                model: 'typesafe/jev-1.13',
-                answers: {
-                  decision: {
-                    type: 'choice',
-                    choice,
-                    confidence: 0.95,
-                    probabilities: { [choice]: 0.95 },
-                  },
-                },
-                usage: { input_tokens: 10, output_tokens: 2, cost: 0 },
-              }),
-            );
+            resolve(nouls === null ? choiceAnswer(body) : kindsAnswer(body));
           },
         };
         held.push(call);
@@ -98,6 +92,37 @@ function launch(sizingWaitMs: number, keychain: ReturnType<typeof createMemoryKe
       });
     },
   });
+}
+
+const reply = (answers: Record<string, unknown>) =>
+  Response.json({
+    model: 'typesafe/jev-1.13',
+    answers,
+    usage: { input_tokens: 10, output_tokens: 2, cost: 0 },
+  });
+
+function choiceAnswer(body: string): Response {
+  const kind = body.includes(`(${TOUCHED}) work?`) ? 'yes' : 'no';
+  const choice = testDecision ? 'review' : body.includes('"careful"') ? 'critical' : kind;
+  return reply({
+    decision: { type: 'choice', choice, confidence: 0.95, probabilities: { [choice]: 0.95 } },
+  });
+}
+
+function kindsAnswer(body: string): Response {
+  if (!severalAtOnce)
+    return Response.json({ error: { message: 'no yes/no questions' } }, { status: 400 });
+  const { questions } = z
+    .object({ questions: z.record(z.string(), z.unknown()) })
+    .parse(JSON.parse(body));
+  return reply(
+    Object.fromEntries(
+      Object.keys(questions).map((key) => [
+        key,
+        { type: 'noul', noul: key === TOUCHED ? 0.95 : 0.05 },
+      ]),
+    ),
+  );
 }
 
 async function start(sizingWaitMs: number, extra: Record<string, unknown> = {}) {
@@ -132,9 +157,8 @@ async function start(sizingWaitMs: number, extra: Record<string, unknown> = {}) 
     acceptanceCriteria: ['x'],
     areas: ['src'],
   });
-  // One question for the rigor and one per kind, at most four in flight: the first four are held.
-  expect((await api.get('/kinds', z.array(KindDto))).length).toBeGreaterThan(3);
-  await waitForAsync(() => Promise.resolve(held.length === 4));
+  // One question for the rigor, one for the pictures and one for every kind together.
+  await waitForAsync(() => Promise.resolve(held.length === 3));
   return { api, project, task };
 }
 
@@ -148,8 +172,8 @@ const wholeTask = (api: ReturnType<typeof apiClient>, id: string) =>
 describe('a shutdown that cuts sizing calls off', () => {
   it('counts each applied answer as one acted call once the next start has asked again', async () => {
     const { api } = await start(30_000);
-    // Four questions are in flight: the rigor and three kinds. They answer; the rest still wait their turn.
-    for (const call of held.splice(0)) call.answer();
+    // The rigor and the pictures answer; the kinds are still being asked.
+    for (const call of held.splice(0, 2)) call.answer();
     const rigorStats = async (client: typeof api) =>
       (await client.get('/judge/decisions', DecisionStatsListDto)).decisions.find(
         (d) => d.decision === JudgeDecision.TaskRigor,
@@ -164,6 +188,38 @@ describe('a shutdown that cuts sizing calls off', () => {
     await waitForAsync(async () => (await rigorStats(again))?.acted === 1);
 
     expect(await rigorStats(again)).toMatchObject({ calls: 2, acted: 1, stopped: 1 });
+  });
+});
+
+describe("a new task's kinds", () => {
+  it.each([
+    { model: 'that answers several labels', several: true },
+    { model: "that can't", several: false },
+  ])('are judged by a model $model', async ({ several }) => {
+    severalAtOnce = several;
+    const { api, task } = await start(30_000);
+    answerAll();
+    await waitForAsync(async () => (await wholeTask(api, task.id)).rigorSource === 'judge');
+
+    const sized = await wholeTask(api, task.id);
+    expect(sized.kinds).toEqual([{ key: TOUCHED, source: 'judge' }]);
+    const calls = async () =>
+      (
+        await api.get(
+          `/judge/calls/page?decision=${JudgeDecision.TaskKinds}&limit=100`,
+          JudgeCallsPageDto,
+        )
+      ).calls;
+    const kinds = await api.get('/kinds', z.array(KindDto));
+    // One call for them all; or the one the model refused, then one a kind.
+    expect(await calls()).toHaveLength(several ? 1 : 1 + kinds.length);
+
+    // The builder adds a kind the judge said no to: the call that said so is marked overridden.
+    const other = kinds.find((kind) => kind.key !== TOUCHED)?.key;
+    await api.patch(`/tasks/${task.id}`, TaskDto, {
+      kinds: [...sized.kinds, { key: other, source: 'builder' }],
+    });
+    expect((await calls()).filter((call) => call.outcome === 'overridden')).toHaveLength(1);
   });
 });
 

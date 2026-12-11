@@ -45,7 +45,7 @@ export const JudgeDecision = {
   ShipTogether: 'ship_together',
   /** Sizing: how much process a task needs, one of the four rigors. */
   TaskRigor: 'task_rigor',
-  /** Sizing: whether a task touches one kind of work, asked once per kind. */
+  /** Sizing: which kinds of work a task touches: a yes/no question per kind in one call, or a choice per kind. */
   TaskKinds: 'task_kinds',
   /** Sizing: whether a task needs pictures: none, a before and an after, or those and a recording. */
   TaskPictures: 'task_pictures',

@@ -83,15 +83,18 @@ export function recordJudgeCallTask(ctx: WriteContext, callId: JudgeCallId, task
   ctx.tx.update(schema.judgeCalls).set({ taskId }).where(eq(schema.judgeCalls.id, callId)).run();
 }
 
-/** What a logged call answered; null when it has no answer or does not exist. */
-export function judgeCallAnswer(db: DbReader, callId: JudgeCallId): string | null {
-  return (
-    db
-      .select({ answer: schema.judgeCalls.answer })
-      .from(schema.judgeCalls)
-      .where(eq(schema.judgeCalls.id, callId))
-      .get()?.answer ?? null
-  );
+/**
+ * Whether a logged call said no to `label`: it answered `no`, or, asked about several labels at once, gave this one
+ * a probability of yes under a half. False for a call with no answer or one that does not exist.
+ */
+export function judgeCallSaidNo(db: DbReader, callId: JudgeCallId, label: string): boolean {
+  const row = db
+    .select({ answer: schema.judgeCalls.answer, probabilities: schema.judgeCalls.probabilities })
+    .from(schema.judgeCalls)
+    .where(eq(schema.judgeCalls.id, callId))
+    .get();
+  const yes = row?.probabilities?.[label];
+  return yes === undefined ? row?.answer === 'no' : yes < 0.5;
 }
 
 /** The most recent calls, newest first. The state sent is left out: it is task text and a diff. */

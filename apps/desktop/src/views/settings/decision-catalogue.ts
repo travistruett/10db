@@ -209,7 +209,7 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
   [JudgeDecision.TaskKinds]: {
     group: DecisionGroup.Sizing,
     label: 'What a Task Touches',
-    asks: 'Does this task touch this kind of work? Asked once for each kind.',
+    asks: 'For each kind of work: does this task touch it? All in one call, or one call a kind with a model that can’t answer several at once.',
     onAnswer: 'Yes: the task gets the kind, unless you took it off. No: it doesn’t.',
     whenUnsure: 'The rules decide.',
     fellBack: 'the rules decided',

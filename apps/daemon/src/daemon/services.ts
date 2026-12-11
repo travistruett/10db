@@ -171,7 +171,7 @@ import {
   patchTask,
   placeTaskByRule,
   placementRuleMoves,
-  judgeCallAnswer,
+  judgeCallSaidNo,
   readTaskSizing,
   recordJudgeOutcome,
   type WriteContext,
@@ -423,7 +423,7 @@ function recordOverrides(
       !held.has(key) &&
       !task.kindsOff.includes(key) &&
       call !== undefined &&
-      judgeCallAnswer(ctx.tx, call) === 'no'
+      judgeCallSaidNo(ctx.tx, call, key)
     )
       recordJudgeOutcome(ctx, call, JudgeOutcome.Overridden);
   }
