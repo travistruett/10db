@@ -6,7 +6,10 @@
   a pass's `10db-read-<hex>` dir (`secret-reads.ts`), where the broker writes a copy of a checkout secret the
   builder allowed a Read of, since Claude Code's deny rule on the secret stays;
   `plugin-wrapper.ts`: a wrapper per plugin linking `skills`, `agents` and `commands` by folded name and
-  re-emitting `hooks/hooks.json` with each command started in the wrapper, never MCP or LSP servers). Every `.env*` file and folder in an opened read, and what a link in a `.env*` folder
+  re-emitting `hooks/hooks.json` with each command started in the wrapper, never MCP or LSP servers;
+  `codex-command-skills.ts`: the project's and kept plugins' top-level commands as skills in the setup dir's
+  `codex-commands/`, a root only Codex reads through `skillRoots`, never in `pluginDirs`, since Claude gets the
+  commands already; a link, a command only a person may run, or one named like a skill is left out). Every `.env*` file and folder in an opened read, and what a link in a `.env*` folder
   leads to, is denied to the kernel, Claude Code's rules and the file-access judge. In the checkout, a `.env*` template (ending `.example`, `.sample`, `.template` or `.dist`) is open to lanes, the gate, the judge and chat commits (`isEnvTemplateName`, the watcher's too: `decisions/2026-12-03-an-env-template-raises-no-stray-card.md`); an opened setup read (`setup-dir.ts`) and copied project definitions keep every `.env*` name closed. In the gate (srt) a `.env*` regular file in the checkout, or a link to one, answers a stat but not a read, rename or removal (`secret-stat.ts`, patched srt's `denyReadData`, `patches/`: `decisions/2026-11-24-a-checkouts-env-file-answers-a-stat-but-not-a-read.md`), so a Makefile with a `.env` prerequisite runs; lanes (Claude Code's bundled srt, Codex's `deny`) still close it to a stat. `writeAllowsWithinDeny` (never a lane): `decisions/2026-12-03-an-approved-commit-writes-only-its-own-branch-ref.md`. Only the lane profile gets
   setup reads, never a gate's or a repo MCP server's. `test/setup-reads.seatbelt.test.ts` holds it against the
   kernel.
