@@ -19,10 +19,16 @@ export interface HeldNote {
 const apps = new Map<ProjectId, ScratchApp>();
 let held: readonly HeldNote[] = [];
 const placed = new Map<string, TaskId>();
+const removed = new Set<string>();
 const listeners = new Set<() => void>();
 
 const changed = (): void => {
   for (const listener of listeners) listener();
+};
+
+const release = (pickId: string): void => {
+  held = held.filter((note) => note.arrived.pick.id !== pickId);
+  changed();
 };
 
 export const scratchApps = {
@@ -35,9 +41,16 @@ export const scratchApps = {
     changed();
   },
   /** Lets go of a held note, whether it was placed or dropped. */
-  release: (pickId: string): void => {
-    held = held.filter((note) => note.arrived.pick.id !== pickId);
-    changed();
+  release,
+  /** A pick taken back in the Preview: a held note goes, and one still being placed gets no chip. */
+  remove: (pickId: string): void => {
+    removed.add(pickId);
+    release(pickId);
+  },
+  wasRemoved: (pickId: string): boolean => removed.has(pickId),
+  /** The Preview sent the pick, perhaps again after an edit: it counts. */
+  arrived: (pickId: string): void => {
+    removed.delete(pickId);
   },
   /** Remembers which task took a note, so removing its pick in the Preview finds the chip. */
   placed: (pickId: string, taskId: TaskId): void => {

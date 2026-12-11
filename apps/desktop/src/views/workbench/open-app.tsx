@@ -170,7 +170,7 @@ export function HeldNoteAsk({ project }: { readonly project: ProjectViewDto }) {
             placeScratchNote({ client, queryClient, project }, held.arrived, area)
               .then(async (result) => {
                 if (!result.placed) {
-                  setError(result.reason);
+                  if (!result.removed) setError(result.reason);
                   return;
                 }
                 scratchApps.release(held.arrived.pick.id);

@@ -28,7 +28,17 @@ export interface ScratchNoteDeps {
 
 export type ScratchNoteResult =
   | { readonly placed: true; readonly taskId: TaskId }
-  | { readonly placed: false; readonly reason: string };
+  /** The builder took the pick back in the Preview: there is nothing to place, hold or say. */
+  | { readonly placed: false; readonly removed: true }
+  | { readonly placed: false; readonly removed: false; readonly reason: string };
+
+const REMOVED = { placed: false, removed: true } as const;
+
+const notPlaced = (reason: string): ScratchNoteResult => ({
+  placed: false,
+  removed: false,
+  reason,
+});
 
 const livePasses = async (deps: ScratchNoteDeps): Promise<PassViewDto | null> => {
   const views = await deps.queryClient.query({
@@ -93,14 +103,15 @@ async function place(
   area: string | null,
   signal: AbortSignal,
 ): Promise<ScratchNoteResult> {
+  if (scratchApps.wasRemoved(arrived.pick.id)) return REMOVED;
   const named = area ?? pageAreaOfRoute(arrived.pick.route, deps.project.areas);
-  if (named === null)
-    return { placed: false, reason: `${arrived.pick.route} matches none of the project's pages` };
+  if (named === null) return notPlaced(`${arrived.pick.route} matches none of the project's pages`);
   const taskId = await taskOfPage(deps, named, signal);
   signal.throwIfAborted();
+  if (scratchApps.wasRemoved(arrived.pick.id)) return REMOVED;
   const key = draftKey.task(taskId);
   const { draft, refused } = withArrivedPick(sessionDrafts.get(key), arrived);
-  if (refused !== null) return { placed: false, reason: refused };
+  if (refused !== null) return notPlaced(refused);
   sessionDrafts.set(key, draft);
   scratchApps.placed(arrived.pick.id, taskId);
   return { placed: true, taskId };
@@ -119,7 +130,7 @@ async function placeInTime(
   const deadline = new AbortController();
   const expired = new Promise<ScratchNoteResult>((resolve) => {
     deadline.signal.addEventListener('abort', () => {
-      resolve({ placed: false, reason: NO_ANSWER });
+      resolve(notPlaced(NO_ANSWER));
     });
   });
   const timer = setTimeout(() => {
@@ -148,14 +159,14 @@ export function placeScratchNote(
   area: string | null = null,
 ): Promise<ScratchNoteResult> {
   const run = async (): Promise<ScratchNoteResult> => {
+    let result: ScratchNoteResult;
     try {
-      return await placeInTime(deps, arrived, area);
+      result = await placeInTime(deps, arrived, area);
     } catch (failure) {
-      return {
-        placed: false,
-        reason: failure instanceof Error ? failure.message : String(failure),
-      };
+      result = notPlaced(failure instanceof Error ? failure.message : String(failure));
     }
+    // A pick taken back while its placement was failing must not be held.
+    return !result.placed && scratchApps.wasRemoved(arrived.pick.id) ? REMOVED : result;
   };
   const next = queue.then(run, run);
   queue = next;
