@@ -34,11 +34,12 @@ the file and records it on the project
   Its actions are used when the commit changes `10db.json` alone, or was landed in the folder; otherwise the
   snapshot is unusable with a sentence saying it works once the pull request merges. A base file wins at once
   and clears the proposal. A reader that passes no `proposal` leaves a proposed snapshot as it is, so a pass
-  opening between sweeps never drops it.
+  opening between sweeps never drops it. While an unpushed folder landing is proved again, or after that proof
+  failed, `onboarding.proposal` and `landedCommit` still answer with it.
 - **`baseRead`** tells the onboarding run what the base did since the last read: its file changed (the first
   look after a start does not count), or it moved over these paths (`Git.filesChangedBetween`). The run
   marks its commit merged when the base's file holds the draft, and proves again in the background when
-  another file is there or a path it reads moved.
+  another file is there, or a path it reads moved under a setup that is merged or landed in the folder.
 - **`propose-pr.ts`** is the one push and pull-request half: the first proposal
   (`daemon/project-file-proposal.ts`, replacing the branch) and Commit (`onboarding/commit.ts`, leasing it) both
   end there. The branch is `10db/add-10db-json`.

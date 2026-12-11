@@ -523,6 +523,12 @@
                 "string",
                 "null"
               ]
+            },
+            "stopReason": {
+              "type": "string",
+              "enum": [
+                "by_you"
+              ]
             }
           },
           "required": [

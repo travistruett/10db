@@ -202,10 +202,12 @@ export interface PromptInput {
   /** For a QA step in the builder's folder: their running app, and whether 10db signs the browser in. */
   readonly qaBuilderApp?: { readonly appUrl: AppUrl; readonly devLogin: boolean };
   /**
-   * For a QA step in a copy whose app 10db's runtime runs: where it answers, or the sentence for why it
-   * could not be started. Absent where the step starts the app itself or the project has none.
+   * For a QA step in a copy whose app 10db's runtime holds: where it answers and whether a pass runs it, or the
+   * sentence for why there is none. Absent where the step starts the app itself or the project has none.
    */
-  readonly qaRuntimeApp?: { readonly appUrl: AppUrl } | { readonly problem: string };
+  readonly qaRuntimeApp?:
+    | { readonly appUrl: AppUrl; readonly pass: boolean }
+    | { readonly problem: string };
   /**
    * For a `feedback` action: the builder's message as the session reads it, and the thread's digest a
    * session with no conversation to resume starts from (null for one that resumes it).
@@ -1361,8 +1363,9 @@ function qaBrowserSection(
 }
 
 /**
- * A QA step in a copy whose app 10db started: the lane browser reaches it, the step starts nothing, and where
- * the start failed it checks by reading and says what it could not drive.
+ * A QA step in a copy whose app 10db's runtime holds, one it started or the one a pass runs: the lane browser
+ * reaches it, the step starts nothing, and where there is none it checks by reading and says what it could not
+ * drive.
  */
 function runtimeAppSection(runtimeApp: NonNullable<PromptInput['qaRuntimeApp']>): string {
   const head =
@@ -1377,9 +1380,12 @@ function runtimeAppSection(runtimeApp: NonNullable<PromptInput['qaRuntimeApp']>)
       `10db could not start the app for this copy: ${why}. Your read-only shell cannot start one, so check each acceptance criterion by reading the code and its end-to-end flows, and list the criteria you could not exercise under "Not verified here", with why. Do not reject for that.`,
     ].join(' ');
   }
+  const [running, ending] = runtimeApp.pass
+    ? ["This pass's app is running", 'the pass runs it, and the builder watches it too']
+    : ["10db has started this copy's app", '10db stops it when you finish'];
   return [
     head,
-    `10db has started this copy's app, and it answers at ${runtimeApp.appUrl}. Your browser reaches that address, and only that address, besides servers this lane started. Don't start or restart the app: your shell cannot, and 10db stops it when you finish.`,
+    `${running}, and it answers at ${runtimeApp.appUrl}. Your browser reaches that address, and only that address, besides servers this lane started. Don't start or restart the app: your shell cannot, and ${ending}.`,
     "Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, ending on the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, its last page first; a flow that only looked around or could not reach the change is not named.",
     tail,
   ].join(' ');

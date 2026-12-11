@@ -66,9 +66,9 @@ export function useTryIt(
   const projects = useProjects();
   const [ask, setAsk] = useState<AppBudgetAsk | null>(null);
   const state = preview.data?.state;
-  const page = preview.data?.page ?? null;
+  const page = preview.data?.page;
   const repoPath = projects.data?.find((one) => one.id === task.projectId)?.repoPath ?? null;
-  const inPreview = previewAvailable() && page !== null && repoPath !== null;
+  const inPreview = previewAvailable() && page !== undefined && repoPath !== null;
   const act = (answer?: AppAnswer): void => {
     if (taskId === null) return;
     setAsk(null);

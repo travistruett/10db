@@ -129,7 +129,7 @@ export interface PortSession {
   readonly builderAppPort: number | null;
   /** `${pid}:${startedAt}` of every process in any lane session's ledger, this one's and the others'. */
   readonly laneMembers: ReadonlySet<string>;
-  /** A QA step in a copy: the app 10db's runtime started for it, fixed at session start; null otherwise. */
+  /** A QA step in a copy: the app 10db's runtime holds for it, fixed at session start; null otherwise. */
   readonly runtimeApp: { readonly port: number; readonly ledgerPath: string } | null;
   /** `${pid}:${startedAt}` of every process the runtime app's ledger names now; empty off its port. */
   readonly runtimeMembers: ReadonlySet<string>;
@@ -232,7 +232,7 @@ export function portVerdict(input: {
     return accepted(connectTo, ownedByLedger);
   }
 
-  // The app the runtime started for this QA step's copy: every listener belongs to a process its ledger names,
+  // The app the runtime holds for this QA step's copy: every listener belongs to a process its ledger names,
   // whatever the project's localhost switch says, since the lane starts nothing.
   if (session.runtimeApp !== null && port === session.runtimeApp.port) {
     if (listeners.every((l) => ownedByRuntime(l.chain))) {

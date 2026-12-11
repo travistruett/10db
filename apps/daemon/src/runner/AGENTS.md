@@ -68,7 +68,8 @@
   where `whyTryAgain` has a reason (`loneRunCardFields`; `createBatchCardAnswers` retries it).
 - A lane runs a session on one pair, `(ctl.accountId, ctl.harness)`, read from the project before each session. `actionOnAnotherAccount` starts a lane fresh from its latest handoff when the session it would resume ran on another account or another harness; `pairMoved` compares the pair again at the checkpoints after the read-back, the start hold, the picture wait, the Linear read and just before the admission write, and a mismatch returns `moved`. The hand edits a start folded are kept on `ctl.foldedNote` until a session carries them, since folding again after a restart returns nothing.
 - A QA step's app (`qa-app-hold.ts`, `decisions/2026-12-08-a-qa-lane-reaches-the-runtimes-app.md`): a QA step in a
-  local or pull-request copy of a project whose copies run an app (not a pass's step) asks the app runtime to hold
+  local or pull-request copy of a project whose copies run an app, or in a pass whose app is up
+  (`qaAsksRuntime`, `decisions/2026-12-11-a-pass-qa-step-drives-the-passs-own-app.md`), asks the app runtime to hold
   the task's app as unattended work before it takes the Claude-plan start gate, so a long start holds no other
   session's start. The lease ends with the session (`dispose`) and every return before it (the gate, a journal
   that does not read, the sandbox refusing). Held: the brief names the address and the step starts nothing

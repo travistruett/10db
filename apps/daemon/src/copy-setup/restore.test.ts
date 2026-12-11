@@ -1,10 +1,35 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { getPass } from '@10db/db';
+import {
+  ConversationItemAuthor,
+  ConversationItemKind,
+  ConversationOwnerKind,
+  ConversationProfile,
+  ConversationState,
+  COPY_ID_VARIABLE,
+  PassCopyState,
+  TaskStatus,
+  ToolCallKind,
+  ToolCallStatus,
+} from '@10db/contracts';
+import {
+  getPass,
+  getTask,
+  insertConversation,
+  insertCopySetupTask,
+  insertItem,
+  passCopyFacts,
+  patchPassCopy,
+} from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { waitFor } from '../../test/fixtures';
 import { createPassCopyRuns, openPass, type PassCopyDeps } from '../delivery';
+import { silentLogger } from '../log';
+import type { SignInDeps } from '../pictures';
+import { createGateRunner } from '../verify';
+import { copySetupTask } from './brief';
+import { createCopySetup } from './copy-setup';
 import { restoreCopyToStart, seededByTheCut } from './restore';
 
 let h: DeliveryHarness;
@@ -117,4 +142,135 @@ it("puts the pass's copy back to its start, keeps its seeded packages and leaves
     restoreCopyToStart(h.git, { copy, branch, start: pass.startSha, seeded }),
   ).rejects.toThrow('symbolic ref');
   expect(inCopy('rev-parse', 'session-work')).toBe(otherTip);
+});
+
+it("cuts an abandoned setup's teardown when its run is stopped, and leaves the copy to be restored", async () => {
+  h = createDeliveryHarness({
+    areas: [
+      { name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' },
+      { name: 'src', globs: ['src/**'], role: 'shared' },
+    ],
+  });
+  // A teardown that ends only when it is killed.
+  let teardowns = 0;
+  const unused = (): Promise<never> => Promise.reject(new Error('nothing signs in here'));
+  const signIn: SignInDeps = {
+    gate: createGateRunner({ sandbox: null, logger: silentLogger }),
+    camera: { signIn: unused },
+    dataDir: h.dataDir,
+    now: () => 1,
+    sessionEnv: () => ({}),
+    rules: () => [],
+    checkouts: () => [],
+    answers: () => Promise.resolve(false),
+    stacks: {
+      containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
+      stackOnPort: () => Promise.resolve([]),
+    },
+    copyName: () => null,
+    statusAt: () => Promise.resolve(null),
+  };
+  const setup = createCopySetup({
+    state: h.state,
+    git: h.git,
+    runner: { cancel: () => Promise.resolve() },
+    teardown: {
+      run: ({ signal }) => {
+        teardowns += 1;
+        return new Promise<never>((_, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(new Error('killed'));
+          });
+        });
+      },
+    },
+    signIn,
+    signedInLoad: unused,
+    daemonPort: () => 0,
+    onWorkQueued: () => undefined,
+    clock: h.ctx.clock,
+    logger: silentLogger,
+  });
+  const runs = createPassCopyRuns(h.ctx, {
+    apps: {
+      ensure: () => Promise.resolve({ up: true, appUrl: null }),
+      restart: () => Promise.resolve(),
+      stop: () => Promise.resolve(),
+      address: () => null,
+      verify: () => Promise.resolve(null),
+      copyLog: () => Promise.resolve(''),
+      useDraft: () => undefined,
+    },
+    setup,
+    onboarding: {
+      get: () => null,
+      start: () => {
+        throw new Error('not worked out here');
+      },
+      retry: () => {
+        throw new Error('not worked out here');
+      },
+      isWorkedOut: () => true,
+      passDraft: () => null,
+    },
+  });
+  const task = h.addTask('Settings: work', { areas: ['settings'] });
+  const { pass } = await openPass(
+    h.ctx,
+    { projectId: h.project.id, name: 'Notes pass', taskIds: [task.id] },
+    { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
+  );
+  await waitFor(() => getPass(h.store.db, pass.id).copy.state === 'ready' && !runs.active(pass.id));
+  // What a restart finds: a copy mid-setup, whose session ran a teardown of its own.
+  const teardownCommand = `docker compose -p "$${COPY_ID_VARIABLE}" down`;
+  const input = copySetupTask({ project: h.project, port: 4000, failure: null });
+  if (input === null) throw new Error('the project has no area to set up in');
+  const setupTask = h.state.write((w) => {
+    const made = insertCopySetupTask(w, h.project.id, pass.id, input);
+    const conversation = insertConversation(w, {
+      projectId: h.project.id,
+      owner: { kind: ConversationOwnerKind.Task, id: made.id },
+      profile: ConversationProfile.Explore,
+      state: ConversationState.IdleCold,
+    });
+    insertItem(w, conversation.id, {
+      author: ConversationItemAuthor.Agent,
+      kind: ConversationItemKind.ToolCall,
+      body: {
+        id: 'call-1',
+        harnessTool: 'Bash',
+        status: ToolCallStatus.Done,
+        title: teardownCommand,
+        startedAt: w.now,
+        durationMs: 1,
+        parentId: null,
+        refusal: null,
+        deniedBy: null,
+        limit: null,
+        soft: null,
+        failure: null,
+        kind: ToolCallKind.Command,
+        command: teardownCommand,
+        cwd: null,
+        outputTail: '',
+        outputBytes: 0,
+        exitCode: 0,
+      },
+    });
+    patchPassCopy(w, pass.id, { state: PassCopyState.SettingUp });
+    return made;
+  });
+
+  runs.start(pass.id);
+  await waitFor(() => teardowns === 1);
+  let stopped = false;
+  const stopping = runs.stop(pass.id).then(() => {
+    stopped = true;
+  });
+  await waitFor(() => stopped);
+  await stopping;
+
+  expect(passCopyFacts(h.store.db, pass.id).teardownCommand).toBe(teardownCommand);
+  expect(getTask(h.store.db, setupTask.id).status).toBe(TaskStatus.Cancelled);
+  expect(getPass(h.store.db, pass.id).copy.state).toBe('setting_up');
 });

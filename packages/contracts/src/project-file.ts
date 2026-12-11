@@ -52,6 +52,9 @@ const ProjectFile = z.strictObject({
   copy: CopyProfile.optional(),
 });
 
+/** The top-level keys the file may hold; any other makes the whole file unusable. */
+export const PROJECT_FILE_KEYS: readonly string[] = ProjectFile.keyof().options;
+
 /** Where the actions a snapshot holds come from: origin's base branch, or the builder's own pull request or commit. */
 export const ProjectFileFrom = { Base: 'base', Proposed: 'proposed' } as const;
 export type ProjectFileFrom = (typeof ProjectFileFrom)[keyof typeof ProjectFileFrom];

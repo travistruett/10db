@@ -20,6 +20,7 @@ import {
   getPassProgress,
   getProject,
   getTaskKeptWork,
+  listLivePasses,
   listPassTasks,
   passCopyFacts,
   passOfBatch,
@@ -308,6 +309,22 @@ function inCutQueue<T>(
 }
 
 /**
+ * Gives a pass back the proved draft its copy ran, which only the daemon that started it held. A copy that
+ * recorded it ran none gets none. The draft is the project's current one, and the project's own file stands in
+ * for it once it is merged.
+ */
+function giveDraftBack(
+  db: DbReader,
+  apps: Pick<PassApps, 'useDraft'>,
+  onboarding: Pick<PassOnboarding, 'passDraft'>,
+  pass: Pick<PassDto, 'id' | 'projectId'>,
+): void {
+  if (passCopyFacts(db, pass.id).ranDraft === false) return;
+  const draft = onboarding.passDraft(pass.projectId);
+  if (draft !== null) apps.useDraft(pass.id, draft);
+}
+
+/**
  * Runs the pass's copy from its recorded state to `ready` or `failed`; safe to repeat. Each state is
  * written before its step acts, so a restart goes on from it: `making` cuts (again, from scratch, while
  * the batch is still CUTTING), `starting` runs the app, `setting_up` the setup, and `putting_back` only
@@ -345,6 +362,8 @@ export async function preparePassCopy(
   const live = (): boolean => !signal.aborted && read().state === PassState.Open;
   let state = read().copy.state;
   if (!live()) return;
+  // A restart can come between the app's start and the end of the put-back, and the check follows it.
+  if (state === PassCopyState.PuttingBack) giveDraftBack(db, deps.apps, deps.onboarding, read());
 
   if (state === PassCopyState.Making) {
     if (getBatch(db, read().batchId).state === BatchState.Cutting) {
@@ -407,29 +426,33 @@ export async function preparePassCopy(
     set({ state: PassCopyState.Starting, problem: null, tail: null, wait: null });
     const gate = workItOutGate(deps.onboarding, getProject(db, read().projectId));
     if (gate.kind === 'wait') waitForWorkItOut(gate.run);
-    else if (gate.kind === 'no_app') state = PassCopyState.PuttingBack;
     else {
-      if (gate.kind === 'draft') deps.apps.useDraft(passId, gate.file);
-      const up = await deps.apps.ensure(passId, signal, answer);
-      if (!live()) return;
-      if (up.up) {
-        if (up.appUrl !== null) set({ appUrl: up.appUrl });
-        state = PassCopyState.PuttingBack;
-      } else if (up.ask !== undefined) {
-        // The start does not fit in memory: the copy waits, with the ask, for the builder's answer.
-        return;
-      } else if (up.stack) {
-        waitForWorkItOut(true);
-      } else {
-        failStart(up);
-        return;
+      // Written before the start, so a restart knows which file this copy's app runs from.
+      set({ ranDraft: gate.kind === 'draft' });
+      deps.apps.useDraft(passId, gate.kind === 'draft' ? gate.file : null);
+      if (gate.kind === 'no_app') state = PassCopyState.PuttingBack;
+      else {
+        const up = await deps.apps.ensure(passId, signal, answer);
+        if (!live()) return;
+        if (up.up) {
+          if (up.appUrl !== null) set({ appUrl: up.appUrl });
+          state = PassCopyState.PuttingBack;
+        } else if (up.ask !== undefined) {
+          // The start does not fit in memory: the copy waits, with the ask, for the builder's answer.
+          return;
+        } else if (up.stack) {
+          waitForWorkItOut(true);
+        } else {
+          failStart(up);
+          return;
+        }
       }
     }
   }
 
   // A copy a restart found at the setup: its session is dropped and the copy put back to its start.
   if (state === PassCopyState.SettingUp) {
-    await deps.setup.abandon(passId);
+    await deps.setup.abandon(passId, signal);
     if (!live()) return;
     waitForWorkItOut(true);
   }
@@ -481,7 +504,8 @@ export async function preparePassCopy(
  * A ready copy whose app waited on Work It Out picks it up once 10db has worked it out: a proved draft that
  * changes only 10db.json is used at once, a worked-out project starts as usual (from the effective file), and a
  * run that found no app clears the wait. Anything else leaves the copy waiting. The app is checked after it
- * starts, and the pictures the wait held back are asked again.
+ * starts, and the pictures the wait held back are asked again; a project with no app and no app address has
+ * nothing to check, so its verdict is left as it is.
  */
 export async function pickUpPassCopy(
   ctx: DeliveryContext,
@@ -496,13 +520,20 @@ export async function pickUpPassCopy(
     return copy.state === PassCopyState.Ready && copy.wait?.kind === PassCopyWaitKind.WorkItOut;
   };
   if (!live() || !waiting()) return;
-  const gate = workItOutGate(deps.onboarding, getProject(db, getPass(db, passId).projectId));
+  const project = getProject(db, getPass(db, passId).projectId);
+  const gate = workItOutGate(deps.onboarding, project);
   if (gate.kind === 'wait') return;
-  if (gate.kind === 'draft') deps.apps.useDraft(passId, gate.file);
+  deps.apps.useDraft(passId, gate.kind === 'draft' ? gate.file : null);
+  const nothingToCheck = gate.kind === 'no_app' && project.appUrl === null;
+  // One write, so a restart finds the wait still there or knows which file the copy runs from.
   ctx.state.write((w) => {
-    writeCopy(w, passId, { wait: null, ...(gate.kind === 'no_app' ? {} : { verdict: null }) });
+    writeCopy(w, passId, {
+      wait: null,
+      ranDraft: gate.kind === 'draft',
+      ...(nothingToCheck ? {} : { verdict: null }),
+    });
   });
-  if (gate.kind === 'no_app') return;
+  if (nothingToCheck) return;
   await deps.apps.verify(passId, signal);
   if (live()) deps.askAgain?.(passId);
 }
@@ -693,6 +724,30 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
     },
   };
   return runs;
+}
+
+/**
+ * A pass whose copy was ready has no app running after a restart: each starts again, keeping its port when
+ * free, and its sign-in and first page are checked again. A copy whose app waits on Work It Out is checked only
+ * once it can pick its app up.
+ */
+export function resumeReadyPasses(
+  db: DbReader,
+  deps: {
+    readonly apps: Pick<PassApps, 'useDraft'>;
+    readonly runs: Pick<PassCopyRuns, 'pickUp' | 'verify'>;
+    readonly onboarding: Pick<PassOnboarding, 'passDraft'>;
+  },
+): void {
+  for (const pass of listLivePasses(db)) {
+    if (pass.copy.state !== PassCopyState.Ready) continue;
+    if (pass.copy.wait?.kind === PassCopyWaitKind.WorkItOut) {
+      deps.runs.pickUp(pass.id);
+      continue;
+    }
+    giveDraftBack(db, deps.apps, deps.onboarding, pass);
+    deps.runs.verify(pass.id);
+  }
 }
 
 /**

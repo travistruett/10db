@@ -1,5 +1,6 @@
 import {
   AreaRole,
+  pageAreaOfRoute,
   pageLabel,
   TaskPreviewState,
   type AppAnswer,
@@ -49,7 +50,7 @@ export function OpenTheApp({ project }: { readonly project: ProjectViewDto }) {
       await openPreview({
         projectId: project.id,
         appUrl,
-        route: '/',
+        route: opened.route,
         taskId: null,
         pageLabel: project.name,
         repoPath: project.repoPath,
@@ -152,7 +153,10 @@ export function HeldNoteAsk({ project }: { readonly project: ProjectViewDto }) {
   return (
     <Stack gap={4} role="status">
       <Text size="sm">
-        Your note on <code>{held.arrived.pick.route}</code> matches none of the project's pages.
+        Your note on <code>{held.arrived.pick.route}</code>{' '}
+        {pageAreaOfRoute(held.arrived.pick.route, project.areas) === null
+          ? "matches none of the project's pages."
+          : 'is still waiting.'}{' '}
         Which page is it for?
       </Text>
       <Group gap="xs">
@@ -166,7 +170,7 @@ export function HeldNoteAsk({ project }: { readonly project: ProjectViewDto }) {
             placeScratchNote({ client, queryClient, project }, held.arrived, area)
               .then(async (result) => {
                 if (!result.placed) {
-                  setError(result.reason);
+                  if (!result.removed) setError(result.reason);
                   return;
                 }
                 scratchApps.release(held.arrived.pick.id);
