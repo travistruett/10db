@@ -49,6 +49,7 @@ export function pictureSignInFoldKey(projectId: ProjectId): string {
 /** What a failed sign-in leaves on the card: the words, and what the command printed, masked. */
 export interface PictureSignInFailure {
   readonly projectId: ProjectId;
+  /** The failure in the health line's sentence. */
   readonly problem: string;
   readonly exitCode: number | null;
   readonly output: string;
@@ -344,6 +345,7 @@ export function signInNotNowFor(
 export function startSignInRepair(
   ctx: WriteContext,
   projectId: ProjectId,
+  /** The failure in the health line's sentence. */
   problem: string,
 ): TaskId | null {
   if (signInSetupTaskOf(ctx.tx, projectId) !== null) return null;
@@ -359,7 +361,7 @@ export function startSignInRepair(
     ctx,
     settingUpCard(project, task.id, task.title, null, [
       // The failure's own words: what the card said when the task started.
-      `10db started it because the same failure repeated: ${problem}`,
+      `10db started it because the same failure repeated. ${problem}`,
       `The task works ${where}.`,
     ]),
   );
@@ -371,7 +373,7 @@ export function startSignInRepair(
     tone: 'info',
     line: `10db started a task to repair ${project.name}'s picture sign-in`,
     body: [
-      `The dev login failed the same way on two checks: ${problem}`,
+      `The dev login failed the same way on two checks. ${problem}`,
       `The task fixes the dev login ${where}, and 10db saves the fix only once it signs the picture browser in.`,
     ].join('\n'),
     decision: {

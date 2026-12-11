@@ -107,6 +107,16 @@ describe('laneSignInProblem', () => {
       DEFAULT,
     ],
     ['unknown text', 'something else entirely', DEFAULT],
+    [
+      "a copy's failure, which keeps where it was",
+      'In a copy: The dev login command failed (exit 2)',
+      'In a copy: The dev login command failed (exit 2)',
+    ],
+    [
+      "a copy's unknown text",
+      'In a copy: http://localhost:8800/auth?token=zz',
+      `In a copy: ${DEFAULT}`,
+    ],
   ])('%s', (_name, problem, expected) => {
     expect(laneSignInProblem(problem)).toBe(expected);
   });

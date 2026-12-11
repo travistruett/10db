@@ -277,6 +277,7 @@ export async function signIn(
       where: site?.copy ? CommandRunPlace.Copy : CommandRunPlace.Folder,
       problem: result.ok ? null : result.problem,
       output: result.ok ? '' : result.output,
+      appUrl: project.appUrl,
     });
   return result;
 }

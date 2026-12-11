@@ -2,13 +2,13 @@ import type { ProjectDto, ProjectId } from '@10db/contracts';
 import {
   deleteAppSetting,
   getAppSetting,
-  getProject,
   setAppSetting,
   type DbReader,
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
+import { IN_A_COPY } from './sign-in-output';
 import { signInFingerprint } from './sign-in-repair-rule';
 
 // A picture sign-in that fails leaves a record the Linear and Slack updates read to say the pictures were
@@ -40,9 +40,6 @@ export function signInBasis(
   return JSON.stringify([project.appUrl, project.devLoginCommand, project.appStartCommand]);
 }
 
-/** What a failure that happened in a pass's copy leads with, so it is told from the folder's own. */
-export const IN_A_COPY = 'In a copy: ';
-
 /** Where a sign-in succeeded: the project's own folder, a pass's copy, or `any` when the project's address or login changed. */
 export const SignInWhere = { Folder: 'folder', Copy: 'copy', Any: 'any' } as const;
 export type SignInWhere = (typeof SignInWhere)[keyof typeof SignInWhere];
@@ -58,21 +55,21 @@ export function signInRecordOf(db: DbReader, projectId: ProjectId): SignInRecord
   return parsed.success ? parsed.data : null;
 }
 
+/** A sign-in that failed, as the record keeps it. */
+export interface FailedSignIn {
+  readonly problem: string;
+  readonly exitCode: number | null;
+  readonly output: string;
+  /** `signInBasis` of the project as the sign-in started: a change landing meanwhile is not what failed. */
+  readonly basis: string;
+}
+
 export interface SignInReporter {
   /**
    * A sign-in failed: keeps the record's words and never counts, so one check that fails in its sign-in and
    * again at its end is one failure. `command` is null when the command never ran.
    */
-  failed(
-    projectId: ProjectId,
-    command: string | null,
-    failure: {
-      readonly problem: string;
-      readonly exitCode: number | null;
-      readonly output: string;
-    },
-    at: string,
-  ): void;
+  failed(projectId: ProjectId, command: string | null, failure: FailedSignIn, at: string): void;
   /**
    * A check ended failed: counts it once and answers the record as it now stands. The same fingerprint
    * as the last check's adds one; any other starts again at one.
@@ -81,11 +78,7 @@ export interface SignInReporter {
     ctx: WriteContext,
     projectId: ProjectId,
     command: string | null,
-    failure: {
-      readonly problem: string;
-      readonly exitCode: number | null;
-      readonly output: string;
-    },
+    failure: FailedSignIn,
   ): SignInRecord;
   /**
    * A sign-in succeeded: clears the record. A copy's failure is cleared only by a sign-in that succeeded in a
@@ -114,7 +107,7 @@ export function createSignInReporter(deps: {
           fingerprint: kept?.fingerprint ?? '',
           repeats: kept?.repeats ?? 1,
           firstAt: kept?.firstAt ?? null,
-          basis: signInBasis(getProject(ctx.tx, projectId)),
+          basis: failure.basis,
         };
         setAppSetting(ctx, recordKey(projectId), record);
       });
@@ -140,7 +133,7 @@ export function createSignInReporter(deps: {
         fingerprint,
         repeats: again ? kept.repeats + 1 : 1,
         firstAt: again ? (kept.firstAt ?? kept.at) : at,
-        basis: signInBasis(getProject(ctx.tx, projectId)),
+        basis: failure.basis,
       };
       setAppSetting(ctx, recordKey(projectId), record);
       // The caller's write is synchronous, so this runs once it has committed, outside its transaction.
