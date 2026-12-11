@@ -162,6 +162,8 @@ describe.skipIf(SANDBOXED)('Settings › Trust over HTTP', () => {
       tendbReady: false,
       mcpServers: [],
       mcpNotice: null,
+      // What a kind can name: the builder's skill folders.
+      skills: ['s'],
     });
   });
 

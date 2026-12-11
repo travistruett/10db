@@ -47,6 +47,7 @@ function serve(servers: YourMcpServerDto[]) {
     plugins: [],
     judges: [],
     tendbReady: false,
+    skills: [],
     mcpServers: servers,
     mcpNotice: null,
   };

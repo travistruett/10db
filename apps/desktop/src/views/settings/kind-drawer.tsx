@@ -1,14 +1,15 @@
 import {
+  builderSkillName,
   DEFAULT_HAZARDS,
   KindInput,
   KindSkill,
   RIGORS,
   SKILL_NAMES,
+  SkillName,
   StepRole,
   type CellSetting,
   type KindDto,
   type Rigor,
-  type SkillName,
 } from '@10db/contracts';
 import {
   Accordion,
@@ -30,6 +31,7 @@ import { ConfirmModal } from '../../shell/confirm-modal';
 import { useCreateKind, useDeleteKind, usePatchKind } from '../../daemon/kind-queries';
 import { usePersonas } from '../../daemon/persona-queries';
 import { useProjects } from '../../daemon/queries';
+import { useTrust } from '../../daemon/trust-queries';
 import { settingSummary } from './model-setting-options';
 import { CellFields } from './playbook-cell-fields';
 import { isEmptyCell } from './playbook-edits';
@@ -85,7 +87,30 @@ const skillLabel = (name: SkillName): string =>
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 
-const SKILL_OPTIONS = SKILL_NAMES.map((name) => ({ value: name, label: skillLabel(name) }));
+const CRAFT_OPTIONS = SKILL_NAMES.map((name) => ({ value: name, label: skillLabel(name) }));
+
+/**
+ * The craft skills, then the builder's own by folder name. One the kind names that is not among `folders` stays
+ * listed, so it can be taken off; `folders` is undefined until they are read, and nothing is called missing then.
+ */
+function skillOptions(folders: readonly string[] | undefined, chosen: readonly KindSkill[]) {
+  const found = (folders ?? []).map((folder) => ({
+    value: builderSkillName(folder),
+    label: folder,
+  }));
+  const listed = new Set<string>(found.map((option) => option.value));
+  const others = chosen
+    .filter((name) => !SkillName.safeParse(name).success && !listed.has(name))
+    .map((name) => {
+      const folder = name.slice(builderSkillName('').length);
+      return { value: name, label: folders === undefined ? folder : `${folder} (not found)` };
+    });
+  const yours = [...found, ...others];
+  return [
+    { group: 'Craft Skills', items: CRAFT_OPTIONS },
+    ...(yours.length === 0 ? [] : [{ group: 'Your Skills', items: yours }]),
+  ];
+}
 
 const isSkill = (value: string): value is KindSkill => KindSkill.safeParse(value).success;
 
@@ -136,6 +161,7 @@ export function KindDrawer({
   const [draft, setDraft] = useState<Draft>(() => draftOf(kind));
   const [confirming, setConfirming] = useState(false);
   const personas = usePersonas().data ?? [];
+  const trust = useTrust();
   // What can imply a kind: the stock hazards, and every project's own areas and hazards.
   const impliers = [
     ...new Set([
@@ -254,8 +280,9 @@ export function KindDrawer({
         />
         <MultiSelect
           label="Skills"
-          description="Craft skills every step of a task of this kind loads."
-          data={SKILL_OPTIONS}
+          description="Every step of a task of this kind loads these. A skill of yours that is off in Settings › Trust stays off."
+          data={skillOptions(trust.data?.skills, draft.skills)}
+          error={trust.isError ? `Your skills could not be read: ${trust.error.message}` : null}
           value={[...draft.skills]}
           onChange={(values) => {
             change({ skills: values.filter(isSkill) });
