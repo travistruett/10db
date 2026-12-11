@@ -18,6 +18,8 @@ import {
 } from '@10db/db';
 import { noRouteReason } from '../folders';
 import type { Git } from '../git';
+import { offeredModels } from '../routing';
+import { readStepPlanInputs } from '../team';
 import { mapAtMost } from './map-at-most';
 
 // Workbench spec §4.2: what Start Pass says before it starts. It reads the project and the rows, and
@@ -121,6 +123,7 @@ async function readPreview(deps: PassStartDeps, projectId: ProjectId): Promise<P
       heldBy: holderOf(deps.db, project, page.name),
     })),
     lacks,
+    offered: offeredModels(readStepPlanInputs(deps.db, project).profiles),
     refusal: rowReason,
   };
 }
