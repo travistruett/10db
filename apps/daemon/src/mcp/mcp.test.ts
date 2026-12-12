@@ -29,6 +29,7 @@ import {
   listTaskThread,
   moveTask,
   pageActivity,
+  patchProject,
   patchTask,
   patchWorkstream,
   releaseClaim,
@@ -43,6 +44,8 @@ import {
   type Store,
 } from '@10db/db';
 import {
+  AppUrl,
+  AreaRole,
   ConflictError,
   currentStep,
   DecisionRule,
@@ -56,6 +59,7 @@ import {
   QuestionCategory,
   SkipKind,
   SkipSource,
+  StepRole,
   Urgency,
   TaskId,
   TaskStatus,
@@ -1621,5 +1625,52 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(answer.json).toMatchObject({ taskId: owner.task.id });
     expect(answer.json?.['note']).toContain('was cancelled');
     expect(listTasks(state.db, owner.project.id)).toHaveLength(tasksAtStart);
+  });
+});
+
+describe('a QA step on a change that could show on a page', () => {
+  const APP = 'http://127.0.0.1:8801';
+
+  it('is not approved with no page story unless it says why', async () => {
+    const project = seedProject(base, {
+      repoPath: repo.path,
+      areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
+    });
+    state.write((ctx) => patchProject(ctx, project.id, { appUrl: AppUrl.parse(APP) }));
+    const qa = await seedSession(['api'], undefined, { project, title: 'Alpha' });
+    state.write((ctx) => {
+      const step = currentStep(getWorkstreamRow(ctx.tx, qa.workstream.id));
+      patchWorkstream(ctx, qa.workstream.id, null, {
+        steps: [{ ...step, role: StepRole.Qa, tools: ToolAccess.ReadOnly }],
+      });
+    });
+    mkdirSync(join(repo.path, 'src', 'api'), { recursive: true });
+    writeFileSync(join(repo.path, 'src', 'api', 'merge.ts'), 'export const merged = true;\n');
+    const approve = { summary: 'Every criterion is met.', verdict: 'approve' };
+    const recorded = () => currentStep(getWorkstreamRow(base.db, qa.workstream.id)).result?.summary;
+
+    const refused = await qa.call('complete_step', { opId: 'complete-bare', ...approve });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('report_pages');
+    expect(recorded()).toBeUndefined();
+
+    await qa.call('complete_step', {
+      opId: 'complete-why',
+      ...approve,
+      noPageStory: 'Only a log line changed.',
+    });
+    expect(recorded()).toBe('Every criterion is met.\n\nNo page story: Only a log line changed.');
+
+    const named = await qa.call('report_pages', {
+      opId: 'pages-shown',
+      routes: ['/'],
+      stories: [
+        { route: '/', steps: [{ action: 'click', target: { text: 'Merge' }, caption: 'Merge' }] },
+      ],
+    });
+    expect(named.text).toContain('"accepted":["/"]');
+    const approved = await qa.call('complete_step', { opId: 'complete-shown', ...approve });
+    expect(approved.isError).toBe(false);
+    expect(recorded()).toBe('Every criterion is met.');
   });
 });

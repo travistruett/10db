@@ -5,7 +5,6 @@ import {
   CardDecider,
   CheckpointKind,
   ClaimKind,
-  copyStartCommand,
   currentStep,
   DecisionRule,
   decisionDetail,
@@ -183,6 +182,7 @@ import { storedHarnessTraits } from '../environment';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
 import { keptRoute, pageAreaRoutes, taskInLocalCopy } from '../pictures';
+import { needsPageStory, picturesTaken } from './page-story';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
   CLAIM_POLL_MS,
@@ -394,6 +394,10 @@ const PLAN_RECORDED =
 
 /** Why a build step that plans first may not commit yet: the plan comes before the code. */
 const PLAN_BEFORE_COMMIT = 'Record your plan with mcp__10db__complete_step first.';
+
+/** Why a QA step may not approve yet, and both ways on: the second always gets it through. */
+const PAGE_STORY_REFUSAL =
+  'This change can show on a page and this run has no page story. Call report_pages with a route and a story for the page that shows it (10db replays it, browser or not), then call complete_step again. If no story can show it, call complete_step again with noPageStory saying why.';
 
 /**
  * write_handoff's answer for a session 10db has not asked to hand off: what to do instead, by why it
@@ -2062,10 +2066,7 @@ export function createToolHandlers(
             ? 'This step is read-only; only an implement or QA step names pages for pictures.'
             : inPass && turnId === null
               ? "This page has no turn open, so there is no turn's picture to name routes for: call it during a turn."
-              : inPass ||
-                  task.workspaceMode === WorkspaceMode.Shared ||
-                  taskInLocalCopy(db, task.id) ||
-                  copyStartCommand(project) !== null
+              : inPass || picturesTaken(db, project, task)
                 ? null
                 : 'Pictures are taken only of tasks in Your folder; this task runs in a separate copy.',
           per: inPass ? 'turn' : 'run',
@@ -2303,7 +2304,7 @@ export function createToolHandlers(
       return answered(written.reply);
     },
 
-    complete_step: (input) => {
+    complete_step: async (input) => {
       // A reply is replayed only to the session it was given to: that is a retry of a lost answer.
       // An opId an earlier session of the task used is a new verdict, which must be recorded; replaying
       // the old "Recorded" for it left a rerun review with no result, and the task failed for it.
@@ -2313,7 +2314,17 @@ export function createToolHandlers(
           `opId ${input.opId} was already used for ${earlier.tool}; use a new opId`,
         );
       if (earlier?.sessionId === sessionId)
-        return Promise.resolve(McpToolOutputs.complete_step.parse(earlier.result));
+        return McpToolOutputs.complete_step.parse(earlier.result);
+      const qaStep = currentStep(getWorkstreamRow(db, workstreamId)).role === StepRole.Qa;
+      // Asked before the write, since git answers asynchronously. A rejection is not held: the fix
+      // comes back through QA.
+      if (
+        qaStep &&
+        input.verdict === Verdict.Approve &&
+        input.noPageStory === undefined &&
+        (await needsPageStory({ db, git: deps.git }, { ...context(), workstreamId }))
+      )
+        throw new InvalidError(PAGE_STORY_REFUSAL);
       const answered = deps.state.write((ctx) => {
         const row = getWorkstreamRow(ctx.tx, workstreamId);
         const step = currentStep(row);
@@ -2379,7 +2390,15 @@ export function createToolHandlers(
           throw new InvalidError(
             `A step records at most ${String(MAX_STEP_FINDINGS)} findings; send the most important ones.`,
           );
-        const summary = input.summary;
+        // The summary is what the task view shows, so the builder reads why nothing was pictured.
+        const summary =
+          step.role === StepRole.Qa && input.noPageStory !== undefined
+            ? `${input.summary}\n\nNo page story: ${input.noPageStory}`
+            : input.summary;
+        if (summary.length > MAX_STEP_SUMMARY)
+          throw new InvalidError(
+            `With its noPageStory reason the summary is over ${String(MAX_STEP_SUMMARY)} characters; send a shorter summary.`,
+          );
         // Only a Review or QA step reads a diff, so only theirs checks watchpoint files; a plan review's are dropped.
         const watchpointNotes =
           (step.role === StepRole.Review || step.role === StepRole.Qa) &&
@@ -2432,7 +2451,7 @@ export function createToolHandlers(
       // Only a build step's own plan ends a unit of work its session goes on from: any other call records
       // a finished step, which a fresh session would have to do again.
       if (answered.instruction === PLAN_RECORDED) deps.checkpoint?.(sessionId, CheckpointKind.Plan);
-      return Promise.resolve(answered);
+      return answered;
     },
 
     keep_context: (input) => {
