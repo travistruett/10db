@@ -33,6 +33,7 @@ import {
 } from './api-views';
 import { FileBody, type Api } from './connection';
 import { TendbError, UnknownCommandError } from './errors';
+import { evalRunCommand, evalRunsCommand } from './eval-run-command';
 import { evalsCommand } from './evals-command';
 import { goalsCommand, openGoalsOf } from './goals-command';
 import { mergeHazards } from './hazards';
@@ -847,6 +848,8 @@ const COMMANDS: Record<string, Command> = {
   hazards,
   quarantine,
   evals: evalsCommand,
+  'eval-run': evalRunCommand,
+  'eval-runs': evalRunsCommand,
   goals: goalsCommand,
   workstreams: workstreamsCommand,
   workstream: workstreamCommand,

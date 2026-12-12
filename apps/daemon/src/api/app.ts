@@ -2681,14 +2681,19 @@ export function createApp(deps: ApiDeps) {
     .get(
       '/projects/:projectId/evals/:suiteKey/live/billing',
       validator('query', (value): EvalLiveBillingQuery => EvalLiveBillingQuery.parse(value)),
-      async (c) =>
-        c.json(
+      async (c) => {
+        const { account } = c.req.valid('query');
+        // The skill reads the figures of the account its run would bill, never another account's key limit.
+        if (c.var.principal.kind === 'agent_skill' && account !== undefined)
+          return c.json(AGENT_SKILL_REFUSAL, 403);
+        return c.json(
           await deps.services.evalLiveBilling(
             ProjectId.parse(c.req.param('projectId')),
             EvalSuiteKey.parse(c.req.param('suiteKey')),
-            c.req.valid('query').account,
+            account,
           ),
-        ),
+        );
+      },
     )
     .post(
       '/projects/:projectId/evals/:suiteKey/sweeps',
@@ -2720,17 +2725,23 @@ export function createApp(deps: ApiDeps) {
       '/projects/:projectId/evals/:suiteKey/live/runs',
       validator('json', (value): RunEvalLiveBody => RunEvalLiveBody.parse(value)),
       async (c) => {
+        const projectId = ProjectId.parse(c.req.param('projectId'));
+        const suiteKey = EvalSuiteKey.parse(c.req.param('suiteKey'));
+        const { previewHash, accountId, capUsd } = c.req.valid('json');
+        // The skill spends the builder's money only as the window's defaults would: the account 10db picks and
+        // the default cap or a lower one. Picking an account or raising the cap is the builder's.
+        if (c.var.principal.kind === 'agent_skill') {
+          if (accountId !== undefined) return c.json(AGENT_SKILL_REFUSAL, 403);
+          if (capUsd !== undefined) {
+            const billing = await deps.services.evalLiveBilling(projectId, suiteKey, undefined);
+            if (capUsd > billing.defaultCapUsd) return c.json(AGENT_SKILL_REFUSAL, 403);
+          }
+        }
         try {
-          const { previewHash, accountId, capUsd } = c.req.valid('json');
-          const run = await deps.services.startEvalLive(
-            ProjectId.parse(c.req.param('projectId')),
-            EvalSuiteKey.parse(c.req.param('suiteKey')),
-            previewHash,
-            {
-              ...(accountId === undefined ? {} : { accountId }),
-              ...(capUsd === undefined ? {} : { capUsd }),
-            },
-          );
+          const run = await deps.services.startEvalLive(projectId, suiteKey, previewHash, {
+            ...(accountId === undefined ? {} : { accountId }),
+            ...(capUsd === undefined ? {} : { capUsd }),
+          });
           return c.json(run, 201);
         } catch (error) {
           if (error instanceof EvalLiveRefused)

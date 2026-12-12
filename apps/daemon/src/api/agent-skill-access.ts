@@ -39,6 +39,12 @@ export const AGENT_SKILL_ALLOWED = {
   'POST /projects/:projectId/goals/adopt': 'goal',
   'POST /projects/:projectId/plans/import': 'plan-import',
   'PUT /projects/:projectId/evals/manifest': 'evals, recording a manifest',
+  // A live run bills the account 10db picks (the project's when it can pay for the suite's key), at the default
+  // cap or lower: the handlers refuse the skill a named account or a higher cap. Stop stays the builder's.
+  'GET /projects/:projectId/evals/:suiteKey/live': 'eval-run, reading the preview it starts from',
+  'GET /projects/:projectId/evals/:suiteKey/live/billing': 'eval-run, reading the default cap',
+  'POST /projects/:projectId/evals/:suiteKey/live/runs': 'eval-run',
+  'GET /projects/:projectId/evals/live/runs': 'eval-runs',
   'PATCH /projects/:projectId': 'hazards, adding to them (its body is limited to hazards)',
 
   'POST /tasks/:taskId/attachments': 'create, edit with --attach',
