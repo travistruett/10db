@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e32f6392-c273-4cf4-8cb8-5ac25f10b82d",
+  "id": "db1cfcb4-de2f-425b-9ca1-8948ed353b51",
   "prevId": "435ea9bc-a088-4c82-832f-4d804dd038d4",
   "tables": {
     "aa_models": {
@@ -6168,20 +6168,6 @@
           "autoincrement": false,
           "default": 4
         },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "effort": {
-          "name": "effort",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "return_branch": {
           "name": "return_branch",
           "type": "text",
@@ -6659,6 +6645,13 @@
         },
         "found_in": {
           "name": "found_in",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

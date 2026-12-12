@@ -20,6 +20,7 @@ import { CopyId, mintId } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { templatesRoot } from '../src/delivery';
 import { createGit } from '../src/git';
+import { createRunHosts } from '../src/onboarding';
 import { isSecretFileName } from '../src/guard';
 import { silentLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
@@ -179,6 +180,16 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     AWS_SECRET_ACCESS_KEY: `aws-${token}`,
     SSH_AUTH_SOCK: join(root, 'agent.sock'),
   });
+  const requestFor = (command: string): Promise<GateRequest> =>
+    Promise.resolve({
+      project: { repoPath: checkout, sandboxLoopback: false },
+      command,
+      logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
+      timeoutMs: 60_000,
+      env: env(),
+      rules: [],
+      checkouts: [checkout],
+    });
   const run = (command: string, overrides: Partial<GateRequest> = {}): Promise<GateResult> =>
     gate.run({
       project: { repoPath: checkout, sandboxLoopback: false },
@@ -905,5 +916,21 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     expect(existsSync(dirname(lock))).toBe(false);
     const ordinary = await run(take);
     expect(ordinary.exitCode, ordinary.tail).not.toBe(0);
+  }, 60_000);
+
+  it("notes a watched copy's refused hosts even when the command exits 0, and lets an allowed one through", async () => {
+    const hosts = createRunHosts();
+    const watched = hosts.gate(gate);
+    const copyId = CopyId.parse('0123456789ab');
+    // A command that tolerates a failed download exits 0: only the sandbox's refusal tells.
+    const command = 'curl -s -m 5 -o /dev/null https://registry-1.docker.io/v2/ || true';
+    hosts.allowForCopy(copyId, []);
+    const first = await watched.run({ ...(await requestFor(command)), copyId });
+    expect(first.exitCode, first.tail).toBe(0);
+    expect(hosts.release(copyId)).toContain('registry-1.docker.io');
+
+    hosts.allowForCopy(copyId, ['registry-1.docker.io']);
+    await watched.run({ ...(await requestFor(command)), copyId });
+    expect(hosts.release(copyId)).not.toContain('registry-1.docker.io');
   }, 60_000);
 });

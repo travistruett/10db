@@ -6,7 +6,13 @@ import {
   OnboardingWhy,
   ProjectFileActions,
 } from '@10db/contracts';
-import { getAppSetting, listAppSettings, openOnboardingTasks, removeTaskFromBoard } from '@10db/db';
+import {
+  getAppSetting,
+  listAppSettings,
+  listPermissionRules,
+  openOnboardingTasks,
+  removeTaskFromBoard,
+} from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -14,8 +20,24 @@ import { FakeCamera } from '../../test/fake-camera';
 import { tempDir } from '../../test/fixtures';
 import { AgentState, AgentTool, toolReadyOn } from '../environment';
 import { createFolderHold } from '../folder-hold';
+import {
+  allowHostsForBuilder,
+  allowNetworkHost,
+  keepSetupHosts,
+  listNetworkHosts,
+  removedNetworkHosts,
+  removeNetworkHost,
+} from '../permissions';
+import type { GateRunner } from '../verify';
 import { silentLogger } from '../log';
-import { createOnboarding, createProver, createRepair, leftoversOf } from './index';
+import {
+  baseHasFile,
+  createOnboarding,
+  createProver,
+  createRepair,
+  createRunHosts,
+  leftoversOf,
+} from './index';
 import { onboardingRef } from './branch';
 import type { Repair } from './repair';
 import { readRecord } from './run-record';
@@ -68,6 +90,33 @@ const worktrees = (): string[] =>
 /** What each daemon told of the runs that ended: told after the picture and the ref are kept. */
 const ended: string[] = [];
 
+/**
+ * Stands in for the sandbox's proxy: a command that names one of the `hosts` fails, refused it, unless the
+ * run's rules allow the host. Everything else runs as it is.
+ */
+function sandboxRefusing(inner: GateRunner, hosts: string[]): GateRunner {
+  return {
+    run: async (request) => {
+      const refused = hosts.filter(
+        (host) =>
+          request.command.includes(host) &&
+          !request.rules.some(
+            (rule) => rule.toolName === 'SandboxNetworkAccess' && rule.pattern === host,
+          ),
+      );
+      if (refused.length === 0) return inner.run(request);
+      return {
+        blockedHosts: refused,
+        exitCode: 3,
+        durationMs: 1,
+        tail: '',
+        logPath: request.logPath,
+        timedOut: false,
+        aborted: false,
+      };
+    },
+  };
+}
 /** A setup session on a Mac where 10db's copy of Claude Code was refused; its lane is never run. */
 const repairWithoutClaude = () =>
   createRepair({
@@ -91,10 +140,16 @@ const repairWithoutClaude = () =>
 function daemon(
   camera: FakeCamera,
   takenOver: string | null = null,
-  extra: { readonly repair?: Repair; readonly refusesDocker?: (command: string) => boolean } = {},
+  extra: {
+    readonly repair?: Repair;
+    readonly refusesDocker?: (command: string) => boolean;
+    readonly refused?: string[];
+  } = {},
 ) {
+  const runHosts = createRunHosts();
   const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
     camera,
+    wrapGate: (inner) => runHosts.gate(sandboxRefusing(inner, extra.refused ?? [])),
     ...(extra.refusesDocker === undefined ? {} : { refusesDocker: extra.refusesDocker }),
   });
   const onboarding = createOnboarding({
@@ -115,6 +170,9 @@ function daemon(
     },
     runtime,
     prover: createProver({
+      runHosts,
+      baseHas: (project) => baseHasFile(h.git, project),
+      removedHosts: (projectId) => removedNetworkHosts(h.store.db, projectId),
       runtime,
       // The Mac's processes are not ours: nothing is listening and nothing works in the copy.
       leftovers: (copy) => leftoversOf({ lsof: () => Promise.resolve('') }, copy),
@@ -317,5 +375,91 @@ describe('Prove through the real runtime and a real repository', () => {
     expect(existsSync(join(notes, 'torn'))).toBe(false);
     expect(worktrees()).toHaveLength(1);
     expect(readRecord(h.store.db, h.project.id)?.tookOver).toBe(true);
+  });
+});
+
+describe('A copy refused a host', () => {
+  const HUB = 'registry-1.docker.io';
+
+  it('allows the public download for this run only and proves again, storing no rule', async () => {
+    seedFile(`echo pulling ${HUB}`);
+    h.teammatePush('main', 'Dockerfile', 'FROM node\n');
+    h.git$('fetch', 'origin');
+    const { onboarding } = daemon(new FakeCamera(), null, { refused: [HUB] });
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Proved), 'the proof');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.runHosts.map((host) => host.host)).toContain(HUB);
+    expect(run?.runHosts.every((host) => host.family === 'Docker Hub')).toBe(true);
+    // The allowance lasted the run: no stored rule names it.
+    expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
+  });
+
+  it('fails a host no family covers at once: named for the button, never allowed, never sent to a repair', async () => {
+    // This machine is no host a project can be given, so no button is offered for it.
+    seedFile('echo pulling evil.example.com localhost');
+    h.git$('fetch', 'origin');
+    let began = 0;
+    // The setup session is a model lane, the boundary: it only counts that one was asked for.
+    const repair: Repair = {
+      blocked: () => null,
+      begin: () => {
+        began += 1;
+        throw new Error('no session in this test');
+      },
+      steps: () => [],
+      wait: () => null,
+      end: () => Promise.resolve(),
+      over: () => Promise.resolve({ kind: 'ended' }),
+    };
+    const { onboarding } = daemon(new FakeCamera(), null, {
+      refused: ['evil.example.com', 'localhost'],
+      repair,
+    });
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: true });
+    await until(() => ended.includes(OnboardingState.Failed), 'the failure');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.failure?.blockedHosts).toEqual(['evil.example.com']);
+    expect(run?.runHosts).toEqual([]);
+    expect(began).toBe(0);
+    expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
+  });
+
+  it('never re-allows a host the builder removed, and shows the failure with it named', async () => {
+    seedFile(`echo pulling ${HUB}`);
+    h.teammatePush('main', 'Dockerfile', 'FROM node\n');
+    h.git$('fetch', 'origin');
+    allowNetworkHost(h.state, h.project.id, HUB);
+    removeNetworkHost(h.state, h.project.id, HUB);
+    const { onboarding } = daemon(new FakeCamera(), null, { refused: [HUB] });
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Failed), 'the failure');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.failure?.blockedHosts).toEqual([HUB]);
+    expect(run?.runHosts.map((host) => host.host)).not.toContain(HUB);
+    // The round's line does not stay on the row that failed.
+    expect(run?.rows.find((row) => row.step === 'setup')?.lastLine).toBe('');
+    // The round's line does not stay on the row that failed.
+    expect(run?.rows.find((row) => row.step === 'setup')?.lastLine).toBe('');
+  });
+
+  it('keeps a proved run’s hosts as setup rules, and the builder’s Allow as builder rules that clear a removal', () => {
+    allowNetworkHost(h.state, h.project.id, HUB);
+    removeNetworkHost(h.state, h.project.id, HUB);
+    expect(removedNetworkHosts(h.store.db, h.project.id)).toEqual([HUB]);
+    // Commit's keep skips a host the builder removed.
+    keepSetupHosts(h.state, h.project.id, [HUB, 'auth.docker.io']);
+    expect(listNetworkHosts(h.store.db, h.project.id).map((e) => [e.host, e.source.kind])).toEqual([
+      ['auth.docker.io', 'setup'],
+    ]);
+    // The builder's own Allow is theirs, and brings the host back.
+    allowHostsForBuilder(h.state, h.project.id, [HUB]);
+    expect(removedNetworkHosts(h.store.db, h.project.id)).toEqual([]);
+    expect(
+      listNetworkHosts(h.store.db, h.project.id).find((e) => e.host === HUB)?.source.kind,
+    ).toBe('builder');
   });
 });
