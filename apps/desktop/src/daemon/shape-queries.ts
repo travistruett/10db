@@ -331,6 +331,31 @@ export function useRemoveDraftGoal() {
   });
 }
 
+/**
+ * Split Back: takes a task Convert made from several apart again. A refusal (400, 409) rejects with the
+ * daemon's words; settled either way, the view is read again, so a started task loses its button.
+ */
+export function useSplitShapeTask(shapeId: ShapeId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (taskId: TaskId) => {
+      await readJson(
+        await client.shapes[':shapeId'].tasks[':taskId'].split.$post({
+          param: { shapeId, taskId },
+        }),
+        z.null(),
+      );
+    },
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+        queryClient.invalidateQueries({ queryKey: goalKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+      ]),
+  });
+}
+
 /** The builder's actions on a proposal row (spec §6 Editing): each pins, unpins, restores or drops one row. */
 export type RowChange =
   | { readonly kind: 'edit'; readonly fields: Readonly<Record<string, unknown>> }

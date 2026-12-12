@@ -56,7 +56,7 @@ export const IMPORTS_BEFORE_THE_RULE: Record<string, string[]> = {
   'apps/daemon/src/delivery/slack-picture-post.ts': ['listTasks'],
   'apps/daemon/src/delivery/slack-task-facts.ts': ['listWorkstreams'],
   'apps/daemon/src/delivery/start-siblings.ts': ['listWorkstreams'],
-  'apps/daemon/src/delivery/start.ts': ['listBatches', 'listWorkstreams'],
+  'apps/daemon/src/delivery/start.ts': ['listWorkstreams'],
   'apps/daemon/src/delivery/watchpoint-hold.ts': ['listWorkstreams'],
   'apps/daemon/src/delivery/worktree-cleanup.ts': ['listWorkstreams'],
   'apps/daemon/src/linear/reporter-brief.ts': ['listWorkstreams'],

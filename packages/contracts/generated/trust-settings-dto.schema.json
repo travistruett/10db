@@ -159,6 +159,14 @@
     "tendbReady": {
       "type": "boolean"
     },
+    "skills": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "mcpServers": {
       "type": "array",
       "items": {

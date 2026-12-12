@@ -82,7 +82,10 @@ interface ModelTest {
   readonly kind: JudgeTestKind;
 }
 
-/** The limits, acceptance and watchpoint question decisions ask yes/no questions; every other decision asks a choice. */
+/**
+ * The limits, acceptance and watchpoint question decisions ask yes/no questions; every other decision is tested on a
+ * choice. `task_kinds` asks yes/no questions too, but falls back to a choice, which its model must answer.
+ */
 function testKind(decision: string): JudgeTestKind {
   switch (decision) {
     case JudgeDecision.CrossesLimit:

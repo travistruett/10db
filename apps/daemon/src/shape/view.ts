@@ -47,6 +47,7 @@ import { attachmentsOf } from './attach';
 import { buildPreview } from './preview';
 import { rehearsalTasks } from './review';
 import { buildSizes } from './sizing';
+import { mergedTasks } from './task-merge';
 import { acceptPreview } from './undo';
 
 // Shape spec §4, §6 Rows. What the Shape screen reads: the transcript, every proposal row with its
@@ -92,7 +93,8 @@ function convertedOf(
   const principleId = mine.find((l) => l.principleId !== null)?.principleId ?? null;
   const questionId = mine.find((l) => l.questionId !== null)?.questionId ?? null;
   const principle = principleId === null ? null : getPrinciple(db, principleId);
-  const taskIds = mine.flatMap((l) => (l.taskId === null ? [] : [l.taskId]));
+  const taskIds = [...new Set(mine.flatMap((l) => (l.taskId === null ? [] : [l.taskId])))];
+  const merged = row.kind === 'goal' ? mergedTasks(db, taskIds) : [];
   // A task whose issue was already on the Board was skipped by Convert and has no link of its own.
   const externals =
     row.kind === 'task'
@@ -114,6 +116,7 @@ function convertedOf(
     goalId: mine.find((l) => l.goalId !== null)?.goalId ?? null,
     taskIds: skippedFor === null ? taskIds : skippedFor.map((t) => t.id),
     ...(skippedFor === null ? {} : { alreadyOnBoard: true }),
+    ...(merged.length === 0 ? {} : { merged }),
     decisionId,
     ...(principleId === null ? {} : { principleId }),
     ...(questionId === null ? {} : { questionId }),

@@ -181,6 +181,8 @@ export function baseHandlers(
     // A goal's and a task's drawer ask which conversation made them (Shape spec §12); none did.
     http.get(daemonUrl('/goals/:goalId/shape', base), () => HttpResponse.json({ shapeId: null })),
     http.get(daemonUrl('/tasks/:taskId/shape', base), () => HttpResponse.json({ shapeId: null })),
+    // and whether the judge put it in one pull request with another; it did not.
+    http.get(daemonUrl('/tasks/:taskId/ship-together', base), () => HttpResponse.json(null)),
     // A task's drawer asks what its lane got of a Plan; a task filed by hand has none.
     http.get(daemonUrl('/tasks/:taskId/plan-context', base), () =>
       HttpResponse.json({ context: null, packed: null, checks: [] }),

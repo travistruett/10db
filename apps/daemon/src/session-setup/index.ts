@@ -1,5 +1,6 @@
 export { findBuilderSkills } from './builder-skills';
 export { projectInstructionsLoaded } from './instructions';
+export { inlineBuilderSkill, kindSkillsLeftOut } from './kind-skills';
 export { isExpectedReason, leftOutNote, SWITCHED_OFF_REASON } from './left-out';
 export { loadedLine } from './loaded-line';
 export {

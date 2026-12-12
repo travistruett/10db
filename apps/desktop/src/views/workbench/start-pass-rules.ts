@@ -11,6 +11,7 @@ import {
   TaskStatus,
   WorkspaceMode,
   type AreaDef,
+  type Effort,
   type GoalId,
   type PassOpenRequest,
   type PassStartPageDto,
@@ -167,11 +168,21 @@ export function pageCap(ticked: number): number {
   return Math.max(PASS_PAGE_CAP_DEFAULT, ticked);
 }
 
+/** The model and effort picked for the pass; null leaves each task its own Build cell's. */
+export interface PassPick {
+  readonly model: string | null;
+  readonly effort: Effort | null;
+}
+
+/** Nothing picked: how the start page opens. */
+export const NO_PICK: PassPick = { model: null, effort: null };
+
 /** Start Pass's request: the ticked pages and tasks; each page waits for the builder's first message. */
 export function openRequest(
   ticks: PickTicks,
   goalId: GoalId | null,
   areas: readonly AreaDef[],
+  pick: PassPick = NO_PICK,
 ): PassOpenRequest {
   const labels = [
     ...ticks.pages.map((name) => pageLabelIn(areas, name)),
@@ -186,6 +197,8 @@ export function openRequest(
     taskIds: ticks.tasks.map((task) => task.taskId),
     pageCap: pageCap(labels.length),
     ...(goalId === null ? {} : { goalId }),
+    ...(pick.model === null ? {} : { model: pick.model }),
+    ...(pick.effort === null ? {} : { effort: pick.effort }),
   };
 }
 

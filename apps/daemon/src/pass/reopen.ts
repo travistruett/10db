@@ -38,7 +38,7 @@ export function reopenSignedOffPage(
   if (pass?.state !== PassState.Open || task.workstreamId === null) return null;
   if (getWorkstreamRow(ctx.tx, task.workstreamId).state !== WorkstreamState.Done) return null;
   setTaskStatus(ctx, taskId, TaskStatus.Open);
-  const run = insertPlannedWorkstream(ctx, taskId, passPlan(ctx.tx, task), pass.batchId);
+  const run = insertPlannedWorkstream(ctx, taskId, passPlan(ctx.tx, task, pass.id), pass.batchId);
   patchWorkstream(ctx, run.id, null, {
     nextAction: { kind: 'feedback', messageId, providerSessionId: null },
   });

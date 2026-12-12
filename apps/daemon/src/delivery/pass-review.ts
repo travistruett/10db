@@ -5,6 +5,7 @@ import {
   parseFindings,
   passHeldAreas,
   PassNoticeKind,
+  RIGORS,
   StepRole,
   TaskMessageAuthor,
   type AreaDef,
@@ -32,7 +33,7 @@ import {
 import { passReviewPrompt } from '../briefing';
 import { classifyPath } from '../guard';
 import type { AgentAdapter } from '../sessions';
-import { resolveStepPlan } from '../team';
+import { planTaskWith, readStepPlanInputs } from '../team';
 import type { DeliveryContext } from './context';
 import {
   cutIn,
@@ -43,8 +44,8 @@ import {
   type ReviewLeft,
 } from './review-left';
 
-// Workbench spec §8.3, D21: a pass runs no review step per turn. When its pull request is opened, the
-// project's review step reads the pull request's diff once, beside the gate, and each finding is
+// Workbench spec §8.3, D21: a pass runs no review step per turn. When its pull request is opened, one
+// review step reads the pull request's diff once, beside the gate, and each finding is
 // offered to the page whose file it names (D19: offered, never sent).
 
 /** How long the one review may take: a pull request's diff is longer than a one-line question. */
@@ -117,15 +118,28 @@ export function findingTargets(
   });
 }
 
-/** The review step of the project's flow for a task of the pass, or undefined when it has none. */
-function reviewStep(db: DbReader, task: TaskDto): WorkstreamStep | undefined {
-  return resolveStepPlan(db, task.id).steps.find((step) => step.role === StepRole.Review);
+/**
+ * The pass's one review step: the Review cell of the strongest rigor among its tasks that has one, or
+ * undefined when none does. A task's own model and effort pins are left out: this reads every page's work.
+ */
+function reviewStep(db: DbReader, tasks: readonly TaskDto[]): WorkstreamStep | undefined {
+  const [first] = tasks;
+  if (first === undefined) return undefined;
+  const inputs = readStepPlanInputs(db, getProject(db, first.projectId));
+  const strongestFirst = tasks.toSorted(
+    (a, b) => RIGORS.indexOf(b.effectiveRigor) - RIGORS.indexOf(a.effectiveRigor),
+  );
+  for (const task of strongestFirst) {
+    const plan = planTaskWith({ ...task, modelSetting: null, effortPin: null }, inputs);
+    const step = plan.steps.find((s) => s.role === StepRole.Review);
+    if (step !== undefined) return step;
+  }
+  return undefined;
 }
 
-/** Whether the pass's pull request is reviewed at all: its flow has a review step. */
+/** Whether the pass's pull request is reviewed at all: some task's rigor has a review step. */
 export function passHasReview(db: DbReader, passId: PassId): boolean {
-  const [first] = listPassTasks(db, passId);
-  return first !== undefined && reviewStep(db, first) !== undefined;
+  return reviewStep(db, listPassTasks(db, passId)) !== undefined;
 }
 
 function noticeLine(finding: Finding): string {
@@ -155,8 +169,8 @@ function cutText(sha: string, left: ReviewLeft): string {
 /**
  * The one review of the pass's tip `sha` (D21), unless it read that tip already and nothing is left
  * unread: the diff from the tip the last review read, else from where the tip leaves `base`, then,
- * with what room is left, what a cut review left unread (`review-left.ts`), through the project's
- * review step's model and effort. Each finding is a notice offered to the page whose file it names,
+ * with what room is left, what a cut review left unread (`review-left.ts`), through the review
+ * step's model and effort. Each finding is a notice offered to the page whose file it names,
  * once per page, else in the pass's header. The tip is recorded as read, and what was not read is
  * kept for the next review, the `review-cut` notice saying so until all of it is read. Answers what
  * it did (`found`: it read the tip and has findings); a failure to ask the model is thrown, and records nothing, so the next Open Pull Request
@@ -177,8 +191,7 @@ export async function reviewPassTip(
   const project = getProject(db, pass.projectId);
   const repo = project.repoPath;
   const tasks = listPassTasks(db, input.passId);
-  const [first] = tasks;
-  const step = first === undefined ? undefined : reviewStep(db, first);
+  const step = reviewStep(db, tasks);
   if (step === undefined) return 'none';
   const last = getPassProgress(db, input.passId).reviewedSha;
   const left = reviewLeft(db, input.passId);

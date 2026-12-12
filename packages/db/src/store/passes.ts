@@ -26,6 +26,7 @@ import {
   type PassId,
   type AppUrl,
   type CopyId,
+  type Effort,
   type PassCopyDependencies,
   type PassCopyStep,
   PassLandStep,
@@ -230,11 +231,28 @@ export function passHoldingTask(db: DbReader, task: Pick<TaskDto, 'passId'>): Pa
   return passHoldsTasks(pass.state) ? pass : undefined;
 }
 
+/** The model and effort the builder picked for the pass; null where they picked none. */
+export function getPassChoice(
+  db: DbReader,
+  passId: PassId,
+): { readonly model: string | null; readonly effort: Effort | null } {
+  const row = db
+    .select({ model: schema.passes.model, effort: schema.passes.effort })
+    .from(schema.passes)
+    .where(eq(schema.passes.id, passId))
+    .get();
+  if (!row) throw new NotFoundError('pass', passId);
+  return row;
+}
+
 export interface PassInsert {
   readonly id: PassId;
   readonly projectId: ProjectId;
   readonly name: string;
   readonly pageCap: number;
+  /** The model and effort the builder picked for the pass; null or absent leaves each task's own. */
+  readonly model?: string | null;
+  readonly effort?: Effort | null;
   /** The branch HEAD named and the commit it was at when the pass opened. */
   readonly returnBranch: string;
   readonly startSha: string;
@@ -285,6 +303,8 @@ export function insertPass(
       state: PassState.Open,
       batchId: null,
       pageCap: input.pageCap,
+      model: input.model ?? null,
+      effort: input.effort ?? null,
       returnBranch: input.returnBranch,
       startSha: input.startSha,
       copyId: input.copyId,

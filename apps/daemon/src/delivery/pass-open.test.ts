@@ -1,11 +1,17 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  AccountKind,
   AppUrl,
   ConversationOwnerKind,
   ConversationProfile,
   ConversationState,
+  Effort,
+  isPickableModel,
   mintId,
+  ModelTier,
+  signInHarnessOf,
+  StepRole,
   OnboardingRunDto,
   OnboardingState,
   OnboardingWhy,
@@ -31,6 +37,9 @@ import {
   madeByPass,
   patchPassCopy,
   patchProject,
+  patchTask,
+  getProject,
+  seedAccount,
   getTask,
   getWorkstream,
   insertWorkstream,
@@ -44,8 +53,15 @@ import { openPassInCopy } from '../../test/open-pass-in-copy';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { silentLogger } from '../log';
 import { worktreeLockReason } from './worktree-cut';
-import { resumePassWork, startAbandon, type SignOffDeps, type TakeOutDeps } from '../pass';
+import {
+  joinPass,
+  resumePassWork,
+  startAbandon,
+  type SignOffDeps,
+  type TakeOutDeps,
+} from '../pass';
 import { systemProcesses } from '../recovery';
+import { resolveStepPlan, routingInputs } from '../team';
 import {
   createPassCopyRuns,
   openPass,
@@ -121,6 +137,53 @@ const recover = () =>
   });
 
 describe('opening a pass', () => {
+  it("runs every page on the pass's picked model and effort, one added later too, on a Claude and a ChatGPT plan, and refuses a model the account lacks", async () => {
+    for (const [i, kind] of [AccountKind.ClaudeSubscription, AccountKind.CodexSignin].entries()) {
+      if (i > 0) h.close();
+      harness();
+      if (kind === AccountKind.CodexSignin) {
+        const account = seedAccount(h.store, { kind, label: 'ChatGPT plan' });
+        h.state.write((w) => patchProject(w, h.project.id, { accountId: account.id }));
+      }
+      const settings = page('Settings: UI work', ['settings']);
+      const people = page('People: UI work', ['people']);
+      // The pass's pick is what runs, whatever a task asks for itself.
+      h.state.write((w) =>
+        patchTask(w, settings.id, {
+          modelSetting: { kind: 'tier', tier: ModelTier.Balanced },
+          effortPin: Effort.High,
+        }),
+      );
+      const { profiles } = routingInputs(h.store.db, {
+        accountId: getProject(h.store.db, h.project.id).accountId,
+        harness: signInHarnessOf(kind),
+      });
+      const cell = resolveStepPlan(h.store.db, people.id).steps.find(
+        (s) => s.role === StepRole.Implement,
+      );
+      const model = profiles.find(
+        (p) => p.model !== cell?.model && p.effort === Effort.Low && isPickableModel(p.status),
+      )?.model;
+      if (model === undefined) throw new Error(`${kind} offers no second model`);
+
+      await expect(open([settings], { model: 'no-such-model' })).rejects.toThrow(
+        'no-such-model is not offered by',
+      );
+      const opened = await open([settings], { model, effort: Effort.Low });
+      await joinPass(
+        h.ctx,
+        opened.pass.id,
+        { pages: [], taskIds: [people.id], firstMessage: null },
+        LEASE,
+      );
+
+      for (const task of [settings, people])
+        expect
+          .soft(runOf(task)?.steps, `${kind}: ${task.title}`)
+          .toEqual([expect.objectContaining({ model, effort: Effort.Low }) as unknown]);
+    }
+  });
+
   it('marks the task it makes for a new page with its pass, and leaves a joined task unmarked', async () => {
     harness();
     const people = page('People: UI work', ['people']);

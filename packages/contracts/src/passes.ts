@@ -21,7 +21,7 @@ import { PassTurnActivity } from './pass-activity';
 import { GitObjectName } from './git-names';
 import { PassHoldDto, PassSharedChangeDto } from './pass-shared';
 import { QueueWait } from './queue-wait';
-import { PullRequestState, WorkstreamState } from './states';
+import { Effort, PullRequestState, WorkstreamState } from './states';
 import { PageRoute } from './task-screens';
 import { TASK_MESSAGE_MAX_CHARS } from './task-thread';
 
@@ -547,6 +547,10 @@ export const PassOpenRequest = z
     /** The goal the new tasks join (Work on This in Factory). */
     goalId: GoalId.nullable().optional(),
     pageCap: PassPageCap.optional(),
+    /** The model every page's build sessions run on; null or absent leaves each task its Build cell. */
+    model: z.string().min(1).nullable().optional(),
+    /** The effort they run at; null or absent leaves each task its own. */
+    effort: z.enum(Effort).nullable().optional(),
     /** Sent to every page as its first message; without it a task with a description starts from that. */
     firstMessage: z.string().min(1).max(TASK_MESSAGE_MAX_CHARS).optional(),
   })

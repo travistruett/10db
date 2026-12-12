@@ -402,6 +402,11 @@ export function insertShapeLink(
   return row;
 }
 
+/** Points a plan task's link at another task, as Split Back does when it takes a merged task apart. */
+export function repointShapeLink(ctx: WriteContext, id: ShapeLinkId, taskId: TaskId): void {
+  ctx.tx.update(schema.shapeLinks).set({ taskId }).where(eq(schema.shapeLinks.id, id)).run();
+}
+
 /** Records that a turn told Claude these tasks mis-sized; one already told keeps its first time. */
 export function markShapeLinksSizeTold(ctx: WriteContext, ids: readonly ShapeLinkId[]): void {
   if (ids.length === 0) return;

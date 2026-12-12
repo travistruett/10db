@@ -16,6 +16,7 @@ import {
   TaskStatus,
   type CriterionMark,
   type JudgeCallId,
+  type KindDto,
   type TaskDto,
   type TaskKind,
 } from '@10db/contracts';
@@ -48,7 +49,7 @@ import {
 } from '@10db/db';
 import type { Clock } from '../clock';
 import type { EventBus, StateStore } from '../events';
-import type { Judge, JudgeAnswer } from '../judge';
+import type { Judge } from '../judge';
 import type { Logger } from '../log';
 import { placementAfterEdit } from '../placement';
 import { sizingFingerprint } from './fingerprint';
@@ -68,7 +69,17 @@ import {
   sweepPicturesNeeds,
   type RoutedPageText,
 } from './judge-pictures';
-import { kindRequest, readKind, readRigor, rigorRequest, sizingState } from './judge-sizing';
+import {
+  kindRequest,
+  kindsRequest,
+  readKind,
+  readKinds,
+  readRigor,
+  rigorRequest,
+  sizingState,
+  type Asked,
+  type JudgedKind,
+} from './judge-sizing';
 import { sizeByRules } from './rules';
 
 /** At most this many judge calls are in flight at once, across all tasks; the rest wait their turn, oldest first. */
@@ -107,6 +118,14 @@ export interface SizingService {
   askAgain(taskId: TaskId): void;
   /** Stops listening for task events and cuts the calls in flight short. */
   stop(): void;
+}
+
+/** What the judge said of a task's kinds. */
+interface KindsJudged {
+  /** The calls that answered, whatever they said. */
+  readonly answered: readonly JudgeCallId[];
+  /** By kind key; a kind no answer was sure enough about is left out. */
+  readonly read: ReadonlyMap<string, JudgedKind>;
 }
 
 /** One task's judge calls: asked through the call limiter, then applied. */
@@ -286,6 +305,40 @@ export function createSizingService(deps: SizingDeps): SizingService {
     });
   }
 
+  /**
+   * Asks which of `kinds` the task touches: all in one call, and, when the model can't answer that, one choice a
+   * kind. A call that was never made, or that the judge would refuse again (off, no key, stopped), asks no more.
+   */
+  async function judgeKinds(
+    kinds: readonly KindDto[],
+    asked: Asked & { readonly signal: AbortSignal },
+    floor: number,
+  ): Promise<KindsJudged> {
+    const nothing: KindsJudged = { answered: [], read: new Map() };
+    if (kinds.length === 0) return nothing;
+    const together = await limited(asked.signal, () =>
+      deps.judge.assess(kindsRequest(kinds, asked)),
+    );
+    if (together === null) return nothing;
+    if (together.kind === 'answered')
+      return { answered: [together.callId], read: readKinds(together) };
+    if (together.reason !== 'error' && together.reason !== 'timeout') return nothing;
+    const answered: JudgeCallId[] = [];
+    const read = new Map<string, JudgedKind>();
+    await Promise.all(
+      kinds.map(async (kind) => {
+        const answer = await limited(asked.signal, () =>
+          deps.judge.choose(kindRequest(kind, asked)),
+        );
+        if (answer?.kind !== 'answered') return;
+        answered.push(answer.callId);
+        const said = readKind(answer, floor);
+        if (said !== null) read.set(kind.key, said);
+      }),
+    );
+    return { answered, read };
+  }
+
   /** Asks the judge about the task as it stands and applies the answers in one write. */
   async function judgeTask(job: Job): Promise<void> {
     const asked = readTaskSizing(deps.state.db, job.taskId);
@@ -332,24 +385,22 @@ export function createSizingService(deps: SizingDeps): SizingService {
           state: sizingState(asked, goal, [routedPagesLine(deps.routedPages(job.taskId))]),
         }
       : text;
-    const [rigorAnswer, picturesAnswer, ...kindAnswers] = await Promise.all([
+    const [rigorAnswer, picturesAnswer, kinds] = await Promise.all([
       askRigor
         ? limited(job.controller.signal, () => deps.judge.choose(rigorRequest(text)))
         : Promise.resolve(null),
       askPictures
         ? limited(job.controller.signal, () => deps.judge.choose(picturesRequest(picturesText)))
         : Promise.resolve(null),
-      ...askKinds.map((kind) =>
-        limited(job.controller.signal, () => deps.judge.choose(kindRequest(kind, text))),
-      ),
+      judgeKinds(askKinds, text, config.decisions[JudgeDecision.TaskKinds].floor),
     ]);
 
-    const answers = [rigorAnswer, picturesAnswer, ...kindAnswers];
     /** Answers that came back but that nothing applied: their calls end as stopped, not as acts. */
     const unapplied = (ctx: WriteContext): void => {
-      for (const answer of answers)
+      for (const answer of [rigorAnswer, picturesAnswer])
         if (answer?.kind === 'answered')
           recordJudgeOutcome(ctx, answer.callId, JudgeOutcome.Stopped);
+      for (const callId of kinds.answered) recordJudgeOutcome(ctx, callId, JudgeOutcome.Stopped);
     };
 
     // A stop cuts the calls short: the debt stays and the next start asks again, so the answers that came
@@ -396,16 +447,12 @@ export function createSizingService(deps: SizingDeps): SizingService {
       }
       const judged: TaskKind[] = [];
       const calls: Record<string, JudgeCallId> = {};
-      askKinds.forEach((kind, i) => {
-        const answer: JudgeAnswer | null | undefined = kindAnswers[i];
-        const read =
-          answer === undefined || answer === null
-            ? null
-            : readKind(answer, config.decisions[JudgeDecision.TaskKinds].floor);
-        if (read === null) return;
+      for (const kind of askKinds) {
+        const read = kinds.read.get(kind.key);
+        if (read === undefined) continue;
         calls[kind.key] = read.callId;
         if (read.touches) judged.push({ key: kind.key, source: TaskKindSource.Judge });
-      });
+      }
       const sized = sizeByRules({
         task: now,
         kinds: listKinds(ctx.tx),

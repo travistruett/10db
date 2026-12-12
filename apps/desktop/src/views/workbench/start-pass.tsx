@@ -9,6 +9,7 @@ import type {
 } from '@10db/contracts';
 import { Button, Divider, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
+import { ModelMenu } from '../../conversation/model-menu';
 import { LineGrid } from '../../shell/line-grid';
 import { AppPreviewHealthLine } from '../settings/app-preview-health-line';
 import { WorkItOutLine } from '../onboarding/work-it-out-line';
@@ -16,7 +17,14 @@ import { FoundPages } from './found-pages';
 import { PageList } from './page-list';
 import { SetupCard, useAppNeedsSetup } from './setup-card';
 import { StartLines } from './start-lines';
-import { joinableTasks, openRequest, tickedWords, type PickTicks } from './start-pass-rules';
+import {
+  joinableTasks,
+  NO_PICK,
+  openRequest,
+  tickedWords,
+  type PassPick,
+  type PickTicks,
+} from './start-pass-rules';
 
 export interface StartPassProps {
   readonly project: ProjectViewDto;
@@ -56,6 +64,7 @@ export function StartPass(props: StartPassProps) {
     pages: initial.pages.filter((page) => start.pages.some((p) => p.area === page)),
     tasks: joinable.filter((task) => initial.taskIds.includes(task.taskId)),
   }));
+  const [pick, setPick] = useState<PassPick>(NO_PICK);
   const count = ticks.pages.length + ticks.tasks.length;
   const refusal = error ?? start.refusal?.message ?? null;
   // Getting the app ready belongs to its setup, not to a pass: Start Pass waits for it.
@@ -90,8 +99,9 @@ export function StartPass(props: StartPassProps) {
         style={{ zIndex: 'var(--mantine-z-index-app)' }}
       >
         <Divider />
-        <Group justify="space-between" align="center" gap="lg" wrap="nowrap" data-start-bar>
-          <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+        {/* In a narrow window the picker and Start Pass move under the lines, kept right. */}
+        <Group justify="space-between" align="center" gap="lg" data-start-bar>
+          <Stack gap={4} style={{ flex: '1 1 16rem', minWidth: 0 }}>
             <LineGrid>
               <AppPreviewHealthLine projectId={project.id} linkToSettings hideWhenOff inGrid />
               <WorkItOutLine projectId={project.id} open={open} card />
@@ -103,16 +113,27 @@ export function StartPass(props: StartPassProps) {
               </Text>
             )}
           </Stack>
-          <Group gap="md" wrap="nowrap" style={{ flexShrink: 0 }}>
+          <Group gap="md" justify="flex-end" ml="auto">
             <Text size="sm" c="dimmed">
               {needsSetup ? 'Set up the app first.' : tickedWords(ticks)}
             </Text>
+            <ModelMenu
+              offered={start.offered}
+              default={null}
+              automatic="Each Task's Model"
+              picked={pick.model}
+              effort={pick.effort}
+              busy={false}
+              onPick={(model, effort) => {
+                setPick({ model, effort });
+              }}
+            />
             <Button
               // The daemon would refuse to open now, for the reason beside the button.
               disabled={count === 0 || start.refusal !== null || needsSetup}
               loading={starting}
               onClick={() => {
-                onStart(openRequest(ticks, goalId, project.areas));
+                onStart(openRequest(ticks, goalId, project.areas, pick));
               }}
             >
               Start Pass

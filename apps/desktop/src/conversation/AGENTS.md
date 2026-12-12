@@ -29,3 +29,5 @@
   daemon takes the message, not when the lists have been read again: `useSendConversationMessage` and
   `useRedoConversation` start the re-reads and don't wait for them. A send that waited lost the next message when it
   was typed and sent within that time.
+- `ModelMenu`'s `automatic` is for a screen that may name no model (the Workbench's start page): a first item
+  picks null, `default` is null, and Effort lists every effort any offered model has.

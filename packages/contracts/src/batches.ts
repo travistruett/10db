@@ -103,6 +103,18 @@ export const BatchStartResult = z.array(BatchDto);
 export type BatchStartResult = z.infer<typeof BatchStartResult>;
 
 /**
+ * `GET /tasks/:taskId/ship-together`: the task the judge put in this one's pull request, while both are
+ * still in it; null otherwise.
+ */
+export const ShipTogetherDto = z.object({
+  partnerId: TaskId,
+  partnerTitle: z.string(),
+  /** Whether `POST /tasks/:taskId/split-pull-request` can still give this task its own pull request. */
+  canSplit: z.boolean(),
+});
+export type ShipTogetherDto = z.infer<typeof ShipTogetherDto>;
+
+/**
  * `GET /projects`: each project with its unfinished batch, else its latest one. A body without the
  * field reads as no batch, so a client that only knows ProjectDto-shaped answers still parses.
  */

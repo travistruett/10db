@@ -1,9 +1,39 @@
-import { kindsOfTask, Ships, type ProjectDto, type TaskDto } from '@10db/contracts';
-import type { DbReader } from '@10db/db';
+import {
+  BatchState,
+  kindsOfTask,
+  Ships,
+  type BatchDto,
+  type BatchId,
+  type ProjectDto,
+  type ProjectId,
+  type TaskDto,
+} from '@10db/contracts';
+import { getTask, listUnfinishedBatches, listWorkstreamPlaces, type DbReader } from '@10db/db';
 import { rowProcess } from '../routing';
 import { playbookInputs } from '../team';
-import type { GoalShipping } from './goal-batches';
+import type { GoalShipping, OpenGoalBatch } from './goal-batches';
 import { taskTarget } from './landing';
+
+/** The project's open batches that work in a copy, each with its tasks, but those in `without`. */
+export function openCopyBatches(
+  db: DbReader,
+  projectId: ProjectId,
+  without: readonly (BatchId | undefined)[] = [],
+): OpenGoalBatch<BatchDto>[] {
+  // Oldest first, so a join takes the batch that has waited longest.
+  return listUnfinishedBatches(db, projectId)
+    .toReversed()
+    .filter(
+      (batch) =>
+        batch.state === BatchState.Open &&
+        batch.worktreePath !== null &&
+        !without.includes(batch.id),
+    )
+    .map((batch) => ({
+      batch,
+      tasks: listWorkstreamPlaces(db, { batchId: batch.id }).map((w) => getTask(db, w.taskId)),
+    }));
+}
 
 /**
  * Reads the playbook and the kinds as they are now: a task shares a pull request when its effective

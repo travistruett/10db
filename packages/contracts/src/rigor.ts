@@ -3,7 +3,7 @@ import { ModelSetting } from './catalogue';
 import { DomainError } from './errors';
 import { AccountId, KindId, PersonaId, ProjectId } from './ids';
 import { HyphenatedKey } from './keys';
-import { SkillName } from './skills';
+import { KindSkill } from './skills';
 import { Effort, StepRole } from './states';
 
 type ValueOf<T> = T[keyof T];
@@ -237,8 +237,8 @@ const KindFields = {
   overrides: KindOverrides,
   /** Area and hazard names whose presence on a task gives it this kind. */
   impliedBy: z.array(z.string().min(1)),
-  /** The craft skills every step of a task of this kind loads. */
-  skills: z.array(SkillName),
+  /** The craft skills, and the builder's own, that every step of a task of this kind loads. */
+  skills: z.array(KindSkill),
 };
 
 export const KindDto = z.object({
