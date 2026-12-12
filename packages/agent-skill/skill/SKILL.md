@@ -43,6 +43,8 @@ node $T plan-import <projectId> <bundle.json> [--dry-run]  # import a planning e
 node $T hazards <projectId> [additions.json] [--dry-run]  # print hazards, or add to them (never removes)
 node $T quarantine <projectId> <2-20|off>  # only when the builder asks: set a vitest file aside in 10db's checks after N flakes
 node $T evals <projectId> [manifest.json]  # print the project's eval suites, or record an assessment's manifest
+node $T eval-run <projectId> <suiteKey> [--cap <usd>]  # start a suite's live eval on the project's account (costs money)
+node $T eval-runs <projectId> [suiteKey]  # a project's live runs: state, exit, spend against the cap, output tail
 node $T knowledge <projectId> [--q <text>] [--kind ...] [--scope ...] [--shelf current|past|all] [--page <n>]
 node $T decision <projectId> <decision.json> [--dry-run]   # record a decision
 node $T principle <projectId> <principle.json> [--dry-run] # record a principle
@@ -326,8 +328,27 @@ replaces the one 10db recorded, and 10db's own scheduled assessment never replac
    - How the repo marks one unit of LLM work: a decorator or base class of its task registry (`@register_task`),
      a workflow spec, or failing those an SDK call. That becomes a call pattern, which 10db `git grep`s at every
      HEAD, so a new task with no eval shows the commit it lands, with no new assessment.
-3. **Never run a live eval.** Designing an eval doesn't grant paid calls. Read results; run nothing. The builder
-   runs a suite's live arm with Run in 10db, only for a suite whose manifest entry has `live` (step 4).
+3. **Run a live eval only when your task needs its measurement.** Assessing or designing an eval doesn't; read
+   results instead. A live run calls paid models on the project's own account, so it costs the builder money:
+   - `eval-run <projectId> <suiteKey>` starts the suite's live arm through 10db, which hands the run the account's
+     key (never ask the builder for one). Only a suite whose manifest entry has `live` (step 4) has one.
+   - Read the expected cost it prints. `--cap <usd>` only lowers 10db's default cap; it refuses a higher one.
+   - Where the account's spend is read live (OpenRouter), 10db stops the run at the cap. Elsewhere no dollar cap
+     holds, the output says so, and the suite's time limit stops the run.
+   - One live run per project at a time. Refused as busy: read `eval-runs <projectId>` and wait for that run to
+     end; don't retry in a loop.
+   - Stopping a run is the builder's, from the Evals window.
+
+   ```
+   $ node $T eval-run prj_… quality
+   Started live run elr_… of quality on OpenRouter.
+   Expected about $1.20.
+   10db stops it at $5.00.
+   Read it with: node $T eval-runs prj_… quality
+   $ node $T eval-runs prj_… quality
+   elr_…  quality  passed  exit 0  spent $1.18 of cap $5.00 (live)  started 2026-12-12T10:00:00Z  ended 2026-12-12T10:14:02Z
+     quality: 41/45 passed
+   ```
 4. **Write the manifest JSON** in the scratchpad: `{ "suites": [{ key, label?, bar?, definitionPaths, coveredPaths,
    freeCommand?, liveCommand?, live? }], "gaps": [{ label, where, why }], "callPatterns": [{ label, regex, globs }] }`. A
    suite `key` is a result file's task (as `evals <projectId>` shows it) or a new key for a suite with no results

@@ -39,6 +39,11 @@ export const AGENT_SKILL_ALLOWED = {
   'POST /projects/:projectId/goals/adopt': 'goal',
   'POST /projects/:projectId/plans/import': 'plan-import',
   'PUT /projects/:projectId/evals/manifest': 'evals, recording a manifest',
+  // A live run bills the project's own account, at 10db's default cap or lower; Stop stays the builder's.
+  'GET /projects/:projectId/evals/:suiteKey/live': 'eval-run, reading the preview it starts from',
+  'GET /projects/:projectId/evals/:suiteKey/live/billing': "eval-run, reading the default cap",
+  'POST /projects/:projectId/evals/:suiteKey/live/runs': 'eval-run',
+  'GET /projects/:projectId/evals/live/runs': 'eval-runs',
   'PATCH /projects/:projectId': 'hazards, adding to them (its body is limited to hazards)',
 
   'POST /tasks/:taskId/attachments': 'create, edit with --attach',

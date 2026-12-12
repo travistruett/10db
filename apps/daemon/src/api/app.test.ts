@@ -300,6 +300,7 @@ describe('who answered a card', () => {
       ['PATCH', `/accounts/${mintId('Account')}`, { label: 'Work' }],
       ['POST', `/proposals/${mintId('Proposal')}/accept`, {}],
       ['POST', `/principles/${mintId('Principle')}/retire`, { reason: 'No longer true' }],
+      ['POST', `${project}/evals/live/runs/${mintId('EvalLiveRun')}/stop`, {}],
     ];
     const refusal = JSON.stringify(AGENT_SKILL_REFUSAL);
     for (const [method, path, body] of refused) {
