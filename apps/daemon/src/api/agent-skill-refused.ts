@@ -147,7 +147,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /system/agents/:tool/fetch-again',
   // Moves where the project's open tasks work: the builder's Move Open Tasks.
   'POST /projects/:projectId/placement',
-  // Starts work that runs commands: passes, previews, sign-ins, live evals and sweeps.
+  // Starts work that runs commands: passes, previews, sign-ins and sweeps.
   'POST /projects/:projectId/passes',
   'POST /projects/:projectId/preview/restart',
   'POST /projects/:projectId/preview/sign-in',
@@ -169,7 +169,6 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /projects/:projectId/onboarding/stop',
   'POST /projects/:projectId/onboarding/speed-up',
   'POST /projects/:projectId/workbench-setup',
-  'POST /projects/:projectId/evals/:suiteKey/live/runs',
   'POST /projects/:projectId/evals/:suiteKey/sweeps',
 
   // A window's answer to a screen it was asked to draw, and a screen claim.
@@ -256,10 +255,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /projects/:projectId/eval-suggest',
   'GET /projects/:projectId/evals/:suiteKey',
   'GET /projects/:projectId/evals/:suiteKey/candidates',
-  'GET /projects/:projectId/evals/:suiteKey/live',
-  'GET /projects/:projectId/evals/:suiteKey/live/billing',
   'GET /projects/:projectId/evals/:suiteKey/sweeps/latest',
-  'GET /projects/:projectId/evals/live/runs',
   'GET /projects/:projectId/branches',
   'GET /projects/:projectId/evals/sweeps/:sweepId',
   'GET /projects/:projectId/folder',
