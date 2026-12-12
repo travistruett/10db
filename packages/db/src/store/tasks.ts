@@ -87,6 +87,7 @@ import { dropPendingLinearPosts } from './linear-posts';
 import { queuedCopyBatchIds } from './local-copies';
 import { getProposal } from './knowledge';
 import { getProject } from './projects';
+import { batchOfRun } from './run-batch';
 import type { DbReader, WriteContext } from './store';
 import { releaseClaims } from './claims';
 import { liveHeldCard } from './inbox';
@@ -1215,7 +1216,8 @@ function doneWorkLeft(
       copy: schema.localCopies.batchId,
     })
     .from(schema.workstreams)
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .leftJoin(schema.batches, batchOfRun)
     .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
     .where(eq(schema.workstreams.taskId, taskId))
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
@@ -1496,7 +1498,8 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
   const latest = db
     .select(latestRunColumns)
     .from(schema.workstreams)
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .leftJoin(schema.batches, batchOfRun)
     .where(eq(schema.workstreams.taskId, row.id))
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
     .limit(1)
@@ -1805,7 +1808,8 @@ function projectLatestRuns(db: DbReader, projectId: ProjectId) {
       copy: schema.localCopies.batchId,
     })
     .from(schema.workstreams)
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .leftJoin(schema.batches, batchOfRun)
     .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
     .where(
       and(
@@ -1901,7 +1905,8 @@ export function cancelTask(ctx: WriteContext, id: TaskId): TaskDto {
 }
 
 /**
- * Remove from the Board and the builder's `remove_task` tool: as `cancelTask`, and also a task with
+ * Remove from the Board, the builder's `remove_task` tool and a removal Plan converts: as `cancelTask`,
+ * and also a task with
  * nothing left in it (`isSpentTask`), whose runs were all cancelled, as one an abandoned pass sent
  * back leaves. Every other refusal of `cancelTask` holds: an open task waiting on it, a batch being
  * cut, a task not open. A task whose runs all ended, one of them failed or finished and the latest
@@ -2102,7 +2107,10 @@ function removeUnstarted(
  * Closes a task whose latest run failed: the same soft remove as `cancelTask`, so it keeps its row,
  * id and edges and drops out of the project's list. Its workstreams are left as they are, so the
  * Factory still shows the failed run, and nothing here touches the branch or worktree its batch holds.
- * A failed run released its claims when it failed. A task whose latest run is anything else is
+ * A failed run released its claims when it failed. A task taken out of a pass whose latest run is
+ * the cancelled one that pass left (`leftByPass`) is finished instead: it is Done, out of any column
+ * it was parked in, and keeps any saved work. Nothing is refused for what waits on it, since a done
+ * task holds nothing up. A task whose latest run is anything else is
  * refused: an unstarted one is removed, a live or cancelled run is cancelled or restarted. A
  * finished task, or a failed run shipped anyway, is closed only once its pull request closed
  * without merging; while it is open or merged it is refused. A task
@@ -2127,6 +2135,13 @@ function closeChecked(ctx: WriteContext, id: TaskId, release: boolean): ClosedTa
   const task = getTask(ctx.tx, id);
   if (task.status === TaskStatus.Cancelled)
     return { task, released: release ? releaseDependents(ctx, id) : [] };
+  if (leftByPass(ctx.tx, task)) {
+    const released = release ? releaseDependents(ctx, id) : [];
+    // A parked card sits in its own column whatever its status.
+    ctx.tx.update(schema.tasks).set({ boardColumnId: null }).where(eq(schema.tasks.id, id)).run();
+    setTaskStatus(ctx, id, TaskStatus.Done);
+    return { task: getTask(ctx.tx, id), released };
+  }
   if (task.status === TaskStatus.Done) {
     if (!pullRequestClosed(ctx.tx, id))
       throw new ConflictError(`Task ${task.title} is finished and can't be closed`);
@@ -2144,6 +2159,23 @@ function closeChecked(ctx: WriteContext, id: TaskId, release: boolean): ClosedTa
   }
   const released = settleDependents(ctx, task, 'close', release);
   return { task: retireTask(ctx, id), released };
+}
+
+/**
+ * Whether the task is open, in no pass, and its latest run is the cancelled one a pass left it with,
+ * as a take-out or an Abandon does. The Board shows such a task as one with no run and offers Close,
+ * so it keeps in step with the desktop's `boardRun`.
+ */
+function leftByPass(db: DbReader, task: Pick<TaskDto, 'id' | 'status' | 'passId'>): boolean {
+  if (task.status !== TaskStatus.Open || task.passId != null) return false;
+  const run = latestRun(db, task.id);
+  if (run?.state !== WorkstreamState.Cancelled || run.batchId === null) return false;
+  const batch = db
+    .select({ passId: schema.batches.passId })
+    .from(schema.batches)
+    .where(eq(schema.batches.id, run.batchId))
+    .get();
+  return batch?.passId != null;
 }
 
 /**
@@ -2195,7 +2227,8 @@ function latestPullRequest(
       prState: schema.batches.prState,
     })
     .from(schema.workstreams)
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .leftJoin(schema.batches, batchOfRun)
     .where(eq(schema.workstreams.taskId, taskId))
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
     .limit(1)
@@ -2410,10 +2443,11 @@ function endedAndCancelled(db: DbReader, id: TaskId): EndedTask | null {
 }
 
 /**
- * Whether the task has nothing left in it: it has runs and every one is cancelled, it is in no pass
- * and it has no saved work. `removeTaskFromBoard` removes such a task.
+ * Whether the task is open with nothing left in it: it has runs and every one is cancelled, it is in no
+ * pass and it has no saved work. `removeTaskFromBoard` removes such a task, and Plan may propose its
+ * removal.
  */
-function isSpentTask(db: DbReader, id: TaskId): boolean {
+export function isSpentTask(db: DbReader, id: TaskId): boolean {
   const row = db
     .select({
       status: schema.tasks.status,
@@ -2424,7 +2458,7 @@ function isSpentTask(db: DbReader, id: TaskId): boolean {
     .where(eq(schema.tasks.id, id))
     .get();
   if (!row) throw new NotFoundError('task', id);
-  if (row.status === TaskStatus.Cancelled || row.passId !== null || row.keptWorkSha !== null)
+  if (row.status !== TaskStatus.Open || row.passId !== null || row.keptWorkSha !== null)
     return false;
   const runs = db
     .select({ state: schema.workstreams.state })

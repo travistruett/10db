@@ -57,7 +57,7 @@ export function ProjectTaskDrawer({
   const workstreamById = new Map(workstreams.map((ws) => [ws.id, ws]));
   const batchById = new Map(batchList.map((b) => [b.id, b]));
   const ws = task.workstreamId ? workstreamById.get(task.workstreamId) : undefined;
-  const { workstream, batch } = boardRun(
+  const { workstream, batch, closeFinishes } = boardRun(
     task,
     ws,
     ws?.batchId ? batchById.get(ws.batchId) : undefined,
@@ -76,6 +76,7 @@ export function ProjectTaskDrawer({
       peers={new Map(tasks.map((t) => [t.id, t]))}
       {...(workstream ? { workstream } : {})}
       {...(batch ? { batch } : {})}
+      closeFinishes={closeFinishes}
       batches={batches}
       workstreams={workstreams}
       {...(place !== undefined ? { place } : {})}

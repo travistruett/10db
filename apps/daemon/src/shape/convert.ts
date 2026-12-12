@@ -30,7 +30,6 @@ import {
 } from '@10db/contracts';
 import {
   BUILDER_HANDLE,
-  cancelTask,
   findDocument,
   getAttachmentRevision,
   getProject,
@@ -56,6 +55,7 @@ import {
   patchShape,
   patchShapeProposal,
   patchTask,
+  removeTaskFromBoard,
   upsertShapeAttachment,
   upsertTaskContext,
   type DbReader,
@@ -457,11 +457,12 @@ export function convertProposals(
       // A join still pending has written no workstream, so it reads as unstarted, and the areas and
       // placement it would write here would collide with it (task placement spec, P3).
       const problem =
-        world.unstartedProblem(body.taskId) ??
-        (row.kind === 'change_task' &&
-        ShapeProposalBody.change_task.parse(row.body).areas !== undefined
-          ? joiningProblem(body.taskId)
-          : null);
+        row.kind === 'remove_task'
+          ? world.removalProblem(body.taskId)
+          : (world.unstartedProblem(body.taskId) ??
+            (ShapeProposalBody.change_task.parse(row.body).areas !== undefined
+              ? joiningProblem(body.taskId)
+              : null));
       if (problem !== null) errors.push(`${row.key}: ${problem}`);
     }
   }
@@ -731,8 +732,8 @@ export function convertProposals(
   }
   for (const row of pending.filter((r) => r.kind === 'remove_task')) {
     const removal: PlanRemoval = ShapeProposalBody.remove_task.parse(row.body);
-    // Cancelling detaches the questions stored under the task, so none points at it.
-    cancelTask(ctx, removal.taskId);
+    // Removing detaches the questions stored under the task, so none points at it.
+    removeTaskFromBoard(ctx, removal.taskId);
     made.set(row.id, { taskIds: [removal.taskId] });
   }
 

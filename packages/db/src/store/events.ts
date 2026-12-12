@@ -1,5 +1,11 @@
-import { EventType, type DaemonEvent, type WorkstreamId } from '@10db/contracts';
-import { and, asc, eq, gt, inArray, max, sql } from 'drizzle-orm';
+import {
+  EventType,
+  type DaemonEvent,
+  type ProjectId,
+  type TaskId,
+  type WorkstreamId,
+} from '@10db/contracts';
+import { and, asc, desc, eq, gt, inArray, max, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { Json } from '../json';
 import { toDaemonEvent, type DbReader, type WriteContext } from './store';
@@ -13,6 +19,41 @@ export function listEventsAfter(db: DbReader, afterSeq: number, limit: number): 
     .limit(limit)
     .all()
     .map(toDaemonEvent);
+}
+
+/**
+ * The title the newest sign-off that gave the task one gave it, in any pass of the project
+ * (`pass.page_signed_off`'s `title`); null when none did. The project's passes keep the read on
+ * `events_entity_idx`.
+ */
+export function lastSignOffTitle(
+  db: DbReader,
+  projectId: ProjectId,
+  taskId: TaskId,
+): string | null {
+  const row = db
+    .select({ data: schema.events.data })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.entityType, 'pass'),
+        inArray(
+          schema.events.entityId,
+          db
+            .select({ id: schema.passes.id })
+            .from(schema.passes)
+            .where(eq(schema.passes.projectId, projectId)),
+        ),
+        eq(schema.events.type, EventType.PassPageSignedOff),
+        sql`json_extract(${schema.events.data}, '$.taskId') = ${taskId}`,
+        sql`json_extract(${schema.events.data}, '$.title') IS NOT NULL`,
+      ),
+    )
+    .orderBy(desc(schema.events.seq))
+    .limit(1)
+    .get();
+  const title = row?.data['title'];
+  return typeof title === 'string' ? title : null;
 }
 
 /**

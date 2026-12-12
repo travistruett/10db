@@ -8,7 +8,12 @@
 //   node scripts/test-report.mjs > <body file>
 // Run in the checkout of a pull request's merge commit, with full history.
 import { spawnSync } from 'node:child_process';
-import { buildReport, parseNumstat, renderReport } from '../tests/repo/src/test-report.ts';
+import {
+  buildReport,
+  parseNumstat,
+  renderReport,
+  renderSetupSplit,
+} from '../tests/repo/src/test-report.ts';
 import { downloadTimings, mainRuns, readTimings, timingArtifacts } from './main-timings.mjs';
 
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -43,12 +48,33 @@ const moved =
   baseline === null || found === null
     ? ''
     : (run('git', ['diff', '-z', '--name-only', '--no-renames', found.sha, 'HEAD^1']) ?? '');
+const diff = parseNumstat(numstat);
 const report = buildReport({
   current,
   baseline,
-  diff: parseNumstat(numstat),
+  diff,
   movedOnMain: moved.split('\0').filter(Boolean),
 });
 process.stdout.write(
   renderReport(report, baseline === null ? null : (found?.sha.slice(0, 7) ?? null)),
 );
+
+/** Which commit the split's `main` numbers come from, or why it has none. */
+function splitSource() {
+  if (downloaded !== null && downloaded.length !== shards) {
+    return `\`main\`'s run had ${String(downloaded.length)} shard timings and this pull request has ${String(shards)}, so \`main\` has no numbers.`;
+  }
+  if (baseline === null || found === null) return null;
+  const base = run('git', ['rev-parse', 'HEAD^1'])?.trim();
+  const which =
+    found.sha === base
+      ? "this pull request's base"
+      : `the newest commit under this pull request's base with every shard's timings, not the base itself`;
+  return `\`main\` here is \`${found.sha.slice(0, 7)}\`, ${which}.`;
+}
+
+const split = renderSetupSplit(current, baseline, diff);
+if (split !== '') {
+  const source = splitSource();
+  process.stdout.write(source === null ? split : `${split}\n${source}\n`);
+}

@@ -3,6 +3,7 @@ import {
   getGoal,
   getPrinciple,
   getTask,
+  isSpentTask,
   latestWorkstreamOf,
   listShapeLinks,
   listShapeQuestions,
@@ -10,12 +11,12 @@ import {
 } from '@10db/db';
 
 // Shape spec §12. What a reopened conversation is told about the rows Convert made: each as the goal
-// or task it became, with where it stands now. Read-only: the session may only propose changes and
-// removals for a task marked "not started".
+// or task it became, with where it stands now. Read-only: the session may only propose a change for a
+// task marked "not started", and a removal also for one marked "can be removed".
 
 /** The line that introduces the converted-state lines in a note. */
 const CONVERTED_HEADING =
-  'Converted so far, read-only (propose a change or removal only for a task marked "not started"):';
+  'Converted so far, read-only (propose a change only for a task marked "not started", and a removal only for one marked "not started" or "can be removed"):';
 
 /** The converted-state lines under their heading, or null when nothing was converted. */
 export function convertedStateNote(db: DbReader, shapeId: ShapeId): string | null {
@@ -39,7 +40,7 @@ export function convertedStateLines(db: DbReader, shapeId: ShapeId): string[] {
           ? task.status
           : run === undefined
             ? 'not started'
-            : `started (${run.state.toLowerCase()})`;
+            : `started (${run.state.toLowerCase()})${isSpentTask(db, task.id) ? ', can be removed' : ''}`;
       return `- ${link.key} → task ${task.id} "${task.title}" — ${where}`;
     }
     if (link.principleId !== null) {

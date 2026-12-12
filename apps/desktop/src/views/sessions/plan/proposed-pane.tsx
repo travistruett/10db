@@ -328,7 +328,10 @@ export function ProposedPane({
                 </Menu.Target>
                 <Menu.Dropdown>
                   <Menu.Label>Review Before You Accept</Menu.Label>
-                  {REVIEW_ITEMS.map((item) => (
+                  {REVIEW_ITEMS.filter(
+                    // The daemon refuses to rehearse an imported Plan.
+                    (item) => item.kind !== 'rehearse' || view.shape.importedAt === null,
+                  ).map((item) => (
                     <Menu.Item
                       key={item.kind}
                       disabled={rows.length === 0 || review.isPending}

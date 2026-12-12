@@ -462,9 +462,17 @@ export function listShapeLinks(db: DbReader, shapeId: ShapeId): ShapeLinkRow[] {
     .all();
 }
 
-/** The link naming a goal Convert made, or undefined for a goal no conversation made. */
+/**
+ * The link naming a goal Convert made, or undefined for a goal no conversation made. Nothing holds a
+ * goal to one link, so the first made answers every time.
+ */
 export function findShapeLinkOfGoal(db: DbReader, goalId: GoalId): ShapeLinkRow | undefined {
-  return db.select().from(schema.shapeLinks).where(eq(schema.shapeLinks.goalId, goalId)).get();
+  return db
+    .select()
+    .from(schema.shapeLinks)
+    .where(eq(schema.shapeLinks.goalId, goalId))
+    .orderBy(asc(schema.shapeLinks.id))
+    .get();
 }
 
 /** The link naming a task Convert made, or undefined for a task no conversation made. */

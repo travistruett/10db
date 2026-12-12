@@ -30,7 +30,7 @@ import { clockTime } from '../../shell/relative';
 import { joinNames } from '../inbox/route-line';
 import { canClose, canRetry } from '../factory/workstream-state';
 import { FAILURE_LABELS } from './batch-labels';
-import { ciLine, type CiLink } from './ci-line';
+import { ciLine, passUnshipped, type CiLink } from './ci-line';
 import { ordinal } from './queue-place';
 
 const S = WorkstreamState;
@@ -473,8 +473,36 @@ export function taskHistory(
   );
 }
 
-/** The colors a notice's warning turns orange: the ones that say nothing needs the builder yet. */
+/**
+ * The colors that say nothing needs the builder yet: a notice's warning turns them orange, and a
+ * pass's failing checks turn them red.
+ */
 const CALM: ReadonlySet<MantineColor> = new Set(['blue', 'gray', 'green']);
+
+/**
+ * A page of a pass whose pull request is open before its batch ships: its own state, then where the
+ * required checks stand. Failing checks lead where the page asks nothing of the builder, so the
+ * card's two lines name the check.
+ */
+function withPassChecks(
+  state: TaskState | null,
+  workstream: RunWithSteps | undefined,
+  batch: BatchDto | undefined,
+  batches: readonly BatchDto[] = batch ? [batch] : [],
+): TaskState | null {
+  // A cancelled run is a page taken out of its pass.
+  const holds = workstream?.state !== S.Cancelled && batch !== undefined && passUnshipped(batch);
+  const ci = holds ? ciLine(batch, batches) : null;
+  if (ci === null) return state;
+  if (state === null) return ci;
+  if (ci.color === 'red' && CALM.has(state.color))
+    return { ...ci, line: `${ci.line} · ${state.line}` };
+  return {
+    ...state,
+    line: `${state.line} · ${ci.line}`,
+    color: state.color === 'gray' ? ci.color : state.color,
+  };
+}
 
 /**
  * What a task is doing right now, from its latest workstream and the batch it ships in, with the
@@ -491,11 +519,16 @@ export function taskState(
   batches?: readonly BatchDto[],
   task?: RetryTask & Pick<TaskDto, 'blocked'>,
 ): TaskState | null {
-  const state = blockedState(
-    stateOf(workstream, batch, gateCommand, place, batches, task),
+  const state = withPassChecks(
+    blockedState(
+      stateOf(workstream, batch, gateCommand, place, batches, task),
+      workstream,
+      batch,
+      task,
+    ),
     workstream,
     batch,
-    task,
+    batches,
   );
   const notices = taskNotices(workstream, batch);
   if (notices.length === 0) return state;

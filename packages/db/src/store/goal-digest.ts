@@ -35,6 +35,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import { getGoal, lastGoalViews, listGoals, markGoalViewed } from './goals';
 import { getProject } from './projects';
+import { batchOfRun } from './run-batch';
 import type { DbReader, WriteContext } from './store';
 import { sentCards, type SentCard } from './waiting-on';
 import { dependenciesDone, mergedDespiteFailure, startedRun } from './tasks';
@@ -94,7 +95,8 @@ function gatherFacts(db: DbReader, tasks: TaskRow[]): Facts {
       : db
           .select(runColumns)
           .from(schema.workstreams)
-          .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+          .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+          .leftJoin(schema.batches, batchOfRun)
           .where(inArray(schema.workstreams.taskId, ids))
           .orderBy(schema.workstreams.createdAt, schema.workstreams.id)
           .all();
@@ -299,7 +301,7 @@ function goalReads(db: DbReader, goalIds: readonly GoalId[]): GoalReads {
     .select({ ...runColumns, goalId: schema.tasks.goalId })
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .leftJoin(schema.batches, batchOfRun)
     .where(inArray(schema.tasks.goalId, ids))
     .orderBy(schema.workstreams.createdAt, schema.workstreams.id)
     .all()) {
