@@ -265,8 +265,31 @@ describe('who answered a card', () => {
   });
 
   it("refuses the skill's token every route it doesn't call, and a project's settings", async () => {
-    const calls = { patchProject: 0, patchAccount: 0, acceptProposal: 0, retirePrinciple: 0 };
+    const calls = {
+      patchProject: 0,
+      patchAccount: 0,
+      acceptProposal: 0,
+      retirePrinciple: 0,
+      startEvalLive: 0,
+    };
     const services = stubServices({
+      evalLiveBilling: () =>
+        Promise.resolve({
+          accounts: [],
+          provider: null,
+          keyEnv: null,
+          keyFile: null,
+          payKinds: [],
+          accountId: null,
+          estimateUsd: null,
+          defaultCapUsd: 1,
+          keyLimitUsd: null,
+          keyLimitRemainingUsd: null,
+        }),
+      startEvalLive: () => {
+        calls.startEvalLive += 1;
+        throw new Error('reached startEvalLive');
+      },
       patchProject: () => {
         calls.patchProject += 1;
         throw new Error('reached patchProject');
@@ -293,7 +316,12 @@ describe('who answered a card', () => {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     const project = `/projects/${mintId('Project')}`;
-    const refused: [string, string, object][] = [
+    const liveRuns = `${project}/evals/quality/live/runs`;
+    const refused: [string, string, object?][] = [
+      // A live eval the skill starts bills the account 10db picks, at the default cap or lower.
+      ['POST', liveRuns, { previewHash: 'hash', accountId: mintId('Account') }],
+      ['POST', liveRuns, { previewHash: 'hash', capUsd: 1.5 }],
+      ['GET', `${project}/evals/quality/live/billing?account=${mintId('Account')}`],
       ['PATCH', project, { gateCommand: 'make gate' }],
       ['PATCH', project, { hazards: [], gateCommand: 'make gate' }],
       ['PATCH', project, { guestBuildCommand: 'pnpm build' }],
@@ -313,10 +341,13 @@ describe('who answered a card', () => {
       patchAccount: 0,
       acceptProposal: 0,
       retirePrinciple: 0,
+      startEvalLive: 0,
     });
 
     await send('PATCH', project, { hazards: [] });
     expect(calls.patchProject).toBe(1);
+    await send('POST', liveRuns, { previewHash: 'hash', capUsd: 1 });
+    expect(calls.startEvalLive).toBe(1);
 
     // Every route the skill calls reaches its handler, whatever the handler then answers.
     for (const route of Object.keys(AGENT_SKILL_ALLOWED)) {

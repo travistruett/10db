@@ -43,7 +43,7 @@ node $T plan-import <projectId> <bundle.json> [--dry-run]  # import a planning e
 node $T hazards <projectId> [additions.json] [--dry-run]  # print hazards, or add to them (never removes)
 node $T quarantine <projectId> <2-20|off>  # only when the builder asks: set a vitest file aside in 10db's checks after N flakes
 node $T evals <projectId> [manifest.json]  # print the project's eval suites, or record an assessment's manifest
-node $T eval-run <projectId> <suiteKey> [--cap <usd>]  # start a suite's live eval on the project's account (costs money)
+node $T eval-run <projectId> <suiteKey> [--cap <usd>]  # start a suite's live eval on an account 10db picks (costs money)
 node $T eval-runs <projectId> [suiteKey]  # a project's live runs: state, exit, spend against the cap, output tail
 node $T knowledge <projectId> [--q <text>] [--kind ...] [--scope ...] [--shelf current|past|all] [--page <n>]
 node $T decision <projectId> <decision.json> [--dry-run]   # record a decision
@@ -329,11 +329,14 @@ replaces the one 10db recorded, and 10db's own scheduled assessment never replac
      a workflow spec, or failing those an SDK call. That becomes a call pattern, which 10db `git grep`s at every
      HEAD, so a new task with no eval shows the commit it lands, with no new assessment.
 3. **Run a live eval only when your task needs its measurement.** Assessing or designing an eval doesn't; read
-   results instead. A live run calls paid models on the project's own account, so it costs the builder money:
-   - `eval-run <projectId> <suiteKey>` starts the suite's live arm through 10db, which hands the run the account's
+   results instead. A live run calls paid models on one of the builder's accounts, so it costs the builder money:
+   - `eval-run <projectId> <suiteKey>` starts the suite's live arm through 10db, which hands the run an account's
      key (never ask the builder for one). Only a suite whose manifest entry has `live` (step 4) has one.
+   - 10db picks the account: the project's when it can pay for the key the suite takes, else the builder's default
+     account, else the first that can (a plan or Bedrock account can't pay for a key). You can't pick it; the
+     output names the account billed.
    - Read the expected cost it prints. `--cap <usd>` only lowers 10db's default cap; it refuses a higher one.
-   - Where the account's spend is read live (OpenRouter), 10db stops the run at the cap. Elsewhere no dollar cap
+   - Where the billed account's spend is read live (OpenRouter), 10db stops the run at the cap. Elsewhere no dollar cap
      holds, the output says so, and the suite's time limit stops the run.
    - One live run per project at a time. Refused as busy: read `eval-runs <projectId>` and wait for that run to
      end; don't retry in a loop.

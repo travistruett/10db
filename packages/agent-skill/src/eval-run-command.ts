@@ -88,7 +88,8 @@ function safeJson(text: string): unknown {
 
 /**
  * Starts a suite's live eval through 10db: it reads the preview, refuses what the preview refuses, and starts the run
- * on the project's own account, which 10db hands the run's key, at 10db's default cap or a lower `--cap`.
+ * at 10db's default cap or a lower `--cap`. The daemon picks the account billed (the project's when it can pay for
+ * the suite's key, else the default account, else the first that can) and hands the run that account's key.
  */
 export async function evalRunCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const parsedArgs = runArgs(args);
@@ -116,7 +117,7 @@ export async function evalRunCommand(args: readonly string[], deps: CommandDeps)
     );
   }
 
-  // No account is named, so the run bills the project's own and the daemon hands it that account's key.
+  // No account is named: the daemon picks who pays and refuses the skill's token one that names an account.
   const body: RunEvalLiveBody = {
     previewHash: preview.previewHash,
     ...(parsedArgs.cap === undefined ? {} : { capUsd: parsedArgs.cap }),

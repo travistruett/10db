@@ -146,7 +146,9 @@
   `ProjectChanged` is emitted when a run starts and when it fails (a recorded manifest emits it itself).
 - Live runs (`live-runs.ts`, `eval_live_runs`): the one place 10db runs an eval, on the builder's click
   or the agent skill's `eval-run` (`POST /projects/:projectId/evals/:suiteKey/live/runs`). The skill names no
-  account, so its run bills the project's own, at 10db's default cap or lower; Stop and sweeps stay the builder's
+  account, so its run bills the one `accountFor` picks (the project's when it can pay for the suite's key, else the
+  default account, else the first that can), at 10db's default cap or lower; the route answers the skill's token 403
+  for a named account or a higher cap, and `.../live/billing` for a named account. Stop and sweeps stay the builder's
   (`decisions/2026-12-12-the-agent-skill-may-start-live-evals-within-the-cap.md`). The refusals' words live in
   `EVAL_LIVE_REFUSAL_TEXT` (`@10db/contracts`), which the skill prints too. The window's `GET .../live` is the preview: the stored
   manifest's command, stop command, Docker, hosts, env files, loopback and time limit, the last run's cost and a
