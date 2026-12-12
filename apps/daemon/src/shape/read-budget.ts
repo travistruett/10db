@@ -2,7 +2,13 @@ import { statSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { expandHome } from '../sandbox';
 import type { ShapeAccess } from './confinement';
-import { type PictureLimits, poolBytes, type ReadKind } from '../conversation';
+import {
+  type CarriedTooMuch,
+  PICTURES_MOST,
+  type PictureLimits,
+  poolBytes,
+  type ReadKind,
+} from '../conversation';
 
 // Shape spec §5.4. A picture or PDF Claude pulls in with `Read` comes back as a tool result, and a resumed
 // session resends every earlier tool result with each request, beside the pictures the daemon sends
@@ -202,24 +208,74 @@ export const refusedImageNotice = (name: string, limits: PictureLimits): string 
   `The agent couldn't Read ${name}: this conversation is out of room for pictures under ${limits.limitText}. ` +
   `Send it in a new conversation.`;
 
-const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(1)} MB`;
+/**
+ * What the builder is told when the model's count ran out, not the room in bytes, for files the agent now
+ * won't take in: a smaller copy is no remedy. A model under the largest count has one more: pick another.
+ */
+export const overCountNotice = (names: readonly string[], limits: PictureLimits): string => {
+  const them = names.length === 1 ? 'it' : 'them';
+  return (
+    `The agent can't take in ${names.join(', ')}: that would pass the number of pictures and PDF pages one ` +
+    `request to this model takes (${String(limits.maxPictures)}). Send ${them} in a new conversation` +
+    (limits.maxPictures < PICTURES_MOST ? ', or pick a model with a 1M context window.' : '.')
+  );
+};
 
 /**
- * What the builder is told when a conversation's session is not resumed because the account it would run on now
- * (a plan fallen back to Bedrock, say) takes less than the session has already been sent. A resumed session
- * resends every earlier picture with each request, so resuming it would send a request over the limit and fail
- * every later turn too. The session starts from the digest instead, which carries no picture.
+ * Why a Read is refused for the model's count, or null when `pages` more pictures fit beside the `held` ones.
+ * A picture is one page here.
+ */
+export function countRefusal(
+  path: string,
+  kind: ReadKind,
+  pages: number,
+  held: number,
+  limits: PictureLimits,
+): string | null {
+  const room = limits.maxPictures - held;
+  if (pages <= room) return null;
+  return (
+    `Too many pictures and PDF pages for ${path}: this conversation holds ${String(held)}, and one request ` +
+    `to this model takes ${String(limits.maxPictures)}. ` +
+    (kind === 'PDF' && room > 0
+      ? `Read it again with \`pages\` naming at most ${String(Math.min(room, PDF_PAGES_MAX))}.`
+      : 'Work from what is already read, or ask the builder to start a new conversation.')
+  );
+}
+
+const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+/** Why the carried pictures don't fit, as `carriedNotice` says it. */
+const carriedWhy = (over: CarriedTooMuch, limits: PictureLimits): string => {
+  switch (over.reason) {
+    case 'image':
+      return `a picture sent earlier is over the ${megabytes(over.allowed)} one image can be there`;
+    case 'count':
+      return (
+        `this conversation holds ${String(over.carried)} pictures and PDF pages, more than the ` +
+        `${String(over.allowed)} one request to this model takes`
+      );
+    case 'pool':
+      return (
+        `the pictures and PDF pages in this conversation (${megabytes(over.carried)}) are more than ` +
+        `${megabytes(over.allowed)}, what a resumed session can resend under ${limits.limitText}`
+      );
+  }
+};
+
+/**
+ * What the builder is told when a conversation's session is not resumed because the account or model it would
+ * run on now (a plan fallen back to Bedrock, a pick with a smaller context window) takes less than the session
+ * has already been sent. A resumed session resends every earlier picture with each request, so resuming it
+ * would send a request over the limit and fail every later turn too. The session starts from the digest
+ * instead, which carries no picture.
  */
 export const carriedNotice = (
   accountLabel: string,
-  over: { readonly carried: number; readonly allowed: number; readonly reason: 'pool' | 'image' },
+  over: CarriedTooMuch,
   limits: PictureLimits,
 ): string =>
-  `Continued in a fresh session on ${accountLabel}: ` +
-  (over.reason === 'image'
-    ? `a picture sent earlier is over the ${megabytes(over.allowed)} one image can be there, `
-    : `the pictures and PDF pages in this conversation (${megabytes(over.carried)}) are more than ` +
-      `${megabytes(over.allowed)}, what a resumed session can resend under ${limits.limitText}, `) +
+  `Continued in a fresh session on ${accountLabel}: ${carriedWhy(over, limits)}, ` +
   `so the agent starts from the digest and no longer sees them. Send a picture again to show it.`;
 
 /**
@@ -235,10 +291,11 @@ export function readRefusal(
   kind: ReadKind,
   allowance: number,
   limits: PictureLimits,
+  countRoom = Number.POSITIVE_INFINITY,
 ): string | null {
   if (spent + charge <= ceiling) return null;
   if (kind === 'PDF') {
-    const room = Math.min(PDF_PAGES_MAX, Math.floor((ceiling - spent) / allowance));
+    const room = Math.min(PDF_PAGES_MAX, countRoom, Math.floor((ceiling - spent) / allowance));
     const next =
       room > 0
         ? `Read it again with \`pages\` naming one page or range, such as "1-${String(room)}": up to ${String(room)} pages fit`

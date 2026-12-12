@@ -48,8 +48,10 @@ export interface PlanWorld {
   basisProblem(id: TaskId): string | null;
   /** Why a record cannot supersede this decision, or null when it is a current one that applies. */
   decisionProblem(id: string): string | null;
-  /** Why this task cannot change or go, or null when this conversation made it and it has not started. */
+  /** Why this task cannot change, or null when this conversation made it and it has not started. */
   unstartedProblem(id: TaskId): string | null;
+  /** Why this task cannot go: as `unstartedProblem`, except that a spent one (`isSpentTask`) may. */
+  removalProblem(id: TaskId): string | null;
   /** Keys of the rows that already hold source ids, which a draft may leave out. */
   readonly storedSources: ReadonlySet<string>;
   /** Every key a stored row answers to, in any state: its own, and a goal's tasks' keys. */
@@ -351,14 +353,14 @@ export function validatePlan(draft: PlanDraft, world: PlanWorld): string[] {
     if (problem !== null) errors.push(`Record ${String(i + 1)}, supersedes: ${problem}`);
   });
 
-  // Changes and removals: only this conversation's tasks that have not started, once each.
+  // Changes and removals: only this conversation's tasks, once each. A change needs one that has not
+  // started; a removal also takes a spent one.
   const seenTasks = new Set<string>();
-  const reach = (label: string, id: TaskId): void => {
-    const problem = world.unstartedProblem(id);
+  const reach = (label: string, problem: string | null): void => {
     if (problem !== null) errors.push(`${label}, task: ${problem}`);
   };
   draft.changes.forEach((c, i) => {
-    reach(`Change ${String(i + 1)}`, c.taskId);
+    reach(`Change ${String(i + 1)}`, world.unstartedProblem(c.taskId));
     if (seenTasks.has(`change:${c.taskId}`))
       errors.push(`Change ${String(i + 1)}, task: ${c.taskId} already has a change in this plan`);
     seenTasks.add(`change:${c.taskId}`);
@@ -368,7 +370,7 @@ export function validatePlan(draft: PlanDraft, world: PlanWorld): string[] {
       );
   });
   draft.removals.forEach((r, i) => {
-    reach(`Removal ${String(i + 1)}`, r.taskId);
+    reach(`Removal ${String(i + 1)}`, world.removalProblem(r.taskId));
     if (seenTasks.has(`remove:${r.taskId}`))
       errors.push(`Removal ${String(i + 1)}, task: ${r.taskId} already has a removal in this plan`);
     seenTasks.add(`remove:${r.taskId}`);

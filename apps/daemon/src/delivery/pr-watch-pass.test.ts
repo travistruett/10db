@@ -10,6 +10,7 @@ import {
   getBatch,
   getPassProgress,
   listBatches,
+  patchBatch,
   setClosePlan,
   setPassPullRequest,
   transitionBatch,
@@ -160,6 +161,39 @@ describe("the watch on a pass's pull request", () => {
       expect
         .soft(getBatch(h.store.db, batchId).pr, name)
         .toMatchObject({ state: 'open', checks: 'failing' });
+      // The Board's CI line reads the required checks, and storing them asks nothing of GitHub.
+      expect
+        .soft(getBatch(h.store.db, batchId).prRequired, name)
+        .toMatchObject({ state: 'failing', failing: [{ name: 'lint' }] });
+      expect.soft(h.gh.reruns, name).toEqual([]);
+      expect.soft(h.gh.merged, name).toEqual([]);
     }
+  });
+
+  it("stores the required checks of a merged pass's pull request, one recorded merged without them too", async () => {
+    const { passId, batchId, url } = await passWithPr({ delivery: 'local' });
+    closedLocally(passId, batchId);
+    h.gh.setState(url, PrState.Merged);
+    h.gh.setRequiredChecks(url, { state: 'passing', failing: [], pending: [], cancelled: [] });
+
+    await watch(landing());
+    await h.jobs.idle();
+    expect(getBatch(h.store.db, batchId).prRequired).toMatchObject({ state: 'passing' });
+
+    // As an earlier build left it: merged, which ends the watch, with no required checks.
+    h.state.write((ctx) => {
+      patchBatch(ctx, batchId, { prRequired: null });
+    });
+    await w?.stop();
+    const asked = landing();
+    await watch(asked);
+    await h.jobs.idle();
+
+    expect(getBatch(h.store.db, batchId)).toMatchObject({
+      pr: { state: 'merged' },
+      prRequired: { state: 'passing' },
+    });
+    expect(asked.asked).toEqual([]);
+    expect(h.cards()).toEqual([]);
   });
 });

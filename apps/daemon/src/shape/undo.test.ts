@@ -9,6 +9,7 @@ import {
   PlanDraft,
   ShapeOrigin,
   ShapeProposalState,
+  TaskHasDependentsError,
   TaskStatus,
   WorkstreamState,
   type ProjectId,
@@ -17,6 +18,7 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
+  cancelTask,
   createTestStore,
   findShapeLinkOfGoal,
   getDecision,
@@ -436,6 +438,37 @@ describe('Undo Accept', () => {
       InvalidError,
       /later Accept/,
     );
+  });
+});
+
+describe('Convert and a removal', () => {
+  it('removes a task whose every run was cancelled, unless an open task waits on it', () => {
+    const { store, projectId } = world();
+    const shapeId = newPlan(store, projectId);
+    accept(store, shapeId, { looseTasks: [task('spent')] });
+    const spent = taskOf(store, shapeId, 'spent');
+    store.write((ctx) => {
+      const run = insertWorkstream(ctx, spent, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+      transitionWorkstream(ctx, run.id, { to: WorkstreamState.Cancelled, fence: null });
+    });
+    const waiting = store.write((ctx) =>
+      insertTask(ctx, projectId, {
+        title: 'Waits on it',
+        acceptanceCriteria: ['done'],
+        areas: ['api'],
+        dependsOn: [spent],
+      }),
+    ).value;
+    const removal = { removals: [{ taskId: spent, why: 'Not needed' }] };
+
+    expect(() => accept(store, shapeId, removal)).toThrow(TaskHasDependentsError);
+    expect(getTask(store.db, spent).status).toBe(TaskStatus.Open);
+
+    store.write((ctx) => cancelTask(ctx, waiting.id));
+    accept(store, shapeId, removal);
+    expect(getTask(store.db, spent).status).toBe(TaskStatus.Cancelled);
   });
 });
 

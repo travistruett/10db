@@ -282,7 +282,10 @@ export const PlanChange = z
   );
 export type PlanChange = z.infer<typeof PlanChange>;
 
-/** Removing a task this conversation converted that hasn't started; keyed `remove:<taskId>`. */
+/**
+ * Removing a task this conversation converted that hasn't started, or that has nothing left in it
+ * (every run cancelled, no pass, no saved work); keyed `remove:<taskId>`.
+ */
 export const PlanRemoval = z.object({
   taskId: TaskId,
   why: z.string().min(1),

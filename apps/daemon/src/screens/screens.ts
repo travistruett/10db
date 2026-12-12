@@ -17,7 +17,12 @@ import { chatOfShape, getShape, getTask, insertShapeMessage, listShapeMessages }
 import type { StateStore } from '../events';
 import { ToolImages } from '../mcp';
 import type { ScreenBroker } from './broker';
-import { inlineBytesSpent, type PictureLimits, readImageHeader } from '../conversation';
+import {
+  inlineBytesSpent,
+  type PictureLimits,
+  picturesCarried,
+  readImageHeader,
+} from '../conversation';
 
 // Shape spec §5.5: see_screen. Asks the app's window for a picture of one of its screens, checks the
 // picture, keeps it with the conversation (a file, and a transcript row that names it) and answers the
@@ -140,6 +145,11 @@ export function createScreens(deps: ScreenDeps): ScreenService {
       const result = checked(outcome.image, input);
       if ('problem' in result) return refuse(shapeId, result.problem);
       // Read after the await, with nothing awaited before the file is kept, so two calls can't both pass.
+      if (picturesCarried(deps.state, shapeId) >= limits.maxPictures)
+        return refuse(
+          shapeId,
+          `No room: this conversation holds the ${String(limits.maxPictures)} pictures and PDF pages one request to this model takes. Work from the ones you have, or ask the builder to start a new conversation.`,
+        );
       if (
         inlineBytesSpent(deps.state, deps.filesDir, shapeId, limits) + result.bytes.length >
         limits.inlineMaxBytes

@@ -18,27 +18,34 @@ export interface FileSize {
 /**
  * The ids of the image files among `files` that go as content blocks, in order: each within the per-image
  * caps (bytes and pixels), together within the per-message cap, and within what is left of the
- * conversation's cap after `spent` bytes sent earlier (`inlineBytesSpent`). Every other image goes as a path.
+ * conversation's caps after `spent` bytes (`inlineBytesSpent`) and `held` pictures and PDF pages
+ * (`picturesCarried`) sent earlier. Every other image goes as a path.
  */
 export function inlineImageIds(
   files: readonly FileSize[],
   spent: number,
   limits: PictureLimits,
+  held = 0,
 ): Set<string> {
   const ids = new Set<string>();
-  for (const [id, verdict] of imageVerdicts(files, spent, limits))
+  for (const [id, verdict] of imageVerdicts(files, spent, limits, held))
     if (verdict === 'inline') ids.add(id);
   return ids;
 }
 
-/** Why an image goes as a path: it is too big alone, or a cap on what a message or the conversation carries is full. */
-export type PathReason = 'too-big' | 'message-full' | 'conversation-full';
+/**
+ * Why an image goes as a path: it is too big alone, the request holds as many pictures as the model takes, or
+ * a cap on the bytes a message or the conversation carries is full.
+ */
+export type PathReason = 'too-big' | 'too-many' | 'message-full' | 'conversation-full';
 
-/** What the `[file]` line says of an image that goes as a path, before "; Read it". */
+/** What the `[file]` line says of an image that goes as a path. */
 export const pathReasonText = (reason: PathReason, limits: PictureLimits): string => {
   switch (reason) {
     case 'too-big':
       return 'too large to show inline';
+    case 'too-many':
+      return `left out: this conversation holds the ${String(limits.maxPictures)} pictures and PDF pages one request to this model takes`;
     case 'message-full':
       return 'left out to keep this message within the image limit';
     case 'conversation-full':
@@ -51,17 +58,21 @@ function imageVerdicts(
   files: readonly FileSize[],
   spent: number,
   limits: PictureLimits,
+  held: number,
 ): Map<string, 'inline' | PathReason> {
   const verdicts = new Map<string, 'inline' | PathReason>();
   let total = 0;
+  let count = held;
   for (const file of files) {
     if (!isImageFile(file)) continue;
     if (tooBigAlone(file, limits)) verdicts.set(file.id, 'too-big');
+    else if (count >= limits.maxPictures) verdicts.set(file.id, 'too-many');
     else if (total + file.size > limits.messageMaxBytes) verdicts.set(file.id, 'message-full');
     else if (spent + total + file.size > limits.inlineMaxBytes)
       verdicts.set(file.id, 'conversation-full');
     else {
       total += file.size;
+      count += 1;
       verdicts.set(file.id, 'inline');
     }
   }
@@ -79,8 +90,9 @@ export function pathImageReasons(
   sent: readonly FileSize[],
   spent: number,
   limits: PictureLimits,
+  held = 0,
 ): Map<string, PathReason> {
-  const verdicts = imageVerdicts(sent, spent, limits);
+  const verdicts = imageVerdicts(sent, spent, limits, held);
   const reasons = new Map<string, PathReason>();
   for (const file of shown) {
     if (!isImageFile(file)) continue;

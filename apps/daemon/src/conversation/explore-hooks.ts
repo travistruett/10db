@@ -112,6 +112,8 @@ export interface ExploreOwnerHooks {
       readonly fresh: boolean;
       readonly digest: string | null;
       readonly limits: PictureLimits;
+      /** Pictures the starters ahead of this one send in the same message, which `limits.maxPictures` counts. */
+      readonly picturesAhead: number;
     },
   ): Outgoing;
   onTurnEnded(conv: ConversationRow, end: TurnEnd): Promise<void>;

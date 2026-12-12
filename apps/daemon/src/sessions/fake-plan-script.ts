@@ -336,6 +336,19 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
   };
 }
 
+/**
+ * What the model asked to describe a signed-off Workbench page answers on the fake adapter, for the e2e: one
+ * headline naming the page. Null for any other prompt.
+ */
+export function scriptedPageDescriptionAnswer(prompt: string): string | null {
+  const page = /signed off their changes to the "([^"]+)" page/.exec(prompt)?.[1];
+  if (page === undefined) return null;
+  return JSON.stringify({
+    headline: `Loosen the padding on ${page}`,
+    body: 'The form has more room between its fields.',
+  });
+}
+
 /** The watchpoint whose hit the scripted reviewer doubts; every other watchpoint it clears. */
 export const SCRIPTED_DOUBT_LABEL = 'Greeting Doubt';
 

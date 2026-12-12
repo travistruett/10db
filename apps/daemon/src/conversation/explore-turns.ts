@@ -48,15 +48,30 @@ export interface ExploreTurns {
   freshIfFull(rt: Runtime): void;
 }
 
-/** Several starters as one message, in `seq` order: what waited goes in one turn. */
-export const combined = (outs: readonly Outgoing[]): Outgoing => ({
-  text: outs.map((o) => o.text).join('\n\n'),
-  images: outs.flatMap((o) => o.images),
-  blocks: outs.flatMap((o) => o.blocks),
-  sent: (ctx) => {
-    for (const o of outs) o.sent(ctx);
-  },
-});
+/**
+ * Several starters as one message, in `seq` order: what waited goes in one turn. None is marked sent until
+ * all are, so each is told how many pictures the ones ahead of it send, which the same request holds.
+ */
+export const combined = (
+  items: readonly ConversationItemRow[],
+  outgoing: (item: ConversationItemRow, picturesAhead: number) => Outgoing,
+): Outgoing => {
+  const outs: Outgoing[] = [];
+  let pictures = 0;
+  for (const item of items) {
+    const out = outgoing(item, pictures);
+    pictures += out.images.length;
+    outs.push(out);
+  }
+  return {
+    text: outs.map((o) => o.text).join('\n\n'),
+    images: outs.flatMap((o) => o.images),
+    blocks: outs.flatMap((o) => o.blocks),
+    sent: (ctx) => {
+      for (const o of outs) o.sent(ctx);
+    },
+  };
+};
 
 export function createTurns(core: EngineCore): ExploreTurns {
   const { state } = core.deps;
@@ -75,8 +90,8 @@ export function createTurns(core: EngineCore): ExploreTurns {
     const conv = core.conversation(rt.id);
     const hooks = core.hooksOf(conv);
     const limits = session.open.launch.limits;
-    const out = combined(
-      items.map((item) => hooks.outgoing(conv, item, { fresh: false, digest: null, limits })),
+    const out = combined(items, (item, picturesAhead) =>
+      hooks.outgoing(conv, item, { fresh: false, digest: null, limits, picturesAhead }),
     );
     const uuid = clientUuid(first, randomUUID);
     const ids = items.map((item) => item.id);

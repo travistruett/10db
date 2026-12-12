@@ -48,7 +48,8 @@
       "binaries/tendb-node"
     ],
     "resources": {
-      "resources/daemon/": "daemon/"
+      "resources/daemon/": "daemon/",
+      "../../../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
     }
   }
 }

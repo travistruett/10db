@@ -1,12 +1,12 @@
 import { constants } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { InvalidError, type PlanExportResult, type ShapeId } from '@10db/contracts';
 import type { DbReader } from '@10db/db';
 import { realPathOf } from '../guard';
 import { exportLayout } from './export-layout';
-import { daemonRoots, forbiddenPlaceOf } from './forbidden-places';
+import { daemonRoots, forbiddenPlaceOf, liesAtOrUnder } from './forbidden-places';
 import { readRecordForExport } from './lookup';
 
 // Exporting a Plan's record as Markdown, only ever outside every checkout, 10db's own roots and any
@@ -14,6 +14,16 @@ import { readRecordForExport } from './lookup';
 
 /** The file that marks a folder as a Plan's export; it names the Plan. */
 export const EXPORT_MARKER = '.10db-plan-export';
+
+/** The name `writeReplacing` gives a file before its rename: the marker or a `.md`, a UUID, `.tmp`. */
+const TEMP_NAME =
+  /^(?<file>.+\.md|\.10db-plan-export)\.[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.tmp$/;
+
+/** The temp names being written now, which no export removes. */
+const writing = new Set<string>();
+
+const isMarkerTemp = (name: string): boolean =>
+  TEMP_NAME.exec(name)?.groups?.['file'] === EXPORT_MARKER;
 
 export interface ExportForbidden {
   readonly checkouts: readonly string[];
@@ -49,8 +59,7 @@ function refuseForbidden(dir: string, real: string, forbidden: ExportForbidden):
       ...daemonRoots(forbidden),
     ],
   );
-  if (place !== null)
-    throw new InvalidError(`${real} lies at or under ${place.what} (${place.path})`);
+  if (place !== null) throw new InvalidError(`${real} ${liesAtOrUnder(place)}`);
 }
 
 /** Refuses a folder in a git work tree: a `.git`, folder or file, at it or any folder above it. */
@@ -68,22 +77,34 @@ async function refuseGitTree(real: string): Promise<void> {
  */
 async function writeReplacing(path: string, text: string): Promise<void> {
   const fresh = `${path}.${randomUUID()}.tmp`;
-  const handle = await open(
-    fresh,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-    0o644,
-  );
+  writing.add(basename(fresh));
   try {
+    const handle = await open(
+      fresh,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o644,
+    );
     try {
-      await handle.writeFile(text, 'utf8');
-    } finally {
-      await handle.close();
+      try {
+        await handle.writeFile(text, 'utf8');
+      } finally {
+        await handle.close();
+      }
+      await rename(fresh, path);
+    } catch (error) {
+      await rm(fresh, { force: true });
+      throw error;
     }
-    await rename(fresh, path);
-  } catch (error) {
-    await rm(fresh, { force: true });
-    throw error;
+  } finally {
+    writing.delete(basename(fresh));
   }
+}
+
+/** Removes the temp files an export stopped before its rename left in one of its folders. */
+async function removeLeftovers(folder: string): Promise<void> {
+  for (const entry of await readdir(folder, { withFileTypes: true }))
+    if (TEMP_NAME.test(entry.name) && !entry.isDirectory() && !writing.has(entry.name))
+      await rm(join(folder, entry.name), { force: true });
 }
 
 /** Runs one file step of the export; a file system error is refused naming the file. */
@@ -118,7 +139,8 @@ export async function exportPlan(
     const stat = await lstat(real);
     if (!stat.isDirectory()) throw new InvalidError(`${real} is not a folder`);
     const held = await readdir(real);
-    if (held.length > 0) {
+    // An export stopped while writing its marker, the first file, leaves only that temp file.
+    if (held.some((name) => !isMarkerTemp(name))) {
       if (!held.includes(EXPORT_MARKER))
         throw new InvalidError(`${real} is not empty and is not an export of this Plan`);
       const markerPath = join(real, EXPORT_MARKER);
@@ -136,10 +158,12 @@ export async function exportPlan(
   const files = exportLayout(readRecordForExport(db, shapeId));
   // The marker goes first, so an export that fails part-way leaves a folder its retry accepts.
   await onFile(real, 'write', () => folderAt(real));
+  await onFile(real, 'write', () => removeLeftovers(real));
   const markerPath = join(real, EXPORT_MARKER);
   await onFile(markerPath, 'write', () => writeReplacing(markerPath, `${shapeId}\n`));
   const documents = join(real, 'documents');
   await onFile(documents, 'write', () => folderAt(documents));
+  await onFile(documents, 'write', () => removeLeftovers(documents));
   for (const file of files) {
     const path = join(real, file.path);
     await onFile(path, 'write', () => writeReplacing(path, file.text));

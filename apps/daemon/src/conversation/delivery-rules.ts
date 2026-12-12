@@ -94,7 +94,7 @@ function asBlock(file: DeliverableFile): ShapeImage | null {
 
 /**
  * The message as the session is sent it: each picture that fits as a block after `spent` bytes the
- * session already holds goes as one, and the others are named by the paths the session reads. A
+ * session already holds (and `held` pictures) goes as one, and the others are named by the paths the session reads. A
  * picture the session already holds as a block goes by its path, so the session never holds a copy
  * the budget does not count. An agent that reads each picture from its file (`readsPictureFiles`,
  * Codex) is sent every one so.
@@ -106,6 +106,7 @@ export function outgoingMessage(
   readsPictureFiles: boolean,
   text: MessageText,
   fresh: () => string,
+  held = 0,
 ): OutgoingMessage {
   const chosen = readsPictureFiles
     ? new Set(message.files.map((file) => file.id))
@@ -113,6 +114,7 @@ export function outgoingMessage(
         message.files.filter((file) => !file.inlineSent),
         spent,
         limits,
+        held,
       );
   const blocks = message.files.flatMap((file) => {
     if (!chosen.has(file.id)) return [];

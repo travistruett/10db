@@ -3,6 +3,7 @@ import {
   getGoal,
   getPrinciple,
   getTask,
+  isSpentTask,
   latestWorkstreamOf,
   listShapeLinks,
   listShapeQuestions,
@@ -11,12 +12,12 @@ import {
 import { mergedTasks } from './task-merge';
 
 // Shape spec §12. What a reopened conversation is told about the rows Convert made: each as the goal
-// or task it became, with where it stands now. Read-only: the session may only propose changes and
-// removals for a task marked "not started".
+// or task it became, with where it stands now. Read-only: the session may only propose a change for a
+// task marked "not started", and a removal also for one marked "can be removed".
 
 /** The line that introduces the converted-state lines in a note. */
 const CONVERTED_HEADING =
-  'Converted so far, read-only (propose a change or removal only for a task marked "not started"):';
+  'Converted so far, read-only (propose a change only for a task marked "not started", and a removal only for one marked "not started" or "can be removed"):';
 
 /** The converted-state lines under their heading, or null when nothing was converted. */
 export function convertedStateNote(db: DbReader, shapeId: ShapeId): string | null {
@@ -40,11 +41,19 @@ export function convertedStateLines(db: DbReader, shapeId: ShapeId): string[] {
           ? task.status
           : run === undefined
             ? 'not started'
+<<<<<<< 5dc1b6373fc51332e9939fe3944cbc0cd74bbd52
             : `started (${run.state.toLowerCase()})`;
       // A task made from several has a line for each of its keys, which says they are one.
       const [merged] = mergedTasks(db, [task.id]);
       const from = merged === undefined ? '' : `, one task made from ${merged.keys.join(', ')}`;
       return `- ${link.key} → task ${task.id} "${task.title}" — ${where}${from}`;
+||||||| 62b702a8c
+            : `started (${run.state.toLowerCase()})`;
+      return `- ${link.key} → task ${task.id} "${task.title}" — ${where}`;
+=======
+            : `started (${run.state.toLowerCase()})${isSpentTask(db, task.id) ? ', can be removed' : ''}`;
+      return `- ${link.key} → task ${task.id} "${task.title}" — ${where}`;
+>>>>>>> f4c3255af548051b2f34f78d0364331fc477a09f
     }
     if (link.principleId !== null) {
       const principle = getPrinciple(db, link.principleId);

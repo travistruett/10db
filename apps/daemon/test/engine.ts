@@ -560,6 +560,7 @@ export async function createTestEngine(
             clock,
             // The test engine has no pull request to push a commit to.
             committed: () => undefined,
+            describePage: () => Promise.resolve(null),
             stopLane: (id) => ready.stopPassLane(id),
           },
           taskId,

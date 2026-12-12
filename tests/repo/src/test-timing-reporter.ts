@@ -1,7 +1,29 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, relative } from 'node:path';
 import type { Reporter, TestModule, Vitest } from 'vitest/node';
-import type { ShardTimings } from './test-report';
+import { z } from 'zod';
+import { SetupPhase, type SetupSeconds, type ShardTimings } from './test-report';
+
+/** What a test left on its `meta` of the milliseconds each setup phase took. */
+const SetupMeta = z.object({
+  setupMs: z.partialRecord(z.enum(SetupPhase), z.number().nonnegative()),
+});
+
+/** The module's summed test time and its setup phases, or nothing when no test marked any. */
+function setupSeconds(module: TestModule): SetupSeconds | undefined {
+  const sum: SetupSeconds = { testSeconds: 0, world: 0, open: 0, turns: 0, close: 0 };
+  let marked = false;
+  for (const test of module.children.allTests()) {
+    sum.testSeconds += (test.diagnostic()?.duration ?? 0) / 1000;
+    const meta = SetupMeta.safeParse(test.meta());
+    if (!meta.success) continue;
+    marked = true;
+    for (const phase of Object.values(SetupPhase)) {
+      sum[phase] += (meta.data.setupMs[phase] ?? 0) / 1000;
+    }
+  }
+  return marked ? sum : undefined;
+}
 
 /**
  * A file's seconds with its imports, setup and `beforeAll`. Vitest's JSON reporter measures from the
@@ -12,10 +34,12 @@ function moduleTiming(root: string, module: TestModule): ShardTimings['files'][n
     module.diagnostic();
   const milliseconds =
     environmentSetupDuration + prepareDuration + collectDuration + setupDuration + duration;
+  const setup = setupSeconds(module);
   return {
     file: relative(root, module.moduleId),
     tests: [...module.children.allTests()].length,
     seconds: milliseconds / 1000,
+    ...(setup === undefined ? {} : { setup }),
   };
 }
 

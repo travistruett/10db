@@ -271,4 +271,7 @@ write a module's notes there, not here. This file keeps what crosses modules.
   got there. The module also holds the helpers those tests share (`commitIn`, `pathOf`, `branchOf`, `checkoutOf`,
   `onOrigin`). A test that needs a state none of them gives adds a world there, not a builder in its own file;
   setup only one file needs, such as a file planted before the ship, starts from a world and passes it on as `from`.
+- A test in `src/pass` wraps what only arranges it in `timedSetup` (`test/setup-timing.ts`), never one call inside
+  another, so the pull request's test report can set setup against behaviour. `test/pass-world.ts` already wraps
+  its world, its open and its close, and puts the pages' files on `main` as one commit.
 - No code outside a single-harness adapter file (`sessions/claude-*.ts`, `sessions/codex-*.ts`, `sessions/full-access.ts`) compares a harness: `10db/no-harness-branch` rejects `=== Provider.X` and a comparison with `'claude'` or `'codex'`. Read `HARNESS_TRAITS` or switch exhaustively (`docs/architecture/decisions/2026-12-07-a-project-chooses-the-harness-for-each-account-it-runs-on.md`); a tool or binary name that is not a harness disables the line and says why. `includes` over a harness list and a harness compared with an `AgentTool` are not caught: review checks them.

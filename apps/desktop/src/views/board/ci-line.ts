@@ -88,8 +88,23 @@ function jobLink(jobs: readonly RequiredCheckJobDto[], prUrl: string): CiLink | 
   return url ? { url, label: 'CI Job' } : checksLink(prUrl);
 }
 
+/** The states of a pass's batch whose pull request can be open before it ships. */
+const PASS_UNSHIPPED: ReadonlySet<BatchState> = new Set([
+  BatchState.Open,
+  BatchState.Shipping,
+  BatchState.Failed,
+]);
+
 /**
- * Whether the required checks of a shipped pull request passed or failed, for the card's indicator;
+ * Whether this is a Workbench pass's batch that may have a pull request before it ships. What the
+ * pull request says then shows beside its pages' own states.
+ */
+export function passUnshipped(batch: BatchDto): boolean {
+  return batch.passId != null && PASS_UNSHIPPED.has(batch.state);
+}
+
+/**
+ * Whether the required checks of a pull request passed or failed, for the card's indicator;
  * null while they run, when a conflict or the merge queue is what the pull request waits on, or when
  * the pull request has no required checks. It reads the same data as `ciLine`.
  */
@@ -111,13 +126,14 @@ export function ciResult(
 
 /**
  * What the pull request's required checks say of a batch's tasks, or null when today's line stands:
- * no required checks, a pull request that is closed or unreadable, or a batch that has not shipped.
+ * no required checks, a pull request that is closed or unreadable, or a batch that has not shipped
+ * (`passUnshipped` aside).
  * A CI fix batch shares its root's pull request, and the required checks are stored on the root
  * only, so `batches` is searched for the root and for the fixes made for it. "Fixing in" names the
  * fix batch's title, which is the fix task's when `batches` went through `withFixTaskTitles`.
  */
 export function ciLine(batch: BatchDto | undefined, batches: readonly BatchDto[]): CiLine | null {
-  if (batch?.state !== BatchState.Shipped || !batch.prUrl) return null;
+  if (!batch?.prUrl || (batch.state !== BatchState.Shipped && !passUnshipped(batch))) return null;
   const root =
     batch.ciFixOf === null ? batch : (batches.find((b) => b.id === batch.ciFixOf) ?? batch);
   const required = root.prRequired;
