@@ -109,7 +109,10 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(ring).toHaveCount(0, { timeout: 120_000 });
   await page.goto('/settings/pages-and-pictures');
   const checklist = page.locator('[data-onboarding-state]');
-  // The e2e daemon runs no browser, so the run ends at its start with a sentence and one Inbox item.
+  // The e2e daemon runs no browser, so the run ends at its start with one Inbox item; the checklist says where
+  // it stopped and keeps the full sentence under Details.
+  await expect(checklist.getByRole('alert')).toHaveText("The app didn't start in a copy.");
+  await checklist.getByRole('button', { name: 'Details' }).click();
   await expect(checklist.getByText(/pictures need the sandbox's roots/)).toBeVisible();
   await page.goto('/inbox');
   const item = page.getByRole('button', { name: /App setup failed for e2e-first-run/ });
