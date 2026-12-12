@@ -1334,6 +1334,10 @@ function measurementSection(
   ];
 }
 
+/** What every driving QA step is told about the flows it names, and about naming none. */
+const NAME_EACH_FLOW =
+  "name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, ending on the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, its last page first; a flow that only looked around or could not reach the change is not named. A change only in shared code or the backend can still show on a page. When you name no flow, say why in complete_step's noPageStory.";
+
 /**
  * What a QA step does with the lane browser: start the app in its copy with the project's start command
  * (the one writing command its read-only shell may run), sign in and drive every acceptance criterion. Where
@@ -1357,7 +1361,7 @@ function qaBrowserSection(
   return [
     "Browser QA: this lane has 10db's browser, so check every acceptance criterion in the running app, as the persona the criterion names (the project's dev-login test user when it names none).",
     start,
-    "Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, ending on the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, its last page first; a flow that only looked around or could not reach the change is not named.",
+    `Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and ${NAME_EACH_FLOW}`,
     'In your verdict list each criterion as met or not met with its evidence; reject for any not met, with numbered steps to reproduce it.',
   ].join(' ');
 }
@@ -1386,7 +1390,7 @@ function runtimeAppSection(runtimeApp: NonNullable<PromptInput['qaRuntimeApp']>)
   return [
     head,
     `${running}, and it answers at ${runtimeApp.appUrl}. Your browser reaches that address, and only that address, besides servers this lane started. Don't start or restart the app: your shell cannot, and ${ending}.`,
-    "Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, ending on the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, its last page first; a flow that only looked around or could not reach the change is not named.",
+    `Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and ${NAME_EACH_FLOW}`,
     tail,
   ].join(' ');
 }
@@ -1407,7 +1411,7 @@ function builderAppSection(builderApp: {
     `This task runs in the builder's own folder, and their running app at ${builderApp.appUrl} serves its change. Your browser reaches that address besides servers this lane started. Open it written exactly so: another spelling loads without the sign-in. Don't start or restart the app. If browser_open says nothing listens there, check by reading and list what you could not drive under "Not verified here".`,
     signIn,
     "Create the synthetic data a criterion needs through the app's pages, with made-up names and never real data. It lands in the builder's local dev database, under the test user. A criterion that names a persona the test user can't act as goes under \"Not verified here\", with why.",
-    'Take a browser_screenshot per criterion with a note naming it, and name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, ending on the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, its last page first; a flow that only looked around or could not reach the change is not named.',
+    `Take a browser_screenshot per criterion with a note naming it, and ${NAME_EACH_FLOW}`,
     'In your verdict list each criterion as met or not met with its evidence; reject for any not met, with numbered steps to reproduce it. Do not reject for a criterion that could not be driven.',
   ].join(' ');
 }

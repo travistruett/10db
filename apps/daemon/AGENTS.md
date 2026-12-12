@@ -67,7 +67,8 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   `picturePlan`, `pictureNotes`, `noteLines`: a changed route's before and after, an after-only route's after, a
   line for the routes that looked the same or never settled; a route whose story replayed whole is its one `.gif`
   image whatever its verdict, and one whose story stopped says "Steps on `/x`: step N failed: <fixed sentence>"
-  and keeps its PNG), a task with only a line to say posts it as text;
+  and keeps its PNG; a task's Slack post attaches no picture of a route that looked the same, `storyOrAfterPlan`), a
+  task with only a line to say posts it as text;
   Linear's `ended` comment and the pass pull request's Pictures section read the same plan
   (`decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`). Posts are detached (`void`, own
   catch, the client's own timeouts), one in flight per pass or task, and a failure folds into one Inbox item per

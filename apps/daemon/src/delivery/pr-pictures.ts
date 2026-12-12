@@ -236,8 +236,8 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
 
 /**
  * What Slack shows of each page: a route's recorded story as its one GIF, else its one readiness-checked after,
- * never a before or a composite of pixel outlines. A route whose app was not ready, and a page with no verdict
- * yet, show nothing.
+ * never a before or a composite of pixel outlines. A route that looks the same or whose app was not ready, and
+ * a page with no verdict yet, show nothing.
  */
 export function storyOrAfterPlan(pages: readonly PageScreens[]): PagePicturePair[] {
   return pages.flatMap((page, index) => {
@@ -276,7 +276,11 @@ export function storyOrAfterPlan(pages: readonly PageScreens[]): PagePicturePair
               caption: steps.caption,
               alsoIn: null,
             };
-      if (composite === null && r.verdict === PictureVerdict.Unsettled) return [];
+      if (
+        composite === null &&
+        (r.verdict === PictureVerdict.Unsettled || r.verdict === PictureVerdict.Same)
+      )
+        return [];
       return [
         {
           title: page.title,
@@ -304,8 +308,9 @@ export function appNotReadyIn(pages: readonly PageScreens[]): boolean {
 }
 
 /**
- * What Slack says beside its pictures: the routes with no recorded story, the steps of a story that were not
- * shown, an app that was not ready (once, unless `notReadySaid`), and any other page that did not settle.
+ * What Slack says beside its pictures: the pictured routes with no recorded story, the routes that look the
+ * same (and, when nothing else is pictured, that the change was not), the steps of a story that were not shown,
+ * an app that was not ready (once, unless `notReadySaid`), and any other page that did not settle.
  */
 export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = false): string[] {
   const noStory: string[] = [];
@@ -318,7 +323,8 @@ export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = fal
         const reason = r.reason ?? 'still loading';
         if (isAppNotReady(reason)) notReady.push(`${routeCode(r.route)} (${reasonWords(reason)})`);
         else other.push({ title: page.title, route: r.route, reason });
-      } else if (r.steps === null) noStory.push(routeCode(r.route));
+      } else if (r.verdict !== PictureVerdict.Same && r.steps === null)
+        noStory.push(routeCode(r.route));
     }
   }
   const notes = pictureNotes(pages);
@@ -330,7 +336,10 @@ export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = fal
           `The app was not ready: ${notReady.join(', ')}. No picture was taken; 10db will try again a few times`,
         ]
       : []),
-    ...noteLines({ same: [], afterOnly: [], loading: other, stepsFailed: [] }),
+    ...noteLines({ same: notes.same, afterOnly: [], loading: other, stepsFailed: [] }),
+    ...(notes.same.length > 0 && storyOrAfterPlan(pages).length === 0
+      ? ['The change was not pictured']
+      : []),
   ];
 }
 

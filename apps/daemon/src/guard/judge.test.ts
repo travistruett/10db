@@ -1818,6 +1818,7 @@ describe('read-only steps', () => {
       { tool: 'Grep', input: { pattern: 'x' }, decision: 'allow' },
       { tool: 'Skill', input: { skill: 'review-checklist' }, decision: 'allow' },
       { tool: 'BashOutput', input: { bash_id: '1' }, decision: 'allow' },
+      { tool: 'ToolSearch', input: { query: 'select:mcp__10db__report_pages' }, decision: 'allow' },
       { tool: 'mcp__10db__complete_step', input: {}, decision: 'allow' },
       { tool: 'mcp__fs__write_file', input: { path: 'src/api/a.ts' }, decision: 'deny' },
       { tool: 'mcp__mine__ping', input: {}, decision: 'deny' },
