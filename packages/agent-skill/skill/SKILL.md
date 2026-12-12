@@ -349,6 +349,7 @@ replaces the one 10db recorded, and 10db's own scheduled assessment never replac
    elr_…  quality  passed  exit 0  spent $1.18 of cap $5.00 (live)  started 2026-12-12T10:00:00Z  ended 2026-12-12T10:14:02Z
      quality: 41/45 passed
    ```
+
 4. **Write the manifest JSON** in the scratchpad: `{ "suites": [{ key, label?, bar?, definitionPaths, coveredPaths,
    freeCommand?, liveCommand?, live? }], "gaps": [{ label, where, why }], "callPatterns": [{ label, regex, globs }] }`. A
    suite `key` is a result file's task (as `evals <projectId>` shows it) or a new key for a suite with no results

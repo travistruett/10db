@@ -27,6 +27,12 @@ API.
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
 - `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless given `--save` (`src/runs-commands.ts`); `retry` writes, through the
   daemon's own retry, which refuses a run that can't be retried. None branches on the account's provider.
+- `eval-run` and `eval-runs` (`src/eval-run-command.ts`) start and read a suite's live eval: `eval-run` reads the
+  preview (`GET .../evals/:suiteKey/live`) and billing (`.../live/billing`), then `POST .../live/runs` with the
+  preview's hash and no account, so the run bills the project's own; `--cap` only lowers 10db's default. `eval-runs`
+  reads `GET /projects/:id/evals/live/runs`. Stop and sweeps stay the builder's
+  (`docs/architecture/decisions/2026-12-12-the-agent-skill-may-start-live-evals-within-the-cap.md`); their output
+  lines stay stable like every command's.
 - `SKILL.md` names every key of `COMMANDS` as `node $T <name>`; `src/skill-doc.test.ts` fails when one is missing.
 - `create` and `edit` take repeatable `--attach <path>`: each file is checked locally (a regular file, not empty,
   within `ATTACHMENT_MAX_BYTES`), then sent once the task exists as a `FileBody` (`src/connection.ts`), a raw
