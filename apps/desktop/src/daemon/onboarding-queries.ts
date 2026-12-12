@@ -1,5 +1,7 @@
 import {
   OnboardingFileDto,
+  type OnboardingAllowHostsBody,
+  type OnboardingCommitBody,
   OnboardingLogDto,
   OnboardingRunDto,
   OnboardingState,
@@ -133,6 +135,17 @@ export function useOnboardingActions(projectId: ProjectId) {
         ),
       onSettled: settled,
     }),
+    allowHosts: useMutation({
+      mutationFn: async (body: OnboardingAllowHostsBody) =>
+        readJson(
+          await client.projects[':projectId'].onboarding['allow-hosts'].$post({
+            ...param,
+            json: body,
+          }),
+          OnboardingRunDto,
+        ),
+      onSettled: settled,
+    }),
     background: useMutation({
       mutationFn: () => noContent(client.projects[':projectId'].onboarding.background.$post(param)),
       onSettled: settled,
@@ -142,9 +155,13 @@ export function useOnboardingActions(projectId: ProjectId) {
       onSettled: settled,
     }),
     commit: useMutation({
-      mutationFn: async () =>
+      mutationFn: async (body: OnboardingCommitBody) =>
         readJson(
-          await client.projects[':projectId'].onboarding.commit.$post(param),
+          // The route reads its body as text, so an empty click and this one share it.
+          await client.projects[':projectId'].onboarding.commit.$post(param, {
+            init: { body: JSON.stringify(body) },
+            headers: { 'content-type': 'application/json' },
+          }),
           OnboardingRunDto,
         ),
       onSettled: settled,

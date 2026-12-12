@@ -10,11 +10,15 @@ import {
 } from '@10db/contracts';
 import {
   deleteProjectPermissionRules,
+  getAppSetting,
   getProject,
   insertPermissionRule,
   listPermissionRules,
+  setAppSetting,
   type DbReader,
+  type WriteContext,
 } from '@10db/db';
+import { z } from 'zod';
 import type { StateStore } from '../events';
 import { isSandboxDomain } from '../sandbox';
 import { writeFoundHosts } from './found-hosts';
@@ -132,8 +136,29 @@ export function checkConcreteHost(raw: string): string {
   return checkNetworkHost(raw);
 }
 
+/** The rule source a kept setup host carries. */
+const SETUP_SOURCE = 'setup';
+
+const RemovedHosts = z.array(z.string());
+
+const removedKey = (projectId: ProjectId): string => `network-hosts-removed:${projectId}`;
+
+/**
+ * The hosts the builder removed from the project, which no automatic allowance brings back: a setup
+ * run's rounds skip them, and the builder allowing one again clears it.
+ */
+export function removedNetworkHosts(db: DbReader, projectId: ProjectId): string[] {
+  const stored = RemovedHosts.safeParse(getAppSetting(db, removedKey(projectId)));
+  return stored.success ? stored.data : [];
+}
+
+function writeRemoved(ctx: WriteContext, projectId: ProjectId, hosts: readonly string[]): void {
+  setAppSetting(ctx, removedKey(projectId), [...new Set(hosts)]);
+}
+
 function sourceOf(rule: PermissionRuleDto): NetworkHostSource {
   if (rule.foundIn !== null) return { kind: 'file', file: rule.foundIn };
+  if (rule.source === SETUP_SOURCE) return { kind: 'setup' };
   if (rule.sourceInboxId !== null) return { kind: 'card' };
   return { kind: 'builder' };
 }
@@ -250,6 +275,11 @@ export function allowNetworkHost(
   return state.write((ctx) => {
     getProject(ctx.tx, projectId);
     const existing = listNetworkHosts(ctx.tx, projectId).find((h) => h.host === host);
+    writeRemoved(
+      ctx,
+      projectId,
+      removedNetworkHosts(ctx.tx, projectId).filter((h) => h !== host),
+    );
     if (existing) return { host: existing, created: false };
     const rule = insertPermissionRule(ctx, {
       projectId,
@@ -283,6 +313,7 @@ export function removeNetworkHost(
     const existing = listNetworkHosts(ctx.tx, projectId).find((h) => h.host === host);
     if (!existing) throw new NotFoundError('network host', host);
     deleteProjectPermissionRules(ctx, { projectId, toolName: NETWORK_TOOL, pattern: host });
+    writeRemoved(ctx, projectId, [...removedNetworkHosts(ctx.tx, projectId), host]);
     ctx.emit({
       type: EventType.NetworkHostsChanged,
       entityType: 'network_hosts',
@@ -291,4 +322,69 @@ export function removeNetworkHost(
     });
     return existing;
   });
+}
+
+/**
+ * Stores the hosts as project rules and answers the ones this call added; one event covers them all. A
+ * host already allowed is left as it is. The builder's own Allow (`source` null) clears a removed host's
+ * tombstone; a setup run's kept hosts (`SETUP_SOURCE`) skip a host the builder removed.
+ */
+function storeHosts(
+  state: Pick<StateStore, 'write'>,
+  projectId: ProjectId,
+  raws: readonly string[],
+  source: typeof SETUP_SOURCE | null,
+): string[] {
+  return state.write((ctx) => {
+    getProject(ctx.tx, projectId);
+    const rules = listPermissionRules(ctx.tx, projectId, null);
+    const removed = removedNetworkHosts(ctx.tx, projectId);
+    const added: string[] = [];
+    for (const raw of raws) {
+      const host = checkConcreteHost(raw);
+      if (source !== null && removed.includes(host)) continue;
+      if (added.includes(host) || isHostAllowed(rules, host)) continue;
+      insertPermissionRule(ctx, {
+        projectId,
+        workstreamId: null,
+        toolName: NETWORK_TOOL,
+        pattern: host,
+        sourceInboxId: null,
+        source,
+      });
+      added.push(host);
+    }
+    if (source === null)
+      writeRemoved(
+        ctx,
+        projectId,
+        removed.filter((h) => !raws.some((raw) => raw.trim().toLowerCase() === h)),
+      );
+    if (added.length > 0)
+      ctx.emit({
+        type: EventType.NetworkHostsChanged,
+        entityType: 'network_hosts',
+        entityId: projectId,
+        data: { hosts: added },
+      });
+    return added;
+  });
+}
+
+/** The builder's Allow of hosts a setup run was refused: project rules from the builder, tombstones cleared. */
+export function allowHostsForBuilder(
+  state: Pick<StateStore, 'write'>,
+  projectId: ProjectId,
+  hosts: readonly string[],
+): string[] {
+  return storeHosts(state, projectId, hosts, null);
+}
+
+/** Commit's keep: the hosts a proved setup used, as project rules with source `setup`. */
+export function keepSetupHosts(
+  state: Pick<StateStore, 'write'>,
+  projectId: ProjectId,
+  hosts: readonly string[],
+): string[] {
+  return storeHosts(state, projectId, hosts, SETUP_SOURCE);
 }

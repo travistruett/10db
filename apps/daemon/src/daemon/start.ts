@@ -800,9 +800,13 @@ import {
 } from '../evals';
 import { droppingEdgeWrite, droppingWrite } from './release-dependents';
 import { runLsof } from '../lsof';
+import { removedNetworkHosts } from '../permissions';
 import {
   createOnboarding,
+  baseHasFile,
   createProver,
+  createRunHosts,
+  createUnlistedHostJudge,
   createRepair,
   leftoversOf,
   onboardingTools,
@@ -3764,8 +3768,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     signIn: async (input) => (await cameraReady.promise).signIn(input),
     shoot: async (input) => (await cameraReady.promise).shoot(input),
   };
+  // What an onboarding proof allows for itself and is refused: read by the gate its copies' commands run under.
+  const onboardingHosts = createRunHosts();
   const passAppSignIn: SignInDeps = {
-    gate: gateRunner,
+    gate: onboardingHosts.gate(gateRunner),
     camera: passAppCamera,
     dataDir: opts.dataDir,
     now: () => clock.now().getTime(),
@@ -4759,6 +4765,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       stacks: (roots) => watchStacks(delivery.copyContainers, roots),
       browserRefused: () => browserHost?.status().state === BrowserState.Refused,
       clock,
+      runHosts: onboardingHosts,
+      baseHas: (project) => baseHasFile(git, project),
+      decideUnlisted: createUnlistedHostJudge({ judge }),
+      removedHosts: (projectId) => removedNetworkHosts(state.db, projectId),
     }),
   });
   onboardingOfFiles = onboarding;

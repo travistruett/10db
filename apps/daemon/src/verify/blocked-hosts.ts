@@ -55,6 +55,8 @@ export interface BlockedHostFilterOptions {
    * and all). srt writes it before the command starts, so the lines after the first are srt's too.
    */
   readonly commandLines?: number;
+  /** How many hosts it remembers; a caller that retries on them wants every one. Default 10. */
+  readonly maxHosts?: number;
 }
 
 export function createBlockedHostFilter(options: BlockedHostFilterOptions = {}): BlockedHostFilter {
@@ -70,7 +72,7 @@ export function createBlockedHostFilter(options: BlockedHostFilterOptions = {}):
     const blocked = BLOCKED.exec(message);
     if (blocked?.[1] !== undefined) {
       const host = blocked[1].replace(/^\[|\]$/g, '').toLowerCase();
-      if (!hosts.includes(host) && hosts.length < MAX_HOSTS) hosts.push(host);
+      if (!hosts.includes(host) && hosts.length < (options.maxHosts ?? MAX_HOSTS)) hosts.push(host);
       return;
     }
     if (message.startsWith(COMMAND_ECHO)) {

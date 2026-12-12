@@ -1880,13 +1880,19 @@ export const PermissionRuleDto = z.object({
   sourceInboxId: InboxItemId.nullable(),
   /** The project file whose scan allowed the host (such as `Cargo.lock`); null for any other source. */
   foundIn: z.string().nullable(),
+  /** What made a rule 10db wrote on its own (`setup`); null for a card's or the builder's. */
+  source: z.string().nullable(),
   createdAt: Timestamp,
 });
 export type PermissionRuleDto = z.infer<typeof PermissionRuleDto>;
 
-/** Where an allowed host came from: a project file's scan, an Inbox card's Allow, or the builder typing it. */
+/**
+ * Where an allowed host came from: a project file's scan, an Inbox card's Allow, the builder typing it, or a
+ * proved app setup that used it and whose Commit kept it.
+ */
 export const NetworkHostSource = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('file'), file: z.string() }),
+  z.object({ kind: z.literal('setup') }),
   z.object({ kind: z.literal('card') }),
   z.object({ kind: z.literal('builder') }),
 ]);

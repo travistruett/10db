@@ -16,7 +16,7 @@ import { silentLogger } from '../log';
 import { refreshProjectFile } from '../project-file';
 import { makeDraftCommit } from './branch';
 import { commitOnboarding, FOREIGN_BRANCH_SENTENCE, type CommitDeps } from './commit';
-import { createOnboarding, createProver } from './index';
+import { baseHasFile, createOnboarding, createProver, createRunHosts } from './index';
 import { initialRows, readRecord, runDto, writeRecord, type OnboardingRecord } from './run-record';
 
 let h: DeliveryHarness;
@@ -49,6 +49,8 @@ async function provedRun(baseSha: string, patch: Partial<OnboardingRecord> = {})
     why: OnboardingWhy.AddProject,
     attempt: 1,
     background: false,
+    runHosts: [],
+    dockerTurnedOn: false,
     repairAllowed: false,
     startedAt: '2026-12-08T10:00:00.000Z',
     endedAt: '2026-12-08T10:05:00.000Z',
@@ -98,6 +100,8 @@ function restarted() {
     delivery: { gh, folderHold, networkEnv, limits },
     runtime,
     prover: createProver({
+      runHosts: createRunHosts(),
+      baseHas: (project) => baseHasFile(h.git, project),
       runtime,
       leftovers: () => Promise.resolve([]),
       stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(null) }),

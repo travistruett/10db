@@ -47,7 +47,7 @@ function words(tool: string, subject: string): Omit<RepairStepWords, 'count'> | 
     case 'Edit':
     case 'MultiEdit':
     case 'NotebookEdit':
-      return { icon: ToolIcon.Pencil, verb: 'Edited', target: insideCopy(subject) };
+      return { icon: ToolIcon.Pencil, verb: 'Changed', target: insideCopy(subject) };
     case 'Write':
       return { icon: ToolIcon.Pencil, verb: 'Wrote', target: insideCopy(subject) };
     case 'Read':

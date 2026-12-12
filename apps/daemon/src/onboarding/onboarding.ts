@@ -21,6 +21,8 @@ import {
   OnboardingStep,
   OnboardingStopReason,
   OnboardingWhy,
+  RunHostReason,
+  type RunHost,
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
   TaskStatus,
@@ -37,6 +39,7 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
+  autoEnableDocker,
   getBatch,
   getProject,
   getTask,
@@ -62,6 +65,8 @@ import {
   makeDraftCommit,
   onboardingRef,
 } from './branch';
+import { keepSetupHosts } from '../permissions';
+import { baseCommitOf } from './base-commit';
 import { commitOnboarding, onlyTheFile, type CommitDeps } from './commit';
 import { openedTask, REPAIR_BRANCH } from './brief';
 import { draftProjectFile, type Draft } from './draft-rule';
@@ -130,6 +135,8 @@ export interface Onboarding extends OnboardingToolHost {
   openAsTask(projectId: ProjectId): TaskId;
   /** Lets the run finish without the window: it keeps going, and its end reaches the sidebar and the Inbox. */
   background(projectId: ProjectId): void;
+  /** Whether the project's run is in flight: noticing, proving or repairing. */
+  inFlight(projectId: ProjectId): boolean;
   /** Starts the next attempt of a run that failed or was stopped; a run in flight refuses with a conflict. */
   retry(projectId: ProjectId): OnboardingRunDto;
   /** The builder closed a proved run's Inbox item without committing; the run stays proved. */
@@ -197,7 +204,14 @@ const IN_FLIGHT: readonly OnboardingState[] = [
 ];
 
 /** How a repair session's tool ended it. */
-type LaneEnd = { readonly kind: 'proved' } | { readonly kind: 'cannot'; readonly words: string };
+type LaneEnd =
+  | { readonly kind: 'proved' }
+  | {
+      readonly kind: 'cannot';
+      readonly words: string;
+      readonly headline: string;
+      readonly decide: string | null;
+    };
 
 /** Said to a repair session whose run is over, whatever it calls. */
 const LANE_ENDED_WORDS = 'The setup this session was part of has ended, so nothing was taken.';
@@ -274,16 +288,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
 
   /** The commit Notice reads: origin's base branch, else the local one when there is no origin. */
   async function baseCommit(projectId: ProjectId): Promise<string> {
-    const { repoPath, baseBranch } = getProject(deps.state.db, projectId);
-    // The local branch is read only for a project with no origin: with one, a file committed in the folder
-    // and not pushed is not the base's, and the remote-tracking ref is what every other reader trusts.
-    const remote = await deps.git.remoteTrackingCommit(repoPath, baseBranch);
-    const commit =
-      remote ??
-      ((await deps.git.remoteUrl(repoPath, 'origin')) === null
-        ? await deps.git.branchTip(repoPath, baseBranch)
-        : null);
-    if (commit === null) throw new BaseUnreadableError(`there is no branch ${baseBranch} to read`);
+    const project = getProject(deps.state.db, projectId);
+    const commit = await baseCommitOf(deps.git, project);
+    if (commit === null)
+      throw new BaseUnreadableError(`there is no branch ${project.baseBranch} to read`);
     return commit;
   }
 
@@ -397,10 +405,17 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       if (settled !== null) deps.ended?.(projectId, runDto(settled, deps.clock.now()));
       return;
     }
+    // A compose project needs Docker to start its stack: set up turns it on, unless the builder turned it off.
+    // A repair's go-on is not a setup's start, and the base is what decides.
+    const dockerTurnedOn =
+      !fromBranch &&
+      facts.compose.length > 0 &&
+      deps.state.write((ctx) => autoEnableDocker(ctx, projectId)) !== null;
     // The proof follows at once: the Copy row is the one running.
     save({
       ...record,
       ...found,
+      dockerTurnedOn: record.dockerTurnedOn || dockerTurnedOn,
       state: OnboardingState.Proving,
       facts: [...draft.facts],
       rows: withRow(read, OnboardingStep.Copy, {
@@ -423,11 +438,33 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
               ...row,
               state: update.state,
               startedAt: update.startedAt ?? row.startedAt,
-              lastLine: update.lastLine === '' ? row.lastLine : update.lastLine,
+              // A failed row says what failed, never the line it showed while it ran.
+              lastLine:
+                update.lastLine === '' && update.state !== OnboardingRowState.Failed
+                  ? row.lastLine
+                  : update.lastLine,
             }
           : row,
       ),
     });
+  }
+
+  /**
+   * A proof that changes nothing is committed with no click to keep the hosts it used on: the setup the
+   * builder already has needed them, so they go to the project's tasks and checks now.
+   */
+  /**
+   * An unchanged proof has no Commit to ride on, so it keeps only the public download families it used: hosts
+   * the judge cleared stay with the run, never a project rule written with no click.
+   */
+  function keepRunHosts(projectId: ProjectId, hosts: readonly RunHost[]): void {
+    const downloads = hosts.filter((entry) => entry.reason === RunHostReason.PublicDownload);
+    if (downloads.length > 0)
+      keepSetupHosts(
+        deps.state,
+        projectId,
+        downloads.map((entry) => entry.host),
+      );
   }
 
   /** Writes the proof's picture, readable by this user only. */
@@ -470,6 +507,11 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         onLog: (path) => {
           if (entry !== undefined) entry.logPath = path;
         },
+        onRunHosts: (runHosts) => {
+          const current = readRecord(deps.state.db, projectId);
+          if (current !== null && current.state === OnboardingState.Proving)
+            save({ ...current, runHosts });
+        },
       },
       signal,
     );
@@ -479,7 +521,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const ended = now();
     if (!result.ok) {
       // A failure the machine or 10db's environment causes is not the project's to fix: it fails as it is.
-      const repairs = current.repairAllowed && !result.environment;
+      // A step refused hosts goes straight to its Allow button: no session can open a host the sandbox keeps shut.
+      const repairs =
+        current.repairAllowed && !result.environment && result.failure.blockedHosts.length === 0;
       const repairBlocked = repairs ? (deps.repair?.blocked(projectId) ?? null) : null;
       const taskId =
         repairs && repairBlocked === null ? startRepair(projectId, current, result) : null;
@@ -530,6 +574,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       landed: commit === null ? current.landed : null,
     });
     writePicture(projectId, result.picture);
+    if (commit !== null) keepRunHosts(projectId, current.runHosts);
     if (made.changed) await keepDraftRef(deps.git, project.repoPath, projectId, made.tip);
     // A draft the base's own file now equals leaves no earlier attempt's ref standing as the project's proposal.
     else await abandonDraftCommit(deps.git, project.repoPath, projectId, record.attempt);
@@ -586,7 +631,12 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
   }
 
   /** Ends a repairing run with the words the session left, at the row it was fixing. */
-  function failRepair(projectId: ProjectId, taskId: TaskId, sentence: string): void {
+  function failRepair(
+    projectId: ProjectId,
+    taskId: TaskId,
+    sentence: string,
+    said: { readonly headline: string; readonly decide: string | null } | null = null,
+  ): void {
     const record = readRecord(deps.state.db, projectId);
     if (record?.state !== OnboardingState.Repairing || record.repair?.taskId !== taskId) return;
     const step = record.failure?.step ?? OnboardingStep.Start;
@@ -608,6 +658,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         sentence: maskedProse(sentence),
         tail: record.failure?.tail ?? '',
         repairBlocked: null,
+        blockedHosts: record.failure?.blockedHosts ?? [],
+        headline: said?.headline ?? null,
+        decide: said?.decide ?? null,
       },
     });
     deps.ended?.(
@@ -646,7 +699,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         case 'proved':
           return;
         case 'cannot':
-          failRepair(projectId, taskId, ended.words);
+          failRepair(projectId, taskId, ended.words, {
+            headline: ended.headline,
+            decide: ended.decide,
+          });
           return;
         case 'refused':
           failRepair(projectId, taskId, ended.words);
@@ -744,6 +800,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       landed: commit === null ? latest.landed : null,
     });
     writePicture(projectId, result.picture);
+    if (unchanged) keepRunHosts(projectId, latest.runHosts);
     if (!unchanged) await keepDraftRef(deps.git, project.repoPath, projectId, head);
     deps.ended?.(
       projectId,
@@ -808,6 +865,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
             onLog: (path) => {
               entry.logPath = path;
             },
+            onRunHosts: (runHosts) => {
+              const current = readRecord(deps.state.db, projectId);
+              if (current?.state === OnboardingState.Repairing) save({ ...current, runHosts });
+            },
           },
           controller.signal,
         );
@@ -846,12 +907,16 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       wake === undefined
     )
       return LANE_ENDED_WORDS;
-    const words = [input.found, input.decide]
-      .map((text) => maskedProse(text.trim()))
-      .filter((text) => text !== '')
-      .join(' ');
-    wake({ kind: 'cannot', words: words === '' ? NO_PROOF_SENTENCE : words });
-    return 'Recorded. The builder is told what you found and what they decide. Your session ends now.';
+    const found = maskedProse(input.found.trim());
+    const headline = maskedProse(input.headline.trim());
+    const decide = maskedProse((input.decide ?? '').trim());
+    wake({
+      kind: 'cannot',
+      words: found === '' ? (headline === '' ? NO_PROOF_SENTENCE : headline) : found,
+      headline,
+      decide: decide === '' ? null : decide,
+    });
+    return 'Recorded. The builder is told what stopped you and what they decide. Your session ends now.';
   }
 
   /** Ends a repairing run's session whose run is being replaced: the branch and its commits stay. */
@@ -882,6 +947,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         ),
         tail: '',
         repairBlocked: null,
+        blockedHosts: [],
+        headline: null,
+        decide: null,
       },
     });
   }
@@ -1085,6 +1153,8 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         why,
         attempt: (found?.attempt ?? 0) + 1,
         background: false,
+        runHosts: [],
+        dockerTurnedOn: false,
         repairAllowed: options.repair,
         startedAt: started,
         endedAt: null,
@@ -1153,6 +1223,10 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       if (found?.state !== OnboardingState.Proved || found.notNow) return;
       save({ ...found, notNow: true });
     },
+    inFlight(projectId) {
+      const found = readRecord(deps.state.db, projectId);
+      return found !== null && live.has(projectId) && IN_FLIGHT.includes(found.state);
+    },
     retry(projectId) {
       const found = readRecord(deps.state.db, projectId);
       if (found !== null && live.has(projectId) && IN_FLIGHT.includes(found.state))
@@ -1192,6 +1266,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
           sentence: STOPPED_SENTENCE,
           tail: '',
           repairBlocked: null,
+          blockedHosts: [],
+          headline: null,
+          decide: null,
           stopReason: OnboardingStopReason.ByYou,
         },
       });

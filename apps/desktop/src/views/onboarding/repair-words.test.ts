@@ -12,7 +12,7 @@ describe('foldedSteps', () => {
       'I think the port is wrong.',
     ]);
     expect(folded.map((s) => [s.verb, s.target, s.count])).toEqual([
-      ['Edited', 'AGENTS.md', 2],
+      ['Changed', 'AGENTS.md', 2],
       ['Committed', null, 1],
       ['Ran a command', null, 1],
       ['Proved the app', null, 1],

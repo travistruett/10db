@@ -1,9 +1,12 @@
 export { foundHostFile, writeFoundHostsIfNone } from './found-hosts';
 export {
   allowFoundHosts,
+  allowHostsForBuilder,
   allowNetworkHost,
   checkConcreteHost,
+  keepSetupHosts,
   listNetworkHosts,
+  removedNetworkHosts,
   removeNetworkHost,
   unallowedFoundHosts,
 } from './network-hosts';
@@ -38,3 +41,4 @@ export {
   matchPermissionRule,
   storableRule,
 } from './rules';
+export { familiesFor, PUBLIC_DOWNLOAD_FAMILIES } from './public-downloads';

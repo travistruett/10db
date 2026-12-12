@@ -1168,6 +1168,8 @@ export const permissionRules = sqliteTable('permission_rules', {
   pattern: text('pattern'),
   sourceInboxId: text('source_inbox_id').$type<InboxItemId>(),
   foundIn: text('found_in'),
+  /** What wrote a rule 10db made on its own, such as `setup`; null for every rule a card or the builder made. */
+  source: text('source'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

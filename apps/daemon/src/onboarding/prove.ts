@@ -6,6 +6,7 @@ import {
   OnboardingRowState,
   OnboardingStep,
   VerifyStep,
+  RunHostReason,
   VerifyThrough,
   type AppBudgetAsk,
   type AppTarget,
@@ -17,12 +18,15 @@ import {
   type OnboardingRunDto,
   type ProjectDto,
   type ProjectFileActions,
+  type RunHost,
   type StartVariant,
 } from '@10db/contracts';
 import { verdictSentence } from '../app-verify';
 import type { AppRuntime, RetiredCopy } from '../app-runtime';
 import type { Clock } from '../clock';
 import { loginOutputTail, maskedProse, ShotOutcome } from '../pictures';
+import { checkConcreteHost, familiesFor, PUBLIC_DOWNLOAD_FAMILIES } from '../permissions';
+import type { RunHosts } from './run-hosts';
 import type { TakeoverWatch } from './takeover';
 
 // The proof of a draft 10db.json: the app starts in a throwaway copy the runtime cuts, signs in, loads its first
@@ -45,6 +49,8 @@ export interface ProveInput {
   readonly onWait: (wait: OnboardingRunDto['wait']) => void;
   /** The live log of the setup action or the start, while one runs. */
   readonly onLog: (path: string) => void;
+  /** The hosts the proof has allowed for itself so far, told whenever a round adds some and empty when it begins. */
+  readonly onRunHosts: (hosts: RunHost[]) => void;
 }
 
 export type Proved =
@@ -71,7 +77,72 @@ export interface ProverDeps {
   /** Whether this daemon's browser for pictures is refused, so no first page can be proved. */
   readonly browserRefused?: () => boolean;
   readonly clock: Clock;
+  /** The hosts a proof allows for itself, which the daemon's gate for copies reads; shared with that gate. */
+  readonly runHosts: RunHosts;
+  /** Whether origin's base (the local one with no origin) holds a file: a name, or a `*suffix`. */
+  readonly baseHas: (project: ProjectDto) => Promise<(name: string) => boolean>;
+  /**
+   * The hosts no public-download family covers that the judge lets through for this run. Doubt, and no
+   * judge, answer none.
+   */
+  readonly decideUnlisted?: (
+    hosts: readonly string[],
+    context: UnlistedContext,
+  ) => Promise<string[]>;
+  /** The hosts the builder removed from the project: a round never allows one. */
+  readonly removedHosts?: (projectId: ProjectDto['id']) => readonly string[];
 }
+
+/** What the judge is told of a refused host: the project and the step that asked for it. */
+export interface UnlistedContext {
+  readonly project: ProjectDto;
+  readonly step: OnboardingStep;
+  readonly sentence: string;
+  /** The command of the step that was refused; empty when the step has none (the copy's cut, the page). */
+  readonly command: string;
+}
+
+/** The steps that run a command of the draft under the sandbox. */
+const COMMAND_STEPS: ReadonlySet<OnboardingStep> = new Set([
+  OnboardingStep.Setup,
+  OnboardingStep.Start,
+  OnboardingStep.SignIn,
+]);
+
+/** Whether the project could be given `host`: one concrete name, never this machine or a bare name. */
+function concrete(host: string): boolean {
+  try {
+    checkConcreteHost(host);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Every host a public-download family lists: one of them refused is the family's to judge, never the judge's. */
+const FAMILY_HOSTS: ReadonlySet<string> = new Set(
+  PUBLIC_DOWNLOAD_FAMILIES.flatMap((family) => family.hosts),
+);
+
+/** The command a step runs, as the draft names it. */
+function commandOf(file: ProjectFileActions, step: OnboardingStep): string {
+  switch (step) {
+    case OnboardingStep.Setup:
+      return file.setup?.command ?? '';
+    case OnboardingStep.Start:
+      return file.app?.command ?? '';
+    case OnboardingStep.SignIn:
+      return file.signIn?.command ?? '';
+    case OnboardingStep.Read:
+    case OnboardingStep.Copy:
+    case OnboardingStep.Page:
+    case OnboardingStep.CleanUp:
+      return '';
+  }
+}
+
+/** The automatic retries of a proof whose copy was refused hosts. */
+const MAX_ROUNDS = 3;
 
 /** Routes that mean the page is asking to sign in. */
 const LOGIN_ROUTE = /(^|\/)(login|signin|sign-in|auth|session)(\/|$)|\/accounts\/login(\/|$)/i;
@@ -186,7 +257,11 @@ export function createProver(deps: ProverDeps): Prover {
     return { sentence, ask };
   }
 
-  async function prove(input: ProveInput, signal: AbortSignal): Promise<Proved> {
+  async function attempt(
+    input: ProveInput,
+    signal: AbortSignal,
+    allowed: readonly string[],
+  ): Promise<Proved> {
     const began = deps.clock.now().getTime();
     const target: AppTarget = {
       kind: AppTargetKind.Onboarding,
@@ -228,6 +303,9 @@ export function createProver(deps: ProverDeps): Prover {
       sentence: maskedProse(sentence),
       tail: loginOutputTail(tail),
       repairBlocked: null,
+      blockedHosts: [],
+      headline: null,
+      decide: null,
     });
     const variantNote = (text: string, step: OnboardingStep): string => {
       const { variant } = input;
@@ -298,6 +376,7 @@ export function createProver(deps: ProverDeps): Prover {
           onLog: input.onLog,
           onPlaced: (copy) => {
             placed.copy = copy;
+            deps.runHosts.allowForCopy(copy.copyId, allowed);
           },
         },
         signal,
@@ -385,6 +464,7 @@ export function createProver(deps: ProverDeps): Prover {
       }
     } catch (error) {
       if (signal.aborted) {
+        if (placed.copy !== null) deps.runHosts.release(placed.copy.copyId);
         lease?.release();
         await deps.runtime.retire(target);
         throw error;
@@ -393,6 +473,18 @@ export function createProver(deps: ProverDeps): Prover {
       result = failed(current, error instanceof Error ? error.message : String(error), '', null);
     }
 
+    const refused = placed.copy === null ? [] : deps.runHosts.release(placed.copy.copyId);
+    // Only a step that runs a command was refused by it, and only hosts the project could be given are offered.
+    if (result !== null && !result.ok)
+      result = {
+        ...result,
+        failure: {
+          ...result.failure,
+          blockedHosts: COMMAND_STEPS.has(result.failure.step)
+            ? refused.filter((host) => concrete(host))
+            : [],
+        },
+      };
     lease?.release();
     // The copy exists even when its hold failed, so it is retired either way.
     if (states.get(OnboardingStep.CleanUp) !== OnboardingRowState.Running)
@@ -433,6 +525,86 @@ export function createProver(deps: ProverDeps): Prover {
         worked: worked(input.file, input.profile, route),
       },
     };
+  }
+
+  const named = (names: readonly string[]): string =>
+    names.length < 2
+      ? (names[0] ?? '')
+      : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
+
+  const allowable = (host: string, removed: ReadonlySet<string>): boolean =>
+    !removed.has(host) && concrete(host);
+
+  /**
+   * Proves, and while a failed proof's copy was refused hosts, allows the ones a public-download family
+   * covers (and the ones the judge lets through) for this proof only and proves again: at most three
+   * rounds, and only while a round adds a host. Nothing is stored; every proof starts with no hosts.
+   */
+  async function prove(input: ProveInput, signal: AbortSignal): Promise<Proved> {
+    const allowed: string[] = [];
+    const runHosts: RunHost[] = [];
+    input.onRunHosts([]);
+    for (let round = 0; ; round += 1) {
+      const proved = await attempt(input, signal, allowed);
+      const { failure } = proved.ok ? { failure: null } : proved;
+      if (failure === null || failure.blockedHosts.length === 0 || round === MAX_ROUNDS)
+        return proved;
+      const removed = new Set(
+        (deps.removedHosts?.(input.project.id) ?? []).map((h) => h.toLowerCase()),
+      );
+      const refused = failure.blockedHosts.filter((host) => !allowed.includes(host));
+      const baseHas = await deps.baseHas(input.project);
+      const families = familiesFor(refused, baseHas);
+      const added: RunHost[] = [];
+      for (const family of families)
+        for (const host of family.hosts)
+          if (!allowed.includes(host) && allowable(host, removed))
+            added.push({ host, reason: RunHostReason.PublicDownload, family: family.name });
+      // A family host whose ecosystem the base doesn't use stays refused: the judge never overrides that rule.
+      const unlisted = refused.filter(
+        (host) => !FAMILY_HOSTS.has(host) && allowable(host, removed),
+      );
+      const judged =
+        unlisted.length === 0
+          ? []
+          : ((await deps.decideUnlisted?.(unlisted, {
+              project: input.project,
+              step: failure.step,
+              sentence: failure.sentence,
+              command: commandOf(input.file, failure.step),
+            })) ?? []);
+      signal.throwIfAborted();
+      for (const host of judged)
+        if (unlisted.includes(host) && !allowed.includes(host))
+          added.push({ host, reason: RunHostReason.Judge, family: null });
+      if (added.length === 0) return proved;
+      for (const entry of added) {
+        allowed.push(entry.host);
+        runHosts.push(entry);
+      }
+      input.onRunHosts([...runHosts]);
+      const places = [
+        ...new Set(
+          added.flatMap((entry) =>
+            entry.reason === RunHostReason.PublicDownload && entry.family !== null
+              ? [entry.family]
+              : [],
+          ),
+        ),
+      ];
+      const judgedHosts = added
+        .filter((entry) => entry.reason === RunHostReason.Judge)
+        .map((entry) => entry.host);
+      input.onRow({
+        step: failure.step,
+        state: OnboardingRowState.Running,
+        lastLine: `Allowing ${[
+          ...(places.length > 0 ? [`downloads from ${named(places)}`] : []),
+          ...(judgedHosts.length > 0 ? [named(judgedHosts)] : []),
+        ].join(' and ')} and trying again`,
+        startedAt: at(),
+      });
+    }
   }
 
   return { prove };

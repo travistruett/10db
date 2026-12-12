@@ -524,6 +524,27 @@
                 "null"
               ]
             },
+            "blockedHosts": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "headline": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "decide": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "stopReason": {
               "type": "string",
               "enum": [
@@ -1005,6 +1026,42 @@
           "type": "null"
         }
       ]
+    },
+    "runHosts": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "public_download",
+              "judge",
+              "builder"
+            ]
+          },
+          "family": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "host",
+          "reason",
+          "family"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "dockerTurnedOn": {
+      "default": false,
+      "type": "boolean"
     }
   },
   "required": [

@@ -1,26 +1,31 @@
 import type { OnboardingRunDto } from '@10db/contracts';
-import { Button, Code, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Button, Code, Group, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
 import { useOnboardingActions } from '../../daemon/onboarding-queries';
 import { CodeSpans } from '../../shell/code-spans';
 import { stoppedAt } from './stopped-at';
 
-/** A failed run: where it stopped in a few words, then the full sentence, the masked tail and Set Up Again. */
+/**
+ * A failed run: what stopped it in a few words, the one question it needs decided when it has one, a single
+ * action (Allow the refused hosts and set up again, or just Set Up Again), and the full account under Details.
+ */
 export function Failure({ run }: { readonly run: OnboardingRunDto }) {
   const actions = useOnboardingActions(run.projectId);
+  const [details, setDetails] = useState(false);
   const { failure } = run;
   if (failure === null) return null;
+  const hosts = failure.blockedHosts;
+  const pending = hosts.length > 0 ? actions.allowHosts : actions.retry;
+  const hasDetails = failure.sentence !== '' || failure.tail !== '';
   return (
     <Stack gap="xs" data-onboarding-failure={failure.step}>
       <Text size="sm" fw={500} role="alert">
-        {stoppedAt(failure.step)}
+        {failure.headline ?? stoppedAt(failure.step)}
       </Text>
-      <Text size="sm" c="dimmed">
-        <CodeSpans text={failure.sentence} />
-      </Text>
-      {failure.tail === '' ? null : (
-        <Code block fz="xs" aria-label="What it printed">
-          {failure.tail}
-        </Code>
+      {failure.decide === null ? null : (
+        <Text size="sm" c="dimmed">
+          {failure.decide}
+        </Text>
       )}
       {failure.repairBlocked === null ? null : (
         <Text size="xs" c="dimmed">
@@ -30,19 +35,70 @@ export function Failure({ run }: { readonly run: OnboardingRunDto }) {
       <Group gap="sm">
         <Button
           variant="default"
-          loading={actions.retry.isPending}
+          loading={pending.isPending}
           onClick={() => {
-            actions.retry.mutate();
+            if (hosts.length > 0) actions.allowHosts.mutate({ hosts });
+            else actions.retry.mutate();
           }}
         >
-          Set Up Again
+          {hosts.length > 0
+            ? `Allow ${String(hosts.length)} ${hosts.length === 1 ? 'Host' : 'Hosts'} and Set Up Again`
+            : 'Set Up Again'}
         </Button>
-        {actions.retry.error === null ? null : (
+        {hosts.length === 0 ? null : (
+          // A retry without allowing anything stays in reach, whatever the hosts turn out to be.
+          <Button
+            variant="subtle"
+            color="gray"
+            loading={actions.retry.isPending}
+            onClick={() => {
+              actions.retry.mutate();
+            }}
+          >
+            Set Up Again
+          </Button>
+        )}
+        {(pending.error ?? actions.retry.error) === null ? null : (
           <Text size="xs" c="red" role="alert">
-            {actions.retry.error.message}
+            {(pending.error ?? actions.retry.error)?.message}
           </Text>
         )}
       </Group>
+      {hosts.length === 0 ? null : (
+        <Text size="xs" c="dimmed" ff="monospace" aria-label="Blocked hosts">
+          {hosts.join(' · ')}
+        </Text>
+      )}
+      {hasDetails ? (
+        <Stack gap={4}>
+          <Anchor
+            component="button"
+            type="button"
+            size="xs"
+            aria-expanded={details}
+            style={{ alignSelf: 'flex-start' }}
+            onClick={() => {
+              setDetails(!details);
+            }}
+          >
+            {details ? 'Hide Details' : 'Details'}
+          </Anchor>
+          {details ? (
+            <Stack gap="xs">
+              {failure.sentence === '' ? null : (
+                <Text size="sm" c="dimmed">
+                  <CodeSpans text={failure.sentence} />
+                </Text>
+              )}
+              {failure.tail === '' ? null : (
+                <Code block fz="xs" aria-label="What it printed">
+                  {failure.tail}
+                </Code>
+              )}
+            </Stack>
+          ) : null}
+        </Stack>
+      ) : null}
     </Stack>
   );
 }

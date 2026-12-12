@@ -316,7 +316,9 @@ import type { GateSlots } from '../verify';
 import { ProjectMcpError, readRepoMcp, type RepoMcp } from '../sessions';
 import {
   allowFoundHosts,
+  allowHostsForBuilder,
   allowNetworkHost,
+  keepSetupHosts,
   laneAutoMode,
   listNetworkHosts,
   removeNetworkHost,
@@ -1712,9 +1714,25 @@ export function createServices(deps: {
       getProject(db, projectId);
       return deps.onboarding.openAsTask(projectId);
     },
-    commitOnboarding: (projectId, signal) => {
+    commitOnboarding: async (projectId, signal, body) => {
       getProject(db, projectId);
-      return deps.onboarding.commit(projectId, signal);
+      const run = await deps.onboarding.commit(projectId, signal);
+      // The hosts the proof allowed for itself go to the project's tasks and checks only on the builder's Commit.
+      const used = deps.onboarding.get(projectId)?.runHosts ?? [];
+      if (body.keepHosts && used.length > 0)
+        keepSetupHosts(
+          deps.state,
+          projectId,
+          used.map((entry) => entry.host),
+        );
+      return run;
+    },
+    allowOnboardingHosts: (projectId, body) => {
+      getProject(db, projectId);
+      // Checked first: a refused click writes nothing.
+      if (deps.onboarding.inFlight(projectId)) throw new ConflictError('it is running');
+      allowHostsForBuilder(deps.state, projectId, body.hosts);
+      return deps.onboarding.retry(projectId);
     },
     notNowOnboarding: (projectId) => {
       getProject(db, projectId);

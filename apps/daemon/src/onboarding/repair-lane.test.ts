@@ -37,7 +37,13 @@ import { createGit, memoryPinStore } from '../git';
 import { silentLogger } from '../log';
 import { createLaneSandbox, type LaneSessionInput } from '../sandbox';
 import { onboardingRef } from './branch';
-import { createOnboarding, createProver, createRepair, onboardingTools } from './index';
+import {
+  createOnboarding,
+  createProver,
+  createRunHosts,
+  createRepair,
+  onboardingTools,
+} from './index';
 import { readRecord } from './run-record';
 
 const verdict = (failed: VerifyStep | null): AppVerdict => ({
@@ -235,6 +241,8 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
         },
         runtime,
         prover: createProver({
+          runHosts: createRunHosts(),
+          baseHas: () => Promise.resolve(() => false),
           runtime,
           leftovers: () => Promise.resolve([]),
           stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(null) }),
@@ -314,7 +322,15 @@ describe('a repair session that ends without a tool', () => {
       logger: silentLogger,
     });
     const taskId = repair.begin(live.project.id, {
-      failure: { step: 'sign_in', sentence: 'The sign-in failed', tail: '', repairBlocked: null },
+      failure: {
+        step: 'sign_in',
+        sentence: 'The sign-in failed',
+        tail: '',
+        repairBlocked: null,
+        blockedHosts: [],
+        headline: null,
+        decide: null,
+      },
       sha: git$(live.repoPath, 'rev-parse', 'HEAD'),
       draft: { app: { name: 'Start the app', command: 'make up' } },
     });
