@@ -22,6 +22,8 @@ export function copyAppRuntime(
     readonly camera?: Parameters<typeof createAppRuntime>[0]['camera'];
     /** Told each command the runtime runs, as the gate runner receives it. */
     readonly onGate?: (request: GateRequest) => void;
+    /** Wraps the gate every command goes through: a stand-in for the sandbox that refuses hosts, or a registry of allowed ones. */
+    readonly wrapGate?: (inner: GateRunner) => GateRunner;
     /** The commands the sandbox refuses Docker: their result says so, as the gate runner reports it. */
     readonly refusesDocker?: (command: string) => boolean;
     /** The ledger of a pass's running app; absent, no pass app has one. */
@@ -29,7 +31,7 @@ export function copyAppRuntime(
   } = {},
 ): AppRuntime & { readonly signInDeps: SignInDeps } {
   const real = createGateRunner({ sandbox: null, logger: silentLogger });
-  const gate: GateRunner = {
+  const counted: GateRunner = {
     run: async (request) => {
       extra.onGate?.(request);
       const result = await real.run(request);
@@ -38,6 +40,7 @@ export function copyAppRuntime(
         : result;
     },
   };
+  const gate = extra.wrapGate?.(counted) ?? counted;
   const sessionEnv = () => ({ PATH: '/usr/bin:/bin' });
   const ran = createCommandRecorder(h.state, silentLogger);
   const unused = () => Promise.reject(new Error('no page is loaded here'));

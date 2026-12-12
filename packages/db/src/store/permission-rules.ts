@@ -19,12 +19,15 @@ export function insertPermissionRule(
     readonly sourceInboxId: InboxItemId | null;
     /** The project file a scan found the host in; left out for every other source. */
     readonly foundIn?: string | null;
+    /** What made the rule, when 10db did (`setup`); left out for a card's or the builder's. */
+    readonly source?: string | null;
   },
 ): PermissionRuleDto {
   const row: PermissionRuleDto = {
     id: mintId('PermissionRule'),
     ...input,
     foundIn: input.foundIn ?? null,
+    source: input.source ?? null,
     createdAt: ctx.now,
   };
   ctx.tx

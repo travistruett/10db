@@ -38,6 +38,8 @@ export interface ToolRowProps {
   readonly onToggle: () => void;
   /** Whether opening shows anything: a row with nothing to show has no chevron and is not a button. */
   readonly openable?: boolean;
+  /** Whether long words wrap onto more lines instead of ending in an ellipsis. */
+  readonly wrap?: boolean;
 }
 
 /**
@@ -54,10 +56,19 @@ export function ToolRow({
   open,
   onToggle,
   openable = true,
+  wrap = false,
 }: ToolRowProps) {
   const Glyph = ICONS[icon];
   const line = (
-    <Group gap={8} wrap="nowrap" h={28} px={4}>
+    <Group
+      gap={8}
+      wrap="nowrap"
+      h={wrap ? undefined : 28}
+      mih={28}
+      px={4}
+      align={wrap ? 'flex-start' : 'center'}
+      py={wrap ? 4 : 0}
+    >
       <Box w={16} h={16} style={{ display: 'grid', placeItems: 'center', flex: 'none' }}>
         {running ? (
           <Box
@@ -72,11 +83,16 @@ export function ToolRow({
           <Glyph size={16} stroke={1.5} color="var(--mantine-color-dimmed)" aria-hidden="true" />
         )}
       </Box>
-      <Text size="sm" style={{ flex: 'none' }}>
+      <Text size="sm" style={wrap ? { minWidth: 0, overflowWrap: 'anywhere' } : { flex: 'none' }}>
         {verb}
       </Text>
       {target !== null && (
-        <Text size="sm" ff="monospace" truncate="end" style={{ minWidth: 0, flex: 1 }}>
+        <Text
+          size="sm"
+          ff="monospace"
+          {...(wrap ? {} : { truncate: 'end' as const })}
+          style={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}
+        >
           {target}
         </Text>
       )}
@@ -111,7 +127,13 @@ export function ToolRow({
   );
   if (!openable)
     return (
-      <Box aria-label={name} role="group" h={28} w="100%" style={{ minWidth: 0 }}>
+      <Box
+        aria-label={name}
+        role="group"
+        h={wrap ? undefined : 28}
+        w="100%"
+        style={{ minWidth: 0 }}
+      >
         {line}
       </Box>
     );

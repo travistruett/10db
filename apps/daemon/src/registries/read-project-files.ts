@@ -53,3 +53,21 @@ export async function realSubfolders(root: string, folder: string): Promise<stri
     return [];
   }
 }
+
+/**
+ * The names of the regular files (never links) directly inside `folder` (a path from the project
+ * root), sorted, or none when it can't be listed or is not that folder under the root's real path.
+ */
+export async function realFileNames(root: string, folder: string): Promise<string[]> {
+  const real = await realFolder(root, folder);
+  if (real === null) return [];
+  try {
+    const entries = await readdir(real, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
