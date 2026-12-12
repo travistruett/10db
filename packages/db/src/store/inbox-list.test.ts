@@ -1,4 +1,11 @@
-import { InboxState, mintId, SendState, type InboxItemId, type ProjectId } from '@10db/contracts';
+import {
+  InboxItemDto,
+  InboxState,
+  mintId,
+  SendState,
+  type InboxItemId,
+  type ProjectId,
+} from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { queryCount } from '../query-count';
 import * as schema from '../schema';
@@ -84,5 +91,28 @@ describe('listInbox', () => {
       expect(card.send?.state).toBe(SendState.Sent);
       expect(card.send?.people).toHaveLength(1);
     }
+  });
+
+  it('lists an open card whose stored answer label is past the bound, cut to fit the contract', () => {
+    const project = seedProject(store);
+    const long = `Move to Personal ChatGPT · someone@example.com · ${'9'.repeat(48)}`;
+    store.write((ctx) =>
+      insertInboxItem(ctx, {
+        projectId: project.id,
+        kind: 'flag',
+        title: 'Plan is at 99% of its weekly limit',
+        body: '',
+        options: [{ label: long, description: 'Move there' }],
+        recommendation: null,
+        category: 'design',
+        urgency: 'normal',
+        detail: null,
+        foldKey: null,
+        targets: [],
+      }),
+    );
+    const listed = listInbox(store.db, { states: [InboxState.Open] });
+    expect(listed).toHaveLength(1);
+    for (const card of listed) expect(InboxItemDto.safeParse(card).success).toBe(true);
   });
 });
