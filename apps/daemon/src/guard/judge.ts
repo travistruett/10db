@@ -815,8 +815,13 @@ function hazardCommandRefusal(line: string, hazard: string): string {
   return `${claim} Your sandbox can't install dependencies: in a pnpm project, edit package.json with an exact version, then call ${McpToolName.InstallDependencies}, which installs and writes pnpm-lock.yaml for you. Never run pnpm add or pnpm install yourself.`;
 }
 
-/** Tools a read-only step may call besides Bash and the 10db MCP server's own tools. */
+/**
+ * Tools a read-only step may call besides Bash and the 10db MCP server's own tools. ToolSearch only
+ * loads a deferred tool's schema; each tool it loads is still judged when called, and without it a
+ * Claude QA step can't reach report_pages or its browser.
+ */
 const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  'ToolSearch',
   'Read',
   'Glob',
   'Grep',
