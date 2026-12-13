@@ -118,7 +118,7 @@
   landing comments and the Slack post read it, and the Linear reporter waits on `wait`.
   Each answer also carries a `cause` from contracts' closed `OutlookCause`, one per branch of `outlook`, set where
   the branch answers and never read from the reason's words; `not_known` is the last branch, where nothing still
-  held says why (a failed capture's cause is in memory and gone after a restart). A new branch adds its own cause.
+  held says why (a failed capture's cause lives in memory and is lost on restart). A new branch adds a cause.
   A failed capture is `memory_refused` on typed evidence (`noRoom`, an ended wait for room), else `capture_failed`.
   The 10db-task skill's `pictures` read (`delivery/picture-summary.ts`) sends the cause and never the reason.
 - The broken preview (Workbench spec §8.2, §8.4,
