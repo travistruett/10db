@@ -56,12 +56,11 @@
   (`decisions/2026-11-24-lane-screenshots-go-to-the-lanes-model.md`).
 - The story player (`story-player.ts`, `PageCamera.playStory`): a story is loaded as a shot is (same context, reach, viewport,
   storage state and fixed time; a start that is not `clean` ends it `NotLoaded`, an `elsewhere` one flagged so the service signs in
-  again) and run by `runSteps` under 20 s for the steps and 5 s an action. Each step finds one element by role, label, text or
+  again) and run by `runSteps` under 20 s for the steps and 5 s a step to find then act. Each step finds one element by role, label, text or
   test id (never CSS: none is `NoMatch`, several `ManyMatched`), acts, settles up to 3 s, must land on a `keptRoute` page area
-  (the wait for the element and the action share the step's 5 s: a dev server can draw the next page's control seconds late)
   (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
-  paths on any page with links; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on
-  first visit), not an action's 5 s, within the story's 20 s.
+  paths on linked pages; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on
+  first visit), not a step's 5 s, within the story's 20 s.
   A step's `why` is a `StoryFailure` key, never an error message, target or page text (message logged, masked).
   `awaitedBox` rechecks the last `wait_for` (`decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`).
 - The sign-in check (`app-verify/` runs it; `sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
