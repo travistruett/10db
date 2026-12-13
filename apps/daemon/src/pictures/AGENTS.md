@@ -201,8 +201,8 @@
   (`PicturesDeps.changedFiles`, `delivery/task-changed-files.ts` over `run-commits.ts`, handed in because pictures
   imports nothing of delivery; `areaMatches` over the area's globs), whether the task names the area or not, plus
   the routes its agent reported, named pages first. A change that finds no page that way but touches a file a page
-  could show (`unshown-file.ts` `isUnshownFile`: not only tests, specs, Markdown or `.github`; the runner's forced QA
-  reads the same rule) takes the page areas the task names, in the task's order, at most four; reported routes add
+  could show (contracts' `page-routes.ts` `isUnshownFile`: not only tests, specs, Markdown or `.github`; the runner's
+  forced QA reads the same rule) takes the page areas the task names, in the task's order, at most four; reported routes add
   to either. One after takes at most `AFTER_ROUTES_MAX` (8) routes, reported ones first, so a copy's app
   answers them all inside its teardown's wait. With no changed file, or none git
   could list, only the reported routes are taken. So `askAfter` asks every task outside a pass that
