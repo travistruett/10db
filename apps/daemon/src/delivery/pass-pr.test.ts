@@ -1180,7 +1180,9 @@ describe('a task whose page looks the same', () => {
     await announced(finished('Drag to reorder', { '/people': 'changed' }, null, 'waived'));
     expect(slack.uploads.at(-1)?.names).toEqual(['1-people-change.png']);
     const waived = slack.uploads.at(-1)?.comment ?? '';
-    expect(waived).toContain('Replay waived on `/people`: QA says no story can show this change');
+    expect(waived).toContain(
+      'QA waived the replay on `/people`; the QA step summary in 10db says why',
+    );
     expect(waived).not.toContain('No story was recorded');
   });
 
