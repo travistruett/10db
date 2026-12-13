@@ -15,11 +15,12 @@ export function hookReview(item: InboxItemDto): HookApprovalDetail | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** The words for a hook card's three stable choices. */
+/** The words for a hook card's stable choices: the three of a card that asks, and the one of a card that only tells. */
 export const HOOK_APPROVAL_LABELS: Readonly<Record<string, string>> = {
   [HookApprovalChoice.AllowAll]: 'Allow All',
   [HookApprovalChoice.AllowSelected]: 'Allow Selected',
   [HookApprovalChoice.NotNow]: 'Not Now',
+  [HookApprovalChoice.Acknowledge]: 'Got It',
 };
 
 // Every hook starts ticked, so the store keeps the ones the builder unticked, per card, for the window.
@@ -56,7 +57,8 @@ export function hookPicks(item: InboxItemDto): string[] {
 
 /**
  * Each hook the card asks about, ticked by default, with what it runs on expand. The hooks on 10db's guarded
- * events are listed apart, with no tick: no answer runs them in a sandboxed session.
+ * events are listed apart, with no tick: no answer runs them in a sandboxed session. A card that asks about
+ * none lists only those, under the one thing its title and brief haven't said.
  */
 export function HookApprovalDetails({
   item,
@@ -67,12 +69,15 @@ export function HookApprovalDetails({
 }) {
   const off = useSyncExternalStore(hookSelection.subscribe, () => hookSelection.get(item.id));
   const runnable = review.pending.filter((hook) => !hook.owned);
+  const asks = runnable.length > 0;
   return (
     <Stack gap="xs">
-      <Text size="xs" c="dimmed">
-        An approved hook runs outside the sandbox, with the session’s environment. Any change to it
-        asks again.
-      </Text>
+      {asks ? (
+        <Text size="xs" c="dimmed">
+          An approved hook runs outside the sandbox, with the session’s environment. Any change to
+          it asks again.
+        </Text>
+      ) : null}
       {runnable.map((hook) => (
         <HookRow
           key={hook.hash}
@@ -85,8 +90,10 @@ export function HookApprovalDetails({
       ))}
       {review.leftOut.length > 0 ? (
         <>
-          <Text size="xs" c="dimmed" mt="xs">
-            Can’t run in 10db sessions, since 10db’s guard owns their events
+          <Text size="xs" c="dimmed" mt={asks ? 'xs' : 0}>
+            {asks
+              ? 'Can’t run in sandboxed sessions, since 10db’s guard owns their events. A Full access chat runs them, as Claude Code does.'
+              : 'A Full access chat loads the repo’s settings itself and runs these hooks, as Claude Code does.'}
           </Text>
           {review.leftOut.map((hook) => (
             <HookRow key={hook.hash} hook={hook} ticked={null} onTick={() => undefined} />

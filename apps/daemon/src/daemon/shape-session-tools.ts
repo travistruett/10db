@@ -494,7 +494,10 @@ export function createShapePreparer(
               checkout: input.checkout ?? project.repoPath,
               harness: input.harness,
               onInvalid: (stored) => {
-                logger.warn({ stored }, 'stored hook approvals are not a shape 10db reads');
+                logger.warn(
+                  { stored },
+                  'a stored hook approvals or acknowledgements value is not a shape 10db reads',
+                );
               },
             });
       const broker = createPermissionBroker(

@@ -374,14 +374,16 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
 });
 
 // The repo's hooks wait on one card per project, shown in the project's chat: each hook by event and matcher
-// with what it runs on expand, the guard's events apart with no tick, and Allow All closes it. A sandboxed
-// session raises the card; this daemon runs no sandbox, so `apps/daemon/scripts/seed-hook-card.ts` raises it
-// from the same checkout.
-test("a chat shows the project's hook card, Allow All closes it, and Trust revokes it", async ({
+// with what it runs on expand, the guard's events apart with no tick, and Allow All closes it. A repo left
+// with only a hook on a guard's event gets the card with nothing to allow, and Got It closes it. A sandboxed
+// session's start raises the card; this daemon runs no sandbox, so `apps/daemon/scripts/seed-hook-card.ts`
+// runs that start's rule on the same checkout.
+test("a chat shows the project's hook card, Allow All closes it, Trust revokes it, and a hook that can't run is told once", async ({
   page,
   request,
 }) => {
   const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
+  const checkout = join(E2E_DIR, 'hook-card-repo');
   const projectId = await createProject(request, 'hook-card', undefined, {
     '.claude/settings.json': JSON.stringify({
       hooks: {
@@ -390,17 +392,20 @@ test("a chat shows the project's hook card, Allow All closes it, and Trust revok
       },
     }),
   });
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-hook-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, checkout: join(E2E_DIR, 'hook-card-repo') }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
-  );
+  const startSandboxedSession = (): void => {
+    execFileSync(
+      'pnpm',
+      [
+        'exec',
+        'tsx',
+        'scripts/seed-hook-card.ts',
+        resolve(E2E_DATA, '10db.sqlite'),
+        JSON.stringify({ projectId, checkout }),
+      ],
+      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    );
+  };
+  startSandboxedSession();
   const created = await request.post(`${daemonUrl}/chats`, {
     headers: auth,
     data: { projectId, model: null, tabPosition: 0 },
@@ -418,7 +423,7 @@ test("a chat shows the project's hook card, Allow All closes it, and Trust revok
   await expect(card.getByText('echo stopped >> .hook-log')).toBeVisible();
   await expect(card.getByRole('checkbox', { name: 'Run Stop' })).toBeChecked();
   // The guard's event is listed apart, with no tick.
-  await expect(card.getByText(/Can’t run in 10db sessions/)).toBeVisible();
+  await expect(card.getByText(/Can’t run in sandboxed sessions/)).toBeVisible();
   await expect(card.getByText('PreToolUse · Bash')).toBeVisible();
   await expect(card.getByRole('checkbox', { name: 'Run PreToolUse · Bash' })).toHaveCount(0);
 
@@ -438,6 +443,31 @@ test("a chat shows the project's hook card, Allow All closes it, and Trust revok
   await remove.click();
   await expect(remove).toHaveCount(0);
   await expect(main.getByText('Repo Hooks')).toHaveCount(0);
+
+  // The repo now declares one hook, on an event the guard owns. No answer can run it in a sandboxed session,
+  // so the next session's card has nothing to tick and one answer, which closes it.
+  writeFileSync(
+    join(checkout, '.claude', 'settings.json'),
+    JSON.stringify({
+      hooks: {
+        PostToolUse: [
+          {
+            matcher: 'Edit|Write',
+            hooks: [{ type: 'command', command: 'npx prettier --write .' }],
+          },
+        ],
+      },
+    }),
+  );
+  startSandboxedSession();
+  await page.goto(`/sessions?chat=${chatId}`);
+  await expect(card.getByText("The repo's hook can't run in sandboxed sessions")).toBeVisible();
+  await card.getByRole('button', { name: /^PostToolUse · Edit\|Write/ }).click();
+  await expect(card.getByText('npx prettier --write .')).toBeVisible();
+  await expect(card.getByRole('checkbox')).toHaveCount(0);
+  await card.getByRole('radio', { name: /Got It/ }).click();
+  await card.getByRole('button', { name: 'Send Answer' }).click();
+  await expect(card).toHaveCount(0);
 
   // Later specs open Sessions on its first session, so the chat this one made is archived.
   expect((await request.post(`${daemonUrl}/chats/${chatId}/archive`, { headers: auth })).ok()).toBe(

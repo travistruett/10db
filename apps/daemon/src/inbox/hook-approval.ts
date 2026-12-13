@@ -19,7 +19,7 @@ import { visible } from './repo-text';
 const LISTED = 20;
 
 /** One project's hook card, whatever hooks it asks about now. */
-export const hookApprovalFoldKey = (projectId: ProjectId): string => `project-hooks:${projectId}`;
+const hookApprovalFoldKey = (projectId: ProjectId): string => `project-hooks:${projectId}`;
 
 /**
  * The hook with its repo text escaped, as the card shows it everywhere. The hash still names the hook as
@@ -53,7 +53,7 @@ function hookApprovalBody(pending: readonly HookReview[], leftOut: readonly Hook
   ];
   if (leftOut.length > 0) {
     lines.push(
-      "Can't run in 10db sessions, since 10db's guard owns their events:",
+      "Can't run in sandboxed sessions, since 10db's guard owns their events (a Full access chat runs them, as Claude Code does):",
       ...listedLines(leftOut),
     );
   }
@@ -139,7 +139,7 @@ function cannotRunWords(leftOut: readonly HookReview[]): HookCardWords {
  * The project's hook card for the hooks waiting now, or, when none waits, for the ones that can't run. It is
  * project-wide, so no workstream's end cancels it, and a lane never waits on it.
  */
-export function hookApprovalCard(
+function hookApprovalCard(
   projectId: ProjectId,
   waiting: readonly HookReview[],
   unrunnable: readonly HookReview[],

@@ -5098,7 +5098,10 @@ export function createRunner(opts: RunnerOptions): Runner {
             checkout,
             harness: provider,
             onInvalid: (stored) => {
-              opts.logger.warn({ stored }, 'stored hook approvals are not a shape 10db reads');
+              opts.logger.warn(
+                { stored },
+                'a stored hook approvals or acknowledgements value is not a shape 10db reads',
+              );
             },
           });
     const setupLeftOut = [
