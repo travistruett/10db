@@ -246,6 +246,12 @@ export interface Scheduler {
   tick(): Promise<number>;
   /** Settles once every tick requested or running now has finished; tests await it. */
   idle(): Promise<void>;
+  /**
+   * Whether a queued run waits, itself or behind queued holders, for a claim that no run at work will
+   * free: the builder has to act, or the holder is stalled. Read from the rows, so it holds before the
+   * first tick.
+   */
+  waitsOnBuilder(id: WorkstreamId): boolean;
   start(): void;
   stop(): void;
 }
@@ -707,6 +713,37 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           new Map(),
         ) !== null,
     });
+  }
+
+  function waitsOnBuilder(id: WorkstreamId): boolean {
+    const reads = createTickReads(db);
+    const queued = new Map(reads.runs.map((ws) => [ws.id, ws]));
+    const seen = new Set<WorkstreamId>();
+    let ws = queued.get(id);
+    while (ws !== undefined && !seen.has(ws.id)) {
+      seen.add(ws.id);
+      const run = ws;
+      const task = reads.task(run.taskId);
+      const conflict = reads.claimConflict(
+        claimAskOf(reads, run, task, reads.project(run.projectId), reads.passOf(task) ?? null),
+        (holderId) => takenOver(reads.holder(holderId), run),
+      );
+      if (conflict === null) return false;
+      const holder = reads.holder(conflict.heldBy);
+      if (
+        claimWait(reads, run.projectId, conflict).endless ||
+        // A failed holder whose card is open.
+        reads.holderCard(run.projectId, holder) !== null ||
+        (sweep?.held(holder.workstreamId) ?? null) !== null ||
+        holder.state === WorkstreamState.WaitingHuman ||
+        holder.state === WorkstreamState.Held ||
+        holder.state === WorkstreamState.PausedLimit
+      )
+        return true;
+      // A queued holder may wait for a claim of its own.
+      ws = queued.get(conflict.heldBy);
+    }
+    return false;
   }
 
   /** Whether the batch's copy waits its turn: no cut has begun for it. */
@@ -1447,6 +1484,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   return {
     tick,
     idle,
+    waitsOnBuilder,
     requestTick() {
       // Before start() the daemon is still recovering; the first loop and start's own tick cover it.
       if (pending || !started) return;
