@@ -1341,6 +1341,8 @@ describe('the Linear reporter', () => {
   it('waits for a capture still running when the update comes due, and the comment carries the picture it kept', async () => {
     linearHeaders = { Authorization: 'Bearer lin_api_x' };
     // The capture ends after the row first came due: its answer is "wait" once, and its after is kept as it ends.
+    // It has its before: a lone after with no replayed story is not posted.
+    keepPicture(ScreenKind.Before, 'before-bytes');
     outlook = () => {
       if (outlookCalls > 1) return { kind: 'none' };
       keepPicture(ScreenKind.After, 'after-bytes');

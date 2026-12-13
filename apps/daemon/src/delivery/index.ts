@@ -130,6 +130,8 @@ export {
   pictureNotes,
   picturePlan,
   postedImages,
+  showsAChange,
+  taskNotes,
   type PostedImage,
 } from './pr-pictures';
 export {

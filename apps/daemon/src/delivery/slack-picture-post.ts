@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import {
   BuilderOwns,
   NotFoundError,
+  PageAnswer,
   ScreenKind,
   TaskId,
   TaskStatus,
@@ -38,10 +39,12 @@ import { signedOffTasks } from './pass-signed-off';
 import {
   appNotReadyIn,
   imagePath,
+  NOTHING_CHANGED_TEXT,
   noteLines,
   pageScreensOf,
   pictureNotes,
   routeCode,
+  showsAChange,
   slackAfterOnly,
   slackNoteLines,
   slackPlan,
@@ -394,6 +397,8 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
         marksOf(deps.state.db, project.id)[taskId] === SKIPPED_MARK
       )
         return settle(project);
+      // QA's word that nothing changed outranks why no picture could be taken.
+      const unchanged = pageScreensOf(deps.state.db, task).answer === PageAnswer.Unchanged;
       const text = taskPostText(
         {
           project: project.name,
@@ -401,7 +406,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
           why: task.why,
           facts: factsOf(project, task),
         },
-        { skipped: reason },
+        unchanged ? { notes: [NOTHING_CHANGED_TEXT] } : { skipped: reason },
       );
       await client.post({
         channel: target.channelId,
@@ -434,7 +439,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     const notReadyMark = `${taskId}${NOT_READY_MARK}`;
     const notReady = appNotReadyIn(pages);
     const said = slackNoteLines(pages, marks[notReadyMark] === true);
-    const { files, lines } = await readFiles(slackPlan(pages));
+    const { files, lines } = await readFiles(slackPlan(pages, showsAChange));
     const notes = [...said, ...lines];
     // A task with nothing to show says so in words; one with nothing to say either posts nothing.
     if (files.length === 0 && notes.length === 0) return settle(project);
