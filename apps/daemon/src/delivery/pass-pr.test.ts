@@ -1010,6 +1010,26 @@ describe('a task whose page looks the same', () => {
     return task;
   }
 
+  // The bug that escaped: a changed page reached Slack with no before, its comparison dropped for the GIF.
+  it('posts a changed route as its before and after and its steps as a GIF, once', async () => {
+    const slack = slackOver();
+    const task = finished('Billing page', { '/people': 'changed' }, '/people');
+    const pictures = startPicturesOver(new FakeCamera());
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+    await pictures.stop();
+
+    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png', '1-people-steps.gif']);
+    expect(slack.bytes.get('1-people-change.png')?.subarray(1, 4).toString()).toBe('PNG');
+    expect(slack.bytes.get('1-people-steps.gif')?.subarray(0, 6).toString()).toBe('GIF89a');
+    // The mark is written after the upload; a second announcement posts nothing.
+    await waitFor(
+      () => getAppSetting(h.state.db, `slack-pictures-posted.${h.project.id}`) ?? undefined,
+    );
+    poster?.announceTask(task.id);
+    await h.jobs.idle();
+    expect(slack.uploads).toHaveLength(1);
+  });
+
   // The bugs that escaped: pages that looked the same, or an outlined pixel diff, were posted as the change.
   it('posts a recorded story as its GIF and a changed route as one after with no before or outlines, and only names a page that looks the same', async () => {
     const slack = slackOver();
@@ -1160,14 +1180,26 @@ async function reapsTheGate(name: string, abandoned: boolean): Promise<void> {
 /** A fake Slack over `fetch`: one public channel the bot is not in, and every upload recorded. */
 function fakeSlack() {
   const state = {
-    uploads: [] as { channel_id: string; comment: string; files: number; names: string[] }[],
+    uploads: [] as {
+      channel_id: string;
+      comment: string;
+      files: number;
+      names: string[];
+      titles: string[];
+    }[],
+    /** The bytes uploaded under each file name. */
+    bytes: new Map<string, Buffer>(),
     posts: [] as { channel: string; text: string }[],
     joins: [] as string[],
     joinError: null as string | null,
     fetch: ((input: URL | string, init?: RequestInit) => {
       const url = new URL(String(input));
       const json = (body: unknown) => Promise.resolve(Response.json(body));
-      if (url.hostname === 'files.example') return Promise.resolve(new Response('OK'));
+      if (url.hostname === 'files.example') {
+        if (init?.body instanceof Uint8Array)
+          state.bytes.set(url.pathname.slice(1), Buffer.from(init.body));
+        return Promise.resolve(new Response('OK'));
+      }
       switch (url.pathname.split('/').pop() ?? '') {
         case 'conversations.list':
           return json({
@@ -1199,13 +1231,14 @@ function fakeSlack() {
           const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
             channel_id: string;
             initial_comment: string;
-            files: { id: string }[];
+            files: { id: string; title: string }[];
           };
           state.uploads.push({
             channel_id: body.channel_id,
             comment: body.initial_comment,
             files: body.files.length,
             names: body.files.map((f) => f.id.replace(/^F-/, '')),
+            titles: body.files.map((f) => f.title),
           });
           return json({ ok: true });
         }
