@@ -8,6 +8,7 @@ import {
   BatchState,
   Effort,
   FixBatchKind,
+  InboxItemDto,
   InboxKind,
   mintId,
   ProjectDto,
@@ -36,7 +37,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ManualClock } from '../src/clock';
 import type { RunningDaemon } from '../src/daemon';
-import { GhError, type GhCall } from '../src/github';
+import { createGh, GhError, type GhCall } from '../src/github';
 import type { ScriptInstaller } from '../src/self-update';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
@@ -53,6 +54,65 @@ class SilentGh extends FakeGh {
       });
     });
   }
+}
+
+/** A GitHub whose shared query gives a recorded answer, read by the real reader. */
+class RecordedGh extends FakeGh {
+  /** The answer; null answers as gh does when GitHub fails the call. */
+  answer: unknown = null;
+  /** The calls gh was asked to make. */
+  reads = 0;
+
+  override watchPullRequests(input: { readonly repo: string; readonly urls: readonly string[] }) {
+    const reader = createGh(() => {
+      this.reads += 1;
+      return Promise.resolve(
+        this.answer === null
+          ? { exitCode: 1, stdout: '', stderr: 'HTTP 502: Bad Gateway\n' }
+          : { exitCode: 0, stdout: JSON.stringify(this.answer), stderr: '' },
+      );
+    });
+    return reader.watchPullRequests(input, { env: {}, timeoutMs: 1000 });
+  }
+}
+
+const jobLink = (job: string) => `https://github.com/acme/widgets/actions/runs/1/job/${job}`;
+
+/** One Actions job of the recorded head. None is required, so only the report decides the card. */
+function actionsJob(
+  name: string,
+  run: string,
+  job: string,
+  conclusion: 'SUCCESS' | 'FAILURE' | 'CANCELLED' | null,
+  [startedAt, completedAt]: readonly [string, string | null],
+) {
+  return {
+    __typename: 'CheckRun',
+    name,
+    status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED',
+    conclusion,
+    startedAt: `2026-03-04T09:${startedAt}Z`,
+    completedAt: completedAt === null ? null : `2026-03-04T09:${completedAt}Z`,
+    detailsUrl: jobLink(job),
+    isRequired: false,
+    checkSuite: {
+      workflowRun: { id: run, event: 'pull_request', workflow: { id: `W_${name}`, name } },
+    },
+  };
+}
+
+/** The shared query's answer for pull request 1, open with these checks on its head. */
+function openWith(...nodes: object[]) {
+  const contexts = { pageInfo: { hasNextPage: false }, nodes };
+  const pull = {
+    url: 'https://github.com/acme/widgets/pull/1',
+    state: 'OPEN',
+    mergeable: 'MERGEABLE',
+    isInMergeQueue: false,
+    autoMergeRequest: null,
+    commits: { nodes: [{ commit: { statusCheckRollup: { contexts } } }] },
+  };
+  return { data: { repository: { p1: pull } } };
 }
 
 let home: TempDir;
@@ -371,6 +431,75 @@ describe('10db-task status, bundled, around an update of the app', () => {
       'Holding new work: yes',
       'hold\tdrain\tAn update holds new work until it installs.',
     ]);
+  });
+});
+
+describe('10db-task and the Inbox, over a check that a later run passed', () => {
+  it('name only the failure that still stands, and drop it once it passes', async () => {
+    await daemon.stop();
+    const gh = new RecordedGh();
+    const oldJob = actionsJob('test-budget', 'WR_1', '151014570681', 'FAILURE', ['33:10', '34:01']);
+    const newJob = actionsJob('test-budget', 'WR_2', '151014830205', 'SUCCESS', ['34:20', '34:58']);
+    gh.answer = openWith(
+      oldJob,
+      newJob,
+      actionsJob('backend-static', 'WR_3', '3', 'FAILURE', ['33:10', '34:30']),
+    );
+    await start({ gh, prWatchIntervalMs: 100 });
+    const project = await createProject('alpha');
+    const id = shippedAs(openBatch(project, 'Two runs'), 1);
+    const cards = async () =>
+      (await api.get('/inbox?state=OPEN', z.array(InboxItemDto))).filter((card) =>
+        card.title.startsWith('Pull request checks failed'),
+      );
+
+    await waitForAsync(async () => (await cards()).length === 1);
+    expect((await lookup('alpha', id))['pr']).toMatchObject({
+      checks: 'failing',
+      failing: ['backend-static'],
+    });
+    expect((await overview('alpha')).inbox).toContainEqual(
+      expect.objectContaining({
+        title: 'Pull request checks failed for "Two runs": backend-static',
+      }),
+    );
+    const [card] = await cards();
+    expect(card?.body).toContain(jobLink('3'));
+    expect(card?.body).not.toContain(jobLink('151014570681'));
+    const failing = async () =>
+      z
+        .object({ failing: z.array(z.string()) })
+        .parse((await lookup('alpha', id))['pr'])
+        .failing.toSorted();
+
+    // A read GitHub fails says nothing new: the failure and its card stand.
+    gh.answer = null;
+    const from = gh.reads;
+    await waitForAsync(() => Promise.resolve(gh.reads >= from + 3));
+    expect(await cards()).toHaveLength(1);
+    expect(await failing()).toEqual(['backend-static']);
+
+    // A newer run of the check that GitHub cancelled proves nothing: the old failure is named again.
+    const cancelled = actionsJob('test-budget', 'WR_6', '6', 'CANCELLED', ['35:10', '35:20']);
+    gh.answer = openWith(
+      oldJob,
+      newJob,
+      cancelled,
+      actionsJob('backend-static', 'WR_3', '3', 'FAILURE', ['33:10', '34:30']),
+    );
+    await waitForAsync(async () => (await failing()).length === 2);
+    expect(await failing()).toEqual(['backend-static', 'test-budget']);
+    const [again] = await cards();
+    expect(again?.body).toContain(jobLink('151014570681'));
+
+    gh.answer = openWith(
+      oldJob,
+      newJob,
+      actionsJob('backend-static', 'WR_4', '4', 'SUCCESS', ['35:00', '35:30']),
+      actionsJob('e2e', 'WR_5', '5', null, ['35:00', null]),
+    );
+    await waitForAsync(async () => (await cards()).length === 0);
+    expect((await lookup('alpha', id))['pr']).toMatchObject({ checks: 'pending', failing: [] });
   });
 });
 

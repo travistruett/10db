@@ -21,7 +21,7 @@ function pullRequestFields(number: number): string {
       nodes {
         __typename
         ... on CheckRun { name status conclusion startedAt completedAt detailsUrl ${required}
-          checkSuite { workflowRun { event workflow { name } } } }
+          checkSuite { workflowRun { id event workflow { id name } } } }
         ... on StatusContext { context state targetUrl description createdAt ${required} }
       }
     } } } } }`;
@@ -265,6 +265,8 @@ const CompareView = z
 export interface WatchedFields {
   /** The pull request as `gh pr view --json` prints it, for the same reader. */
   readonly view: unknown;
+  /** The head's checks as the query answered them, in the order of the view's rollup. */
+  readonly nodes: readonly unknown[];
   readonly required: RequiredCheck[] | null;
   readonly inMergeQueue: boolean;
   /**
@@ -305,6 +307,7 @@ export function watchedFields(
         entry.__typename === 'StatusContext' ? { ...entry, startedAt: entry['createdAt'] } : entry,
       ),
     },
+    nodes,
     required: requiredOfContexts(nodes),
     inMergeQueue: isInMergeQueue,
     behindBy,

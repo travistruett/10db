@@ -21,6 +21,7 @@ import {
 import { createConditionalGet } from './conditional-get';
 import { classicChecksNeeded, landingProtectionOf } from './landing-rules';
 import { RateResource, type RateReading } from './rate-backoff';
+import { supersededFailures } from './superseded-checks';
 import {
   WATCH_PAGE,
   watchAnswer,
@@ -135,6 +136,12 @@ export interface PullRequestStatus {
   /** When it merged, and the commit the merge made on its base; null while it is not merged or gh gives none. */
   readonly mergedAt: string | null;
   readonly mergeSha: string | null;
+  /**
+   * `checks` and `failingChecks` without the failed runs a later run of the same check passed, for
+   * what the builder reads and never for a decision. Absent when nothing is left out: only the shared
+   * query's read of an open pull request carries what tells the runs apart.
+   */
+  readonly report?: Pick<PullRequestStatus, 'checks' | 'failingChecks'>;
 }
 
 export const MergeBlocked = { Conflicts: 'conflicts', Behind: 'behind' } as const;
@@ -971,6 +978,23 @@ function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
   };
 }
 
+/**
+ * `status` with its report, when an open head has a failed run that a later run passed. `rollup` and
+ * `nodes` list the same checks in the same order. A head with an entry 10db can't read gets none.
+ */
+function withReport(
+  status: PullRequestStatus,
+  rollup: readonly CheckRollupEntry[],
+  nodes: readonly unknown[],
+): PullRequestStatus {
+  if (status.state !== PrState.Open || rollup.some((item) => item.__typename === 'Unreadable'))
+    return status;
+  const superseded = supersededFailures(nodes, FAILING_CONCLUSIONS);
+  if (superseded.size === 0) return status;
+  const { checks, failingChecks } = summariseChecks(rollup.filter((_, at) => !superseded.has(at)));
+  return { ...status, report: { checks, failingChecks } };
+}
+
 /** The pull request's number when `url` is a pull request of `repo`, else null. */
 export function pullNumberIn(repo: string, url: string): number | null {
   if (!prUrlIn(repo).safeParse(url).success) return null;
@@ -1246,7 +1270,7 @@ export function createGh(
               const open = status.state === PrState.Open;
               const readsChecks = open || status.state === PrState.Merged;
               read.set(url, {
-                status,
+                status: withReport(status, parsed.data.statusCheckRollup ?? [], fields.nodes),
                 required:
                   readsChecks && fields.required !== null
                     ? requiredChecksOf(args, fields.required)
