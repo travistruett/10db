@@ -1,6 +1,6 @@
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, matchesGlob, parse, relative, resolve, sep } from 'node:path';
-import type { AreaDef, HazardDef } from '@10db/contracts';
+import { areaGlobCovers, hasGitPartIn, type AreaDef, type HazardDef } from '@10db/contracts';
 
 const MAX_LINK_HOPS = 40;
 const MAX_PATH_LENGTH = 4096;
@@ -203,28 +203,21 @@ export function isWithinOnEveryReading(dir: string, target: string): boolean {
   );
 }
 
-/** Stands in for a dot while an area glob is matched, so `*`, `?` and `**` read a dot name like any other. */
-const DOT = '';
-
 /**
  * Whether a path has a `.git` part, in any letter case the file system folds: a repository's git
  * state (a `.git` folder or a submodule's gitfile), at any depth. No area covers one, no `rm -r`
  * removes one and no edit writes one.
  */
 export function hasGitPart(path: string): boolean {
-  return path.split(/[\\/]/).some((part) => foldPathCase(part) === '.git');
+  return hasGitPartIn(path, foldPathCase);
 }
 
 /**
- * Whether an area glob covers `path`. Node's `matchesGlob` has no `dot` option and lets no `*` or
- * `**` match a name that starts with a dot, so both sides are matched with every dot swapped for a
- * private-use character: `**` then covers `.gitignore` and `.github/**` while `.github` stays literal.
- * A path with a `.git` part is in no area, so a claim never reaches git internals (hooks, config).
+ * Whether an area glob covers `path`: contracts' `areaGlobCovers`, which says how dot names and git
+ * state are read, with node's matcher and this file system's folding.
  */
 export function areaMatches(path: string, glob: string): boolean {
-  if (hasGitPart(path)) return false;
-  if (path.includes(DOT) || glob.includes(DOT)) return matchesGlob(path, glob);
-  return matchesGlob(path.replaceAll('.', DOT), glob.replaceAll('.', DOT));
+  return areaGlobCovers(path, glob, { matchesGlob, fold: foldPathCase });
 }
 
 /**

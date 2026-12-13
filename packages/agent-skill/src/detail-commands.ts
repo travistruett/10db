@@ -1,0 +1,124 @@
+import {
+  briefOf,
+  CARD_CLOSES_ITSELF,
+  InboxItemId,
+  InboxState,
+  isDismissable,
+  RECOMMENDATION_REASON_DETAIL,
+} from '@10db/contracts';
+import { z } from 'zod';
+import { InboxCardView, TaskDetailView } from './api-views';
+import { taskId, type CommandDeps } from './commands';
+import { TendbError } from './errors';
+import { projectByRef } from './project-ref';
+
+const TASK_USAGE = 'task <taskId>';
+const INBOX_USAGE = 'inbox [<inboxId> | --project <projectId|name>]';
+const INBOX_ITEM_USAGE = 'inbox-item <inboxId>';
+
+export async function read<S extends z.ZodType>(
+  deps: CommandDeps,
+  path: string,
+  schema: S,
+): Promise<z.output<S>> {
+  const parsed = schema.safeParse(await deps.api('GET', path));
+  if (!parsed.success) {
+    throw new TendbError(
+      `GET ${path} answered something this skill doesn't understand: ${parsed.error.message}`,
+    );
+  }
+  return parsed.data;
+}
+
+const print = (deps: CommandDeps, value: unknown): void => {
+  deps.out(JSON.stringify(value, null, 2));
+};
+
+/** Prints one task whole, as JSON. Reads only. */
+export async function taskCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
+  if (args.length > 1) throw new TendbError(`usage: ${TASK_USAGE}`);
+  const id = taskId(args[0], TASK_USAGE);
+  try {
+    print(deps, await read(deps, `/tasks/${id}`, TaskDetailView));
+  } catch (e) {
+    if (e instanceof TendbError && e.status === 404)
+      throw new TendbError(`No task ${id}. Run context to list the open ones.`);
+    throw e;
+  }
+}
+
+export const openCards = (deps: CommandDeps) =>
+  read(deps, '/inbox?state=OPEN', z.array(InboxCardView));
+
+/** What a card with no options takes, as the short list's last column says it. */
+function withoutOptions(card: InboxCardView): string {
+  if (isDismissable(card)) return '(dismiss)';
+  return card.detail?.[CARD_CLOSES_ITSELF] === true ? '(closes itself)' : '(no choices)';
+}
+
+/** A card as the detail reads print it: named fields only, never its `detail`. */
+function cardOf(card: InboxCardView) {
+  const { detail, targets, ...shown } = card;
+  const reason = z.string().safeParse(detail?.[RECOMMENDATION_REASON_DETAIL]);
+  return {
+    ...shown,
+    recommendationReason: reason.success ? reason.data : null,
+    brief: briefOf({ detail }),
+    closesItself: detail?.[CARD_CLOSES_ITSELF] === true,
+    dismissible: card.state === InboxState.Open && isDismissable(card),
+    workstreamIds: [...new Set(targets.map((t) => t.workstreamId))],
+  };
+}
+
+async function printCard(deps: CommandDeps, raw: string): Promise<void> {
+  if (!InboxItemId.safeParse(raw).success)
+    throw new TendbError(`${raw} isn't an Inbox card id (inb_…). Run inbox to list open cards.`);
+  const byId = (card: InboxCardView) => card.id === raw;
+  // A closed card is in no open list; only a miss reads the whole Inbox.
+  const card =
+    (await openCards(deps)).find(byId) ??
+    (await read(deps, '/inbox', z.array(InboxCardView))).find(byId);
+  if (!card)
+    throw new TendbError(
+      `No Inbox card ${raw} in any project 10db shows (an archived project's cards are left out). Run inbox to list the open ones.`,
+    );
+  const { id, name } = await projectByRef(deps, card.projectId);
+  print(deps, { project: { id, name }, card: cardOf(card) });
+}
+
+/**
+ * The open Inbox as a short tab-separated list; with `--project`, one project's open cards whole as
+ * JSON; with a card's id, that card. Reads only.
+ */
+export async function inboxCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
+  const [first, second] = args;
+  if (first === undefined) {
+    for (const card of await openCards(deps)) {
+      deps.out(
+        [
+          card.id,
+          card.kind,
+          card.title.slice(0, 120),
+          card.options.map((o) => o.label).join(' | ') || withoutOptions(card),
+        ].join('\t'),
+      );
+    }
+    return;
+  }
+  if (first === '--project') {
+    if (second === undefined || args.length > 2) throw new TendbError(`usage: ${INBOX_USAGE}`);
+    const { id, name } = await projectByRef(deps, second);
+    const cards = (await openCards(deps)).filter((card) => card.projectId === id);
+    print(deps, { project: { id, name }, cards: cards.map(cardOf) });
+    return;
+  }
+  if (args.length > 1) throw new TendbError(`usage: ${INBOX_USAGE}`);
+  await printCard(deps, first);
+}
+
+/** `inbox <inboxId>` by its other name. */
+export async function inboxItemCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
+  const [id] = args;
+  if (id === undefined || args.length > 1) throw new TendbError(`usage: ${INBOX_ITEM_USAGE}`);
+  await printCard(deps, id);
+}

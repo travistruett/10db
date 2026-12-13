@@ -156,8 +156,8 @@ const STATUS_HOLD_NAMES: Record<string, string> = {
 
 const gb = (bytes: number): string => (bytes / GB).toFixed(1);
 
-/** Prints what holds new work and the readings behind it. Reads only. */
-export async function statusCommand(_args: readonly string[], deps: CommandDeps): Promise<void> {
+/** What holds new work on this machine, for every project, with the readings behind it. */
+export async function readHolds(deps: CommandDeps) {
   const status = await call(deps, 'GET', '/status', StatusView);
   const admission = await call(deps, 'GET', '/admission', AdmissionView);
   // An admission hold repeats in the status lines, so only the admission list says it.
@@ -179,6 +179,12 @@ export async function statusCommand(_args: readonly string[], deps: CommandDeps)
     })),
   ];
   const holding = holds.length > 0 || status.busy?.holding === true;
+  return { status, admission, holds, holding };
+}
+
+/** Prints what holds new work and the readings behind it. Reads only. */
+export async function statusCommand(_args: readonly string[], deps: CommandDeps): Promise<void> {
+  const { status, admission, holds, holding } = await readHolds(deps);
   deps.out(`Holding new work: ${holding ? 'yes' : 'no'}`);
   for (const h of holds) {
     const fields = ['hold', h.name, oneLine(h.line)];

@@ -27,6 +27,13 @@ API.
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
 - `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless given `--save` (`src/runs-commands.ts`); `retry` writes, through the
   daemon's own retry, which refuses a run that can't be retried. None branches on the account's provider.
+- `overview` and `batch` (`src/overview-commands.ts`) print JSON from named fields only (`BatchStateView`). They read
+  each list once, never per task or run, and print only after every read answers. A check result comes from the
+  stored pull request and required checks, never from a notice or a batch's state. Machine paths in the daemon's
+  free text are replaced. A name two projects share is refused. Both behave the same on every provider.
+- `pages` (`src/pages-command.ts`) judges files, routes and a proposed page with the daemon's own functions from
+  `@10db/contracts` (`page-routes.ts`, `areaRolesProblem`), never a copy of them. It parses `GET /projects` with a
+  view naming only what it prints, so a project's commands and account can't reach its output, and it never writes.
 - `eval-run` and `eval-runs` (`src/eval-run-command.ts`) start and read a suite's live eval: `eval-run` reads the
   preview (`GET .../evals/:suiteKey/live`) and billing (`.../live/billing`), then `POST .../live/runs` with the
   preview's hash and no account, so the daemon picks who pays (the project's account when it can pay for the suite's
@@ -35,6 +42,10 @@ API.
   reads `GET /projects/:id/evals/live/runs`. Stop and sweeps stay the builder's
   (`docs/architecture/decisions/2026-12-12-the-agent-skill-may-start-live-evals-within-the-cap.md`); their output
   lines stay stable like every command's.
+- `task`, `inbox` and `inbox-item` (`src/detail-commands.ts`) print only the fields their views in
+  `src/api-views.ts` name, and never a card's `detail`: a field taken from it is named in `cardOf` and parsed. The
+  answer rules stay on the server. A closed card is found by reading the whole Inbox, only when the open list
+  misses it.
 - `SKILL.md` names every key of `COMMANDS` as `node $T <name>`; `src/skill-doc.test.ts` fails when one is missing.
 - `create` and `edit` take repeatable `--attach <path>`: each file is checked locally (a regular file, not empty,
   within `ATTACHMENT_MAX_BYTES`), then sent once the task exists as a `FileBody` (`src/connection.ts`), a raw

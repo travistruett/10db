@@ -20,7 +20,6 @@ import {
   BoardColumnView,
   HeldView,
   Imported,
-  InboxItemView,
   JoinedBatches,
   KindView,
   ProjectView,
@@ -32,6 +31,7 @@ import {
   TaskView,
 } from './api-views';
 import { FileBody, type Api } from './connection';
+import { inboxCommand, inboxItemCommand, taskCommand } from './detail-commands';
 import { TendbError, UnknownCommandError } from './errors';
 import { evalRunCommand, evalRunsCommand } from './eval-run-command';
 import { evalsCommand } from './evals-command';
@@ -47,6 +47,9 @@ import {
   placeLabel,
   summaryOf,
 } from './knowledge-commands';
+import { batchCommand, overviewCommand } from './overview-commands';
+import { pagesCommand } from './pages-command';
+import { readJson } from './read-json';
 import {
   batchesCommand,
   retryCommand,
@@ -187,17 +190,7 @@ function realOrSelf(deps: CommandDeps, path: string): string {
 
 const within = (dir: string, root: string): boolean => dir === root || dir.startsWith(`${root}/`);
 
-function readJson(deps: CommandDeps, file: string): unknown {
-  try {
-    return JSON.parse(deps.readFile(file));
-  } catch (e) {
-    throw new TendbError(
-      `Couldn't read ${file} as JSON: ${e instanceof Error ? e.message : String(e)}`,
-    );
-  }
-}
-
-function taskId(id: string | undefined, usage: string): string {
+export function taskId(id: string | undefined, usage: string): string {
   if (!id) throw new TendbError(`usage: ${usage}`);
   if (!TaskId.safeParse(id).success) {
     throw new TendbError(`${id} isn't a task id (tsk_…). Run context to list open tasks.`);
@@ -571,19 +564,6 @@ const move: Command = async ([raw, column], deps) => {
   );
 };
 
-const inbox: Command = async (_args, deps) => {
-  for (const i of await get(deps, '/inbox?state=OPEN', z.array(InboxItemView))) {
-    deps.out(
-      [
-        i.id,
-        i.kind,
-        i.title.slice(0, 120),
-        i.options.map((o) => o.label).join(' | ') || '(dismiss)',
-      ].join('\t'),
-    );
-  }
-};
-
 const answer: Command = async ([id, choice, ...note], deps) => {
   if (!id || !choice) throw new TendbError('usage: answer <inboxId> <choice> [note]');
   const body = note.length > 0 ? { choice, note: note.join(' ') } : { choice };
@@ -825,6 +805,7 @@ const COMMANDS: Record<string, Command> = {
   context,
   project: projectSettings,
   areas,
+  pages: pagesCommand,
   create,
   goal,
   'plan-import': planImport,
@@ -836,7 +817,9 @@ const COMMANDS: Record<string, Command> = {
   remove,
   start,
   move,
-  inbox,
+  task: taskCommand,
+  inbox: inboxCommand,
+  'inbox-item': inboxItemCommand,
   answer,
   ship,
   abandon,
@@ -854,6 +837,8 @@ const COMMANDS: Record<string, Command> = {
   workstreams: workstreamsCommand,
   workstream: workstreamCommand,
   batches: batchesCommand,
+  batch: batchCommand,
+  overview: overviewCommand,
   retry: retryCommand,
   status: statusCommand,
   report: reportCommand,

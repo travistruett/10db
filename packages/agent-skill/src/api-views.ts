@@ -1,3 +1,4 @@
+import { BatchDto, ExternalLink, InboxKind, InboxOption, InboxState } from '@10db/contracts';
 import { z } from 'zod';
 
 // The parts of the daemon's answers the commands read. Fields a command only passes on are `unknown`.
@@ -97,12 +98,41 @@ export const AttachedView = z.looseObject({
   description: z.string(),
 });
 
-export const InboxItemView = z.object({
+/** All `task` reads of a task, and so all it can print. */
+export const TaskDetailView = z.object({
   id: z.string(),
-  kind: z.string(),
+  projectId: z.string(),
+  status: z.string(),
+  boardStatus: z.string(),
   title: z.string(),
-  options: z.array(z.object({ label: z.string() })),
+  why: z.string(),
+  description: z.string(),
+  acceptanceCriteria: z.array(z.string()),
+  areas: z.array(z.string()),
+  dependsOn: z.array(z.string()),
+  // The Linear issue the task was made from; null for a task made by hand.
+  external: ExternalLink.nullable().default(null),
 });
+
+/**
+ * What the Inbox commands read of a card. `detail` is read for the few things the commands name and is
+ * never printed; a card's sessions, people and answer are not read at all.
+ */
+export const InboxCardView = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  kind: z.enum(InboxKind),
+  state: z.enum(InboxState),
+  category: z.string(),
+  urgency: z.string(),
+  title: z.string(),
+  body: z.string(),
+  recommendation: z.string().nullable(),
+  options: z.array(InboxOption),
+  detail: z.record(z.string(), z.json()).nullable(),
+  targets: z.array(z.object({ workstreamId: z.string() })),
+});
+export type InboxCardView = z.infer<typeof InboxCardView>;
 
 export const StartedView = z.object({ id: z.string() }).nullable();
 export const HeldView = z.object({ state: z.string() });
@@ -163,6 +193,32 @@ export const BatchView = z.looseObject({
   notices: z.array(z.looseObject({ line: z.string() })).default([]),
 });
 export type BatchView = z.infer<typeof BatchView>;
+
+/**
+ * All `overview` and `batch` read of a batch, and so all they can print: the daemon's own shape, so an
+ * older row gets the same defaults, without the worktree and log paths.
+ */
+export const BatchStateView = BatchDto.pick({
+  id: true,
+  title: true,
+  state: true,
+  branch: true,
+  baseBranch: true,
+  prUrl: true,
+  pr: true,
+  prRequired: true,
+  prMergeBlocked: true,
+  landingProtection: true,
+  landingInLine: true,
+  ciFixOf: true,
+  ciFixHead: true,
+  ciStopped: true,
+  failure: true,
+  notices: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type BatchStateView = z.infer<typeof BatchStateView>;
 
 /** What `GET /status` answers: the holds shown now and how busy the Mac is. */
 export const StatusView = z.looseObject({

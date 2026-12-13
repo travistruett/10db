@@ -79,7 +79,8 @@
   `[A-Za-z0-9_-]{1,64}` value that is no page's literal segment at that depth, the agent's query dropped and the
   area route's own kept; at most four a turn (a pass page) or a run (a task outside a pass), refused in a
   read-only step, a separate copy, a pass page with no turn open or a project with no app address. Kept
-  routes are `task_page_reports` rows, matched again by `keptRoute` (`pictures/kept-route.ts`) when the
+  routes are `task_page_reports` rows, matched again by `keptRoute` (contracts' `page-routes.ts`, whose
+  `judgePageRoute` the 10db-task CLI's `pages` also asks) when the
   picture is taken: `pictureRoutes` adds the turn's to its turn picture, and to the after a pass page's last
   turn's or another task's run's. The brief of a pass page and
   of a pictured Your-folder task (`PromptInput.pictures`) names the tool.
