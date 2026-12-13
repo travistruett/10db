@@ -215,10 +215,12 @@ export function failedYours(input: {
       : input.rejections === 2
         ? 'twice'
         : `${String(input.rejections)} times`;
-  const rejected = `${step} found blockers ${times}${input.noFixRound ? ', and this task allows no fix round' : ''}.`;
+  const noFixRound = input.noFixRound ? ', and this task allows no fix round' : '';
+  const rejected = `${step} found blockers ${times}${noFixRound}.`;
   switch (input.kind) {
+    // No count, which the card's body gives, and no verdict on the finding: a review can be wrong.
     case WorkstreamFailure.RejectedAtLimit:
-      return `${rejected} Fix the findings before retrying.`;
+      return `${step} did not accept the work${noFixRound}. Check what the reviewer reported, then retry with a correction, or with evidence that it is wrong.`;
     case WorkstreamFailure.NothingBuilt:
       return `${rejected} No code changed. Resolve the blocker before retrying.`;
     case WorkstreamFailure.GateFailed:
