@@ -198,21 +198,18 @@ export function baseWords(input: {
 export function failedYours(input: {
   readonly kind: WorkstreamFailure;
   readonly role: string;
-  /** The rejections the reviewing step has recorded since its attempts last started over. */
-  readonly reviews: number;
   /** The automatic fix attempts a run gets. */
   readonly fixLimit: number;
   /** A gate that ran out of time with no check of it failing. */
   readonly timedOutOnly: boolean;
 }): string {
   const step = `The ${input.role} step`;
-  const times = input.reviews === 1 ? 'once' : `${String(input.reviews)} times`;
   const noFix = `This run has no automatic fix attempt left (limit ${String(input.fixLimit)}).`;
   switch (input.kind) {
     case WorkstreamFailure.RejectedAtLimit:
-      return `${step} rejected the work ${times}, and no automatic fix round is left. The findings have to be fixed, or you decide what becomes of the work.`;
+      return `${step} rejected the work, and no automatic fix round is left. The findings have to be fixed, or you decide what becomes of the work.`;
     case WorkstreamFailure.NothingBuilt:
-      return `${step} rejected this run ${times}, and it made no commits. What blocked it has to change before another run can build anything.`;
+      return `${step} rejected this run, and it made no commits. What blocked it has to change before another run can build anything.`;
     case WorkstreamFailure.GateFailed:
       return input.timedOutOnly
         ? `${noFix} The check ran past its time limit and has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.`

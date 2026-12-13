@@ -265,7 +265,7 @@ describe('the sweep of changes that landed', () => {
       happened:
         'Landed, but still unproven after 3 attempts: Meet the acceptance criteria of Answer 404',
       yours:
-        'The change stays landed. Only you can say whether to spend another fix task or drop these checks.',
+        'The change stays landed. Only you can say whether to file a fix task for these checks or drop them.',
       ifLeft: 'The change stays landed and these checks stay unproven. No run waits on this card.',
     });
 

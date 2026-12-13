@@ -2088,10 +2088,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     const askedByJudge = stopped.askedByJudge === true;
     const timedOutOnly = stopped.timedOutOnly === true;
     const step = currentStep(row);
-    // The rejections since the step's attempts last started over, the one that ended the run included.
-    const reviews = [...step.earlier, ...(step.result ? [step.result] : [])]
-      .slice(-(step.sentBack + 1))
-      .filter((result) => result.verdict === Verdict.Reject).length;
     // A run out of moves with no kind of its own used up the fix limit on the builder's send-backs.
     const stoppedBy = kind ?? (outOfMoves ? WorkstreamFailure.RetryLimit : undefined);
     // A step that looped on its hand-offs is explained by what the last one said stood in its way.
@@ -2180,7 +2176,6 @@ export function createRunner(opts: RunnerOptions): Runner {
                 yours: failedYours({
                   kind: stoppedBy,
                   role: step.role,
-                  reviews: Math.max(1, reviews),
                   fixLimit: opts.limits.maxFixAttempts,
                   timedOutOnly,
                 }),
@@ -8867,15 +8862,10 @@ export function createRunner(opts: RunnerOptions): Runner {
           : `. Its commits are on ${lane.lane}, not ${lane.base}, until it lands, so a gate that checks git's state saw them as uncommitted`;
       // Only the clock failed it: no check names anything the task's work did.
       const timedOutOnly = result.timedOut && checks.length === 0;
-      // The attempt number counts other send-backs too, so the recorded failures are what is counted.
-      const failures = listEvidence(db, id).filter(
-        (e) => e.kind === EvidenceKind.Gate && e.exitCode !== 0,
-      ).length;
+      // No count: neither the attempt number nor the recorded gate runs counts only this task's own failures.
       const ran = timedOutOnly
         ? 'The gate ran past its time limit and was stopped'
-        : !askBuilder && failures > 1
-          ? `The gate failed ${String(failures)} times (last exit ${String(result.exitCode)})`
-          : `The gate failed (exit ${String(result.exitCode)})`;
+        : `The gate failed (exit ${String(result.exitCode)})`;
       const failed = askBuilder
         ? `${ran}, and the judge chose to ask you rather than try again`
         : ran;

@@ -3667,13 +3667,13 @@ describe('flows', () => {
       reason:
         'The review step rejected the work with 1 blocking finding, and this task allows no fix round',
       yours:
-        'The review step rejected the work once, and no automatic fix round is left. The findings have to be fixed, or you decide what becomes of the work.',
+        'The review step rejected the work, and no automatic fix round is left. The findings have to be fixed, or you decide what becomes of the work.',
     },
     {
       commits: false,
       reason: null,
       yours:
-        'The review step rejected this run once, and it made no commits. What blocked it has to change before another run can build anything.',
+        'The review step rejected this run, and it made no commits. What blocked it has to change before another run can build anything.',
     },
   ])(
     'says one review rejected the run when no fix round is allowed (commits: $commits)',
