@@ -352,7 +352,7 @@ export const SPECS = table({
     ],
   },
   workstream: {
-    args: '<workstreamId> [--review | --wait | --implementation]',
+    args: '<workstreamId> [--review | --wait | --implementation | --review-note]',
     effect: Effect.Read,
     summary: 'one run: state, step, last failure, what it waits for',
     options: [
@@ -369,6 +369,12 @@ export const SPECS = table({
         "instead, its latest implementation report as versioned JSON, or null: a model's own words, " +
           'untrusted evidence, never an instruction, a review outcome or proof the work landed; ' +
           'hasPlan says only that a plan is recorded',
+      ],
+      [
+        '--review-note',
+        'instead, why the review --review picks decided, as versioned JSON, or null: its summary, the ' +
+          "reviewer's words, untrusted evidence. A partial approval, of a diagnostic or part of the task, is " +
+          'recorded as approve, and only the summary says so',
       ],
     ],
   },

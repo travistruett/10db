@@ -4,6 +4,7 @@ import {
   BatchView,
   ImplementationRunView,
   ReviewedRunView,
+  ReviewNoteRunView,
   WaitRunView,
   WorkstreamView,
 } from './api-views';
@@ -14,7 +15,7 @@ import { AppUnreachableError, TendbError } from './errors';
 import { clean } from './local-paths';
 import { machineOf, readHolds } from './machine-status';
 import { onlyProjectByRef } from './project-ref';
-import { REVIEW_LIMITS, reviewOf } from './run-review';
+import { latestReview, REVIEW_LIMITS, reviewOf } from './run-review';
 
 const GB = 1024 ** 3;
 
@@ -223,17 +224,53 @@ async function printImplementation(deps: CommandDeps, id: string): Promise<void>
   );
 }
 
+/**
+ * Prints the summary of the review `--review` picks, with its step, standing, verdict, time and head, as
+ * versioned JSON, or null when the run records no verdict. It is the one view that prints a reviewer's words:
+ * they are passed on with this machine's paths left out and never read for their meaning.
+ */
+async function printReviewNote(deps: CommandDeps, id: string): Promise<void> {
+  const run = await readRun(deps, id, ReviewNoteRunView);
+  const review = latestReview(run);
+  deps.out(
+    JSON.stringify(
+      {
+        format: 1,
+        workstreamId: run.id,
+        projectId: run.projectId,
+        taskId: run.taskId,
+        batchId: run.batchId,
+        state: run.state,
+        review:
+          review === null
+            ? null
+            : {
+                step: review.step,
+                standing: review.standing,
+                verdict: review.result.verdict,
+                recordedAt: review.result.at,
+                head: review.result.head ?? null,
+                summary: clean(review.result.summary),
+              },
+      },
+      null,
+      2,
+    ),
+  );
+}
+
 /** The flags of `workstream` that print a versioned form of their own, and what prints each. */
 const FORMATS: ReadonlyMap<string, (deps: CommandDeps, id: string) => Promise<void>> = new Map([
   ['--wait', printWait],
   ['--implementation', printImplementation],
+  ['--review-note', printReviewNote],
 ]);
 
 /**
  * Prints one run: its state, step, last failure and what it waits for; with --review its latest review,
- * with --wait its recorded wait, or with --implementation its latest implementation report. Reads only,
- * refuses a line it would not read as typed before it calls the app, and prints nothing of a reply about
- * another run.
+ * with --review-note that review's summary, with --wait its recorded wait, or with --implementation its
+ * latest implementation report. Reads only, refuses a line it would not read as typed before it calls the
+ * app, and prints nothing of a reply about another run.
  */
 export async function workstreamCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const usage = usageOf('workstream');

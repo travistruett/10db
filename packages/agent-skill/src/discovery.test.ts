@@ -751,19 +751,27 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
         ['--implementation'],
         ['--implementation', run],
         ['ws_1', '--implementation'],
+        [run, '--review-notes'],
+        [run, '--review-note', '--review-note'],
+        [run, '--review-note', '--review'],
+        [run, '--review', '--review-note'],
+        [run, '--review-note', 'extra'],
+        ['--review-note', run],
+        ['ws_1', '--review-note'],
       ]) {
         const ran = await cli('workstream', ...args);
         expect({ args, code: ran.code, stdout: ran.stdout }).toEqual({ args, code: 1, stdout: '' });
         expect(ran.stderr).toContain(
-          'usage: workstream <workstreamId> [--review | --wait | --implementation]',
+          'usage: workstream <workstreamId> [--review | --wait | --implementation | --review-note]',
         );
       }
       const help = await ok('help', 'workstream');
       expect(help).toContain(
-        'usage: node tendb.mjs workstream <workstreamId> [--review | --wait | --implementation]\n',
+        'usage: node tendb.mjs workstream <workstreamId> [--review | --wait | --implementation | --review-note]\n',
       );
-      for (const flag of ['--review', '--wait', '--implementation']) expect(help).toContain(flag);
-      for (const flag of ['--review', '--wait', '--implementation'])
+      const flags = ['--review', '--wait', '--implementation', '--review-note'];
+      for (const flag of flags) expect(help).toContain(flag);
+      for (const flag of flags)
         expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain(
           `workstream <workstreamId> ${flag}`,
         );

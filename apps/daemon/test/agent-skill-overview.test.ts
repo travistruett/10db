@@ -19,9 +19,12 @@ import {
   QuestionCategory,
   RequiredChecksState,
   StatusDto,
+  StepRole,
+  StepStatus,
   TaskDto,
   TaskStatus,
   Urgency,
+  Verdict,
   WorkstreamState,
   type BatchId,
   type TaskId,
@@ -1004,6 +1007,51 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
       hasPlan: false,
       report: null,
     });
+
+    // An approval of a diagnostic only, which the daemon records as any approval: only its summary says so.
+    const approval = {
+      summary: `Approved as a diagnostic only: nothing is fixed. See ${home.path}/notes.`,
+      verdict: Verdict.Approve,
+      sessionId: report.sessionId,
+      at: '2026-12-13T04:00:00.000Z',
+    };
+    daemon.state.write((ctx) => {
+      patchWorkstream(ctx, behindBroken, null, {
+        steps: [
+          {
+            ...built,
+            role: StepRole.Review,
+            status: StepStatus.Done,
+            result: { ...approval, head: 'abc123' },
+            report: { ...report, summary: 'SENTINEL-REPORT' },
+          },
+        ],
+      });
+    });
+    const note = async (id: string) => {
+      const out = await cli('workstream', id, '--review-note');
+      expect(out.stderr).toBe('');
+      for (const secret of [home.path, 'SENTINEL']) expect(out.stdout).not.toContain(secret);
+      return JSON.parse(out.stdout) as unknown;
+    };
+    expect(await note(behindBroken)).toStrictEqual({
+      format: 1,
+      workstreamId: behindBroken,
+      projectId: alpha.id,
+      taskId: expect.any(String) as unknown,
+      batchId: null,
+      state: 'QUEUED',
+      review: {
+        step: { number: 1, role: 'review', status: 'done' },
+        standing: 'current',
+        verdict: 'approve',
+        recordedAt: '2026-12-13T04:00:00.000Z',
+        head: 'abc123',
+        summary: 'Approved as a diagnostic only: nothing is fixed. See <local path>',
+      },
+    });
+    // A run with a plan and a report and no verdict has no review to note.
+    expect(await note(brokenRun)).toMatchObject({ taskId: broken, review: null });
 
     // The other views of the same run still read.
     for (const flags of [[], ['--review']]) {

@@ -69,7 +69,7 @@ describe('workstream', () => {
   // Value: protects=no view passes off another run as the one asked for; fails_when=a view prints a reply
   // for a different run ID, or its words name that run; why_new=project scoping at the skill's boundary
   // (permissions, core); no_claim=the daemon ever answers so.
-  it.each([[[]], [['--review']], [['--wait']], [['--implementation']]])(
+  it.each([[[]], [['--review']], [['--wait']], [['--implementation']], [['--review-note']]])(
     'refuses another run whole with %j',
     async (flags) => {
       const other = JSON.stringify({ ...run, id: mintId('Workstream') });
@@ -282,6 +282,175 @@ describe('workstream --implementation', () => {
   ];
   it.each(refused)('answers $name in fixed words and prints nothing', async (row) => {
     expect(await workstreamWith(row.body, ['--implementation'], row.status)).toEqual({
+      error: row.error ?? UNREADABLE,
+      out: '',
+    });
+  });
+});
+
+/** A recorded result, with everything the review note must not print planted beside its summary. */
+const verdictOf = (verdict: string | null, hour: number, summary: string, more: object = {}) => ({
+  summary,
+  verdict,
+  at: at(hour),
+  sessionId: mintId('Session'),
+  findings: [{ blocking: false, location: PRIVATE, text: PRIVATE }],
+  watchpointNotes: [{ path: PRIVATE, note: PRIVATE }],
+  ...more,
+});
+
+const reviewStep = (fields: object) =>
+  step({
+    role: 'review',
+    status: 'done',
+    earlier: [],
+    report: reported(PRIVATE, 1),
+    ...fields,
+  });
+
+const build = (hour: number) =>
+  reviewStep({
+    role: 'implement',
+    startedAt: at(hour),
+    result: verdictOf(null, hour, PRIVATE),
+  });
+
+describe('workstream --review-note', () => {
+  // Value: protects=an agent reads why the recorded review approved, and no other text of the run;
+  // fails_when=the note picks another review than --review does, says it stands otherwise, or prints anything
+  // but that review's summary, a local path included; why_new=skill's token reading a model's text past its
+  // boundary (permissions, core); no_claim=the summary is true or says what was accepted.
+  const rows: { name: string; steps: object[]; standing?: string; summary?: string }[] = [
+    { name: 'no verdict', steps: [build(1), reviewStep({})] },
+    {
+      name: 'a current approval of a diagnostic, with a local path',
+      steps: [
+        build(1),
+        reviewStep({
+          result: verdictOf('approve', 3, 'Only the diagnostic: /Users/a/x.log', { head: 'abc' }),
+        }),
+      ],
+      standing: 'current',
+      summary: 'Only the diagnostic: <local path>',
+    },
+    {
+      name: 'a plan review',
+      steps: [reviewStep({ role: 'plan_review', result: verdictOf('approve', 3, 'Plan holds.') })],
+      standing: 'current',
+      summary: 'Plan holds.',
+    },
+    {
+      name: 'a newer QA verdict than the review',
+      steps: [
+        reviewStep({ result: verdictOf('approve', 3, PRIVATE) }),
+        reviewStep({ role: 'qa', result: verdictOf('approve', 4, 'Seen working.') }),
+      ],
+      standing: 'current',
+      summary: 'Seen working.',
+    },
+    {
+      name: 'an approval sent back',
+      steps: [build(4), reviewStep({ result: verdictOf('approve', 3, 'Fine.') })],
+      standing: 'sent_back',
+      summary: 'Fine.',
+    },
+    {
+      name: 'a rejection moved past',
+      steps: [build(1), reviewStep({ result: verdictOf('reject', 3, 'Not this.') })],
+      standing: 'moved_past',
+      summary: 'Not this.',
+    },
+    {
+      name: 'a rejection filed as follow-ups',
+      steps: [
+        build(1),
+        reviewStep({
+          result: verdictOf('reject', 3, 'Filed.', {
+            followUps: [{ taskId: PRIVATE, title: PRIVATE }],
+          }),
+        }),
+      ],
+      standing: 'filed_as_follow_ups',
+      summary: 'Filed.',
+    },
+    {
+      name: 'an earlier result while the step runs again',
+      steps: [
+        build(1),
+        reviewStep({
+          status: 'running',
+          startedAt: at(5),
+          earlier: [verdictOf('reject', 2, PRIVATE), verdictOf('approve', 3, 'First round.')],
+        }),
+      ],
+      standing: 'superseded',
+      summary: 'First round.',
+    },
+  ];
+  const reviewed = (answer: object, flag: string) =>
+    workstreamWith(JSON.stringify(answer), [flag]).then(
+      (got) =>
+        (
+          JSON.parse(got.out) as {
+            review: Record<'step' | 'standing' | 'verdict' | 'recordedAt' | 'head', unknown> | null;
+          }
+        ).review,
+    );
+  it.each(rows)('prints $name from one read, as --review picks it', async (row) => {
+    const answer = runOf(...row.steps);
+    const reads: string[] = [];
+    const got = await workstreamWith(JSON.stringify(answer), ['--review-note'], 200, reads);
+    expect(got.error).toBeNull();
+    const full = await reviewed(answer, '--review');
+    expect(JSON.parse(got.out)).toStrictEqual({
+      format: 1,
+      workstreamId: ASKED,
+      projectId: answer.projectId,
+      taskId: answer.taskId,
+      batchId: answer.batchId,
+      state: 'FAILED',
+      review:
+        full === null
+          ? null
+          : {
+              step: full.step,
+              standing: row.standing,
+              verdict: full.verdict,
+              recordedAt: full.recordedAt,
+              head: full.head,
+              summary: row.summary,
+            },
+    });
+    expect(full?.standing).toBe(row.standing);
+    expect(got.out).not.toContain(PRIVATE);
+    expect(reads).toEqual([`GET /workstreams/${ASKED}`]);
+  });
+
+  const whole = reviewStep({ result: verdictOf('approve', 3, PRIVATE) });
+  const broken = (result: object) =>
+    JSON.stringify(
+      runOf(reviewStep({ result: { ...verdictOf('approve', 3, PRIVATE), ...result } })),
+    );
+  const refused: { name: string; body: string; status?: number; error?: string }[] = [
+    { name: 'no steps field', body: JSON.stringify({ ...run, steps: undefined }) },
+    { name: 'no batch field', body: JSON.stringify({ ...runOf(whole), batchId: undefined }) },
+    { name: 'no start field', body: JSON.stringify(runOf({ ...whole, startedAt: undefined })) },
+    { name: 'no result field', body: JSON.stringify(runOf({ ...whole, result: undefined })) },
+    { name: 'no earlier field', body: JSON.stringify(runOf({ ...whole, earlier: undefined })) },
+    { name: 'a bad timestamp', body: broken({ at: PRIVATE }) },
+    { name: 'no summary', body: broken({ summary: undefined }) },
+    { name: 'an unknown verdict', body: broken({ verdict: PRIVATE }) },
+    { name: 'a cut-off answer', body: JSON.stringify(runOf(whole)).slice(0, -1) },
+    {
+      name: 'a refused read',
+      body: PRIVATE,
+      status: 403,
+      error: 'The 10db app could not answer the run read.',
+    },
+    { name: 'an unknown run', body: PRIVATE, status: 404, error: 'No run has that ID.' },
+  ];
+  it.each(refused)('answers $name in fixed words and prints nothing', async (row) => {
+    expect(await workstreamWith(row.body, ['--review-note'], row.status)).toEqual({
       error: row.error ?? UNREADABLE,
       out: '',
     });

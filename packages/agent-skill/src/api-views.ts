@@ -291,6 +291,38 @@ export const ImplementationRunView = WorkstreamSummaryDto.pick({
 });
 
 /**
+ * All `workstream --review-note` reads of a step's result. A summary is the one text it can print; `followUps`
+ * only says whether a rejection's blockers were filed, and no task or title of theirs is held.
+ */
+const ReviewNoteResultView = StepResult.pick({
+  summary: true,
+  verdict: true,
+  at: true,
+  head: true,
+}).extend({ followUps: z.array(z.object({})).optional() });
+
+/**
+ * All `workstream --review-note` reads of a run of `GET /workstreams/:id`: the daemon's own shape, with no
+ * defaults, so a reply missing what picks or dates a review is refused rather than read as another review or
+ * none.
+ */
+export const ReviewNoteRunView = WorkstreamSummaryDto.pick({
+  id: true,
+  taskId: true,
+  projectId: true,
+  batchId: true,
+  state: true,
+}).extend({
+  steps: z.array(
+    WorkstreamStep.pick({ role: true, status: true, startedAt: true }).extend({
+      shippedAtLimit: z.object({}).optional(),
+      result: ReviewNoteResultView.nullable(),
+      earlier: z.array(ReviewNoteResultView),
+    }),
+  ),
+});
+
+/**
  * All `workstream --review` reads of a step's result, and so all it can print: never the session that
  * recorded it or its summary. A key that is absent was not recorded.
  */

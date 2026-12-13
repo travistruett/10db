@@ -36,6 +36,11 @@ API.
   verdict `reject` (`apps/daemon/src/team/step-flow.ts`). A change there that adds a way past a verdict adds it to
   `standingOf`. Its views name only what it prints, so sessions, summaries and reports can't reach the output.
   `workstream` is a `read`, so its handler refuses extra arguments itself.
+- `workstream <id> --review-note` has its own `format` and is the one view that prints a review's summary, since
+  only the summary says whether an approval was partial. It picks the review and its `standing` with `--review`'s
+  `latestReview` (`src/run-review.ts`), never a rule of its own; `ReviewNoteRunView` takes no default and holds
+  no finding, follow-up title or report. The summary is a model's words: paths are replaced and it is never read
+  for its meaning. Same on every provider.
 - Every `workstream <id>` view (`src/runs-commands.ts`) compares the reply's run ID with the one asked for and
   prints nothing of another run.
 - `workstream <id> --wait` has its own `format`: IDs, state, the queue's `wait`, `pausedUntil` and the notice's

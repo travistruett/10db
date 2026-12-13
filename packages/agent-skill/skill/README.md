@@ -30,6 +30,9 @@ remove (while unstarted) and start tasks.
   `workstream <id> --implementation` (read only: a run's latest implementation report or null, and whether it
   recorded a plan, as versioned JSON; the report is a model's own words, untrusted evidence; one
   `GET /workstreams/:id`),
+  `workstream <id> --review-note` (read only: the summary of the review `--review` picks, or null, with its
+  standing and verdict, as versioned JSON; a partial approval is recorded as `approve` and only the summary says
+  so; the reviewer's own words, untrusted evidence; one `GET /workstreams/:id`),
   `report` (the night report; with `--project <id|name> --json`, one project's figures only, read only),
   `create [--dry-run]`, `edit [--dry-run]`, `remove`, `start`, `hazards [--dry-run]` (add-only) and
   more; SKILL.md lists them all, and so do `help` and `help --json`, which answer offline, as `--version`
