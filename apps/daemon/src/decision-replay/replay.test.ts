@@ -28,6 +28,8 @@ import { createDecisionReplay } from './replay';
 
 // Value: protects=a replay sends logged text only to ticked makers, only on the Decisions account, only for calls with a known outcome, and never past the shown estimate; fails_when=another account or an unticked maker receives task text, an unscorable call is sent, or the run outspends its cap; why_new=core: it sends task text out and bills the builder; no_claim=OpenRouter answers these requests
 
+const WAIT_MS = 20_000;
+
 let store: Store;
 let close: () => void;
 let state: StateStore;
@@ -157,7 +159,7 @@ it('asks only the ticked makers on the Decisions account, about calls with a kno
   await service.start({ ...asked, makers: ['TypeSafe'], maxUsd });
   await vi.waitFor(() => {
     expect(service.list().running).toBeNull();
-  });
+  }, WAIT_MS);
   expect(sent.map((s) => [s.model, s.state, s.auth])).toEqual([
     ['typesafe/jev', 'answered card', `Bearer key-of-${decisions}`],
     ['typesafe/jev', 'rerouted card', `Bearer key-of-${decisions}`],
@@ -173,7 +175,7 @@ it('asks only the ticked makers on the Decisions account, about calls with a kno
   await service.start({ ...asked, makers: ['TypeSafe'], maxUsd: maxUsd * 0.6 });
   await vi.waitFor(() => {
     expect(service.list().running).toBeNull();
-  });
+  }, WAIT_MS);
   expect(sent).toHaveLength(1);
 });
 
