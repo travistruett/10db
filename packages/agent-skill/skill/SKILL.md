@@ -73,6 +73,12 @@ per task. The builder works in big shifts and prefers fewer, larger landings.
 Ask before you rely on a command: the installed skill may be older than what you remember. `help`, `<command>
 --help` and `--version` answer from the installed files alone: no app, project, git or token, and no command runs.
 
+A command that can change something refuses a line it can't read as typed (an option it doesn't take, one given
+twice or without its value, a missing or extra argument) before anything is read or sent: it exits 1 with its
+usage line. `--dry-run` works only where the usage line shows it. A word of its own that starts `--`, or a dash
+and a letter, is read as an option, so put a note that mentions a flag in quotes:
+`answer <inboxId> <choice> "run it with --dry-run first"`.
+
 - `help` (or `--help`) lists every command with `read`, `action` (changes something) or `conditional` (reads
   unless its help says when it writes).
 - `help <command>` or `<command> --help` gives the signature and options. In `answer` and `retry`, `--help` inside

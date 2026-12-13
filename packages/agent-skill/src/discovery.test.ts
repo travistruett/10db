@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -69,6 +69,61 @@ async function ok(...args: string[]): Promise<string> {
 
 const listing = async (...args: string[]) => Listing.parse(JSON.parse(await ok(...args)));
 
+/**
+ * The running app, faked: its `daemon.json` and token in the built CLI's HOME, `answer` saying what each
+ * request gets, and every request kept in `calls`.
+ */
+async function fakeApp(answer: (call: string, response: ServerResponse) => void) {
+  const calls: { url: string; body: string }[] = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk: Buffer) => (body += chunk.toString()));
+    request.on('end', () => {
+      const url = `${request.method ?? ''} ${request.url ?? ''}`;
+      calls.push({ url, body });
+      answer(url, response);
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const address = z.object({ port: z.number() }).parse(server.address());
+  const appDir = appDirIn(home);
+  mkdirSync(appDir, { recursive: true });
+  writeFileSync(join(appDir, 'daemon.json'), JSON.stringify({ port: address.port }));
+  writeFileSync(join(appDir, AGENT_SKILL_TOKEN_FILE), 'fictional-token');
+  return {
+    calls,
+    close() {
+      server.close();
+      rmSync(appDir, { recursive: true });
+    },
+  };
+}
+
+/** A project as `GET /projects` answers it, as far as the CLI reads one. */
+const projectRow = (id: string, name: string) => ({
+  id,
+  name,
+  repoPath: `/Users/someone/${name}`,
+  areas: [],
+  hazards: [],
+  delivery: 'pr',
+  baseBranch: 'main',
+  landing: 'manual',
+  landingBranch: null,
+  accountId: null,
+  fallbackAccountId: null,
+  defaultRigor: null,
+  flakeQuarantineAfter: null,
+  gateCommand: null,
+  changedCheckCommand: null,
+  precheckCommand: null,
+  prTitlePrefix: null,
+  maxLanes: 2,
+  workspaceMode: null,
+  sandboxLoopback: null,
+  sandboxDocker: null,
+});
+
 describe('10db-task discovery, bundled, with no app, project or token', () => {
   // Value: protects=an agent can learn the installed CLI's commands and version offline; fails_when=help
   // needs the app, drops a registered command, or states a wrong signature or version; why_new=the CLI is
@@ -131,23 +186,12 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
   // app, or a free-text note that only mentions it is taken for a request for help; why_new=permissions: help
   // on start, create, answer or retry must not spend or write; no_claim=every command was tried.
   it('calls nothing when asked for help on an action, and keeps a note that mentions it', async () => {
-    const calls: { url: string; body: string }[] = [];
-    const server = createServer((request, response) => {
-      let body = '';
-      request.on('data', (chunk: Buffer) => (body += chunk.toString()));
-      request.on('end', () => {
-        calls.push({ url: `${request.method ?? ''} ${request.url ?? ''}`, body });
-        response.end(JSON.stringify({ id: 'inb_1', title: 'Which?' }));
-      });
+    const app = await fakeApp((_call, response) => {
+      response.end(JSON.stringify({ id: 'inb_1', title: 'Which?' }));
     });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    const address = z.object({ port: z.number() }).parse(server.address());
+    const { calls } = app;
     // A well-formed id, so a retry that isn't taken for help gets as far as the app.
     const run = 'ws_01a00000-0000-7000-8000-000000000001';
-    const appDir = appDirIn(home);
-    mkdirSync(appDir, { recursive: true });
-    writeFileSync(join(appDir, 'daemon.json'), JSON.stringify({ port: address.port }));
-    writeFileSync(join(appDir, AGENT_SKILL_TOKEN_FILE), 'fictional-token');
     try {
       for (const args of [
         ['start', 'tsk_1', '--help'],
@@ -174,10 +218,143 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
         { url: 'POST /inbox/inb_1/answer', body: '{"choice":"Keep","note":"see --help"}' },
       ]);
     } finally {
-      server.close();
-      rmSync(appDir, { recursive: true });
+      app.close();
     }
   });
+
+  // Value: protects=an unsupported or mistyped argument never starts, ships, abandons or writes;
+  // fails_when=the bundled CLI sends any request for an unsupported, duplicate, missing or extra argument, or
+  // stops sending a valid call; why_new=escaped bug and permissions core: --dry-run on
+  // start/ship/abandon/retry/answer performed the action; no_claim=the daemon's handling of valid calls.
+  it('refuses an argument a mutating command does not take before anything is sent', async () => {
+    const task = 'tsk_01a00000-0000-7000-8000-000000000001';
+    const batch = 'bat_01a00000-0000-7000-8000-000000000001';
+    const run = 'ws_01a00000-0000-7000-8000-000000000001';
+    const project = 'prj_01a00000-0000-7000-8000-000000000001';
+    const decision = 'dec_01a00000-0000-7000-8000-000000000001';
+    const input = (name: string, content: unknown): string => {
+      const path = join(root, name);
+      writeFileSync(path, typeof content === 'string' ? content : JSON.stringify(content));
+      return path;
+    };
+    const draft = input('draft.json', {
+      title: 'A task',
+      why: 'It matters.',
+      acceptanceCriteria: ['It works.'],
+    });
+    const first = input('first.txt', 'one');
+    const second = input('second.txt', 'two');
+    const manifest = input('manifest.json', { suites: [], gaps: [] });
+    const evals = {
+      commit: null,
+      assessedAt: null,
+      assessment: { state: 'idle', reason: null },
+      suites: [],
+      unlinked: [],
+      gaps: null,
+      callSites: [],
+      drift: null,
+    };
+    const app = await fakeApp((call, response) => {
+      const reads: Record<string, unknown> = {
+        'GET /projects': [projectRow(project, 'widgets')],
+        [`GET /projects/${project}/tasks`]: [],
+        'GET /kinds': [],
+        [`PUT /projects/${project}/evals/manifest`]: { ok: true, evals },
+      };
+      // Every action is answered by one object holding what each command reads back.
+      const acted = { id: run, title: 'A thing', taskId: task, taskTitle: 'A task' };
+      const rest = { projectId: project, state: 'queued', name: 'file', size: 3, description: 'x' };
+      response.end(JSON.stringify(reads[call] ?? { ...acted, ...rest }));
+    });
+    try {
+      const invalid = [
+        ['start', task, '--dry-run'],
+        ['start', task, 'extra'],
+        ['start', task, '--version'],
+        ['next', task, '--json'],
+        ['hold', task, '--unknown'],
+        ['ship', batch, '--dry-run'],
+        ['abandon', batch, '--dry-run'],
+        ['cancel', run, '--dry-run'],
+        ['close', task, '--release-dependents', '--release-dependents'],
+        ['remove', task, '--release-dependents', '--release-dependents'],
+        ['move', task, 'state', 'extra'],
+        ['join', task, batch, '--dry-run'],
+        ['answer', 'inb_1', '--dry-run'],
+        ['answer', 'inb_1', 'Keep', '--dry-run'],
+        ['answer', 'inb_1', 'Keep', '--', 'note'],
+        ['answer', 'inb_1'],
+        ['retry', run, '--dry-run'],
+        ['retry', run, '---dry-run'],
+        ['create', project, draft, '--attach', first, '--dryrun'],
+        ['create', project, draft, '--attach'],
+        ['create', project, draft, '--dry-run', '--dry-run'],
+        ['create', project, draft, 'extra'],
+        ['create', project],
+        ['edit', task, '--attach', first, '--force'],
+        ['edit', task, '--attach', '--dry-run'],
+        ['edit', task, draft, 'extra', '--attach', first],
+        ['goal', project, first, '--dryrun'],
+        ['plan-import', project, first, '--dryrun'],
+        ['decision', project, first, '--dryrun'],
+        ['principle', project, first, '--dryrun'],
+        ['supersede', decision, first, '--dryrun'],
+        ['hazards', project, first, '--dryrun'],
+        ['quarantine', project, '3', 'extra'],
+        ['evals', project, manifest, '--dry-run'],
+        ['eval-run', project, 'suite', '--cap', '1', '--cap', '2'],
+        ['report', '--save', '--dry-run'],
+        ['report', '--save', '--since', '-n'],
+      ];
+      const wrong = [];
+      for (const args of invalid) {
+        const before = app.calls.length;
+        const ran = await cli(...args);
+        const sent = app.calls.slice(before).map((c) => c.url);
+        const refused = ran.code === 1 && ran.stdout === '' && ran.stderr.includes('usage: ');
+        if (!refused || sent.length > 0)
+          wrong.push({ args: args.join(' '), code: ran.code, sent, stderr: ran.stderr });
+      }
+      expect(wrong).toEqual([]);
+
+      const sentBy = async (...args: string[]) => {
+        app.calls.length = 0;
+        await ok(...args);
+        return app.calls.map((c) => c.url);
+      };
+      expect(await sentBy('start', task)).toEqual([`POST /tasks/${task}/start`]);
+      expect(await sentBy('ship', batch)).toEqual([`POST /batches/${batch}/ship`]);
+      expect(
+        await sentBy('create', project, draft, '--attach', first, '--dry-run', '--attach', second),
+      ).toEqual(['GET /projects', `GET /projects/${project}/tasks`, 'GET /kinds']);
+      expect(await sentBy('edit', task, '--attach', first, '--attach', second)).toEqual([
+        `POST /tasks/${task}/attachments?name=first.txt`,
+        `POST /tasks/${task}/attachments?name=second.txt`,
+      ]);
+      // A flag inside one argument is prose, not an option.
+      await sentBy('answer', 'inb_1', 'Keep', 'explain --dry-run later');
+      expect(app.calls).toEqual([
+        {
+          url: 'POST /inbox/inb_1/answer',
+          body: '{"choice":"Keep","note":"explain --dry-run later"}',
+        },
+      ]);
+      await sentBy('retry', run, 'the fix for --dry-run landed');
+      expect(app.calls).toEqual([
+        {
+          url: `POST /workstreams/${run}/retry`,
+          body: '{"note":"the fix for --dry-run landed"}',
+        },
+      ]);
+      expect(await sentBy('evals', project, manifest)).toEqual([
+        `PUT /projects/${project}/evals/manifest`,
+      ]);
+    } finally {
+      app.close();
+    }
+    // A process for each row, which a loaded runner spawns slowly.
+  }, 60_000);
 
   // Value: protects=a harness reads one project's night without another's data; fails_when=a repeated
   // date is silently resolved, a scoped read writes, or it prints another project's or machine-wide
@@ -256,48 +433,19 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
       path: null,
     };
     const projects = [
-      [mine, 'widgets'],
-      [theirs, other],
-      [idle, 'idle'],
-    ].map(([id, name]) => ({
-      id,
-      name,
-      repoPath: `/Users/someone/${String(name)}`,
-      areas: [],
-      hazards: [],
-      delivery: 'pr',
-      baseBranch: 'main',
-      landing: 'manual',
-      landingBranch: null,
-      accountId: null,
-      fallbackAccountId: null,
-      defaultRigor: null,
-      flakeQuarantineAfter: null,
-      gateCommand: null,
-      changedCheckCommand: null,
-      precheckCommand: null,
-      prTitlePrefix: null,
-      maxLanes: 2,
-      workspaceMode: null,
-      sandboxLoopback: null,
-      sandboxDocker: null,
-    }));
-    const calls: string[] = [];
+      projectRow(mine, 'widgets'),
+      projectRow(theirs, other),
+      projectRow(idle, 'idle'),
+    ];
     let reportStatus = 200;
-    const server = createServer((request, response) => {
-      calls.push(`${request.method ?? ''} ${request.url ?? ''}`);
-      if (request.url === '/projects') response.end(JSON.stringify(projects));
+    const app = await fakeApp((call, response) => {
+      if (call === 'GET /projects') response.end(JSON.stringify(projects));
       else {
         response.statusCode = reportStatus;
         response.end(JSON.stringify(report));
       }
     });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    const address = z.object({ port: z.number() }).parse(server.address());
-    const appDir = appDirIn(home);
-    mkdirSync(appDir, { recursive: true });
-    writeFileSync(join(appDir, 'daemon.json'), JSON.stringify({ port: address.port }));
-    writeFileSync(join(appDir, AGENT_SKILL_TOKEN_FILE), 'fictional-token');
+    const sent = () => app.calls.map((c) => c.url);
     const refused = async (...args: string[]) => {
       const ran = await cli('report', ...args);
       expect({ args, code: ran.code, stdout: ran.stdout }).toEqual({ args, code: 1, stdout: '' });
@@ -321,10 +469,10 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
         [...scoped, 'extra'],
       ])
         await refused(...args);
-      expect(calls).toEqual([]);
+      expect(sent()).toEqual([]);
 
       const byName = await ok('report', ...scoped, '--since', '2026-12-12');
-      expect(calls).toEqual(['GET /projects', 'GET /night-report?since=2026-12-12']);
+      expect(sent()).toEqual(['GET /projects', 'GET /night-report?since=2026-12-12']);
       expect(JSON.parse(byName)).toMatchObject({
         format: 1,
         ...window,
@@ -349,15 +497,14 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
       expect(await refused('--json', '--project', 'absent')).toContain('No project absent');
 
       expect(await ok('report')).toBe(`# ${other}\n`);
-      calls.length = 0;
+      app.calls.length = 0;
       await ok('report', '--save', '--until', '2026-12-13');
-      expect(calls).toEqual(['GET /night-report?until=2026-12-13&save=true']);
+      expect(sent()).toEqual(['GET /night-report?until=2026-12-13&save=true']);
 
       reportStatus = 500;
       expect(await refused(...scoped)).toContain('500');
     } finally {
-      server.close();
-      rmSync(appDir, { recursive: true });
+      app.close();
     }
   });
 

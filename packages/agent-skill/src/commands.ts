@@ -30,6 +30,7 @@ import {
   TaskOwnerView,
   TaskView,
 } from './api-views';
+import { checkArguments } from './command-arguments';
 import { usageOf, type CommandName } from './command-specs';
 import { FileBody, type Api } from './connection';
 import { inboxCommand, inboxItemCommand, taskCommand } from './detail-commands';
@@ -862,5 +863,6 @@ export async function runCommand(argv: readonly string[], deps: CommandDeps): Pr
   const [name, ...rest] = argv;
   if (name === undefined) throw new UnknownCommandError(USAGE);
   if (!isCommandName(name)) throw unknownCommand(name);
+  checkArguments(name, rest);
   await COMMANDS[name](rest, deps);
 }
