@@ -116,6 +116,8 @@ export function recordPassPullRequest(
   batch: BatchDto,
   passId: PassId,
   next: PullRequestStatusDto,
+  /** A later run passed every failure GitHub lists, so none stands even while checks run. */
+  recovered = false,
 ): void {
   const pass = getPass(write.tx, passId);
   const url = batch.prUrl ?? '';
@@ -155,8 +157,12 @@ export function recordPassPullRequest(
     });
     return;
   }
-  // Right after a push GitHub can list no checks until the new runs appear: only a pass or a merge
-  // says the failing checks are gone.
-  if (next.checks === PullRequestChecks.Passing || next.state === PullRequestState.Merged)
+  // Right after a push GitHub can list no checks until the new runs appear: only a pass, a merge or a
+  // later run that passed says the failing checks are gone.
+  if (
+    recovered ||
+    next.checks === PullRequestChecks.Passing ||
+    next.state === PullRequestState.Merged
+  )
     clearPassNotice(write, passId, PASS_CHECKS_NOTICE);
 }
