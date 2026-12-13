@@ -127,7 +127,7 @@ describe('a required check that fails once on a head', () => {
     await begin(first);
     expect(h.gh.reruns).toEqual(['1']);
 
-    h.gh.setRequiredChecks(prUrl, { state: 'passing', failing: [], pending: [], cancelled: [] });
+    reads(prUrl, [job('build', '78')]);
     rollup(prUrl, 'SUCCESS');
     await round(first);
     expect(fixBatches(root)).toEqual([]);
@@ -150,6 +150,141 @@ describe('a required check that fails once on a head', () => {
     await begin(watcher());
     expect(h.gh.reruns).toEqual(['1']);
     expect(fixBatches(root)).toHaveLength(1);
+  });
+});
+
+/** A read with nothing failing: `passed` is all GitHub shows as passed, `pending` what still runs. */
+function reads(
+  prUrl: string,
+  passed: RequiredCheckJobDto[],
+  pending: RequiredCheckJobDto[] = [],
+): void {
+  const state = pending.length > 0 ? 'pending' : 'passing';
+  h.gh.setRequiredChecks(prUrl, { state, failing: [], pending, cancelled: [], passed });
+}
+
+const sibling = job('lint', '81');
+const flakes = (name: string) => h.notices().filter((n) => n.key === `flaky-check:${name}`);
+const rerunNotice = (root: BatchDto) =>
+  getBatch(h.store.db, root.id).notices.find((n) => n.key.startsWith('checks-failed-rerun:'));
+const rounds = async (w: PrWatch, count: number): Promise<void> => {
+  for (let i = 0; i < count; i++) await round(w);
+};
+/** Rounds of `INTERVAL` that take the clock past the minutes a rerun gets (`CHECKS_START_MS`). */
+const PAST_DEADLINE = 6;
+
+/**
+ * The aggregate `ci-ok` fails and is run again, then GitHub lists only its sibling, then a new shard
+ * pending, across a restart and past the deadline: at no point has `ci-ok` passed.
+ */
+async function aggregateGoesMissing(): Promise<{ root: BatchDto; w: PrWatch }> {
+  const { batch: root } = await shipped(h);
+  const prUrl = root.prUrl ?? '';
+  const unconfirmed = (tone: string, words: string): void => {
+    expect(flakes('ci-ok')).toEqual([]);
+    expect(rerunNotice(root)).toMatchObject({ tone });
+    expect(rerunNotice(root)?.line).toContain('ci-ok');
+    expect(rerunNotice(root)?.line).toContain(words);
+    expect(h.gh.reruns).toEqual(['1']);
+    expect(fixBatches(root)).toEqual([]);
+  };
+  h.gh.setRequiredChecks(prUrl, {
+    state: 'failing',
+    failing: [job('ci-ok', '76')],
+    pending: [],
+    cancelled: [],
+    passed: [sibling],
+  });
+  const first = watcher();
+  await begin(first);
+  reads(prUrl, [sibling]);
+  await round(first);
+  unconfirmed('info', 'not confirmed');
+  reads(prUrl, [sibling], [job('backend', '82')]);
+  await round(first);
+  unconfirmed('info', 'not confirmed');
+  await first.stop();
+
+  const w = watcher();
+  await begin(w);
+  unconfirmed('info', 'not confirmed');
+  reads(prUrl, [sibling]);
+  await rounds(w, PAST_DEADLINE);
+  unconfirmed('warning', 'unconfirmed');
+  return { root, w };
+}
+
+describe('a rerun check GitHub has shown no result for', () => {
+  it('is never counted as passed, and its real failure then starts one fix', async () => {
+    const { root, w } = await aggregateGoesMissing();
+    const prUrl = root.prUrl ?? '';
+    fails(prUrl, job('ci-ok', '78'));
+    h.gh.setJobLog('78', { kind: 'ready', log: 'boom\n' });
+    await rounds(w, 2);
+    await w.stop();
+    await begin(watcher());
+    expect(fixBatches(root)).toHaveLength(1);
+    expect(h.gh.reruns).toEqual(['1']);
+    expect(rerunNotice(root)?.line).toContain('failed again');
+    expect(flakes('ci-ok')).toEqual([]);
+  });
+
+  it.each([{ merged: false }, { merged: true }])(
+    'counts its own pass once when it arrives, merged by then: $merged',
+    async ({ merged }) => {
+      const { root, w } = await aggregateGoesMissing();
+      const prUrl = root.prUrl ?? '';
+      reads(prUrl, [sibling, job('ci-ok', '78')]);
+      if (merged) h.gh.setState(prUrl, 'MERGED');
+      await rounds(w, 2);
+      await w.stop();
+      await begin(watcher());
+      expect(flakes('ci-ok')).toHaveLength(1);
+      expect(rerunNotice(root)?.line).toContain('passed when 10db ran it again');
+      expect(h.gh.reruns).toEqual(['1']);
+      expect(fixBatches(root)).toEqual([]);
+    },
+  );
+
+  it('that is then cancelled is run no more on the head, and a new head starts over', async () => {
+    const { root, w } = await aggregateGoesMissing();
+    const prUrl = root.prUrl ?? '';
+    h.gh.setRequiredChecks(prUrl, {
+      state: 'cancelled',
+      failing: [],
+      pending: [],
+      cancelled: [job('ci-ok', '78')],
+      passed: [sibling],
+    });
+    await rounds(w, PAST_DEADLINE);
+    // The cancelled-check flow asks once more, and only once.
+    expect(h.gh.reruns).toEqual(['1', '1']);
+    expect(flakes('ci-ok')).toEqual([]);
+
+    h.gh.setHead(prUrl, 'b'.repeat(40));
+    fails(prUrl, job('ci-ok', '90'));
+    await rounds(w, 1);
+    expect(h.gh.reruns).toEqual(['1', '1', '1']);
+    expect(rerunNotice(root)?.key).toBe(`checks-failed-rerun:${'b'.repeat(40)}`);
+    expect(fixBatches(root)).toEqual([]);
+  });
+});
+
+describe('a required check 10db did not run again', () => {
+  it('counts as flaky only once GitHub shows it passed, not while it is absent', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    // A commit status has no Actions job, so 10db never reruns it.
+    const status = job('ci/status', null);
+    fails(prUrl, status);
+    const w = watcher();
+    await begin(w);
+    reads(prUrl, [sibling]);
+    await rounds(w, 2);
+    expect(flakes('ci/status')).toEqual([]);
+    reads(prUrl, [sibling, status]);
+    await rounds(w, 2);
+    expect(flakes('ci/status')).toHaveLength(1);
   });
 });
 
