@@ -25,6 +25,9 @@ API.
 - `httpApi` sends `x-10db-answerer: agent` with the skill's version on every call. The daemon holds the skill's token
   as the `agent_skill` principal, an agent's whatever headers it sends (`apps/daemon/src/api/answerer.ts`,
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
+- `context --require-match` (`src/context-target.ts`) has asked only for `GET /projects` when it refuses, in fixed
+  words: a new read `context` makes goes after `requireOneProject`. Plain `context` still lists every project when
+  none matches. `context`, `goals`, `batches` and `workstreams` refuse unknown and repeated words themselves.
 - `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless given `--save` (`src/runs-commands.ts`); `retry` writes, through the
   daemon's own retry, which refuses a run that can't be retried. None branches on the account's provider.
 - `workstream <id> --review` (`src/run-review.ts`) prints the newest review verdict on a run and its `standing`,
@@ -33,12 +36,23 @@ API.
   verdict `reject` (`apps/daemon/src/team/step-flow.ts`). A change there that adds a way past a verdict adds it to
   `standingOf`. Its views name only what it prints, so sessions, summaries and reports can't reach the output.
   `workstream` is a `read`, so its handler refuses extra arguments itself.
+- `workstream <id> --review-note` has its own `format` and is the one view that prints a review's summary, since
+  only the summary says whether an approval was partial. It picks the review and its `standing` with `--review`'s
+  `latestReview` (`src/run-review.ts`), never a rule of its own; `ReviewNoteRunView` takes no default and holds
+  no finding, follow-up title or report. The summary is a model's words: paths are replaced and it is never read
+  for its meaning. Same on every provider.
 - Every `workstream <id>` view (`src/runs-commands.ts`) compares the reply's run ID with the one asked for and
   prints nothing of another run.
 - `workstream <id> --wait` has its own `format`: IDs, state, the queue's `wait`, `pausedUntil` and the notice's
   tone and line, from the one single-run read. `WaitRunView` takes no default, so a missing or malformed field
   fails rather than reading as no wait, and every refusal is fixed words. A wait's target is `wait.on` alone,
   never worked out from a line, a notice or a step. Same on every provider.
+- `workstream <id> --implementation` has its own `format`: IDs, state, `hasPlan` and the report's summary, time,
+  attempt and `current`, or `report: null`, from the same read and with the same fixed-word refusals as `--wait`.
+  Which report is the latest and whether it is current are contracts' `implementationReportFor`, and `hasPlan` is
+  contracts' `planOf`, never a rule of the CLI's. A plan or a verdict is never printed as a report, and no plan
+  text is printed. The summary is a model's words: paths are replaced and it is never read for its meaning. Same
+  on every provider.
 - `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s
   `machine`. It decides from typed fields: an `update_hold` line is a hold only while `GET /admission` says
   `updateHold`, a missing reading makes `holding` null, and every other status line but the admission's is a
@@ -68,6 +82,8 @@ API.
   view naming only what it prints, so a project's commands and account can't reach its output, and it never writes.
   `--preview` (`src/pages-preview.ts`) chooses its routes with contracts' `selectPictureRoutes` and
   `keptReportedRoutes`, the daemon's own, and only explains what they chose. `--file` is judged by spelling alone.
+  `--task` reads that one task's areas (`readOwnTask`) into the same preview, and every refusal of its two
+  reads is fixed words: no server text, and nothing of a task or another project.
 - `pictures` (`src/pictures-command.ts`) reads `GET /tasks/:taskId/picture-summary`, the only picture route the
   skill's token reaches (`apps/daemon/src/api/agent-skill-access.ts`). It takes one exact `TaskId`, calls
   `deps.api` itself rather than `call` (which echoes zod messages and server bodies), and prints only what the
@@ -92,6 +108,15 @@ API.
 - `task --progress` (`src/task-progress.ts`) has its own `format`: IDs, states and holds from one `GET /tasks/:id`,
   never a title or other text, and fixed words for every failure. It passes on the daemon's unmet dependencies and
   latest run; it never works out for itself whether a prerequisite has landed. Same on every provider.
+- `task --board` (`src/task-board.ts`) has its own `format`: `GET /tasks/:id` for the project, then that list with
+  `?taskIds=`. A settled row's counts and holds are null, never zero. Its text loses local paths and URLs. Same on
+  every provider.
+- `tasks` (`src/tasks-command.ts`) has its own `format`: one `GET /projects`, one task list (`?history=all` only
+  with `--all`), rows parsed by contracts' `TaskRowDto`. `rowsOf` first reads what that shape drops: a row naming
+  another project, or a settled row not done, refuses the list. The list never holds a cancelled task, so no help
+  or guide may say `--all` shows one. It matches the title alone, literally, and prints only the
+  fields `matchOf` names. It parses its own line before it calls the app, and every refusal is fixed words.
+  `apps/daemon/test/agent-skill-tasks.test.ts` runs it against the real daemon. Same on every provider.
 - `linked` (`src/linked-command.ts`) prints JSON with its own `format`. A task's `external` kind and id are the
   only match, never a title, dependency or URL in text. It reads the project's whole task list once, however many
   keys, and prints only after every read answers: a missing link is `found: false`, a failed read exits 1 with no

@@ -2,7 +2,7 @@
 
 - `pictures/`'s browser (`decisions/2026-11-10-task-pictures-come-from-a-pinned-chromium-and-stay-on-the-mac.md`): only
   `pictures/playwright.ts`, `pictures/playwright-camera.ts`, `pictures/story-player.ts` and `lane-browser/playwright-driver.ts` touch `playwright-core`, and only `playwright.ts`
-  loads it at runtime (a dynamic import). The browser is Chrome for Testing's headless shell at `BROWSER_PIN`
+  loads it (a dynamic import). The browser is Chrome for Testing's headless shell at `BROWSER_PIN`
   (`browser-pin.ts`), which must be the build the pinned `playwright-core`'s `browsers.json` names (a test fails
   when they part); it is fetched, checked and locked down by `environment/pinned-install.ts` (`PinnedRelease`,
   `extractZipWithTar`). `browser-host.ts` launches it on first use with the renderer sandbox on, `HOME` and
@@ -116,9 +116,9 @@
   its after: `none` (with a `why`: no app address, no page named, no capture recorded), `wait` (an After capture of it, verdict included, is queued or running), `later` (a local copy not yet shipped) or
   `skipped` with the reason (a separate copy, the recorded sign-in failure, a refused browser); the Linear `ended` and
   landing comments and the Slack post read it, and the Linear reporter waits on `wait`.
-  Each answer also carries a `cause` from contracts' closed `OutlookCause`, one per branch of `outlook`, set where
-  the branch answers and never read from the reason's words; `not_known` is the last branch, where nothing still
-  held says why (a failed capture's cause is in memory and gone after a restart). A new branch adds its own cause.
+  Each answer carries a `cause` from contracts' closed `OutlookCause`, one per branch of `outlook`, set where
+  the branch answers, never read from the reason's words; `not_known` is the last branch, where nothing held
+  says why (a failed capture's cause is in memory, gone after a restart). A new branch adds its own cause.
   A failed capture is `memory_refused` on typed evidence (`noRoom`, an ended wait for room), else `capture_failed`.
   The 10db-task skill's `pictures` read (`delivery/picture-summary.ts`) sends the cause and never the reason.
 - The broken preview (Workbench spec §8.2, §8.4,

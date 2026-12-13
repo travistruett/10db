@@ -1,4 +1,5 @@
 import { TaskDto } from '@10db/contracts';
+import type { z } from 'zod';
 import type { CommandDeps } from './commands';
 import { AppUnreachableError, TendbError } from './errors';
 
@@ -35,11 +36,12 @@ function refusalOf(e: TendbError, id: string): TendbError {
   }
 }
 
-/**
- * Prints why one task waits and which run is its latest, as JSON: IDs, the daemon's states and its hold for
- * each unmet dependency. It reads only, and never prints a title or any other text of a task.
- */
-export async function printTaskProgress(id: string, deps: CommandDeps): Promise<void> {
+/** The fields of one task that `view` names, from an answer for that task; every refusal is fixed words. */
+export async function readOwnTask<View extends { id: string }>(
+  id: string,
+  deps: CommandDeps,
+  view: z.ZodType<View>,
+): Promise<View> {
   let raw: unknown;
   try {
     raw = await deps.api('GET', `/tasks/${id}`);
@@ -47,14 +49,23 @@ export async function printTaskProgress(id: string, deps: CommandDeps): Promise<
     if (e instanceof TendbError) throw refusalOf(e, id);
     throw e;
   }
-  const task = ProgressView.safeParse(raw);
+  const task = view.safeParse(raw);
   if (!task.success || task.data.id !== id) throw new TendbError(UNREADABLE);
-  const { projectId, workstreamId, status, boardStatus, dependsOn, unmetDependencies } = task.data;
+  return task.data;
+}
+
+/**
+ * Prints why one task waits and which run is its latest, as JSON: IDs, the daemon's states and its hold for
+ * each unmet dependency. It reads only, and never prints a title or any other text of a task.
+ */
+export async function printTaskProgress(id: string, deps: CommandDeps): Promise<void> {
+  const task = await readOwnTask(id, deps, ProgressView);
+  const { projectId, workstreamId, status, boardStatus, dependsOn, unmetDependencies } = task;
   deps.out(
     JSON.stringify(
       {
         format: 1,
-        taskId: task.data.id,
+        taskId: task.id,
         projectId,
         workstreamId,
         status,
