@@ -34,7 +34,7 @@ node $T workstream <workstreamId>        # one run: state, step, last failure, w
 node $T workstream <workstreamId> --review  # its latest recorded review and findings, as JSON; reads only
 node $T batches <projectId|name>         # a project's batches: state, branch, PR, failure, notices
 node $T overview <projectId|name>        # one project now, as JSON: runs, batches needing someone, Inbox ids, holds; reads only
-node $T batch <projectId|name> <batchId> # one batch, however old, as JSON: PR, checks, CI fixes; reads only
+node $T batch <projectId|name> <batchId> [--runs] # one batch, however old, as JSON: PR, checks, CI fixes (--runs: and all its runs); reads only
 node $T retry <workstreamId> [note]      # retry a failed run; the note says what changed
 node $T status [--json]                  # what holds new work (load, disk, memory, lanes, drain) and why
 node $T report [--since <date>] [--until <date>] [--save]  # the night report: verified landings per root outcome, cost, binding constraint
@@ -279,6 +279,45 @@ instead of guessing.
   }
   ```
 
+- **Follow every run of one batch with `batch <project> <batchId> --runs`**, ended ones included, however old. It
+  adds `format` and `runs` to the object above, oldest run first:
+
+  ```
+  $ node $T batch prj_… bat_… --runs
+  {
+    "readAt": "2026-12-12T09:00:00.000Z",
+    "limits": "…",
+    "project": { "id": "prj_…", "name": "widgets" },
+    "format": 1,
+    "batch": { "id": "bat_…", "state": "OPEN" },
+    "runs": [
+      {
+        "taskId": "tsk_…",
+        "taskTitle": "…",
+        "workstreamId": "ws_…",
+        "batchId": "bat_…",
+        "state": "DONE",
+        "step": { "number": 3 },
+        "wait": null,
+        "notice": null,
+        "pausedUntil": null,
+        "lastActivityAt": "2026-12-12T08:40:00.000Z",
+        "attempt": 0,
+        "createdAt": "2026-12-12T08:00:00.000Z",
+        "updatedAt": "2026-12-12T08:40:00.000Z"
+      }
+    ]
+  }
+  $ node $T workstream ws_…             # a run: what it waits for, or why it failed
+  $ node $T workstream ws_… --review    # its latest recorded review
+  ```
+
+  Each run of a task started again is listed, and a retried run keeps its ID (`attempt` counts its tries since
+  it started or was last retried). A CI fix is a batch of its own: take its ID from `batch.fixes` and ask it. An
+  empty `runs` means the batch has none; a failed read prints nothing. The batch and its runs are separate reads,
+  so an open batch can change between them. A `DONE` run, or a stored `pr.state`, does not prove the work landed:
+  ask GitHub.
+
 - **Last known or live.** Everything is what 10db had recorded, not a live read of GitHub. `readAt` is when you
   asked 10db; `pr.checkedAt` is when 10db last read the pull request, so say "failing as of 08:58", never just
   "failing". Only the latest reading is kept. `pr.state: "unknown"` means the latest read failed, at
@@ -303,8 +342,10 @@ instead of guessing.
   A **verified landing** is about checks on the landed change: required checks or an auto-merge for a pull request, 10db's own checks for direct delivery. It does not show that the change works in production or that every criterion of a Linear issue was reviewed, and nothing is polled from GitHub for this read.
 
 - **Find a run's id** from `start` (it prints it for a direct start) or `workstreams --project <project>`. The list
-  shows active runs; `--all` adds finished ones in the list's window. A run's line is its id, state, task, batch
-  (`-` in direct delivery), step, failure kind and title.
+  shows active runs; `--all` adds recent history, not all of it: the latest run of each task the project lists
+  (open tasks and the 50 newest finished), so an older run or an earlier try is missing. For every run of one
+  batch use `batch <project> <batchId> --runs`. A run's line is its id, state, task, batch (`-` in direct
+  delivery), step, failure kind and title.
 - **Read a failure** with `workstream <id>`: `failure` has the kind and the reason, `waiting` what a queued run
   waits for, `notice` any other line the Board shows on it.
 - **Read the findings behind a review** with `workstream <id> --review`, instead of guessing from the failure
@@ -419,7 +460,7 @@ $ node $T task tsk_… --progress
   "unmetDependencies": [{ "taskId": "tsk_…", "hold": "unlanded" }]
 }
 $ node $T workstream ws_…                 # that run; its batchId, when not null, is the batch to read
-$ node $T batch prj_… bat_…
+$ node $T batch prj_… bat_… --runs       # and every run beside it
 $ node $T task tsk_… --progress           # the same question of a prerequisite that holds it
 ```
 

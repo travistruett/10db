@@ -10,6 +10,7 @@ import {
   FixBatchKind,
   InboxItemDto,
   InboxKind,
+  LIST_SETTLED_WINDOW,
   mintId,
   ProjectDto,
   PullRequestChecks,
@@ -18,6 +19,7 @@ import {
   RequiredChecksState,
   StatusDto,
   TaskDto,
+  TaskStatus,
   Urgency,
   WorkstreamState,
   type BatchId,
@@ -30,6 +32,7 @@ import {
   patchBatch,
   recordPullRequestStatus,
   setBatchNotice,
+  setTaskStatus,
   transitionBatch,
   transitionWorkstream,
 } from '@10db/db';
@@ -681,5 +684,139 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
 
     await daemon.stop();
     expect(await refused('overview', alpha.id)).toContain('10db');
+  });
+});
+
+const BatchRuns = Lookup.extend({
+  format: z.literal(1),
+  readAt: z.iso.datetime(),
+  limits: z.string(),
+  runs: z.array(z.object({ workstreamId: z.string(), state: z.string() }).loose()),
+});
+
+async function batchRuns(ref: string, id: string) {
+  const out = await cli('batch', ref, id, '--runs');
+  expect(out.stderr).toBe('');
+  expect(out.stdout).not.toContain(home.path);
+  return BatchRuns.parse(JSON.parse(out.stdout));
+}
+
+/** A run walked to Done, as a lane leaves one. */
+function done(taskId: TaskId, batchId: BatchId) {
+  const id = queue(taskId, batchId);
+  for (const to of [
+    WorkstreamState.Starting,
+    WorkstreamState.Running,
+    WorkstreamState.Verifying,
+    WorkstreamState.Done,
+  ])
+    daemon.state.write((ctx) => transitionWorkstream(ctx, id, { to, fence: null }));
+  return id;
+}
+
+const finish = (taskId: TaskId) => {
+  daemon.state.write((ctx) => {
+    setTaskStatus(ctx, taskId, TaskStatus.Done);
+  });
+};
+
+describe('10db-task batch --runs, bundled, against the real daemon', () => {
+  // Value: protects=every run of one batch of one project is listed, however old, and nothing else;
+  // fails_when=the run list's window drops an old member, another batch's, fix's or project's run is listed,
+  // or a bad request prints a list; why_new=project scoping of the skill's token (permissions, core);
+  // no_claim=the reads are one snapshot of an open batch.
+  it('lists one batch’s runs, old and recent, and no other batch’s', async () => {
+    const alpha = await createProject('alpha');
+    const beta = await createProject('beta');
+
+    const followed = openBatch(alpha, 'Followed');
+    const old = await createTask(alpha, `Finished long ago ${home.path}/notes`);
+    const oldRun = done(old, followed);
+    finish(old);
+    // Enough newer finished tasks to push that one out of the run list's recent history.
+    for (let i = 0; i < LIST_SETTLED_WINDOW; i += 1)
+      finish(await createTask(alpha, `Later ${String(i)}`));
+    const retried = await createTask(alpha, 'Started twice');
+    const firstTry = queue(retried, followed);
+    daemon.state.write((ctx) =>
+      transitionWorkstream(ctx, firstTry, { to: WorkstreamState.Cancelled, fence: null }),
+    );
+    const secondTry = queue(retried, followed);
+
+    const other = openBatch(alpha, 'Another batch');
+    const otherRun = queue(await createTask(alpha, 'Elsewhere'), other);
+    // Merged, so its done tasks count as settled history and can leave the window.
+    const fix = openBatch(alpha, 'CI fix', shippedAs(followed, 1, PullRequestState.Merged));
+    const fixRun = queue(await createTask(alpha, 'Repair'), fix);
+    const empty = openBatch(alpha, 'Nothing in it');
+    const betaBatch = openBatch(beta, 'Beta work');
+    const betaRun = queue(await createTask(beta, 'Beta only'), betaBatch);
+
+    const Ids = z.array(z.object({ id: z.string() }));
+    const listed = async (query: string) =>
+      (await api.get(`/workstreams${query}`, Ids)).map((run) => run.id);
+    expect(await listed('?active=false')).not.toContain(oldRun);
+    expect(await listed(`?active=false&batchId=${followed}`)).toEqual([
+      oldRun,
+      firstTry,
+      secondTry,
+    ]);
+    expect(await listed(`?batchId=${followed}`)).toEqual([secondTry]);
+    expect(await listed(`?active=false&batchId=${mintId('Batch')}`)).toEqual([]);
+    await expect(api.get('/workstreams?batchId=nope', Ids)).rejects.toThrow('400');
+
+    const read = await batchRuns('alpha', followed);
+    expect(read.project.id).toBe(alpha.id);
+    expect(read.limits).toContain('not one snapshot');
+    expect(read.runs).toEqual([
+      expect.objectContaining({
+        taskId: old,
+        taskTitle: 'Finished long ago <local path>',
+        workstreamId: oldRun,
+        batchId: followed,
+        state: 'DONE',
+        attempt: 0,
+        step: { number: 1 },
+        createdAt: expect.any(String) as unknown,
+        updatedAt: expect.any(String) as unknown,
+      }),
+      expect.objectContaining({ taskId: retried, workstreamId: firstTry, state: 'CANCELLED' }),
+      expect.objectContaining({ taskId: retried, workstreamId: secondTry, state: 'QUEUED' }),
+    ]);
+    const out = JSON.stringify(read);
+    for (const id of [otherRun, fixRun, betaRun, betaBatch]) expect(out).not.toContain(id);
+    // The fix keeps its own runs, and the batch without the flag reads as it did.
+    expect((await batchRuns(alpha.id, fix)).runs.map((run) => run.workstreamId)).toEqual([fixRun]);
+    expect((await batchRuns('alpha', empty)).runs).toEqual([]);
+    const plain = JSON.parse((await cli('batch', 'alpha', followed)).stdout) as unknown;
+    expect(Object.keys(z.record(z.string(), z.unknown()).parse(plain))).toEqual([
+      'readAt',
+      'limits',
+      'project',
+      'batch',
+    ]);
+    expect(Lookup.parse(plain).batch).toEqual(read.batch);
+    // From a listed run on to its review, without a screen.
+    const review = await cli('workstream', oldRun, '--review');
+    expect(review.stderr).toBe('');
+    expect(JSON.parse(review.stdout)).toMatchObject({ workstream: { id: oldRun } });
+
+    expect(await refused('batch', 'beta', followed, '--runs')).toBe(
+      `No batch ${followed} in beta (${beta.id}). It may belong to another project.\n`,
+    );
+    expect(await refused('batch', 'alpha', mintId('Batch'), '--runs')).toContain('No batch bat_');
+    for (const args of [
+      ['alpha', followed, '--all'],
+      ['alpha', followed, '--runs', '--runs'],
+      ['alpha', '--runs', followed],
+      ['alpha', 'nope', '--runs'],
+    ])
+      expect(await refused('batch', ...args)).toContain('usage: batch');
+    expect((await cli('help', 'batch')).stdout).toContain(
+      'usage: node tendb.mjs batch <projectId|name> <batchId> [--runs]\neffect: read\n',
+    );
+    expect((await cli('help', 'workstreams')).stdout).not.toContain('include finished runs\n');
+    await createProject('alpha');
+    expect(await refused('batch', 'alpha', followed, '--runs')).toContain('Use an id');
   });
 });

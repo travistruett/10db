@@ -7,6 +7,7 @@ import {
   StepRole,
   StepStatus,
   Verdict,
+  WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { z } from 'zod';
 
@@ -222,6 +223,28 @@ export const WorkstreamView = z.looseObject({
   lastActivityAt: z.string().nullable().default(null),
 });
 export type WorkstreamView = z.infer<typeof WorkstreamView>;
+
+/**
+ * All `batch --runs` reads of a run of `GET /workstreams`: the daemon's own shape, so a row with a field
+ * missing or a malformed ID is refused rather than filled in.
+ */
+export const BatchRunView = WorkstreamSummaryDto.pick({
+  id: true,
+  taskId: true,
+  taskTitle: true,
+  projectId: true,
+  batchId: true,
+  state: true,
+  attempt: true,
+  stepIndex: true,
+  wait: true,
+  notice: true,
+  pausedUntil: true,
+  lastActivityAt: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type BatchRunView = z.infer<typeof BatchRunView>;
 
 /**
  * All `workstream --review` reads of a step's result, and so all it can print: never the session that

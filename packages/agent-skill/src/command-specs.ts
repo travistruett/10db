@@ -333,7 +333,10 @@ export const SPECS = table({
     summary: 'runs, one line each',
     options: [
       ['--project <projectId|name>', "only one project's runs"],
-      ['--all', 'include finished runs'],
+      [
+        '--all',
+        "add recent finished runs: the latest of each task the project lists, not all history (batch --runs lists one batch's)",
+      ],
     ],
   },
   workstream: {
@@ -353,9 +356,15 @@ export const SPECS = table({
     summary: "a project's batches, one line each",
   },
   batch: {
-    args: '<projectId|name> <batchId>',
+    args: '<projectId|name> <batchId> [--runs]',
     effect: Effect.Read,
     summary: 'one batch, however old, as JSON: PR, checks, CI fixes',
+    options: [
+      [
+        '--runs',
+        "also every run of this batch, ended ones included; a CI fix batch's runs are its own",
+      ],
+    ],
   },
   overview: {
     args: '<projectId|name>',
