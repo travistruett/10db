@@ -1,10 +1,14 @@
 import {
   AcceptanceChoice,
   Answerer,
+  CARD_PROPOSED_PRINCIPLES,
   DelegableCard,
   InboxKind,
+  InboxState,
   mintId,
   PermissionChoice,
+  PrincipleVerdict,
+  ProposalStatus,
   QuestionCategory,
   Urgency,
   type AcceptanceCriterionResult,
@@ -19,7 +23,9 @@ import {
   getInboxItem,
   insertInboxItem,
   listDecisions,
+  listInbox,
   listPermissionRules,
+  listProposals,
   pageActivity,
   type Json,
   type Store,
@@ -249,6 +255,66 @@ describe('an agent answering for the builder', () => {
     expect(() =>
       inbox.answer(judged.id, { choice: PermissionChoice.AlwaysInProject }, Answerer.Agent),
     ).toThrow(/a judge, a limit or the checkout’s secret/);
+  });
+
+  it("proposes no standing rule from its note, while the builder's same note proposes one to accept", async () => {
+    delegate(Object.values(DelegableCard));
+    const note = 'Never infer it from current records.';
+    const answered = { choice: 'Store it', note };
+    const answerQuestion = async (answerer: Answerer) => {
+      const ws = seedWorkstream(base);
+      const { item, answer } = inbox.ask({
+        projectId: ws.project.id,
+        workstreamId: ws.workstream.id,
+        sessionId: mintId('Session'),
+        kind: InboxKind.Question,
+        title: 'How should the report find its owner?',
+        body: '',
+        options: [{ label: 'Store it', description: '' }],
+        recommendation: null,
+        category: QuestionCategory.Engineering,
+        urgency: Urgency.Normal,
+        detail: null,
+        signal: controller.signal,
+      });
+      inbox.answer(item.id, answered, answerer);
+      await expect(answer).resolves.toMatchObject(answered);
+      const card = getInboxItem(state.db, item.id);
+      expect(card).toMatchObject({ state: InboxState.Resolved, answer: { ...answered, answerer } });
+      expect(card.answer?.onBehalfOf).toBeUndefined();
+      expect(listDecisions(state.db, { projectId: ws.project.id })).toMatchObject([
+        { choice: 'Store it', rationale: note },
+      ]);
+      return { projectId: ws.project.id, card };
+    };
+    const pending = (projectId: ProjectDto['id']) =>
+      listProposals(state.db, { projectId, status: ProposalStatus.Pending });
+
+    const agent = await answerQuestion(Answerer.Agent);
+    expect(pending(agent.projectId)).toEqual([]);
+    expect(listInbox(state.db, { projectId: agent.projectId })).toEqual([agent.card]);
+    expect(agent.card.detail?.[CARD_PROPOSED_PRINCIPLES]).toBeUndefined();
+
+    const builder = await answerQuestion(Answerer.Builder);
+    const [proposal] = pending(builder.projectId);
+    expect(proposal?.principle).toMatchObject({ statement: note, status: 'proposed' });
+    expect(builder.card.detail?.[CARD_PROPOSED_PRINCIPLES]).toEqual([
+      { proposalId: proposal?.id, principleId: proposal?.principle?.id },
+    ]);
+    const [principleCard, ...more] = listInbox(state.db, {
+      projectId: builder.projectId,
+      states: [InboxState.Open],
+    });
+    expect(more).toEqual([]);
+    expect(principleCard?.title).toBe(`Make this a principle? ${note}`);
+    if (principleCard === undefined) throw new Error('no principle card');
+    inbox.answer(principleCard.id, { choice: PrincipleVerdict.AcceptProject });
+    expect(
+      listProposals(state.db, {
+        projectId: builder.projectId,
+        status: ProposalStatus.Accepted,
+      }).map((p) => p.principle?.status),
+    ).toEqual(['confirmed']);
   });
 
   it('is refused again once the window ends', () => {
