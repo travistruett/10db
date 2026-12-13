@@ -12,6 +12,7 @@ export {
   createSystemGhExec,
   lastCheckFinishedAt,
   summariseChecks,
+  failuresMidRun,
   type CheckRollupEntry,
   type CheckRollupItem,
   type CiJob,

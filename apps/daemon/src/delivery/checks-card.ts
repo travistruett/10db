@@ -145,6 +145,17 @@ export function repairsOf(input: {
 }
 
 /**
+ * The checks a correction was made for on `head`, at work or not: a CI fix of this head, or a wait on
+ * another pull request's. One that stopped is asked about at once, whatever its workflow run does.
+ */
+function repairStarted(db: DbReader, root: BatchDto, head: string | null): Set<string> {
+  const fixed = ciFixesOf(db, root)
+    .filter((fix) => fix.ciFixHead === head)
+    .flatMap((fix) => readNames(db, fixChecksKey(fix.id)) ?? []);
+  return new Set([...fixed, ...waitingOnFixRecord(root.notices).waits.map((wait) => wait.check)]);
+}
+
+/**
  * Marks a failing spell that has just begun, in the write that records it: `followChecksCard` asks
  * once the round's corrections have started, and a daemon stopped in between asks on its next read.
  */
@@ -164,6 +175,7 @@ export function endChecksSpell(w: WriteContext, root: BatchDto, ended: boolean):
  * caller's write: the card asks about the failing checks nothing is correcting, the root's tasks say
  * what corrects the rest, and a check is asked about once its correction stops. A check the builder
  * was asked about is not asked again while the spell lasts, so a dismissed card stays dismissed.
+ * A check not asked about yet whose workflow run on this head is still going (`midRun`) waits for it.
  */
 export function followChecksCard(
   w: WriteContext,
@@ -173,6 +185,7 @@ export function followChecksCard(
     /** The failing checks the card may name: empty when the base's card covers them all. */
     readonly failing: readonly FailingCheckDto[];
     readonly repairs: ReadonlyMap<string, Repair>;
+    readonly midRun: readonly FailingCheckDto[];
   },
 ): void {
   const { head, failing, repairs } = input;
@@ -185,7 +198,7 @@ export function followChecksCard(
   const key = prCardKey.checks(root.id);
   const cardOpen = findOpenByFoldKey(w.tx, root.projectId, key) !== undefined;
   const stored = readNames(w.tx, toldKey(root.id));
-  const asked = failing.filter((c) => !repairs.has(c.name));
+  const uncorrected = failing.filter((c) => !repairs.has(c.name));
   const corrected = failing.filter((c) => repairs.has(c.name));
   const notice = repairNotice(root, head, corrected, repairs);
   if (notice === null) clearBatchNotice(w, root.id, NOTICE_KEY.checksBeingFixed);
@@ -195,6 +208,13 @@ export function followChecksCard(
   const told = new Set(stored ?? failing.map((c) => c.name));
   // What an open card stops naming, it has to ask about again.
   if (cardOpen) for (const c of corrected) told.delete(c.name);
+  const jobKey = (c: FailingCheckDto): string => JSON.stringify([c.name, c.url]);
+  const running = new Set(head === null ? [] : input.midRun.map(jobKey));
+  const started = repairStarted(w.tx, root, head);
+  const asked = uncorrected.filter(
+    (c) => told.has(c.name) || started.has(c.name) || !running.has(jobKey(c)),
+  );
+  const waiting = asked.length < uncorrected.length;
   if (asked.length > 0) {
     const card = prCards.checksFailed(root, asked);
     if (asked.some((c) => !told.has(c.name))) raiseIn(w, root.projectId, card);
@@ -208,9 +228,10 @@ export function followChecksCard(
 
   // The base's card or a rerun holds every check back: whatever fails next is asked about.
   const heldBack =
-    asked.length === 0 && corrected.every((c) => repairs.get(c.name)?.kind === 'rerun');
+    uncorrected.length === 0 && corrected.every((c) => repairs.get(c.name)?.kind === 'rerun');
   if (heldBack) setAppSetting(w, toldKey(root.id), []);
-  else if (corrected.length > 0 && (stored !== null || cardOpen))
+  // A check still waiting for its run has not been told, so the list is kept for it.
+  else if (waiting || (corrected.length > 0 && (stored !== null || cardOpen)))
     setAppSetting(w, toldKey(root.id), [...told]);
   else deleteAppSetting(w, toldKey(root.id));
 }

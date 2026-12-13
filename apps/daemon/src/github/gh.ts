@@ -142,6 +142,11 @@ export interface PullRequestStatus {
    * query's read of an open pull request carries what tells the runs apart.
    */
   readonly report?: Pick<PullRequestStatus, 'checks' | 'failingChecks'>;
+  /**
+   * The failing checks whose own workflow run is still going (`failuresMidRun`). Absent is none:
+   * without that evidence a failure is asked about at once.
+   */
+  readonly midRun?: readonly FailingCheckDto[];
 }
 
 export const MergeBlocked = { Conflicts: 'conflicts', Behind: 'behind' } as const;
@@ -849,6 +854,44 @@ export function summariseChecks(rollup: readonly CheckRollupEntry[]): {
 }
 
 /**
+ * Statuses of a job that will report with nobody acting. `WAITING` is left out: it can wait on a
+ * person's approval of a deployment.
+ */
+const AT_WORK = new Set(['REQUESTED', 'QUEUED', 'PENDING', 'IN_PROGRESS']);
+
+/** The repository a link is in, host included; GitHub compares owner and name without case. */
+function repositoryOf(link: string): string {
+  const { host, pathname } = new URL(link);
+  return `${host}/${pathname.split('/').slice(1, 3).join('/')}`.toLowerCase();
+}
+
+/**
+ * The failed Actions jobs of a head whose own workflow run still has a job at work, so the run has
+ * not given its result. Only a link into the pull request's repository says which run a job is of.
+ */
+export function failuresMidRun(
+  rollup: readonly CheckRollupEntry[],
+  prUrl: string,
+): FailingCheckDto[] {
+  const repository = repositoryOf(prUrl);
+  const jobs = rollup.flatMap((item) => {
+    if (item.__typename !== 'CheckRun') return [];
+    const url = httpsOrNull(item.detailsUrl);
+    const { runId } = jobIdsOfLink(url);
+    if (url === null || runId === null || repositoryOf(url) !== repository) return [];
+    return [{ item, url, runId }];
+  });
+  const running = new Set(jobs.flatMap((j) => (AT_WORK.has(j.item.status) ? [j.runId] : [])));
+  return jobs.flatMap(({ item, url, runId }) =>
+    item.status === 'COMPLETED' &&
+    FAILING_CONCLUSIONS.has(item.conclusion ?? '') &&
+    running.has(runId)
+      ? [{ name: item.name, url }]
+      : [],
+  );
+}
+
+/**
  * The class of a gh call that exited non-zero: signed out, never reached GitHub, or an error GitHub
  * answered with. Callers outside this module throw it so the reason survives to the builder.
  */
@@ -975,6 +1018,7 @@ function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
     mergedAt: view.mergedAt,
     mergeSha: view.mergeCommit,
     ...summariseChecks(view.statusCheckRollup ?? []),
+    midRun: failuresMidRun(view.statusCheckRollup ?? [], view.url),
   };
 }
 

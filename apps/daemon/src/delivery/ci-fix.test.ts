@@ -854,6 +854,121 @@ describe('a failing check a fix of this head owns', () => {
   });
 });
 
+const linkIn = (runId: string, jobId: string, repo = 'acme/widgets'): string =>
+  `https://github.com/${repo}/actions/runs/${runId}/job/${jobId}`;
+
+/** One Actions job of the rollup: a conclusion once it is done, else its status. */
+const actionsJob = (name: string, link: string, state: string) => {
+  const done = state === 'FAILURE' || state === 'SUCCESS';
+  return {
+    __typename: 'CheckRun' as const,
+    name,
+    status: done ? 'COMPLETED' : state,
+    conclusion: done ? state : null,
+    detailsUrl: link,
+  };
+};
+
+describe('a failed job whose own workflow run is still going', () => {
+  it('asks nothing until the run finishes, then once, for what no repair owns', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    const failed = linkIn('1', '11');
+    const other = actionsJob('docs', linkIn('2', '21'), 'IN_PROGRESS');
+    reads(prUrl, []);
+    h.gh.setChecks(prUrl, [
+      actionsJob('backend-static', failed, 'FAILURE'),
+      actionsJob('frontend', linkIn('1', '12'), 'IN_PROGRESS'),
+      actionsJob('e2e', linkIn('1', '13'), 'QUEUED'),
+      other,
+    ]);
+    const first = watcher();
+    await begin(first);
+    expect(checksCards()).toEqual([]);
+    expect(asks()).toEqual([]);
+    expect(getBatch(h.store.db, root.id).pr).toMatchObject({
+      checks: 'failing',
+      failingChecks: [{ name: 'backend-static', url: failed }],
+    });
+    await first.stop();
+    const w = watcher();
+    await begin(w);
+    expect(checksCards()).toEqual([]);
+
+    // The run finishes: the aggregate appears, fails, and is run again.
+    h.gh.setChecks(prUrl, [
+      actionsJob('backend-static', failed, 'FAILURE'),
+      actionsJob('frontend', linkIn('1', '12'), 'SUCCESS'),
+      actionsJob('e2e', linkIn('1', '13'), 'SUCCESS'),
+      actionsJob('ci-ok', linkIn('1', '90'), 'FAILURE'),
+      other,
+    ]);
+    fails(prUrl, job('ci-ok', '90'));
+    await round(w);
+    expect(h.gh.reruns).toEqual(['1']);
+    expect(h.only(checksCards()).body).toContain(failed);
+    expect(h.only(checksCards()).body).not.toContain('- ci-ok');
+    await round(w);
+    expect(checksCards()).toHaveLength(1);
+    expect(asks()).toHaveLength(1);
+  });
+
+  it('asks at once about every failure without that evidence, and keeps what it asked', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    const running = linkIn('1', '11');
+    const asked = [
+      linkIn('2', '21'), // the same name in a workflow that has finished
+      linkIn('3', '31'), // only another workflow is going
+      linkIn('5', '51'), // its run waits for a person
+      linkIn('6', '61', 'acme/gadgets'),
+      'https://ci.example.com/build/1',
+    ];
+    const [twin = '', alone = '', gated = '', elsewhere = '', external = ''] = asked;
+    const rollupNow = [
+      actionsJob('build', running, 'FAILURE'),
+      actionsJob('shard', linkIn('1', '12'), 'IN_PROGRESS'),
+      actionsJob('build', twin, 'FAILURE'),
+      actionsJob('lint', alone, 'FAILURE'),
+      actionsJob('unrelated', linkIn('4', '41'), 'IN_PROGRESS'),
+      actionsJob('deploy', gated, 'FAILURE'),
+      actionsJob('approve', linkIn('5', '52'), 'WAITING'),
+      actionsJob('mirror', elsewhere, 'FAILURE'),
+      actionsJob('mirror-shard', linkIn('6', '62', 'acme/gadgets'), 'IN_PROGRESS'),
+      actionsJob('scan', external, 'FAILURE'),
+    ];
+    reads(prUrl, []);
+    h.gh.setChecks(prUrl, rollupNow);
+    const w = watcher();
+    await begin(w);
+    for (const link of asked) expect(h.only(checksCards()).body).toContain(link);
+    expect(h.only(checksCards()).body).not.toContain(running);
+
+    // A check that starts later in a run already asked about takes nothing back.
+    h.gh.setChecks(prUrl, [...rollupNow, actionsJob('smoke', linkIn('3', '32'), 'IN_PROGRESS')]);
+    await round(w);
+    expect(h.only(checksCards()).body).toContain(alone);
+    expect(asks()).toHaveLength(1);
+  });
+
+  it('is asked about at once when the fix made for it stops', async () => {
+    const { batch: root } = await shipped(h);
+    h.gh.setChecks(root.prUrl ?? '', [
+      actionsJob('build', JOB_LINK, 'FAILURE'),
+      actionsJob('e2e', linkIn('1', '78'), 'IN_PROGRESS'),
+    ]);
+    h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
+    const w = watcher();
+    await failsAfterRerun(w, root);
+    expect(checksCards()).toEqual([]);
+
+    h.settle(fixRun(root), 'FAILED');
+    await round(w);
+    expect(h.only(checksCards()).body).toContain(JOB_LINK);
+    expect(asks()).toHaveLength(1);
+  });
+});
+
 describe('a refused fix cut', () => {
   it('stops fixing with no_cut, in the write that deletes the batch, and makes no second fix', async () => {
     const { batch: root } = await shipped(h);
