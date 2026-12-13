@@ -23,13 +23,11 @@ import { captionBarHtml, outlineHtml, zoomWindow, type Box } from './story-frame
 
 /** The steps of a story share this long, from the first step's start. */
 export const STORY_DEADLINE_MS = 20_000;
-/** One action's own bound. */
+/** One step's own bound, shared by the wait for its target and the action on it. */
 export const STEP_TIMEOUT_MS = 5_000;
 const LOAD_TIMEOUT_MS = 30_000;
 /** How long a page gets to quiet down after a step; a page still busy is not a failure. */
 export const STEP_SETTLE_MS = 3_000;
-/** How long a target gets to appear before it counts as matching nothing. */
-const TARGET_WAIT_MS = 1_500;
 
 /** What the camera gives the player: its own settle and load, so the player never reaches into the camera. */
 export interface StoryHost {
@@ -212,21 +210,30 @@ export async function runSteps(
           );
         }
       } else if (locator !== null) {
+        const stepUntil = clock.now().getTime() + timeout;
         if (step.action === 'wait_for') {
           await locator.first().waitFor({ state: 'visible', timeout });
         } else {
+          // The next page may still be compiling, so its control can be drawn well into the step.
           await locator
             .first()
-            .waitFor({ state: 'attached', timeout: Math.min(TARGET_WAIT_MS, timeout) })
+            .waitFor({ state: 'attached', timeout })
             .catch(() => undefined);
+          input.signal.throwIfAborted();
         }
         const matches = await locator.count();
         if (matches === 0) return stopped(n, StoryFailure.NoMatch);
         if (matches > 1) return stopped(n, StoryFailure.ManyMatched);
-        if (step.action === 'click') await locator.click({ timeout });
-        else if (step.action === 'fill') await locator.fill(step.value, { timeout });
-        else if (step.action === 'select') await locator.selectOption(step.value, { timeout });
-        else if (step.action === 'press') await locator.press(step.key, { timeout });
+        if (step.action !== 'wait_for') {
+          // What the wait left of the step. Playwright reads a timeout of 0 as no timeout at all.
+          const rest = stepUntil - clock.now().getTime();
+          if (rest <= 0) return stopped(n, StoryFailure.TimedOut);
+          if (step.action === 'click') await locator.click({ timeout: rest });
+          else if (step.action === 'fill') await locator.fill(step.value, { timeout: rest });
+          else if (step.action === 'select')
+            await locator.selectOption(step.value, { timeout: rest });
+          else await locator.press(step.key, { timeout: rest });
+        }
       } else if (step.action === 'press') {
         await page.keyboard.press(step.key);
       }
