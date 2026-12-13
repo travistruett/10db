@@ -325,8 +325,23 @@ async function signInOnce(
   signal: AbortSignal,
   site?: PictureSite,
 ): Promise<SignInResult> {
+  const result = await exchangeLogin(deps, project, signal, site);
+  if (result.ok)
+    writeStorageState(deps.dataDir, project.id, result.state, site?.copy?.copyId ?? null);
+  return result;
+}
+
+/**
+ * Runs the dev login and opens what it printed in the camera, giving the storage state it leads to.
+ * Nothing is kept and nothing is recorded: a caller that keeps the state writes it itself.
+ */
+export async function exchangeLogin(
+  deps: Omit<SignInDeps, 'ran'>,
+  project: SignInProject,
+  signal: AbortSignal,
+  site?: PictureSite,
+): Promise<SignInResult> {
   const appUrl = site?.appUrl ?? project.appUrl;
-  const copy = site?.copy ?? null;
   const login = await runDevLogin(deps, project, signal, site);
   if (!login.ok) return login;
   const { url } = login;
@@ -346,7 +361,6 @@ async function signInOnce(
   if (signal.aborted) {
     return failed(SignInStep.Browser, 'The dev login was stopped', { exitCode: 0, output: '' });
   }
-  writeStorageState(deps.dataDir, project.id, state, copy?.copyId ?? null);
   return { ok: true, state };
 }
 

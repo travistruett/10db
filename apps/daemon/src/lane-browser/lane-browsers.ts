@@ -14,6 +14,7 @@ import {
   withDeadline,
   type BrowserLaunches,
   type BrowserLedger,
+  type LaneCopySite,
   type LaneSignIn,
   type StorageState,
 } from '../pictures';
@@ -41,6 +42,7 @@ const IDLE_CLOSED =
 const STOPPED = 'the browser had stopped, so its cookies were cleared; sign in again';
 const RESTARTED =
   'the browser was restarted after a stuck page, so its cookies were cleared; sign in again';
+const COPY_SAVES_NO_LOGIN = 'this copy saves no dev login, so the browser starts signed out';
 
 /** A call can't be run; the message is what the lane is told. */
 export class LaneBrowserError extends Error {
@@ -80,7 +82,7 @@ interface Entry {
   launchedBefore: boolean;
   /** What the next call is told about the browser it finds. */
   carry: string[];
-  /** The sign-in a builder-app session's launch waits on, kept while it runs; never settles with a rejection. */
+  /** The sign-in a builder-app or copy session's launch waits on, kept while it runs; never settles with a rejection. */
   signingIn: Promise<LaneSignIn> | null;
 }
 
@@ -114,6 +116,12 @@ export function createLaneBrowsers(deps: {
   readonly launch: LaunchLaneDriver;
   /** Signs a builder-app session's browser in; absent, it launches unsigned. */
   readonly signIn?: (projectId: ProjectId, signal: AbortSignal) => Promise<LaneSignIn>;
+  /** Signs a copy session's browser in to the copy's app; absent, it launches unsigned. */
+  readonly copySignIn?: (
+    projectId: ProjectId,
+    site: LaneCopySite,
+    signal: AbortSignal,
+  ) => Promise<LaneSignIn>;
   readonly readers: PortReaders;
   readonly daemonPort: () => number | null;
   readonly clock: Clock;
@@ -183,11 +191,33 @@ export function createLaneBrowsers(deps: {
     entry: Entry,
     session: LaneBrowserSession,
     signal: AbortSignal,
-  ): Promise<{ readonly state: StorageState | undefined; readonly note: string | null }> {
-    const app = session.builderApp;
+  ): Promise<{
+    readonly state: StorageState | undefined;
+    readonly note: string | null;
+    /** The one port a browser seeded with a copy's sign-in reaches; null when it reaches as before. */
+    readonly onlyPort: number | null;
+  }> {
+    const unsigned = { state: undefined, note: null, onlyPort: null } as const;
+    const builderApp = session.builderApp;
     const signIn = deps.signIn;
-    if (app === null || signIn === undefined) return { state: undefined, note: null };
-    entry.signingIn ??= signIn(session.projectId, entry.end.signal).catch((): LaneSignIn => ({
+    const copySite = session.copySignIn;
+    const runtimeApp = session.runtimeApp;
+    const copySignIn = deps.copySignIn;
+    let app: { readonly appUrl: string; readonly onlyPort: number | null };
+    let start: () => Promise<LaneSignIn>;
+    if (builderApp !== null && signIn !== undefined) {
+      app = { appUrl: builderApp.appUrl, onlyPort: null };
+      start = () => signIn(session.projectId, entry.end.signal);
+    } else if (
+      builderApp === null &&
+      copySite !== null &&
+      runtimeApp !== null &&
+      copySignIn !== undefined
+    ) {
+      app = { appUrl: copySite.appUrl, onlyPort: runtimeApp.port };
+      start = () => copySignIn(session.projectId, copySite, entry.end.signal);
+    } else return unsigned;
+    entry.signingIn ??= start().catch((): LaneSignIn => ({
       kind: 'failed',
       problem: '10db could not sign the browser in',
     }));
@@ -209,18 +239,26 @@ export function createLaneBrowsers(deps: {
       }
       throw new LaneBrowserError('the session ended');
     }
-    // Settled: a relaunch asks again, and reads the kept state fresh.
+    // Settled: a relaunch asks again, reading the kept state fresh or, in a copy, signing in afresh.
     entry.signingIn = null;
+    const inCopy = app.onlyPort !== null;
     switch (result.kind) {
       case 'signed-in':
         return {
           state: result.state,
-          note: `10db signed this browser in to ${app.appUrl} as the project's dev-login test user`,
+          note: inCopy
+            ? `10db signed this browser in to ${app.appUrl} as the copy's dev-login test user; while signed in it reaches only that app`
+            : `10db signed this browser in to ${app.appUrl} as the project's dev-login test user`,
+          onlyPort: app.onlyPort,
         };
       case 'failed':
-        return { state: undefined, note: `10db could not sign this browser in: ${result.problem}` };
+        return {
+          state: undefined,
+          note: `10db could not sign this browser in: ${result.problem}`,
+          onlyPort: null,
+        };
       case 'no-dev-login':
-        return { state: undefined, note: null };
+        return { ...unsigned, note: inCopy ? COPY_SAVES_NO_LOGIN : null };
     }
   }
 
@@ -284,6 +322,7 @@ export function createLaneBrowsers(deps: {
           laneMembers: () => ledgerMemberKeys(ledgers.root),
         },
         session,
+        signedIn.onlyPort,
       );
       proxy = await startLaneProxy(owner, logger);
       const env: Record<string, string> = {};

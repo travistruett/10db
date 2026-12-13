@@ -221,6 +221,14 @@ export interface PortOwner {
 
 const MINUTE_MS = 60_000;
 
+/** Why a browser signed in to a copy's app reaches nothing else. */
+export const SIGNED_IN_PIN_REFUSAL =
+  "this browser is signed in to the copy's app and reaches only it";
+
+/**
+ * `onlyPort`, when set, is the one port the browser may reach: it holds a sign-in to the app there, which
+ * no other server may see, so every other port is refused before any reading.
+ */
 export function createPortOwner(
   deps: {
     readonly clock: Clock;
@@ -232,6 +240,7 @@ export function createPortOwner(
     readonly laneMembers: () => ReadonlySet<string>;
   },
   session: LaneBrowserSession,
+  onlyPort: number | null = null,
 ): PortOwner {
   const cache = new Map<number, { verdict: PortVerdict; until: number }>();
   const inFlight = new Map<number, Promise<PortVerdict>>();
@@ -335,6 +344,8 @@ export function createPortOwner(
     async check(port) {
       const fixed = fixedPortRefusal(port, deps.daemonPort(), deps.proxyPorts());
       if (fixed !== null) return { kind: 'refused', why: fixed };
+      if (onlyPort !== null && port !== onlyPort)
+        return { kind: 'refused', why: SIGNED_IN_PIN_REFUSAL };
       const now = deps.clock.now().getTime();
       const cached = cache.get(port);
       if (cached !== undefined && now < cached.until) return cached.verdict;

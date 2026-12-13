@@ -17,7 +17,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ledgerMemberKeys } from '../sandbox';
-import { createPortOwner, systemPortReaders, type PortReaders } from './port-owner';
+import {
+  createPortOwner,
+  SIGNED_IN_PIN_REFUSAL,
+  systemPortReaders,
+  type PortReaders,
+} from './port-owner';
 import type { LaneBrowserSession } from './session';
 
 const port = (p: number) => ({ kind: 'port', port: p });
@@ -457,7 +462,7 @@ describe('createPortOwner', () => {
       members: () => members,
     } as unknown as LaneBrowserSession;
   };
-  const setup = () => {
+  const setup = (onlyPort: number | null = null) => {
     const clock = new ManualClock();
     let owner = 200;
     let reads = 0;
@@ -486,6 +491,7 @@ describe('createPortOwner', () => {
         laneMembers: () => new Set(),
       },
       lane(),
+      onlyPort,
     );
     return {
       clock,
@@ -495,6 +501,15 @@ describe('createPortOwner', () => {
       silence: () => (listening = false),
     };
   };
+
+  it("a browser holding a copy's sign-in reaches only that app's port, the lane's own servers refused unread", async () => {
+    const { portOwner, reads } = setup(3000);
+    expect(await portOwner.check(3001)).toEqual({ kind: 'refused', why: SIGNED_IN_PIN_REFUSAL });
+    expect(reads()).toBe(0);
+    expect((await portOwner.check(3000)).kind).toBe('owned');
+    // The pin never widens reach: the daemon's own port stays refused.
+    expect((await setup(7433).portOwner.check(7433)).kind).toBe('refused');
+  });
 
   it('keeps a verdict 5 s, then reads again so a port that changed hands is refused', async () => {
     const { clock, portOwner, give, reads } = setup();

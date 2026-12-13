@@ -153,6 +153,7 @@ beforeEach(async () => {
     docker: false,
     builderApp: null,
     runtimeApp: null,
+    copySignIn: null,
     members: () => [],
   };
   const store = createTestStore(() => new Date());
