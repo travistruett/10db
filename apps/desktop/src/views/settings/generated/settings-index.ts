@@ -122,6 +122,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"project-trust","kind":"card","label":"Judge","description":"What decides a new task's routine calls on each account."},
   {"section":"project-trust","kind":"card","label":"Not Routine","description":"Kinds you kept skipping or removed. Approve makes one routine again."},
   {"kind":"card","label":"Production","description":"Places lanes may read; the judge refuses any write to them.","section":"project-trust"},
+  {"section":"project-trust","kind":"card","label":"Repo Hooks","description":"From this project's .claude/settings.json, as you approved them. Remove one and its next session leaves it out and asks again."},
   {"section":"project-trust","kind":"card","label":"Repo MCP Servers","description":"From this project's .mcp.json. A server runs in this project's sessions only once you turn it On."},
   {"section":"project-trust","kind":"card","label":"Standing Approvals","description":"Kinds of command you made routine. 10db's judge weighs one on every call of its kind; it never lets a call cross a limit."},
   {"section":"project-trust","kind":"card","label":"What Comes Along"},
