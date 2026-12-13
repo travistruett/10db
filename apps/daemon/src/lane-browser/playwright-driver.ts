@@ -10,7 +10,7 @@ import type { Clock } from '../clock';
 import { BrowserStuckError, launchChromium, withDeadline } from '../pictures';
 import type { LaneDriver, LaunchLaneDriver, UploadFile } from './driver';
 import { LaneBrowserError } from './lane-browsers';
-import { laneUrlTarget } from './lane-reach';
+import { pinnedUrlTarget, type SignedInPin } from './lane-reach';
 
 /** What is left of a navigation's budget is cut by this, so the answer still has time to build. */
 const NAVIGATION_RESERVE_MS = 5_000;
@@ -55,6 +55,7 @@ export const launchPlaywrightDriver = async (
   options: Parameters<LaunchLaneDriver>[0],
   clock: Clock,
   storageState?: Parameters<LaunchLaneDriver>[2],
+  pin: SignedInPin | null = null,
   launch: typeof launchChromium = launchChromium,
 ): Promise<LaneDriver> => {
   const browser = await launch(options);
@@ -65,7 +66,7 @@ export const launchPlaywrightDriver = async (
       viewport: { ...VIEWPORT },
       ...(storageState === undefined ? {} : { storageState }),
     });
-    const driver = new PlaywrightLaneDriver(browser, context, clock);
+    const driver = new PlaywrightLaneDriver(browser, context, clock, pin);
     await driver.guard();
     return driver;
   } catch (error) {
@@ -78,6 +79,8 @@ class PlaywrightLaneDriver implements LaneDriver {
   private readonly browser: Browser;
   private readonly context: BrowserContext;
   private readonly clock: Clock;
+  /** The one origin a browser seeded with a copy's sign-in opens or requests; null when it reaches as usual. */
+  private readonly pin: SignedInPin | null;
   private readonly pages: Page[] = [];
   private current: Page | null = null;
   private readonly statuses = new WeakMap<Page, number | null>();
@@ -93,8 +96,9 @@ class PlaywrightLaneDriver implements LaneDriver {
   /** Reads of the proxy's refusals still under way; an answer waits for them. */
   private readonly reading = new Set<Promise<void>>();
 
-  constructor(browser: Browser, context: BrowserContext, clock: Clock) {
+  constructor(browser: Browser, context: BrowserContext, clock: Clock, pin: SignedInPin | null) {
     this.clock = clock;
+    this.pin = pin;
     this.browser = browser;
     this.context = context;
     context.on('page', (page) => {
@@ -123,7 +127,7 @@ class PlaywrightLaneDriver implements LaneDriver {
       const url = request.url();
       const method = request.method();
       if (/^https?:/i.test(url)) {
-        const target = laneUrlTarget(url);
+        const target = pinnedUrlTarget(url, this.pin);
         if (target.kind === 'port') {
           await route.continue();
           return;
@@ -143,7 +147,7 @@ class PlaywrightLaneDriver implements LaneDriver {
       () => true,
       (socket) => {
         const url = socket.url();
-        const target = laneUrlTarget(url.replace(/^ws/i, 'http'));
+        const target = pinnedUrlTarget(url.replace(/^ws/i, 'http'), this.pin);
         if (target.kind === 'port') {
           socket.connectToServer();
           return;
@@ -298,7 +302,7 @@ class PlaywrightLaneDriver implements LaneDriver {
     signal: AbortSignal,
   ): Promise<BrowserAnswer> {
     return this.guarded(signal, async () => {
-      const target = laneUrlTarget(url);
+      const target = pinnedUrlTarget(url, this.pin);
       if (target.kind === 'refused') {
         this.refused.push(refusalLine('GET', url, target.why));
         return this.answer(false, signal);

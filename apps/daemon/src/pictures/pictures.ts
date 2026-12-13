@@ -12,6 +12,7 @@ import {
   AppCommandIntent,
   CommandRunPlace,
   copyStartCommand,
+  copySignInCommand,
   folderCommand,
   hasCopySignIn,
   isDaemonAddress,
@@ -180,6 +181,7 @@ import {
 } from './picture-routes';
 import { judgePreview, routeLoad, type RouteShot } from './preview-marks';
 import {
+  exchangeLogin,
   runDevLogin,
   signIn,
   SignInStep,
@@ -190,6 +192,8 @@ import {
   type SignInResult,
 } from './sign-in';
 import {
+  APP_NOT_HELD_PROBLEM,
+  COPY_GONE_PROBLEM,
   laneSignInProblem,
   loginOutputTail,
   maskedProse,
@@ -424,6 +428,13 @@ export type LaneSignIn =
   | { readonly kind: 'no-dev-login' }
   | { readonly kind: 'failed'; readonly problem: string };
 
+/** The copy app a non-pass QA lane's browser signs in to: its task, the app's address and the copy. */
+export interface LaneCopySite {
+  readonly taskId: TaskId;
+  readonly appUrl: AppUrl;
+  readonly copy: TaskCopy;
+}
+
 /** An on-demand picture was asked of, or overtaken by, a daemon that is stopping. */
 export class PicturesStoppedError extends Error {
   override readonly name = 'PicturesStoppedError';
@@ -508,6 +519,20 @@ export interface Pictures {
    * run per project shared by every lane. `problem` is one sentence of a closed set.
    */
   laneSignIn(projectId: ProjectId, signal: AbortSignal): Promise<LaneSignIn>;
+  /**
+   * A non-pass QA lane's sign-in to the copy app the runtime holds for its task: the copy's saved dev
+   * login run in the copy, its state cut to the copy app. Nothing is kept or recorded, each call runs it
+   * afresh, and a copy no longer standing for the task is refused. `held` is the lane browser's proof that
+   * the runtime's own launch serves `site.appUrl` now: it is asked before the login runs and again before
+   * its state is answered, and a false answer runs nothing and answers no state. `problem` is one sentence
+   * of a closed set.
+   */
+  laneCopySignIn(
+    projectId: ProjectId,
+    site: LaneCopySite,
+    held: () => Promise<boolean>,
+    signal: AbortSignal,
+  ): Promise<LaneSignIn>;
   /**
    * Rehearses a reported story at once, on the task's live page: answers when the run ends or after
    * `waitMs`, whichever is first. A run that is not done by then is carried: its result becomes a
@@ -671,6 +696,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
     ProjectId,
     { readonly abort: AbortController; readonly done: Promise<StorageState | null> }
   >();
+  /** Non-pass QA lanes' copy sign-ins under way, each with the command it runs, aborted when that changes. */
+  const copyLaneRuns = new Set<{
+    readonly abort: AbortController;
+    readonly projectId: ProjectId;
+    readonly command: string;
+  }>();
 
   /** Results that are another login's kept state, not a login this run made. */
   const reusedResults = new WeakSet<SignInResult>();
@@ -2872,6 +2903,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (was !== project.appUrl || loginWas !== project.devLoginCommand) {
       laneRuns.get(projectId)?.abort.abort();
     }
+    for (const run of copyLaneRuns)
+      if (run.projectId === projectId && run.command !== copySignInCommand(project))
+        run.abort.abort();
     // A sign-in kept for another address or another dev login is not this one's; a copy's sign-in is
     // not either once its app may be served elsewhere.
     if (copyAppWas !== copyStartCommand(project)) forgetStorageState(deps.dataDir, projectId);
@@ -3717,6 +3751,70 @@ export function startPictures(deps: PicturesDeps): Pictures {
     );
   }
 
+  async function laneCopySignIn(
+    projectId: ProjectId,
+    site: LaneCopySite,
+    held: () => Promise<boolean>,
+    signal: AbortSignal,
+  ): Promise<LaneSignIn> {
+    whileRunning();
+    const problem = (text: string): LaneSignIn => ({
+      kind: 'failed',
+      problem: laneSignInProblem(text),
+    });
+    const stands = (): boolean => copyOfTask(db, site.taskId)?.copyId === site.copy.copyId;
+    // A proof that cannot be read proves nothing.
+    const isHeld = (): Promise<boolean> => held().catch(() => false);
+    const project = getProject(db, projectId);
+    const command = copySignInCommand(project);
+    if (command === null) return { kind: 'no-dev-login' };
+    if (!stands()) return problem(COPY_GONE_PROBLEM);
+    // Registered before the first wait, so a project change during the proof stops the run too.
+    const abort = new AbortController();
+    const run = { abort, projectId, command };
+    nowRuns.add(abort);
+    copyLaneRuns.add(run);
+    const joined = AbortSignal.any([abort.signal, signal]);
+    // Read through a call: the signal may abort across each wait.
+    const stopped = (): boolean => joined.aborted;
+    try {
+      // The copy alone proves nothing about who answers at its address: the login's token goes only to the
+      // app the runtime itself launched there.
+      if (!(await isHeld())) return problem(APP_NOT_HELD_PROBLEM);
+      if (stopped()) return problem('The dev login was stopped');
+      // The lease holds the copy's app up: it is not started here. The state is the lane's alone and
+      // is never written to the project's browser folder, nor is the run recorded for Settings.
+      const result = await exchangeLogin({ ...deps.signIn, camera: deps.camera }, project, joined, {
+        appUrl: site.appUrl,
+        copy: site.copy,
+      });
+      if (stopped() || copySignInCommand(getProject(db, projectId)) !== command)
+        return problem('The dev login was stopped');
+      if (!stands()) return problem(COPY_GONE_PROBLEM);
+      // The app may have stopped or changed hands while the login ran: its state is for no other server.
+      if (!(await isHeld())) return problem(APP_NOT_HELD_PROBLEM);
+      if (stopped()) return problem('The dev login was stopped');
+      if (!result.ok) {
+        log.info({ projectId, step: result.step }, 'a QA lane copy sign-in did not sign in');
+        return problem(result.problem);
+      }
+      const state = cutToApp(result.state, site.appUrl);
+      return state.cookies.length === 0
+        ? problem(NO_SESSION_PROBLEM)
+        : { kind: 'signed-in', state };
+    } catch (error) {
+      // The error's words may carry the sign-in address: only its kind is logged.
+      log.warn(
+        { projectId, err: error instanceof Error ? error.name : 'unknown' },
+        'a QA lane copy sign-in failed',
+      );
+      return problem('The dev login did not sign in');
+    } finally {
+      copyLaneRuns.delete(run);
+      nowRuns.delete(abort);
+    }
+  }
+
   /** Checks under way, by project: a second ask shares the first unless `fresh` replaces it. */
   const checks = new Map<
     ProjectId,
@@ -3786,6 +3884,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     previewOfTask: (taskId) => copyPreview.stateOf(taskId),
     openTaskPreview,
     laneSignIn,
+    laneCopySignIn,
     bytesOf(sha256) {
       try {
         return statSync(storedPictureFile(deps.dataDir, sha256) ?? '').size;

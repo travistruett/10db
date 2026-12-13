@@ -1408,10 +1408,14 @@ function runtimeAppSection(runtimeApp: NonNullable<PromptInput['qaRuntimeApp']>)
   const [running, ending] = runtimeApp.pass
     ? ["This pass's app is running", 'the pass runs it, and the builder watches it too']
     : ["10db has started this copy's app", '10db stops it when you finish'];
+  // A pass's copy is shared by its pages, so its browser never comes signed in.
+  const signIn = runtimeApp.pass
+    ? "Sign in through the app's own pages, create"
+    : "Where the copy saves a dev login, 10db signs the browser in as the copy's test user at your first browser call, and that answer's notes say whether it did. If they say it signed in, the browser reaches only that address, written exactly so, and you don't sign in or out another way: check as that test user, list a criterion that names a persona that user can't act as under \"Not verified here\", with why, and don't reject for it. If they don't, sign in through the app's own pages as a made-up test user. Never ask for or enter a real person's credentials. Create";
   return [
     head,
     `${running}, and it answers at ${runtimeApp.appUrl}. Your browser reaches that address, and only that address, besides servers this lane started. Don't start or restart the app: your shell cannot, and ${ending}.`,
-    `Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and ${NAME_EACH_FLOW}`,
+    `${signIn} the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and ${NAME_EACH_FLOW}`,
     tail,
   ].join(' ');
 }

@@ -6,8 +6,33 @@
 
 /** A browser's request target, read before any reading: a loopback port, or why not. */
 export type LaneTarget =
-  | { readonly kind: 'port'; readonly port: number }
+  | {
+      readonly kind: 'port';
+      readonly port: number;
+      /** The host as written, lowercase: `localhost`, `127.0.0.1` or `[::1]`. */
+      readonly host: string;
+      /** An https address; a tunnel's target says false, since it names no scheme. */
+      readonly secure: boolean;
+    }
   | { readonly kind: 'refused'; readonly why: string };
+
+/**
+ * The one origin a browser holding a copy's sign-in may reach: the leased app's host as written, its port
+ * and its scheme. No other server, and no other spelling of this one, may see the session.
+ */
+export interface SignedInPin {
+  readonly host: string;
+  readonly port: number;
+  readonly secure: boolean;
+}
+
+/** Why a browser signed in to a copy's app reaches nothing else. */
+export const SIGNED_IN_PIN_REFUSAL =
+  "this browser is signed in to the copy's app and reaches only it";
+
+/** Why a signed-in browser reaches nothing once the app it signed in to is no longer the runtime's. */
+export const SIGNED_IN_APP_LOST =
+  "the copy's app is no longer the one 10db holds, so this signed-in browser reaches nothing";
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 const NAMED_SCHEMES = ['file', 'view-source', 'chrome', 'filesystem', 'javascript', 'data', 'blob'];
@@ -58,7 +83,24 @@ export function laneUrlTarget(raw: string): LaneTarget {
   }
   const port = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
   if (port < 1) return refused('port 0 is not reachable');
-  return { kind: 'port', port };
+  return { kind: 'port', port, host, secure: url.protocol === 'https:' };
+}
+
+/** The pin for a leased app address; null when it is not an address the browser accepts. */
+export function signedInPin(appUrl: string): SignedInPin | null {
+  const target = laneUrlTarget(appUrl);
+  return target.kind === 'port'
+    ? { host: target.host, port: target.port, secure: target.secure }
+    : null;
+}
+
+/** `laneUrlTarget`, and under a pin only the pinned origin: its scheme, written host and port. */
+export function pinnedUrlTarget(raw: string, pin: SignedInPin | null): LaneTarget {
+  const target = laneUrlTarget(raw);
+  if (pin === null || target.kind === 'refused') return target;
+  return target.host === pin.host && target.port === pin.port && target.secure === pin.secure
+    ? target
+    : refused(SIGNED_IN_PIN_REFUSAL);
 }
 
 const AUTHORITY_FORM = /^(\[[0-9a-f:.]+\]|[^\s:/@[\]]+):(\d{1,5})$/i;
@@ -133,6 +175,12 @@ export interface PortSession {
   readonly runtimeApp: { readonly port: number; readonly ledgerPath: string } | null;
   /** `${pid}:${startedAt}` of every process the runtime app's ledger names now; empty off its port. */
   readonly runtimeMembers: ReadonlySet<string>;
+  /**
+   * The browser holds, or is about to be given, a sign-in to the runtime app: only the runtime app rule
+   * owns a port. A server the lane, the builder or a compose stack runs on that port is not the app the
+   * sign-in is for.
+   */
+  readonly signedIn: boolean;
 }
 
 export type PortVerdict =
@@ -223,6 +271,26 @@ export function portVerdict(input: {
     return { kind: 'owned', connectTo };
   };
 
+  // The app the runtime holds for this QA step's copy: every listener belongs to a process its ledger names,
+  // whatever the project's localhost switch says, since the lane starts nothing.
+  const runtimeOwned = (): PortJudgement | null => {
+    if (session.runtimeApp === null || port !== session.runtimeApp.port) return null;
+    if (!listeners.every((l) => ownedByRuntime(l.chain))) return null;
+    const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
+    if (connectTo === null) {
+      return { kind: 'refused', why: `${String(port)} is not bound to loopback` };
+    }
+    return accepted(connectTo, ownedByRuntime);
+  };
+  if (session.signedIn) {
+    return (
+      runtimeOwned() ?? {
+        kind: 'refused',
+        why: `${String(port)} is not served by the app 10db holds for this copy`,
+      }
+    );
+  }
+
   const ledgerOwners = session.loopback ? listeners.filter((l) => ownedByLedger(l.chain)) : [];
   if (session.loopback && ledgerOwners.length === listeners.length) {
     const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
@@ -232,17 +300,8 @@ export function portVerdict(input: {
     return accepted(connectTo, ownedByLedger);
   }
 
-  // The app the runtime holds for this QA step's copy: every listener belongs to a process its ledger names,
-  // whatever the project's localhost switch says, since the lane starts nothing.
-  if (session.runtimeApp !== null && port === session.runtimeApp.port) {
-    if (listeners.every((l) => ownedByRuntime(l.chain))) {
-      const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
-      if (connectTo === null) {
-        return { kind: 'refused', why: `${String(port)} is not bound to loopback` };
-      }
-      return accepted(connectTo, ownedByRuntime);
-    }
-  }
+  const byRuntime = runtimeOwned();
+  if (byRuntime !== null) return byRuntime;
 
   // The builder's own app: whoever started it, but it must bind loopback and the process that accepts
   // must be one of the listeners `lsof` shows. One process holds every listener, and none is a lane's
