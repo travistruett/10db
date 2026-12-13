@@ -1,10 +1,12 @@
 import { z } from 'zod';
-import { BatchView, WorkstreamView } from './api-views';
+import { BatchView, ReviewedRunView, WorkstreamView } from './api-views';
 import { usageOf } from './command-specs';
 import { workstreamId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
+import { clean } from './local-paths';
 import { machineOf, readHolds } from './machine-status';
 import { projectByRef } from './project-ref';
+import { REVIEW_LIMITS, reviewOf } from './run-review';
 
 const GB = 1024 ** 3;
 
@@ -78,26 +80,57 @@ export async function workstreamsCommand(
   }
 }
 
-/** Prints one run in full: its state, step, last failure and what it waits for. Reads only. */
-export async function workstreamCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
-  const id = workstreamId(args[0], usageOf('workstream'));
-  const run = await call(deps, 'GET', `/workstreams/${id}`, WorkstreamView);
+/** What both forms of `workstream` say of which run and step they read. */
+function identityOf(run: WorkstreamView) {
   const step = run.steps[run.stepIndex];
+  return {
+    id: run.id,
+    state: run.state,
+    task: { id: run.taskId, title: run.taskTitle },
+    projectId: run.projectId,
+    batchId: run.batchId,
+    attempt: run.attempt,
+    step: {
+      number: run.stepIndex + 1,
+      of: run.steps.length,
+      role: step?.role ?? null,
+      status: step?.status ?? null,
+    },
+  };
+}
+
+/**
+ * Prints one run: its state, step, last failure and what it waits for, or with --review its latest review.
+ * Reads only, and refuses a line it would not read as typed before it calls the app.
+ */
+export async function workstreamCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
+  const usage = usageOf('workstream');
+  const [raw, flag, ...extra] = args;
+  if ((flag !== undefined && flag !== '--review') || extra.length > 0)
+    throw new TendbError(`usage: ${usage}`);
+  const id = workstreamId(raw, usage);
+  const path = `/workstreams/${id}`;
+  if (flag !== undefined) {
+    const run = await call(deps, 'GET', path, ReviewedRunView);
+    const { task, ...identity } = identityOf(run);
+    deps.out(
+      JSON.stringify(
+        {
+          limits: REVIEW_LIMITS,
+          workstream: { ...identity, task: { id: task.id, title: clean(task.title) } },
+          review: reviewOf(run),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  const run = await call(deps, 'GET', path, WorkstreamView);
   deps.out(
     JSON.stringify(
       {
-        id: run.id,
-        state: run.state,
-        task: { id: run.taskId, title: run.taskTitle },
-        projectId: run.projectId,
-        batchId: run.batchId,
-        attempt: run.attempt,
-        step: {
-          number: run.stepIndex + 1,
-          of: run.steps.length,
-          role: step?.role ?? null,
-          status: step?.status ?? null,
-        },
+        ...identityOf(run),
         failure:
           run.failureKind === null && run.failureReason === null
             ? null

@@ -1,4 +1,13 @@
-import { BatchDto, ExternalLink, InboxKind, InboxOption, InboxState } from '@10db/contracts';
+import {
+  BatchDto,
+  ExternalLink,
+  InboxKind,
+  InboxOption,
+  InboxState,
+  StepRole,
+  StepStatus,
+  Verdict,
+} from '@10db/contracts';
 import { z } from 'zod';
 
 // The parts of the daemon's answers the commands read. Fields a command only passes on are `unknown`.
@@ -207,6 +216,41 @@ export const WorkstreamView = z.looseObject({
   lastActivityAt: z.string().nullable().default(null),
 });
 export type WorkstreamView = z.infer<typeof WorkstreamView>;
+
+/**
+ * All `workstream --review` reads of a step's result, and so all it can print: never the session that
+ * recorded it or its summary. A key that is absent was not recorded.
+ */
+const ReviewResultView = z.object({
+  verdict: z.enum(Verdict).nullable(),
+  at: z.iso.datetime(),
+  head: z.string().optional(),
+  findings: z
+    .array(
+      z.object({
+        blocking: z.boolean(),
+        location: z.string().nullable().default(null),
+        text: z.string(),
+      }),
+    )
+    .optional(),
+  followUps: z.array(z.object({ taskId: z.string(), title: z.string() })).optional(),
+});
+export type ReviewResultView = z.infer<typeof ReviewResultView>;
+
+const ReviewStepView = z.object({
+  role: z.enum(StepRole),
+  status: z.enum(StepStatus),
+  startedAt: z.iso.datetime().nullable().default(null),
+  shippedAtLimit: z.object({}).optional(),
+  result: ReviewResultView.nullable(),
+  earlier: z.array(ReviewResultView).default([]),
+});
+export type ReviewStepView = z.infer<typeof ReviewStepView>;
+
+/** A run as `workstream --review` takes it, with what its steps recorded. */
+export const ReviewedRunView = WorkstreamView.extend({ steps: z.array(ReviewStepView) });
+export type ReviewedRunView = z.infer<typeof ReviewedRunView>;
 
 /** A batch of `GET /projects/:id/batches`. */
 export const BatchView = z.looseObject({
