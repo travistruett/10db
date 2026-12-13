@@ -58,6 +58,17 @@ interface RecordedRow {
   readonly attachmentUrl: string | null;
 }
 
+/** The step that said something, by its role and its number in the run, from 1. */
+interface StageFacts {
+  readonly role: StepRole;
+  readonly step: number;
+}
+
+/** Recorded text from one step. */
+interface StageText extends StageFacts {
+  readonly text: string;
+}
+
 interface WorkstreamFacts {
   readonly attempt: number;
   /** The build's newest report; not `current` when the build ran again and wrote none. */
@@ -71,16 +82,18 @@ interface WorkstreamFacts {
   /** The attempts of a build step, before its current one, that no kept report covers. */
   readonly unreportedAttempts: readonly number[];
   /** Newest first. */
-  readonly verdicts: readonly {
+  readonly verdicts: readonly (StageFacts & {
+    /** The newest verdict its step gave; an older one was replaced. */
+    readonly latest: boolean;
     readonly by: string;
     readonly verdict: string;
     readonly at: string;
     readonly summary: string;
-  }[];
-  /** The findings of the latest rejection that no later approval answers. */
-  readonly openFindings: string | null;
-  /** What a review let through: findings that did not block, and those moved to a follow-up task. */
-  readonly leftOpen: string | null;
+  })[];
+  /** For each step whose latest verdict is a rejection, its findings. */
+  readonly openFindings: readonly StageText[];
+  /** What a step let through: findings that did not block, and those moved to a follow-up task. */
+  readonly leftOpen: readonly StageText[];
   /** Oldest first, each with when it was recorded and, for a command, how it exited. */
   readonly evidence: readonly string[];
   /** The newest acceptance reading, criterion by criterion; null when none was recorded. */
@@ -268,33 +281,40 @@ export function readReporterFacts(
       recordedGaps.push(
         `Denied by the builder: ${d.summary}${d.note === null ? '' : ` (${d.note})`}`,
       );
-    const leftOpen = new Set(
-      rounds.flatMap((r) => [
-        ...nonBlockingFindings(r.result).map(
-          (f) =>
-            `- ${r.personaName}, not blocking: ${f.location === null ? '' : `${f.location}: `}${f.text}`,
-        ),
-        ...(r.result.followUps ?? []).map(
-          (f) => `- ${r.personaName}, moved to a follow-up task: ${f.title}`,
-        ),
-      ]),
-    );
-    for (const s of ws.steps)
+    const leftOpen = ws.steps.flatMap((s, stepIndex): StageText[] => {
+      const lines = new Set(
+        rounds
+          .filter((r) => r.stepIndex === stepIndex)
+          .flatMap((r) => [
+            ...nonBlockingFindings(r.result).map(
+              (f) => `- not blocking: ${f.location === null ? '' : `${f.location}: `}${f.text}`,
+            ),
+            ...(r.result.followUps ?? []).map((f) => `- moved to a follow-up task: ${f.title}`),
+          ]),
+      );
       if (s.shippedAtLimit !== undefined)
-        leftOpen.add(
-          `- ${s.personaName}: shipped at the retry limit with findings open, filed as: ${s.shippedAtLimit.followUpTitle}`,
+        lines.add(
+          `- shipped at the retry limit with findings open, filed as: ${s.shippedAtLimit.followUpTitle}`,
         );
-    // Newest first, so the first round of a role is its latest: a rejection there is still open.
+      return lines.size === 0
+        ? []
+        : [{ role: s.role, step: stepIndex + 1, text: cap([...lines].join('\n')) }];
+    });
+    // Newest first, so the first round of a step is its latest: a rejection there is still open.
     const latest = new Map<number, (typeof rounds)[number]>();
     for (const round of rounds)
       if (!latest.has(round.stepIndex)) latest.set(round.stepIndex, round);
-    const open = [...latest.values()].filter((r) => r.result.verdict === Verdict.Reject);
-    const findings = open.flatMap((r) =>
-      parseFindings(r.result.summary).map(
-        (f) =>
-          `- ${r.personaName}: ${f.severity ?? 'finding'}${f.location === null ? '' : ` ${f.location}`}: ${f.text}`,
-      ),
-    );
+    const openFindings = [...latest.values()]
+      .filter((r) => r.result.verdict === Verdict.Reject)
+      .flatMap((r): StageText[] => {
+        const lines = parseFindings(r.result.summary).map(
+          (f) =>
+            `- ${f.severity ?? 'finding'}${f.location === null ? '' : ` ${f.location}`}: ${f.text}`,
+        );
+        return lines.length === 0
+          ? []
+          : [{ role: r.role, step: r.stepIndex + 1, text: cap(lines.join('\n')) }];
+      });
     return {
       attempt: index + 1,
       report:
@@ -308,13 +328,16 @@ export function readReporterFacts(
         .map((r) => ({ text: reportText(r.summary), at: r.at })),
       unreportedAttempts,
       verdicts: rounds.map((r) => ({
+        role: r.role,
+        step: r.stepIndex + 1,
+        latest: latest.get(r.stepIndex) === r,
         by: r.personaName,
         verdict: r.result.verdict ?? 'none',
         at: r.result.at,
         summary: cap(r.result.summary),
       })),
-      openFindings: findings.length === 0 ? null : cap(findings.join('\n')),
-      leftOpen: leftOpen.size === 0 ? null : cap([...leftOpen].join('\n')),
+      openFindings,
+      leftOpen,
       evidence: evidence.map(evidenceLine),
       acceptance: acceptanceShown(evidence, task.acceptanceCriteria, acceptedCriteria(db, ws.id)),
       browserRecorded: evidence.some((e) => e.kind === EvidenceKind.Browser),
@@ -376,9 +399,10 @@ const RULES = [
   'Write for a partner who did not watch the run: plain words, a few short sentences that say only what this update is about, and as many more as its gaps need. Say "the second attempt", not an attempt number. Never write an id (`ws_…`, `tsk_…`, `lnp_…`), a step number, a persona or step name, or a file path outside the repository; 10db removes any it finds, so a comment that leans on one reads badly.',
   'A `run_started` update says only what started: the task, which attempt it is when it is not the first, and the account or provider when the facts name it. Nothing about results, since none exist yet.',
   'A `waiting` update says what is blocked and what it waits on, and who: the builder, a reviewer, a sign-in, a permission. Its facts hold the latest item; the run may have raised several, so say what the run needs, not a count.',
-  "A `verdict` update is the run's one comment on review: say in a sentence or two what the reviews found, the plan review first when the facts hold one, then the review of the work. Say approved or sent back, with the open findings in plain words and the file when one is named.",
-  'An `ended` update says how the run ended (done, failed or cancelled, and why), what landed, and what is left. Name the landed commit once, by its short id from the facts, and the pull request link when the facts have one; never map claims to commits. Say what waits on someone (a review, a merge, a decision) when something does. A pull request that is open waits on its review and merge.',
-  'A `pr_merged` update says what landed: the pull request link and that it is merged.',
+  'Each verdict, open findings list and left open list in the facts is headed by the stage that gave it (plan review, code review or QA) and its step, and each verdict says whether it is the latest reading of that step or an earlier one that a later one replaced. Those headings alone say which stage said what, and you may name a stage in those words. Say a plan was reviewed only when a heading says plan review: never infer it from the order of verdicts, a repeated rejection, a skipped command, a persona name or anything recorded. A step stands where its latest reading puts it; never give an earlier reading as current.',
+  "A `verdict` update is the run's one comment on review: say in a sentence or two what the reviews found, stage by stage (the plan review first when there is one, then the code review and QA), naming only the stages the headings name. Say approved or sent back, with the open findings in plain words and the file when one is named.",
+  "An `ended` update says how the run ended (done, failed or cancelled, and why) and what is left. You may name the run's last recorded commit once, by its short id from the facts, as work of the run, and the pull request link when the facts have one; never map claims to commits. An ended run, an approval, a recorded commit and a pull request link prove no merge or landing: say something merged or landed only when a `pr_merged` or `landed` update of the run, owed or already recorded, or a landing in its evidence says so, and name no branch or commit for it that they do not give. Say what waits on someone (a review, a merge, a decision) when something does. A pull request that is open waits on its review and merge.",
+  'A `pr_merged` update says what landed: the pull request link in its detail and that it is merged. It names no target branch or commit, so say neither.',
   'A `landed` update says the work landed on the base branch at the commit its detail names, as `Landed on <baseBranch> at <first 12 characters of commit>`. It was committed directly, with no pull request: say nothing was opened or merged on GitHub, and name no pull request.',
   "A `reconcile` update is 10db's daily check that the issue still matches its task: write no comment for it, and say nothing on the issue. Read the issue (`get_issue`) and its team's statuses (`list_issue_statuses`), then call `report_linear_post` with its post id, `nothingToReport` true and `status`, which for this update also carries `labels`: the names of the labels the issue has, an empty list when it has none. When 10db's answer lists a `save_issue` in `next`, make it with exactly those arguments; when it lists none, the issue is where it belongs.",
   "An `ended`, `pr_merged` or `landed` update keeps every gap of its run, in plain words with the reason given: anything failed, skipped, deferred or untested, a criterion not read as met, and a finding left open, not blocking or moved to a follow-up. Look in every implementation report, the earlier ones too, the verdicts, the findings, the acceptance reading, the evidence and the recorded gaps. A gap stays when a later report says nothing of it, the gate passed, the work was approved or an earlier comment already named it. Only a later check that the facts show passing, of that same thing, clears it, and it clears nothing else. An earlier run's gap, and one an earlier comment on the issue names, stays the same way.",
@@ -432,12 +456,28 @@ const detailShown = (detail: Readonly<Record<string, unknown>>): string =>
     Object.fromEntries(Object.entries(detail).filter(([k]) => !INTERNAL_DETAIL.has(k))),
   );
 
-/** The landed commit by its short id, with how many the run made: the one commit fact a comment needs. */
+/** The run's last commit by its short id, with how many it recorded: work of the run, wherever it went. */
 const commitsShown = (shas: readonly string[]): string => {
   const last = shas[shas.length - 1];
   if (last === undefined) return '';
-  return `Commits: ${String(shas.length)}; the last, which landed, is ${last.slice(0, 7)}`;
+  return `Commits recorded on this run: ${String(shas.length)}; the last recorded is ${last.slice(0, 7)}. A recorded commit may be unmerged, replaced or squashed, and shows neither a merge nor a landing.`;
 };
+
+const STAGE_NAMES: Readonly<Record<StepRole, string>> = {
+  plan: 'plan',
+  plan_review: 'plan review',
+  implement: 'build',
+  review: 'code review',
+  qa: 'QA',
+};
+
+/** A stage's name where it opens a heading. */
+const stageHeading = (role: StepRole): string =>
+  `${STAGE_NAMES[role].charAt(0).toUpperCase()}${STAGE_NAMES[role].slice(1)}`;
+
+/** One step's recorded text under 10db's own heading, outside the block, so the text can't pass as another stage's. */
+const stageBlock = (heading: string, name: string, s: StageText): string =>
+  `${heading}, ${STAGE_NAMES[s.role]}, step ${String(s.step)}:\n${data(name, s.text)}`;
 
 /** Renders the rules first, then the facts, as the reporter's first message. */
 export function reporterBrief(facts: ReporterFacts): string {
@@ -524,12 +564,16 @@ export function reporterBrief(facts: ReporterFacts): string {
         ? 'Review verdicts: none recorded.'
         : 'Review verdicts, newest first:',
     );
-    for (const v of w.verdicts)
+    for (const v of w.verdicts) {
+      const reading = v.latest
+        ? 'the latest reading of that step'
+        : 'an earlier reading that a later one replaced';
       lines.push(
-        `Verdict (${v.verdict}, ${v.at}):\n${data('verdict', `By ${v.by}\n${v.summary}`)}`,
+        `${stageHeading(v.role)} verdict, step ${String(v.step)}, ${reading} (${v.verdict}, ${v.at}):\n${data('verdict', `By ${v.by}\n${v.summary}`)}`,
       );
-    if (w.openFindings !== null) lines.push(data('open-findings', w.openFindings));
-    if (w.leftOpen !== null) lines.push(data('left-open-findings', w.leftOpen));
+    }
+    for (const s of w.openFindings) lines.push(stageBlock('Open findings', 'open-findings', s));
+    for (const s of w.leftOpen) lines.push(stageBlock('Left open', 'left-open-findings', s));
     lines.push(
       w.evidence.length === 0
         ? 'Evidence: none recorded.'
