@@ -51,8 +51,13 @@ function isMainFrameNavigation(request: Request): boolean {
  * at most `BROWSER_MAX_PAGES` pages, and Playwright's routing as a first check above the proxy,
  * which is what holds.
  */
-export const launchPlaywrightDriver: LaunchLaneDriver = async (options, clock, storageState) => {
-  const browser = await launchChromium(options);
+export const launchPlaywrightDriver = async (
+  options: Parameters<LaunchLaneDriver>[0],
+  clock: Clock,
+  storageState?: Parameters<LaunchLaneDriver>[2],
+  launch: typeof launchChromium = launchChromium,
+): Promise<LaneDriver> => {
+  const browser = await launch(options);
   try {
     const context = await browser.newContext({
       acceptDownloads: false,
@@ -80,6 +85,11 @@ class PlaywrightLaneDriver implements LaneDriver {
   private dialogs: BrowserDialog[] = [];
   private notes: string[] = [];
   private acceptDialog = false;
+  /**
+   * Pages where a control was clicked for its file chooser and none came: one may still open, and a
+   * later upload would take it for its own. A new document ends the wait.
+   */
+  private readonly chooserOwed = new WeakSet<Page>();
   /** Reads of the proxy's refusals still under way; an answer waits for them. */
   private readonly reading = new Set<Promise<void>>();
 
@@ -159,6 +169,9 @@ class PlaywrightLaneDriver implements LaneDriver {
       const at = this.pages.indexOf(page);
       if (at !== -1) this.pages.splice(at, 1);
       if (this.current === page) this.current = this.pages[this.pages.length - 1] ?? null;
+    });
+    page.on('domcontentloaded', () => {
+      this.chooserOwed.delete(page);
     });
     page.on('dialog', (dialog) => {
       void this.answerDialog(dialog);
@@ -384,24 +397,81 @@ class PlaywrightLaneDriver implements LaneDriver {
     return `the action failed: ${line}`;
   }
 
-  upload(ref: string, files: readonly UploadFile[], signal: AbortSignal): Promise<BrowserAnswer> {
+  upload(
+    ref: string,
+    files: readonly UploadFile[],
+    via: Parameters<LaneDriver['upload']>[2],
+    signal: AbortSignal,
+  ): Promise<BrowserAnswer> {
     return this.guarded(signal, async () => {
       const page = this.current;
       if (page === null) {
         this.notes.push('no page is open; call browser_open');
         return this.answer(false, signal);
       }
+      const payload = files.map((f) => ({
+        name: f.name,
+        mimeType: f.mimeType,
+        buffer: Buffer.from(f.buffer),
+      }));
       try {
-        await page.getByRef(ref).setInputFiles(
-          files.map((f) => ({ name: f.name, mimeType: f.mimeType, buffer: Buffer.from(f.buffer) })),
-          { timeout: ACTION_TIMEOUT_MS },
-        );
+        if (via === 'chooser') await this.choose(page, ref, payload, signal);
+        else await page.getByRef(ref).setInputFiles(payload, { timeout: ACTION_TIMEOUT_MS });
       } catch (error) {
         if (signal.aborted) throw error;
-        this.notes.push(this.actFailure(ref, error));
+        const failure = this.actFailure(ref, error);
+        this.notes.push(
+          failure.includes('not an HTMLInputElement')
+            ? `${failure}; if ref ${ref} opens a file chooser, upload again with via "chooser"`
+            : failure,
+        );
       }
       return this.answer(true, signal);
     });
+  }
+
+  /**
+   * Clicks the control once and hands the files to the chooser this page then opens. The listener is
+   * this call's own: it goes when the call ends or is stopped, so it takes no later chooser.
+   */
+  private async choose(
+    page: Page,
+    ref: string,
+    files: { name: string; mimeType: string; buffer: Buffer }[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (this.chooserOwed.has(page)) {
+      this.notes.push(
+        'nothing was clicked or uploaded: a file chooser from an earlier call may still open on this page; load the page again with browser_open first',
+      );
+      return;
+    }
+    const control = page.getByRef(ref);
+    // A control that can't be clicked fails here, with nothing clicked and no chooser to wait for.
+    await control.click({ trial: true, timeout: ACTION_TIMEOUT_MS, signal });
+    const done = new AbortController();
+    const chooser = page.waitForEvent('filechooser', {
+      timeout: ACTION_TIMEOUT_MS,
+      signal: AbortSignal.any([signal, done.signal]),
+    });
+    // Read below; a click that fails first must not leave its rejection unhandled.
+    const opening = chooser.catch(() => null);
+    try {
+      this.chooserOwed.add(page);
+      await control.click({ timeout: ACTION_TIMEOUT_MS, signal });
+      const opened = await opening;
+      if (opened !== null) this.chooserOwed.delete(page);
+      signal.throwIfAborted();
+      if (opened === null) {
+        this.notes.push(
+          `ref ${ref} was clicked and no file chooser opened, so nothing was uploaded; load the page again with browser_open before another chooser upload`,
+        );
+        return;
+      }
+      await opened.setFiles(files, { timeout: ACTION_TIMEOUT_MS, signal });
+    } finally {
+      done.abort();
+    }
   }
 
   screenshot(
