@@ -1169,6 +1169,55 @@ export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] 
   });
 }
 
+/** A task another directly depends on, as its record names it: never its description or thread. */
+export interface DirectPrerequisite {
+  readonly id: TaskId;
+  readonly title: string;
+  readonly status: TaskStatus;
+  /** Its latest run is in the batch asked about. Says nothing of what that batch's branch holds. */
+  readonly sameBatch: boolean;
+}
+
+/**
+ * The first `limit` tasks of its own project that a task directly depends on, unfinished ones first,
+ * and how many there are in all. `batchId` is the dependent run's batch.
+ */
+export function directPrerequisites(
+  db: DbReader,
+  of: {
+    readonly projectId: ProjectId;
+    readonly taskId: TaskId;
+    readonly batchId: BatchId | null;
+  },
+  limit: number,
+): { readonly tasks: DirectPrerequisite[]; readonly total: number } {
+  const direct = and(
+    eq(schema.taskDeps.taskId, of.taskId),
+    eq(schema.tasks.projectId, of.projectId),
+  );
+  const rows = db
+    .select({ id: schema.tasks.id, title: schema.tasks.title, status: schema.tasks.status })
+    .from(schema.taskDeps)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.dependsOnId))
+    .where(direct)
+    .orderBy(sql`${schema.tasks.status} = ${TaskStatus.Done}`, asc(schema.tasks.id))
+    .limit(limit)
+    .all();
+  const counted = db
+    .select({ total: count() })
+    .from(schema.taskDeps)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.dependsOnId))
+    .where(direct)
+    .get();
+  return {
+    tasks: rows.map((row) => ({
+      ...row,
+      sameBatch: of.batchId !== null && latestRun(db, row.id)?.batchId === of.batchId,
+    })),
+    total: counted?.total ?? 0,
+  };
+}
+
 /** What stands between a finished dependency's work and the base its dependent starts from. */
 type DoneWorkLeft =
   | { readonly kind: 'landed' }
