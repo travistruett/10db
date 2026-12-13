@@ -25,6 +25,8 @@ export const OutlookCause = {
   AfterRecorded: 'after_recorded',
   NamesNoPage: 'names_no_page',
   CaptureFailed: 'capture_failed',
+  /** The task's own copy app was refused for memory and no wait for room is left. */
+  MemoryRefused: 'memory_refused',
   CopyNotPictured: 'copy_not_pictured',
   LocalCopyUnshipped: 'local_copy_unshipped',
   ProjectSignInFailing: 'project_sign_in_failing',

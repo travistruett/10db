@@ -631,9 +631,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
   const noAfterWhy = new Map<TaskId, string>();
   /**
    * Why a task's after ran and kept nothing, in the capture's own words (a page that never loaded, an app that
-   * did not answer, a sign-in that failed); cleared by a kept after and by the next capture. Not kept across a restart.
+   * did not answer, a sign-in that failed), with the cause its origin chose; cleared by a kept after and by the
+   * next capture. Not kept across a restart.
    */
-  const afterFailedWhy = new Map<TaskId, string>();
+  const afterFailedWhy = new Map<TaskId, { readonly why: string; readonly cause: OutlookCause }>();
   /** How many times a task's after was taken again because the app was not ready, and the wait for the next. */
   const notReadyTries = new Map<TaskId, number>();
   const notReadyTimers = new Map<TaskId, Timer>();
@@ -2027,8 +2028,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
       return 0;
     };
     /** Ends an after that ran and failed, and remembers why for what says so (`outlook`). */
-    const failedAfter = (why: string): number => {
-      if (request.kind === ScreenKind.After) afterFailedWhy.set(task.id, why);
+    const failedAfter = (why: string, cause: OutlookCause = OutlookCause.CaptureFailed): number => {
+      if (request.kind === ScreenKind.After) afterFailedWhy.set(task.id, { why, cause });
       return skip(why);
     };
     const retry = request.kind === ScreenKind.After ? roomRetries.get(task.id) : undefined;
@@ -2036,7 +2037,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
       retry.state = RoomState.Spent;
       const now = roomKeyOf(task.id);
       // Another run has worked in the copy since: what it serves is no longer this task's change.
-      if (now.run === retry.run && now.key !== retry.key) return failedAfter(SiteMiss.Memory);
+      if (now.run === retry.run && now.key !== retry.key)
+        return failedAfter(SiteMiss.Memory, OutlookCause.MemoryRefused);
     }
     const port = await awaitPort(signal);
     if (port === null || stopped()) return 0;
@@ -2080,8 +2082,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
         waitForRoom(task)
       )
         return skip(opened.why);
-      if (!opened.warn) return failedAfter(opened.why);
-      if (request.kind === ScreenKind.After) afterFailedWhy.set(task.id, opened.why);
+      if (!opened.warn)
+        return failedAfter(
+          opened.why,
+          opened.noRoom ? OutlookCause.MemoryRefused : OutlookCause.CaptureFailed,
+        );
+      if (request.kind === ScreenKind.After)
+        afterFailedWhy.set(task.id, { why: opened.why, cause: OutlookCause.CaptureFailed });
       log.warn(
         { taskId: task.id, kind: request.kind, why: opened.why },
         'no picture taken: the app did not start',
@@ -2374,7 +2381,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   /** Ends the wait with its after not taken: every destination is told memory was short. */
   function sayShortOfRoom(taskId: TaskId, retry: RoomRetry): void {
     dropRoomWait(retry);
-    afterFailedWhy.set(taskId, SiteMiss.Memory);
+    afterFailedWhy.set(taskId, { why: SiteMiss.Memory, cause: OutlookCause.MemoryRefused });
     endAfterWindow(taskId);
     announceAfter(taskId);
   }
@@ -3843,8 +3850,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         return { kind: 'none', cause: OutlookCause.AfterRecorded };
       if (!namesPage) {
         // An after that followed its change to a page and failed says why, as any other's does.
-        const failedWhy = afterFailedWhy.get(taskId);
-        return failedWhy === undefined
+        const failedHere = afterFailedWhy.get(taskId);
+        return failedHere === undefined
           ? {
               kind: 'none',
               cause: OutlookCause.NamesNoPage,
@@ -3852,8 +3859,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
             }
           : {
               kind: 'skipped',
-              cause: OutlookCause.CaptureFailed,
-              reason: `${failedWhy.charAt(0).toUpperCase()}${failedWhy.slice(1)}`,
+              cause: failedHere.cause,
+              reason: `${failedHere.why.charAt(0).toUpperCase()}${failedHere.why.slice(1)}`,
             };
       }
       if (!takesPictures(project, task, reported, inPicturedCopy(task)))
@@ -3868,12 +3875,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (batchId !== null && getBatch(db, batchId).state !== BatchState.Shipped)
         return { kind: 'later', cause: OutlookCause.LocalCopyUnshipped };
       // The capture's own reason comes first: the project's last sign-in failure may be of another capture.
-      const why = afterFailedWhy.get(taskId);
-      if (why !== undefined)
+      const kept = afterFailedWhy.get(taskId);
+      if (kept !== undefined)
         return {
           kind: 'skipped',
-          cause: OutlookCause.CaptureFailed,
-          reason: `${why.charAt(0).toUpperCase()}${why.slice(1)}`,
+          cause: kept.cause,
+          reason: `${kept.why.charAt(0).toUpperCase()}${kept.why.slice(1)}`,
         };
       const failed = signInRecordOf(db, project.id);
       if (failed !== null) {
