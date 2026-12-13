@@ -15,6 +15,7 @@ remove (while unstarted) and start tasks.
 - `tendb.mjs`: the API client, built from `packages/agent-skill/src` (Node 22+, no dependencies). Commands are `context`, `project` (reads only), `areas`,
   `pages` (reads only: which page a file or route is pictured on, and a dry run of one new page),
   `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON),
+  `linked` (read only: the task of one project linked to each Linear issue key, as JSON),
   `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON),
   `create [--dry-run]`, `edit [--dry-run]`, `remove`, `start`, `hazards [--dry-run]` (add-only) and
   more; SKILL.md lists them all, and so do `help` and `help --json`, which answer offline, as `--version`
@@ -30,6 +31,7 @@ as an agent's, never the builder's. It calls `GET /projects`, `GET /kinds`, `GET
 A project's task list holds its open tasks and its newest finished ones; a command that needs an older
 finished task names it (`?taskIds=` for a draft's `dependsOn`, `?goalId=` for a goal's tasks) or reads it
 by its ID (`GET /tasks/:id`, which `task` prints and `move` and `join` use to find a task's project).
+`linked` asks for the whole list (`?history=all`), once, after `GET /projects`.
 `inbox` reads `GET /inbox`, and prints named fields of a card, never its stored `detail`.
 `overview` reads `GET /projects/:id/batches`, `GET /workstreams`, `GET /inbox`, `GET /status` and `GET /admission`,
 once each; `batch` reads the batch list, and all of its history only when the batch is not in it.

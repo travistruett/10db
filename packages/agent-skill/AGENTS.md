@@ -50,6 +50,10 @@ API.
   `src/api-views.ts` name, and never a card's `detail`: a field taken from it is named in `cardOf` and parsed. The
   answer rules stay on the server. A closed card is found by reading the whole Inbox, only when the open list
   misses it.
+- `linked` (`src/linked-command.ts`) prints JSON with its own `format`. A task's `external` kind and id are the
+  only match, never a title, dependency or URL in text. It reads the project's whole task list once, however many
+  keys, and prints only after every read answers: a missing link is `found: false`, a failed read exits 1 with no
+  output. It behaves the same on every provider.
 - `SKILL.md` names every key of `COMMANDS` as `node $T <name>`; `src/skill-doc.test.ts` fails when one is missing.
 - Every command has an entry in `src/command-specs.ts` (`COMMANDS` is typed by its names): signature, effect,
   summary and options. A usage error takes its signature from `usageOf`, never its own string; a new flag goes
