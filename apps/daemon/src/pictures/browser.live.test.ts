@@ -23,6 +23,7 @@ import { ShotOutcome, type PageCamera } from './camera';
 import { launchChromium } from './playwright';
 import { createPlaywrightCamera } from './playwright-camera';
 import { compositeHtml } from './composite-html';
+import { GIF_MAX_BYTES, stepGif } from './story-frames';
 import { PNG } from 'pngjs';
 
 // What only the real headless shell can prove (plan A4): that it sends loopback through the daemon's
@@ -191,6 +192,24 @@ function appHandler(daemonPort: number, udpPort: number) {
             <button id="go" onclick="document.getElementById('out').textContent = 'Hello ' + document.getElementById('n').value">Greet</button>
             <button id="leave" onclick="location.href = '/not-a-page'">Leave</button>
             <p id="out">Nobody yet</p>`,
+          ),
+        );
+        return;
+      case 'accounts':
+        // A list, a record, a tab and a dialog editor: each step replaces what the one before clicked.
+        if (second === '') {
+          html(page('<h1>Accounts</h1><a href="/accounts/ada">Ada Lovelace</a>'));
+          return;
+        }
+        html(
+          page(
+            `<h1>Ada Lovelace</h1><div role="tablist"><button role="tab" onclick="billing()">Billing</button></div>
+            <div id="panel"><p>Overview</p></div>`,
+            `<script>
+              const panel = () => document.getElementById('panel');
+              function billing() { panel().innerHTML = '<button onclick="edit()">Edit plan</button>'; }
+              function edit() { panel().innerHTML = '<div role="dialog" aria-label="Edit plan"><label>Plan name <input value="Team"></label></div>'; }
+            </script>`,
           ),
         );
         return;
@@ -897,6 +916,49 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       { action: 'click', target: { role: 'button', name: 'Missing' }, caption: 'Nothing' },
     ]);
     expect(none.why).toBe(StoryFailure.NoMatch);
+  }, 120_000);
+
+  it('reaches an editor behind a list, a record and a tab, and makes its GIF', async () => {
+    const play = (last: string) =>
+      camera.playStory({
+        appUrl,
+        route: '/accounts',
+        steps: [
+          {
+            action: 'click',
+            target: { role: 'link', name: 'Ada Lovelace' },
+            caption: 'Open Ada',
+          },
+          { action: 'click', target: { role: 'tab', name: 'Billing' }, caption: 'Open Billing' },
+          {
+            action: 'click',
+            target: { role: 'button', name: 'Edit plan' },
+            caption: 'Edit the plan',
+          },
+          { action: 'wait_for', target: { label: last }, caption: 'The plan editor' },
+        ],
+        areaRoutes: ['/accounts', '/accounts/[id]'],
+        viewport: VIEWPORT,
+        theme: 'default',
+        storageState: null,
+        devUi: null,
+        frames: true,
+        flagged: () => false,
+        signal: new AbortController().signal,
+      });
+    const reached = await play('Plan name');
+    expect(reached).toMatchObject({ ok: true, why: null });
+    expect(reached.steps.map((s) => s.landed)).toEqual(Array(4).fill('/accounts/ada'));
+    // The result, then one a step; the result is the editor, not the list the story started on.
+    expect(reached.frames).toHaveLength(5);
+    const frames = reached.frames.map((f) => PNG.sync.read(Buffer.from(f.png)));
+    expect(frames[0]?.data.equals(frames[1]?.data ?? Buffer.alloc(0))).toBe(false);
+    const gif = stepGif(frames);
+    expect(Buffer.from(gif).subarray(0, 6).toString()).toBe('GIF89a');
+    expect(gif.length).toBeLessThan(GIF_MAX_BYTES);
+    // A final target that is not there proves nothing: no frame is kept.
+    const missed = await play('Owner');
+    expect(missed).toMatchObject({ ok: false, frames: [] });
   }, 120_000);
 
   it('lets a lane browser reach only its own server, below the routing', async () => {
