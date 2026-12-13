@@ -4,9 +4,12 @@ import {
   InboxKind,
   InboxOption,
   InboxState,
+  Notice,
+  QueueWait,
   StepRole,
   StepStatus,
   Verdict,
+  WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { z } from 'zod';
 
@@ -224,6 +227,44 @@ export const WorkstreamView = z.looseObject({
 export type WorkstreamView = z.infer<typeof WorkstreamView>;
 
 /**
+ * All `batch --runs` reads of a run of `GET /workstreams`: the daemon's own shape, so a row with a field
+ * missing or a malformed ID is refused rather than filled in.
+ */
+export const BatchRunView = WorkstreamSummaryDto.pick({
+  id: true,
+  taskId: true,
+  taskTitle: true,
+  projectId: true,
+  batchId: true,
+  state: true,
+  attempt: true,
+  stepIndex: true,
+  wait: true,
+  notice: true,
+  pausedUntil: true,
+  lastActivityAt: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type BatchRunView = z.infer<typeof BatchRunView>;
+
+/**
+ * All `workstream --wait` reads of a run of `GET /workstreams/:id`: the daemon's own shape, with no
+ * defaults, so a reply missing what says whether the run waits is refused rather than read as no wait.
+ */
+export const WaitRunView = WorkstreamSummaryDto.pick({
+  id: true,
+  taskId: true,
+  projectId: true,
+  batchId: true,
+  state: true,
+  pausedUntil: true,
+}).extend({
+  wait: QueueWait.nullable(),
+  notice: Notice.pick({ tone: true, line: true }).nullable(),
+});
+
+/**
  * All `workstream --review` reads of a step's result, and so all it can print: never the session that
  * recorded it or its summary. A key that is absent was not recorded.
  */
@@ -296,6 +337,9 @@ export const BatchStateView = BatchDto.pick({
   updatedAt: true,
 });
 export type BatchStateView = z.infer<typeof BatchStateView>;
+
+/** What `batch --runs` reads of a batch: it also says whose it is, so no join takes another project's. */
+export const OwnedBatchView = BatchStateView.extend({ projectId: BatchDto.shape.projectId });
 
 /** What `GET /status` answers: the holds shown now and how busy the Mac is. */
 export const StatusView = z.looseObject({
