@@ -219,6 +219,23 @@ export const SPECS = table({
       ['--progress', 'IDs, states and holds only; read its run with workstream <workstreamId>'],
     ],
   },
+  tasks: {
+    args: '<projectId|name> --title <literal> [--all]',
+    effect: Effect.Read,
+    summary: 'open tasks whose title holds the text, as JSON; a title match, not an issue link',
+    options: [
+      [
+        '--title <literal>',
+        'text the title holds, whatever its case; never a pattern, description or link. ' +
+          'Required, and at most 20 matches are listed, oldest first, with the total',
+      ],
+      [
+        '--all',
+        'every state, over the whole history; a match is still only a title: ' +
+          'read it whole with task <taskId>, and match a Linear issue with linked',
+      ],
+    ],
+  },
   linked: {
     args: '<projectId|name> <issue-key>...',
     effect: Effect.Read,

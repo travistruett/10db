@@ -21,6 +21,8 @@ remove (while unstarted) and start tasks.
   answer and its capture outlook now, as counts and fixed categories in JSON),
   `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON;
   `task <id> --progress` is only what the task waits on and its latest run's ID, to follow with `workstream`),
+  `tasks <id|name> --title <text> [--all]` (read only: at most 20 tasks of one project whose title holds the text,
+  and how many there are, as JSON; open tasks, or with `--all` every state),
   `linked` (read only: the task of one project linked to each Linear issue key, as JSON),
   `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON;
   `batch <project> <batchId> --runs` adds every run of that batch, ended ones included),
@@ -50,6 +52,7 @@ finished task names it (`?taskIds=` for a draft's `dependsOn`, `?goalId=` for a 
 by its ID (`GET /tasks/:id`, which `task` prints, with or without `--progress`, and `move` and `join` use to
 find a task's project).
 `linked` asks for the whole list (`?history=all`), once, after `GET /projects`.
+`tasks` asks for the list once, after `GET /projects`, with `?history=all` only when given `--all`.
 `inbox` reads `GET /inbox`, and prints named fields of a card, never its stored `detail`.
 `overview` reads `GET /projects/:id/batches`, `GET /workstreams`, `GET /inbox`, `GET /status` and `GET /admission`,
 once each; `batch` reads the batch list, and all of its history only when the batch is not in it, and with

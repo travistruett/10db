@@ -106,6 +106,10 @@ API.
 - `task --progress` (`src/task-progress.ts`) has its own `format`: IDs, states and holds from one `GET /tasks/:id`,
   never a title or other text, and fixed words for every failure. It passes on the daemon's unmet dependencies and
   latest run; it never works out for itself whether a prerequisite has landed. Same on every provider.
+- `tasks` (`src/tasks-command.ts`) has its own `format`: one `GET /projects`, one task list (`?history=all` only
+  with `--all`), rows parsed by contracts' `TaskRowDto`. It matches the title alone, literally, and prints only the
+  fields `matchOf` names. It parses its own line before it calls the app, and every refusal is fixed words.
+  `apps/daemon/test/agent-skill-tasks.test.ts` runs it against the real daemon. Same on every provider.
 - `linked` (`src/linked-command.ts`) prints JSON with its own `format`. A task's `external` kind and id are the
   only match, never a title, dependency or URL in text. It reads the project's whole task list once, however many
   keys, and prints only after every read answers: a missing link is `found: false`, a failed read exits 1 with no

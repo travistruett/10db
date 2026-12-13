@@ -73,6 +73,7 @@ import {
   patchProblems,
   withKindObjects,
 } from './task-checks';
+import { tasksCommand } from './tasks-command';
 
 export interface CommandDeps {
   api: Api;
@@ -813,6 +814,7 @@ const COMMANDS: Record<CommandName, Command> = {
   start,
   move,
   task: taskCommand,
+  tasks: tasksCommand,
   linked: linkedCommand,
   inbox: inboxCommand,
   'inbox-item': inboxItemCommand,

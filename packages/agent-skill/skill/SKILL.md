@@ -1,6 +1,6 @@
 ---
 name: 10db-task
-description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to find the task for a Linear issue, to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, to read one task or Inbox card whole, and to list runs and batches, retry a failed run, or find out why nothing is starting.
+description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to find a task by its title or Linear issue, to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, to read one task or Inbox card whole, and to list runs and batches, retry a failed run, or find out why nothing is starting.
 ---
 
 # Create and manage 10db tasks
@@ -51,6 +51,7 @@ node $T ship <batchId>                   # ship an open batch, as its Ship does
 node $T abandon <batchId>                # abandon a batch, as its Abandon does
 node $T task <taskId>                    # one task whole, as JSON: status, why, description, criteria; reads only
 node $T task <taskId> --progress         # why a task waits and its latest run's ID, as JSON; reads only
+node $T tasks <projectId|name> --title <literal> [--all]  # open tasks (--all: every state) by title text, as JSON; reads only
 node $T linked <projectId|name> <issue-key>...  # the task linked to each Linear issue, finished ones too; reads only
 node $T inbox                            # open Inbox cards: id, kind, title, choices
 node $T inbox --project <projectId|name> # one project's open cards whole, as JSON; reads only
@@ -675,6 +676,46 @@ $ node $T inbox inb_…
 }
 $ node $T answer inb_… "Keep the first"
 ```
+
+## Find a task by its title
+
+When you know words of a task's title but not its id, use `tasks` rather than `context`, which prints every open
+task of the project:
+
+```
+$ node $T tasks demo --title "odd files"
+{
+  "format": 1,
+  "project": { "id": "prj_…", "name": "demo" },
+  "scope": "open",
+  "total": 1,
+  "truncated": false,
+  "matches": [
+    {
+      "id": "tsk_…",
+      "title": "Odd files can't freeze 10db",
+      "status": "open",
+      "boardStatus": "ready",
+      "workstreamId": null
+    }
+  ]
+}
+```
+
+The text is matched as typed, whatever its case, anywhere in the title: never as a pattern, and never against a
+description or a link. `scope` is `open`, or `all` with `--all`, which reads the whole history, so closed and
+finished tasks show too (`status` `done` or `cancelled`). `matches` holds at most 20, oldest first, and `total`
+counts them all: `truncated: true` means some are left out, so give more of the title. `total: 0` means no title
+in that scope holds the text, not that no task covers the work. Tasks may share a title: each has its own id, so
+pick by what else you know, or ask. `workstreamId` is the latest run (null before the first).
+
+Three different things to know about a task:
+
+- **A title match** (`tasks`) says only that a title holds your text. It does not show what the task asks for, or
+  that it is the one for an issue.
+- **An exact issue link** (`linked`) says which task carries a Linear issue's key, whatever its title says.
+- **The complete task** (`task <taskId>`) has its description, criteria, areas and links: read it before you act
+  on a match.
 
 ## Find the task for a Linear issue
 
