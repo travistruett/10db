@@ -320,6 +320,7 @@ import type {
   TaskPictureKind,
   TaskScreenId,
   TaskScreensDto,
+  TaskPictureSummary,
   TaskDesignCheckDto,
   DesignCheckId,
   PicturesStatusDto,
@@ -861,6 +862,11 @@ export interface ApiServices extends PlanRecordServices {
   taskLinearPosts(taskId: TaskId): TaskLinearDto;
   /** A task's pictures of the builder's app (Workbench spec §10), oldest first. */
   taskScreens(taskId: TaskId): TaskScreensDto;
+  /**
+   * What a task's pictures and stored verdict come to, and its after's outlook now, as counts and categories
+   * only; the 10db-task skill's `pictures`. Reads and nothing else; NotFoundError for an unknown task.
+   */
+  taskPictureSummary(taskId: TaskId): TaskPictureSummary;
   /** A picture's PNG; throws NotFoundError for a pruned or missing one. */
   screenPicture(screenId: TaskScreenId): Uint8Array<ArrayBuffer>;
   /** A task's newest design check, for its drawer. */

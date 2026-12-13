@@ -3347,6 +3347,17 @@ export function createApp(deps: ApiDeps) {
     .get('/tasks/:taskId/screens', (c) =>
       c.json(deps.services.taskScreens(TaskId.parse(c.req.param('taskId')))),
     )
+    // The 10db-task skill's `pictures`: its refusals are fixed words, so neither the ID nor a message is echoed.
+    .get('/tasks/:taskId/picture-summary', (c) => {
+      const taskId = TaskId.safeParse(c.req.param('taskId'));
+      if (!taskId.success) return c.json({ error: 'invalid' }, 400);
+      try {
+        return c.json(deps.services.taskPictureSummary(taskId.data));
+      } catch (error) {
+        if (error instanceof NotFoundError) return c.json({ error: 'not_found' }, 404);
+        throw error;
+      }
+    })
     .get('/screens/:screenId', (c) =>
       c.body(
         deps.services.screenPicture(TaskScreenId.parse(c.req.param('screenId'))),

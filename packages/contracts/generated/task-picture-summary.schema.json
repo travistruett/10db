@@ -1,0 +1,316 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "number",
+      "const": 1
+    },
+    "taskId": {
+      "type": "string",
+      "pattern": "^tsk_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "readAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    },
+    "recorded": {
+      "type": "object",
+      "properties": {
+        "befores": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "afters": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reportedRoutes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "qaAnswer": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "unchanged",
+                "waived"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "befores",
+        "afters",
+        "reportedRoutes",
+        "qaAnswer"
+      ],
+      "additionalProperties": false
+    },
+    "verdict": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "pending"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "legacy_unjudged"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "current"
+            },
+            "computedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            "counts": {
+              "type": "object",
+              "properties": {
+                "same": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "changed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "after_only": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "unsettled": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "same",
+                "changed",
+                "after_only",
+                "unsettled"
+              ],
+              "additionalProperties": false
+            },
+            "routes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "verdict": {
+                    "type": "string",
+                    "enum": [
+                      "same",
+                      "changed",
+                      "after_only",
+                      "unsettled"
+                    ]
+                  },
+                  "story": {
+                    "type": "string",
+                    "enum": [
+                      "not_recorded",
+                      "none",
+                      "shown",
+                      "failed"
+                    ]
+                  },
+                  "failure": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "NoMatch",
+                          "ManyMatched",
+                          "TimedOut",
+                          "LandedOff",
+                          "Flagged",
+                          "NotLoaded",
+                          "NotDrawn",
+                          "Stopped",
+                          "TooBig",
+                          "NoAfter",
+                          "BrowserOff",
+                          "Superseded"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "failedStep": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "verdict",
+                  "story",
+                  "failure",
+                  "failedStep"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "state",
+            "computedAt",
+            "counts",
+            "routes"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "outlook": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "wait",
+            "later",
+            "skipped"
+          ]
+        },
+        "cause": {
+          "type": "string",
+          "enum": [
+            "no_app_address",
+            "awaiting_room",
+            "capture_queued",
+            "verdict_pending",
+            "after_recorded",
+            "names_no_page",
+            "capture_failed",
+            "copy_not_pictured",
+            "local_copy_unshipped",
+            "project_sign_in_failing",
+            "browser_unavailable",
+            "capture_not_taken",
+            "not_known"
+          ]
+        },
+        "projectWide": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state",
+        "cause",
+        "projectWide"
+      ],
+      "additionalProperties": false
+    },
+    "limitations": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "const": "evidence_spans_task_runs"
+        },
+        {
+          "type": "string",
+          "const": "replay_file_not_proven"
+        },
+        {
+          "type": "string",
+          "const": "delivery_not_proven"
+        },
+        {
+          "type": "string",
+          "const": "outlook_is_present_not_history"
+        },
+        {
+          "type": "string",
+          "const": "failure_causes_lost_on_restart"
+        }
+      ],
+      "items": false,
+      "minItems": 5,
+      "maxItems": 5
+    }
+  },
+  "required": [
+    "format",
+    "taskId",
+    "projectId",
+    "readAt",
+    "recorded",
+    "verdict",
+    "outlook",
+    "limitations"
+  ],
+  "additionalProperties": false
+}

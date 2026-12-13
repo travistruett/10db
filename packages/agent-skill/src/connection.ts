@@ -8,7 +8,7 @@ import {
   Answerer,
   SKILL_VERSION_HEADER,
 } from '@10db/contracts';
-import { TendbError } from './errors';
+import { AppUnreachableError, TendbError } from './errors';
 
 export interface Connection {
   base: string;
@@ -58,18 +58,19 @@ export function connectionFrom(appDir: string, readFile: (path: string) => strin
     raw = JSON.parse(readFile(join(appDir, 'daemon.json')));
     tokenText = readFile(join(appDir, AGENT_SKILL_TOKEN_FILE));
   } catch {
-    throw new TendbError(
+    throw new AppUnreachableError(
       `10db isn't running, or is older than this skill: no daemon.json or ${AGENT_SKILL_TOKEN_FILE} in ${appDir}. Open or restart the 10db app.`,
     );
   }
   const token = Token.safeParse(tokenText);
   if (!token.success) {
-    throw new TendbError(
+    throw new AppUnreachableError(
       `10db isn't running: no usable ${AGENT_SKILL_TOKEN_FILE} in ${appDir}. Open the 10db app.`,
     );
   }
   const file = DaemonFile.safeParse(raw);
-  if (!file.success) throw new TendbError('daemon.json has no port. Restart the 10db app.');
+  if (!file.success)
+    throw new AppUnreachableError('daemon.json has no port. Restart the 10db app.');
   return { base: `http://127.0.0.1:${String(file.data.port)}`, token: token.data };
 }
 
@@ -100,7 +101,7 @@ export function httpApi(
         ...sent.init,
       });
     } catch {
-      throw new TendbError(
+      throw new AppUnreachableError(
         `Couldn't reach 10db at ${conn.base}. Is the app open? daemon.json may be stale. ` +
           'In Codex, the sandbox may block localhost: allow network access for this session.',
       );

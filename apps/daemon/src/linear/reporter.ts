@@ -24,6 +24,7 @@ import {
   type LinearConventionRead,
   type LinearReporterSettings,
   type ProjectId,
+  OutlookCause,
   parseItemBody,
   type ReportLinearPostInput,
   type SessionId,
@@ -1842,7 +1843,8 @@ export function createLinearReporter(
         };
       }
       const writer = flight.writer;
-      const outlook = deps.picturesOutlook ?? (() => ({ kind: 'none' }));
+      const outlook =
+        deps.picturesOutlook ?? (() => ({ kind: 'none', cause: OutlookCause.NotKnown }));
       if (writer === null) {
         // The agent holds the Linear sign-in: it asks Linear for each upload address, a file at a time, and 10db
         // sends the bytes. The comment is built once the last picture is sent.

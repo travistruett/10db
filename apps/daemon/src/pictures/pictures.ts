@@ -70,6 +70,7 @@ import {
   type TaskScreensDto,
   type BrowserSignInDto,
   NO_DEV_LOGIN_PROBLEM,
+  OutlookCause,
   type CopyId,
   type PreviewSignInDto,
   type TaskPreviewDto,
@@ -439,11 +440,13 @@ export class PicturesStoppedError extends Error {
  * - `wait`: a capture of its after is waiting or running, so its answer is not in yet;
  * - `later`: a local copy whose change has not landed, so its after is taken then;
  * - `skipped`: no picture was or will be taken, and why (a sentence with no full stop).
+ * Each also names its `cause`, one per branch that chose it, for a reader that may not see the words.
  */
-export type PicturesOutlook =
+export type PicturesOutlook = { readonly cause: OutlookCause } & (
   | { readonly kind: 'none'; readonly why?: string }
   | { readonly kind: 'wait' | 'later' }
-  | { readonly kind: 'skipped'; readonly reason: string };
+  | { readonly kind: 'skipped'; readonly reason: string }
+);
 
 export interface Pictures {
   /**
@@ -3818,9 +3821,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);
       if (project.appUrl === null)
-        return { kind: 'none', why: 'The project has no app address to take pictures of' };
+        return {
+          kind: 'none',
+          cause: OutlookCause.NoAppAddress,
+          why: 'The project has no app address to take pictures of',
+        };
       // An after waiting for room is still owed to every destination.
-      if (awaitingRoom(taskId)) return { kind: 'wait' };
+      if (awaitingRoom(taskId)) return { kind: 'wait', cause: OutlookCause.AwaitingRoom };
       const reported = reportedFor(ScreenKind.After, task, null, task.passId != null);
       // A task that names no page may still get an after, of a page area its change fell in: nothing
       // waits on that capture, but its verdict and pictures are read like any other's.
@@ -3828,49 +3835,73 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const asked = (r: CaptureRequest | null): boolean =>
         r !== null && r.kind === ScreenKind.After && r.taskId === taskId;
       // Its verdict is made when the capture ends, so a task waits on its capture, not on its pictures.
-      if (namesPage && (queue.waiting.some(asked) || asked(queue.loading))) return { kind: 'wait' };
+      if (namesPage && (queue.waiting.some(asked) || asked(queue.loading)))
+        return { kind: 'wait', cause: OutlookCause.CaptureQueued };
       // An after whose verdict is not made yet is still owed to every destination.
-      if (verdictPending(taskId)) return { kind: 'wait' };
-      if (hasTaskScreen(db, taskId, ScreenKind.After)) return { kind: 'none' };
+      if (verdictPending(taskId)) return { kind: 'wait', cause: OutlookCause.VerdictPending };
+      if (hasTaskScreen(db, taskId, ScreenKind.After))
+        return { kind: 'none', cause: OutlookCause.AfterRecorded };
       if (!namesPage) {
         // An after that followed its change to a page and failed says why, as any other's does.
         const failedWhy = afterFailedWhy.get(taskId);
         return failedWhy === undefined
-          ? { kind: 'none', why: 'The task names no page to take a picture of' }
+          ? {
+              kind: 'none',
+              cause: OutlookCause.NamesNoPage,
+              why: 'The task names no page to take a picture of',
+            }
           : {
               kind: 'skipped',
+              cause: OutlookCause.CaptureFailed,
               reason: `${failedWhy.charAt(0).toUpperCase()}${failedWhy.slice(1)}`,
             };
       }
       if (!takesPictures(project, task, reported, inPicturedCopy(task)))
         return {
           kind: 'skipped',
+          cause: OutlookCause.CopyNotPictured,
           reason:
             'The task ran in a separate copy of the project, and 10db takes pictures only of tasks in Your folder, in a local copy, in a copy with its own app or on a page of a pass',
         };
       // A local copy's after is taken once its change is in the project.
       const batchId = inLocalCopy(task) ? (latestWorkstreamOf(db, taskId)?.batchId ?? null) : null;
       if (batchId !== null && getBatch(db, batchId).state !== BatchState.Shipped)
-        return { kind: 'later' };
+        return { kind: 'later', cause: OutlookCause.LocalCopyUnshipped };
       // The capture's own reason comes first: the project's last sign-in failure may be of another capture.
       const why = afterFailedWhy.get(taskId);
       if (why !== undefined)
-        return { kind: 'skipped', reason: `${why.charAt(0).toUpperCase()}${why.slice(1)}` };
+        return {
+          kind: 'skipped',
+          cause: OutlookCause.CaptureFailed,
+          reason: `${why.charAt(0).toUpperCase()}${why.slice(1)}`,
+        };
       const failed = signInRecordOf(db, project.id);
       if (failed !== null) {
         return {
           kind: 'skipped',
+          cause: OutlookCause.ProjectSignInFailing,
           reason: signInHealthSentence(project.id) ?? laneSignInProblem(failed.problem),
         };
       }
       const browser = deps.camera.status();
-      return browser.state === BrowserState.Refused
-        ? { kind: 'skipped', reason: `The pictures browser is not available (${browser.problem})` }
+      if (browser.state === BrowserState.Refused)
+        return {
+          kind: 'skipped',
+          cause: OutlookCause.BrowserUnavailable,
+          reason: `The pictures browser is not available (${browser.problem})`,
+        };
+      // What kept a capture from being taken is held in memory only: after a restart it is not known.
+      const notTaken = noAfterWhy.get(taskId);
+      return notTaken === undefined
+        ? {
+            kind: 'none',
+            cause: OutlookCause.NotKnown,
+            why: 'No capture of its page was asked or recorded',
+          }
         : {
             kind: 'none',
-            why: noAfterWhy.has(taskId)
-              ? `No picture was taken: ${noAfterWhy.get(taskId) ?? ''}`
-              : 'No capture of its page was asked or recorded',
+            cause: OutlookCause.CaptureNotTaken,
+            why: `No picture was taken: ${notTaken}`,
           };
     },
     status(projectId) {

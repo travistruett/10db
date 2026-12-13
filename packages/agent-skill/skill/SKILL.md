@@ -20,6 +20,7 @@ node $T project <projectId|name>         # one project's settings; reads only
 node $T areas <projectId|name> <path>... [--json]  # which areas repo-relative paths fall in; reads only
 node $T pages <projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]
                                          # which page a change pictures; try a page mapping; reads only
+node $T pictures <taskId>                # a task's recorded pictures, current verdict and capture outlook, as JSON; reads only
 node $T create <projectId> <draft.json> [--attach <path>]... [--dry-run]
 node $T edit <taskId> [patch.json] [--attach <path>]... [--dry-run]   # title, description, acceptanceCriteria, rigor, kinds; attach files
 node $T remove <taskId> [--release-dependents]  # a task that has never started
@@ -44,6 +45,7 @@ node $T close <taskId> [--release-dependents]   # close a failed task, or one a 
 node $T ship <batchId>                   # ship an open batch, as its Ship does
 node $T abandon <batchId>                # abandon a batch, as its Abandon does
 node $T task <taskId>                    # one task whole, as JSON: status, why, description, criteria; reads only
+node $T task <taskId> --progress         # why a task waits and its latest run's ID, as JSON; reads only
 node $T linked <projectId|name> <issue-key>...  # the task linked to each Linear issue, finished ones too; reads only
 node $T inbox                            # open Inbox cards: id, kind, title, choices
 node $T inbox --project <projectId|name> # one project's open cards whole, as JSON; reads only
@@ -86,6 +88,42 @@ $ node $T areas demo src/components/record.tsx .git/config --json
   ]
 }
 ```
+
+**Checking a task's pictures:** `pictures <taskId>` (the exact `tsk_…`) prints what 10db recorded for the task's
+page, in counts and fixed categories only, never a route, title, reason or picture. `recorded` counts the kept
+befores and afters across all the task's runs, the routes its latest run reported (`null` with no run) and what its
+QA step answered instead of a story. `verdict.state` is `none` (no after), `pending` (the newest after has no verdict
+yet), `legacy_unjudged` (the newest after predates verdicts and was never compared) or `current` (the verdict is the
+newest after's), and only `current` carries `counts` and one row per route: its verdict and whether its story was
+`shown`, `failed` (with `failure` and `failedStep`), had `none`, or was `not_recorded`. An older verdict never stands
+for a newer after. `outlook` is what the after can expect now, not what happened to an earlier capture:
+`projectWide: true` means its `cause` is the project's or this Mac's state (no app address, a failing sign-in, no
+browser). Every answer lists in `limitations` what it does not prove: that a replay's file still exists, that
+anything was posted to a pull request, or why a capture failed before a restart. A bad ID prints its usage, and an
+unknown one `No task has that ID.`; neither echoes what you typed.
+
+```
+$ node $T pictures tsk_…
+{
+  "format": 1,
+  "taskId": "tsk_…",
+  "projectId": "prj_…",
+  "readAt": "…",
+  "recorded": { "befores": 1, "afters": 1, "reportedRoutes": 1, "qaAnswer": null },
+  "verdict": {
+    "state": "current",
+    "computedAt": "…",
+    "counts": { "same": 0, "changed": 1, "after_only": 0, "unsettled": 0 },
+    "routes": [{ "verdict": "changed", "story": "failed", "failure": "NoMatch", "failedStep": 2 }]
+  },
+  "outlook": { "state": "none", "cause": "after_recorded", "projectWide": false },
+  "limitations": ["evidence_spans_task_runs", "replay_file_not_proven", "delivery_not_proven",
+    "outlook_is_present_not_history", "failure_causes_lost_on_restart"]
+}
+```
+
+Here the page changed and its replay stopped at step 2 because nothing matched. That does not prove the picture
+reached the pull request or that the replay file is still on disk.
 
 **Finding a goal:** the builder names a goal by its title: run `context` (each project lists its open goals with ids), then `goals <project> <goalId>` to read it in full: objective, notes, criteria and tasks. `goals <project>` also lists done goals.
 
@@ -361,6 +399,30 @@ cards of every project, and `workstreams` each run's task.
 - `task <taskId>` prints one object: `id`, `projectId`, `status`, `boardStatus`, `title`, `why`, `description`,
   `acceptanceCriteria` (in order), `areas`, `dependsOn` and `external` (the Linear issue, or null). An id that is
   malformed or names no task fails; it never lists anything instead.
+- `task <taskId> --progress` says why a task waits and which run to follow, with none of its text. It prints
+  `format`, `taskId`, `projectId`, `workstreamId`, `status`, `boardStatus`, `dependsOn` and `unmetDependencies`.
+  `workstreamId` is the latest run, ended or not, and null for a task that never had one. `dependsOn` is every
+  prerequisite; `unmetDependencies` is the ones still holding an open task, each `{taskId, hold}` with `linked`'s
+  holds. A finished prerequisite can still be `unlanded`: go by the hold, not a board column. An empty list
+  doesn't establish that the task can start, and a task that isn't open always has an empty one.
+
+```
+$ node $T task tsk_… --progress
+{
+  "format": 1,
+  "taskId": "tsk_…",
+  "projectId": "prj_…",
+  "workstreamId": "ws_…",
+  "status": "open",
+  "boardStatus": "…",
+  "dependsOn": ["tsk_…", "tsk_…"],
+  "unmetDependencies": [{ "taskId": "tsk_…", "hold": "unlanded" }]
+}
+$ node $T workstream ws_…                 # that run; its batchId, when not null, is the batch to read
+$ node $T batch prj_… bat_…
+$ node $T task tsk_… --progress           # the same question of a prerequisite that holds it
+```
+
 - `inbox --project <projectId|name>` prints `{project: {id, name}, cards: [...]}`, that project's open cards only.
 - `inbox <inboxId>` (or `inbox-item <inboxId>`) prints `{project: {id, name}, card: {...}}`, also for a closed
   card: check `state` is `OPEN` before you answer it.

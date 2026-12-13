@@ -7,6 +7,7 @@ import {
   TaskScreenDto,
   TaskScreensDto,
 } from './task-screens';
+import { TaskPictureSummary } from './task-picture-summary';
 import { TaskDesignCheckDto } from './design-check';
 import { TaskSessionDto } from './task-session';
 import { TaskFileDto, TaskMessageDto, TaskMessageInput, TaskThreadDto } from './task-thread';
@@ -800,6 +801,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'task-thread-dto': TaskThreadDto,
   'task-screen-dto': TaskScreenDto,
   'task-screens-dto': TaskScreensDto,
+  'task-picture-summary': TaskPictureSummary,
   'task-design-check-dto': TaskDesignCheckDto,
   'task-screen-added-data': TaskScreenAddedData,
   'screens-matrix': ScreensMatrix,

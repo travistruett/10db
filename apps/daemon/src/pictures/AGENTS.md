@@ -116,6 +116,10 @@
   its after: `none` (with a `why`: no app address, no page named, no capture recorded), `wait` (an After capture of it, verdict included, is queued or running), `later` (a local copy not yet shipped) or
   `skipped` with the reason (a separate copy, the recorded sign-in failure, a refused browser); the Linear `ended` and
   landing comments and the Slack post read it, and the Linear reporter waits on `wait`.
+  Each answer also carries a `cause` from contracts' closed `OutlookCause`, one per branch of `outlook`, set where
+  the branch answers and never read from the reason's words; `not_known` is the last branch, where nothing still
+  held says why (a failed capture's cause is in memory and gone after a restart). A new branch adds its own cause.
+  The 10db-task skill's `pictures` read (`delivery/picture-summary.ts`) sends the cause and never the reason.
 - The broken preview (Workbench spec §8.2, §8.4,
   `decisions/2026-11-10-a-broken-preview-is-read-from-the-page-load-that-takes-the-picture.md`): each capture of
   a pass page judges the load of its page route (`pageRoute`, its viewports and themes as one, `routeLoad`) by

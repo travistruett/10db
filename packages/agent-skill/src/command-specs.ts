@@ -86,6 +86,12 @@ export const SPECS = table({
       ['--json', '{project: {id, name}, files: [{path, areas}]}; areas is [] for none'],
     ],
   },
+  pictures: {
+    args: '<taskId>',
+    effect: Effect.Read,
+    summary: "a task's recorded pictures, verdict and capture outlook, as JSON",
+    options: [['<taskId>', 'tsk_…, exactly as task or context prints it']],
+  },
   pages: {
     args: '<projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]',
     effect: Effect.Read,
@@ -194,9 +200,12 @@ export const SPECS = table({
     options: [['state', "back to the column the task's state implies"]],
   },
   task: {
-    args: '<taskId>',
+    args: '<taskId> [--progress]',
     effect: Effect.Read,
-    summary: 'one task whole, as JSON',
+    summary: 'one task whole, or what it waits on and its latest run, as JSON',
+    options: [
+      ['--progress', 'IDs, states and holds only; read its run with workstream <workstreamId>'],
+    ],
   },
   linked: {
     args: '<projectId|name> <issue-key>...',
