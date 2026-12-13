@@ -18,8 +18,13 @@ export type CiRerunStep =
   | { readonly kind: 'hold'; readonly names: readonly string[] }
   /** A rerun check failed again: the failure is the change's. */
   | { readonly kind: 'failedAgain' }
-  /** The rerun checks passed (not cancelled, not unlisted): they flaked on the head. */
-  | { readonly kind: 'flaked'; readonly names: readonly string[] };
+  /** The rerun's own jobs passed every rerun check: they flaked on the head. */
+  | { readonly kind: 'flaked'; readonly names: readonly string[] }
+  /**
+   * The minutes a rerun gets have passed and GitHub shows neither a pass nor a failure of these
+   * checks: still to settle, and no longer just starting.
+   */
+  | { readonly kind: 'unconfirmed'; readonly names: readonly string[] };
 
 /**
  * Decides, for one head of an open pull request, whether its failing required checks are run again
@@ -35,9 +40,11 @@ export type CiRerunStep =
  *   rerun never took).
  * - A rerun check is cancelled: hold. It never passed, and the cancelled-check flows run it again or
  *   raise their own card.
- * - GitHub lists no checks (`listed` false, as it may right after a rerun): hold for
- *   `CHECKS_START_MS`, then nothing, with the record kept for the read that lists them.
- * - The checks are listed and no rerun check fails, runs or is cancelled: it passed, so it flaked.
+ * - Every rerun check has a passed job of a rerun run that the rerun did not see, at least one for
+ *   each job run again: it flaked. Only that says so. A check that is absent, as an aggregate is until
+ *   the jobs it needs end, or skipped, and another run's pass of the same name, are no pass.
+ * - Else (GitHub may list no check at all right after a rerun): hold for `CHECKS_START_MS`, then
+ *   unconfirmed, with the record kept for the read that shows the result.
  */
 export function ciRerunStep(input: {
   readonly record: FailedRerunRecord | null;
@@ -45,11 +52,10 @@ export function ciRerunStep(input: {
   readonly failing: readonly RequiredCheckJobDto[];
   readonly pending: readonly RequiredCheckJobDto[];
   readonly cancelled: readonly RequiredCheckJobDto[];
-  /** Whether GitHub listed any required check for the head. */
-  readonly listed: boolean;
+  readonly passed: readonly RequiredCheckJobDto[];
   readonly now: number;
 }): CiRerunStep {
-  const { record, change, failing, pending, cancelled, listed, now } = input;
+  const { record, change, failing, pending, cancelled, passed, now } = input;
   if (record === null) {
     if (change.length === 0) return { kind: 'none' };
     const runs = [...new Set(change.flatMap((job) => (job.runId === null ? [] : [job.runId])))];
@@ -66,6 +72,19 @@ export function ciRerunStep(input: {
   const starting = now - record.at < CHECKS_START_MS;
   if (failed.length > 0)
     return starting ? { kind: 'hold', names: record.names } : { kind: 'failedAgain' };
-  if (!listed) return starting ? { kind: 'hold', names: record.names } : { kind: 'none' };
-  return { kind: 'flaked', names: record.names };
+  // A run belongs to one commit, so a job of a rerun run is a result for this head.
+  const replaced = passed.filter(
+    (job) =>
+      named(job) &&
+      job.runId !== null &&
+      record.runs.includes(job.runId) &&
+      job.jobId !== null &&
+      !record.jobs.includes(job.jobId),
+  );
+  const missing = record.names.filter((name) => !replaced.some((job) => job.name === name));
+  // One name can fail in two runs: a pass of one says nothing of the other.
+  if (missing.length === 0 && replaced.length >= record.jobs.length)
+    return { kind: 'flaked', names: record.names };
+  if (starting) return { kind: 'hold', names: record.names };
+  return { kind: 'unconfirmed', names: missing.length > 0 ? missing : record.names };
 }

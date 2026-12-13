@@ -400,8 +400,14 @@ export function createPrWatch(input: {
   const noRunnerJobs = new Map<string, boolean>();
   /** Which of a pull request's failing checks the base fails the same way. */
   const compareWithBase = createBaseComparison(ctx, noteWork);
-  /** The required checks that failed on a pull request's head: one that then passes there was flaky. */
-  const failedOnHead = new Map<BatchId, { readonly head: string; readonly names: Set<string> }>();
+  /**
+   * The required checks that failed on a pull request's head, each with the jobs of its name that had
+   * passed or were running when it first did: one a later job passes there was flaky.
+   */
+  const failedOnHead = new Map<
+    BatchId,
+    { readonly head: string; readonly checks: Map<string, ReadonlySet<string>> }
+  >();
   /** When a head's runner shortage was first seen, or last rerun: the backoff counts from it. */
   const noRunnerSince = new Map<BatchId, { readonly head: string; readonly at: number }>();
   /**
@@ -1312,28 +1318,91 @@ export function createPrWatch(input: {
       return;
     }
     const known = failedOnHead.get(root.id);
-    if (read.headSha === null) return;
+    const head = read.headSha;
+    if (head === null) return;
+    const passed = required.passed ?? [];
     if (required.state === 'failing') {
       const entry =
-        known?.head === read.headSha ? known : { head: read.headSha, names: new Set<string>() };
-      for (const job of required.failing) entry.names.add(job.name);
+        known?.head === head ? known : { head, checks: new Map<string, ReadonlySet<string>>() };
+      for (const { name } of required.failing) {
+        if (entry.checks.has(name)) continue;
+        const others = [...passed, ...required.pending].filter((job) => job.name === name);
+        entry.checks.set(
+          name,
+          new Set(others.flatMap((job) => (job.jobId === null ? [] : [job.jobId]))),
+        );
+      }
       failedOnHead.set(root.id, entry);
       return;
     }
-    if (required.state !== 'passing' || known?.head !== read.headSha) return;
-    failedOnHead.delete(root.id);
-    const head = read.headSha;
+    if (required.state !== 'passing' || known?.head !== head) return;
     // A head whose failed checks 10db ran again is `followFailedRerun`'s: it says which flaked.
-    if (getBatch(ctx.state.db, root.id).notices.some((n) => failedRerunHead(n.key) === head))
+    if (getBatch(ctx.state.db, root.id).notices.some((n) => failedRerunHead(n.key) === head)) {
+      failedOnHead.delete(root.id);
       return;
+    }
+    // A check the read leaves out, or lists as skipped, has not passed: it waits for a read that says.
+    const flaked = [...known.checks].flatMap(([name, before]) =>
+      passed.some((job) => job.name === name && (job.jobId === null || !before.has(job.jobId)))
+        ? [name]
+        : [],
+    );
+    if (flaked.length === 0) return;
+    for (const name of flaked) known.checks.delete(name);
+    if (known.checks.size === 0) failedOnHead.delete(root.id);
     ctx.state.write((write) => {
-      for (const name of known.names) countFlaky(write, root, name, head);
+      for (const name of flaked) countFlaky(write, root, name, head);
     });
   }
 
   /** Posts the flaky-check notice for `name` in the caller's write: a flake asks nothing of the builder. */
   function countFlaky(write: WriteContext, root: BatchDto, name: string, head: string): void {
     postIn(write, root.projectId, prCards.flakyCheck(name, { head, prUrl: root.prUrl }));
+  }
+
+  /** Settles a head's rerun as flaked, in one write with the count: it is counted once. */
+  function storeFlaked(
+    root: BatchDto,
+    head: string,
+    record: FailedRerunRecord,
+    names: readonly string[],
+  ): void {
+    ctx.state.write((write) => {
+      setBatchNotice(
+        write,
+        root.id,
+        failedRerunNotices.of(head, { ...record, outcome: FailedRerunOutcome.Flaked }),
+      );
+      for (const name of names) countFlaky(write, root, name, head);
+    });
+  }
+
+  /**
+   * A pull request GitHub merged as soon as the rerun passed: the read that finds it merged is the
+   * last one, and its checks may be the first to show the pass. Nothing else is left to settle.
+   */
+  function followMergedRerun(
+    root: BatchDto,
+    read: PullRequestStatus | null,
+    required: RequiredChecks | null,
+  ): void {
+    if (read === null || required === null || read.headSha === null) return;
+    const head = read.headSha;
+    const stored = getBatch(ctx.state.db, root.id).notices.find(
+      (n) => failedRerunHead(n.key) === head,
+    );
+    const record = stored === undefined ? null : failedRerunRecord(stored);
+    if (record === null) return;
+    const step = ciRerunStep({
+      record,
+      change: [],
+      failing: required.failing,
+      pending: required.pending,
+      cancelled: required.cancelled,
+      passed: required.passed ?? [],
+      now: clock.now().getTime(),
+    });
+    if (step.kind === 'flaked') storeFlaked(root, head, record, step.names);
   }
 
   /** Takes off the failed-check rerun notices for any head but `keepHead`: a new commit starts over. */
@@ -1409,7 +1478,7 @@ export function createPrWatch(input: {
       failing: required.failing,
       pending: required.pending,
       cancelled: required.cancelled,
-      listed: required.state !== 'none',
+      passed: required.passed ?? [],
       now: clock.now().getTime(),
     });
     const store = (next: FailedRerunRecord, detail?: string): void => {
@@ -1426,15 +1495,18 @@ export function createPrWatch(input: {
         if (record !== null) store({ ...record, outcome: FailedRerunOutcome.Failed });
         return held;
       case 'flaked':
-        if (record === null) return held;
-        ctx.state.write((write) => {
-          setBatchNotice(
-            write,
-            root.id,
-            failedRerunNotices.of(head, { ...record, outcome: FailedRerunOutcome.Flaked }),
-          );
-          for (const name of step.names) countFlaky(write, root, name, head);
-        });
+        if (record !== null) storeFlaked(root, head, record, step.names);
+        return held;
+      case 'unconfirmed':
+        if (record !== null)
+          ctx.state.write((write) => {
+            setBatchNotice(
+              write,
+              root.id,
+              failedRerunNotices.unconfirmed(head, record, step.names),
+            );
+          });
+        // These checks are not failing, so holding them would only hold back another check's fix.
         return held;
       case 'rerun':
         break;
@@ -1966,6 +2038,7 @@ export function createPrWatch(input: {
       // A merged pull request's checks as the read with the merge found them, for its landing only.
       const mergedRequired = read?.state === PrState.Merged ? found.required : null;
       noteFlaky(root, read, required);
+      followMergedRerun(root, read, mergedRequired);
       // The failing checks 10db ran again once and waits on: no fix, and no card names them yet.
       let held: ReadonlySet<string> = new Set();
       try {
