@@ -313,9 +313,15 @@ export const SPECS = table({
     ],
   },
   workstream: {
-    args: '<workstreamId>',
+    args: '<workstreamId> [--review]',
     effect: Effect.Read,
     summary: 'one run: state, step, last failure, what it waits for',
+    options: [
+      [
+        '--review',
+        'instead, its latest recorded review as JSON: verdict, whether it stands, findings',
+      ],
+    ],
   },
   batches: {
     args: '<projectId|name>',

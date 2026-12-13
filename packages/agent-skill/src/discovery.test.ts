@@ -46,32 +46,40 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** The built CLI, from an empty folder; never synchronous, which would stop a server here answering. */
-async function cli(...args: string[]) {
-  try {
-    const { stdout, stderr } = await promisify(execFile)(
-      process.execPath,
-      [join(skill, 'tendb.mjs'), ...args],
-      { cwd: empty, env: { HOME: home, PATH: process.env['PATH'] } },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    return z.object({ code: z.number(), stdout: z.string(), stderr: z.string() }).parse(e);
-  }
+/**
+ * The built CLI with `userHome` as its HOME, run from an empty folder; never synchronous, which would stop
+ * a server here answering.
+ */
+function cliIn(userHome: string) {
+  const cli = async (...args: string[]) => {
+    try {
+      const { stdout, stderr } = await promisify(execFile)(
+        process.execPath,
+        [join(skill, 'tendb.mjs'), ...args],
+        { cwd: empty, env: { HOME: userHome, PATH: process.env['PATH'] } },
+      );
+      return { code: 0, stdout, stderr };
+    } catch (e) {
+      return z.object({ code: z.number(), stdout: z.string(), stderr: z.string() }).parse(e);
+    }
+  };
+  const ok = async (...args: string[]): Promise<string> => {
+    const ran = await cli(...args);
+    expect(ran.stderr).toBe('');
+    expect(ran.code).toBe(0);
+    return ran.stdout;
+  };
+  return { cli, ok };
 }
 
-async function ok(...args: string[]): Promise<string> {
-  const ran = await cli(...args);
-  expect(ran.stderr).toBe('');
-  expect(ran.code).toBe(0);
-  return ran.stdout;
-}
+/** The CLI where no app has ever run. */
+const { cli, ok } = cliIn(home);
 
 const listing = async (...args: string[]) => Listing.parse(JSON.parse(await ok(...args)));
 
 /**
- * The running app, faked: its `daemon.json` and token in the built CLI's HOME, `answer` saying what each
- * request gets, and every request kept in `calls`.
+ * The running app, faked: its `daemon.json` and token in a HOME of its own, `answer` saying what each
+ * request gets, and every request kept in `calls`. Only its own `cli` and `ok` run against it.
  */
 async function fakeApp(answer: (call: string, response: ServerResponse) => void) {
   const calls: { url: string; body: string }[] = [];
@@ -86,15 +94,17 @@ async function fakeApp(answer: (call: string, response: ServerResponse) => void)
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const address = z.object({ port: z.number() }).parse(server.address());
-  const appDir = appDirIn(home);
+  const appHome = mkdtempSync(join(root, 'app-'));
+  const appDir = appDirIn(appHome);
   mkdirSync(appDir, { recursive: true });
   writeFileSync(join(appDir, 'daemon.json'), JSON.stringify({ port: address.port }));
   writeFileSync(join(appDir, AGENT_SKILL_TOKEN_FILE), 'fictional-token');
   return {
+    ...cliIn(appHome),
     calls,
     close() {
       server.close();
-      rmSync(appDir, { recursive: true });
+      rmSync(appHome, { recursive: true });
     },
   };
 }
@@ -124,7 +134,8 @@ const projectRow = (id: string, name: string) => ({
   sandboxDocker: null,
 });
 
-describe('10db-task discovery, bundled, with no app, project or token', () => {
+// Each CLI call is a process of its own, which a loaded runner spawns slowly.
+describe('10db-task discovery, bundled, with no app, project or token', { timeout: 60_000 }, () => {
   // Value: protects=an agent can learn the installed CLI's commands and version offline; fails_when=help
   // needs the app, drops a registered command, or states a wrong signature or version; why_new=the CLI is
   // the contract every agent session reads before it acts, and no test ran it without a daemon;
@@ -182,6 +193,27 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
     writeFileSync(versionFile, shipped);
   });
 
+  // Value: protects=each fake app's requests and files are its own; fails_when=two fake apps share a port,
+  // token or cleanup folder; why_new=escaped bug: a timed-out test's cleanup removed the next test's app in
+  // CI; no_claim=a timed-out test's processes stop.
+  it("keeps a fake app that runs late out of the next one's calls and files", async () => {
+    const answer = (_call: string, response: ServerResponse) => {
+      response.end(JSON.stringify({ id: 'inb_1', title: 'Which?' }));
+    };
+    const late = await fakeApp(answer);
+    const next = await fakeApp(answer);
+    try {
+      await late.ok('answer', 'inb_1', 'Late');
+      expect(next.calls).toEqual([]);
+      expect(late.calls).toHaveLength(1);
+      late.close();
+      await next.ok('answer', 'inb_1', 'Next');
+      expect(next.calls).toHaveLength(1);
+    } finally {
+      next.close();
+    }
+  });
+
   // Value: protects=asking for help never performs the action asked about; fails_when=--help reaches the
   // app, or a free-text note that only mentions it is taken for a request for help; why_new=permissions: help
   // on start, create, answer or retry must not spend or write; no_claim=every command was tried.
@@ -189,7 +221,7 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
     const app = await fakeApp((_call, response) => {
       response.end(JSON.stringify({ id: 'inb_1', title: 'Which?' }));
     });
-    const { calls } = app;
+    const { calls, cli, ok } = app;
     // A well-formed id, so a retry that isn't taken for help gets as far as the app.
     const run = 'ws_01a00000-0000-7000-8000-000000000001';
     try {
@@ -267,6 +299,7 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
       const rest = { projectId: project, state: 'queued', name: 'file', size: 3, description: 'x' };
       response.end(JSON.stringify(reads[call] ?? { ...acted, ...rest }));
     });
+    const { cli, ok } = app;
     try {
       const invalid = [
         ['start', task, '--dry-run'],
@@ -353,8 +386,7 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
     } finally {
       app.close();
     }
-    // A process for each row, which a loaded runner spawns slowly.
-  }, 60_000);
+  });
 
   // Value: protects=a harness reads one project's night without another's data; fails_when=a repeated
   // date is silently resolved, a scoped read writes, or it prints another project's or machine-wide
@@ -445,6 +477,7 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
         response.end(JSON.stringify(report));
       }
     });
+    const { cli, ok } = app;
     const sent = () => app.calls.map((c) => c.url);
     const refused = async (...args: string[]) => {
       const ran = await cli('report', ...args);
@@ -503,6 +536,210 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
 
       reportStatus = 500;
       expect(await refused(...scoped)).toContain('500');
+    } finally {
+      app.close();
+    }
+  });
+
+  // Value: protects=a script reads a run's latest review findings and how far they still stand;
+  // fails_when=a filed, sent-back or replaced rejection reads as current, absent findings read as none,
+  // session or summary data is printed, or a bad line calls the app; why_new=core pure rule table over
+  // retry and send-back evidence; no_claim=the daemon records results as these fixtures do.
+  it("reads a run's latest review and whether it still stands, with one GET", async () => {
+    const run = 'ws_01a00000-0000-7000-8000-000000000001';
+    const at = (hour: number) => `2026-12-13T0${String(hour)}:00:00.000Z`;
+    const hidden = { sessionId: 'HIDDEN-session', summary: 'HIDDEN-summary' };
+    const blocker = {
+      blocking: true,
+      location: 'src/import.ts:12',
+      text: 'Drops rows; see /Users/someone/notes/private.md',
+      earlier: null,
+    };
+    const nit = { blocking: false, text: 'Rename it' };
+    const rejected = {
+      ...hidden,
+      verdict: 'reject',
+      at: at(3),
+      head: 'abc123',
+      findings: [blocker],
+    };
+    const stepOf = (role: string, status: string, startedAt: string | null, more: object = {}) => ({
+      role,
+      status,
+      startedAt,
+      model: 'HIDDEN-model',
+      reason: 'HIDDEN-reason',
+      providerSessionId: 'HIDDEN-provider',
+      report: { ...hidden, at: at(2) },
+      result: null,
+      earlier: [],
+      ...more,
+    });
+    const built = stepOf('implement', 'done', at(1), {
+      result: { ...hidden, verdict: null, at: at(2) },
+    });
+    let body: object = {};
+    const app = await fakeApp((_call, response) => {
+      response.end(JSON.stringify(body));
+    });
+    const { cli, ok } = app;
+    const runWith = (...steps: object[]) => ({
+      id: run,
+      state: 'RUNNING',
+      taskId: 'tsk_1',
+      taskTitle: 'Fix import',
+      projectId: 'prj_1',
+      stepIndex: steps.length - 1,
+      steps,
+      failureReason: 'HIDDEN-note',
+      nextAction: { kind: 'fix', note: 'HIDDEN-next' },
+    });
+    const reviewOf = async (...steps: object[]) => {
+      body = runWith(...steps);
+      const out = await ok('workstream', run, '--review');
+      expect(out).not.toContain('HIDDEN');
+      expect(out).not.toContain('/Users/');
+      return z.object({ review: z.unknown() }).parse(JSON.parse(out)).review;
+    };
+    try {
+      expect(await reviewOf(built, stepOf('review', 'running', at(2)))).toBeNull();
+
+      const failed = stepOf('review', 'failed', at(2), { result: rejected });
+      expect(await reviewOf(built, failed)).toEqual({
+        step: { number: 2, role: 'review', status: 'failed' },
+        verdict: 'reject',
+        recordedAt: at(3),
+        head: 'abc123',
+        standing: 'current',
+        findings: [
+          {
+            number: 1,
+            blocking: true,
+            location: 'src/import.ts:12',
+            text: 'Drops rows; see <local path>',
+          },
+        ],
+        followUps: null,
+      });
+
+      const approved = { ...hidden, verdict: 'approve', at: at(3) };
+      for (const [findings, shown] of [
+        [undefined, null],
+        [[], []],
+        [[nit], [{ number: 1, blocking: false, location: null, text: 'Rename it' }]],
+      ]) {
+        const result = { ...approved, findings };
+        expect(await reviewOf(built, stepOf('review', 'done', at(2), { result }))).toMatchObject({
+          verdict: 'approve',
+          head: null,
+          standing: 'current',
+          findings: shown,
+        });
+      }
+
+      const followUps = [{ taskId: 'tsk_2', title: 'Keep every row' }];
+      const filed = { ...rejected, followUps };
+      expect(
+        await reviewOf(built, stepOf('review', 'done', at(2), { result: filed })),
+      ).toMatchObject({ verdict: 'reject', standing: 'filed_as_follow_ups', followUps });
+
+      // Sent back, or retried after failing: the rejection stays on its step while the build reruns.
+      const rebuilding = stepOf('implement', 'running', at(4));
+      expect(
+        await reviewOf(rebuilding, stepOf('review', 'pending', at(2), { result: rejected })),
+      ).toMatchObject({ standing: 'sent_back' });
+      // A failed final gate reruns the build under an approval.
+      expect(
+        await reviewOf(rebuilding, stepOf('review', 'done', at(2), { result: approved })),
+      ).toMatchObject({ standing: 'sent_back' });
+
+      // The review runs again with no result yet; one that keeps its old result started after it.
+      const older = { ...rejected, at: at(2), head: 'older' };
+      for (const kept of [{ earlier: [older, rejected] }, { result: rejected }]) {
+        expect(await reviewOf(built, stepOf('review', 'running', at(5), kept))).toMatchObject({
+          recordedAt: at(3),
+          head: 'abc123',
+          standing: 'superseded',
+        });
+      }
+
+      // The run went on past a rejection without filing it here.
+      const shipped = { followUpTaskId: 'tsk_3', followUpTitle: 'Open findings' };
+      for (const passed of [
+        stepOf('review', 'done', at(2), { result: rejected }),
+        stepOf('review', 'failed', at(2), { result: rejected, shippedAtLimit: shipped }),
+      ]) {
+        expect(await reviewOf(built, passed)).toMatchObject({ standing: 'moved_past' });
+      }
+
+      // The newest verdict of any reviewing step, not the current step's.
+      expect(
+        await reviewOf(
+          built,
+          stepOf('review', 'done', at(2), { result: rejected }),
+          stepOf('qa', 'done', at(3), { result: { ...approved, at: at(4) } }),
+        ),
+      ).toMatchObject({ step: { number: 3, role: 'qa' }, verdict: 'approve' });
+
+      body = runWith(built, failed);
+      app.calls.length = 0;
+      const whole: unknown = JSON.parse(await ok('workstream', run, '--review'));
+      expect(whole).toMatchObject({
+        workstream: {
+          id: run,
+          state: 'RUNNING',
+          task: { id: 'tsk_1', title: 'Fix import' },
+          projectId: 'prj_1',
+          batchId: null,
+          attempt: 1,
+          step: { number: 2, of: 2, role: 'review', status: 'failed' },
+        },
+      });
+      expect(Object.keys(z.record(z.string(), z.unknown()).parse(whole))).toEqual([
+        'limits',
+        'workstream',
+        'review',
+      ]);
+      const plain = z
+        .record(z.string(), z.unknown())
+        .parse(JSON.parse(await ok('workstream', run)));
+      expect(Object.keys(plain)).toEqual([
+        'id',
+        'state',
+        'task',
+        'projectId',
+        'batchId',
+        'attempt',
+        'step',
+        'failure',
+        'waiting',
+        'notice',
+        'pausedUntil',
+        'lastActivityAt',
+      ]);
+      const get = { url: `GET /workstreams/${run}`, body: '' };
+      expect(app.calls).toEqual([get, get]);
+
+      app.calls.length = 0;
+      for (const args of [
+        [run, '--reviews'],
+        [run, '--review', '--review'],
+        [run, '--review', 'extra'],
+        [run, 'extra'],
+        ['--review'],
+        ['--review', run],
+      ]) {
+        const ran = await cli('workstream', ...args);
+        expect({ args, code: ran.code, stdout: ran.stdout }).toEqual({ args, code: 1, stdout: '' });
+        expect(ran.stderr).toContain('usage: workstream <workstreamId> [--review]');
+      }
+      expect(await ok('help', 'workstream')).toContain(
+        'usage: node tendb.mjs workstream <workstreamId> [--review]\n',
+      );
+      expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain(
+        'workstream <workstreamId> --review',
+      );
+      expect(app.calls).toEqual([]);
     } finally {
       app.close();
     }

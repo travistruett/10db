@@ -27,6 +27,12 @@ API.
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
 - `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless given `--save` (`src/runs-commands.ts`); `retry` writes, through the
   daemon's own retry, which refuses a run that can't be retried. None branches on the account's provider.
+- `workstream <id> --review` (`src/run-review.ts`) prints the newest review verdict on a run and its `standing`,
+  from the same single-run read. A recorded rejection is not always a blocker: a retry or send-back leaves it on
+  its step while the build reruns, a later run of the step files it in `earlier`, and filed follow-ups keep the
+  verdict `reject` (`apps/daemon/src/team/step-flow.ts`). A change there that adds a way past a verdict adds it to
+  `standingOf`. Its views name only what it prints, so sessions, summaries and reports can't reach the output.
+  `workstream` is a `read`, so its handler refuses extra arguments itself.
 - `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s
   `machine`. It decides from typed fields: an `update_hold` line is a hold only while `GET /admission` says
   `updateHold`, a missing reading makes `holding` null, and every other status line but the admission's is a

@@ -17,6 +17,7 @@ remove (while unstarted) and start tasks.
   `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON),
   `linked` (read only: the task of one project linked to each Linear issue key, as JSON),
   `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON),
+  `workstream <id> --review` (read only: a run's latest recorded review and its findings, as JSON),
   `report` (the night report; with `--project <id|name> --json`, one project's figures only, read only),
   `create [--dry-run]`, `edit [--dry-run]`, `remove`, `start`, `hazards [--dry-run]` (add-only) and
   more; SKILL.md lists them all, and so do `help` and `help --json`, which answer offline, as `--version`
