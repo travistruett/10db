@@ -100,6 +100,7 @@ export * from './ownership-shadow';
 export * from './page-areas';
 export * from './page-pick';
 export * from './page-routes';
+export * from './picture-selection';
 export * from './task-preview';
 export { globsOverlap } from './glob-overlap';
 export * from './pass-activity';

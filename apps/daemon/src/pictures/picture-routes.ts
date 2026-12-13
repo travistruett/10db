@@ -1,8 +1,7 @@
 import {
   AreaRole,
-  isUnshownFile,
   pageRouteLoads,
-  pagesShowing,
+  selectPictureRoutes,
   WorkspaceMode,
   type AreaDef,
   type PassSharedChangeDto,
@@ -59,27 +58,10 @@ export function routedPages(
  */
 export type ChangedFiles = readonly string[] | null;
 
-/** The most named page areas an after falls back to when the change itself points at no page. */
-const NAMED_FALLBACK_MAX = 4;
-
 /**
- * The most routes one after takes: a copy's app must answer for each before its teardown, which waits
- * six minutes at most, and a codemod can touch every page area.
- */
-export const AFTER_ROUTES_MAX = 8;
-
-/**
- * The routes to picture, each once, in every viewport and theme: page area routes that load, then the
- * routes the task's agent reported (`report_pages`).
- *
- * With `changed` left out (a before, taken before anything changed), the page areas are the ones the
- * task names, in the order it names them. With `changed` given (an after), they follow the change:
- * every page area of the project a changed file falls in, whether the task names it or not, the named
- * ones first. A change that points at no page that way but touches a file a page could show (not only
- * tests, specs, Markdown or CI files: `isUnshownFile`) is pictured on the page areas the task names, at
- * most `NAMED_FALLBACK_MAX`, so the pages its before showed get their after. The reported routes are
- * added to either. An after takes at most `AFTER_ROUTES_MAX` routes, the reported ones kept first. A
- * task that changed nothing, or whose files could not be read (`null`), takes only the reported routes.
+ * The routes to picture, each in every viewport and theme: the ones `selectPictureRoutes` chooses
+ * from the page areas, the routes the task's agent reported (`report_pages`) and, for an after, the
+ * files it changed. None for a project with no app address.
  */
 export function pictureRoutes(
   project: RoutedProject,
@@ -88,30 +70,14 @@ export function pictureRoutes(
   changed?: ChangedFiles,
 ): PictureTarget[] {
   if (project.appUrl === null) return [];
-  const pages = project.areas.filter((a) => a.role === AreaRole.Page);
-  const routesOf = (areas: typeof pages): string[] =>
-    areas.flatMap((a) => (a.route !== undefined && pageRouteLoads(a.route) ? [a.route] : []));
-  const named = routesOf(task.areas.flatMap((name) => pages.find((a) => a.name === name) ?? []));
-  const kept = [...new Set(reported.filter(pageRouteLoads))];
-  let routes = named;
-  if (changed !== undefined) {
-    const files = changed ?? [];
-    const matched = routesOf(pagesShowing(pages, files, areaMatches));
-    const shown = files.some((file) => !isUnshownFile(file));
-    const followed =
-      matched.length > 0
-        ? [
-            ...named.filter((r) => matched.includes(r)),
-            ...matched.filter((r) => !named.includes(r)),
-          ]
-        : shown
-          ? named.slice(0, NAMED_FALLBACK_MAX)
-          : [];
-    routes = followed
-      .filter((r) => !kept.includes(r))
-      .slice(0, Math.max(0, AFTER_ROUTES_MAX - kept.length));
-  }
-  return [...new Set([...routes, ...kept])].flatMap((route) =>
+  const { routes } = selectPictureRoutes({
+    areas: project.areas,
+    taskAreas: task.areas,
+    reported,
+    changed,
+    covers: areaMatches,
+  });
+  return routes.flatMap((route) =>
     project.screens.viewports.flatMap((viewport) =>
       project.screens.themes.map((theme) => ({ route, viewport, theme })),
     ),
