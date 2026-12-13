@@ -4315,6 +4315,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     landing: shipper,
     // A base that requires up-to-date branches has its pull requests moved onto it one at a time.
     landingLine: landingProtections,
+    queueStalled: (run) =>
+      accounts.isPaused(getProject(state.db, run.projectId).accountId) ||
+      autoCeiling.reached(run.projectId) !== null ||
+      createdScheduler.waitsOnBuilder(run.id),
     // A pull request that merges or closes ends the fix session still working on it.
     endFixes: {
       cancel: (id) => createdRunner.cancel(id),
