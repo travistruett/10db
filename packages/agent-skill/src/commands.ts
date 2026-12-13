@@ -34,6 +34,7 @@ import { areasCommand } from './areas-command';
 import { checkArguments, isOption } from './command-arguments';
 import { usageOf, type CommandName } from './command-specs';
 import { FileBody, type Api } from './connection';
+import { contextArguments, requireOneProject, strictProjects } from './context-target';
 import { inboxCommand, inboxItemCommand, taskCommand } from './detail-commands';
 import { TendbError, UnknownCommandError } from './errors';
 import { evalRunCommand, evalRunsCommand } from './eval-run-command';
@@ -306,19 +307,18 @@ async function projectById(deps: CommandDeps, id: string): Promise<ProjectView> 
 }
 
 const context: Command = async (args, deps) => {
-  const cwdFlag = args.indexOf('--cwd');
-  const cwd = realOrSelf(
-    deps,
-    resolve(deps.cwd, (cwdFlag >= 0 ? args[cwdFlag + 1] : undefined) ?? deps.cwd),
-  );
+  const { dir, requireMatch } = contextArguments(args);
+  const cwd = realOrSelf(deps, resolve(deps.cwd, dir ?? deps.cwd));
   const root = repoRoot(deps, cwd);
-  const projects = await projectsOf(deps);
-  const kinds = await kindsOf(deps);
-  const info = await skillInfo(deps);
+  const projects = requireMatch ? await strictProjects(deps) : await projectsOf(deps);
   const matching = projects.filter((p) => {
     const repo = realOrSelf(deps, p.repoPath);
     return repo === root || within(cwd, repo);
   });
+  // Before anything of a project is read: a strict refusal asks for the project list alone.
+  if (requireMatch) requireOneProject(deps, cwd, matching);
+  const kinds = await kindsOf(deps);
+  const info = await skillInfo(deps);
   const shown = matching.length > 0 ? matching : projects;
   print(deps, {
     cwd,

@@ -67,10 +67,16 @@ const RELEASABLE: Accepts = { ...ONE, flags: { '--release-dependents': FlagTakes
  */
 export const SPECS = table({
   context: {
-    args: '[--cwd <dir>]',
+    args: '[--cwd <dir>] [--require-match]',
     effect: Effect.Read,
     summary: 'projects for this repo, with areas, kinds, open tasks and open goals',
-    options: [['--cwd <dir>', 'match the repo holding this folder instead of the current one']],
+    options: [
+      ['--cwd <dir>', 'match the repo holding this folder instead of the current one'],
+      [
+        '--require-match',
+        'fail unless exactly one project matches, and read no project otherwise; for unattended use',
+      ],
+    ],
   },
   project: {
     args: '<projectId|name> [--app]',

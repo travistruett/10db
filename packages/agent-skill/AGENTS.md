@@ -25,6 +25,9 @@ API.
 - `httpApi` sends `x-10db-answerer: agent` with the skill's version on every call. The daemon holds the skill's token
   as the `agent_skill` principal, an agent's whatever headers it sends (`apps/daemon/src/api/answerer.ts`,
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
+- `context --require-match` (`src/context-target.ts`) has asked only for `GET /projects` when it refuses, in fixed
+  words: a new read `context` makes goes after `requireOneProject`. Plain `context` still lists every project when
+  none matches. `context`, `goals`, `batches` and `workstreams` refuse unknown and repeated words themselves.
 - `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless given `--save` (`src/runs-commands.ts`); `retry` writes, through the
   daemon's own retry, which refuses a run that can't be retried. None branches on the account's provider.
 - `workstream <id> --review` (`src/run-review.ts`) prints the newest review verdict on a run and its `standing`,

@@ -16,6 +16,7 @@ node $T help [command] [--json]          # what this CLI supports; offline (also
 node $T --version                        # this installed skill's version; offline
 node $T context                          # projects for this repo: areas, default rigor, kinds, open tasks and open goals
                                          #   (each with dependsOn, rigor, effectiveRigor and kinds)
+node $T context --cwd <dir> --require-match  # the one project holding <dir>, or nothing; for an unattended harness
 node $T project <projectId|name>         # one project's settings; reads only
 node $T project <projectId|name> --app   # which app and sign-in the folder and a task copy are set up to use; reads only
 node $T areas <projectId|name> <path>... [--json]  # which areas repo-relative paths fall in; reads only
@@ -72,6 +73,12 @@ node $T supersede <dec_…|pri_…> <changes.json> [--dry-run] # replace a curre
 **Naming a project:** pass the ID `context` lists. Where a usage line reads `<projectId|name>`, a name also works
 while only one project has it; a shared name is refused with the IDs to choose from, and an ID that no project has
 is never read as a name. `eval-run` costs money and takes the exact ID only.
+
+**Unattended reads:** plain `context` lists every project when none matches the folder, so you can ask which one.
+A harness with nobody to ask runs `context --cwd <dir> --require-match`: it prints the same JSON for the one
+project holding `<dir>` (its repo, a folder in it, a link to it or a git worktree of it). With no match, two or
+more, a `<dir>` that isn't a folder, or an answer it can't read, it exits 1 with a fixed message and no JSON,
+having read the project list and nothing of any project. Both take each flag once; any other word is refused.
 
 **Checking a change's areas:** `areas <projectId|name> <path>...` puts each file in the areas 10db's classifier
 does: dot names count, the catch-all holds only what no other area holds, and a path with a `.git` part is in none.

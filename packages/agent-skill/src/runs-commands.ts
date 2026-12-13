@@ -7,6 +7,7 @@ import {
   WaitRunView,
   WorkstreamView,
 } from './api-views';
+import { isOption } from './command-arguments';
 import { usageOf } from './command-specs';
 import { workstreamId, type CommandDeps } from './commands';
 import { AppUnreachableError, TendbError } from './errors';
@@ -55,9 +56,10 @@ export async function workstreamsCommand(
   let all = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
-    if (arg === '--all') all = true;
-    else if (arg === '--project' && args[i + 1] !== undefined && !args[i + 1]?.startsWith('--')) {
-      projectRef = args[i + 1];
+    const value = args[i + 1];
+    if (arg === '--all' && !all) all = true;
+    else if (arg === '--project' && projectRef === undefined && value && !isOption(value)) {
+      projectRef = value;
       i += 1;
     } else throw new TendbError(`usage: ${WORKSTREAMS_USAGE}`);
   }
@@ -285,8 +287,9 @@ export async function workstreamCommand(args: readonly string[], deps: CommandDe
 
 /** Prints a project's batches, one tab-separated line each, with their notices under them. Reads only. */
 export async function batchesCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
-  const [ref] = args;
-  if (!ref) throw new TendbError(`usage: ${usageOf('batches')}`);
+  const [ref, ...extra] = args;
+  if (!ref || isOption(ref) || extra.length > 0)
+    throw new TendbError(`usage: ${usageOf('batches')}`);
   const project = await onlyProjectByRef(deps, ref);
   const batches = await call(deps, 'GET', `/projects/${project.id}/batches`, z.array(BatchView));
   if (batches.length === 0) deps.out(`${project.name} has no batches in view.`);
