@@ -1,5 +1,12 @@
+import { implementationReportFor } from '@10db/contracts';
 import { z } from 'zod';
-import { BatchView, ReviewedRunView, WaitRunView, WorkstreamView } from './api-views';
+import {
+  BatchView,
+  ImplementationRunView,
+  ReviewedRunView,
+  WaitRunView,
+  WorkstreamView,
+} from './api-views';
 import { usageOf } from './command-specs';
 import { workstreamId, type CommandDeps } from './commands';
 import { AppUnreachableError, TendbError } from './errors';
@@ -110,8 +117,8 @@ function refuseOtherRun(run: { readonly id: string }, id: string): void {
     );
 }
 
-/** Fixed words for each way the app can turn the wait read down: a server's words are never shown. */
-function waitRefusal(e: TendbError): TendbError {
+/** Fixed words for each way the app can turn a run read down: a server's words are never shown. */
+function runRefusal(e: TendbError): TendbError {
   if (e instanceof AppUnreachableError) return e;
   switch (e.status) {
     case 401:
@@ -131,21 +138,33 @@ function waitRefusal(e: TendbError): TendbError {
 }
 
 /**
- * Prints what one run recorded it waits for, as versioned JSON: IDs, state, the queue's wait, the pause and
- * the notice, each as recorded and none worked out from another.
+ * The one read behind a view with its own format: the run asked for, parsed whole, or an error in fixed
+ * words that carries nothing of the reply.
  */
-async function printWait(deps: CommandDeps, id: string): Promise<void> {
+async function readRun<S extends z.ZodType<{ readonly id: string }>>(
+  deps: CommandDeps,
+  id: string,
+  view: S,
+): Promise<z.output<S>> {
   let raw: unknown;
   try {
     raw = await deps.api('GET', `/workstreams/${id}`);
   } catch (e) {
-    if (e instanceof TendbError) throw waitRefusal(e);
+    if (e instanceof TendbError) throw runRefusal(e);
     throw e;
   }
-  const parsed = WaitRunView.safeParse(raw);
+  const parsed = view.safeParse(raw);
   if (!parsed.success) throw new TendbError(UNREADABLE_RUN);
-  const run = parsed.data;
-  refuseOtherRun(run, id);
+  refuseOtherRun(parsed.data, id);
+  return parsed.data;
+}
+
+/**
+ * Prints what one run recorded it waits for, as versioned JSON: IDs, state, the queue's wait, the pause and
+ * the notice, each as recorded and none worked out from another.
+ */
+async function printWait(deps: CommandDeps, id: string): Promise<void> {
+  const run = await readRun(deps, id, WaitRunView);
   const { wait, notice } = run;
   deps.out(
     JSON.stringify(
@@ -167,18 +186,60 @@ async function printWait(deps: CommandDeps, id: string): Promise<void> {
 }
 
 /**
- * Prints one run: its state, step, last failure and what it waits for; with --review its latest review, or
- * with --wait its recorded wait. Reads only, refuses a line it would not read as typed before it calls the
- * app, and prints nothing of a reply about another run.
+ * Prints a run's latest implementation report as versioned JSON, or null when it records none. Which report
+ * that is and whether it is current are contracts' `implementationReportFor`, what a run's own later steps
+ * are handed. A plan or a verdict is never read as a report. The summary is a model's words: it is passed on
+ * with this machine's paths left out and never read for its meaning.
+ */
+async function printImplementation(deps: CommandDeps, id: string): Promise<void> {
+  const run = await readRun(deps, id, ImplementationRunView);
+  const report = implementationReportFor(run.steps, run.steps.length);
+  deps.out(
+    JSON.stringify(
+      {
+        format: 1,
+        workstreamId: run.id,
+        projectId: run.projectId,
+        taskId: run.taskId,
+        batchId: run.batchId,
+        state: run.state,
+        report:
+          report === null
+            ? null
+            : {
+                summary: clean(report.summary),
+                at: report.at,
+                attempt: report.attempt,
+                current: report.current,
+              },
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+/** The flags of `workstream` that print a versioned form of their own, and what prints each. */
+const FORMATS: ReadonlyMap<string, (deps: CommandDeps, id: string) => Promise<void>> = new Map([
+  ['--wait', printWait],
+  ['--implementation', printImplementation],
+]);
+
+/**
+ * Prints one run: its state, step, last failure and what it waits for; with --review its latest review,
+ * with --wait its recorded wait, or with --implementation its latest implementation report. Reads only,
+ * refuses a line it would not read as typed before it calls the app, and prints nothing of a reply about
+ * another run.
  */
 export async function workstreamCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const usage = usageOf('workstream');
   const [raw, flag, ...extra] = args;
-  if ((flag !== undefined && flag !== '--review' && flag !== '--wait') || extra.length > 0)
+  const print = flag === undefined ? undefined : FORMATS.get(flag);
+  if ((flag !== undefined && flag !== '--review' && print === undefined) || extra.length > 0)
     throw new TendbError(`usage: ${usage}`);
   const id = workstreamId(raw, usage);
-  if (flag === '--wait') {
-    await printWait(deps, id);
+  if (print) {
+    await print(deps, id);
     return;
   }
   const path = `/workstreams/${id}`;

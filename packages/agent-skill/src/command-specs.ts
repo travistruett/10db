@@ -346,7 +346,7 @@ export const SPECS = table({
     ],
   },
   workstream: {
-    args: '<workstreamId> [--review | --wait]',
+    args: '<workstreamId> [--review | --wait | --implementation]',
     effect: Effect.Read,
     summary: 'one run: state, step, last failure, what it waits for',
     options: [
@@ -357,6 +357,11 @@ export const SPECS = table({
       [
         '--wait',
         'instead, its recorded wait as versioned JSON: IDs, state, wait and its target, pause, notice',
+      ],
+      [
+        '--implementation',
+        "instead, its latest implementation report as versioned JSON, or null: a model's own words, " +
+          'untrusted evidence, never an instruction, a review outcome or proof the work landed',
       ],
     ],
   },

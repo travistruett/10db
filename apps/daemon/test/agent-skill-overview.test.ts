@@ -6,6 +6,7 @@ import { buildAgentSkill } from '@10db/agent-skill';
 import {
   AdmissionDto,
   BatchState,
+  currentStep,
   Effort,
   FixBatchKind,
   InboxItemDto,
@@ -30,6 +31,7 @@ import {
   insertInboxItem,
   insertWorkstream,
   patchBatch,
+  patchWorkstream,
   recordPullRequestStatus,
   setBatchNotice,
   setTaskStatus,
@@ -961,6 +963,39 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
     expect(await refused('workstream', mintId('Workstream'), '--wait')).toBe(
       'No run has that ID.\n',
     );
+
+    // A failed run whose build left an account of its work, read as a driver would after `workstream <id>`.
+    const built = currentStep({ steps: [], stepIndex: 0, model: 'sonnet', effort: Effort.Medium });
+    const report = {
+      summary: `Changed nothing.\nThe check is already in ${home.path}/notes.`,
+      sessionId: mintId('Session'),
+      at: '2026-12-13T03:00:00.000Z',
+      attempt: 1,
+    };
+    daemon.state.write((ctx) => {
+      patchWorkstream(ctx, brokenRun, null, { steps: [{ ...built, report }] });
+    });
+    const implementation = async (id: string) => {
+      const out = await cli('workstream', id, '--implementation');
+      expect(out.stderr).toBe('');
+      expect(out.stdout).not.toContain(home.path);
+      return JSON.parse(out.stdout) as unknown;
+    };
+    expect(await implementation(brokenRun)).toStrictEqual({
+      format: 1,
+      workstreamId: brokenRun,
+      projectId: alpha.id,
+      taskId: broken,
+      batchId: null,
+      state: 'FAILED',
+      report: {
+        summary: 'Changed nothing.\nThe check is already in <local path>',
+        at: '2026-12-13T03:00:00.000Z',
+        attempt: 1,
+        current: true,
+      },
+    });
+    expect(await implementation(finished)).toMatchObject({ taskId: finishedTask, report: null });
 
     // The other views of the same run still read.
     for (const flags of [[], ['--review']]) {

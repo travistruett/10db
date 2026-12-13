@@ -9,6 +9,7 @@ import {
   StepRole,
   StepStatus,
   Verdict,
+  WorkstreamStep,
   WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { z } from 'zod';
@@ -262,6 +263,28 @@ export const WaitRunView = WorkstreamSummaryDto.pick({
 }).extend({
   wait: QueueWait.nullable(),
   notice: Notice.pick({ tone: true, line: true }).nullable(),
+});
+
+/**
+ * All `workstream --implementation` reads of a run of `GET /workstreams/:id`: the daemon's own shape, with no
+ * defaults, so a reply missing what dates a report is refused rather than read as no report or a current one.
+ */
+export const ImplementationRunView = WorkstreamSummaryDto.pick({
+  id: true,
+  taskId: true,
+  projectId: true,
+  batchId: true,
+  state: true,
+}).extend({
+  steps: z.array(
+    WorkstreamStep.pick({
+      role: true,
+      personaName: true,
+      attempts: true,
+      startedAt: true,
+      report: true,
+    }),
+  ),
 });
 
 /**

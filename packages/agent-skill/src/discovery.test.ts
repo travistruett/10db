@@ -743,17 +743,27 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
         ['--wait', run],
         ['ws_1', '--wait'],
         [run.toUpperCase(), '--wait'],
+        [run, '--implementations'],
+        [run, '--implementation', '--implementation'],
+        [run, '--implementation', '--wait'],
+        [run, '--review', '--implementation'],
+        [run, '--implementation', 'extra'],
+        ['--implementation'],
+        ['--implementation', run],
+        ['ws_1', '--implementation'],
       ]) {
         const ran = await cli('workstream', ...args);
         expect({ args, code: ran.code, stdout: ran.stdout }).toEqual({ args, code: 1, stdout: '' });
-        expect(ran.stderr).toContain('usage: workstream <workstreamId> [--review | --wait]');
+        expect(ran.stderr).toContain(
+          'usage: workstream <workstreamId> [--review | --wait | --implementation]',
+        );
       }
       const help = await ok('help', 'workstream');
       expect(help).toContain(
-        'usage: node tendb.mjs workstream <workstreamId> [--review | --wait]\n',
+        'usage: node tendb.mjs workstream <workstreamId> [--review | --wait | --implementation]\n',
       );
-      expect(help).toContain('--wait');
-      for (const flag of ['--review', '--wait'])
+      for (const flag of ['--review', '--wait', '--implementation']) expect(help).toContain(flag);
+      for (const flag of ['--review', '--wait', '--implementation'])
         expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain(
           `workstream <workstreamId> ${flag}`,
         );

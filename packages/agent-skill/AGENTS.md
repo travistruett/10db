@@ -39,6 +39,11 @@ API.
   tone and line, from the one single-run read. `WaitRunView` takes no default, so a missing or malformed field
   fails rather than reading as no wait, and every refusal is fixed words. A wait's target is `wait.on` alone,
   never worked out from a line, a notice or a step. Same on every provider.
+- `workstream <id> --implementation` has its own `format`: IDs, state and the report's summary, time, attempt and
+  `current`, or `report: null`, from the same read and with the same fixed-word refusals as `--wait`. Which report
+  is the latest and whether it is current are contracts' `implementationReportFor`, never a rule of the CLI's, and
+  a plan or a verdict is never printed as a report. The summary is a model's words: paths are replaced and it is
+  never read for its meaning. Same on every provider.
 - `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s
   `machine`. It decides from typed fields: an `update_hold` line is a hold only while `GET /admission` says
   `updateHold`, a missing reading makes `holding` null, and every other status line but the admission's is a
