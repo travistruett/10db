@@ -92,7 +92,10 @@ export function recordAnswerDecision(
   });
 }
 
-/** Each always/never sentence in an answer's note becomes a principle proposal for the builder (spec §9). */
+/**
+ * Each always/never sentence in an answer's note becomes a principle proposal for the builder (spec §9).
+ * The caller passes only the builder's own answers.
+ */
 export function proposeStandingRules(
   ctx: WriteContext,
   item: InboxItemDto,
