@@ -247,6 +247,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
         continue;
       }
       const files: SlackUploadFile[] = [];
+      const failed: SlackImage['what'][] = [];
       for (const image of unit.images) {
         try {
           files.push({
@@ -256,10 +257,18 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
             bytes: await readFile(imagePath(deps.state.db, image)),
           });
         } catch {
-          // A picture gone from the store is said, so what is left never reads as the whole.
-          unread.push(`Could not read ${image.what} of ${routeCode(unit.route)}`);
+          failed.push(image.what);
         }
       }
+      // A picture gone from the store is said, so what is left never reads as the whole; half of a before and
+      // after is not sent at all.
+      if (failed.length > 0 && unit.images.length > 1) {
+        unread.push(
+          `Left out the before and after of ${routeCode(unit.route)}: ${failed.join(' and ')} could not be read`,
+        );
+        continue;
+      }
+      unread.push(...failed.map((what) => `Could not read ${what} of ${routeCode(unit.route)}`));
       room -= files.length;
       sent.push({ at: unit.at, files });
     }

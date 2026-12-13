@@ -1,9 +1,10 @@
-import type { Box, Outline } from './change-crop';
+import { BAND_GAP, type Box, type Outline } from './change-crop';
 
 // The page the pictures browser draws a changed route's one image from (`PageCamera.drawHtml`: no script,
 // no reach, `data:` images only): the before over the after (side by side when the part shown is tall and
 // narrow), a label strip on each, the change outlined, and the caption above. A long page is shown as the rows
-// round its changes, a divider between them. A composite larger than one draw is scaled down to fit it.
+// round its changes, a divider between them, and a note below when changes further down are not among them. A
+// composite larger than one draw is scaled down to fit it.
 
 /** The largest draw the browser makes (`ScreenViewport`'s limits). */
 export const MAX_DRAW_WIDTH = 3840;
@@ -16,8 +17,9 @@ const GAP = 12;
 const LABEL_HEIGHT = 28;
 const CAPTION_HEIGHT = 44;
 const OUTLINE_GROW = 4;
-/** The space between two rows of a page, holding its divider. */
-const BAND_GAP = 16;
+/** The note below the panels when changes lie beyond the rows drawn: room for two lines on a narrow page. */
+const OMITTED_HEIGHT = 44;
+const OMITTED_NOTE = 'More changes further down the page are not shown';
 /** The widest the two panels stand side by side: wider, and each is too small to read in a preview. */
 const SIDE_MAX_WIDTH = 1200;
 
@@ -34,6 +36,8 @@ export interface CompositeInput {
   /** The rows of the page shown, of one width, and the changed boxes in them, in page pixels. */
   readonly bands: readonly Box[];
   readonly outlines: readonly Outline[];
+  /** Whether changes lie beyond the rows shown, which the image then says. */
+  readonly omitted: boolean;
   readonly caption: string | null;
 }
 
@@ -119,7 +123,8 @@ export function compositeHtml(input: CompositeInput): CompositeDraw {
   const side = shownHeight > shownWidth && 2 * shownWidth + GAP <= SIDE_MAX_WIDTH;
   const captionHeight = caption === null ? 0 : CAPTION_HEIGHT;
   const contentWidth = side ? 2 * shownWidth + GAP : shownWidth;
-  const contentHeight = side ? LABEL_HEIGHT + shownHeight : 2 * (LABEL_HEIGHT + shownHeight) + GAP;
+  const panelsHeight = side ? LABEL_HEIGHT + shownHeight : 2 * (LABEL_HEIGHT + shownHeight) + GAP;
+  const contentHeight = panelsHeight + (input.omitted ? OMITTED_HEIGHT : 0);
   const width = Math.max(MIN_DRAW, contentWidth + 2 * MARGIN);
   const height = Math.max(MIN_DRAW, captionHeight + contentHeight + 2 * MARGIN);
   const scale = Math.min(1, MAX_DRAW_WIDTH / width, MAX_DRAW_HEIGHT / height);
@@ -140,10 +145,13 @@ export function compositeHtml(input: CompositeInput): CompositeDraw {
     caption === null
       ? ''
       : `<div style="position:absolute;left:${String(MARGIN)}px;top:${String(MARGIN)}px;width:${String(contentWidth)}px;height:${String(CAPTION_HEIGHT - GAP)}px;line-height:${String(CAPTION_HEIGHT - GAP)}px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#111827;font:600 20px system-ui,sans-serif">${escapeHtml(caption)}</div>`;
+  const omittedHtml = input.omitted
+    ? `<div style="position:absolute;left:${String(MARGIN)}px;top:${String(top + panelsHeight)}px;width:${String(contentWidth)}px;height:${String(OMITTED_HEIGHT)}px;line-height:${String(OMITTED_HEIGHT / 2)}px;overflow:hidden;color:#4b5563;font-size:15px;font-weight:600;font-family:system-ui,sans-serif">${OMITTED_NOTE}</div>`
+    : '';
   const html =
     `<style>html,body{margin:0;background:#fff;overflow:hidden}</style>` +
     `<div style="position:relative;width:${String(width)}px;height:${String(height)}px;transform:scale(${String(scale)});transform-origin:0 0;background:#fff">` +
-    `${captionHtml}${panels}</div>`;
+    `${captionHtml}${panels}${omittedHtml}</div>`;
   return {
     html,
     viewport: {

@@ -17,18 +17,22 @@ Slack's task post and pass post show, per route of a page's verdict:
 - `same`, `unsettled` or an app that was not ready: its story's GIF only, else the line that says which it was.
 
 A page with no verdict yet posts nothing. A task taken before verdicts existed posts each route's before and after
-where they differ.
+where they differ. A route with no after never posts its before alone.
 
 A message still carries at most three files. Every route's before and after takes a place before any GIF does, in
-route order, and a pair of pictures takes two places or none. The post names what was left out.
+route order, and a pair of pictures takes two places or none, also when one of them cannot be read. The post names
+what was left out.
 
 A route's PNG composites are now stored beside its GIF (`task_picture_composites`, one row per after and format).
 The pull request and Linear still post a replayed route's GIF alone.
 
-The composite draws a crop or a whole page taller than the viewport as the rows round its changes, each with room
-above and below, one shared width of at least 720 px and a divider between rows. The two panels stand side by side
-only when the part shown is taller than wide and both fit in 1,200 px; otherwise the before is over the after. The
-pull request and Linear post this same image. The case where the changes cover most of the page is as before.
+The composite draws a crop or a whole page taller than a screen as the rows round its changes, each with room above
+and below, one shared width of at least 720 px (a page up to 960 px wide keeps its whole width) and a divider between
+rows. A screen is the viewport's height, 1,100 px at most. Rows are taken from the top while they fit in one screen,
+and a single change taller than that is cut; the image then says "More changes further down the page are not shown".
+The two panels stand side by side only when the part shown is taller than wide and both fit in 1,200 px; otherwise the
+before is over the after. The pull request and Linear post this same image. The case where the changes cover most of
+the page is as before.
 
 The readiness rules of the 2026-12-02 record and the unchanged-page rule of the 2026-12-12 record hold. Nothing here
 calls a model, so it is the same on every provider.
@@ -41,5 +45,6 @@ whole long pages side by side are too small to read.
 
 Turned down: posting the raw pair by default (a small change is hidden, and it takes two of three places); drawing
 the comparison at post time (delivery has no pictures browser); one viewport-high window on a long page (it drops
-changed controls). The costs: a comparison and a GIF use two of the three places, and when the changes sit at one
-edge of a wide page the far side of the page is not shown.
+changed controls); showing every row of a long page (changes spread down it shrink the image to about a third). The
+costs: a comparison and a GIF use two of the three places, changes further down a long page than one screen of rows
+are only mentioned, and when the changes sit at one edge of a wide page the far side of the page is not shown.

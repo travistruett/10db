@@ -1,6 +1,6 @@
 import { readAppPreviewHealth } from '../app-preview-health';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -892,6 +892,21 @@ describe('Pictures to Slack', () => {
     expect(h.cards().filter((c) => c.title.includes('did not reach Slack'))).toHaveLength(0);
     expect(getAppSetting(h.state.db, `slack-pictures-posted.${h.project.id}`)).toHaveProperty(
       task.id,
+    );
+
+    // Half a pair that cannot be read is sent as neither, and said; a page with no after posts no lone before.
+    const broken = h.addTask('Broken page', { areas: ['settings'] });
+    picture(broken, 'before', '/settings', 'broken before');
+    picture(broken, 'after', '/settings', 'broken after');
+    picture(broken, 'after', '/people', 'broken people after');
+    picture(broken, 'before', '/billing', 'broken billing before');
+    rmSync(join(h.dataDir, `${broken.id}-before-settings.png`));
+    done(broken);
+    post.announceTask(broken.id);
+    await waitFor(() => slack.uploads.length === 2);
+    expect(slack.uploads[1]).toMatchObject({ files: 1 });
+    expect(slack.uploads[1]?.comment).toContain(
+      'Left out the before and after of `/settings`: the before could not be read',
     );
   });
 });

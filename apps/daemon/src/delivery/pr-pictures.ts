@@ -272,12 +272,14 @@ function slackImages(pair: PagePicturePair): SlackImage[] {
 /**
  * What Slack posts of each page. A changed route shows its before and after, as the composites made of it or the
  * two pictures, and its story's GIF beside them. A route with no before shows its GIF, else its after. A route
- * that looks the same or whose app was not ready shows its GIF only, and a page with no verdict yet nothing.
+ * that looks the same or whose app was not ready shows its GIF only, a page with no verdict yet nothing, and a
+ * route with no after never its before alone.
  */
 export function slackPlan(pages: readonly PageScreens[]): SlackRoute[] {
   return pages.flatMap((page, index) => {
-    const planned = pagePlan(page, index);
-    const still = pagePlan(withoutSteps(page), index);
+    const withAfter = (p: PagePicturePair): boolean => p.after !== null;
+    const planned = pagePlan(page, index).filter(withAfter);
+    const still = pagePlan(withoutSteps(page), index).filter(withAfter);
     return [...new Set(planned.map((p) => p.route))].map((route): SlackRoute => {
       const story = planned.find(
         (p) => p.route === route && p.composite?.format === PictureFormat.Gif,

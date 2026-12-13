@@ -190,6 +190,7 @@ export async function composeRoutes(
           after: sideOf(lead.afterPicture, lead.afterBytes),
           bands: lead.plan.bands,
           outlines: lead.plan.outlines,
+          omitted: lead.plan.omitted,
           caption: lead.caption,
         });
         const png = await io.draw(html, viewport);

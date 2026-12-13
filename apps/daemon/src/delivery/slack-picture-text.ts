@@ -14,12 +14,12 @@ const MAX_REASON_CHARS = 300;
 const MAX_POST_CHARS = 3000;
 
 /**
- * The text cut to `MAX_POST_CHARS` once escaped, never inside a link (`<…>`) or an entity (`&…;`), so what is cut
+ * The text cut to `max` characters once escaped, never inside a link (`<…>`) or an entity (`&…;`), so what is cut
  * reads as text and Slack never refuses the post.
  */
-function clipped(text: string): string {
-  if (text.length <= MAX_POST_CHARS) return text;
-  let cut = text.slice(0, MAX_POST_CHARS - 1);
+function clipped(text: string, max = MAX_POST_CHARS): string {
+  if (text.length <= max) return text;
+  let cut = text.slice(0, max - 1);
   if (cut.lastIndexOf('<') > cut.lastIndexOf('>')) cut = cut.slice(0, cut.lastIndexOf('<'));
   if (cut.lastIndexOf('&') > cut.lastIndexOf(';')) cut = cut.slice(0, cut.lastIndexOf('&'));
   return `${cut}…`;
@@ -130,15 +130,15 @@ export function passPostText(input: {
 }): string {
   const count = input.pages.length;
   const hidden = count - MAX_LISTED_PAGES;
-  return clipped(
-    [
-      `*${escapeSlack(input.project)}* · *${escapeSlack(input.pass)}* · ${slackLink(input.url, prLabel(input.url))} opened`,
-      `${String(count)} ${count === 1 ? 'page' : 'pages'} signed off:`,
-      ...input.pages
-        .slice(0, MAX_LISTED_PAGES)
-        .map((page) => `• ${issueLink(page.link)}${escapeSlack(page.title)}`),
-      ...(hidden > 0 ? [`• and ${String(hidden)} more`] : []),
-      ...(input.notes ?? []).map(escapeSlack),
-    ].join('\n'),
-  );
+  const pages = [
+    `*${escapeSlack(input.project)}* · *${escapeSlack(input.pass)}* · ${slackLink(input.url, prLabel(input.url))} opened`,
+    `${String(count)} ${count === 1 ? 'page' : 'pages'} signed off:`,
+    ...input.pages
+      .slice(0, MAX_LISTED_PAGES)
+      .map((page) => `• ${issueLink(page.link)}${escapeSlack(page.title)}`),
+    ...(hidden > 0 ? [`• and ${String(hidden)} more`] : []),
+  ].join('\n');
+  const notes = (input.notes ?? []).map((note) => `\n${escapeSlack(note)}`).join('');
+  // The page list gives way first: what was left out of the pictures is said even in a long post.
+  return clipped(`${clipped(pages, Math.max(1, MAX_POST_CHARS - notes.length))}${notes}`);
 }
