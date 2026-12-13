@@ -32,6 +32,7 @@ node $T cancel <workstreamId>            # stop a queued or running run (ws_…)
 node $T workstreams [--project <projectId|name>] [--all]  # runs: id, state, task, batch, step, failure kind, title
 node $T workstream <workstreamId>        # one run: state, step, last failure, what it waits for
 node $T workstream <workstreamId> --review  # its latest recorded review and findings, as JSON; reads only
+node $T workstream <workstreamId> --wait    # its recorded wait and the exact task and run it names, as JSON; reads only
 node $T batches <projectId|name>         # a project's batches: state, branch, PR, failure, notices
 node $T overview <projectId|name>        # one project now, as JSON: runs, batches needing someone, Inbox ids, holds; reads only
 node $T batch <projectId|name> <batchId> [--runs] # one batch, however old, as JSON: PR, checks, CI fixes (--runs: and all its runs); reads only
@@ -348,6 +349,38 @@ instead of guessing.
   delivery), step, failure kind and title.
 - **Read a failure** with `workstream <id>`: `failure` has the kind and the reason, `waiting` what a queued run
   waits for, `notice` any other line the Board shows on it.
+- **Follow a recorded wait with `workstream <id> --wait`**, to the exact task and run it names. It works on any
+  account (Claude or Codex) and prints one object:
+
+  ```json
+  {
+    "format": 1,
+    "workstreamId": "ws_…",
+    "projectId": "prj_…",
+    "taskId": "tsk_…",
+    "batchId": null,
+    "state": "QUEUED",
+    "wait": {
+      "kind": "dependency",
+      "line": "for Parse the file to finish",
+      "endless": false,
+      "since": "2026-12-13T03:00:00.000Z",
+      "on": { "taskId": "tsk_…", "workstreamId": null }
+    },
+    "pausedUntil": null,
+    "notice": null
+  }
+  ```
+
+  `wait` is what 10db's queue last recorded, and `wait.on` is the only thing that names what it waits on: run
+  `workstream <on.workstreamId> --wait`, or, when `on.workstreamId` is null, `task <on.taskId> --progress` (its
+  `workstreamId` is that task's latest run, and null before the first). `on: null` names no target, as when the
+  run waits for a free lane: don't pick one from `line`. `wait: null` means none is recorded, not that the run
+  can start or is moving. `endless: true` means the wait can't end by itself: tell the user. `notice` is a
+  separate message with a `tone` (`info` or `warning`), never a wait. A `QUEUED` run may still have a step marked
+  running, so go by `state`. A read is a snapshot: it is never a reason to retry, cancel or grant a permission.
+  A reply 10db doesn't send whole, or about another run, fails and prints nothing; that is not "no wait".
+
 - **Read the findings behind a review** with `workstream <id> --review`, instead of guessing from the failure
   reason. It works on any account (Claude or Codex) and prints one object:
 
@@ -404,7 +437,7 @@ instead of guessing.
   work until it installs; the line may name the running steps and say Install Now ends the wait). Holds end by
   themselves: never kill processes or change Capacity from here, and tell the user what holds and for how long it
   is likely to. Install Now is the user's to press: it cuts off running steps. With no hold and tasks still queued,
-  read `workstream <id>`'s `waiting`.
+  read `workstream <id> --wait`.
 - **A `notice` line holds no new lane by itself, so never stop or wait for one alone:** `update` (an update waits
   for a quiet moment and lanes still start, or a line left over from a drain), `models` (one account's queued work
   waits for its model list) and `github` (background reads of GitHub are slowed or paused). Notices are about the

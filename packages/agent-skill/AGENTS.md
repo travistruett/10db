@@ -33,6 +33,12 @@ API.
   verdict `reject` (`apps/daemon/src/team/step-flow.ts`). A change there that adds a way past a verdict adds it to
   `standingOf`. Its views name only what it prints, so sessions, summaries and reports can't reach the output.
   `workstream` is a `read`, so its handler refuses extra arguments itself.
+- Every `workstream <id>` view (`src/runs-commands.ts`) compares the reply's run ID with the one asked for and
+  prints nothing of another run.
+- `workstream <id> --wait` has its own `format`: IDs, state, the queue's `wait`, `pausedUntil` and the notice's
+  tone and line, from the one single-run read. `WaitRunView` takes no default, so a missing or malformed field
+  fails rather than reading as no wait, and every refusal is fixed words. A wait's target is `wait.on` alone,
+  never worked out from a line, a notice or a step. Same on every provider.
 - `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s
   `machine`. It decides from typed fields: an `update_hold` line is a hold only while `GET /admission` says
   `updateHold`, a missing reading makes `holding` null, and every other status line but the admission's is a

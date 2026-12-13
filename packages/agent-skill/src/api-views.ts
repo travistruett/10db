@@ -4,6 +4,8 @@ import {
   InboxKind,
   InboxOption,
   InboxState,
+  Notice,
+  QueueWait,
   StepRole,
   StepStatus,
   Verdict,
@@ -245,6 +247,22 @@ export const BatchRunView = WorkstreamSummaryDto.pick({
   updatedAt: true,
 });
 export type BatchRunView = z.infer<typeof BatchRunView>;
+
+/**
+ * All `workstream --wait` reads of a run of `GET /workstreams/:id`: the daemon's own shape, with no
+ * defaults, so a reply missing what says whether the run waits is refused rather than read as no wait.
+ */
+export const WaitRunView = WorkstreamSummaryDto.pick({
+  id: true,
+  taskId: true,
+  projectId: true,
+  batchId: true,
+  state: true,
+  pausedUntil: true,
+}).extend({
+  wait: QueueWait.nullable(),
+  notice: Notice.pick({ tone: true, line: true }).nullable(),
+});
 
 /**
  * All `workstream --review` reads of a step's result, and so all it can print: never the session that

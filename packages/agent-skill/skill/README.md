@@ -24,6 +24,8 @@ remove (while unstarted) and start tasks.
   `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON;
   `batch <project> <batchId> --runs` adds every run of that batch, ended ones included),
   `workstream <id> --review` (read only: a run's latest recorded review and its findings, as JSON),
+  `workstream <id> --wait` (read only: a run's recorded wait, the task and run it names, its pause and notice,
+  as versioned JSON; one `GET /workstreams/:id`),
   `report` (the night report; with `--project <id|name> --json`, one project's figures only, read only),
   `create [--dry-run]`, `edit [--dry-run]`, `remove`, `start`, `hazards [--dry-run]` (add-only) and
   more; SKILL.md lists them all, and so do `help` and `help --json`, which answer offline, as `--version`

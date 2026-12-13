@@ -340,13 +340,17 @@ export const SPECS = table({
     ],
   },
   workstream: {
-    args: '<workstreamId> [--review]',
+    args: '<workstreamId> [--review | --wait]',
     effect: Effect.Read,
     summary: 'one run: state, step, last failure, what it waits for',
     options: [
       [
         '--review',
         'instead, its latest recorded review as JSON: verdict, whether it stands, findings',
+      ],
+      [
+        '--wait',
+        'instead, its recorded wait as versioned JSON: IDs, state, wait and its target, pause, notice',
       ],
     ],
   },
