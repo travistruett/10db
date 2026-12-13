@@ -52,6 +52,13 @@ import { checksWithBaseFix, fileBaseFix, isBaseFix } from './base-ci-fix';
 import { createBaseComparison } from './base-failure-match';
 import { prCardKey, prCards, detailOf, type SharedFixOnCard } from './cards';
 import { classifyCiFailures } from './ci-failure-class';
+import {
+  beginChecksSpell,
+  endChecksSpell,
+  followChecksCard,
+  repairsOf,
+  type QueueStalled,
+} from './checks-card';
 import { startCiFix } from './ci-fix';
 import { CHECKS_START_MS, ciRerunStep } from './ci-rerun';
 import { queuePassSettle, settleClosedPass } from './pass-settle';
@@ -343,6 +350,11 @@ export function createPrWatch(input: {
    */
   readonly landingLine?: Pick<LandingProtections, 'stored' | 'refreshDue' | 'setInLine'>;
   /**
+   * Whether a fix's queued run can't start, so the fix corrects nothing and the builder is asked.
+   * Without it a queued run is taken to be on its way.
+   */
+  readonly queueStalled?: QueueStalled;
+  /**
    * How long after its last check a clean pull request with auto-merge on and every required check
    * passed may stay open before 10db merges it itself. Defaults to ten minutes.
    */
@@ -350,6 +362,7 @@ export function createPrWatch(input: {
 }): PrWatch {
   const { ctx, clock, budget, afterRound, ciFix, startTask, endFixes, landing, landingLine } =
     input;
+  const queueStalled: QueueStalled = input.queueStalled ?? (() => false);
   /**
    * Counts the work the watch has started that takes long enough for the shipper to push meanwhile (a
    * merge, a rerun, a job log download, a copy given up). A pull request read before such work is read
@@ -478,11 +491,6 @@ export function createPrWatch(input: {
       ? (behindUnread.get(root.id) ?? 0) < UNREAD_BEHIND_MAX_ROUNDS
       : behind > 0;
   };
-  /**
-   * The batches whose failing spell has no checks card yet because the base's card covers every
-   * failing check; the card is raised when a check fails that the base does not.
-   */
-  const heldBack = new Set<BatchId>();
   /** Each open pull request with a cancelled required check, by its root batch. */
   const cancelledRuns = new Map<BatchId, CancelledRun>();
   /**
@@ -540,15 +548,14 @@ export function createPrWatch(input: {
   /**
    * Stores `next` and acts on the change from what was stored before, in the caller's write. A
    * batch that shares its pull request with its root passes `cards: false`: the root raises the
-   * cards, so none is raised twice.
+   * cards, so none is raised twice. The checks card of a failing pull request is `followChecksCard`'s,
+   * later in the round.
    */
   function record(
     write: WriteContext,
     batch: BatchDto,
     next: PullRequestStatusDto,
     cards = true,
-    /** The failing checks the card names; empty when the base's card covers every one. */
-    cardChecks: readonly FailingCheckDto[] = next.failingChecks,
     /** A later run passed every failure GitHub lists, so none stands even while checks run. */
     recovered = false,
   ): void {
@@ -562,36 +569,24 @@ export function createPrWatch(input: {
     if (!cards) return;
     const wasChecks = batch.pr?.checks ?? null;
     const wasState = batch.pr?.state ?? null;
-    if (
-      next.state !== PullRequestState.Unknown &&
-      !(next.state === PullRequestState.Open && next.checks === PullRequestChecks.Failing)
-    )
-      heldBack.delete(batch.id);
     if (next.state === PullRequestState.Open && next.checks === PullRequestChecks.Failing) {
-      // A stopped fix's card names the failing checks and stands in for this one.
-      const stopped = getBatch(write.tx, batch.id).ciStopped !== null;
-      if (!stopped && cardChecks.length > 0) {
-        const card = prCards.checksFailed(batch, cardChecks);
-        // A failing spell raises its card once. A spell the base alone held back raises it when
-        // the pull request's own check fails; a card dismissed since stays dismissed.
-        if (wasChecks !== PullRequestChecks.Failing || heldBack.delete(batch.id))
-          raiseIn(write, batch.projectId, card);
-        // An open card names the checks that fail now and links their latest runs, however they
-        // changed since it was raised.
-        rewriteIn(write, batch.projectId, card);
-      } else if (!stopped) heldBack.add(batch.id);
-    } else if (
+      if (wasChecks !== PullRequestChecks.Failing) beginChecksSpell(write, batch.id);
+    } else if (next.state !== PullRequestState.Unknown) {
       // An unknown read keeps the last known checks, so it says nothing new about them.
-      next.state !== PullRequestState.Unknown &&
-      (next.state === PullRequestState.Merged ||
-        next.state === PullRequestState.Closed ||
+      const ended =
+        next.state === PullRequestState.Merged || next.state === PullRequestState.Closed;
+      clearBatchNotice(write, batch.id, NOTICE_KEY.checksBeingFixed);
+      if (
+        ended ||
         next.checks === PullRequestChecks.Passing ||
         recovered ||
         // Right after a push GitHub can list no checks until the new runs appear, so one read of
         // none is not enough to say the failing checks are gone.
-        (next.checks === PullRequestChecks.None && wasChecks === PullRequestChecks.None))
-    ) {
-      withdrawIn(write, batch.projectId, [prCardKey.checks(batch.id)]);
+        (next.checks === PullRequestChecks.None && wasChecks === PullRequestChecks.None)
+      ) {
+        withdrawIn(write, batch.projectId, [prCardKey.checks(batch.id)]);
+        endChecksSpell(write, batch, ended);
+      }
     }
     // The builder's Drop It closed it, so it needs no card saying so.
     if (
@@ -2045,7 +2040,7 @@ export function createPrWatch(input: {
       const mergedRequired = read?.state === PrState.Merged ? found.required : null;
       noteFlaky(root, read, required);
       followMergedRerun(root, read, mergedRequired);
-      // The failing checks 10db ran again once and waits on: no fix, and no card names them yet.
+      // The failing checks 10db ran again once and waits on: no fix, and the card asks about none.
       let held: ReadonlySet<string> = new Set();
       try {
         held = await followFailedRerun(root, read, required, queue, baseReads, signal);
@@ -2098,17 +2093,43 @@ export function createPrWatch(input: {
           if (ghDown(error)) ended = { error, at: root.id };
         }
       }
-      // An empty list holds the card back: it is raised if the rerun fails again.
-      if (held.size > 0)
-        cardChecks = (cardChecks ?? (read?.report ?? read)?.failingChecks ?? []).filter(
-          (c) => !held.has(c.name),
-        );
       const landings = await mergedLandings(root, read, mergedRequired);
+      // Whether this round may start a correction of the failing checks, or wait on another's. A pull
+      // request that conflicts runs no workflow, so its failing checks are stale.
+      const mayCorrect =
+        ciFix !== undefined &&
+        root.ciFixOf === null &&
+        read?.state === PrState.Open &&
+        queue === false &&
+        read.mergeBlocked !== MergeBlocked.Conflicts &&
+        required !== null &&
+        required.state === 'failing';
+      /** The checks card of a failing pull request, from what is being corrected as of this write. */
+      const followCard = (write: WriteContext): void => {
+        if (read?.state !== PrState.Open) return;
+        const { checks, failingChecks } = read.report ?? read;
+        if (checks !== PullRequestChecks.Failing) return;
+        followChecksCard(write, {
+          rootId: root.id,
+          head: read.headSha,
+          failing: cardChecks ?? failingChecks,
+          repairs: repairsOf({
+            db: write.tx,
+            root,
+            head: read.headSha,
+            rerun: held,
+            queueStalled,
+            heldForTurn: heldForTurn(root, read.headSha ?? ''),
+          }),
+        });
+      };
       ctx.state.write((write) => {
         for (const batch of members) {
-          record(write, batch, answer(batch, read), batch.id === root.id, cardChecks, recovered);
+          record(write, batch, answer(batch, read), batch.id === root.id, recovered);
           followConflict(write, batch, read);
         }
+        // With nothing to start, the card is stored with the status it follows from.
+        if (!mayCorrect) followCard(write);
         if (read !== null) storeRequired(write, root, read, required, queue);
         // A pass's checks were last stored while its pull request was a draft, which many workflows
         // skip, so the read that finds it merged stores them again.
@@ -2190,17 +2211,7 @@ export function createPrWatch(input: {
         );
         if (ghDown(error)) ended = { error, at: root.id };
       }
-      // A pull request that conflicts runs no workflow, so its failing checks are stale.
-      if (
-        ciFix !== undefined &&
-        ended === null &&
-        root.ciFixOf === null &&
-        read?.state === PrState.Open &&
-        queue === false &&
-        read.mergeBlocked !== MergeBlocked.Conflicts &&
-        required !== null &&
-        required.state === 'failing'
-      ) {
+      if (mayCorrect && ended === null) {
         try {
           const own = await followBase(
             root,
@@ -2245,6 +2256,9 @@ export function createPrWatch(input: {
         if ((read !== null && read.state !== PrState.Open) || required?.state === 'passing')
           endSharedFixWaits(ctx, root);
       }
+      // Decided last, so a correction this round started is not asked of the builder too. A daemon
+      // stopped before this asks on its next read (`beginChecksSpell`).
+      if (mayCorrect) ctx.state.write(followCard);
       // A stop at the limit or on an unchanged head gets its out-of-moves card once its wait is over.
       if (read?.state === PrState.Open && root.ciFixOf === null) {
         const now = getBatch(ctx.state.db, root.id);

@@ -7,6 +7,7 @@ import {
   MIGRATIONS_RENUMBERED_NOTICE_KEY,
   MIGRATIONS_UNCARRIED_NOTICE_KEY,
   type BatchDto,
+  type FailingCheckDto,
   type Notice,
 } from '@10db/contracts';
 import { z } from 'zod';
@@ -97,6 +98,11 @@ export const NOTICE_KEY = {
    * run and how the rerun came out, so a restart never runs the head's checks a second time.
    */
   checksFailedRerun: 'checks-failed-rerun',
+  /**
+   * Required checks fail and a CI fix, this pull request's or another's, is correcting them, so the
+   * builder is asked for nothing about those.
+   */
+  checksBeingFixed: 'checks-being-fixed',
   /** 10db stopped fixing the pull request's CI and asks the builder later, unless the checks recover first. */
   ciOutOfMoves: 'ci-out-of-moves',
   /** A task started over from a failed attempt whose commits are still on the batch's branch. */
@@ -1190,6 +1196,42 @@ export const failedRerunNotices = {
     };
   },
 };
+
+/** What is correcting a failing check: a rerun 10db waits on, its CI fix, or another pull request's. */
+export type Repair =
+  | { readonly kind: 'rerun' }
+  | { readonly kind: 'fix'; readonly title: string }
+  | { readonly kind: 'shared'; readonly prUrl: string };
+
+/**
+ * The failing checks of the head that a CI fix is correcting, each with its link and its fix. Null
+ * when there are none: a rerun says so in its own notice.
+ */
+export function repairNotice(
+  batch: BatchDto,
+  head: string | null,
+  failing: readonly FailingCheckDto[],
+  repairs: ReadonlyMap<string, Repair>,
+): Notice | null {
+  const listed = failing.flatMap((check) => {
+    const repair = repairs.get(check.name);
+    if (repair === undefined || repair.kind === 'rerun') return [];
+    const by =
+      repair.kind === 'fix'
+        ? `10db's task "${repair.title}" is fixing it`
+        : `it takes the fix from ${repair.prUrl}`;
+    return [{ name: check.name, line: `- ${check.name}: ${check.url ?? '(no link)'}\n  ${by}` }];
+  });
+  if (head === null || listed.length === 0) return null;
+  const names = listed.map((check) => `"${check.name}"`).join(', ');
+  const one = listed.length === 1;
+  return {
+    key: NOTICE_KEY.checksBeingFixed,
+    tone: 'info',
+    line: `${one ? 'Check' : 'Checks'} ${names} failing on ${head.slice(0, 7)}: 10db is fixing ${one ? 'it' : 'them'}`,
+    body: `Failing on the head ${head} of ${batch.prUrl ?? '(no pull request)'}:\n${listed.map((check) => check.line).join('\n')}\n\nYou have nothing to do for ${one ? 'it' : 'them'}. 10db asks you if the fix stops before ${one ? 'the check passes' : 'the checks pass'}.`,
+  };
+}
 
 /** What delivery shows on a shipped batch's tasks once 10db brought its base into the pull request. */
 export const updateNotices = {

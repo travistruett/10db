@@ -23,6 +23,7 @@ import {
 } from '@10db/db';
 import { GhError, GhFailure, type CiJob, type GhCall } from '../github';
 import { insertPlannedWorkstream, planForStart } from '../team';
+import { recordFixChecks } from './checks-card';
 import { ciFailureAction } from './ci-failure-action';
 import { CI_LOGS_IN_COPY, removeStagedCiLogs, stageCiLogs, stagedCiLogsDir } from './ci-fix-logs';
 import {
@@ -307,6 +308,8 @@ export async function startCiFix(input: {
       ciFix: { of: current.id, head, kind: FixBatchKind.Ci },
     });
     patchBatch(w, id, { branch });
+    // Each job it reads by its own name too: a job behind a required check is listed as failing itself.
+    recordFixChecks(w, id, [...new Set([...names, ...mine.map((job) => job.check.name)])]);
     waitForLeads(w, current, leads, now);
     leadSharedFix(w, current, new Map([...causes].filter(([name]) => names.includes(name))), now);
     if (stored.note !== null) patchCiOutOfMoves(w, current.id, { note: null });
