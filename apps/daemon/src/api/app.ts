@@ -56,6 +56,8 @@ import {
   ActivityRowRef,
   InboxPageQuery,
   JudgeConfigPatch,
+  JudgeReplayPreviewQuery,
+  JudgeReplayRequest,
   BenchmarkKeyInput,
   ModelMeasuresQuery,
   ModelPicksQuery,
@@ -3167,6 +3169,17 @@ export function createApp(deps: ApiDeps) {
       (c) => c.json(deps.services.pageJudgeCalls(c.req.valid('query'))),
     )
     .get('/judge/decisions', (c) => c.json(deps.services.judgeDecisionStats()))
+    .get(
+      '/judge/replay',
+      validator('query', (query) => JudgeReplayPreviewQuery.parse(query)),
+      async (c) => c.json(await deps.services.previewJudgeReplay(c.req.valid('query'))),
+    )
+    .post(
+      '/judge/replay',
+      validator('json', (value): JudgeReplayRequest => JudgeReplayRequest.parse(value)),
+      async (c) => c.json(await deps.services.startJudgeReplay(c.req.valid('json')), 202),
+    )
+    .get('/judge/replays', (c) => c.json(deps.services.listJudgeReplays()))
     .get('/benchmarks/status', async (c) => c.json(await deps.services.benchmarkStatus()))
     .put(
       '/benchmarks/key',

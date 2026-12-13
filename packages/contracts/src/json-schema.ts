@@ -153,6 +153,12 @@ import {
   JudgeTestResultDto,
 } from './judge';
 import {
+  JudgeReplayPreviewDto,
+  JudgeReplayPreviewQuery,
+  JudgeReplayRequest,
+  JudgeReplaysDto,
+} from './judge-replay';
+import {
   AccountModelDto,
   CatalogueStatusDto,
   ModelEffortDto,
@@ -644,6 +650,10 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'judge-config-patch': JudgeConfigPatch,
   'judge-status-dto': JudgeStatusDto,
   'judge-test-result-dto': JudgeTestResultDto,
+  'judge-replay-preview-query': JudgeReplayPreviewQuery,
+  'judge-replay-preview-dto': JudgeReplayPreviewDto,
+  'judge-replay-request': JudgeReplayRequest,
+  'judge-replays-dto': JudgeReplaysDto,
   'board-column-delete': BoardColumnDelete,
   'board-column-dto': BoardColumnDto,
   'board-column-input': BoardColumnInput,
