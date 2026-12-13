@@ -458,6 +458,7 @@ describe('shipping a worktree batch', () => {
     const copyId = getPullRequestCopy(h.store.db, batch.id)?.copyId;
     if (copyId === undefined) throw new Error('the pull-request batch has no copy');
     return {
+      batchId: batch.id,
       taskId: ws.taskId,
       pictures,
       post,
@@ -522,6 +523,45 @@ describe('shipping a worktree batch', () => {
     } finally {
       await held.pictures.stop();
     }
+  });
+
+  it('ends a wait for room when the pull-request copy is retired under it: one memory post, no shot, and the teardown goes on', async () => {
+    const held = await shippedShortOfMemory();
+    try {
+      // A retire whose own wait was cut short, as Remove anyway does.
+      const release = await held.pictures.holdCopy(held.batchId, AbortSignal.abort());
+      release();
+      await waitFor(() => held.ran() === 'down\n' && held.slack.posts.length > 0);
+
+      held.memory.freeBytes = 4e9;
+      for (let reading = 0; reading < 7; reading += 1) await nextReading(held.clock);
+      held.post.announceTask(held.taskId);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(held.pictures.outlook(held.taskId).kind).toBe('skipped');
+      expect(held.camera.shots).toEqual([]);
+      expect(held.slack.uploads).toEqual([]);
+      expect(held.slack.posts.map((p) => p.text)).toEqual([
+        expect.stringContaining("memory was too short to start the separate copy's own app"),
+      ]);
+      expect(held.ran()).toBe('down\n');
+    } finally {
+      await held.pictures.stop();
+    }
+  });
+
+  it('drops a wait for room without a word when pictures stop, and nothing shoots or posts once memory frees', async () => {
+    const held = await shippedShortOfMemory();
+    await held.pictures.stop();
+    await waitFor(() => held.ran() === 'down\n');
+
+    held.memory.freeBytes = 4e9;
+    for (let reading = 0; reading < 7; reading += 1) await nextReading(held.clock);
+
+    expect(held.camera.shots).toEqual([]);
+    expect(held.slack.uploads).toEqual([]);
+    expect(held.slack.posts).toEqual([]);
+    expect(held.ran()).toBe('down\n');
   });
 
   it('removes a pull-request copy whose pinned teardown keeps failing when the builder answers Remove anyway, freeing its branch', async () => {
