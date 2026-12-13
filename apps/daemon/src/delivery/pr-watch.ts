@@ -1506,7 +1506,8 @@ export function createPrWatch(input: {
               failedRerunNotices.unconfirmed(head, record, step.names),
             );
           });
-        return new Set(step.names);
+        // These checks are not failing, so holding them would only hold back another check's fix.
+        return held;
       case 'rerun':
         break;
     }

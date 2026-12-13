@@ -246,6 +246,21 @@ describe('a rerun check GitHub has shown no result for', () => {
     },
   );
 
+  it('does not hold back the fix of another check that then fails on the head', async () => {
+    const { root, w } = await aggregateGoesMissing();
+    const prUrl = root.prUrl ?? '';
+    fails(prUrl, job('lint', '91'));
+    h.gh.setJobLog('91', { kind: 'ready', log: 'boom\n' });
+    await rounds(w, 2);
+    await w.stop();
+    await begin(watcher());
+    expect(fixBatches(root)).toHaveLength(1);
+    expect(h.only(fixTasks()).title).toContain('lint');
+    expect(h.gh.reruns).toEqual(['1']);
+    expect(flakes('ci-ok')).toEqual([]);
+    expect(rerunNotice(root)?.line).toContain('unconfirmed');
+  });
+
   it('that is then cancelled is run no more on the head, and a new head starts over', async () => {
     const { root, w } = await aggregateGoesMissing();
     const prUrl = root.prUrl ?? '';

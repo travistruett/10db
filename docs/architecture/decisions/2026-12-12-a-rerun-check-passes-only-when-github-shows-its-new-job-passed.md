@@ -13,6 +13,7 @@ of the same name.
 - Without that proof the head waits for `CHECKS_START_MS`. After that the head's notice says the rerun is
   unconfirmed. The record stays `rerun`, so a later failure still starts the fix once and a later pass is
   still counted once. 10db does not rerun the head again, and merge policy is unchanged.
+- An unconfirmed check holds nothing back: another required check that fails on the head gets its fix.
 - The read that finds the pull request merged can settle a rerun as flaked too: GitHub may merge it before
   an earlier read shows the pass. This reads nothing more from GitHub.
 - A flake on a head 10db did not rerun is counted only when a passed job of the check's name shows up that

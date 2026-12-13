@@ -1174,8 +1174,8 @@ export const failedRerunNotices = {
     };
   },
   /**
-   * The minutes a rerun gets have passed and GitHub shows no result for `missing`. The record stays
-   * as it was, still to settle.
+   * The minutes a rerun gets have passed and GitHub shows no pass or failure of `missing`. The record
+   * stays as it was, still to settle.
    */
   unconfirmed: (head: string, record: FailedRerunRecord, missing: readonly string[]): Notice => {
     const names = missing.map((n) => `"${n}"`).join(', ');
@@ -1184,8 +1184,8 @@ export const failedRerunNotices = {
     return {
       key: failedRerunKey(head),
       tone: 'warning',
-      line: `The rerun of ${what} is unconfirmed: GitHub shows no result`,
-      body: `10db ran the failed checks of the pull request's head (${head}) again once, and GitHub shows neither a pass nor a failure of ${what} from that rerun. 10db does not count ${one ? 'it' : 'them'} as passed. The rerun may still be running or waiting for a runner, or ${one ? 'the check' : 'a check'} may never report: the pull request's checks on GitHub say which. A result that shows up is read then, and 10db does not run this head's failed checks again. This notice goes when the pull request gets a new commit.`,
+      line: `The rerun of ${what} is unconfirmed: GitHub shows no pass or failure`,
+      body: `10db ran the failed checks of the pull request's head (${head}) again once, and GitHub shows neither a pass nor a failure of ${what} from that rerun. 10db does not count ${one ? 'it' : 'them'} as passed. The rerun may still be running or waiting for a runner, or ${one ? 'the check' : 'a check'} may have been skipped or may never report: the pull request's checks on GitHub say which. A result that shows up is read then, and 10db does not run this head's failed checks again. This notice goes when the pull request gets a new commit.`,
       record: JSON.stringify(record),
     };
   },
