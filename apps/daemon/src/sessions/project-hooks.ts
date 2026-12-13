@@ -56,20 +56,11 @@ function hookHash(event: string, matcher: string, hook: object): string {
 
 const ownedEvents: ReadonlySet<string> = new Set(TENDB_CLAUDE_HOOK_EVENTS);
 
-/** What a hook runs or sends, as the repo wrote it. */
-function shownOf(hook: z.infer<typeof HookObject>): string {
-  switch (hook.type) {
-    case 'command':
-      return hook.command;
-    case 'prompt':
-    case 'agent':
-      return hook.prompt;
-    case 'http':
-      return hook.url;
-    case 'mcp_tool':
-      return `${hook.server} ${hook.tool}`;
-  }
-}
+/**
+ * The whole hook as JSON with its keys sorted: every field the approval covers and Claude Code is given,
+ * such as an http hook's headers or a command hook's shell, not only what it runs.
+ */
+const shownOf = (hook: object): string => JSON.stringify(canonical(hook));
 
 const none = (problem: string): ProjectHooks => ({ hooks: [], problem });
 

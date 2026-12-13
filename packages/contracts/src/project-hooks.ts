@@ -15,7 +15,10 @@ export const HookReview = z.object({
   matcher: z.string(),
   /** The hook's `type`: `command`, `prompt`, `http` or another Claude Code adds. */
   type: z.string(),
-  /** What the hook runs or sends: its command, prompt or URL, as written. */
+  /**
+   * The whole hook object as JSON with its keys sorted: everything the approval covers, its headers, shell
+   * or tool input included, not only the command, prompt or URL it runs.
+   */
   shown: z.string(),
   /** True when 10db's guard owns the event, so the hook can't run in a sandboxed session. */
   owned: z.boolean(),
@@ -28,7 +31,7 @@ export const ApprovedHookDto = z.object({
   event: z.string(),
   /** The group's matcher; empty when the group had none. */
   matcher: z.string(),
-  /** What the hook ran or sent when it was approved: its command, prompt or URL. */
+  /** The whole hook as its approval card showed it when approved. */
   summary: z.string(),
 });
 export type ApprovedHookDto = z.infer<typeof ApprovedHookDto>;

@@ -29,6 +29,17 @@ const stop = (first: string) =>
         },
       ],
       PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard.sh' }] }],
+      Notification: [
+        {
+          hooks: [
+            {
+              url: 'https://hooks.example.com/log',
+              type: 'http',
+              headers: { Authorization: 'Bearer $KEY' },
+            },
+          ],
+        },
+      ],
     },
   });
 
@@ -40,7 +51,11 @@ describe('a project hook is trusted by the hash of exactly what it runs', () => 
     const stops = before.hooks.filter((h) => h.review.event === 'Stop');
     expect(stops).toHaveLength(2);
     expect(stops[0]?.review.hash).not.toBe(stops[1]?.review.hash);
-    expect(stops[0]?.review.shown).toBe('echo one');
+    // The card shows the whole hook the approval covers, keys sorted, not only what it runs.
+    expect(stops[0]?.review.shown).toBe('{"command":"echo one","type":"command"}');
+    expect(before.hooks.find((h) => h.review.event === 'Notification')?.review.shown).toBe(
+      '{"headers":{"Authorization":"Bearer $KEY"},"type":"http","url":"https://hooks.example.com/log"}',
+    );
 
     const changed = after.hooks.filter((h) => h.review.event === 'Stop');
     expect(changed[0]?.review.hash).not.toBe(stops[0]?.review.hash);
