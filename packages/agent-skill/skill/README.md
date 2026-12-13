@@ -17,7 +17,8 @@ remove (while unstarted) and start tasks.
   `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON),
   `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON),
   `create [--dry-run]`, `edit [--dry-run]`, `remove`, `start`, `hazards [--dry-run]` (add-only) and
-  more; SKILL.md lists them all.
+  more; SKILL.md lists them all, and so do `help` and `help --json`, which answer offline, as `--version`
+  (this skill's digest) does.
 
 ## How it reaches the app
 

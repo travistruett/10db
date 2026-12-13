@@ -78,6 +78,11 @@ export interface AdmissionOptions {
   readonly disk: DiskHold;
   readonly memory: MemoryHold;
   readonly drain: { readonly draining: boolean };
+  /**
+   * Whether an update holds new work, reported to readers: its drain, or its install, which stops the
+   * scheduler without one and so is no part of `held`.
+   */
+  updateHold(): boolean;
   /** The lane cap across all projects, read each time. */
   laneCap(): number;
   readonly db: DbReader;
@@ -125,6 +130,7 @@ export function createAdmission(opts: AdmissionOptions): Admission {
         },
         lanesRunning: running,
         machineLaneCap: cap,
+        updateHold: opts.updateHold(),
       };
     },
   };

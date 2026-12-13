@@ -1026,11 +1026,16 @@ export interface DaemonOptions {
    * which shows no commit and never updates itself. The bundle replaces itself only when `updatable`.
    */
   readonly build?: BuildInfo | null;
-  /** Self-update overrides: tests pass a short interval, a fake head of main and a fake installer. */
+  /** Self-update overrides: tests pass a short interval, a fake main and a fake installer. */
   readonly selfUpdate?: {
     readonly intervalMs?: number;
     readonly headOf?: (repo: string) => Promise<string>;
     readonly isAhead?: (repo: string, base: string, head: string) => Promise<boolean>;
+    readonly commitSubjects?: (
+      repo: string,
+      base: string,
+      head: string,
+    ) => Promise<readonly string[]>;
     readonly installer?: ScriptInstaller;
   };
   /** What reads the load and the busy processes, and how much and how long counts as overloaded; tests replace them. */
@@ -1861,6 +1866,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     disk: diskHold,
     memory: memoryHold,
     drain: updateDrain,
+    updateHold: () => updateDrain.draining || installHold.draining,
     laneCap: () => laneCaps.global,
     db: state.db,
   });
@@ -5297,7 +5303,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           opts.selfUpdate?.headOf ??
           githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
         isAhead: opts.selfUpdate?.isAhead ?? githubMainIsAhead(ghExec, ghCall),
-        commitSubjects: githubCommitSubjects(ghExec, ghCall),
+        commitSubjects: opts.selfUpdate?.commitSubjects ?? githubCommitSubjects(ghExec, ghCall),
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
         mayStage: (lastAt) => githubBudget.mayRead(updateIntervalMs, lastAt),
         stopStage: () => installer.stop(),

@@ -40,6 +40,11 @@ export const AdmissionDto = z.object({
   }),
   lanesRunning: z.number().int().nonnegative(),
   machineLaneCap: z.number().int().positive(),
+  /**
+   * An update of the app holds new work: it drains, or it is installing. False while one only waits
+   * for a quiet moment; absent from a host too old to say.
+   */
+  updateHold: z.boolean().optional(),
 });
 export type AdmissionDto = z.infer<typeof AdmissionDto>;
 

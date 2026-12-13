@@ -27,6 +27,10 @@ API.
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
 - `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless given `--save` (`src/runs-commands.ts`); `retry` writes, through the
   daemon's own retry, which refuses a run that can't be retried. None branches on the account's provider.
+- `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s
+  `machine`. It decides from typed fields: an `update_hold` line is a hold only while `GET /admission` says
+  `updateHold`, a missing reading makes `holding` null, and every other status line but the admission's is a
+  notice. Never read a line's words to classify it.
 - `overview` and `batch` (`src/overview-commands.ts`) print JSON from named fields only (`BatchStateView`). They read
   each list once, never per task or run, and print only after every read answers. A check result comes from the
   stored pull request and required checks, never from a notice or a batch's state. Machine paths in the daemon's
@@ -47,6 +51,12 @@ API.
   answer rules stay on the server. A closed card is found by reading the whole Inbox, only when the open list
   misses it.
 - `SKILL.md` names every key of `COMMANDS` as `node $T <name>`; `src/skill-doc.test.ts` fails when one is missing.
+- Every command has an entry in `src/command-specs.ts` (`COMMANDS` is typed by its names): signature, effect,
+  summary and options. A usage error takes its signature from `usageOf`, never its own string; a new flag goes
+  there too. A command with a trailing free-text note sets `noteFrom`.
+- `help`, `<command> --help` and `--version` (`src/discovery.ts`) are answered by `main.ts` before `runCommand`,
+  and read nothing but the skill's own `VERSION`. `help --json` is read by programs: renaming or removing a field
+  raises its `format`.
 - `create` and `edit` take repeatable `--attach <path>`: each file is checked locally (a regular file, not empty,
   within `ATTACHMENT_MAX_BYTES`), then sent once the task exists as a `FileBody` (`src/connection.ts`), a raw
   octet-stream body read from disk as it goes, never JSON. A refusal (400 or 413) is printed and the rest still go;

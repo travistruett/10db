@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { buildAgentSkill } from '@10db/agent-skill';
 import {
+  AdmissionDto,
   BatchState,
   Effort,
   FixBatchKind,
@@ -14,6 +15,7 @@ import {
   PullRequestState,
   QuestionCategory,
   RequiredChecksState,
+  StatusDto,
   TaskDto,
   Urgency,
   WorkstreamState,
@@ -32,13 +34,15 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { ManualClock } from '../src/clock';
 import type { RunningDaemon } from '../src/daemon';
 import { GhError, type GhCall } from '../src/github';
+import type { ScriptInstaller } from '../src/self-update';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 import { FakeGh } from './fake-gh';
-import { createTempRepo, tempDir, type TempDir } from './fixtures';
+import { createTempRepo, tempDir, waitForAsync, type TempDir } from './fixtures';
 
 /** A GitHub that never answers, so the pull request watch records nothing over the rows seeded here. */
 class SilentGh extends FakeGh {
@@ -57,11 +61,8 @@ let repos: TempDir[];
 let daemon: RunningDaemon;
 let api: ReturnType<typeof apiClient>;
 
-beforeEach(async () => {
-  home = tempDir('overview home');
-  shipped = tempDir('overview skill');
-  repos = [];
-  await buildAgentSkill(shipped.path);
+/** Starts the daemon the CLI talks to; `extra` adds what a case watches or fakes. */
+async function start(extra: Partial<Parameters<typeof startDaemonWithProfiles>[0]> = {}) {
   daemon = await startDaemonWithProfiles({
     sandbox: null,
     // Where the CLI looks for daemon.json and its token under that HOME.
@@ -74,8 +75,17 @@ beforeEach(async () => {
     watch: false,
     builderHome: home.path,
     agentSkill: { kind: 'not_installable', reason: 'other_data_dir', shippedDir: shipped.path },
+    ...extra,
   });
   api = apiClient(daemon.url, daemon.token);
+}
+
+beforeEach(async () => {
+  home = tempDir('overview home');
+  shipped = tempDir('overview skill');
+  repos = [];
+  await buildAgentSkill(shipped.path);
+  await start();
 });
 afterEach(async () => {
   await daemon.stop();
@@ -202,11 +212,20 @@ function raise(project: ProjectDto, title: string) {
 }
 
 const Batch = z.object({ id: z.string() }).loose();
+const Machine = z.object({
+  scope: z.literal('machine'),
+  holding: z.boolean().nullable(),
+  holds: z.array(z.object({ name: z.string(), line: z.string(), busiest: z.array(z.string()) })),
+  notices: z.array(z.object({ name: z.string(), line: z.string() })),
+  lanes: z.object({ running: z.number().nullable(), cap: z.number().nullable() }),
+  disk: z.object({ freeBytes: z.number().nullable(), floorBytes: z.number().nullable() }),
+  load: z.object({ timesLimit: z.number(), holding: z.boolean() }).nullable(),
+});
 const Overview = z.object({
   readAt: z.iso.datetime(),
   limits: z.string(),
   project: z.object({ id: z.string(), name: z.string() }),
-  machine: z.object({ scope: z.literal('machine'), holding: z.boolean() }).loose(),
+  machine: Machine,
   runs: z.array(z.object({ taskId: z.string() }).loose()),
   batches: z.array(Batch),
   inbox: z.array(z.object({ id: z.string() }).loose()),
@@ -227,6 +246,133 @@ async function lookup(ref: string, id: string) {
   expect(out.stdout).not.toContain(home.path);
   return Lookup.parse(JSON.parse(out.stdout)).batch;
 }
+
+/** `status --json`, plain `status` and the overview's machine, which must tell the same story. */
+async function machineReads(project: string) {
+  const json = await cli('status', '--json');
+  expect(json.stderr).toBe('');
+  const plain = await cli('status');
+  expect(plain.stderr).toBe('');
+  const machine = Machine.parse(JSON.parse(json.stdout));
+  const inOverview = (await overview(project)).machine;
+  expect(inOverview).toEqual(machine);
+  return { machine, plain: plain.stdout.trimEnd().split('\n') };
+}
+
+const NEXT_COMMIT = 'b'.repeat(40);
+
+/**
+ * Restarts as a packaged app that watches its disk and load, with a newer build of main to stage. Time
+ * moves only when the case advances the clock, and nothing asks GitHub or installs.
+ */
+async function startUpdatable() {
+  await daemon.stop();
+  const clock = new ManualClock(new Date());
+  const disk = { free: 500e9 };
+  const installer: ScriptInstaller = {
+    stage: () => Promise.resolve({ ok: true, current: false, dir: home.path, commit: NEXT_COMMIT }),
+    // The install script quits the app, so it never ends while this daemon runs.
+    apply: () => Promise.resolve({ ok: true, ended: new Promise<void>(() => undefined) }),
+    stop: () => Promise.resolve(),
+    outcome: { read: () => null, clear: () => undefined },
+    rollback: { read: () => null, clear: () => undefined },
+  };
+  await start({
+    clock,
+    disk: { freeBytes: () => disk.free },
+    load: { read: () => ({ load: 1, cores: 8 }), sampleMs: 1000 },
+    build: {
+      commit: 'a'.repeat(40),
+      repository: 'acme/10db',
+      releaseDir: home.path,
+      updatable: true,
+    },
+    selfUpdate: {
+      intervalMs: 1000,
+      headOf: () => Promise.resolve(NEXT_COMMIT),
+      isAhead: () => Promise.resolve(true),
+      commitSubjects: () => Promise.resolve([]),
+      installer,
+    },
+  });
+  await api.put('/settings/self-update', z.unknown(), { enabled: true });
+  return { clock, disk };
+}
+
+/** Moves the daemon's clock a second at a time until `check` holds. */
+function advanceUntil(clock: ManualClock, check: () => Promise<boolean>) {
+  // A step at a time: the update's next check is armed only once the last one has finished.
+  return waitForAsync(async () => {
+    clock.advance(1000);
+    return await check();
+  }, 40_000);
+}
+
+const statusLines = async () => (await api.get('/status', StatusDto)).lines;
+
+describe('10db-task status, bundled, around an update of the app', () => {
+  it('shows an update that waits for a quiet moment as a notice until the drain begins', async () => {
+    const { clock, disk } = await startUpdatable();
+    const project = await createProject('alpha');
+    // A batch on its way out is mid-session, so the update waits instead of installing.
+    shipping(openBatch(project, 'On its way'));
+    await advanceUntil(clock, async () =>
+      (await statusLines()).some((line) => line.kind === 'update_hold'),
+    );
+
+    const waiting = await machineReads('alpha');
+    const [waitLine] = (await statusLines()).filter((line) => line.kind === 'update_hold');
+    expect(waitLine?.line).toContain('quiet moment');
+    expect(waiting.machine).toEqual({
+      scope: 'machine',
+      holding: false,
+      holds: [],
+      notices: [{ name: 'update', line: waitLine?.line }],
+      lanes: { running: 0, cap: 4 },
+      disk: { freeBytes: 500e9, floorBytes: 20e9 },
+      // A load of 1 on 8 cores, against a limit of a quarter above the cores.
+      load: { timesLimit: 0.1, holding: false },
+    });
+    expect(waiting.plain).toEqual([
+      'Holding new work: no',
+      'Nothing is holding new work.',
+      expect.stringMatching(/^notice\tupdate\tAn update waits for a quiet moment/),
+      'lanes\t0/4',
+      'disk\t465.7 GB free, floor 18.6 GB',
+      expect.stringMatching(/^load\t[\d.]+x the limit$/),
+    ]);
+
+    await api.post('/settings/self-update/install-now', z.unknown());
+    disk.free = 1e9;
+    const draining = await machineReads('alpha');
+    expect(draining.machine.holding).toBe(true);
+    expect(draining.machine.holds.map((hold) => hold.name).sort()).toEqual(['disk', 'drain']);
+    expect(draining.machine.notices).toEqual([]);
+    expect(draining.plain[0]).toBe('Holding new work: yes');
+    expect(draining.plain).toContainEqual(expect.stringMatching(/^hold\tdrain\tHolding new work/));
+    expect(draining.plain).toContainEqual(expect.stringMatching(/^hold\tdisk\t/));
+  });
+
+  it('reports an install at an idle moment as a hold, though no status line says it', async () => {
+    const { clock } = await startUpdatable();
+    await createProject('alpha');
+    await advanceUntil(
+      clock,
+      async () => (await api.get('/admission', AdmissionDto)).updateHold === true,
+    );
+    expect((await statusLines()).filter((line) => line.kind === 'update_hold')).toEqual([]);
+
+    const installing = await machineReads('alpha');
+    expect(installing.machine.holding).toBe(true);
+    expect(installing.machine.holds).toEqual([
+      { name: 'drain', line: 'An update holds new work until it installs.', busiest: [] },
+    ]);
+    expect(installing.plain.slice(0, 2)).toEqual([
+      'Holding new work: yes',
+      'hold\tdrain\tAn update holds new work until it installs.',
+    ]);
+  });
+});
 
 describe('10db-task overview and batch, bundled, against the real daemon', () => {
   it('snapshots one project and looks one batch up, never passing off a notice as a result', async () => {
@@ -380,6 +526,19 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
       readFailedAt: '2026-12-12T02:00:00.000Z',
       unknownReason: 'no <local path> https://github.com/acme/widgets or <local path> here',
     });
+
+    // This daemon watches neither its disk nor its load, so it can't be said to be idle.
+    const unwatched = await machineReads(alpha.id);
+    expect(unwatched.machine).toMatchObject({
+      holding: null,
+      disk: { freeBytes: null },
+      load: null,
+    });
+    expect(unwatched.plain[0]).toBe('Holding new work: unknown');
+    expect(unwatched.plain).not.toContain('Nothing is holding new work.');
+    expect(unwatched.plain).toContain('load\tunknown');
+    expect(await refused('status', '--verbose')).toContain('usage: status [--json]');
+    expect(await refused('status', '--json', 'extra')).toContain('usage: status [--json]');
 
     expect(await refused('batch', 'alpha', 'nope')).toContain('usage: batch');
     expect(await refused('batch', 'alpha', betaBatch)).toContain(`No batch ${betaBatch} in alpha`);

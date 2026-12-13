@@ -18,12 +18,12 @@ import {
   ScreensMatrix,
 } from '@10db/contracts';
 import { z } from 'zod';
+import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { readJson } from './read-json';
 
-const USAGE =
-  'pages <projectId|name> [--file <path>]... [--route <route>]... [--propose <page.json>] [--expect <digest>]';
+const USAGE = usageOf('pages');
 
 /**
  * All this command reads of a project, and so all it can print: a project's commands, sign-in and

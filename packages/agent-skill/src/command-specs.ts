@@ -1,0 +1,305 @@
+/** What running a command does: reads only, changes something, or reads unless given what `writesWhen` says. */
+export const Effect = { Read: 'read', Action: 'action', Conditional: 'conditional' } as const;
+export type Effect = (typeof Effect)[keyof typeof Effect];
+
+export interface CommandSpec {
+  /** What follows the name on the command line. */
+  readonly args: string;
+  readonly effect: Effect;
+  readonly summary: string;
+  /** Each flag or value worth a line, and what it does. */
+  readonly options?: readonly (readonly [name: string, meaning: string])[];
+  /** When a conditional command writes. */
+  readonly writesWhen?: string;
+  /** The command this is another name for. */
+  readonly aliasOf?: string;
+  /** Where a trailing free-text note starts in the arguments, so a note may mention `--help`. */
+  readonly noteFrom?: number;
+}
+
+/** Keeps each name as a key while every entry is read as a `CommandSpec`. */
+function table<Name extends string>(specs: Record<Name, CommandSpec>): Record<Name, CommandSpec> {
+  return specs;
+}
+
+const DRY_RUN = ['--dry-run', 'check and show what would be sent; writes nothing'] as const;
+const PROJECT_ID = ['<projectId>', 'prj_…, as context lists it'] as const;
+const ATTACH = [
+  '--attach <path>',
+  'a reference file for the task to read, checked first; repeatable',
+] as const;
+const RELEASE = ['--release-dependents', 'open tasks waiting on this one stop waiting'] as const;
+
+/**
+ * Every command's signature and what it does. The registry (`COMMANDS`) is typed by these names, so a
+ * command and its help can't come apart, and each command's usage error reads its signature from here.
+ */
+export const SPECS = table({
+  context: {
+    args: '[--cwd <dir>]',
+    effect: Effect.Read,
+    summary: 'projects for this repo, with areas, kinds, open tasks and open goals',
+    options: [['--cwd <dir>', 'match the repo holding this folder instead of the current one']],
+  },
+  project: {
+    args: '<projectId|name>',
+    effect: Effect.Read,
+    summary: "one project's settings",
+  },
+  areas: {
+    args: '<projectId> <path>...',
+    effect: Effect.Read,
+    summary: 'which areas repository-relative paths fall in',
+  },
+  pages: {
+    args: '<projectId|name> [--file <path>]... [--route <route>]... [--propose <page.json>] [--expect <digest>]',
+    effect: Effect.Read,
+    summary: 'which page a change pictures; try a page mapping',
+    options: [
+      [
+        '--file <path>',
+        'the pages and shared areas holding a repository-relative file; repeatable',
+      ],
+      ['--route <route>', 'whether 10db would picture a route, and what it loads; repeatable'],
+      ['--propose <page.json>', 'judge with one more or replaced page; saves nothing'],
+      ['--expect <digest>', 'fail if the page settings changed since an earlier settingsDigest'],
+    ],
+  },
+  create: {
+    args: '<projectId> <draft.json> [--attach <path>]... [--dry-run]',
+    effect: Effect.Action,
+    summary: 'file a task from a JSON draft, checked against the New Task rules',
+    options: [PROJECT_ID, ATTACH, DRY_RUN],
+  },
+  goal: {
+    args: '<projectId> <brief.md> [--dry-run]',
+    effect: Effect.Action,
+    summary: 'adopt a goal brief',
+    options: [PROJECT_ID, DRY_RUN],
+  },
+  'plan-import': {
+    args: '<projectId> <bundle.json> [--dry-run]',
+    effect: Effect.Action,
+    summary: "import a planning effort's bundle into one Plan",
+    options: [PROJECT_ID, DRY_RUN],
+  },
+  knowledge: {
+    args: '<projectId> [--q <text>] [--kind decision|principle|policy|heuristic|belief]... [--scope you|project|area] [--shelf current|past|all] [--page <n>]',
+    effect: Effect.Read,
+    summary: "a project's decisions and principles, the builder's own included",
+    options: [
+      ['--q <text>', 'search words'],
+      ['--kind <kind>', 'decision, principle, policy, heuristic or belief; repeatable'],
+      ['--scope <scope>', 'you, project or area'],
+      ['--shelf <shelf>', 'current, past or all'],
+      ['--page <n>', 'which page of the list, from 1'],
+    ],
+  },
+  decision: {
+    args: '<projectId> <decision.json> [--dry-run]',
+    effect: Effect.Action,
+    summary: 'record a decision',
+    options: [PROJECT_ID, DRY_RUN],
+  },
+  principle: {
+    args: '<projectId> <principle.json> [--dry-run]',
+    effect: Effect.Action,
+    summary: 'record a principle',
+    options: [PROJECT_ID, DRY_RUN],
+  },
+  supersede: {
+    args: '<decisionId|principleId> <changes.json> [--dry-run]',
+    effect: Effect.Action,
+    summary: 'replace a current decision or principle with a changed copy',
+    options: [DRY_RUN],
+  },
+  edit: {
+    args: '<taskId> [patch.json] [--attach <path>]... [--dry-run]',
+    effect: Effect.Action,
+    summary: "change a task's fields or attach files",
+    options: [
+      ['[patch.json]', 'only the fields that change; optional with --attach'],
+      ATTACH,
+      DRY_RUN,
+    ],
+  },
+  remove: {
+    args: '<taskId> [--release-dependents]',
+    effect: Effect.Action,
+    summary: 'remove a task that has never started',
+    options: [RELEASE],
+  },
+  start: {
+    args: '<taskId>',
+    effect: Effect.Action,
+    summary: 'start a task, which spends usage',
+  },
+  move: {
+    args: '<taskId> <column name|state>',
+    effect: Effect.Action,
+    summary: 'move a card to a Board column',
+    options: [['state', "back to the column the task's state implies"]],
+  },
+  task: {
+    args: '<taskId>',
+    effect: Effect.Read,
+    summary: 'one task whole, as JSON',
+  },
+  inbox: {
+    args: '[<inboxId> | --project <projectId|name>]',
+    effect: Effect.Read,
+    summary: 'open Inbox cards, or one card whole as JSON',
+    options: [
+      ['<inboxId>', 'one card, open or closed, as JSON'],
+      ['--project <projectId|name>', "one project's open cards whole, as JSON"],
+    ],
+  },
+  'inbox-item': {
+    args: '<inboxId>',
+    effect: Effect.Read,
+    summary: 'the same as inbox <inboxId>',
+    aliasOf: 'inbox',
+  },
+  answer: {
+    args: '<inboxId> <choice> [note]',
+    effect: Effect.Action,
+    summary: 'answer an Inbox card with one of its choices',
+    options: [
+      ['<choice>', "an option's label, word for word, as inbox <inboxId> prints it"],
+      ['[note]', 'the remaining words, sent as the note'],
+    ],
+    noteFrom: 2,
+  },
+  ship: {
+    args: '<batchId>',
+    effect: Effect.Action,
+    summary: 'ship an open batch',
+  },
+  abandon: {
+    args: '<batchId>',
+    effect: Effect.Action,
+    summary: 'abandon a batch',
+  },
+  close: {
+    args: '<taskId> [--release-dependents]',
+    effect: Effect.Action,
+    summary: 'close a failed task, or one a pass left behind',
+    options: [RELEASE],
+  },
+  cancel: {
+    args: '<workstreamId>',
+    effect: Effect.Action,
+    summary: 'stop a queued or running run',
+  },
+  join: {
+    args: '<taskId> <batchId>',
+    effect: Effect.Action,
+    summary: 'start a task inside an open batch: one branch, one PR',
+  },
+  next: {
+    args: '<taskId>',
+    effect: Effect.Action,
+    summary: 'put a task first in line',
+  },
+  hold: {
+    args: '<taskId>',
+    effect: Effect.Action,
+    summary: "hold a task's queued run",
+  },
+  hazards: {
+    args: '<projectId> [additions.json] [--dry-run]',
+    effect: Effect.Conditional,
+    summary: "print a project's hazards, or add to them",
+    writesWhen: 'additions.json is given without --dry-run',
+    options: [PROJECT_ID, ['[additions.json]', 'hazards to add; nothing is removed'], DRY_RUN],
+  },
+  quarantine: {
+    args: '<projectId> <2-20|off>',
+    effect: Effect.Action,
+    summary: 'set a flaky vitest file aside after N flakes; only when the builder asks',
+    options: [PROJECT_ID, ['<2-20|off>', 'how many flakes, or off']],
+  },
+  evals: {
+    args: '<projectId> [manifest.json]',
+    effect: Effect.Conditional,
+    summary: "print a project's eval suites, or record an assessment",
+    writesWhen: 'manifest.json is given',
+    options: [PROJECT_ID, ['[manifest.json]', 'the assessment to record']],
+  },
+  'eval-run': {
+    args: '<projectId> <suiteKey> [--cap <usd>]',
+    effect: Effect.Action,
+    summary: "start a suite's live eval, which costs money",
+    options: [PROJECT_ID, ['--cap <usd>', "a lower cost cap than 10db's default"]],
+  },
+  'eval-runs': {
+    args: '<projectId> [suiteKey]',
+    effect: Effect.Read,
+    summary: "a project's live eval runs",
+  },
+  goals: {
+    args: '<projectId|name> [goalId]',
+    effect: Effect.Read,
+    summary: "a project's goals, or one in full",
+  },
+  workstreams: {
+    args: '[--project <projectId|name>] [--all]',
+    effect: Effect.Read,
+    summary: 'runs, one line each',
+    options: [
+      ['--project <projectId|name>', "only one project's runs"],
+      ['--all', 'include finished runs'],
+    ],
+  },
+  workstream: {
+    args: '<workstreamId>',
+    effect: Effect.Read,
+    summary: 'one run: state, step, last failure, what it waits for',
+  },
+  batches: {
+    args: '<projectId|name>',
+    effect: Effect.Read,
+    summary: "a project's batches, one line each",
+  },
+  batch: {
+    args: '<projectId|name> <batchId>',
+    effect: Effect.Read,
+    summary: 'one batch, however old, as JSON: PR, checks, CI fixes',
+  },
+  overview: {
+    args: '<projectId|name>',
+    effect: Effect.Read,
+    summary: 'one project now, as JSON: runs, batches, Inbox cards, holds',
+  },
+  retry: {
+    args: '<workstreamId> [note]',
+    effect: Effect.Action,
+    summary: 'retry a failed run, which spends usage',
+    options: [['[note]', 'the remaining words: what changed since it failed']],
+    noteFrom: 1,
+  },
+  status: {
+    args: '[--json]',
+    effect: Effect.Read,
+    summary: 'what holds new work on this Mac, and why',
+    options: [
+      ['--json', 'the same as named fields: bytes, lane counts, load as a multiple of the limit'],
+    ],
+  },
+  report: {
+    args: '[--since <date>] [--until <date>] [--save]',
+    effect: Effect.Conditional,
+    summary: 'the night report, as Markdown',
+    writesWhen: '--save is given',
+    options: [
+      ['--since <date>', 'the first day of the range'],
+      ['--until <date>', 'the last day of the range, included'],
+      ['--save', 'also have the daemon write the report to a file'],
+    ],
+  },
+});
+
+export type CommandName = keyof typeof SPECS;
+
+/** A command as it is typed, without `node tendb.mjs`. */
+export const usageOf = (name: CommandName): string => `${name} ${SPECS[name].args}`.trimEnd();

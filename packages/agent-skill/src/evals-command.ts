@@ -6,6 +6,7 @@ import {
   type EvalSuiteDto,
 } from '@10db/contracts';
 import { TendbError } from './errors';
+import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 
 const REFUSED = /failed with 400: (.*)$/su;
@@ -56,7 +57,7 @@ function driftLines(drift: EvalDriftDto): string[] {
 /** Prints the evals 10db found in a project's repository, or records an assessment's manifest. */
 export async function evalsCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const [id, file] = args;
-  if (!id) throw new TendbError('usage: evals <projectId> [manifest.json]');
+  if (!id) throw new TendbError(`usage: ${usageOf('evals')}`);
   const base = `/projects/${id}/evals`;
   if (file === undefined) {
     const evals = parse(EvalsDto, await deps.api('GET', base), `GET ${base}`);
