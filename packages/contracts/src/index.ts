@@ -158,6 +158,7 @@ export * from './assumptions';
 export * from './criterion-marks';
 export * from './branch-hold';
 export * from './task-screens';
+export * from './task-picture-summary';
 export * from './task-session';
 export * from './task-thread';
 export * from './task-attachments';

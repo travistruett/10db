@@ -129,6 +129,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "A task's linked files name paths in the builder's home, kept to the task's drawer.",
   '/tasks/:taskId/screens':
     "A picture of the builder's app is for the UI Workbench and the drawer, not for a screen.",
+  '/tasks/:taskId/picture-summary': 'Only the 10db-task skill reads it; no screen draws it.',
   '/tasks/:taskId/design-checks':
     "A design check shows the builder's app to the task's drawer, not to a screen.",
   '/projects/:projectId/app':

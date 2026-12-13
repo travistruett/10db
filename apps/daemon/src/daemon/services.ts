@@ -231,6 +231,7 @@ import {
   runSkippedCalls,
   shipTogetherOf,
   splitShipTogether,
+  pictureSummaryOf,
   undoHandMadeRemoval,
   workstreamChanges,
   type BatchStarter,
@@ -1688,6 +1689,11 @@ export function createServices(deps: {
       };
     },
     taskScreens: (taskId) => deps.pictures.screens(taskId),
+    taskPictureSummary: (taskId) => {
+      // The task first: an unknown one is refused before anything else is read.
+      const task = getTask(db, taskId);
+      return pictureSummaryOf(db, task, deps.pictures.outlook(taskId), deps.clock.now());
+    },
     screenPicture: (screenId) => deps.pictures.screenFile(screenId),
     taskDesignCheck: (taskId) => deps.pictures.designCheck(taskId),
     designCheckPicture: (checkId, part) => deps.pictures.designCheckFile(checkId, part),

@@ -134,6 +134,7 @@ export {
   taskNotes,
   type PostedImage,
 } from './pr-pictures';
+export { pictureSummaryOf } from './picture-summary';
 export {
   createKeptWorkGate,
   holdsSavedFiles,

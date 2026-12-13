@@ -21,6 +21,8 @@ export const AGENT_SKILL_ALLOWED = {
   'GET /projects/:projectId/goals': 'context, goals',
   'GET /projects/:projectId/evals': 'evals',
   'GET /tasks/:taskId': "task, move, join and the commands that find a task's project",
+  // Counts and categories only; the task's raw screens, pictures and design checks stay refused.
+  'GET /tasks/:taskId/picture-summary': 'pictures',
   'GET /kinds': 'context, create, edit',
   'GET /accounts': 'project',
   'GET /inbox': 'inbox, inbox-item, overview',

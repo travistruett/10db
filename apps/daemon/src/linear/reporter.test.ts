@@ -15,6 +15,7 @@ import {
   LinearPostState,
   linearLoopKey,
   LinearVia,
+  OutlookCause,
   Provider,
   ScreenKind,
   TaskStatus,
@@ -121,7 +122,7 @@ let writeError: { message: string; refused: boolean; signedOut?: boolean } | nul
 let prepared: { filename: string; size: number }[] = [];
 let sent: { url: string; method: string | undefined }[] = [];
 /** What the pictures service says of the task's after picture; a test may change it as the capture goes on. */
-let outlook: () => PicturesOutlook = () => ({ kind: 'none' });
+let outlook: () => PicturesOutlook = () => ({ kind: 'none', cause: OutlookCause.AfterRecorded });
 let outlookCalls = 0;
 /** How each account reaches Linear, as the sign-in check reads it; the project's own account alone by default. */
 let signInRows: (projectId?: ProjectId) => LinearSignInRow[];
@@ -309,7 +310,7 @@ beforeEach(async () => {
   writeError = null;
   prepared = [];
   sent = [];
-  outlook = () => ({ kind: 'none' });
+  outlook = () => ({ kind: 'none', cause: OutlookCause.AfterRecorded });
   outlookCalls = 0;
   clock = new ManualClock();
   // The store writes on the world's clock, as the daemon's does.
@@ -1314,13 +1315,21 @@ describe('the Linear reporter', () => {
 
   it('says why a landing comment has no after picture, with or without a before to show', async () => {
     linearHeaders = { Authorization: 'Bearer lin_api_x' };
-    outlook = () => ({ kind: 'none', why: 'The task names no page to take a picture of' });
+    outlook = () => ({
+      kind: 'none',
+      cause: OutlookCause.NamesNoPage,
+      why: 'The task names no page to take a picture of',
+    });
     const bare = await landingComment(landed());
     expect(bare).toContain(
       'No before and after pictures were taken. The task names no page to take a picture of.',
     );
     keepPicture(ScreenKind.Before, 'before-bytes');
-    outlook = () => ({ kind: 'skipped', reason: 'The dev login command failed (exit 1)' });
+    outlook = () => ({
+      kind: 'skipped',
+      cause: OutlookCause.CaptureFailed,
+      reason: 'The dev login command failed (exit 1)',
+    });
     const half = await landingComment(landed('landed:bat-2'));
     expect(half).toContain('![1-home-before.png]');
     expect(half).toContain('No after picture was taken. The dev login command failed (exit 1).');
@@ -1328,7 +1337,11 @@ describe('the Linear reporter', () => {
 
   it('says once, with the reason, that a finished task has no pictures, and never names a pull request', async () => {
     linearHeaders = { Authorization: 'Bearer lin_api_x' };
-    outlook = () => ({ kind: 'skipped', reason: 'The dev login command failed (exit 1)' });
+    outlook = () => ({
+      kind: 'skipped',
+      cause: OutlookCause.CaptureFailed,
+      reason: 'The dev login command failed (exit 1)',
+    });
     const body = await endedComment(oweOne('ended:1:0', LinearEventKind.Ended));
     expect(body).toContain(
       'No before and after pictures were taken. The dev login command failed (exit 1).',
@@ -1344,9 +1357,9 @@ describe('the Linear reporter', () => {
     // It has its before: a lone after with no replayed story is not posted.
     keepPicture(ScreenKind.Before, 'before-bytes');
     outlook = () => {
-      if (outlookCalls > 1) return { kind: 'none' };
+      if (outlookCalls > 1) return { kind: 'none', cause: OutlookCause.AfterRecorded };
       keepPicture(ScreenKind.After, 'after-bytes');
-      return { kind: 'wait' };
+      return { kind: 'wait', cause: OutlookCause.CaptureQueued };
     };
     const id = oweOne('ended:1:0', LinearEventKind.Ended);
     book[KEY] = [
@@ -1372,7 +1385,7 @@ describe('the Linear reporter', () => {
 
   it('stops waiting for the pictures after a bound and says they were still being taken', async () => {
     linearHeaders = { Authorization: 'Bearer lin_api_x' };
-    outlook = () => ({ kind: 'wait' });
+    outlook = () => ({ kind: 'wait', cause: OutlookCause.CaptureQueued });
     const id = oweOne('ended:1:0', LinearEventKind.Ended);
     book[KEY] = [
       [
