@@ -12,6 +12,7 @@ import { usageOf } from './command-specs';
 import { taskId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { onlyProjectByRef, projectWithId } from './project-ref';
+import { printTaskProgress } from './task-progress';
 
 const TASK_USAGE = usageOf('task');
 const INBOX_USAGE = usageOf('inbox');
@@ -35,10 +36,17 @@ const print = (deps: CommandDeps, value: unknown): void => {
   deps.out(JSON.stringify(value, null, 2));
 };
 
-/** Prints one task whole, as JSON. Reads only. */
+/** Prints one task whole, or with `--progress` what it waits on and its latest run, as JSON. Reads only. */
 export async function taskCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
-  if (args.length > 1) throw new TendbError(`usage: ${TASK_USAGE}`);
-  const id = taskId(args[0], TASK_USAGE);
+  const [ref, flag, ...extra] = args;
+  const unsupported = flag !== undefined && flag !== '--progress';
+  if (ref === '--progress' || unsupported || extra.length > 0)
+    throw new TendbError(`usage: ${TASK_USAGE}`);
+  const id = taskId(ref, TASK_USAGE);
+  if (flag !== undefined) {
+    await printTaskProgress(id, deps);
+    return;
+  }
   try {
     print(deps, await read(deps, `/tasks/${id}`, TaskDetailView));
   } catch (e) {

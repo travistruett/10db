@@ -200,9 +200,12 @@ export const SPECS = table({
     options: [['state', "back to the column the task's state implies"]],
   },
   task: {
-    args: '<taskId>',
+    args: '<taskId> [--progress]',
     effect: Effect.Read,
-    summary: 'one task whole, as JSON',
+    summary: 'one task whole, or what it waits on and its latest run, as JSON',
+    options: [
+      ['--progress', 'IDs, states and holds only; read its run with workstream <workstreamId>'],
+    ],
   },
   linked: {
     args: '<projectId|name> <issue-key>...',

@@ -75,6 +75,9 @@ API.
   `src/api-views.ts` name, and never a card's `detail`: a field taken from it is named in `cardOf` and parsed. The
   answer rules stay on the server. A closed card is found by reading the whole Inbox, only when the open list
   misses it.
+- `task --progress` (`src/task-progress.ts`) has its own `format`: IDs, states and holds from one `GET /tasks/:id`,
+  never a title or other text, and fixed words for every failure. It passes on the daemon's unmet dependencies and
+  latest run; it never works out for itself whether a prerequisite has landed. Same on every provider.
 - `linked` (`src/linked-command.ts`) prints JSON with its own `format`. A task's `external` kind and id are the
   only match, never a title, dependency or URL in text. It reads the project's whole task list once, however many
   keys, and prints only after every read answers: a missing link is `found: false`, a failed read exits 1 with no

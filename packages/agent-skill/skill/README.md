@@ -18,7 +18,8 @@ remove (while unstarted) and start tasks.
   routes, and a dry run of one new page),
   `pictures` (reads only: one task's recorded befores and afters, the verdict stored for its newest after, its QA
   answer and its capture outlook now, as counts and fixed categories in JSON),
-  `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON),
+  `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON;
+  `task <id> --progress` is only what the task waits on and its latest run's ID, to follow with `workstream`),
   `linked` (read only: the task of one project linked to each Linear issue key, as JSON),
   `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON),
   `workstream <id> --review` (read only: a run's latest recorded review and its findings, as JSON),
@@ -36,7 +37,8 @@ as an agent's, never the builder's. It calls `GET /projects`, `GET /kinds`, `GET
 `POST /projects/:id/tasks`, `PATCH /tasks/:id`, `POST /tasks/:id/remove` and `POST /tasks/:id/start`.
 A project's task list holds its open tasks and its newest finished ones; a command that needs an older
 finished task names it (`?taskIds=` for a draft's `dependsOn`, `?goalId=` for a goal's tasks) or reads it
-by its ID (`GET /tasks/:id`, which `task` prints and `move` and `join` use to find a task's project).
+by its ID (`GET /tasks/:id`, which `task` prints, with or without `--progress`, and `move` and `join` use to
+find a task's project).
 `linked` asks for the whole list (`?history=all`), once, after `GET /projects`.
 `inbox` reads `GET /inbox`, and prints named fields of a card, never its stored `detail`.
 `overview` reads `GET /projects/:id/batches`, `GET /workstreams`, `GET /inbox`, `GET /status` and `GET /admission`,

@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { buildAgentSkill } from '@10db/agent-skill';
 import {
   AcceptanceChoice,
+  BatchState,
   Effort,
   InboxKind,
   LIST_SETTLED_WINDOW,
@@ -18,9 +19,11 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
+  insertBatch,
   insertInboxItem,
   insertWorkstream,
   setTaskStatus,
+  transitionBatch,
   transitionWorkstream,
   type NewInboxItem,
 } from '@10db/db';
@@ -287,6 +290,87 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
     expect(
       Listed.parse(await json('inbox', '--project', 'alpha')).cards.map((c) => c.id),
     ).not.toContain(question.id);
+  });
+
+  it('says why a task waits and names its latest run, in IDs, holds and states alone', async () => {
+    const alpha = await createProject('alpha');
+    const landed = await createTask(alpha, { title: `${UNNAMED_DETAIL} landed` });
+    finish(landed.id);
+    const unlanded = await createTask(alpha, { title: `${UNNAMED_DETAIL} unlanded` });
+    daemon.state.write((ctx) => {
+      const batch = insertBatch(ctx, { projectId: alpha.id, title: 'Open', baseBranch: 'main' });
+      transitionBatch(ctx, batch.id, {
+        to: BatchState.Open,
+        patch: { branch: `tendb/${UNNAMED_DETAIL}` },
+      });
+      const run = insertWorkstream(ctx, unlanded.id, {
+        first: { model: 'sonnet', effort: Effort.Medium },
+        batchId: batch.id,
+      });
+      transitionWorkstream(ctx, run.id, { to: WorkstreamState.Cancelled, fence: null });
+    });
+    finish(unlanded.id);
+    const unfinished = await createTask(alpha, { title: `${UNNAMED_DETAIL} unfinished` });
+    // No Linear issue is linked to it, so `linked` can't find it.
+    const waiting = await createTask(alpha, {
+      title: `${UNNAMED_DETAIL} waiting`,
+      description: UNNAMED_DETAIL,
+      dependsOn: [landed.id, unlanded.id, unfinished.id],
+    });
+    const whole = await api.get(`/tasks/${waiting.id}`, TaskDto);
+
+    const progress = {
+      format: 1,
+      taskId: waiting.id,
+      projectId: alpha.id,
+      workstreamId: null,
+      status: 'open',
+      boardStatus: whole.boardStatus,
+      dependsOn: whole.dependsOn,
+      unmetDependencies: [
+        { taskId: unlanded.id, hold: 'unlanded' },
+        { taskId: unfinished.id, hold: 'unfinished' },
+      ].sort((a, b) => a.taskId.localeCompare(b.taskId)),
+    };
+    expect([...whole.dependsOn].sort()).toEqual([landed.id, unlanded.id, unfinished.id].sort());
+    expect(await json('task', waiting.id, '--progress')).toEqual(progress);
+    // The task read without the flag is what it was.
+    const plain: unknown = JSON.parse((await cli('task', waiting.id)).stdout);
+    expect(plain).toHaveProperty('title', `${UNNAMED_DETAIL} waiting`);
+    expect(plain).not.toHaveProperty('unmetDependencies');
+    expect(plain).not.toHaveProperty('workstreamId');
+
+    // The latest run is named after it has ended, and leads to its history.
+    endedRun(unfinished.id);
+    const latest = endedRun(unfinished.id);
+    const ended = z
+      .object({ workstreamId: z.string() })
+      .parse(await json('task', unfinished.id, '--progress'));
+    expect(ended.workstreamId).toBe(latest);
+    expect(JSON.parse((await cli('workstream', ended.workstreamId)).stdout)).toMatchObject({
+      id: latest,
+    });
+    expect(await json('task', waiting.id, '--progress')).toMatchObject({
+      unmetDependencies: expect.arrayContaining([
+        { taskId: unfinished.id, hold: 'cancelled' },
+      ]) as unknown,
+    });
+
+    const before = await api.get(`/projects/${alpha.id}/tasks?history=all`, z.unknown());
+    expect(await refused('task', mintId('Task'), '--progress')).toMatch(/^No task tsk_/);
+    for (const bad of ['nope', alpha.id])
+      expect(await refused('task', bad, '--progress')).toContain(`${bad} isn't a task id`);
+    for (const args of [
+      ['--progress'],
+      [waiting.id, '--all'],
+      [waiting.id, '--progress', '--progress'],
+      [waiting.id, unfinished.id],
+    ])
+      expect(await refused('task', ...args)).toContain('usage: task <taskId> [--progress]');
+    expect((await cli('help', 'task')).stdout).toContain(
+      'usage: node tendb.mjs task <taskId> [--progress]\neffect: read\n',
+    );
+    expect(await api.get(`/projects/${alpha.id}/tasks?history=all`, z.unknown())).toEqual(before);
   });
 
   it('finds each Linear key’s task in the named project, however long ago it finished', async () => {

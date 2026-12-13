@@ -45,6 +45,7 @@ node $T close <taskId> [--release-dependents]   # close a failed task, or one a 
 node $T ship <batchId>                   # ship an open batch, as its Ship does
 node $T abandon <batchId>                # abandon a batch, as its Abandon does
 node $T task <taskId>                    # one task whole, as JSON: status, why, description, criteria; reads only
+node $T task <taskId> --progress         # why a task waits and its latest run's ID, as JSON; reads only
 node $T linked <projectId|name> <issue-key>...  # the task linked to each Linear issue, finished ones too; reads only
 node $T inbox                            # open Inbox cards: id, kind, title, choices
 node $T inbox --project <projectId|name> # one project's open cards whole, as JSON; reads only
@@ -398,6 +399,30 @@ cards of every project, and `workstreams` each run's task.
 - `task <taskId>` prints one object: `id`, `projectId`, `status`, `boardStatus`, `title`, `why`, `description`,
   `acceptanceCriteria` (in order), `areas`, `dependsOn` and `external` (the Linear issue, or null). An id that is
   malformed or names no task fails; it never lists anything instead.
+- `task <taskId> --progress` says why a task waits and which run to follow, with none of its text. It prints
+  `format`, `taskId`, `projectId`, `workstreamId`, `status`, `boardStatus`, `dependsOn` and `unmetDependencies`.
+  `workstreamId` is the latest run, ended or not, and null for a task that never had one. `dependsOn` is every
+  prerequisite; `unmetDependencies` is the ones still holding an open task, each `{taskId, hold}` with `linked`'s
+  holds. A finished prerequisite can still be `unlanded`: go by the hold, not a board column. An empty list
+  doesn't establish that the task can start, and a task that isn't open always has an empty one.
+
+```
+$ node $T task tsk_… --progress
+{
+  "format": 1,
+  "taskId": "tsk_…",
+  "projectId": "prj_…",
+  "workstreamId": "ws_…",
+  "status": "open",
+  "boardStatus": "…",
+  "dependsOn": ["tsk_…", "tsk_…"],
+  "unmetDependencies": [{ "taskId": "tsk_…", "hold": "unlanded" }]
+}
+$ node $T workstream ws_…                 # that run; its batchId, when not null, is the batch to read
+$ node $T batch prj_… bat_…
+$ node $T task tsk_… --progress           # the same question of a prerequisite that holds it
+```
+
 - `inbox --project <projectId|name>` prints `{project: {id, name}, cards: [...]}`, that project's open cards only.
 - `inbox <inboxId>` (or `inbox-item <inboxId>`) prints `{project: {id, name}, card: {...}}`, also for a closed
   card: check `state` is `OPEN` before you answer it.
