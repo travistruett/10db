@@ -114,7 +114,7 @@ export function IdentityCheck({
             check.mutate(account.id);
           }}
         >
-          {isSubscription ? 'Check sign-in' : 'Check'}
+          {isSubscription ? 'Check Sign-In' : 'Check'}
         </Button>
       ) : null}
       {check.isPending ? (

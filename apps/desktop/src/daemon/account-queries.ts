@@ -5,7 +5,6 @@ import {
   AccountDto,
   AccountIdentityDto,
   AccountPauseDto,
-  AccountSignInDto,
   AccountUsageDto,
   AutoCeilingTodayDto,
   type AccountId,
@@ -31,7 +30,6 @@ export const accountKeys = {
   connecting: ['accounts', 'connecting'],
   usage: ['accounts', 'usage'],
   usageOf: (id: AccountId) => ['accounts', 'usage', id] as const,
-  signInOf: (id: AccountId) => ['accounts', 'signin', id] as const,
 } as const;
 
 /**
@@ -86,20 +84,6 @@ export function useAutoCeilingToday(projectId: ProjectId) {
         await client.projects[':projectId']['auto-ceiling'].$get({ param: { projectId } }),
         AutoCeilingTodayDto,
       ),
-  });
-}
-
-/** How to sign a subscription in; asked for only when the account is a subscription. */
-export function useAccountSignIn(id: AccountId, enabled: boolean) {
-  const { client } = useDaemon();
-  return useQuery({
-    queryKey: accountKeys.signInOf(id),
-    queryFn: async () =>
-      readJson(
-        await client.accounts[':accountId'].signin.$get({ param: { accountId: id } }),
-        AccountSignInDto,
-      ),
-    enabled,
   });
 }
 
@@ -249,7 +233,7 @@ export function useConnectAccount() {
           // The sign-in would wait for a page nobody can see: end it before saying why.
           await client.accounts[':accountId'].connect.$delete({ param: { accountId: id } });
           await queryClient.invalidateQueries({ queryKey: accountKeys.connecting });
-          throw new Error('The browser did not open. Try Connect again, or sign in from Terminal.');
+          throw new Error('The browser did not open. Try Connect again.');
         }
       }
       // Pending until the slot is read, so the button never flashes back before the wait shows.
