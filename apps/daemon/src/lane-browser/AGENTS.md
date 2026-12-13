@@ -75,7 +75,9 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   runs it again. The login runs only on proof that the runtime's own launch serves the leased address: the
   address must give a pin (`signedInPin`) on `runtimeApp.port`, and `held` (a fresh pinned port owner each
   time, so no kept verdict stands in for a reading) must say owned before the command runs and again before
-  its state is answered; otherwise the browser launches unsigned with "10db no longer holds the copy's app".
+  its state is answered; otherwise it answers `APP_NOT_HELD_PROBLEM` and the browser launches unsigned with
+  "10db no longer holds the copy's app", so proof of the copy alone never runs a login. A retired copy is refused
+  before and after the run ("The copy is gone"), and a changed login command aborts the run or discards its answer.
   Signed in, the browser is pinned to the leased origin (`SignedInPin`: host as written, port and scheme):
   - The driver's route guard, its WebSocket guard and `open` judge every URL with `pinnedUrlTarget`, and the
     proxy passes the written host and whether it is a tunnel to the port owner. Anything else is refused
