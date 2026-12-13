@@ -6,7 +6,17 @@ import { readRepoConfigFileIn, RepoConfigFileError } from './repo-config-file';
 
 const SETTINGS_FILE = join('.claude', 'settings.json');
 
-const HookObject = z.looseObject({ type: z.string() });
+/**
+ * The hook kinds Claude Code reads, each with the field it needs. A sandboxed session refuses to start on a
+ * settings error, so a hook of any other shape never reaches one.
+ */
+const HookObject = z.discriminatedUnion('type', [
+  z.looseObject({ type: z.literal('command'), command: z.string() }),
+  z.looseObject({ type: z.literal('prompt'), prompt: z.string() }),
+  z.looseObject({ type: z.literal('agent'), prompt: z.string() }),
+  z.looseObject({ type: z.literal('http'), url: z.string() }),
+  z.looseObject({ type: z.literal('mcp_tool'), server: z.string(), tool: z.string() }),
+]);
 const HookGroup = z.looseObject({
   matcher: z.string().optional(),
   hooks: z.array(HookObject),
@@ -47,12 +57,18 @@ function hookHash(event: string, matcher: string, hook: object): string {
 const ownedEvents: ReadonlySet<string> = new Set(TENDB_CLAUDE_HOOK_EVENTS);
 
 /** What a hook runs or sends, as the repo wrote it. */
-function shownOf(hook: Readonly<Record<string, unknown>>): string {
-  for (const key of ['command', 'prompt', 'url']) {
-    const value = hook[key];
-    if (typeof value === 'string') return value;
+function shownOf(hook: z.infer<typeof HookObject>): string {
+  switch (hook.type) {
+    case 'command':
+      return hook.command;
+    case 'prompt':
+    case 'agent':
+      return hook.prompt;
+    case 'http':
+      return hook.url;
+    case 'mcp_tool':
+      return `${hook.server} ${hook.tool}`;
   }
-  return JSON.stringify(hook);
 }
 
 const none = (problem: string): ProjectHooks => ({ hooks: [], problem });

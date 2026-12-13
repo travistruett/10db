@@ -11,6 +11,7 @@ export {
 export { planSessionSetup, readChatInstructions } from './plan';
 export { setupSkillOverrides } from './skill-listing';
 export { yourMcpForSession } from './your-mcp-for-session';
+export { projectHooksForSession, type ProjectHooksForSession } from './project-hooks-for-session';
 export { readYourMcpConfig } from './your-mcp-config';
 export { yourMcpServerDtos } from './your-mcp-dto';
 export { planYourMcp, type YourMcpPlan } from './your-mcp-plan';

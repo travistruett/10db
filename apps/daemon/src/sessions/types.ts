@@ -196,6 +196,11 @@ export interface AgentSessionCore {
   /** The repo's approved MCP servers, already expanded; passed next to 10db's server. */
   readonly projectMcpServers: Readonly<Record<string, SessionMcpServer>>;
   /**
+   * The repo's hooks the builder approved by hash, as Claude Code's `hooks` setting; a sandboxed Claude
+   * session runs them after the builder's own. Absent or null for none. Codex ignores it.
+   */
+  readonly projectHooks?: Readonly<Record<string, unknown>> | null;
+  /**
    * The builder's own approved MCP servers, passed after the project's and before 10db's. They run outside
    * the sandbox with the builder's access, so no allow rule ever names their tools: each call is judged.
    */

@@ -1,0 +1,65 @@
+import { Provider, type ProjectId } from '@10db/contracts';
+import type { DbReader } from '@10db/db';
+import { requestHookApproval, type InboxService } from '../inbox';
+import { hookApprovals } from '../permissions';
+import { hooksSettings, readProjectHooks, type HookGroupSetting } from '../sessions';
+import type { LeftOut } from './left-out';
+
+/** The repo hooks one session runs, and what it leaves out. */
+export interface ProjectHooksForSession {
+  /** The `hooks` setting of the approved hooks; null when none is approved. */
+  readonly hooks: Record<string, HookGroupSetting[]> | null;
+  readonly leftOut: readonly LeftOut[];
+}
+
+const WAITING = 'waiting for your approval in the chat or Inbox';
+const CODEX_LACKS = "Codex sessions don't run them yet";
+const what = (event: string, matcher: string, shown: string): string =>
+  `the repo's ${JSON.stringify(event)}${matcher === '' ? '' : ` (${JSON.stringify(matcher)})`} hook ${JSON.stringify(shown.slice(0, 80))}`;
+
+/**
+ * The repo hooks a sandboxed session starts with: the ones the builder approved by hash, read from the
+ * session's own checkout. Any other hook raises or rewrites the project's hook card and is left out; the
+ * session never waits on the card. A Codex session reads no Claude hooks and says so.
+ */
+export function projectHooksForSession(args: {
+  readonly db: DbReader;
+  readonly inbox: InboxService;
+  readonly projectId: ProjectId;
+  /** The session's own checkout: a lane's worktree, or the project's checkout for a chat. */
+  readonly checkout: string;
+  readonly harness: Provider;
+  readonly onInvalid?: (stored: unknown) => void;
+}): ProjectHooksForSession {
+  const read = readProjectHooks(args.checkout);
+  if (read.problem !== null)
+    return { hooks: null, leftOut: [{ what: "the repo's hooks", why: read.problem }] };
+  if (read.hooks.length === 0) return { hooks: null, leftOut: [] };
+  if (args.harness === Provider.Codex)
+    return {
+      hooks: null,
+      leftOut: [{ what: "the project's hooks in .claude/settings.json", why: CODEX_LACKS }],
+    };
+  const approvals = hookApprovals(args.db, args.projectId, args.onInvalid);
+  const owned = read.hooks.filter((h) => h.review.owned);
+  const approved = read.hooks.filter((h) => !h.review.owned && approvals.has(h.review.hash));
+  const pending = read.hooks.filter((h) => !h.review.owned && !approvals.has(h.review.hash));
+  if (pending.length > 0)
+    requestHookApproval(
+      args.inbox,
+      args.projectId,
+      pending.map((h) => h.review),
+      owned.map((h) => h.review),
+    );
+  const leftOut: LeftOut[] = [
+    ...pending.map(({ review }) => ({
+      what: what(review.event, review.matcher, review.shown),
+      why: WAITING,
+    })),
+    ...owned.map(({ review }) => ({
+      what: what(review.event, review.matcher, review.shown),
+      why: `10db's guard owns ${review.event}`,
+    })),
+  ];
+  return { hooks: approved.length > 0 ? hooksSettings(approved) : null, leftOut };
+}
