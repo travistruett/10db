@@ -57,7 +57,8 @@
 - `kept-files.ts` and `worktree-save.ts` save a worktree's only copies first.
 - `folder-companions.ts`: `decisions/2026-12-02-save-and-clear-takes-the-files-that-go-with-the-listed-ones.md`.
 - Failed ship gate (`decisions/2026-11-27-a-failing-ship-gate-is-fixed-by-10db-until-it-is-out-of-moves.md`): `gate-failure-action.ts` decides; `sendToFix` reopens the batch with one counted fix task (`gate-fix.ts`) and withdraws the card in one write; out-of-moves batches keep the card, a copy's needs a review step, a pass's never gates here (`pass/close.ts`); SHIPPED and abandon run `clearGateFix`. Blame: `gate-blame.ts` (`decisions/2026-12-02-a-gate-failure-is-charged-to-whoever-caused-it.md`); `unowned-fix.ts` keeps app setting `gate_unowned.<projectId>.<hash>`; pull-request fixes join the batch (`decisions/2026-12-07-a-gates-fix-task-works-in-the-batch-that-waits-for-it.md`).
-- Pictures read the verdict and composites via `pr-pictures.ts` (`pictures/AGENTS.md`).
+- Pictures read the verdict and composites via `pr-pictures.ts` (`pictures/AGENTS.md`). QA's screen answer and
+  lone afters: `decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`.
 - `passCheckout` (`pass-copy.ts`) is a pass's copy once its batch has a worktree, else the project's checkout; `pass/AGENTS.md` says which calls use it.
 - Generated paths: `generatedFor` (`worktree-generated.ts`) is every base merge's `resolve.generated`, 10db's own directories plus the project's `generatedPaths`, regenerated in the gate sandbox (`decisions/2026-12-01-a-project-declares-its-generated-paths.md`).
 - `folderOwners` is the one answer to whose a changed Your-folder file is (the run holding its `owningClaim`).

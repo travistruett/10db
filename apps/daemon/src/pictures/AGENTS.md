@@ -61,7 +61,8 @@
   (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
   paths on any page with links; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on
   first visit), not an action's 5 s, within the story's 20 s.
-  A step's `why` is a `StoryFailure` key, never an error message, target or page text (the message is logged, masked).
+  A step's `why` is a `StoryFailure` key, never an error message, target or page text (message logged, masked).
+  `awaitedBox` rechecks the last `wait_for` (`decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`).
 - The sign-in check (`app-verify/` runs it; `sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
   Settings › App Preview's Check Sign-In): the dev login is a contract (it creates its fictional user, runs only against the dev database, is safe to repeat and prints one sign-in URL or path), so it is checked.
   A check holds the app up (`holdApp`, else `ensureApp`), runs the saved command, signs in and loads the first page
