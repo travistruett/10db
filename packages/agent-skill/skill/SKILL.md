@@ -1,6 +1,6 @@
 ---
 name: 10db-task
-description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, to read one task or Inbox card whole, and to list runs and batches, retry a failed run, or find out why nothing is starting.
+description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to find the task for a Linear issue, to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, to read one task or Inbox card whole, and to list runs and batches, retry a failed run, or find out why nothing is starting.
 ---
 
 # Create and manage 10db tasks
@@ -42,6 +42,7 @@ node $T close <taskId> [--release-dependents]   # close a failed task, or one a 
 node $T ship <batchId>                   # ship an open batch, as its Ship does
 node $T abandon <batchId>                # abandon a batch, as its Abandon does
 node $T task <taskId>                    # one task whole, as JSON: status, why, description, criteria; reads only
+node $T linked <projectId|name> <issue-key>...  # the task linked to each Linear issue, finished ones too; reads only
 node $T inbox                            # open Inbox cards: id, kind, title, choices
 node $T inbox --project <projectId|name> # one project's open cards whole, as JSON; reads only
 node $T inbox <inboxId>                  # one card whole, open or closed, as JSON; reads only
@@ -148,7 +149,8 @@ task as soon as it is drafted, then report it. No confirmation step: a wrong tas
      outcome on the issue (when Linear updates are on for the project):
      `{"kind": "linear", "id": "AMP-56", "issueId": "<Linear's own issue id>", "url": "https://linear.app/..."}`.
      Read `issueId` and `url` from Linear (`get_issue`); a Linear URL in the description alone links nothing.
-     One issue links one task in a project until that task is removed, so `create` refuses a second.
+     One issue links one task in a project until that task is removed, so `create` refuses a second;
+     `linked` (below) says whether one already has it.
 3. **Write** the draft to a temp file (the session's scratchpad if there is one) and run `create`.
    If it reports problems, fix the draft and rerun.
 4. **Report** the task id, title, areas and criteria in a few lines, and say it can be changed or
@@ -307,6 +309,40 @@ $ node $T inbox inb_…
 }
 $ node $T answer inb_… "Keep the first"
 ```
+
+## Find the task for a Linear issue
+
+Before filing from Linear issues, or to reconcile a milestone, ask for them all at once with `linked`:
+
+```
+$ node $T linked demo AMP-56 AMP-57
+{
+  "format": 1,
+  "project": { "id": "prj_…", "name": "demo" },
+  "results": [
+    {
+      "key": "AMP-56",
+      "found": true,
+      "task": {
+        "id": "tsk_…",
+        "title": "Odd files can't freeze 10db",
+        "status": "done",
+        "boardStatus": "done",
+        "external": { "kind": "linear", "id": "AMP-56", "issueId": "…", "url": "https://linear.app/…" },
+        "workstreamId": "ws_…",
+        "dependsOn": [],
+        "unmetDependencies": []
+      }
+    },
+    { "key": "AMP-57", "found": false }
+  ]
+}
+```
+
+Only a task's Linear link (`external`) in that project matches, never a title or a URL in its text, and a removed
+task is not found. `found: false` means no task is linked, so create one or ask. A command that exits 1 told you
+nothing about any key. `workstreamId` is the latest run (null before the first). `unmetDependencies` says what an
+open task waits on. No field says a task is ready, which branch it is on or that its work was accepted.
 
 ## Edit, remove, start, order and land
 

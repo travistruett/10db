@@ -52,6 +52,33 @@ export const TaskView = z.looseObject({
 });
 export type TaskView = z.infer<typeof TaskView>;
 
+const LinkedRow = z.object({
+  id: z.string(),
+  title: z.string(),
+  // Absent for a task no Linear issue is linked to.
+  external: ExternalLink.optional(),
+  /** The task's latest run; absent when it has none. */
+  workstreamId: z.string().optional(),
+  dependsOn: z.array(z.string()).default([]),
+  unmetDependencies: z
+    .array(z.object({ taskId: z.string(), title: z.string(), hold: z.string() }))
+    .default([]),
+});
+
+/**
+ * What `linked` reads of a row of the task list. A row marked `settled` is done and merged, and names no
+ * status or column; every other row names both.
+ */
+export const LinkedTaskView = z.union([
+  LinkedRow.extend({ settled: z.literal(true) }),
+  LinkedRow.extend({
+    settled: z.literal(false).optional(),
+    status: z.string(),
+    boardStatus: z.string(),
+  }),
+]);
+export type LinkedTaskView = z.infer<typeof LinkedTaskView>;
+
 /** One task read whole (`GET /tasks/:taskId`): what finds its project. */
 export const TaskOwnerView = z.looseObject({
   id: z.string(),

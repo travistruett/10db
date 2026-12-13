@@ -5,14 +5,25 @@ import { promisify } from 'node:util';
 import { buildAgentSkill } from '@10db/agent-skill';
 import {
   AcceptanceChoice,
+  Effort,
   InboxKind,
+  LIST_SETTLED_WINDOW,
   mintId,
   ProjectDto,
   QuestionCategory,
   TaskDto,
+  TaskStatus,
   Urgency,
+  WorkstreamState,
+  type TaskId,
 } from '@10db/contracts';
-import { insertInboxItem, type NewInboxItem } from '@10db/db';
+import {
+  insertInboxItem,
+  insertWorkstream,
+  setTaskStatus,
+  transitionWorkstream,
+  type NewInboxItem,
+} from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -122,6 +133,30 @@ function raise(project: ProjectDto, card: Partial<NewInboxItem> & { title: strin
 }
 
 const Listed = z.object({ cards: z.array(z.object({ id: z.string() })) });
+
+const linear = (key: string, issue = key) => ({
+  kind: 'linear',
+  id: key,
+  issueId: `issue-uuid-${issue}`,
+  url: `https://linear.app/demo/issue/${key}`,
+});
+
+/** A run of the task that has ended, so the task can be read as finished with a latest run. */
+function endedRun(taskId: TaskId) {
+  return daemon.state.write((ctx) => {
+    const { id } = insertWorkstream(ctx, taskId, {
+      first: { model: 'sonnet', effort: Effort.Medium },
+    });
+    transitionWorkstream(ctx, id, { to: WorkstreamState.Cancelled, fence: null });
+    return id;
+  });
+}
+
+const finish = (taskId: TaskId) => {
+  daemon.state.write((ctx) => {
+    setTaskStatus(ctx, taskId, TaskStatus.Done);
+  });
+};
 
 describe('10db-task task and inbox detail, bundled, against the real daemon', () => {
   it('reads one task and one project’s cards whole, and nothing it was not asked for', async () => {
@@ -252,5 +287,104 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
     expect(
       Listed.parse(await json('inbox', '--project', 'alpha')).cards.map((c) => c.id),
     ).not.toContain(question.id);
+  });
+
+  it('finds each Linear key’s task in the named project, however long ago it finished', async () => {
+    const alpha = await createProject('alpha');
+    const beta = await createProject('beta');
+
+    const done = await createTask(alpha, {
+      title: 'Finished long ago',
+      external: linear('AMP-56'),
+    });
+    const doneRun = endedRun(done.id);
+    finish(done.id);
+    // Enough newer finished tasks to push that one out of the list's recent history.
+    for (let i = 0; i < LIST_SETTLED_WINDOW; i += 1)
+      finish((await createTask(alpha, { title: `Later ${String(i)}` })).id);
+    const recent = await api.get(
+      `/projects/${alpha.id}/tasks`,
+      z.array(z.object({ id: z.string() })),
+    );
+    expect(recent.map((t) => t.id)).not.toContain(done.id);
+
+    const first = await createTask(alpha, { title: 'Groundwork' });
+    const waiting = await createTask(alpha, {
+      title: 'Follow-through',
+      dependsOn: [first.id],
+      external: linear('AMP-16'),
+    });
+    await createTask(alpha, { title: 'A longer key', external: linear('AMP-160') });
+    await createTask(beta, { title: 'Same key elsewhere', external: linear('AMP-16', 'beta') });
+    await createTask(beta, { title: 'Only linked in beta', external: linear('AMP-57') });
+    // Neither a title, nor a URL in the text, nor a removed task's link is a match.
+    await createTask(alpha, {
+      title: 'AMP-57 importer',
+      description: 'See https://linear.app/demo/issue/AMP-57',
+    });
+    const removed = await createTask(alpha, { title: 'Removed', external: linear('AMP-57') });
+    await api.post(`/tasks/${removed.id}/remove`, z.unknown());
+    const before = await api.get(`/projects/${alpha.id}/tasks?history=all`, z.unknown());
+
+    const ofAlpha = { id: alpha.id, name: 'alpha' };
+    const finished = {
+      key: 'AMP-56',
+      found: true,
+      task: {
+        id: done.id,
+        title: 'Finished long ago',
+        status: 'done',
+        boardStatus: 'done',
+        external: linear('AMP-56'),
+        workstreamId: doneRun,
+        dependsOn: [],
+        unmetDependencies: [],
+      },
+    };
+    expect(await json('linked', 'alpha', 'AMP-56', 'AMP-57')).toEqual({
+      format: 1,
+      project: ofAlpha,
+      results: [finished, { key: 'AMP-57', found: false }],
+    });
+    expect(await json('linked', alpha.id, 'AMP-16', 'AMP-1')).toEqual({
+      format: 1,
+      project: ofAlpha,
+      results: [
+        {
+          key: 'AMP-16',
+          found: true,
+          task: {
+            id: waiting.id,
+            title: 'Follow-through',
+            status: 'open',
+            boardStatus: waiting.boardStatus,
+            external: linear('AMP-16'),
+            workstreamId: null,
+            dependsOn: [first.id],
+            unmetDependencies: [{ taskId: first.id, title: 'Groundwork', hold: 'unfinished' }],
+          },
+        },
+        { key: 'AMP-1', found: false },
+      ],
+    });
+    expect(await api.get(`/projects/${alpha.id}/tasks?history=all`, z.unknown())).toEqual(before);
+
+    expect(await refused('linked', 'alpha')).toContain('usage: linked');
+    for (const bad of ['amp-56', 'AMP', 'https://linear.app/demo/issue/AMP-56', 'AMP-56,AMP-57'])
+      expect(await refused('linked', 'alpha', 'AMP-56', bad)).toContain(`${bad} isn't`);
+    const tooMany = Array.from({ length: 101 }, (_, i) => `AMP-${String(i + 1)}`);
+    expect(await refused('linked', 'alpha', ...tooMany)).toContain('at most 100');
+    expect(await refused('linked', 'gamma', 'AMP-56')).toContain('No project gamma');
+    const twin = await createProject('alpha');
+    const ambiguous = await refused('linked', 'alpha', 'AMP-56');
+    expect(ambiguous).toContain(alpha.id);
+    expect(ambiguous).toContain(twin.id);
+    expect((await cli('help', 'linked')).stdout).toContain(
+      'usage: node tendb.mjs linked <projectId|name> <issue-key>...\neffect: read\n',
+    );
+
+    // A read that fails says so; it is never a list of missing links.
+    await daemon.stop();
+    expect(await refused('linked', alpha.id, 'AMP-56')).toContain('10db');
   });
 });
