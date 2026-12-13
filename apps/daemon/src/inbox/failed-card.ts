@@ -25,13 +25,14 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { CardTier, decidedByBuilder } from './card-tier';
-import { CAUSE_SYMPTOMS, causeSymptomsOf, withCauseOptions, withHoldingUp } from './cause-detail';
+import { CAUSE_SYMPTOMS, causeSymptomsOf, withHoldingUp } from './cause-detail';
+import {
+  FAILED_CARD_KEY_PREFIX,
+  failedCardChoices,
+  failedCardIfLeft,
+  failedCardKey,
+} from './failed-card-choices';
 import { flagCard, withdrawCard } from './service';
-
-/** The fold key prefix of every failure card. */
-export const FAILED_CARD_KEY_PREFIX = 'failed:';
-/** A task has one failed card: a later run's failure folds into it. */
-const failedCardKey = (taskId: TaskId): string => `${FAILED_CARD_KEY_PREFIX}${taskId}`;
 
 /** The task a failure card's fold key names, or null for any other card. */
 export function failedCardTaskId(foldKey: string | null): TaskId | null {
@@ -77,7 +78,7 @@ function failedBrief(input: {
   readonly happened: string;
   readonly yours: string | undefined;
   readonly runs: number;
-  readonly hasAnswers: boolean;
+  readonly ifLeft: string;
 }): CardBrief {
   return {
     happened: clipText(input.happened, 200),
@@ -88,9 +89,7 @@ function failedBrief(input: {
       input.runs > 1
         ? [`Ran the task ${String(input.runs)} times, and each run failed.`]
         : ['Stopped the run and kept its work as it stood.'],
-    ifLeft: input.hasAnswers
-      ? 'Stays here, and the task goes no further, until you answer.'
-      : 'Stays here until you dismiss it; nothing more runs for the task meanwhile.',
+    ifLeft: input.ifLeft,
   };
 }
 
@@ -125,7 +124,7 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
       ? {}
       : { [CARD_RESOLVES_WHEN]: { event: 'batch_over', batchId: run.batchId } }),
   };
-  const options = withCauseOptions(content.options ?? [], detail);
+  const { options, detail: stored } = failedCardChoices(content.options ?? [], detail);
   const task = getTask(ctx.tx, run.taskId);
   const title =
     content.title ??
@@ -145,12 +144,12 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
       happened: content.happened ?? title,
       yours: content.yours,
       runs,
-      hasAnswers: options.length > 0,
+      ifLeft: failedCardIfLeft(attached !== null, options.length > 0),
     }),
-    body: withHoldingUp(content.body, detail),
+    body: withHoldingUp(content.body, stored),
     ...(content.recommendation === undefined ? {} : { recommendation: content.recommendation }),
     ...(options.length === 0 ? {} : { options }),
-    ...(Object.keys(detail).length === 0 ? {} : { detail }),
+    ...(Object.keys(stored).length === 0 ? {} : { detail: stored }),
     foldKey,
     refresh: true,
   });

@@ -1,5 +1,6 @@
 import {
   BatchState,
+  briefOf,
   InboxState,
   McpToolName,
   McpToolOutputs,
@@ -9,6 +10,8 @@ import {
 } from '@10db/contracts';
 import {
   activeClaims,
+  addPrerequisite,
+  dropDependency,
   findOpenByFoldKey,
   getInboxItem,
   getTask,
@@ -22,12 +25,15 @@ import {
   schema,
   setTaskStatus,
   transitionWorkstream,
+  updateInboxItem,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
-import type { BaseUpdate } from '../delivery';
+import { batchCardFields, type BaseUpdate } from '../delivery';
+import { createFolderHold } from '../folder-hold';
 import { flagFailedRun } from '../inbox';
 import { silentLogger } from '../log';
+import { createQueueWaits, createScheduler } from '../scheduler';
 import { createStallSweep } from '../stalls';
 import { handoffArgs, waitFor, waitForAsync } from '../../test/fixtures';
 import type { FakeScriptBook } from '../sessions';
@@ -386,6 +392,133 @@ describe('a run waiting on a prerequisite', () => {
     engine.launch(dependent.workstream.id);
     await engine.runner.idle();
     expect(getWorkstream(db, dependent.workstream.id).state).toBe(WorkstreamState.Done);
+  });
+
+  // Value: protects=one decision for a failed batch member others wait on; fails_when=Later closes its card
+  // and the next sweep asks again on an ended-prerequisite card; why_new=escaped bug; no_claim=the desktop
+  // notification itself, which follows each newly opened card.
+  it('keeps one card for a failed batch member another waits on, and takes no Later for it, stale or not', async () => {
+    engine = await createTestEngine({ Dead: [], Waiter: [] });
+    const { state, inbox, clock, bus } = engine;
+    const { db } = engine.store;
+    const projectId = engine.project.id;
+    const batch = state.write((ctx) =>
+      insertBatch(ctx, { projectId, title: 'Greetings', baseBranch: 'main' }),
+    );
+    const dead = engine.addTask('Dead', ['api'], [], undefined, batch.id);
+    state.write((ctx) => {
+      const id = dead.workstream.id;
+      transitionWorkstream(ctx, id, { to: WorkstreamState.Starting, fence: null });
+      transitionWorkstream(ctx, id, { to: WorkstreamState.Running, fence: null });
+      transitionWorkstream(ctx, id, { to: WorkstreamState.Failed, fence: null });
+      flagFailedRun(ctx, getWorkstream(ctx.tx, id), {
+        body: 'Its gate failed',
+        ...batchCardFields({ id, batchId: batch.id }),
+      });
+    });
+    const failureCard = () => findOpenByFoldKey(db, projectId, `failed:${dead.task.id}`);
+    const offered = () => failureCard()?.options.map((o) => o.label);
+    // The card as a screen loads it while nothing waits.
+    const card = failureCard();
+    if (card === undefined) throw new Error('the failure card is not open');
+    const ships = ['Retry', 'Ship anyway', 'Ship without it'];
+    expect(offered()).toEqual([...ships, 'Later']);
+
+    const waiter = engine.addTask('Waiter', ['ui'], [dead.task.id], undefined, batch.id);
+    const waits = createQueueWaits({ state, clock });
+    const scheduler = createScheduler({
+      state,
+      waits,
+      folderHold: createFolderHold({ state, bus }),
+      keptWork: engine.keptWork,
+      runner: engine.runner,
+      accounts: { ...engine.accounts, prepare: () => undefined },
+      clock,
+      instanceId: 'test-daemon',
+      caps: { global: 4 },
+      leaseMs: 60_000,
+      tickMs: 2_000,
+      logger: silentLogger,
+      branches: { currentBranch: () => Promise.resolve(null) },
+      onWrongBranch: () => undefined,
+      onWorktreeMissing: () => undefined,
+    });
+    const newSweep = () =>
+      createStallSweep({
+        state,
+        inbox,
+        waits,
+        held: () => false,
+        dataDir: '/nonexistent',
+        gateTimeoutFloorMs: 60_000,
+        clock,
+        logger: silentLogger,
+        restart: () => Promise.reject(new Error('no restart')),
+        isRestarting: () => false,
+        isRunning: () => false,
+        maxRecoveryAttempts: 3,
+      });
+    let sweep = newSweep();
+    const look = async (): Promise<void> => {
+      await scheduler.tick();
+      sweep.sweep();
+    };
+    // Every card ever raised: each new one is a notification.
+    const raised = () => listInbox(db, {}).map((item) => item.id);
+    const later = () => inbox.answer(card.id, { choice: 'Later' });
+
+    // The wait began after that screen loaded.
+    expect.soft(later).toThrow('A task is waiting for this one');
+    await look();
+    await look();
+    expect(raised()).toEqual([card.id]);
+    const combined = ['Retry Dependency', 'Drop Dependency', 'Cancel Waiting Tasks', ...ships];
+    expect(offered()).toEqual(combined);
+    const ifLeft = (): string | undefined => {
+      const open = failureCard();
+      return open && briefOf(open)?.ifLeft;
+    };
+    expect(ifLeft()).toContain('The waiting tasks stay paused');
+    expect(later).toThrow(); // no longer one of the card's answers
+
+    // A restart, a stored card that still offers Later, and a later failure of the task all leave it held.
+    state.write((ctx) => {
+      const stored = getInboxItem(ctx.tx, card.id);
+      updateInboxItem(ctx, card.id, {
+        options: [...stored.options, { label: 'Later', description: 'Leaves it' }],
+      });
+    });
+    sweep = newSweep();
+    await look();
+    expect(offered()).toEqual(combined);
+    state.write((ctx) => {
+      flagFailedRun(ctx, getWorkstream(db, dead.workstream.id), {
+        body: 'It failed again.',
+        ...batchCardFields({ id: dead.workstream.id, batchId: batch.id }),
+      });
+    });
+    expect(offered()).not.toContain('Later');
+    expect(getTask(db, waiter.task.id).dependsOn).toEqual([dead.task.id]);
+    expect(getWorkstream(db, waiter.workstream.id).state).toBe(WorkstreamState.Queued);
+    expect(listSessions(db, waiter.workstream.id)).toEqual([]);
+    expect(getWorkstream(db, dead.workstream.id).state).toBe(WorkstreamState.Failed);
+
+    // With nobody waiting, Later is back and closes the card for good. Only the sweep runs from here, since
+    // the scheduler would start the released task.
+    state.write((ctx) => {
+      dropDependency(ctx, waiter.task.id, dead.task.id);
+    });
+    sweep.sweep();
+    expect(offered()).toContain('Later');
+    expect(ifLeft()).toBe('Stays here, and the task goes no further, until you answer.');
+    later();
+    sweep.sweep();
+    expect(raised()).toEqual([card.id]);
+
+    // A task that starts waiting afterwards is a new blocker, and is asked about.
+    state.write((ctx) => addPrerequisite(ctx, waiter.task.id, dead.task.id));
+    sweep.sweep();
+    expect(raised()).toHaveLength(2);
   });
 
   it('counts the hand-offs of later sessions that repeat a landed wait, so their run ends the step', async () => {

@@ -160,8 +160,8 @@ export { createGateCrashSweep } from './gate-crash-sweep';
 export { createGateCrashAnswers } from './gate-crash-answers';
 export { attachToGateCrashCause, crashedFoldKey } from './gate-crash-cause';
 export { HELD_CARD_KEY_PREFIX, heldCardKey } from './held-card-key';
+export { FAILED_CARD_KEY_PREFIX } from './failed-card-choices';
 export {
-  FAILED_CARD_KEY_PREFIX,
   failedCardTaskId,
   flagFailedRun,
   noteOnFailedCard,
