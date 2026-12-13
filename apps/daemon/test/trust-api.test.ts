@@ -19,6 +19,7 @@ import { insertTrustGrant } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
+import { approveHooks, hookApprovals } from '../src/permissions';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
@@ -352,6 +353,40 @@ describe("a project's grants over HTTP", () => {
     const kept = grant(one.id, 'deploys');
     expect((await send('DELETE', `/projects/${two.id}/trust-grants/${kept.id}`)).status).toBe(404);
     expect(await grants(one.id)).toEqual([kept]);
+  });
+
+  it("lists a project's approved hooks and revokes one, in that project alone", async () => {
+    const one = await project(repo.path, 'one');
+    const two = await project(other.path, 'two');
+    const hook = (hash: string, event: string, shown: string) => ({
+      hash,
+      event,
+      matcher: '',
+      type: 'command',
+      shown,
+      owned: false,
+    });
+    const stop = hook('a'.repeat(64), 'Stop', 'echo stopped');
+    const start = hook('b'.repeat(64), 'SessionStart', 'echo started');
+    daemon.state.write((ctx) => {
+      approveHooks(ctx, one.id, [stop, start]);
+      approveHooks(ctx, two.id, [stop]);
+    });
+    expect((await projectTrust(one.id, 'GET')).approvedHooks).toEqual([
+      { hash: stop.hash, event: 'Stop', matcher: '', summary: 'echo stopped' },
+      { hash: start.hash, event: 'SessionStart', matcher: '', summary: 'echo started' },
+    ]);
+
+    const revoked = await send('DELETE', `/projects/${one.id}/hook-approvals/${stop.hash}`);
+    expect(ProjectTrustDto.parse(await revoked.json()).approvedHooks.map((h) => h.hash)).toEqual([
+      start.hash,
+    ]);
+    expect([...hookApprovals(daemon.state.db, one.id).keys()]).toEqual([start.hash]);
+    expect([...hookApprovals(daemon.state.db, two.id).keys()]).toEqual([stop.hash]);
+    // A hook that is not approved there is not found, and nothing changes.
+    expect((await send('DELETE', `/projects/${one.id}/hook-approvals/${stop.hash}`)).status).toBe(
+      404,
+    );
   });
 
   it("trust settings say whether 10db's judge is ready", async () => {

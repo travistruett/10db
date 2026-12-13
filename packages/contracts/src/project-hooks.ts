@@ -1,11 +1,15 @@
 import { z } from 'zod';
 
+/** What names one hook as written: a sha256 of its event, its matcher and the whole hook object. */
+export const HookHash = z.string().regex(/^[0-9a-f]{64}$/);
+export type HookHash = z.infer<typeof HookHash>;
+
 /**
  * One hook a project's `.claude/settings.json` declares, at `hooks[event][i].hooks[j]`, as the approval card
  * shows it. `hash` covers the event, the matcher and the whole hook object, so any edit asks again.
  */
 export const HookReview = z.object({
-  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  hash: HookHash,
   event: z.string().min(1),
   /** The group's matcher; empty when the group has none. */
   matcher: z.string(),
