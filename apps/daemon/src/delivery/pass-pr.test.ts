@@ -1059,10 +1059,14 @@ describe('a task whose page looks the same', () => {
         });
         const [report] = listTaskPageReports(w.tx, { taskId: task.id, workstreamId: run });
         if (report === undefined) throw new Error('no report');
+        // An editor behind a record, a tab and a button: the story ends on the control that changed.
         setTaskPageStory(w, {
           reportId: report.id,
           steps: [
-            { action: 'click', target: { role: 'button', name: 'New' }, caption: 'Open the form' },
+            { action: 'click', target: { role: 'link', name: 'Ada' }, caption: 'Open Ada' },
+            { action: 'click', target: { role: 'tab', name: 'Billing' }, caption: 'Open Billing' },
+            { action: 'click', target: { role: 'button', name: 'Edit' }, caption: 'Edit the plan' },
+            { action: 'wait_for', target: { label: 'Plan name' }, caption: 'The plan editor' },
           ],
         });
       }
@@ -1082,7 +1086,10 @@ describe('a task whose page looks the same', () => {
 
     expect(slack.uploads[0]?.names).toEqual(['1-people-change.png', '1-people-steps.gif']);
     expect(slack.bytes.get('1-people-change.png')?.subarray(1, 4).toString()).toBe('PNG');
-    expect(slack.bytes.get('1-people-steps.gif')?.subarray(0, 6).toString()).toBe('GIF89a');
+    const gif = slack.bytes.get('1-people-steps.gif');
+    expect(gif?.subarray(0, 6).toString()).toBe('GIF89a');
+    // Each frame opens with a graphic control extension: the camera's two frames both arrive.
+    expect(gif?.toString('hex').split('21f904')).toHaveLength(3);
     // The mark is written after the upload; a second announcement posts nothing.
     await waitFor(
       () => getAppSetting(h.state.db, `slack-pictures-posted.${h.project.id}`) ?? undefined,
