@@ -12,20 +12,30 @@ type Screens = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 /**
  * The browser as the player drives it. Like Playwright, a box asked of a control the page no longer
- * shows waits out its whole timeout.
+ * shows waits out its whole timeout, and a wait for a control the page draws later (`late`, in ms after
+ * it is first waited for) ends when it is drawn or when the wait's time is up.
  */
-function browser(screens: Screens, clock: ManualClock) {
+function browser(screens: Screens, clock: ManualClock, late: Record<string, number> = {}) {
   const state = { shown: screens['list'] ?? {} };
   const show = (name: string): void => {
     state.shown = screens[name] ?? {};
   };
+  const clicks: { name: string; timeout: number }[] = [];
   const locator = (name: string) => {
     const self = {
       first: () => self,
       count: () => Promise.resolve(name in state.shown ? 1 : 0),
       isVisible: () => Promise.resolve(name in state.shown),
-      waitFor: () => Promise.resolve(),
-      click: () => {
+      waitFor: ({ timeout }: { timeout: number }) => {
+        const delay = late[name];
+        if (delay === undefined) return Promise.resolve();
+        clock.advance(Math.min(delay, timeout));
+        if (delay > timeout) return Promise.reject(new Error('timed out'));
+        state.shown = { ...state.shown, [name]: name };
+        return Promise.resolve();
+      },
+      click: ({ timeout }: { timeout: number }) => {
+        clicks.push({ name, timeout });
         show(state.shown[name] ?? '');
         return Promise.resolve();
       },
@@ -45,7 +55,7 @@ function browser(screens: Screens, clock: ManualClock) {
     screencast: { showOverlay: () => Promise.resolve({ dispose: () => Promise.resolve() }) },
     screenshot: () => Promise.resolve(Buffer.from('png')),
   };
-  return { show, page };
+  return { show, page, clicks };
 }
 
 function play(
@@ -120,6 +130,24 @@ describe('a story’s result', () => {
     expect(run).toMatchObject({ ok: true, why: null });
     // The result frame, then one a step.
     expect(run.frames).toHaveLength(6);
+  });
+
+  // Value: protects=a story acts on a control the next page draws late, once, within one step's time;
+  // fails_when=the wait for a target is shorter than the step, or wait and action each get a whole step;
+  // why_new=escaped bug: a tab drawn while its page first compiled matched nothing and no frame was kept;
+  // no_claim=Playwright's own wait (the live case).
+  it('clicks a control drawn late, once, with what is left of the step', async () => {
+    const clock = new ManualClock();
+    const app = browser({ list: { Ada: 'detail' }, detail: {}, docs: {} }, clock, {
+      Documents: 3_400,
+    });
+    const run = await play(app, clock, [click('Ada'), click('Documents')]);
+    expect(run).toMatchObject({ ok: true, why: null });
+    expect(run.frames).toHaveLength(3);
+    expect(app.clicks).toEqual([
+      { name: 'Ada', timeout: 5_000 },
+      { name: 'Documents', timeout: 1_600 },
+    ]);
   });
 
   // A rehearsal keeps no frames and fails the same way, so QA hears of it while it can still correct.

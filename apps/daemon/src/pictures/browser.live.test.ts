@@ -191,7 +191,17 @@ function appHandler(daemonPort: number, udpPort: number) {
             `<h1>Story</h1><label>Name <input id="n"></label>
             <button id="go" onclick="document.getElementById('out').textContent = 'Hello ' + document.getElementById('n').value">Greet</button>
             <button id="leave" onclick="location.href = '/not-a-page'">Leave</button>
-            <p id="out">Nobody yet</p>`,
+            <p id="out">Nobody yet</p>
+            <button onclick="setTimeout(drawTab, 3400)">Open record</button><p id="docs">Closed</p>`,
+            `<script>
+              let opened = 0;
+              function drawTab() {
+                const tab = document.createElement('button');
+                tab.textContent = 'Documents';
+                tab.onclick = () => { document.getElementById('docs').textContent = 'Opened ' + ++opened; };
+                document.body.append(tab);
+              }
+            </script>`,
           ),
         );
         return;
@@ -916,6 +926,14 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       { action: 'click', target: { role: 'button', name: 'Missing' }, caption: 'Nothing' },
     ]);
     expect(none.why).toBe(StoryFailure.NoMatch);
+    // A tab drawn well after its click is used on the first play, and clicked once.
+    const late = await play([
+      { action: 'click', target: { role: 'button', name: 'Open record' }, caption: 'Open it' },
+      { action: 'click', target: { role: 'button', name: 'Documents' }, caption: 'Its documents' },
+      { action: 'wait_for', target: { text: 'Opened 1' }, caption: 'The documents' },
+    ]);
+    expect(late).toMatchObject({ ok: true, why: null });
+    expect(late.frames).toHaveLength(4);
   }, 120_000);
 
   it('reaches an editor behind a list, a record and a tab, and makes its GIF', async () => {
