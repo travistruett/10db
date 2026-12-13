@@ -1612,6 +1612,8 @@ export const InboxAnswer = z.object({
    * Null: not recorded. A recording: recorded at that target, whatever the question's category.
    */
   record: DecisionRecording.nullable().optional(),
+  /** The items a choice applies to, where a card lets the builder pick some: a hook card's hashes. */
+  picks: z.array(z.string().min(1).max(128)).max(50).optional(),
 });
 export type InboxAnswer = z.infer<typeof InboxAnswer>;
 

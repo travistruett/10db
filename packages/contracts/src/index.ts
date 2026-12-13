@@ -153,6 +153,7 @@ export * from './agent-capabilities';
 export * from './agent-skill';
 export * from './steps';
 export * from './system';
+export * from './project-hooks';
 export * from './skipped-actions';
 export * from './assumptions';
 export * from './criterion-marks';

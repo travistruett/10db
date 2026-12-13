@@ -1,0 +1,37 @@
+import { z } from 'zod';
+
+/**
+ * One hook a project's `.claude/settings.json` declares, at `hooks[event][i].hooks[j]`, as the approval card
+ * shows it. `hash` covers the event, the matcher and the whole hook object, so any edit asks again.
+ */
+export const HookReview = z.object({
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  event: z.string().min(1),
+  /** The group's matcher; empty when the group has none. */
+  matcher: z.string(),
+  /** The hook's `type`: `command`, `prompt`, `http` or another Claude Code adds. */
+  type: z.string(),
+  /** What the hook runs or sends: its command, prompt or URL, as written. */
+  shown: z.string(),
+  /** True when 10db's guard owns the event, so the hook can't run in a sandboxed session. */
+  owned: z.boolean(),
+});
+export type HookReview = z.infer<typeof HookReview>;
+
+/** The options on a project's hook approval card. */
+export const HookApprovalChoice = {
+  AllowAll: 'allow-all',
+  AllowSelected: 'allow-selected',
+  NotNow: 'not-now',
+} as const;
+export type HookApprovalChoice = (typeof HookApprovalChoice)[keyof typeof HookApprovalChoice];
+
+/** The `detail` key of a hook approval card; it holds a `HookApprovalDetail`. */
+export const HOOK_APPROVAL_DETAIL = 'hookApproval';
+
+/** The hooks a card asks about, and the ones it lists as unable to run in a sandboxed session. */
+export const HookApprovalDetail = z.object({
+  pending: z.array(HookReview),
+  leftOut: z.array(HookReview),
+});
+export type HookApprovalDetail = z.infer<typeof HookApprovalDetail>;
