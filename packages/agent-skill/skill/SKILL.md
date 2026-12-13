@@ -18,7 +18,7 @@ node $T context                          # projects for this repo: areas, defaul
                                          #   (each with dependsOn, rigor, effectiveRigor and kinds)
 node $T project <projectId|name>         # one project's settings; reads only
 node $T areas <projectId> <path>...      # which areas repo-relative paths fall in
-node $T pages <projectId|name> [--file <path>]... [--route <route>]... [--propose <page.json>] [--expect <digest>]
+node $T pages <projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]
                                          # which page a change pictures; try a page mapping; reads only
 node $T create <projectId> <draft.json> [--attach <path>]... [--dry-run]
 node $T edit <taskId> [patch.json] [--attach <path>]... [--dry-run]   # title, description, acceptanceCriteria, rigor, kinds; attach files
@@ -508,10 +508,26 @@ before your run does. It reads only, and prints JSON:
   project has not said.
 - `--file <path>` (repository-relative, repeatable): the `pages` and `shared` areas holding it. A shared area is
   no page. `after` is `matched_page` (a page holding it has a route that loads), `named_pages_fallback` (the after
-  falls back to the pages the task names) or `none`.
+  falls back to the pages the task names) or `none`. Give the path as git prints it: a leading `./` is dropped,
+  and an absolute path, a `\`, or an empty, `.` or `..` part is refused. Only the spelling is read, never the
+  file.
 - `--route <route>` (repeatable): `eligible`, the address 10db `loads`, the `page` it belongs to, or the `reason`
   it is refused. `beforeFromPageRoute` is false when the page's route has a parameter such as `[id]`: that route
   alone gives no picture, so report it filled in. Eligible never means a picture was taken: see `notes`.
+
+**Preview a task's routes.** `--preview` adds `preview`: the routes 10db would choose for the before and the after
+of one ordinary task, outside a pass. `--area <name>` (repeatable) is an area the task names, in its order, the
+`--file` paths are its whole change (none means no change) and the `--route` routes are the ones it would report:
+
+```
+node $T pages demo --preview --area accounts --area client-review --file src/component.tsx --route /accounts/demo
+```
+
+`before` and `after` list each `route` and its `page`, in order. An after route says where it came `from`
+(`changed_files`, `named_fallback`, `reported`) and whether it is `paired` with a before; `afterOnly` and
+`beforeOnly` list the rest. `absent` says why an input gives no route or is left out, and `assumptions` what the
+preview takes for granted. Here, if `client-review`'s route is `/accounts/[id]`, it gives no before, and the
+reported `/accounts/demo` is an after only. A route is not a picture.
 
 **Inspect, propose, save, verify.** Say `demo` has the page `accounts` (`app/accounts/**`, route `/accounts`)
 and the shared area `ui` (`src/**`), and you edit `src/components/record.tsx`, shown at

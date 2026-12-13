@@ -346,7 +346,7 @@ describe('10db-task pages, bundled, against the real daemon', () => {
     const given = ['././src/x', ...kept.slice(1)];
     const read = await pages('demo', ...given.flatMap((f) => ['--file', f]));
     expect(read.out.files?.map((f) => f.path)).toEqual(kept);
-    expect(read.out.files?.at(-1)?.shared).toEqual(['ui']);
+    expect(read.out.files?.[0]?.shared).toEqual(['ui']);
   });
 
   // Value: protects=a preview names the routes the daemon would choose, in its order and caps;

@@ -83,7 +83,7 @@ export const SPECS = table({
     summary: 'which areas repository-relative paths fall in',
   },
   pages: {
-    args: '<projectId|name> [--file <path>]... [--route <route>]... [--propose <page.json>] [--expect <digest>]',
+    args: '<projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]',
     effect: Effect.Read,
     summary: 'which page a change pictures; try a page mapping',
     options: [
@@ -92,6 +92,14 @@ export const SPECS = table({
         'the pages and shared areas holding a repository-relative file; repeatable',
       ],
       ['--route <route>', 'whether 10db would picture a route, and what it loads; repeatable'],
+      [
+        '--preview',
+        'the before and after routes 10db would choose for a task changing the --file paths',
+      ],
+      [
+        '--area <name>',
+        'with --preview, an area the task names; repeatable, in the order it names them',
+      ],
       ['--propose <page.json>', 'judge with one more or replaced page; saves nothing'],
       ['--expect <digest>', 'fail if the page settings changed since an earlier settingsDigest'],
     ],

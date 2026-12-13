@@ -48,6 +48,8 @@ API.
 - `pages` (`src/pages-command.ts`) judges files, routes and a proposed page with the daemon's own functions from
   `@10db/contracts` (`page-routes.ts`, `areaRolesProblem`), never a copy of them. It parses `GET /projects` with a
   view naming only what it prints, so a project's commands and account can't reach its output, and it never writes.
+  `--preview` (`src/pages-preview.ts`) chooses its routes with contracts' `selectPictureRoutes` and
+  `keptReportedRoutes`, the daemon's own, and only explains what they chose. `--file` is judged by spelling alone.
 - `eval-run` and `eval-runs` (`src/eval-run-command.ts`) start and read a suite's live eval: `eval-run` reads the
   preview (`GET .../evals/:suiteKey/live`) and billing (`.../live/billing`), then `POST .../live/runs` with the
   preview's hash and no account, so the daemon picks who pays (the project's account when it can pay for the suite's
