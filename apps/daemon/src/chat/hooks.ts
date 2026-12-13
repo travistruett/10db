@@ -1023,6 +1023,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           ...(fullOwn ? { fullAccess: CODEX_FULL_ACCESS } : {}),
           sandbox: ready?.sandbox ?? null,
           projectMcpServers: ready?.projectMcpServers ?? {},
+          projectHooks: ready?.projectHooks ?? null,
           yourMcpServers: ready?.yourMcpServers ?? {},
           claudeConnectors,
           claudeConnectorsOff: ready?.claudeConnectorsOff ?? [],
