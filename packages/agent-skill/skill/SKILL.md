@@ -101,7 +101,10 @@ newest after's), and only `current` carries `counts` and one row per route: its 
 `shown`, `failed` (with `failure` and `failedStep`), had `none`, or was `not_recorded`. An older verdict never stands
 for a newer after. `outlook` is what the after can expect now, not what happened to an earlier capture:
 `projectWide: true` means its `cause` is the project's or this Mac's state (no app address, a failing sign-in, no
-browser). Every answer lists in `limitations` what it does not prove: that a replay's file still exists, that
+browser). Memory has two causes: `awaiting_room` (`wait`) means the task's own copy app was refused for memory and
+10db is waiting once for room; `memory_refused` (`skipped`) means that refusal stood and no wait is left. It is not a
+failing sign-in, a missing app or anything project-wide, and like any capture failure it is forgotten at a restart.
+Every answer lists in `limitations` what it does not prove: that a replay's file still exists, that
 anything was posted to a pull request, or why a capture failed before a restart. A bad ID prints its usage, and an
 unknown one `No task has that ID.`; neither echoes what you typed.
 

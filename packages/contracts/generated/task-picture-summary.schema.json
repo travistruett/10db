@@ -254,6 +254,7 @@
             "after_recorded",
             "names_no_page",
             "capture_failed",
+            "memory_refused",
             "copy_not_pictured",
             "local_copy_unshipped",
             "project_sign_in_failing",
