@@ -73,9 +73,15 @@ export const SPECS = table({
     options: [['--cwd <dir>', 'match the repo holding this folder instead of the current one']],
   },
   project: {
-    args: '<projectId|name>',
+    args: '<projectId|name> [--app]',
     effect: Effect.Read,
     summary: "one project's settings",
+    options: [
+      [
+        '--app',
+        'instead, which app and sign-in the folder and a task copy are set up to use, as one line of JSON',
+      ],
+    ],
   },
   areas: {
     args: '<projectId|name> <path>... [--json]',

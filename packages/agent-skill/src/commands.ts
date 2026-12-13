@@ -31,7 +31,7 @@ import {
   TaskView,
 } from './api-views';
 import { areasCommand } from './areas-command';
-import { checkArguments } from './command-arguments';
+import { checkArguments, isOption } from './command-arguments';
 import { usageOf, type CommandName } from './command-specs';
 import { FileBody, type Api } from './connection';
 import { inboxCommand, inboxItemCommand, taskCommand } from './detail-commands';
@@ -54,6 +54,7 @@ import { linkedCommand } from './linked-command';
 import { batchCommand, overviewCommand } from './overview-commands';
 import { pagesCommand } from './pages-command';
 import { picturesCommand } from './pictures-command';
+import { printProjectApp } from './project-app-command';
 import { onlyProjectByRef } from './project-ref';
 import { readJson } from './read-json';
 import {
@@ -370,8 +371,13 @@ function landingLabel(p: ProjectView): string {
 }
 
 /** A project's settings as the builder sees them in Settings, for verifying a setup. Reads only. */
-const projectSettings: Command = async ([ref], deps) => {
-  if (!ref) throw new TendbError(`usage: ${usageOf('project')}`);
+const projectSettings: Command = async (args, deps) => {
+  if (args.includes('--app')) return printProjectApp(args, deps);
+  // A read's line is not checked for it: a mistyped `--app` must not print the settings instead.
+  const [ref, ...extra] = args;
+  if (!ref || isOption(ref) || extra.length > 0) {
+    throw new TendbError(`usage: ${usageOf('project')}`);
+  }
   const p = await onlyProjectByRef(deps, ref);
   const accounts = await accountsOf(deps);
   const account = (id: string | null) => {

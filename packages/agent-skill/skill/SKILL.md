@@ -17,6 +17,7 @@ node $T --version                        # this installed skill's version; offli
 node $T context                          # projects for this repo: areas, default rigor, kinds, open tasks and open goals
                                          #   (each with dependsOn, rigor, effectiveRigor and kinds)
 node $T project <projectId|name>         # one project's settings; reads only
+node $T project <projectId|name> --app   # which app and sign-in the folder and a task copy are set up to use; reads only
 node $T areas <projectId|name> <path>... [--json]  # which areas repo-relative paths fall in; reads only
 node $T pages <projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]
                                          # which page a change pictures; try a page mapping; reads only
@@ -125,6 +126,57 @@ $ node $T pictures tsk_…
 
 Here the page changed and its replay stopped at step 2 because nothing matched. That does not prove the picture
 reached the pull request or that the replay file is still on disk.
+
+**A missing picture or a signed-out QA session:** `project <projectId|name> --app` says which app and sign-in are
+set up for the builder's own folder and for a task's copy. It prints one line of JSON (`format` 1) from one read of
+the projects, and never a command, path, log or login. It runs nothing: `configured` means a command is set, not
+that it works, signed anything in or gave a picture.
+
+- `folder`: `appUrl`, and whether the folder has a `start` and a test `signIn` command. `blockedBy: "copy_only"`
+  means a command is saved that only a copy runs.
+- `copy`: `appSwitch` (copies run their own app), then `start`, `signIn` and `teardown`. `source` is `profile` (the
+  committed 10db.json's copy profile), `copy_only` or `own_branch` (the project's command does something only in a
+  copy, or has its own copy branch), `folder_fallback` (the folder's command runs there too) or, for teardown,
+  `project_command`. `blockedBy` `copy_app_off` means a start command is saved and the switch is off;
+  `no_copy_app_command` means a sign-in is set but no app starts in the copy for it to sign in to.
+- `copyProfile` says whether the committed 10db.json has a `copy` profile.
+
+A folder with a sign-in, and copies switched off (on one line as printed; wrapped here):
+
+<!-- project --app example -->
+
+```json
+{
+  "format": 1,
+  "project": { "id": "prj_…", "name": "widgets" },
+  "copyProfile": false,
+  "folder": {
+    "appUrl": "http://localhost:3000",
+    "start": { "configured": true, "blockedBy": null },
+    "signIn": { "configured": true, "blockedBy": null }
+  },
+  "copy": {
+    "appSwitch": false,
+    "start": { "configured": false, "source": null, "blockedBy": "copy_app_off" },
+    "signIn": {
+      "configured": true,
+      "source": "folder_fallback",
+      "blockedBy": "no_copy_app_command"
+    },
+    "teardown": { "configured": false, "source": null }
+  },
+  "notes": [
+    "Configuration only: nothing was run, and this says nothing about readiness, authorization, browser state, success, memory or captures.",
+    "For page mapping run pages <projectId> --preview; for recorded evidence run pictures <taskId>.",
+    "copy is a task's own copy, not a Workbench pass's: a pass app may be served by the preview command and still sign in.",
+    "With no copy start command, 10db starts no app in a task copy: pictures use the folder's app address and sign-in.",
+    "folder_fallback means the folder's command has no copy branch 10db wrote; the command is not looked inside."
+  ]
+}
+```
+
+For which page a change pictures, run `pages <projectId|name> --preview`; for what was recorded for a task,
+`pictures <taskId>`.
 
 **Finding a goal:** the builder names a goal by its title: run `context` (each project lists its open goals with ids), then `goals <project> <goalId>` to read it in full: objective, notes, criteria and tasks. `goals <project>` also lists done goals.
 
@@ -750,7 +802,8 @@ When the builder asks you to check a project, or after one is added or changed, 
 - **hazards**: assess them as below.
 - **dependencies**: each task's `dependsOn` names the tasks that must finish first; a chain reads backward
   from the last task.
-- **dev login** (Settings › App Preview; `project` does not print it): the command that signs 10db's picture
+- **dev login** (Settings › App Preview; `project` does not print it, and `project --app` says only whether one
+  is set): the command that signs 10db's picture
   browser in to the app. It must work by itself every time: create its fictional user if that user is missing,
   run only against the dev database, be safe to repeat, and print one sign-in URL or path. It never signs in as a
   user the project's tests or e2e cleanup delete, and never touches a database that is not the dev one. When you
