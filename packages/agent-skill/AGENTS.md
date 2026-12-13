@@ -38,6 +38,10 @@ API.
   reads `GET /projects/:id/evals/live/runs`. Stop and sweeps stay the builder's
   (`docs/architecture/decisions/2026-12-12-the-agent-skill-may-start-live-evals-within-the-cap.md`); their output
   lines stay stable like every command's.
+- `task`, `inbox` and `inbox-item` (`src/detail-commands.ts`) print only the fields their views in
+  `src/api-views.ts` name, and never a card's `detail`: a field taken from it is named in `cardOf` and parsed. The
+  answer rules stay on the server. A closed card is found by reading the whole Inbox, only when the open list
+  misses it.
 - `SKILL.md` names every key of `COMMANDS` as `node $T <name>`; `src/skill-doc.test.ts` fails when one is missing.
 - `create` and `edit` take repeatable `--attach <path>`: each file is checked locally (a regular file, not empty,
   within `ATTACHMENT_MAX_BYTES`), then sent once the task exists as a `FileBody` (`src/connection.ts`), a raw

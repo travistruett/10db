@@ -1,6 +1,6 @@
 ---
 name: 10db-task
-description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, and to list runs and batches, retry a failed run, or find out why nothing is starting.
+description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, to read one task or Inbox card whole, and to list runs and batches, retry a failed run, or find out why nothing is starting.
 ---
 
 # Create and manage 10db tasks
@@ -139,6 +139,52 @@ instead of guessing.
   here, and tell the user what holds and for how long it is likely to. Install Now is the user's to press: it cuts
   off running steps. With no hold and tasks still queued, read `workstream <id>`'s `waiting`.
 
+## Read a task or an Inbox card
+
+`task`, `inbox` and `inbox-item` only read. `context` lists this repo's open tasks with their ids, `inbox` the open
+cards of every project, and `workstreams` each run's task.
+
+- `task <taskId>` prints one object: `id`, `projectId`, `status`, `boardStatus`, `title`, `why`, `description`,
+  `acceptanceCriteria` (in order), `areas`, `dependsOn` and `external` (the Linear issue, or null). An id that is
+  malformed or names no task fails; it never lists anything instead.
+- `inbox --project <projectId|name>` prints `{project: {id, name}, cards: [...]}`, that project's open cards only.
+- `inbox <inboxId>` (or `inbox-item <inboxId>`) prints `{project: {id, name}, card: {...}}`, also for a closed
+  card: check `state` is `OPEN` before you answer it.
+
+A card has `id`, `projectId`, `kind`, `state`, `category`, `urgency`, `title`, `body`, `recommendation`,
+`recommendationReason`, `brief` (10db's `happened`, `yours`, `did` and `ifLeft` lines, or null), `options` (each
+`label`, `description` and, when set, `undo` and `needsNote`), `closesItself`, `dismissible` and `workstreamIds`.
+`answer` takes an option's `label` word for word. A card that `closesItself` needs nothing from you and is never
+`dismissible`. Being able to read a card is no permission to answer it: see Inbox cards below.
+
+```
+$ node $T inbox inb_…
+{
+  "project": { "id": "prj_…", "name": "demo" },
+  "card": {
+    "id": "inb_…",
+    "projectId": "prj_…",
+    "kind": "question",
+    "state": "OPEN",
+    "category": "product",
+    "urgency": "normal",
+    "title": "Which row should the importer keep when two match?",
+    "body": "The import file can hold the same customer twice…",
+    "recommendation": "Keep the first",
+    "recommendationReason": "It loses nothing already imported.",
+    "brief": null,
+    "options": [
+      { "label": "Keep the first", "description": "Later rows are dropped." },
+      { "label": "Keep the last", "description": "Earlier rows are replaced.", "needsNote": true }
+    ],
+    "closesItself": false,
+    "dismissible": false,
+    "workstreamIds": []
+  }
+}
+$ node $T answer inb_… "Keep the first"
+```
+
 ## Edit, remove, start, order and land
 
 - **Edit** an open task's title, why, description, criteria, rigor or kinds with a patch file holding only
@@ -174,7 +220,7 @@ instead of guessing.
   only when the builder asks, as for `--release-dependents`.
 - **Ship** an open batch and **abandon** one only when the user asks, as the batch's Ship and Abandon buttons do.
   Read `batches` first.
-- **Inbox cards** (`inbox` lists them, `answer <id> <choice> [note]` answers one) you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
+- **Inbox cards** (`inbox` lists them, `inbox <id>` reads one whole, `answer <id> <choice> [note]` answers one) you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
   criterion, accepting a Try it card and allowing a Read card are the builder's alone unless they turned on
   "Let an Agent Answer for You" in Settings › Lane Permissions for that kind; otherwise the daemon refuses, and
   you leave the card to them. Never claim to be the builder.
