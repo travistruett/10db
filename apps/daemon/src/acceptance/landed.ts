@@ -281,10 +281,19 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     projectId: row.projectId,
     taskTitle: task.title,
     results,
-    attempts: round,
+    attempts: landedAttemptsOf(ctx.tx, task.id),
     why: UnprovenWhy.RoundsSpent,
   });
   return { ...NOTHING, steps, cards: 1 };
+}
+
+/**
+ * The runs that tried the chain's checks: the task that started it and each fix task still on record. A cancelled
+ * fix's record is replaced by the one filed after it, so it never counts; the fix round, which keeps counting
+ * cancelled fixes for the budget, can say more.
+ */
+function landedAttemptsOf(db: DbReader, taskId: TaskId): number {
+  return 1 + followUpChainOf(db, taskId).filter((id) => sourceRunOfFixTask(db, id) !== null).length;
 }
 
 /**

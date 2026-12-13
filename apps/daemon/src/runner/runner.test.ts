@@ -1043,7 +1043,7 @@ describe('runner', () => {
     expect(openCard()?.detail?.['brief']).toMatchObject({
       happened: 'The gate ran past its time limit and was stopped',
       yours:
-        'The check ran past its time limit. It has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.',
+        'This run has no automatic fix attempt left (limit 3). The check ran past its time limit and has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.',
     });
   });
 

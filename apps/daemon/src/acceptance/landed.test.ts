@@ -405,6 +405,34 @@ describe('the sweep of changes that landed', () => {
     expect(getTask(state.db, other.id).acceptanceCriteria).toEqual([]);
   });
 
+  // Value: protects=a spent-budget card counts only the runs that landed; fails_when=a cancelled fix task is
+  // counted as an attempt; why_new=escaped bug found in review; no_claim=other follow-up paths' counts
+  it('counts a cancelled fix task as no attempt on the spent-budget card', () => {
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Answer 404',
+        acceptanceCriteria: [LANE],
+        areas: ['api'],
+      }),
+    ).value;
+    const first = landRun(task.id, LANE);
+    expect(sweep(first)).toEqual({ steps: 0, followUps: 1, cards: 0 });
+    const chain = () => followUpChainOf(state.db, task.id);
+    const cancelled = chain()[1];
+    if (cancelled === undefined) throw new Error('no fix task');
+    state.write((ctx) => cancelNeverStartedTask(ctx, cancelled));
+    expect(settleFixTaskSource({ state, log: { warn: noop } }, cancelled).cards).toBe(1);
+    const [card] = unprovenCards();
+    if (card === undefined) throw new Error('no card');
+    inbox.answer(card.id, { choice: OutOfMovesChoice.More }, Answerer.Builder);
+    const retry = chain()[2];
+    if (retry === undefined) throw new Error('no second fix task');
+    expect(sweep(landRun(retry, LANE))).toEqual({ steps: 0, followUps: 0, cards: 1 });
+    // Two runs landed: the original and the second fix task. The cancelled one never ran.
+    expect(unprovenCards()[0]?.title).toContain('is unproven after 2 attempts');
+  });
+
   it('still files a fix for a landed run whose last acceptance read was a send-back', () => {
     const project = seedProject(base);
     const task = base.write((ctx) =>

@@ -215,7 +215,7 @@ export function failedYours(input: {
       return `${step} rejected this run ${times}, and it made no commits. What blocked it has to change before another run can build anything.`;
     case WorkstreamFailure.GateFailed:
       return input.timedOutOnly
-        ? 'The check ran past its time limit. It has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.'
+        ? `${noFix} The check ran past its time limit and has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.`
         : `${noFix} The failing check has to pass before the work can go on.`;
     case WorkstreamFailure.RetryLimit:
       return `${noFix} What stopped it has to be sorted before the work can go on.`;
@@ -229,7 +229,7 @@ export function failedYours(input: {
     case WorkstreamFailure.LandingRefused:
       return 'The work is finished on its branch, but 10db could not land it. What stopped the landing has to be cleared first.';
     case WorkstreamFailure.BaseNotMerged:
-      return 'The base could not be brought into this work. The files named have to stop clashing before the run can go on.';
+      return 'The base could not be brought into this work. What is named above has to be cleared before the run can go on.';
     case WorkstreamFailure.Blocked:
       return `${step} reported that it is blocked. What it named has to be cleared, or the task changed, before another run.`;
     case WorkstreamFailure.HandoffLoop:
