@@ -66,6 +66,8 @@ export const BrowserToolInputs = {
   [BrowserToolName.Upload]: z.strictObject({
     ref: ElementRef,
     paths: z.array(z.string().min(1).max(4096)).min(1).max(10),
+    /** The ref is a control that opens a file chooser; absent, it is the file input itself. */
+    via: z.literal('chooser').optional(),
   }),
   [BrowserToolName.Screenshot]: z.strictObject({
     fullPage: z.boolean().optional(),
@@ -80,7 +82,7 @@ export const BROWSER_TOOL_DESCRIPTIONS: Record<BrowserToolName, string> = {
   [BrowserToolName.Open]: `Open a page in the lane's own browser and answer with a snapshot of it. ${REACH} Pass a viewport to set the window size. Refs in the snapshot come from this answer and stay valid until the next snapshot.`,
   [BrowserToolName.Snapshot]: `Read the current page again as an accessibility snapshot with a [ref=...] on each element you can act on. Refs come from the latest snapshot: take a new one after the page changes. ${REACH}`,
   [BrowserToolName.Act]: `Click, fill, select, check or press a key on an element named by a ref from the latest snapshot, then answer with a new snapshot. fill, select and press need a value; click and check take none. A confirm or prompt the action raises is dismissed unless dialog is "accept". ${REACH}`,
-  [BrowserToolName.Upload]: `Put files into a file input named by a ref from the latest snapshot. An upload takes files in the lane's copy or temp dir; any other path is refused, and a refusal is final and says why. ${REACH}`,
+  [BrowserToolName.Upload]: `Put files into a file input named by a ref from the latest snapshot. When the page hides the input behind a button or other control that opens the file chooser, pass that control's ref with via "chooser": it is clicked once and the files go to the chooser it opens; when none opens, nothing is uploaded, and the page must be loaded again before another chooser upload. An upload takes files in the lane's copy or temp dir; any other path is refused, and a refusal is final and says why. ${REACH}`,
   [BrowserToolName.Screenshot]: `Take a picture of the current page. It is kept on the task as evidence, sent to you as an image when it fits the account's limits, and its PNG's path is in every answer. Pass fullPage for the whole page and a note to say what it shows. ${REACH}`,
 };
 

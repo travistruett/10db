@@ -119,11 +119,11 @@ export function browserTools(deps: {
     {
       name: BrowserToolName.Upload,
       run: (input: unknown) => {
-        const { ref, paths } = BrowserToolInputs[BrowserToolName.Upload].parse(input);
+        const { ref, paths, via } = BrowserToolInputs[BrowserToolName.Upload].parse(input);
         const read = readUploads(paths, session);
         if ('refused' in read)
           return Promise.resolve(`Refused, and nothing was uploaded: ${read.refused}`);
-        return page((driver) => driver.upload(ref, read.files, signal));
+        return page((driver) => driver.upload(ref, read.files, via, signal));
       },
     },
     {

@@ -83,8 +83,24 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   `browser_act` in flight said `dialog: "accept"`; each is reported in `dialogs`. A snapshot is
   `ariaSnapshot({ mode: 'ai' })` cut at `SNAPSHOT_MAX_CHARS`. A call stopped by its signal probes the current
   page; one that will not answer throws `BrowserStuckError`, so the browser closes.
-- **Live test**: `pictures/browser.live.test.ts` (`TENDB_LIVE_BROWSER=1`) runs a lane browser against two
-  loopback servers, one in the session's ledger.
+- **Uploads**: `browser_upload` with a `ref` alone puts the files into that file input. A page that hides its
+  input behind a button takes `{ ref: <the button>, paths, via: "chooser" }`: the driver clicks the button
+  once and gives the bytes to the chooser this page then opens. Nothing is clicked without `via`, and no
+  hidden input is searched for. The chooser listener is the call's own and goes when it ends or is stopped.
+  A click that no chooser followed may still open one late, so the page takes no further chooser upload
+  until it loads a new document (`browser_open` again). In use: a snapshot shows `button "Upload Files"
+  [ref=f1e2]` and no input; `browser_upload { ref: "f1e2", paths: ["fixtures/a.png"] }` answers `Node is not
+  an HTMLInputElement` and touches nothing; `{ ref: "f1e2", paths: ["fixtures/a.png"], via: "chooser" }`
+  attaches it. A refused path is refused before the click, so it never opens a chooser. A note saying no
+  file chooser opened means nothing was sent: the control opened no chooser within the wait, whether it is
+  not an upload trigger, its chooser is slower than the wait, or the page uses `showOpenFilePicker`. Only a
+  new document clears the block; a `browser_open` that changes only the `#fragment` keeps the old document,
+  where the late chooser could still open, so `browser_open` the URL without the fragment.
+- **Live tests** (`TENDB_LIVE_BROWSER=1`, never in CI): `pictures/browser.live.test.ts` runs a lane browser
+  against two loopback servers, one in the session's ledger; `test/lane-browser-upload.live.test.ts` uploads
+  through the tool in the pinned browser, both ways and the refusals, and checks the bytes its server got.
+  It keeps the browser under `TENDB_DATA_DIR` when set, else the default data dir, and downloads it from
+  `cdn.playwright.dev` the first time.
 - **The tools** (`mcp/browser-tools.ts`, offered by `mcp/server.ts` `laneTools` when `McpDeps.laneBrowser` and
   `dataDir` are given): `browser_upload` reads each file itself in `mcp/browser-files.ts` (`O_NOFOLLOW`,
   a regular file, a fresh `readAccess` that must land in the copy, temp dir or setup reads, the same dev and
