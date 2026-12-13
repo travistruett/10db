@@ -3368,6 +3368,8 @@ describe('flows', () => {
       sessionId: builds[2]?.id,
       attempt: 2,
     });
+    // The report it replaced is kept, for what it says was skipped or deferred.
+    expect(step(workstream.id, 0)?.earlierReports).toMatchObject([{ summary: first, attempt: 1 }]);
     // The review's result is its own, and its step carries no report.
     expect(step(workstream.id, 1)?.result?.summary).toBe('Looks right.');
     expect(step(workstream.id, 1)?.report).toBeUndefined();
