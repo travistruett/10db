@@ -4,9 +4,11 @@ import {
   BuilderOwns,
   CARD_RESOLVES_WHEN,
   ConflictError,
+  HoldCause,
   InboxKind,
   mintId,
   WORKSTREAM_FAILED_TITLE_PREFIX,
+  WorkstreamState,
   type BatchId,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -22,6 +24,7 @@ import {
   listInbox,
   listToolOps,
   listWorkstreams,
+  patchWorkstream,
   recordPullRequestStatus,
   setTaskStatus,
   setWorkstreamNotice,
@@ -43,6 +46,7 @@ import {
   planForStart,
   retryWorkstream,
 } from '../team';
+import { raiseHeldCard } from '../runner';
 import { leftOutCards, shipCards } from './cards';
 import { raise } from './context';
 import {
@@ -484,7 +488,7 @@ describe('the failed workstream card', () => {
       expect(h.only(stoppedCards()).id).not.toBe(conflict.id);
     });
 
-    it('keeps the conflict card for another failed run, and retires it once that one is retried', async () => {
+    it('retires the conflict card about the retried run while another run keeps its own card', async () => {
       const { batchId, alpha, beta } = await twoFailedInBatch();
       // Gamma built on Alpha's file, so undoing Alpha's commit can't be done cleanly.
       h.commit('src/api/alpha.txt', 'alpha\ngamma\n');
@@ -492,13 +496,39 @@ describe('the failed workstream card', () => {
       const betaCard = failedCard(beta, batchId);
       h.shipper.shipWithout(batchId, alpha);
       await h.jobs.idle();
+      h.only(stoppedCards());
 
-      // Beta is still failed: the card stays, and its answers are now about Beta.
+      // The conflict was Alpha's: Beta's own card still offers its answers.
       inbox.answer(alphaCard.id, { choice: 'Retry' });
-      expect(h.only(stoppedCards()).detail?.['batchCard']).toEqual({ batchId, workstreamId: beta });
-
-      inbox.answer(betaCard.id, { choice: 'Retry' });
       expect(stoppedCards()).toEqual([]);
+      expect(getInboxItem(h.store.db, betaCard.id)).toMatchObject({ state: 'OPEN' });
+      expect(getInboxItem(h.store.db, betaCard.id).options).toEqual(betaCard.options);
+    });
+
+    it('retires the conflict card when the only other stopped run is held, not failed', async () => {
+      const { batchId, alpha, beta } = await twoFailedInBatch();
+      h.commit('src/api/alpha.txt', 'alpha\ngamma\n');
+      const alphaCard = failedCard(alpha, batchId);
+      h.settle(beta, 'RUNNING');
+      h.state.write((w) => {
+        const card = raiseHeldCard(w, getWorkstreamRow(w.tx, beta), 'its step needs a call');
+        patchWorkstream(w, beta, null, {
+          nextAction: {
+            kind: 'held',
+            cause: HoldCause.Blocked,
+            inboxId: card.id,
+            providerSessionId: null,
+          },
+        });
+      });
+      h.settle(beta, WorkstreamState.Held);
+      h.shipper.shipWithout(batchId, alpha);
+      await h.jobs.idle();
+      h.only(stoppedCards());
+
+      inbox.answer(alphaCard.id, { choice: 'Retry' });
+      expect(stoppedCards()).toEqual([]);
+      expect(getWorkstream(h.store.db, beta).nextAction).toMatchObject({ kind: 'held' });
     });
 
     it('raises no card to answer when the run is retried while its revert is running', async () => {

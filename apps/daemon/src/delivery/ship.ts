@@ -2856,16 +2856,11 @@ export function createShipper(deps: ShipperDeps): Shipper {
       let card =
         offers && stateNow() === BatchState.Abandoned ? overtaken(BatchState.Abandoned) : stop;
       try {
-        // Nor does a Retry wait for this job: with every run it meant to leave out running again, there
-        // is nothing to ask, and it says so as a job that began after the Retry would. A card naming a
-        // revert stays answerable, as the only record of it.
+        // Nor does a Retry wait for this job: with the run it meant to leave out running again, there is
+        // nothing to ask, and it says so as a job that began after the Retry would. Another failed run
+        // keeps its own card. A card naming a revert stays answerable, as the only record of it.
         const run = getWorkstream(db, workstreamId);
-        if (
-          offers &&
-          kept() === null &&
-          !stillStopped(run) &&
-          !members(db, batchId).some((m) => stillStopped(m) && !leftOut(m))
-        ) {
+        if (offers && kept() === null && !stillStopped(run)) {
           if (silent) return;
           card = leftOutCards.notStarted(
             batch,

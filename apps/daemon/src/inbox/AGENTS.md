@@ -196,8 +196,8 @@
   run's `batchId`), and `resolveOverBatchCards` (`delivery/stale-cards.ts`, at start and on every `batch.updated`)
   closes it, and the batch's `branch_ready` and `batch_shipped` cards, once the batch is over; a FAILED batch's not-shipped card stays.
 - A stopped Ship without it's card (`left-out:<batchId>`) belongs to the batch. A taken Retry settles it
-  (`settleRetriedLeftOutCard`): kept while its run is failed or held, moved to another such run, else withdrawn; a
-  card holding a revert stays (`keptRevertOf`).
+  (`settleRetriedLeftOutCard`): kept while its own run is still stopped, else withdrawn (other failed runs keep their
+  own cards); a card holding a revert stays (`keptRevertOf`).
 - Three more cards close by themselves (`delivery/stale-cards.ts`). A review card (`Acceptance` or `Watchpoint`) goes to
   Resolved, with its reason, once its run's batch is `SHIPPED` for 24 hours (`SHIPPED_REVIEW_CARD_AGE_MS`, read from the
   batch's `updatedAt`) and its pull request merged or never existed, except a stored acceptance card that asks the builder to
