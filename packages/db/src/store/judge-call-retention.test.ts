@@ -47,6 +47,7 @@ function logCall(at: string, answer = 'block'): JudgeCallId {
       workstreamId: null,
       taskId: null,
       programKey: 'rm',
+      asked: { question: 'is it a limit?', options: ['block', 'allow'] },
     }),
   ).value;
 }
@@ -64,7 +65,7 @@ describe('clearJudgeCallInputsBefore', () => {
     const { cleared } = store.write((ctx) => clearJudgeCallInputsBefore(ctx, CUTOFF, 100)).value;
 
     expect(cleared).toBe(1);
-    expect(rowOf(old)).toEqual({ ...before, state: JUDGE_INPUT_CLEARED });
+    expect(rowOf(old)).toEqual({ ...before, state: JUDGE_INPUT_CLEARED, asked: null });
     expect(rowOf(young)?.state).toBe(STATE);
   });
 

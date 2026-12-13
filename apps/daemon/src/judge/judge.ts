@@ -10,6 +10,9 @@ import {
   type AskedDecision,
   JudgeDecision,
   isAskedDecision,
+  isReplayDecision,
+  type InboxItemId,
+  type ReplayQuestion,
   type JudgeCallId,
   type JudgeConfig,
   type JudgeOutcome,
@@ -116,6 +119,8 @@ export interface JudgeRequest {
   readonly taskId?: TaskId;
   /** The project the call is about, when the caller has it: only for finding its account, never logged. */
   readonly projectId?: ProjectId;
+  /** The Inbox item the question is about, logged so what the builder does with it can score the answer. */
+  readonly subject?: InboxItemId;
   readonly signal?: AbortSignal;
 }
 
@@ -374,6 +379,15 @@ function choiceOf(
     question: req.question,
     options: req.options,
     ...(req.criteria === undefined ? {} : { criteria: req.criteria }),
+  };
+}
+
+/** The choice a request asked, without what it sent about: that is the row's `state`. */
+function askedOf(req: JudgeRequest): ReplayQuestion {
+  return {
+    question: req.question,
+    options: [...req.options],
+    ...(req.criteria === undefined ? {} : { criteria: { ...req.criteria } }),
   };
 }
 
@@ -664,6 +678,9 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       readonly secondary?: boolean | undefined;
       readonly precedentId?: TrustPrecedentId | undefined;
       readonly programKey?: string | null | undefined;
+      /** The choice asked, kept with the row for a decision a replay scores. */
+      readonly asked?: ReplayQuestion | undefined;
+      readonly subject?: InboxItemId | undefined;
     },
     send: (transport: Transport) => Promise<T>,
     session: SessionQuestion<T>,
@@ -697,6 +714,8 @@ export function createJudge(deps: JudgeDeps): JudgeService {
             taskId: req.taskId ?? null,
             precedentId: fields.byPrecedent === true ? (req.precedentId ?? null) : null,
             programKey: req.programKey ?? null,
+            asked: req.asked ?? null,
+            subject: req.subject ?? null,
           }),
         );
       const fallback = (
@@ -903,6 +922,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
           req.criteria === undefined
             ? req.question
             : `${req.question}\nOptions:${optionsText(req)}`,
+        ...(isReplayDecision(req.decision) ? { asked: askedOf(req) } : {}),
       },
       (transport) => askModel({ ...transport, ...choiceOf(req) }),
       {

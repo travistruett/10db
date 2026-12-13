@@ -1,11 +1,13 @@
 import {
   JudgeDecision,
+  JudgeOutcome,
   mintId,
+  type InboxItemId,
   type JudgeCallDto,
   type JudgeCallsPageDto,
   type JudgeCallId,
-  type JudgeOutcome,
   type ProjectId,
+  type ReplayQuestion,
   type TaskId,
   type TrustPrecedentId,
   type WorkstreamId,
@@ -51,6 +53,59 @@ export interface JudgeCallInput {
   readonly precedentId?: TrustPrecedentId | null;
   /** The program the shell call runs (`trust/program-key.ts`). */
   readonly programKey?: string | null;
+  /** The question as asked, for a decision a replay can score. */
+  readonly asked?: ReplayQuestion | null;
+  /** The Inbox item the question was about. */
+  readonly subject?: InboxItemId | null;
+}
+
+/** A logged call that still holds what it sent, so it can be asked again. */
+export interface ReplayableCall {
+  readonly id: JudgeCallId;
+  readonly state: string;
+  readonly asked: ReplayQuestion;
+  readonly answer: string | null;
+  readonly outcome: JudgeOutcome;
+  readonly subject: InboxItemId | null;
+}
+
+/** The decision's calls that can be asked again, newest first. Input retention bounds how many there are. */
+export function listReplayableCalls(db: DbReader, decision: JudgeDecision): ReplayableCall[] {
+  return db
+    .select({
+      id: schema.judgeCalls.id,
+      state: schema.judgeCalls.state,
+      asked: schema.judgeCalls.asked,
+      answer: schema.judgeCalls.answer,
+      outcome: schema.judgeCalls.outcome,
+      subject: schema.judgeCalls.subject,
+    })
+    .from(schema.judgeCalls)
+    .where(
+      and(
+        eq(schema.judgeCalls.decision, decision),
+        isNotNull(schema.judgeCalls.asked),
+        ne(schema.judgeCalls.state, JUDGE_INPUT_CLEARED),
+      ),
+    )
+    .orderBy(desc(schema.judgeCalls.createdAt), desc(schema.judgeCalls.id))
+    .all()
+    .flatMap((row) => (row.asked === null ? [] : [{ ...row, asked: row.asked }]));
+}
+
+/** The builder chose other people than 10db routed this item's question to: that routing was wrong. */
+export function overrideRouteCalls(ctx: WriteContext, subject: InboxItemId): void {
+  ctx.tx
+    .update(schema.judgeCalls)
+    .set({ outcome: JudgeOutcome.Overridden })
+    .where(
+      and(
+        eq(schema.judgeCalls.subject, subject),
+        eq(schema.judgeCalls.decision, JudgeDecision.QuestionRoute),
+        eq(schema.judgeCalls.outcome, JudgeOutcome.Acted),
+      ),
+    )
+    .run();
 }
 
 /** Logs one call and answers its id, so the decision that acts on it can record what it did. */
@@ -306,7 +361,7 @@ export interface JudgeClearProgress {
 }
 
 /**
- * Clears the stored input (`state`) of up to `limit` calls made before `cutoff` (an ISO time), oldest first,
+ * Clears the stored input (`state` and `asked`) of up to `limit` calls made before `cutoff` (an ISO time), oldest first,
  * and answers how many. The rest of each row stays. A call already cleared is not counted again.
  *
  * `after` is the previous batch's answer: the walk starts at that creation time instead of the oldest row, so
@@ -335,7 +390,7 @@ export function clearJudgeCallInputsBefore(
   if (batch.length === 0) return { cleared: 0, after };
   const cleared = ctx.tx
     .update(schema.judgeCalls)
-    .set({ state: JUDGE_INPUT_CLEARED })
+    .set({ state: JUDGE_INPUT_CLEARED, asked: null })
     .where(
       inArray(
         schema.judgeCalls.id,
