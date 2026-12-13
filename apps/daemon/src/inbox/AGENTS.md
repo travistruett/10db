@@ -286,7 +286,3 @@
 - The nothing-built card is titled `Nothing was built: <task title>`; the review's blocker is the first line of its
   body, not the title. That card offers Change the Task and Drop It only: Park the task is answered for a live
   run's question (`park-answer.ts` skips an ended run), so a failed run's card does not carry it.
-- A project's hook card (`hook-approval.ts`) is one per project (fold key `project-hooks:<projectId>`, `refresh: true`),
-  so a later session rewrites it with the hooks waiting then. Allow All approves every runnable hook in its detail,
-  Allow Selected only the answer's `picks` that the detail holds, Not Now nothing; approvals are app settings
-  (`permissions/hook-approvals.ts`). No session waits on the card. Repo text reaches it through `repo-text.ts`.
