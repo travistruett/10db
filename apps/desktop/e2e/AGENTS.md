@@ -50,6 +50,26 @@ Two specs are not flows. They stay because only a real WebKit can fail them and 
 `window-csp.spec.ts` (the window's content policy stops an outside image and any connection but loopback and a
 tailnet name on 4319, and a script policy with no eval still highlights code) and `see-screen.spec.ts` (the screen a session draws is a real picture, not an empty canvas).
 
+## Notes on particular specs
+
+- `workbench.spec.ts` runs after `window-csp.spec.ts`, and ends by discarding its pass, because later specs read
+  Factory across projects.
+- The session flows are four files, split by flow so no one file sets a shard's floor (one file took about six
+  minutes on CI): `sessions-branch.spec.ts`, `sessions-plan.spec.ts`, `sessions-radar.spec.ts` (the Radar flow, from
+  a Check question to a report, its findings and a topic on a rhythm) and `sessions.spec.ts` run after
+  `see-screen.spec.ts` and before `stakeholder-questions.spec.ts`. Each adds its own projects and stands alone. They
+  share `scan-themes.ts` (`scan`, `scanModal`), `escape-menu.ts`, `session-rows.ts` and `session-fixtures.ts`; a new
+  session test goes in the file of its flow, and a file that nears three minutes is split again.
+- `sessions.spec.ts` ends by cancelling the task it started, because later specs read Factory across projects. Its
+  File as Tasks step is typed words, not a menu item. A script book names a task by title with `$task:<title>`.
+- `sessions-plan.spec.ts` cancels the runs it started (`POST /workstreams/:id/cancel`) before it archives, and
+  archives every plan session it leaves open; its `archive()` waits for the screen to leave the session.
+- `inbox.spec.ts` answers every card it left open when it ends, but its project `e2e-inbox` stays, so later specs
+  that read every project (Factory) see it.
+- **A flow that needs the desktop app** (a Preview's picks) uses `tauri-window.ts`, which stands in for Tauri's IPC:
+  it answers `daemon_connection` with the e2e daemon, records the commands the UI sends and emits the shell's
+  events. `workbench.spec.ts`'s pick test uses it, and `inbox.spec.ts`'s second window its `fakeTauriShell`.
+
 ## Rules for the specs
 
 - **No skipped flows.** A flow that is slow or flaky in WebKit is fixed at its cause, not skipped or retried. A
@@ -89,8 +109,9 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   resend too. `route.fetch` has no fixture and passes `maxRetries: 2` itself. `request-retries.test.ts` checks both.
 - **Specs on a worker share its daemon.** `first-run.spec.ts` is the first file of shard 1, so it is one of the
   first files the workers take and meets a daemon with no project: the first run shows only while the daemon has none. The Board shows the first project by name, so the project it makes,
-  `e2e-first-run`, sorts after `e2e`, which `loop.spec.ts` and the specs after it open. Every spec adds its own
-  project, and ends with nothing open that a later spec would read: Factory lists every project.
+  `e2e-first-run`, sorts after `e2e`, which `loop.spec.ts` (through `POST /projects`, before it opens the page) and
+  the specs after it open. Every spec adds its own project, and ends with nothing open that a later spec would read:
+  Factory lists every project.
 - **A keyboard drag's move and drop keys are sent again until they show.** dnd-kit's sensor listens for them only from a timer that the pick-up starts, so a key sent before the timer fires is lost (`loop.spec.ts`). The pick-up is handled on the card itself and is sent once.
 - **A reload or a page load waits for the write before it.** The Board moves a card before the daemon has the
   move, and a load cancels a request still on its way, so the spec waits for the write's response

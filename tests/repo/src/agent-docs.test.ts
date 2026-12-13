@@ -86,6 +86,15 @@ describe('agent instruction files', () => {
       .map((path) => `${path}: ${String(words(path))} words`);
     expect(over).toEqual([]);
   });
+
+  // These two span the most modules, so they stay an index plus what crosses modules: a module's own
+  // rules go in the note beside its code.
+  it('keeps the daemon and desktop AGENTS.md short', () => {
+    const over = ['apps/daemon/AGENTS.md', 'apps/desktop/AGENTS.md']
+      .map((path) => ({ path, bytes: Buffer.byteLength(readRepoFile(path)) }))
+      .filter(({ bytes }) => bytes >= 20_000);
+    expect(over).toEqual([]);
+  });
 });
 
 describe('subagents', () => {

@@ -102,7 +102,7 @@ function pageAnswerOf(db: DbReader, run: WorkstreamId | null): PageAnswer | null
 
 export interface PageScreens {
   readonly title: string;
-  /** What its QA step said in place of a story: nothing changed on screen, or no story can show it. */
+  /** What its QA step said in place of a story: nothing changed on screen, or the replay is waived. */
   readonly answer: PageAnswer | null;
   /** The page's pictures, oldest first. */
   readonly screens: readonly TaskScreenDto[];
@@ -138,7 +138,7 @@ export interface PictureNotes {
   }[];
   /** Routes of a task whose QA says nothing changed on screen; `differs`, when the comparison says otherwise. */
   readonly unchanged?: readonly { readonly route: string; readonly differs: boolean }[];
-  /** Routes of a task whose QA says no story can show the change, and none was replayed. */
+  /** Routes of a task whose QA waived the replay, and none was replayed. */
   readonly waived?: readonly { readonly route: string }[];
   /** A finished task's routes with no before and no replayed story, so no picture of them is posted. */
   readonly unproven?: readonly { readonly route: string; readonly why: string }[];
@@ -366,7 +366,7 @@ export function appNotReadyIn(pages: readonly PageScreens[]): boolean {
 }
 
 /**
- * What Slack says beside a task's pictures: QA's word that nothing changed or that no story can show it, the
+ * What Slack says beside a task's pictures: QA's word that nothing changed or that it waived the replay, the
  * changed routes with no recorded story, the routes with no before and why, the routes that look the same (and,
  * when nothing else is pictured, that the change was not), the steps of a story that were not shown, an app that
  * was not ready (once, unless `notReadySaid`), and any other page that did not settle.
@@ -613,7 +613,7 @@ export function noteLines(notes: PictureNotes): string[] {
       ? [`Not pictured, with no before and no verified replay: ${withWhy(unproven)}`]
       : []),
     ...(waived.length > 0
-      ? [`Replay waived on ${routes(waived)}: QA says no story can show this change`]
+      ? [`QA waived the replay on ${routes(waived)}; the QA step summary in 10db says why`]
       : []),
     ...(loading.size > 0
       ? [
