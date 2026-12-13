@@ -2113,6 +2113,7 @@ export function createPrWatch(input: {
           rootId: root.id,
           head: read.headSha,
           failing: cardChecks ?? failingChecks,
+          midRun: read.midRun ?? [],
           repairs: repairsOf({
             db: write.tx,
             root,

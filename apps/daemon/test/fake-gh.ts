@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { LandingProtection } from '@10db/contracts';
 import {
+  failuresMidRun,
   GhError,
   lastCheckFinishedAt,
   PrMergeable,
@@ -227,6 +228,7 @@ export class FakeGh implements Gh {
                   : null,
               mergeable: found.mergeable,
               ...summariseChecks(found.rollup),
+              midRun: failuresMidRun(found.rollup, found.pr.url),
             }
           : null;
       },

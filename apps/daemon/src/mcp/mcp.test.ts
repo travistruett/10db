@@ -1356,8 +1356,14 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
 
     // The builder's "File It as a Task" files it, and the asking task waits for it.
     inbox.answer(question.id, { choice: 'File It as a Task' });
-    expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 2);
-    expect(getTask(state.db, link.id).dependsOn).toHaveLength(1);
+    const tasks = listTasks(state.db, root.project.id);
+    expect(tasks).toHaveLength(tasksAtStart + 2);
+    const asked = tasks.find((t) => t.title === 'Recover the failed gate of the owner lane');
+    expect(getTask(state.db, link.id).dependsOn).toEqual([asked?.id]);
+    // The builder chose the wait, so no card tells them of it: the answered question leaves none open.
+    expect(listInbox(state.db, { states: [InboxState.Open], projectId: root.project.id })).toEqual(
+      [],
+    );
   });
 
   it('asks the builder, filing nothing, for a prerequisite that repeats a missing path its task names, or that the lane says is the builder’s', async () => {
