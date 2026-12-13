@@ -1,9 +1,9 @@
 import type { Box, Outline } from './change-crop';
 
 // The page the pictures browser draws a changed route's one image from (`PageCamera.drawHtml`: no script,
-// no reach, `data:` images only): the before over the after (side by side when the part shown is tall), a
-// label strip on each, the change outlined, and the caption above. A composite larger than one draw is scaled
-// down to fit it.
+// no reach, `data:` images only): the before over the after (side by side when the part shown is tall and
+// narrow), a label strip on each, the change outlined, and the caption above. A long page is shown as the rows
+// round its changes, a divider between them. A composite larger than one draw is scaled down to fit it.
 
 /** The largest draw the browser makes (`ScreenViewport`'s limits). */
 export const MAX_DRAW_WIDTH = 3840;
@@ -16,6 +16,10 @@ const GAP = 12;
 const LABEL_HEIGHT = 28;
 const CAPTION_HEIGHT = 44;
 const OUTLINE_GROW = 4;
+/** The space between two rows of a page, holding its divider. */
+const BAND_GAP = 16;
+/** The widest the two panels stand side by side: wider, and each is too small to read in a preview. */
+const SIDE_MAX_WIDTH = 1200;
 
 /** One side of the composite: the page's PNG as a `data:` URL, and its size. */
 export interface CompositeSide {
@@ -27,8 +31,8 @@ export interface CompositeSide {
 export interface CompositeInput {
   readonly before: CompositeSide;
   readonly after: CompositeSide;
-  /** The part of the page shown, and the changed boxes in it, in page pixels. */
-  readonly box: Box;
+  /** The rows of the page shown, of one width, and the changed boxes in them, in page pixels. */
+  readonly bands: readonly Box[];
   readonly outlines: readonly Outline[];
   readonly caption: string | null;
 }
@@ -46,61 +50,92 @@ const escapeHtml = (text: string): string =>
 const BRACKET_WIDTH = 6;
 const BRACKET_OFFSET = 9;
 
+/** A page's picture, held once for every row drawn from it. */
+const source = (id: string, side: CompositeSide): string =>
+  `<svg width="0" height="0" style="position:absolute"><defs><image id="${id}" href="${side.dataUrl}" width="${String(side.width)}" height="${String(side.height)}"/></defs></svg>`;
+
 /**
- * One labelled panel at (`left`, `top`): the strip, then the part of the page's picture, clipped, with its
- * outlines: solid on the after, dashed and faint on the before. An outline that covers much of the panel is a
- * bracket in the margin to its left, over its height.
+ * One labelled panel at (`left`, `top`): the strip, then each row of the page's picture (`picture`, a `source`)
+ * with its outlines: solid on the after, dashed and faint on the before. An outline that covers much of the
+ * panel is a bracket in the margin to its left, over its height.
  */
 function panel(
   label: string,
-  side: CompositeSide,
-  { box, outlines }: Pick<CompositeInput, 'box' | 'outlines'>,
+  picture: string,
+  { bands, outlines }: Pick<CompositeInput, 'bands' | 'outlines'>,
   left: number,
   top: number,
   solid: boolean,
 ): string {
   const colour = solid ? '#e11d48' : 'rgba(225,29,72,0.4)';
-  const rects = outlines
-    .filter((o) => !o.bracket)
-    .map(
-      (o) =>
-        `<div style="position:absolute;left:${String(o.x - box.x - OUTLINE_GROW)}px;top:${String(o.y - box.y - OUTLINE_GROW)}px;width:${String(o.width + 2 * OUTLINE_GROW)}px;height:${String(o.height + 2 * OUTLINE_GROW)}px;box-sizing:border-box;border:3px ${solid ? 'solid' : 'dashed'} ${colour}${solid ? ';box-shadow:0 0 0 1px #fff' : ''}"></div>`,
-    )
-    .join('');
-  const brackets = outlines
-    .filter((o) => o.bracket)
-    .map(
-      (o) =>
-        `<div style="position:absolute;left:${String(left - BRACKET_OFFSET)}px;top:${String(top + LABEL_HEIGHT + o.y - box.y)}px;width:${String(BRACKET_WIDTH)}px;height:${String(o.height)}px;background:${colour}"></div>`,
-    )
-    .join('');
+  const width = bandWidth(bands);
+  let y = top + LABEL_HEIGHT;
+  const rows = bands.map((band, i) => {
+    const divider =
+      i === 0
+        ? ''
+        : `<div style="position:absolute;left:${String(left)}px;top:${String(y + BAND_GAP / 2 - 1)}px;width:${String(width)}px;border-top:2px dashed #9ca3af"></div>`;
+    if (i > 0) y += BAND_GAP;
+    const within = outlines.filter((o) => o.y >= band.y && o.y < band.y + band.height);
+    const rects = within
+      .filter((o) => !o.bracket)
+      .map(
+        (o) =>
+          `<div style="position:absolute;left:${String(o.x - band.x - OUTLINE_GROW)}px;top:${String(o.y - band.y - OUTLINE_GROW)}px;width:${String(o.width + 2 * OUTLINE_GROW)}px;height:${String(o.height + 2 * OUTLINE_GROW)}px;box-sizing:border-box;border:3px ${solid ? 'solid' : 'dashed'} ${colour}${solid ? ';box-shadow:0 0 0 1px #fff' : ''}"></div>`,
+      )
+      .join('');
+    const brackets = within
+      .filter((o) => o.bracket)
+      .map(
+        (o) =>
+          `<div style="position:absolute;left:${String(left - BRACKET_OFFSET)}px;top:${String(y + o.y - band.y)}px;width:${String(BRACKET_WIDTH)}px;height:${String(o.height)}px;background:${colour}"></div>`,
+      )
+      .join('');
+    const row =
+      `<div style="position:absolute;left:${String(left)}px;top:${String(y)}px;width:${String(band.width)}px;height:${String(band.height)}px;overflow:hidden;background:repeating-linear-gradient(45deg,#e5e7eb,#e5e7eb 8px,#f3f4f6 8px,#f3f4f6 16px)">` +
+      `<svg width="${String(band.width)}" height="${String(band.height)}" viewBox="${String(band.x)} ${String(band.y)} ${String(band.width)} ${String(band.height)}" style="position:absolute;left:0;top:0;display:block"><use href="#${picture}"/></svg>` +
+      `${rects}</div>`;
+    y += band.height;
+    return `${divider}${row}${brackets}`;
+  });
   return (
-    `<div style="position:absolute;left:${String(left)}px;top:${String(top)}px;width:${String(box.width)}px;height:${String(LABEL_HEIGHT)}px;line-height:${String(LABEL_HEIGHT)}px;background:#1f2937;color:#fff;font:600 15px system-ui,sans-serif;text-indent:10px">${escapeHtml(label)}</div>` +
-    `<div style="position:absolute;left:${String(left)}px;top:${String(top + LABEL_HEIGHT)}px;width:${String(box.width)}px;height:${String(box.height)}px;overflow:hidden;background:repeating-linear-gradient(45deg,#e5e7eb,#e5e7eb 8px,#f3f4f6 8px,#f3f4f6 16px)">` +
-    `<img src="${side.dataUrl}" width="${String(side.width)}" height="${String(side.height)}" style="position:absolute;left:${String(-box.x)}px;top:${String(-box.y)}px;max-width:none;display:block" alt="">` +
-    `${rects}</div>${brackets}`
+    `<div style="position:absolute;left:${String(left)}px;top:${String(top)}px;width:${String(width)}px;height:${String(LABEL_HEIGHT)}px;line-height:${String(LABEL_HEIGHT)}px;background:#1f2937;color:#fff;font:600 15px system-ui,sans-serif;text-indent:10px">${escapeHtml(label)}</div>` +
+    rows.join('')
   );
 }
 
+const bandWidth = (bands: readonly Box[]): number => Math.max(0, ...bands.map((b) => b.width));
+
 /**
- * The composite's page and the viewport to draw it in. The part shown is stacked, before over after, unless it is
- * taller than wide, when the two sit side by side. The whole is scaled down to fit one draw and never up.
+ * The composite's page and the viewport to draw it in. The rows shown are stacked, before over after, unless they
+ * are taller than wide and narrow enough for the two to sit side by side. The whole is scaled down to fit one draw
+ * and never up.
  */
 export function compositeHtml(input: CompositeInput): CompositeDraw {
-  const { box, caption } = input;
-  const side = box.height > box.width;
+  const { bands, caption } = input;
+  const shownWidth = bandWidth(bands);
+  const shownHeight =
+    bands.reduce((sum, b) => sum + b.height, 0) + BAND_GAP * Math.max(0, bands.length - 1);
+  const side = shownHeight > shownWidth && 2 * shownWidth + GAP <= SIDE_MAX_WIDTH;
   const captionHeight = caption === null ? 0 : CAPTION_HEIGHT;
-  const contentWidth = side ? 2 * box.width + GAP : box.width;
-  const contentHeight = side ? LABEL_HEIGHT + box.height : 2 * (LABEL_HEIGHT + box.height) + GAP;
+  const contentWidth = side ? 2 * shownWidth + GAP : shownWidth;
+  const contentHeight = side ? LABEL_HEIGHT + shownHeight : 2 * (LABEL_HEIGHT + shownHeight) + GAP;
   const width = Math.max(MIN_DRAW, contentWidth + 2 * MARGIN);
   const height = Math.max(MIN_DRAW, captionHeight + contentHeight + 2 * MARGIN);
   const scale = Math.min(1, MAX_DRAW_WIDTH / width, MAX_DRAW_HEIGHT / height);
   const top = MARGIN + captionHeight;
-  const panels = side
-    ? panel('Before', input.before, input, MARGIN, top, false) +
-      panel('After', input.after, input, MARGIN + box.width + GAP, top, true)
-    : panel('Before', input.before, input, MARGIN, top, false) +
-      panel('After', input.after, input, MARGIN, top + LABEL_HEIGHT + box.height + GAP, true);
+  const panels =
+    source('before', input.before) +
+    source('after', input.after) +
+    panel('Before', 'before', input, MARGIN, top, false) +
+    panel(
+      'After',
+      'after',
+      input,
+      side ? MARGIN + shownWidth + GAP : MARGIN,
+      side ? top : top + LABEL_HEIGHT + shownHeight + GAP,
+      true,
+    );
   const captionHtml =
     caption === null
       ? ''

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planCrop, tidyOutlines, CROP_MIN_HEIGHT, CROP_MIN_WIDTH, CROP_PAD } from './change-crop';
+import { compositeHtml } from './composite-html';
 import { comparePages, type Cluster, type DecodedPicture } from './picture-diff';
 
 const cluster = (x: number, y: number, width: number, height: number): Cluster => ({
@@ -32,10 +33,20 @@ describe('what the image of a changed page shows', () => {
     expect(shifted.kind).toBe('viewport');
     expect(shifted.box).toEqual({ x: 0, y: 300 - CROP_PAD, width: 1440, height: 900 });
 
-    // Two spots far apart: the whole page, each outlined.
+    // Two spots far apart: the whole page, each outlined, and only the rows round them drawn.
     const apart = planCrop([cluster(100, 100, 64, 32), cluster(900, 3800, 64, 32)], tall, VIEWPORT);
     expect(apart.kind).toBe('page');
     expect(apart.outlines).toHaveLength(2);
+    expect(apart.bands).toEqual([
+      { x: 52, y: 0, width: 960, height: CROP_MIN_HEIGHT },
+      { x: 52, y: 3681, width: 960, height: CROP_MIN_HEIGHT },
+    ]);
+    // So it is drawn at full size, before over after; and two wide pages are never squeezed side by side.
+    const side = { dataUrl: 'data:image/png;base64,', width: 1440, height: 4000 };
+    const draw = (bands: typeof apart.bands) =>
+      compositeHtml({ before: side, after: side, bands, outlines: [], caption: null }).viewport;
+    expect(draw(apart.bands)).toEqual({ width: 984, height: 1204 });
+    expect(draw([{ x: 0, y: 0, width: 800, height: 900 }]).width).toBe(824);
 
     // A text change with no pixel cluster: the top of the page, nothing outlined.
     expect(planCrop([], tall, VIEWPORT)).toMatchObject({ kind: 'viewport', outlines: [] });

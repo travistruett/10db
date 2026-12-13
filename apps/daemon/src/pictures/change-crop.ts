@@ -21,6 +21,8 @@ export const CROP_MIN_HEIGHT = 270;
 const SHIFTED_SHARE = 0.5;
 /** A crop holding more of the page than this share is no crop: the page is shown whole. */
 const WHOLE_SHARE = 0.5;
+/** The narrowest rows of a long page, so the changes keep some of what is beside them. */
+const BAND_MIN_WIDTH = 720;
 
 /** A change to mark on the shown part: a box round it, or, when it covers much of that part, a bracket beside it. */
 export interface Outline extends Box {
@@ -41,7 +43,13 @@ const BRACKET_SHARE = 0.35;
 /** What the image shows: a `crop` of the clusters, the `viewport` where the change starts, or the `page` whole. */
 export interface CropPlan {
   readonly kind: 'crop' | 'viewport' | 'page';
+  /** The part of the page shown, top to bottom. */
   readonly box: Box;
+  /**
+   * The rows of `box` drawn, top to bottom, all of one left edge and width: `box` itself, or, when it is taller than
+   * the viewport, only the rows round the changes, so a long page is not shrunk to be shown.
+   */
+  readonly bands: readonly Box[];
   /** The changes to mark, in page coordinates and cut to the box, tidied (`tidyOutlines`). */
   readonly outlines: readonly Outline[];
 }
@@ -117,9 +125,43 @@ function grown(box: Box, width: number, height: number, canvas: Box): Box {
 }
 
 /**
+ * The rows of a page that hold its changed clusters, each with room above and below and at least a small crop's
+ * height, those that touch merged. They share one width: the clusters' span with the same room, never narrow.
+ */
+function bandsOf(clusters: readonly Cluster[], canvas: Box): Box[] {
+  const left = Math.max(0, Math.min(...clusters.map((c) => c.x)) - CROP_PAD);
+  const right = Math.min(canvas.width, Math.max(...clusters.map((c) => c.x + c.width)) + CROP_PAD);
+  const across = grown(
+    { x: left, y: 0, width: right - left, height: canvas.height },
+    BAND_MIN_WIDTH,
+    canvas.height,
+    canvas,
+  );
+  const rows = clusters
+    .map((c) => {
+      const y = Math.max(0, c.y - CROP_PAD);
+      const height = Math.min(canvas.height, c.y + c.height + CROP_PAD) - y;
+      return grown(
+        { x: across.x, y, width: across.width, height },
+        across.width,
+        CROP_MIN_HEIGHT,
+        canvas,
+      );
+    })
+    .sort((a, b) => a.y - b.y);
+  return rows.reduce<Box[]>((all, row) => {
+    const last = all.at(-1);
+    return last !== undefined && row.y <= last.y + last.height
+      ? [...all.slice(0, -1), union(last, row)]
+      : [...all, row];
+  }, []);
+}
+
+/**
  * What to show of a page of `canvas` size whose changed `clusters` were found: with none (the text changed,
  * not the pixels) the top of the page; with most of the page covered the viewport's worth starting just above
- * the first cluster; with the clusters' padded box a large part of the page the page whole; else that box.
+ * the first cluster; with the clusters' padded box a large part of the page the page whole; else that box. A crop
+ * or a page taller than the viewport is drawn as the rows round its changes.
  */
 export function planCrop(
   clusters: readonly Cluster[],
@@ -146,13 +188,13 @@ export function planCrop(
     );
   if (clusters.length === 0) {
     const box = window(0);
-    return { kind: 'viewport', box, outlines: [] };
+    return { kind: 'viewport', box, bands: [box], outlines: [] };
   }
   const covered = clusters.reduce((sum, c) => sum + area(c), 0) / area(canvas);
   const top = Math.min(...clusters.map((c) => c.y));
   if (covered > SHIFTED_SHARE) {
     const box = window(top - CROP_PAD);
-    return { kind: 'viewport', box, outlines: outlinesIn(box) };
+    return { kind: 'viewport', box, bands: [box], outlines: outlinesIn(box) };
   }
   const left = Math.min(...clusters.map((c) => c.x));
   const right = Math.max(...clusters.map((c) => c.x + c.width));
@@ -168,7 +210,16 @@ export function planCrop(
     CROP_MIN_HEIGHT,
     canvas,
   );
-  if (area(padded) / area(canvas) > WHOLE_SHARE)
-    return { kind: 'page', box: canvas, outlines: outlinesIn(canvas) };
-  return { kind: 'crop', box: padded, outlines: outlinesIn(padded, canvas) };
+  const whole = area(padded) / area(canvas) > WHOLE_SHARE;
+  const kind = whole ? 'page' : 'crop';
+  const shown = whole ? canvas : padded;
+  if (shown.height <= viewport.height)
+    return { kind, box: shown, bands: [shown], outlines: outlinesIn(shown, canvas) };
+  const bands = bandsOf(clusters, canvas);
+  return {
+    kind,
+    box: bands.reduce((all, band) => union(all, band)),
+    bands,
+    outlines: bands.flatMap((band) => outlinesIn(band, canvas)),
+  };
 }
