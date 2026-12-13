@@ -20,7 +20,12 @@ import { SandboxProfileError } from './profile';
 import { homeProtectedReads } from './protected-reads';
 import { createSetupDir, keepSetup, type KeptSetup, type SetupJudge } from './setup-dir';
 import type { SetupInput } from './setup-input';
-import { holdsSessionGround, setupReadRefusal, type SetupReadContext } from './setup-reads';
+import {
+  closableLaneGround,
+  holdsSessionGround,
+  setupReadRefusal,
+  type SetupReadContext,
+} from './setup-reads';
 
 let root: TempDir;
 let home: string;
@@ -29,11 +34,16 @@ let checkout: string;
 let filesRoot: string;
 let ctx: SetupReadContext;
 
-const judge: SetupJudge = {
-  refuse: (real) => setupReadRefusal(real, ctx),
-  holdsSessionGround: (real) => holdsSessionGround(real, ctx),
-  isCheckoutSecret: () => false,
-};
+/** The judge of a session that needs `needs`, read against the row's context. */
+function judgeNeeding(needs: readonly string[]): SetupJudge {
+  return {
+    refuse: (real) => setupReadRefusal(real, ctx),
+    holdsSessionGround: (real) => holdsSessionGround(real, ctx),
+    closableGround: (real) => closableLaneGround(real, ctx, needs),
+    isCheckoutSecret: () => false,
+  };
+}
+const judge = judgeNeeding([]);
 const UNNAMEABLE =
   "a path in it holds a character the sandbox profile can't take ([ ] * ? { } \\ or a line break)";
 
@@ -415,14 +425,71 @@ describe('keepSetup and createSetupDir', () => {
         },
       },
       {
-        name: 'a refused real directory in the root opens the passing folders one by one',
+        name: 'a lane-writable folder in the root is denied whole and the root opens whole',
         make: () => {
           const s = builderSkill('s');
           const bad = builderSkill('bad');
           ctx = { ...ctx, laneWritable: [...ctx.laneWritable, join(home, '.claude/skills/bad')] };
           return {
             setup: input({ skills: [s, bad] }),
-            expected: { keptSkills: [s], reads: [join(home, '.claude/skills/s')] },
+            expected: {
+              keptSkills: [s],
+              reads: [join(home, '.claude/skills')],
+              secretFiles: [join(home, '.claude/skills/bad')],
+            },
+          };
+        },
+      },
+      {
+        name: "200 skills and another project's checkout directly in the root open the root whole",
+        make: () => {
+          const skills = Array.from({ length: 200 }, (_, i) => builderSkill(`s${String(i)}`));
+          const proj = join(home, '.claude/skills/proj');
+          mkdirSync(join(proj, '.git'), { recursive: true });
+          writeFileSync(join(proj, 'README'), 'x');
+          writeFileSync(join(proj, '.env'), 'TOKEN=x');
+          ctx = { ...ctx, laneWritable: [...ctx.laneWritable, proj] };
+          return {
+            setup: input({ skills }),
+            expected: {
+              keptSkills: skills,
+              reads: [join(home, '.claude/skills')],
+              secretFiles: [proj],
+            },
+          };
+        },
+      },
+      {
+        name: "a checkout holding the session's git common dir keeps the root folder by folder",
+        make: () => {
+          const s = builderSkill('s');
+          const t = builderSkill('t');
+          const proj = join(home, '.claude/skills/proj');
+          mkdirSync(join(proj, '.git'), { recursive: true });
+          writeFileSync(join(proj, 'README'), 'x');
+          ctx = { ...ctx, laneWritable: [...ctx.laneWritable, proj] };
+          return {
+            setup: input({ skills: [s, t] }),
+            judge: judgeNeeding([join(proj, '.git')]),
+            expected: {
+              keptSkills: [s, t],
+              reads: [join(home, '.claude/skills/s'), join(home, '.claude/skills/t')],
+              secretFiles: [],
+            },
+          };
+        },
+      },
+      {
+        name: 'a folder in the root that holds a secrets file keeps the root folder by folder',
+        make: () => {
+          const s = builderSkill('s');
+          const held = join(home, '.claude/skills/held');
+          mkdirSync(held);
+          writeFileSync(join(held, 'key'), 'x');
+          ctx = { ...ctx, secretFiles: [join(held, 'key')] };
+          return {
+            setup: input({ skills: [s] }),
+            expected: { keptSkills: [s], reads: [join(home, '.claude/skills/s')], secretFiles: [] },
           };
         },
       },

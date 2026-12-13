@@ -84,6 +84,23 @@ export function setupReadRefusal(real: string, ctx: SetupReadContext): string | 
   return null;
 }
 
+/**
+ * Whether a folder refused only because it lies in or holds ground a lane writes (a registered checkout)
+ * can be denied whole, so the setup root holding it still opens whole: nothing the session reads (`needs`,
+ * every path real) is, lies in or holds it. A folder refused for anything else never can.
+ */
+export function closableLaneGround(
+  real: string,
+  ctx: SetupReadContext,
+  needs: readonly string[],
+): boolean {
+  return (
+    setupReadRefusal(real, ctx) !== null &&
+    setupReadRefusal(real, { ...ctx, laneWritable: [] }) === null &&
+    !needs.some((need) => isEqualOrUnder(need, real) || isEqualOrUnder(real, need))
+  );
+}
+
 /** Sorted and deduplicated, with every path that lies under another left out. */
 export function collapseReads(paths: readonly string[]): string[] {
   const sorted = [...new Set(paths)].sort();
