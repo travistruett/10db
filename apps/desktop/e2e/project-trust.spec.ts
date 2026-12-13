@@ -373,15 +373,22 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   expect(filed.description).toContain('`acme/model-b`');
 });
 
+/** What a sandboxed session starts with, as `seed-hook-card.ts` prints it. */
+const SessionHooks = z.object({
+  hooks: z.unknown(),
+  leftOut: z.array(z.object({ what: z.string(), why: z.string() })),
+});
+
 // The repo's hooks wait on one card per project, shown in the project's chat: each hook by event and matcher
 // with what it runs on expand, the guard's events apart with no tick, and Allow All closes it. A repo left
-// with only a hook on a guard's event gets the card with nothing to allow, and Got It closes it. A sandboxed
+// with only a hook on a guard's event gets the card with nothing to allow, and Got It closes it. Keep Off
+// Until Changed keeps a hook out of later sessions with no card, until Trust's Ask Again. A sandboxed
 // session's start raises the card; this daemon runs no sandbox, so `apps/daemon/scripts/seed-hook-card.ts`
 // runs that start's rule on the same checkout.
 test("a chat shows the project's hook card, Allow All closes it, Trust revokes it, and a hook that can't run is told once", async ({
   page,
   request,
-}) => {
+}, testInfo) => {
   const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
   const checkout = join(E2E_DIR, 'hook-card-repo');
   const projectId = await createProject(request, 'hook-card', undefined, {
@@ -392,8 +399,9 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
       },
     }),
   });
-  const startSandboxedSession = (): void => {
-    execFileSync(
+  /** Starts a sandboxed session's hooks on the checkout, and answers what that session would start with. */
+  const startSandboxedSession = () => {
+    const out = execFileSync(
       'pnpm',
       [
         'exec',
@@ -402,8 +410,13 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
         resolve(E2E_DATA, '10db.sqlite'),
         JSON.stringify({ projectId, checkout }),
       ],
-      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+      {
+        cwd: resolve(import.meta.dirname, '../../daemon'),
+        stdio: ['ignore', 'pipe', 'inherit'],
+        encoding: 'utf8',
+      },
     );
+    return SessionHooks.parse(JSON.parse(out.trim().split('\n').at(-1) ?? 'null'));
   };
   startSandboxedSession();
   const created = await request.post(`${daemonUrl}/chats`, {
@@ -466,6 +479,55 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   await expect(card.getByText('npx prettier --write .')).toBeVisible();
   await expect(card.getByRole('checkbox')).toHaveCount(0);
   await card.getByRole('radio', { name: /Got It/ }).click();
+  await card.getByRole('button', { name: 'Send Answer' }).click();
+  await expect(card).toHaveCount(0);
+
+  // Keep Off Until Changed: the ticked hook stays out of the next sessions, and its card stops coming back.
+  const quiet = 'echo kept-off >> .hook-log';
+  writeFileSync(
+    join(checkout, '.claude', 'settings.json'),
+    JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: quiet }] }] } }),
+  );
+  expect(startSandboxedSession().hooks).toBeNull();
+  await page.goto(`/sessions?chat=${chatId}`);
+  await expect(card.getByText("Run the repo's hook in this project's sessions?")).toBeVisible();
+  await expect(card.getByText(/Keep Off Until Changed keeps the ticked hooks/)).toBeVisible();
+  await card.getByRole('button', { name: /^Stop/ }).click();
+  await expect(card.getByText(quiet)).toBeVisible();
+  await card.getByRole('radio', { name: /Keep Off Until Changed/ }).click();
+  const send = card.getByRole('button', { name: 'Send Answer' });
+  // It keeps off only ticked hooks, so with none ticked it waits.
+  await card.getByRole('checkbox', { name: 'Run Stop' }).uncheck();
+  await expect(send).toBeDisabled();
+  await card.getByRole('checkbox', { name: 'Run Stop' }).check();
+  await page.screenshot({ path: testInfo.outputPath('keep-off-card.png') });
+  await send.click();
+  await expect(card).toHaveCount(0);
+
+  const keptOff = startSandboxedSession();
+  expect(keptOff.hooks).toBeNull();
+  expect(keptOff.leftOut.map((item) => item.why)).toEqual([
+    'kept off until it changes (Settings › Trust)',
+  ]);
+  await page.reload();
+  await expect(page.getByText("Run the repo's hook in this project's sessions?")).toHaveCount(0);
+
+  // This Project › Trust lists it under Kept Off; Ask Again clears only that and approves nothing.
+  await page.goto('/settings/project-trust');
+  const askAgain = main.getByRole('button', { name: 'Ask again about Stop' });
+  await expect(main.getByText('Kept Off', { exact: true })).toBeVisible();
+  await expect(main.getByText(quiet)).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('kept-off-trust.png'), fullPage: true });
+  await askAgain.click();
+  await expect(askAgain).toHaveCount(0);
+  await expect(main.getByText('Kept Off', { exact: true })).toHaveCount(0);
+  await expect(main.getByText('Repo Hooks')).toHaveCount(0);
+
+  // The next session asks about it again, and still runs it only once approved.
+  expect(startSandboxedSession().hooks).toBeNull();
+  await page.goto(`/sessions?chat=${chatId}`);
+  await expect(card.getByText("Run the repo's hook in this project's sessions?")).toBeVisible();
+  await card.getByRole('radio', { name: /Not Now/ }).click();
   await card.getByRole('button', { name: 'Send Answer' }).click();
   await expect(card).toHaveCount(0);
 

@@ -1150,6 +1150,14 @@ export function createApp(deps: ApiDeps) {
         ),
       ),
     )
+    .delete('/projects/:projectId/kept-off-hooks/:hash', async (c) =>
+      c.json(
+        await deps.services.askAgainHook(
+          ProjectId.parse(c.req.param('projectId')),
+          HookHash.parse(c.req.param('hash')),
+        ),
+      ),
+    )
     .get('/projects/:projectId/trust-grants', (c) =>
       c.json(deps.services.trustGrants(ProjectId.parse(c.req.param('projectId')))),
     )

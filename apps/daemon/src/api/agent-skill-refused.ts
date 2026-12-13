@@ -100,6 +100,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'PUT /projects/:projectId/repo-mcp-servers/:name',
   'POST /projects/:projectId/mcp-servers/review',
   'DELETE /projects/:projectId/hook-approvals/:hash',
+  'DELETE /projects/:projectId/kept-off-hooks/:hash',
   'GET /projects/:projectId/trust-grants',
   'DELETE /projects/:projectId/trust-grants/:grantId',
   // The judge's precedents, and answering its question as the builder.

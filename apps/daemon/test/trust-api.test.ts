@@ -7,6 +7,7 @@ import {
   AccountDto,
   JudgeKind,
   LiveSystemsDto,
+  mintId,
   ProjectDto,
   ProjectTrustDto,
   TRUST_DEFAULTS,
@@ -19,7 +20,7 @@ import { insertTrustGrant } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
-import { approveHooks, hookApprovals } from '../src/permissions';
+import { approveHooks, hookApprovals, keepHooksOff, keptOffHooks } from '../src/permissions';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
@@ -387,6 +388,52 @@ describe("a project's grants over HTTP", () => {
     expect((await send('DELETE', `/projects/${one.id}/hook-approvals/${stop.hash}`)).status).toBe(
       404,
     );
+  });
+
+  it('lists kept-off hooks and asks again about one, approving nothing, in that project alone', async () => {
+    const one = await project(repo.path, 'one');
+    const two = await project(other.path, 'two');
+    const hook = (hash: string, shown: string) => ({
+      hash,
+      event: 'Stop',
+      matcher: '',
+      type: 'command',
+      shown,
+      owned: false,
+    });
+    const quiet = hook('c'.repeat(64), 'echo quiet');
+    const both = hook('d'.repeat(64), 'echo both');
+    daemon.state.write((ctx) => {
+      // Only a hand-edited store holds a hook both approved and kept off.
+      approveHooks(ctx, one.id, [both]);
+      keepHooksOff(ctx, one.id, [quiet, both]);
+      keepHooksOff(ctx, two.id, [quiet]);
+    });
+    expect((await projectTrust(one.id, 'GET')).keptOffHooks).toEqual([
+      { hash: quiet.hash, event: 'Stop', matcher: '', summary: 'echo quiet', approved: false },
+      { hash: both.hash, event: 'Stop', matcher: '', summary: 'echo both', approved: true },
+    ]);
+    const askAgain = (id: string, hash: string) =>
+      send('DELETE', `/projects/${id}/kept-off-hooks/${hash}`);
+    const keptOff = (id: ProjectDto['id']) => [...keptOffHooks(daemon.state.db, id).keys()];
+
+    const cleared = await askAgain(one.id, quiet.hash);
+    expect(cleared.status).toBe(200);
+    expect(ProjectTrustDto.parse(await cleared.json()).keptOffHooks.map((h) => h.hash)).toEqual([
+      both.hash,
+    ]);
+    expect(keptOff(two.id)).toEqual([quiet.hash]);
+    expect([...hookApprovals(daemon.state.db, one.id).keys()]).toEqual([both.hash]);
+    expect((await askAgain(one.id, quiet.hash)).status).toBe(404);
+    expect((await askAgain(mintId('Project'), quiet.hash)).status).toBe(404);
+
+    // While the same hook is approved, clearing the refusal would run it unasked.
+    expect((await askAgain(one.id, both.hash)).status).toBe(409);
+    expect(keptOff(one.id)).toEqual([both.hash]);
+    await send('DELETE', `/projects/${one.id}/hook-approvals/${both.hash}`);
+    expect((await askAgain(one.id, both.hash)).status).toBe(200);
+    expect(keptOff(one.id)).toEqual([]);
+    expect([...hookApprovals(daemon.state.db, one.id).keys()]).toEqual([]);
   });
 
   it("trust settings say whether 10db's judge is ready", async () => {

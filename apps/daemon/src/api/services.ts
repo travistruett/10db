@@ -1271,6 +1271,12 @@ export interface ApiServices extends PlanRecordServices {
    * hook out and asks again; throws NotFoundError when the hash is not approved there.
    */
   revokeProjectHook(projectId: ProjectId, hash: HookHash): Promise<ProjectTrustDto>;
+  /**
+   * Clears the builder's choice to keep one of the project's hooks off, so its next sandboxed session asks
+   * about it again; it approves nothing. Throws NotFoundError when the hash is not kept off there, and
+   * ConflictError while the same hook is approved.
+   */
+  askAgainHook(projectId: ProjectId, hash: HookHash): Promise<ProjectTrustDto>;
   /** The hosts, cloud profiles and namespaces the judge treats as live in a project; throws NotFoundError. */
   liveSystems(projectId: ProjectId): LiveSystemsDto;
   /** Replaces them, trimmed and without duplicates; read when each session starts. */

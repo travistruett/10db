@@ -35,15 +35,20 @@ export function hookApprovals(
   return new Map(Object.entries(parsed.data));
 }
 
-/** Approves these exact hooks in the project, beside the ones approved before. */
+/**
+ * Approves these exact hooks in the project, beside the ones approved before. A hook kept off there stays
+ * unapproved: only Ask Again clears a refusal, and no answer turns one into an approval.
+ */
 export function approveHooks(
   ctx: WriteContext,
   projectId: ProjectId,
   reviews: readonly HookReview[],
 ): void {
-  if (reviews.length === 0) return;
+  const keptOff = keptOffHooks(ctx.tx, projectId);
+  const approving = reviews.filter((review) => !keptOff.has(review.hash));
+  if (approving.length === 0) return;
   const approvals: Record<string, Json> = Object.fromEntries(hookApprovals(ctx.tx, projectId));
-  for (const review of reviews) {
+  for (const review of approving) {
     approvals[review.hash] = {
       event: review.event,
       matcher: review.matcher,
@@ -102,4 +107,72 @@ export function revokeHook(ctx: WriteContext, projectId: ProjectId, hash: HookHa
   );
   setAppSetting(ctx, hookApprovalsSetting(projectId), kept);
   return true;
+}
+
+const hookRefusalsSetting = (projectId: ProjectId): string => `trust.hook-refusals.${projectId}`;
+
+/**
+ * The hooks the builder chose to keep off in a project until they change, by hash, with what the card showed.
+ * A kept-off hook never runs there, approved or not, and raises no card. A stored value that is not the shape
+ * is no refusals, so the hooks are asked about again and never run unasked, and `onInvalid` is told.
+ */
+export function keptOffHooks(
+  db: DbReader,
+  projectId: ProjectId,
+  onInvalid?: (stored: unknown) => void,
+): ReadonlyMap<string, ApprovedHook> {
+  const stored = getAppSetting(db, hookRefusalsSetting(projectId));
+  if (stored === undefined) return new Map();
+  const parsed = StoredHookApprovals.safeParse(stored);
+  if (!parsed.success) {
+    onInvalid?.(stored);
+    return new Map();
+  }
+  return new Map(Object.entries(parsed.data));
+}
+
+/** Keeps these exact hooks off in the project until they change, beside the ones kept off before. */
+export function keepHooksOff(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  reviews: readonly HookReview[],
+): void {
+  if (reviews.length === 0) return;
+  const refusals: Record<string, Json> = Object.fromEntries(keptOffHooks(ctx.tx, projectId));
+  for (const review of reviews) {
+    refusals[review.hash] = {
+      event: review.event,
+      matcher: review.matcher,
+      summary: review.shown,
+    };
+  }
+  setAppSetting(ctx, hookRefusalsSetting(projectId), refusals);
+}
+
+/** What Ask Again did: cleared the refusal, found none, or refused while the hook is approved too. */
+export const AskAgainOutcome = {
+  Removed: 'removed',
+  Missing: 'missing',
+  Approved: 'approved',
+} as const;
+export type AskAgainOutcome = (typeof AskAgainOutcome)[keyof typeof AskAgainOutcome];
+
+/**
+ * Clears one hook's refusal in the project, so its next sandboxed session asks about it again; it approves
+ * nothing. While the same hook is approved it clears nothing, since the approval would then run it unasked:
+ * the approval is removed first.
+ */
+export function askAgainHook(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  hash: HookHash,
+): AskAgainOutcome {
+  const refused = keptOffHooks(ctx.tx, projectId);
+  if (!refused.has(hash)) return AskAgainOutcome.Missing;
+  if (hookApprovals(ctx.tx, projectId).has(hash)) return AskAgainOutcome.Approved;
+  const kept: Record<string, Json> = Object.fromEntries(
+    [...refused].filter(([key]) => key !== hash),
+  );
+  setAppSetting(ctx, hookRefusalsSetting(projectId), kept);
+  return AskAgainOutcome.Removed;
 }

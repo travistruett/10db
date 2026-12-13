@@ -121,6 +121,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"planning","kind":"row","label":"Size Limit for Small Proposals","description":"The longest proposal filed to the Icebox without a card."},
   {"section":"project-trust","kind":"card","label":"Allowed in This Project","description":"Lines you allowed from now on."},
   {"section":"project-trust","kind":"card","label":"Judge","description":"What decides a new task's routine calls on each account."},
+  {"section":"project-trust","kind":"card","label":"Kept Off","description":"Repo hooks you kept off until they change. They don't run in this project's sandboxed sessions, and their card doesn't come back. Ask Again brings the card back at the next session; it runs nothing."},
   {"section":"project-trust","kind":"card","label":"Not Routine","description":"Kinds you kept skipping or removed. Approve makes one routine again."},
   {"kind":"card","label":"Production","description":"Places lanes may read; the judge refuses any write to them.","section":"project-trust"},
   {"section":"project-trust","kind":"card","label":"Repo Hooks","description":"From this project's .claude/settings.json, as you approved them. Remove one and its next session leaves it out and asks again."},

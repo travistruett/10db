@@ -10,7 +10,8 @@ import { readProjectHooks } from '../src/sessions';
  * Does what a sandboxed Claude session's start does with the hooks its checkout's `.claude/settings.json`
  * declares: the project's hook card is raised, rewritten or left alone by the same rule. The e2e daemon runs no
  * sandbox, so no session of its own raises the card; the rows are written straight into the database file of a
- * daemon that is idle. Usage: seed-hook-card.ts <database> <json>
+ * daemon that is idle. It prints the session's hooks setting and what it left out. Usage: seed-hook-card.ts
+ * <database> <json>
  */
 const Seed = z.object({ projectId: ProjectId, checkout: z.string().min(1) });
 
@@ -22,7 +23,7 @@ const read = readProjectHooks(seed.checkout);
 if (read.problem !== null) throw new Error(read.problem);
 if (read.hooks.length === 0) throw new Error('the checkout declares no hooks');
 const store = createStore(openDatabase(databasePath));
-projectHooksForSession({
+const session = projectHooksForSession({
   db: store.db,
   inbox: createInboxService({
     state: createStateStore(store, createEventBus()),
@@ -32,3 +33,5 @@ projectHooksForSession({
   checkout: seed.checkout,
   harness: Provider.Claude,
 });
+// What the session would start with, its hooks setting and what it left out, as the last line of output.
+process.stdout.write(`${JSON.stringify(session)}\n`);

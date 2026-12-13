@@ -36,11 +36,29 @@ export const ApprovedHookDto = z.object({
 });
 export type ApprovedHookDto = z.infer<typeof ApprovedHookDto>;
 
+/**
+ * A hook the builder chose to keep off in a project until it changes, as Settings › Trust lists it. It never
+ * runs there while kept off, approved or not.
+ */
+export const KeptOffHookDto = z.object({
+  hash: HookHash,
+  event: z.string(),
+  /** The group's matcher; empty when the group had none. */
+  matcher: z.string(),
+  /** The whole hook as its card showed it when kept off. */
+  summary: z.string(),
+  /** The same hook is approved too: its approval must be removed before Ask Again. */
+  approved: z.boolean(),
+});
+export type KeptOffHookDto = z.infer<typeof KeptOffHookDto>;
+
 /** The options on a project's hook approval card. */
 export const HookApprovalChoice = {
   AllowAll: 'allow-all',
   AllowSelected: 'allow-selected',
   NotNow: 'not-now',
+  /** The ticked hooks stay off in this project's sandboxed sessions, and stop asking, until one changes. */
+  KeepOff: 'keep-off-until-changed',
   /** The one answer of a card that lists only hooks no answer can run: the builder has seen them. */
   Acknowledge: 'acknowledge',
 } as const;

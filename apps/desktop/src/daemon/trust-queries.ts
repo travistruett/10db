@@ -176,6 +176,28 @@ export function useRevokeHook(projectId: ProjectId) {
   });
 }
 
+/**
+ * Clears the choice to keep one hook off, so the project's next session asks about it again; it approves
+ * nothing. The answer is the project's trust as it stands after it.
+ */
+export function useAskAgainHook(projectId: ProjectId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (hash: HookHash) =>
+      readJson(
+        await client.projects[':projectId']['kept-off-hooks'][':hash'].$delete({
+          param: { projectId, hash },
+        }),
+        ProjectTrustDto,
+      ),
+    onSuccess: (trust) => {
+      queryClient.setQueryData(trustKeys.project(projectId), trust);
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: trustKeys.project(projectId) }),
+  });
+}
+
 /** The hosts, cloud profiles and namespaces the judge treats as live in a project. */
 export function useLiveSystems(projectId: ProjectId) {
   const { client } = useDaemon();

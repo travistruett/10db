@@ -20,6 +20,7 @@ import { queryKeys, useAnswerInbox, useSystemCheck } from '../../daemon/queries'
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useNow } from '../../shell/relative';
 import { cardAnswer, recommended, startingNote } from './card-answer';
+import { KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from './hook-approval';
 import { InboxEmpty } from './inbox-empty';
 import { InboxRowList } from './inbox-row-list';
 import {
@@ -227,6 +228,11 @@ export function OpenInbox({
     const picked = effectiveChoice;
     if (picked === null || !selected.options.some((o) => o.label === picked)) {
       patch(key, { error: 'Choose an option first (1–5).' });
+      return;
+    }
+    // Enter reaches here past the disabled Send Answer.
+    if (keepOffNeedsPick(selected, picked)) {
+      patch(key, { error: KEEP_OFF_NEEDS_PICK });
       return;
     }
     const body = cardAnswer(selected, picked, note, recording);
