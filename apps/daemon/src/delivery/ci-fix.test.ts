@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BatchDto, RequiredCheckJobDto, TaskId } from '@10db/contracts';
 import { getBatch, getTask, listBatches, listTasks, listWorkstreams } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { pathOf, shipped } from '../../test/delivery-worlds';
 import { ManualClock } from '../clock';
@@ -116,6 +116,46 @@ describe('a required check that fails once on a head', () => {
     expect(fixBatches(root)).toHaveLength(1);
     expect(checksCards()).toHaveLength(1);
     expect(h.gh.reruns).toEqual(['1']);
+  });
+
+  it('is run again and fixed, never merged, while the builder is told a later run passed it', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    // GitHub's read as the shared query gives it when a later run passed every failure it lists.
+    const read = h.gh.watchPullRequests.bind(h.gh);
+    vi.spyOn(h.gh, 'watchPullRequests').mockImplementation(async (input) => {
+      const found = await read(input);
+      return new Map(
+        [...found].map(([url, one]) => [
+          url,
+          'error' in one || one.status === null
+            ? one
+            : {
+                ...one,
+                status: { ...one.status, report: { checks: 'passing', failingChecks: [] } },
+              },
+        ]),
+      );
+    });
+    fails(prUrl, job('build'));
+    rollup(prUrl, 'FAILURE');
+    const w = watcher();
+
+    await begin(w);
+    expect(h.gh.reruns).toEqual(['1']);
+    expect(getBatch(h.store.db, root.id).pr).toMatchObject({
+      checks: 'passing',
+      failingChecks: [],
+    });
+
+    fails(prUrl, job('build', '78'));
+    h.gh.setJobLog('78', { kind: 'ready', log: 'boom\n' });
+    await round(w);
+    expect(fixBatches(root)).toHaveLength(1);
+    expect(h.gh.reruns).toEqual(['1']);
+    expect(h.gh.merged).toEqual([]);
+    // Only what the builder reads follows the report: no card names a failure they are told passed.
+    expect(checksCards()).toEqual([]);
   });
 
   it('that passes on the rerun is a flaky check named with its head, and is never run again', async () => {

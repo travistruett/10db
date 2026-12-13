@@ -526,10 +526,12 @@ export function createPrWatch(input: {
         batch,
         `GitHub has no pull request at ${batch.prUrl ?? '(none)'} that gh can see. It, or its repository, may be deleted or closed to gh's account.`,
       );
+    // What is stored is what the builder reads; every decision below reads `read` itself.
+    const { checks, failingChecks } = read.report ?? read;
     return {
       state: STATE_OF[read.state],
-      checks: read.checks,
-      failingChecks: read.failingChecks,
+      checks,
+      failingChecks,
       checkedAt: now(),
       unknownReason: null,
     };
@@ -547,6 +549,8 @@ export function createPrWatch(input: {
     cards = true,
     /** The failing checks the card names; empty when the base's card covers every one. */
     cardChecks: readonly FailingCheckDto[] = next.failingChecks,
+    /** A later run passed every failure GitHub lists, so none stands even while checks run. */
+    recovered = false,
   ): void {
     // A merge is final: a failed or empty read after it never takes the batch back to the watched list.
     if (
@@ -582,6 +586,7 @@ export function createPrWatch(input: {
       (next.state === PullRequestState.Merged ||
         next.state === PullRequestState.Closed ||
         next.checks === PullRequestChecks.Passing ||
+        recovered ||
         // Right after a push GitHub can list no checks until the new runs appear, so one read of
         // none is not enough to say the failing checks are gone.
         (next.checks === PullRequestChecks.None && wasChecks === PullRequestChecks.None))
@@ -2010,12 +2015,13 @@ export function createPrWatch(input: {
         behindUnread.set(root.id, (behindUnread.get(root.id) ?? 0) + 1);
       else behindUnread.delete(root.id);
       answered = true;
+      const recovered = read?.report !== undefined && read.report.checks !== 'failing';
       // A pass's pull request, while the pass holds its tasks or in a local project, is only
       // recorded: nothing below runs for it.
       const passId = watchedAsPass(ctx.state.db, root);
       if (passId !== null) {
         ctx.state.write((write) => {
-          recordPassPullRequest(write, root, passId, answer(root, read));
+          recordPassPullRequest(write, root, passId, answer(root, read), recovered);
           storePassRequired(write, root.id, read, found.required);
         });
         // A local project's settled pass: one stacked on it follows its record's merge or close.
@@ -2072,7 +2078,9 @@ export function createPrWatch(input: {
             signal,
           });
           if (base !== null) {
-            const own = read.failingChecks.filter((c) => !base.has(c.name));
+            // The card's list alone, so it names what the builder is told fails.
+            const { failingChecks } = read.report ?? read;
+            const own = failingChecks.filter((c) => !base.has(c.name));
             // The base's card covers a failure all the base's only when 10db follows the base for this
             // pull request: a fix-capable watch, a required check, no queue, no conflict.
             const covered =
@@ -2082,8 +2090,8 @@ export function createPrWatch(input: {
               read.mergeBlocked !== MergeBlocked.Conflicts &&
               read.mergeable !== PrMergeable.Conflicting &&
               required?.state === 'failing' &&
-              read.failingChecks.every((c) => required.failing.some((job) => job.name === c.name));
-            cardChecks = own.length > 0 ? own : covered ? [] : read.failingChecks;
+              failingChecks.every((c) => required.failing.some((job) => job.name === c.name));
+            cardChecks = own.length > 0 ? own : covered ? [] : failingChecks;
           }
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -2092,11 +2100,13 @@ export function createPrWatch(input: {
       }
       // An empty list holds the card back: it is raised if the rerun fails again.
       if (held.size > 0)
-        cardChecks = (cardChecks ?? read?.failingChecks ?? []).filter((c) => !held.has(c.name));
+        cardChecks = (cardChecks ?? (read?.report ?? read)?.failingChecks ?? []).filter(
+          (c) => !held.has(c.name),
+        );
       const landings = await mergedLandings(root, read, mergedRequired);
       ctx.state.write((write) => {
         for (const batch of members) {
-          record(write, batch, answer(batch, read), batch.id === root.id, cardChecks);
+          record(write, batch, answer(batch, read), batch.id === root.id, cardChecks, recovered);
           followConflict(write, batch, read);
         }
         if (read !== null) storeRequired(write, root, read, required, queue);
