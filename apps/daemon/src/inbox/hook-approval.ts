@@ -76,8 +76,11 @@ const HOOK_OPTIONS = [
   },
 ];
 
-/** What the card says and offers; the rest of it is the same whatever hooks it lists. */
-type HookCardWords = Pick<FlagInput, 'title' | 'brief' | 'body' | 'options'>;
+/**
+ * What the card says and offers; the rest of it is the same whatever hooks it lists. Both forms set all four,
+ * so the card can name each one.
+ */
+type HookCardWords = Required<Pick<FlagInput, 'title' | 'brief' | 'body' | 'options'>>;
 
 const hookCount = (reviews: readonly HookReview[]): string =>
   reviews.length === 1 ? 'a hook' : `${String(reviews.length)} hooks`;
@@ -147,6 +150,7 @@ function hookApprovalCard(
   const pending = waiting.map(shownReview);
   const leftOut = unrunnable.map(shownReview);
   const detail: HookApprovalDetail = { pending, leftOut };
+  const words = pending.length === 0 ? cannotRunWords(leftOut) : approvalWords(pending, leftOut);
   return {
     projectId,
     workstreamId: null,
@@ -154,7 +158,11 @@ function hookApprovalCard(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    ...(pending.length === 0 ? cannotRunWords(leftOut) : approvalWords(pending, leftOut)),
+    // Named one by one, never spread: the repo's check that a builder card opens with a brief reads this literal.
+    title: words.title,
+    brief: words.brief,
+    body: words.body,
+    options: words.options,
     detail: { [HOOK_APPROVAL_DETAIL]: detail },
     foldKey: hookApprovalFoldKey(projectId),
     refresh: true,
