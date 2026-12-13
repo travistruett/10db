@@ -128,7 +128,7 @@ async function createTask(project: ProjectDto, title: string): Promise<TaskId> {
 let seeded = 0;
 
 /** An open batch in a copy of its own, so a project can hold several. */
-function openBatch(project: ProjectDto, title: string, fixes?: BatchId): BatchId {
+function openBatch(project: ProjectDto, title: string, fixes?: BatchId, head = 'aaa111'): BatchId {
   seeded += 1;
   const copy = join(home.path, `copy-${String(seeded)}`);
   return daemon.state.write((ctx) => {
@@ -137,9 +137,7 @@ function openBatch(project: ProjectDto, title: string, fixes?: BatchId): BatchId
       title,
       baseBranch: 'main',
       worktreePath: copy,
-      ...(fixes === undefined
-        ? {}
-        : { ciFix: { of: fixes, head: 'aaa111', kind: FixBatchKind.Ci } }),
+      ...(fixes === undefined ? {} : { ciFix: { of: fixes, head, kind: FixBatchKind.Ci } }),
     });
     patchBatch(ctx, id, { branch: `10db/${id}`, repo: 'acme/widgets' });
     transitionBatch(ctx, id, { to: BatchState.Open });
@@ -236,7 +234,7 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
     const beta = await createProject('beta');
     const empty = await createProject('empty');
 
-    const retried = await createTask(alpha, 'Alpha retried');
+    const retried = await createTask(alpha, `Alpha retried ${home.path}/notes`);
     const fixing = await createTask(alpha, 'Alpha CI repair');
     const waitingOnRead = await createTask(alpha, 'Alpha unread');
     const landed = await createTask(alpha, 'Alpha landed');
@@ -270,7 +268,12 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
     const fixRun = queue(fixing, fix);
     const unread = shippedAs(openBatch(alpha, 'Never read'), 5);
     ran(waitingOnRead, unread);
-    const redo = shipping(openBatch(alpha, 'Redo'));
+    // Merged and repaired twice: only the newer repair is recent enough for the default list.
+    const repaired = shippedAs(openBatch(alpha, 'Repaired long ago'), 6, PullRequestState.Merged);
+    const firstFix = shippedAs(openBatch(alpha, 'First fix', repaired), 6);
+    const secondFix = shippedAs(openBatch(alpha, 'Second fix', repaired, 'bbb222'), 6);
+    ran(landed, secondFix);
+    const redo = shipping(openBatch(alpha, `Redo ${home.path}/notes`));
     const redoRun = queue(retried, redo);
     const card = raise(alpha, 'Alpha\tneeds\nyou');
 
@@ -350,6 +353,33 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
     });
     // Too old for the default list, so only all of history has it.
     expect(await lookup('alpha', merged)).toMatchObject({ pr: { state: 'merged' } });
+    const old = await lookup('alpha', repaired);
+    expect(old['fixes']).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: firstFix }),
+        expect.objectContaining({ id: secondFix }),
+      ]),
+    );
+
+    // A failed read keeps the earlier checks, so its own time must not be given to them.
+    daemon.state.write((ctx) =>
+      recordPullRequestStatus(ctx, root, {
+        state: PullRequestState.Unknown,
+        checks: PullRequestChecks.Passing,
+        failingChecks: [],
+        checkedAt: '2026-12-12T02:00:00.000Z',
+        unknownReason:
+          'no /private/var/gh.log https://github.com/acme/widgets or /Volumes/work/gh here',
+      }),
+    );
+    expect((await lookup('alpha', root))['pr']).toEqual({
+      state: 'unknown',
+      checks: 'passing',
+      failing: [],
+      checkedAt: null,
+      readFailedAt: '2026-12-12T02:00:00.000Z',
+      unknownReason: 'no <local path> https://github.com/acme/widgets or <local path> here',
+    });
 
     expect(await refused('batch', 'alpha', 'nope')).toContain('usage: batch');
     expect(await refused('batch', 'alpha', betaBatch)).toContain(`No batch ${betaBatch} in alpha`);

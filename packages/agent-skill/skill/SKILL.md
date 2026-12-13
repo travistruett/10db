@@ -142,7 +142,8 @@ instead of guessing.
         "state": "open",
         "checks": "failing",
         "failing": ["gate"],
-        "checkedAt": "2026-12-12T08:58:00.000Z"
+        "checkedAt": "2026-12-12T08:58:00.000Z",
+        "readFailedAt": null
       },
       "requiredChecks": {
         "state": "failing",
@@ -159,11 +160,14 @@ instead of guessing.
 
 - **Last known or live.** Everything is what 10db had recorded, not a live read of GitHub. `readAt` is when you
   asked 10db; `pr.checkedAt` is when 10db last read the pull request, so say "failing as of 08:58", never just
-  "failing". Only the latest reading is kept. `pr.state: "unknown"` means that read failed (`unknownReason` says
-  why) and `pr.checks` is the last GitHub reported. `requiredChecks` has no time of its own: `head` is the commit
-  it was read at, and a CI fix batch reads its root's (`readFromBatchId`). `pr: null` or `requiredChecks: null`
-  means never read, not passing. `SHIPPED` means the pull request was opened, not that it passed or merged, and a
-  `notices` line is a message, never a check result. For a live answer, ask GitHub (`gh pr checks <prUrl>`).
+  "failing". Only the latest reading is kept. `pr.state: "unknown"` means the latest read failed, at
+  `pr.readFailedAt` (`unknownReason` says why): `pr.checkedAt` is null, and `pr.checks` and `pr.failing` are from
+  an earlier read whose time is not kept, so say "passing when last read, time unknown; the latest read failed",
+  never "passing as of" any time. `requiredChecks` has no time of its own and can be older than `pr.checkedAt`:
+  `head` is the commit it was read at, and a CI fix batch reads its root's (`readFromBatchId`). `pr: null` or
+  `requiredChecks: null` means never read, not passing. `SHIPPED` means the pull request was opened, not that it
+  passed or merged, and a `notices` line is a message, never a check result. For a live answer, ask GitHub
+  (`gh pr checks <prUrl>`).
 
 - **Read the night report** with `report`: the last night (19:00 to 08:00 local; before 08:00, the night still running, up to now) by default, or any range (`--since 2026-11-28 --until 2026-12-05`; a date is local midnight, and `--until` includes its day). It prints Markdown: per project, verified landings per root outcome (loop-filed follow-ups are cost, not output), lead time, sessions, hand-offs by cause, check minutes, plan use, idle minutes with a free lane and eligible work and the binding constraint. `--until` alone reads the day before it. `--save` has the daemon write the file under its data directory (`night-reports/`); it also writes one each morning at 08:00, and on start when the last night's is missing.
 - **Find a run's id** from `start` (it prints it for a direct start) or `workstreams --project <project>`. The list

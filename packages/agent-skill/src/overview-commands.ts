@@ -24,16 +24,18 @@ const BATCH_USAGE = 'batch <projectId|name> <batchId>';
 /** What both reads can and can't say, in the output itself so a reader without the guide has it too. */
 const LIMITS =
   'Last-known values: what 10db had recorded at readAt, not a live read of GitHub. pr.checkedAt is when ' +
-  '10db last read the pull request; requiredChecks has no time of its own, and its head names the commit it was read at. ' +
-  'Only the latest reading of each is kept. A null means never read or not known, and a notice is a message, ' +
-  'never a check result.';
+  '10db last read the pull request. When pr.state is unknown, the latest read failed at pr.readFailedAt: ' +
+  'pr.checkedAt is null, and pr.checks and pr.failing are from an earlier read whose time is not kept. ' +
+  'requiredChecks has no time of its own and can be older than pr.checkedAt; its head names the commit it ' +
+  'was read at. Only the latest reading of each is kept. A null means never read or not known, and a notice ' +
+  'is a message, never a check result.';
 
 /**
  * A path of this machine: an error 10db passes on can carry one. A space carries it on when the next word
- * holds a slash, as in "Application Support/10db".
+ * holds a slash, as in "Application Support/10db", unless a colon comes first, as in a URL.
  */
 const MACHINE_PATH =
-  /(?<![\w.-])\/(?:Users|home|private|var|tmp)\/[^\s'"`,;)]*(?: [^\s'"`,;)/]*\/[^\s'"`,;)]*)*/g;
+  /(?<![\w.-])\/(?:Users|Volumes|home|opt|private|var|tmp)\/[^\s'"`,;)]*(?: [^\s'"`,;)/:]*\/[^\s'"`,;)]*)*/g;
 
 const clean = (text: string): string => text.replace(MACHINE_PATH, '<local path>');
 const cleanOrNull = (text: string | null): string | null => (text === null ? null : clean(text));
@@ -56,9 +58,11 @@ function batchOf(batch: BatchStateView, batches: readonly BatchStateView[]) {
   // A CI fix shares its root's pull request, and the required checks are kept on the root only.
   const root = batch.ciFixOf === null ? batch : batches.find((b) => b.id === batch.ciFixOf);
   const required = root?.prRequired ?? null;
+  // A failed read keeps the earlier checks, and its time is not theirs.
+  const readFailed = batch.pr?.state === PullRequestState.Unknown;
   return {
     id: batch.id,
-    title: batch.title,
+    title: clean(batch.title),
     state: batch.state,
     branch: batch.branch,
     baseBranch: batch.baseBranch,
@@ -70,7 +74,8 @@ function batchOf(batch: BatchStateView, batches: readonly BatchStateView[]) {
             state: batch.pr.state,
             checks: batch.pr.checks,
             failing: batch.pr.failingChecks.map((check) => check.name),
-            checkedAt: batch.pr.checkedAt,
+            checkedAt: readFailed ? null : batch.pr.checkedAt,
+            readFailedAt: readFailed ? batch.pr.checkedAt : null,
             unknownReason: cleanOrNull(batch.pr.unknownReason),
           },
     requiredChecks:
@@ -95,6 +100,12 @@ function batchOf(batch: BatchStateView, batches: readonly BatchStateView[]) {
     notices: batch.notices.map((notice) => clean(notice.line)),
     updatedAt: batch.updatedAt,
   };
+}
+
+function mayLackFixes(batch: BatchStateView, batches: readonly BatchStateView[]): boolean {
+  const settled =
+    batch.pr?.state === PullRequestState.Merged || batch.pr?.state === PullRequestState.Closed;
+  return settled && batches.some((b) => b.ciFixOf === batch.id);
 }
 
 /**
@@ -128,7 +139,7 @@ function actionable(
 function runOf(run: RunView) {
   return {
     taskId: run.taskId,
-    taskTitle: run.taskTitle,
+    taskTitle: clean(run.taskTitle),
     workstreamId: run.id,
     batchId: run.batchId,
     state: run.state,
@@ -198,8 +209,10 @@ export async function batchCommand(args: readonly string[], deps: CommandDeps): 
   const project = await onlyProjectByRef(deps, ref);
   const byId = (b: BatchStateView) => b.id === id.data;
   let batches = await batchesOf(deps, project.id);
-  // An old finished batch is in no default list; only a miss reads all of history.
-  if (!batches.some(byId)) batches = await batchesOf(deps, project.id, true);
+  const listed = batches.find(byId);
+  // An old finished batch is in no default list, and a merged or closed one listed for a recent fix
+  // comes without its older fixes: only these read all of history.
+  if (!listed || mayLackFixes(listed, batches)) batches = await batchesOf(deps, project.id, true);
   const batch = batches.find(byId);
   if (!batch)
     throw new TendbError(
