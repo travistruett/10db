@@ -13,6 +13,7 @@ export {
   lastCheckFinishedAt,
   summariseChecks,
   failuresMidRun,
+  checksOfRuns,
   type CheckRollupEntry,
   type CheckRollupItem,
   type CiJob,

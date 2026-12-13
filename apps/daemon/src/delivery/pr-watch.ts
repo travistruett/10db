@@ -224,6 +224,19 @@ export interface PullRequestLanding {
   lineBusy(batchId: BatchId, head: string, signal: AbortSignal): Promise<LineBranchCheck>;
 }
 
+/** What a pull request waits on after 10db ran a head's failed checks again. */
+interface RerunWait {
+  /** The checks that wait: no fix starts while there are any. */
+  readonly names: ReadonlySet<string>;
+  /**
+   * The Actions runs GitHub took the rerun of and has not ended: the checks card leaves out their
+   * jobs, by link. Null while it has taken none, and the card then leaves out `names`.
+   */
+  readonly runs: ReadonlySet<string> | null;
+}
+
+const byName = (names: Iterable<string>): RerunWait => ({ names: new Set(names), runs: null });
+
 const STATE_OF: Record<PrState, PullRequestState> = {
   [PrState.Open]: PullRequestState.Open,
   [PrState.Merged]: PullRequestState.Merged,
@@ -1422,9 +1435,9 @@ export function createPrWatch(input: {
    * raised, when the base does not fail them the same way: a flaky test fails one run and passes the next. A check
    * that fails again on the rerun is the change's, as before; one that passes was flaky, and a card
    * names it with the head. The record is stored on the batch as soon as GitHub takes each run, so a
-   * restart never runs the head's checks a second time. Returns the names of the checks that wait on
-   * the rerun: no fix starts for the pull request and the card leaves them out. Only for a pull
-   * request 10db fixes: open, not a fix's, out of the merge queue, with no conflict. A check the base
+   * restart never runs the head's checks a second time. Returns what waits on the rerun
+   * (`RerunWait`). Only for a pull request 10db fixes: open, not a fix's, out of the merge queue,
+   * with no conflict. A check the base
    * failed, which waited on it, is never rerun here: the wait asks for its run itself. Throws gh's
    * failure only when gh itself is down.
    */
@@ -1435,8 +1448,8 @@ export function createPrWatch(input: {
     queue: boolean | null,
     reads: Map<string, Promise<BaseStatus | null>>,
     signal: AbortSignal,
-  ): Promise<ReadonlySet<string>> {
-    const held = new Set<string>();
+  ): Promise<RerunWait> {
+    const held = byName([]);
     const repo = root.repo;
     if (
       ciFix === undefined ||
@@ -1490,7 +1503,19 @@ export function createPrWatch(input: {
       case 'none':
         return held;
       case 'hold':
-        return new Set(step.names);
+        if (record === null) return byName(step.names);
+        return {
+          names: new Set(step.names),
+          // A run whose rerun was cancelled has ended: its other failures are waited on no longer.
+          runs: new Set(
+            record.runs.filter(
+              (run) =>
+                !required.cancelled.some(
+                  (job) => job.runId === run && record.names.includes(job.name),
+                ),
+            ),
+          ),
+        };
       case 'failedAgain':
         if (record !== null) store({ ...record, outcome: FailedRerunOutcome.Failed });
         return held;
@@ -1530,7 +1555,7 @@ export function createPrWatch(input: {
         if (controller.signal.aborted || ghDown(error)) throw error;
         // The run is still going (a job gh doesn't list as required, say): ask again next round.
         if (RUN_STILL_RUNNING.test(detailOf(error))) {
-          if (taken.length === 0) return new Set(change.map((job) => job.name));
+          if (taken.length === 0) return byName(change.map((job) => job.name));
           break;
         }
         logger.warn({ batchId: root.id, err: detailOf(error) }, 'could not rerun a failed check');
@@ -1553,7 +1578,7 @@ export function createPrWatch(input: {
       taken.push(runId);
       store(ofTaken());
     }
-    return new Set(ofTaken().names);
+    return { names: new Set(ofTaken().names), runs: new Set(taken) };
   }
 
   /**
@@ -2041,7 +2066,7 @@ export function createPrWatch(input: {
       noteFlaky(root, read, required);
       followMergedRerun(root, read, mergedRequired);
       // The failing checks 10db ran again once and waits on: no fix, and the card asks about none.
-      let held: ReadonlySet<string> = new Set();
+      let held = byName([]);
       try {
         held = await followFailedRerun(root, read, required, queue, baseReads, signal);
       } catch (error) {
@@ -2050,7 +2075,7 @@ export function createPrWatch(input: {
         if (ghDown(error)) {
           ended = { error, at: root.id };
           // Not run yet: the next round runs them, so this one names them on no card.
-          held = new Set(required?.failing.map((job) => job.name) ?? []);
+          held = byName(required?.failing.map((job) => job.name) ?? []);
         }
       }
       // Whether this round withdrew the catch-up card: the stored sign that the merge is still to ask.
@@ -2114,11 +2139,13 @@ export function createPrWatch(input: {
           head: read.headSha,
           failing: cardChecks ?? failingChecks,
           midRun: read.midRun ?? [],
+          rerunRuns: held.runs ?? new Set(),
           repairs: repairsOf({
             db: write.tx,
             root,
             head: read.headSha,
-            rerun: held,
+            // By run once GitHub took the rerun, so another run's job of the same name is asked.
+            rerun: held.runs === null ? held.names : new Set(),
             queueStalled,
             heldForTurn: heldForTurn(root, read.headSha ?? ''),
           }),
@@ -2233,7 +2260,7 @@ export function createPrWatch(input: {
             signal,
           });
           // A check run again once waits for its rerun before any fix.
-          if (own !== null && held.size === 0)
+          if (own !== null && held.names.size === 0)
             await startCiFix({
               ctx,
               root,

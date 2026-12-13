@@ -25,6 +25,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
+import { checksOfRuns } from '../github';
 import { BATCH_CARD_DETAIL } from './batch-card';
 import { prCardKey, prCards } from './cards';
 import { ciFixesOf } from './ci-stop';
@@ -39,7 +40,7 @@ import { findBatch } from './shared-ci-fix';
 const Names = z.array(z.string());
 /**
  * The jobs of this failing spell (`jobKey`): `asked` the builder was asked about, `held` wait for
- * their workflow run.
+ * their workflow run or its rerun.
  */
 const Jobs = z.object({ asked: Names, held: Names });
 
@@ -189,9 +190,10 @@ export function endChecksSpell(w: WriteContext, root: BatchDto, ended: boolean):
 }
 
 /**
- * Keeps the checks card of an open pull request whose checks fail in step with `repairs`, in the
- * caller's write: the card asks about the failing checks nothing is correcting, the root's tasks say
- * what corrects the rest, and a check is asked about once its correction stops. A check the builder
+ * Keeps the checks card of an open pull request whose checks fail in step with `repairs` and
+ * `rerunRuns`, in the caller's write: the card asks about the failing checks nothing is correcting,
+ * the root's tasks say what corrects the rest, and a check is asked about once its correction stops.
+ * A run GitHub is running again covers every failed job of it, whatever its name. A check the builder
  * was asked about is not asked again while the spell lasts, so a dismissed card stays dismissed.
  * A job not asked about yet whose workflow run on this head is still going (`midRun`) waits for it,
  * whatever was asked about another run's job of the same name.
@@ -204,6 +206,8 @@ export function followChecksCard(
     /** The failing checks the card may name: empty when the base's card covers them all. */
     readonly failing: readonly FailingCheckDto[];
     readonly repairs: ReadonlyMap<string, Repair>;
+    /** The Actions runs of the head that 10db ran again and still waits on. */
+    readonly rerunRuns: ReadonlySet<string>;
     readonly midRun: readonly FailingCheckDto[];
   },
 ): void {
@@ -217,8 +221,11 @@ export function followChecksCard(
   const key = prCardKey.checks(root.id);
   const cardOpen = findOpenByFoldKey(w.tx, root.projectId, key) !== undefined;
   const stored = readNames(w.tx, toldKey(root.id));
-  const uncorrected = failing.filter((c) => !repairs.has(c.name));
-  const corrected = failing.filter((c) => repairs.has(c.name));
+  const rerunning = new Set(
+    root.prUrl === null ? [] : checksOfRuns(failing, root.prUrl, input.rerunRuns),
+  );
+  const uncorrected = failing.filter((c) => !repairs.has(c.name) && !rerunning.has(c));
+  const corrected = failing.filter((c) => !uncorrected.includes(c));
   const notice = repairNotice(root, head, corrected, repairs);
   if (notice === null) clearBatchNotice(w, root.id, NOTICE_KEY.checksBeingFixed);
   else setBatchNotice(w, root.id, notice);
@@ -234,8 +241,11 @@ export function followChecksCard(
   const waiting = deferred.length > 0;
   // With nothing stored the spell has asked about everything it had, whatever became of the card.
   const told = new Set(stored ?? failing.filter((c) => !deferred.includes(c)).map((c) => c.name));
-  // What an open card stops naming, it has to ask about again.
-  if (cardOpen) for (const c of corrected) told.delete(c.name);
+  // What an open card stops naming, it has to ask about again. A name it still asks about, of a job
+  // in another run, stays told.
+  if (cardOpen)
+    for (const c of corrected)
+      if (!asked.some((other) => other.name === c.name)) told.delete(c.name);
   const held = new Set(jobs.held);
   if (asked.length > 0) {
     const card = prCards.checksFailed(root, asked);
@@ -256,14 +266,17 @@ export function followChecksCard(
 
   // The base's card or a rerun holds every check back: whatever fails next is asked about.
   const heldBack =
-    uncorrected.length === 0 && corrected.every((c) => repairs.get(c.name)?.kind === 'rerun');
+    uncorrected.length === 0 &&
+    corrected.every((c) => (repairs.get(c.name)?.kind ?? 'rerun') === 'rerun');
   if (heldBack) setAppSetting(w, toldKey(root.id), []);
   // A check still waiting for its run has not been told, so the list is kept for it.
   else if (waiting || (corrected.length > 0 && (stored !== null || cardOpen)))
     setAppSetting(w, toldKey(root.id), [...told]);
   else deleteAppSetting(w, toldKey(root.id));
 
-  for (const c of deferred) held.add(jobKey(c));
+  // A job never asked about waits for its rerun as one waits for its run, and is asked about after.
+  const waitsForRerun = [...rerunning].filter((c) => !before.has(jobKey(c)));
+  for (const c of [...deferred, ...waitsForRerun]) held.add(jobKey(c));
   if (heldBack) deleteAppSetting(w, jobsKey(root.id));
   else if (before.size > 0 || held.size > 0)
     setAppSetting(w, jobsKey(root.id), { asked: [...before], held: [...held] });
