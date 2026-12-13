@@ -33,6 +33,7 @@ import {
   recordPullRequestStatus,
   setBatchNotice,
   setTaskStatus,
+  setWorkstreamNotice,
   transitionBatch,
   transitionWorkstream,
 } from '@10db/db';
@@ -818,5 +819,155 @@ describe('10db-task batch --runs, bundled, against the real daemon', () => {
     expect((await cli('help', 'workstreams')).stdout).not.toContain('include finished runs\n');
     await createProject('alpha');
     expect(await refused('batch', 'alpha', followed, '--runs')).toContain('Use an id');
+  });
+});
+
+const Wait = z.strictObject({
+  format: z.literal(1),
+  workstreamId: z.string(),
+  projectId: z.string(),
+  taskId: z.string(),
+  batchId: z.string().nullable(),
+  state: z.string(),
+  wait: z
+    .strictObject({
+      kind: z.string(),
+      line: z.string(),
+      endless: z.boolean(),
+      since: z.iso.datetime(),
+      on: z.strictObject({ taskId: z.string(), workstreamId: z.string().nullable() }).nullable(),
+    })
+    .nullable(),
+  pausedUntil: z.string().nullable(),
+  notice: z.strictObject({ tone: z.string(), line: z.string().nullable() }).nullable(),
+});
+
+async function waitOf(id: string) {
+  const out = await cli('workstream', id, '--wait');
+  expect(out.stderr).toBe('');
+  // No path of this machine, notice record or model leaves in the read; the shape has no title.
+  for (const secret of [home.path, 'SENTINEL', 'sonnet']) expect(out.stdout).not.toContain(secret);
+  return Wait.parse(JSON.parse(out.stdout));
+}
+
+describe('10db-task workstream --wait, bundled, against the real daemon', () => {
+  // Value: protects=an agent follows the queue's recorded wait to its exact task and run;
+  // fails_when=the daemon's run read and the skill disagree on a wait, its target, the notice or a run with
+  // none, or the read leaks a title, path or notice record; why_new=skill's token reading through the real
+  // daemon (permissions, core); no_claim=a later read says the same.
+  it('prints what the scheduler recorded, and nothing it did not', async () => {
+    await daemon.stop();
+    await start({ tickMs: 50 });
+    const alpha = await createProject('alpha');
+    const task = (title: string, dependsOn: TaskId[] = [], project = alpha) =>
+      api
+        .post(`/projects/${project.id}/tasks`, TaskDto, {
+          title: `Secret title ${title}`,
+          why: 'It matters to the builder.',
+          acceptanceCriteria: ['It holds'],
+          areas: ['src'],
+          dependsOn,
+        })
+        .then((made) => made.id);
+    const move = (id: ReturnType<typeof queue>, ...states: WorkstreamState[]) => {
+      for (const to of states)
+        daemon.state.write((ctx) => transitionWorkstream(ctx, id, { to, fence: null }));
+    };
+    const insert = (taskId: TaskId, batchId: BatchId | null) =>
+      daemon.state.write((ctx) =>
+        insertWorkstream(ctx, taskId, {
+          batchId,
+          first: { model: 'sonnet', effort: Effort.Medium },
+        }),
+      ).id;
+
+    // One lane, taken by a run under way that records a notice and no wait.
+    const beta = await api.patch(`/projects/${(await createProject('beta')).id}`, ProjectDto, {
+      maxLanes: 1,
+    });
+    const busyTask = await task('busy', [], beta);
+    const busy = insert(busyTask, null);
+    move(busy, WorkstreamState.Starting, WorkstreamState.Running);
+    daemon.state.write((ctx) =>
+      setWorkstreamNotice(ctx, busy, {
+        key: 'wait',
+        tone: 'info',
+        line: `Reading ${home.path}/gate.log`,
+        body: 'SENTINEL-BODY',
+        record: 'SENTINEL-RECORD',
+      }),
+    );
+    const noLane = insert(await task('no lane', [], beta), null);
+
+    const unstarted = await task(`unstarted in ${home.path}/notes`);
+    const behindUnstarted = insert(await task('behind unstarted', [unstarted]), null);
+    const broken = await task('broken');
+    const brokenRun = insert(broken, null);
+    move(brokenRun, WorkstreamState.Starting, WorkstreamState.Failed);
+    const behindBroken = insert(await task('behind broken', [broken]), null);
+    const abandoned = openBatch(alpha, 'Secret title of a batch');
+    const stranded = insert(await task('stranded'), abandoned);
+    daemon.state.write((ctx) => transitionBatch(ctx, abandoned, { to: BatchState.Abandoned }));
+    const finishedTask = await task('finished');
+    const finished = done(finishedTask, openBatch(alpha, 'Finished'));
+
+    await waitForAsync(async () => {
+      for (const id of [noLane, behindUnstarted, behindBroken, stranded])
+        if ((await waitOf(id)).wait === null) return false;
+      return true;
+    });
+
+    expect(await waitOf(behindUnstarted)).toMatchObject({
+      workstreamId: behindUnstarted,
+      projectId: alpha.id,
+      batchId: null,
+      state: 'QUEUED',
+      wait: {
+        kind: 'dependency',
+        // The queue's own words, with the path its title carries taken out.
+        line: 'for Secret title unstarted in <local path> to finish',
+        endless: false,
+        on: { taskId: unstarted, workstreamId: null },
+      },
+      notice: null,
+    });
+    expect((await waitOf(behindBroken)).wait).toMatchObject({
+      kind: 'dependency',
+      on: { taskId: broken, workstreamId: brokenRun },
+    });
+    expect(await waitOf(stranded)).toMatchObject({
+      batchId: abandoned,
+      wait: { kind: 'copy', endless: true, on: null },
+    });
+    expect((await waitOf(noLane)).wait).toMatchObject({
+      kind: 'lane',
+      line: 'for a free lane',
+      endless: false,
+      on: null,
+    });
+    expect(await waitOf(busy)).toMatchObject({
+      taskId: busyTask,
+      state: 'RUNNING',
+      wait: null,
+      notice: { tone: 'info', line: 'Reading <local path>' },
+    });
+    expect(await waitOf(finished)).toMatchObject({
+      taskId: finishedTask,
+      state: 'DONE',
+      wait: null,
+      pausedUntil: null,
+      notice: null,
+    });
+    expect(await refused('workstream', mintId('Workstream'), '--wait')).toBe(
+      'No run has that ID.\n',
+    );
+
+    // The other views of the same run still read.
+    for (const flags of [[], ['--review']]) {
+      const out = await cli('workstream', behindUnstarted, ...flags);
+      expect(out.stderr).toBe('');
+      expect(out.stdout).toContain(behindUnstarted);
+    }
+    expect((await cli('help', 'workstream')).stdout).toContain('--wait');
   });
 });
