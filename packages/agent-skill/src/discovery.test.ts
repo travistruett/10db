@@ -46,32 +46,40 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** The built CLI, from an empty folder; never synchronous, which would stop a server here answering. */
-async function cli(...args: string[]) {
-  try {
-    const { stdout, stderr } = await promisify(execFile)(
-      process.execPath,
-      [join(skill, 'tendb.mjs'), ...args],
-      { cwd: empty, env: { HOME: home, PATH: process.env['PATH'] } },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    return z.object({ code: z.number(), stdout: z.string(), stderr: z.string() }).parse(e);
-  }
+/**
+ * The built CLI with `userHome` as its HOME, run from an empty folder; never synchronous, which would stop
+ * a server here answering.
+ */
+function cliIn(userHome: string) {
+  const cli = async (...args: string[]) => {
+    try {
+      const { stdout, stderr } = await promisify(execFile)(
+        process.execPath,
+        [join(skill, 'tendb.mjs'), ...args],
+        { cwd: empty, env: { HOME: userHome, PATH: process.env['PATH'] } },
+      );
+      return { code: 0, stdout, stderr };
+    } catch (e) {
+      return z.object({ code: z.number(), stdout: z.string(), stderr: z.string() }).parse(e);
+    }
+  };
+  const ok = async (...args: string[]): Promise<string> => {
+    const ran = await cli(...args);
+    expect(ran.stderr).toBe('');
+    expect(ran.code).toBe(0);
+    return ran.stdout;
+  };
+  return { cli, ok };
 }
 
-async function ok(...args: string[]): Promise<string> {
-  const ran = await cli(...args);
-  expect(ran.stderr).toBe('');
-  expect(ran.code).toBe(0);
-  return ran.stdout;
-}
+/** The CLI where no app has ever run. */
+const { cli, ok } = cliIn(home);
 
 const listing = async (...args: string[]) => Listing.parse(JSON.parse(await ok(...args)));
 
 /**
- * The running app, faked: its `daemon.json` and token in the built CLI's HOME, `answer` saying what each
- * request gets, and every request kept in `calls`.
+ * The running app, faked: its `daemon.json` and token in a HOME of its own, `answer` saying what each
+ * request gets, and every request kept in `calls`. Only its own `cli` and `ok` run against it.
  */
 async function fakeApp(answer: (call: string, response: ServerResponse) => void) {
   const calls: { url: string; body: string }[] = [];
@@ -86,15 +94,17 @@ async function fakeApp(answer: (call: string, response: ServerResponse) => void)
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const address = z.object({ port: z.number() }).parse(server.address());
-  const appDir = appDirIn(home);
+  const appHome = mkdtempSync(join(root, 'app-'));
+  const appDir = appDirIn(appHome);
   mkdirSync(appDir, { recursive: true });
   writeFileSync(join(appDir, 'daemon.json'), JSON.stringify({ port: address.port }));
   writeFileSync(join(appDir, AGENT_SKILL_TOKEN_FILE), 'fictional-token');
   return {
+    ...cliIn(appHome),
     calls,
     close() {
       server.close();
-      rmSync(appDir, { recursive: true });
+      rmSync(appHome, { recursive: true });
     },
   };
 }
@@ -124,8 +134,7 @@ const projectRow = (id: string, name: string) => ({
   sandboxDocker: null,
 });
 
-// Each CLI call is a process of its own, which a loaded runner spawns slowly. A test that times out keeps
-// running, and its `close()` removes the app folder the next test is using.
+// Each CLI call is a process of its own, which a loaded runner spawns slowly.
 describe('10db-task discovery, bundled, with no app, project or token', { timeout: 60_000 }, () => {
   // Value: protects=an agent can learn the installed CLI's commands and version offline; fails_when=help
   // needs the app, drops a registered command, or states a wrong signature or version; why_new=the CLI is
@@ -184,6 +193,27 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     writeFileSync(versionFile, shipped);
   });
 
+  // Value: protects=each fake app's requests and files are its own; fails_when=two fake apps share a port,
+  // token or cleanup folder; why_new=escaped bug: a timed-out test's cleanup removed the next test's app in
+  // CI; no_claim=a timed-out test's processes stop.
+  it("keeps a fake app that runs late out of the next one's calls and files", async () => {
+    const answer = (_call: string, response: ServerResponse) => {
+      response.end(JSON.stringify({ id: 'inb_1', title: 'Which?' }));
+    };
+    const late = await fakeApp(answer);
+    const next = await fakeApp(answer);
+    try {
+      await late.ok('answer', 'inb_1', 'Late');
+      expect(next.calls).toEqual([]);
+      expect(late.calls).toHaveLength(1);
+      late.close();
+      await next.ok('answer', 'inb_1', 'Next');
+      expect(next.calls).toHaveLength(1);
+    } finally {
+      next.close();
+    }
+  });
+
   // Value: protects=asking for help never performs the action asked about; fails_when=--help reaches the
   // app, or a free-text note that only mentions it is taken for a request for help; why_new=permissions: help
   // on start, create, answer or retry must not spend or write; no_claim=every command was tried.
@@ -191,7 +221,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     const app = await fakeApp((_call, response) => {
       response.end(JSON.stringify({ id: 'inb_1', title: 'Which?' }));
     });
-    const { calls } = app;
+    const { calls, cli, ok } = app;
     // A well-formed id, so a retry that isn't taken for help gets as far as the app.
     const run = 'ws_01a00000-0000-7000-8000-000000000001';
     try {
@@ -269,6 +299,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
       const rest = { projectId: project, state: 'queued', name: 'file', size: 3, description: 'x' };
       response.end(JSON.stringify(reads[call] ?? { ...acted, ...rest }));
     });
+    const { cli, ok } = app;
     try {
       const invalid = [
         ['start', task, '--dry-run'],
@@ -446,6 +477,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
         response.end(JSON.stringify(report));
       }
     });
+    const { cli, ok } = app;
     const sent = () => app.calls.map((c) => c.url);
     const refused = async (...args: string[]) => {
       const ran = await cli('report', ...args);
@@ -550,6 +582,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     const app = await fakeApp((_call, response) => {
       response.end(JSON.stringify(body));
     });
+    const { cli, ok } = app;
     const runWith = (...steps: object[]) => ({
       id: run,
       state: 'RUNNING',
