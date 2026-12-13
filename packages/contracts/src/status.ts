@@ -13,6 +13,12 @@ export const StatusKind = {
 } as const;
 export type StatusKind = (typeof StatusKind)[keyof typeof StatusKind];
 
+/**
+ * The key of the line for an update that waits for a quiet moment. It is of the `update_hold` kind,
+ * as the lines that say new work is held are, and holds nothing itself.
+ */
+export const UPDATE_WAIT_STATUS_KEY = 'update-wait';
+
 export const StatusLine = z.object({
   /** Names the hold, so a hold that continues is one line. */
   key: z.string().min(1),

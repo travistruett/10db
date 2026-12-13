@@ -107,6 +107,7 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
     for (const flag of ['--file <path>', '--route <route>', '--propose <page.json>'])
       expect(pages).toContain(flag);
     expect(await ok('help', 'inbox-item')).toContain('usage: node tendb.mjs inbox-item <inboxId>');
+    expect(await ok('help', 'status')).toContain('usage: node tendb.mjs status [--json]\n');
 
     const versionFile = join(skill, 'VERSION');
     const shipped = readFileSync(versionFile, 'utf8');

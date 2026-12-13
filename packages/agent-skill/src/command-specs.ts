@@ -279,9 +279,12 @@ export const SPECS = table({
     noteFrom: 1,
   },
   status: {
-    args: '',
+    args: '[--json]',
     effect: Effect.Read,
     summary: 'what holds new work on this Mac, and why',
+    options: [
+      ['--json', 'the same as named fields: bytes, lane counts, load as a multiple of the limit'],
+    ],
   },
   report: {
     args: '[--since <date>] [--until <date>] [--save]',

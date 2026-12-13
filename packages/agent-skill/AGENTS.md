@@ -27,6 +27,10 @@ API.
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
 - `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless given `--save` (`src/runs-commands.ts`); `retry` writes, through the
   daemon's own retry, which refuses a run that can't be retried. None branches on the account's provider.
+- `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s
+  `machine`. It decides from typed fields: an `update_hold` line is a hold only while `GET /admission` says
+  `updateHold`, a missing reading makes `holding` null, and every other status line but the admission's is a
+  notice. Never read a line's words to classify it.
 - `overview` and `batch` (`src/overview-commands.ts`) print JSON from named fields only (`BatchStateView`). They read
   each list once, never per task or run, and print only after every read answers. A check result comes from the
   stored pull request and required checks, never from a notice or a batch's state. Machine paths in the daemon's

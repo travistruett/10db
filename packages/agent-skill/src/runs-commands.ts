@@ -1,9 +1,9 @@
-import { AdmissionHoldKind, StatusKind } from '@10db/contracts';
 import { z } from 'zod';
-import { AdmissionView, BatchView, StatusView, WorkstreamView } from './api-views';
+import { BatchView, WorkstreamView } from './api-views';
 import { usageOf } from './command-specs';
 import { workstreamId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
+import { machineOf, readHolds } from './machine-status';
 import { projectByRef } from './project-ref';
 
 const GB = 1024 ** 3;
@@ -149,52 +149,30 @@ export async function retryCommand(args: readonly string[], deps: CommandDeps): 
   deps.out(`Retried ${run.id} for ${run.taskId} "${run.taskTitle}" (${run.state}).`);
 }
 
-/** What each hold's name is in the output: the admission kinds as they are, the status ones by what they wait on. */
-const STATUS_HOLD_NAMES: Record<string, string> = {
-  [StatusKind.UpdateHold]: 'drain',
-  [StatusKind.ModelListWait]: 'models',
-};
+const orUnknown = (count: number | null): string => (count === null ? 'unknown' : String(count));
 
-const gb = (bytes: number): string => (bytes / GB).toFixed(1);
+const gb = (bytes: number | null): string =>
+  bytes === null ? 'unknown' : `${(bytes / GB).toFixed(1)} GB`;
 
-/** What holds new work on this machine, for every project, with the readings behind it. */
-export async function readHolds(deps: CommandDeps) {
-  const status = await call(deps, 'GET', '/status', StatusView);
-  const admission = await call(deps, 'GET', '/admission', AdmissionView);
-  // An admission hold repeats in the status lines, so only the admission list says it.
-  const others = status.lines.filter((l) => l.kind !== StatusKind.AdmissionHold);
-  const loadBusiest =
-    status.lines.find((l) => l.kind === StatusKind.AdmissionHold)?.busiest ??
-    status.busy?.busiest ??
-    [];
-  const holds = [
-    ...admission.holds.map((h) => ({
-      name: h.kind,
-      line: h.line,
-      busiest: h.kind === AdmissionHoldKind.Load ? loadBusiest : [],
-    })),
-    ...others.map((l) => ({
-      name: STATUS_HOLD_NAMES[l.kind] ?? l.kind,
-      line: l.line,
-      busiest: [] as string[],
-    })),
-  ];
-  const holding = holds.length > 0 || status.busy?.holding === true;
-  return { status, admission, holds, holding };
-}
-
-/** Prints what holds new work and the readings behind it. Reads only. */
-export async function statusCommand(_args: readonly string[], deps: CommandDeps): Promise<void> {
-  const { status, admission, holds, holding } = await readHolds(deps);
-  deps.out(`Holding new work: ${holding ? 'yes' : 'no'}`);
+/** Prints what holds new work and the readings behind it, as lines or with --json. Reads only. */
+export async function statusCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
+  if (args.length > 1 || (args[0] !== undefined && args[0] !== '--json'))
+    throw new TendbError(`usage: ${usageOf('status')}`);
+  const machine = machineOf(await readHolds(deps));
+  if (args[0] === '--json') {
+    deps.out(JSON.stringify(machine, null, 2));
+    return;
+  }
+  const { holding, holds, notices, lanes, disk, load } = machine;
+  deps.out(`Holding new work: ${holding === null ? 'unknown' : holding ? 'yes' : 'no'}`);
   for (const h of holds) {
     const fields = ['hold', h.name, oneLine(h.line)];
     if (h.busiest.length > 0) fields.push(`busiest: ${h.busiest.join(', ')}`);
     deps.out(fields.join('\t'));
   }
-  if (!holding) deps.out('Nothing is holding new work.');
-  deps.out(`lanes\t${String(admission.lanesRunning)}/${String(admission.machineLaneCap)}`);
-  const free = admission.freeBytes === null ? 'unknown' : `${gb(admission.freeBytes)} GB`;
-  deps.out(`disk\t${free} free, floor ${gb(admission.diskFloorBytes)} GB`);
-  if (status.busy) deps.out(`load\t${String(status.busy.level)}x the limit`);
+  if (holding === false) deps.out('Nothing is holding new work.');
+  for (const notice of notices) deps.out(`notice\t${notice.name}\t${oneLine(notice.line)}`);
+  deps.out(`lanes\t${orUnknown(lanes.running)}/${orUnknown(lanes.cap)}`);
+  deps.out(`disk\t${gb(disk.freeBytes)} free, floor ${gb(disk.floorBytes)}`);
+  deps.out(`load\t${load === null ? 'unknown' : `${String(load.timesLimit)}x the limit`}`);
 }

@@ -21,9 +21,6 @@ export const COPY_WAIT_MAX_MS = 25 * 60_000;
 /** The `app_settings` key holding when the last install finished, in epoch milliseconds. */
 export const SELF_UPDATE_INSTALLED_AT_KEY = 'self_update.installed_at';
 
-/** The status line key for an update that waits for its window or for the wait limit. */
-export const UPDATE_WAIT_STATUS_KEY = 'update-wait';
-
 /**
  * The earliest moment the factory may be drained for a staged update, in epoch milliseconds: once
  * the builder's wait limit has run from staging, and once the window has run from the last install

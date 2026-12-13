@@ -34,7 +34,7 @@ node $T batches <projectId|name>         # a project's batches: state, branch, P
 node $T overview <projectId|name>        # one project now, as JSON: runs, batches needing someone, Inbox ids, holds; reads only
 node $T batch <projectId|name> <batchId> # one batch, however old, as JSON: PR, checks, CI fixes; reads only
 node $T retry <workstreamId> [note]      # retry a failed run; the note says what changed
-node $T status                           # what holds new work (load, disk, memory, lanes, drain) and why
+node $T status [--json]                  # what holds new work (load, disk, memory, lanes, drain) and why
 node $T report [--since <date>] [--until <date>] [--save]  # the night report: verified landings per root outcome, cost, binding constraint
 node $T move <taskId> <column name|state>  # move a card to a column; `state` returns it to its state's
                                          #   column (unparks it from Icebox)
@@ -167,9 +167,9 @@ instead of guessing.
 - **Start with `overview <project>`** to see what is running and what holds up a pull request. One call prints one
   JSON object: `project`, `runs` (queued, running, waiting and paused, each with `taskId`, `workstreamId`, `batchId`,
   `state`, `step`, `wait`), `batches` that need someone (unfinished ones, shipped pull requests not yet merged, and
-  their CI fixes), open `inbox` cards (read one with `inbox <id>`) and `machine`. `machine` holds apply to every
-  project on the Mac, not just this one. Finished runs and merged pull requests are left out; a failed run shows as
-  its Inbox card.
+  their CI fixes), open `inbox` cards (read one with `inbox <id>`) and `machine` (what `status --json` prints,
+  below). `machine` holds and notices are about the whole Mac, every project on it, not just this one. Finished
+  runs and merged pull requests are left out; a failed run shows as its Inbox card.
 - **Look one batch up with `batch <project> <batchId>`**, however long ago it finished. It prints what `overview`
   prints for a batch:
 
@@ -227,14 +227,40 @@ instead of guessing.
 - **Read `batches <project>` before `ship`, `abandon` or `join`.** An OPEN batch can be shipped; a CUTTING one has
   no branch yet (its branch column is `-`), so wait; a FAILED one is abandoned, or its run retried. The last column
   says why it failed or why 10db stopped fixing its checks; `notice:` lines say what else stands.
-- **Find out why nothing starts** with `status`. It says `Holding new work: yes` with one `hold` line each:
-  `load` (the Mac is overloaded; the busiest programs are named), `disk` (free disk is under the floor), `memory`
-  (memory pressure, or the container engine is short), `lane_cap` (every lane is taken; not an error, queued work
-  starts as lanes free), `drain` (an update waits for a quiet moment, or holds new work until running work
-  finishes: the line then names the running steps and says Install Now ends the wait) and `models` (an account's
-  queued work waits for its model list). Holds end by themselves: never kill processes or change Capacity from
-  here, and tell the user what holds and for how long it is likely to. Install Now is the user's to press: it cuts
-  off running steps. With no hold and tasks still queued, read `workstream <id>`'s `waiting`.
+- **Find out why nothing starts** with `status`. It says `Holding new work: yes`, `no` or `unknown`, with one
+  `hold` line for each thing that blocks new work now: `load` (the Mac is overloaded; the busiest programs are
+  named), `disk` (free disk is under the floor), `memory` (memory pressure, or the container engine is short),
+  `lane_cap` (every lane is taken; not an error, queued work starts as lanes free) and `drain` (an update holds new
+  work until it installs; the line may name the running steps and say Install Now ends the wait). Holds end by
+  themselves: never kill processes or change Capacity from here, and tell the user what holds and for how long it
+  is likely to. Install Now is the user's to press: it cuts off running steps. With no hold and tasks still queued,
+  read `workstream <id>`'s `waiting`.
+- **A `notice` line holds no new lane by itself, so never stop or wait for one alone:** `update` (an update waits
+  for a quiet moment and lanes still start, or a line left over from a drain), `models` (one account's queued work
+  waits for its model list) and `github` (background reads of GitHub are slowed or paused). Notices are about the
+  whole Mac, not one project.
+- **`unknown` is not `no`.** It means a reading is missing: the disk or load is not read, or the app is too old to
+  say whether an update holds work. Say you can't tell.
+- **For named fields, use `status --json`.** It prints one object, which `overview` carries as `machine`:
+
+  ```json
+  {
+    "scope": "machine",
+    "holding": false,
+    "holds": [],
+    "notices": [
+      { "name": "update", "line": "An update waits for a quiet moment until 12:48 AM; …" }
+    ],
+    "lanes": { "running": 1, "cap": 4 },
+    "disk": { "freeBytes": 500000000000, "floorBytes": 20000000000 },
+    "load": { "timesLimit": 0.4, "holding": false }
+  }
+  ```
+
+  `holding` is `true`, `false` or `null` (unknown). A hold has `name`, `line` and `busiest` (program names, for
+  `load`). `lanes` counts lanes across all projects. `disk` is in bytes. `load.timesLimit` is the Mac's load as a
+  multiple of the limit at which 10db holds new work: 1 is the limit. A `null` number, or `load: null`, was not
+  read.
 
 ## Read a task or an Inbox card
 

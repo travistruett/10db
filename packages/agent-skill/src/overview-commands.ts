@@ -16,8 +16,9 @@ import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { openCards, read } from './detail-commands';
 import { TendbError } from './errors';
+import { clean } from './local-paths';
+import { machineOf, readHolds } from './machine-status';
 import { onlyProjectByRef } from './project-ref';
-import { readHolds } from './runs-commands';
 
 const OVERVIEW_USAGE = usageOf('overview');
 const BATCH_USAGE = usageOf('batch');
@@ -31,14 +32,6 @@ const LIMITS =
   'was read at. Only the latest reading of each is kept. A null means never read or not known, and a notice ' +
   'is a message, never a check result.';
 
-/**
- * A path of this machine: an error 10db passes on can carry one. A space carries it on when the next word
- * holds a slash, as in "Application Support/10db", unless a colon comes first, as in a URL.
- */
-const MACHINE_PATH =
-  /(?<![\w.-])\/(?:Users|Volumes|home|opt|private|var|tmp)\/[^\s'"`,;)]*(?: [^\s'"`,;)/:]*\/[^\s'"`,;)]*)*/g;
-
-const clean = (text: string): string => text.replace(MACHINE_PATH, '<local path>');
 const cleanOrNull = (text: string | null): string | null => (text === null ? null : clean(text));
 
 /** A run as these reads take it: the run list's view, with its task's ID and its state checked. */
@@ -181,12 +174,7 @@ export async function overviewCommand(args: readonly string[], deps: CommandDeps
   ]);
   const runs = allRuns.filter((run) => run.projectId === project.id);
   print(deps, project, {
-    machine: {
-      scope: 'machine',
-      holding: machine.holding,
-      holds: machine.holds.map((hold) => ({ name: hold.name, line: clean(hold.line) })),
-      lanes: { running: machine.admission.lanesRunning, cap: machine.admission.machineLaneCap },
-    },
+    machine: machineOf(machine),
     runs: runs.filter((run) => !isTerminal(run.state)).map(runOf),
     batches: actionable(batches, runs).map((batch) => batchOf(batch, batches)),
     inbox: cards

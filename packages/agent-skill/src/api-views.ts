@@ -225,6 +225,7 @@ export const StatusView = z.looseObject({
   lines: z
     .array(
       z.looseObject({
+        key: z.string().default(''),
         kind: z.string(),
         label: z.string(),
         line: z.string(),
@@ -248,8 +249,10 @@ export type StatusView = z.infer<typeof StatusView>;
 export const AdmissionView = z.looseObject({
   holds: z.array(z.looseObject({ kind: z.string(), line: z.string() })).default([]),
   freeBytes: z.number().nullable().default(null),
-  diskFloorBytes: z.number().default(0),
-  lanesRunning: z.number().default(0),
-  machineLaneCap: z.number().default(0),
+  diskFloorBytes: z.number().nullable().default(null),
+  lanesRunning: z.number().nullable().default(null),
+  machineLaneCap: z.number().nullable().default(null),
+  /** An update holds new work. Null from a host too old to say, so unknown rather than no. */
+  updateHold: z.boolean().nullable().default(null),
 });
 export type AdmissionView = z.infer<typeof AdmissionView>;
