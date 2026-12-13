@@ -1,5 +1,6 @@
 import { GoalDto, GoalStatus, listReachSearch } from '@10db/contracts';
 import { z } from 'zod';
+import { isOption } from './command-arguments';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
@@ -80,8 +81,10 @@ function goalText(goal: GoalDto, status: string, tasks: Map<string, TaskView>): 
 
 /** Prints a project's goals, one tab-separated line each, or one goal in full. Reads only. */
 export async function goalsCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
-  const [ref, goalId] = args;
-  if (!ref) throw new TendbError(`usage: ${usageOf('goals')}`);
+  const [ref, goalId, ...extra] = args;
+  const unread = (word: string): boolean => word === '' || isOption(word);
+  if (ref === undefined || args.some(unread) || extra.length > 0)
+    throw new TendbError(`usage: ${usageOf('goals')}`);
   const project = await onlyProjectByRef(deps, ref);
   const list = await read(deps, `/projects/${project.id}/goals`, GoalListView);
   if (goalId === undefined) {

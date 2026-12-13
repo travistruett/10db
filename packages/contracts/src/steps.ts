@@ -236,8 +236,13 @@ export interface TaskPlan {
   readonly at: string;
 }
 
+/** What of a step says whether it recorded the run's plan, and what the plan is. */
+type PlanningStep = Pick<WorkstreamStep, 'role' | 'personaName' | 'plansFirst'> & {
+  readonly result: Pick<StepResult, 'summary' | 'at'> | null;
+};
+
 /** The latest plan a run recorded: a Plan step's result, or the one a build step that plans first wrote. */
-export function planOf(steps: readonly WorkstreamStep[]): TaskPlan | null {
+export function planOf(steps: readonly PlanningStep[]): TaskPlan | null {
   const step = steps.findLast(
     (s) =>
       s.result !== null &&
@@ -271,12 +276,18 @@ export function reportOf(steps: readonly WorkstreamStep[]): TaskReport | null {
   };
 }
 
+/** What of a step says which report is the latest, whose it is and whether it still stands. */
+type ReportingStep = Pick<
+  WorkstreamStep,
+  'role' | 'personaName' | 'attempts' | 'startedAt' | 'report'
+>;
+
 /**
  * The report of the latest implement step before `stepIndex`, for the step there to read; null when none
  * has one. A send-back that reran the build and got no report leaves the older one, marked not current.
  */
 export function implementationReportFor(
-  steps: readonly WorkstreamStep[],
+  steps: readonly ReportingStep[],
   stepIndex: number,
 ): ImplementationReport | null {
   const step = steps
