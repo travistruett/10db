@@ -1,5 +1,6 @@
 import { NightReportDto, NightReportProject, NightReportRoot } from '@10db/contracts';
 import { z } from 'zod';
+import { isOption } from './command-arguments';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
@@ -57,7 +58,7 @@ function flagsOf(args: readonly string[]): ReadonlyMap<string, string> {
     let value = '';
     if (typeof takes === 'string') {
       const next = words.next().value;
-      if (next === undefined || next === '' || next.startsWith('--'))
+      if (next === undefined || next === '' || next.startsWith('--') || isOption(next))
         refuse(`${flag} takes ${takes}`);
       else value = next;
     }

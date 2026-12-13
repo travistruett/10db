@@ -62,6 +62,9 @@ API.
 - Every command has an entry in `src/command-specs.ts` (`COMMANDS` is typed by its names): signature, effect,
   summary and options. A usage error takes its signature from `usageOf`, never its own string; a new flag goes
   there too. A command with a trailing free-text note sets `noteFrom`.
+- A command that isn't `read` declares what it takes in its spec's `accepts`, and `runCommand` refuses anything else
+  (`src/command-arguments.ts`) before the handler reads a file or calls the app: a new flag is added there, or the
+  command refuses it. `report` parses its own (`OWN_PARSER`), by the same rule for what reads as an option.
 - `help`, `<command> --help` and `--version` (`src/discovery.ts`) are answered by `main.ts` before `runCommand`,
   and read nothing but the skill's own `VERSION`. `help --json` is read by programs: renaming or removing a field
   raises its `format`.

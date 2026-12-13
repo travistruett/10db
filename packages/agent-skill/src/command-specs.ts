@@ -2,10 +2,25 @@
 export const Effect = { Read: 'read', Action: 'action', Conditional: 'conditional' } as const;
 export type Effect = (typeof Effect)[keyof typeof Effect];
 
-export interface CommandSpec {
+/** What follows a flag: nothing, or a value; only a repeated flag may be given more than once. */
+export const FlagTakes = { Nothing: 'nothing', Value: 'value', Repeated: 'repeated' } as const;
+export type FlagTakes = (typeof FlagTakes)[keyof typeof FlagTakes];
+
+/** The arguments a command that can change something takes; any other is refused before it runs. */
+export interface Accepts {
+  /** The fewest arguments that are not flags or their values. */
+  readonly min: number;
+  /** The most; null where the line ends in a free-text note. */
+  readonly max: number | null;
+  readonly flags?: Readonly<Record<string, FlagTakes>>;
+}
+
+/** A command whose handler refuses unknown and repeated arguments itself. */
+export const OWN_PARSER = 'own-parser';
+
+interface Described {
   /** What follows the name on the command line. */
   readonly args: string;
-  readonly effect: Effect;
   readonly summary: string;
   /** Each flag or value worth a line, and what it does. */
   readonly options?: readonly (readonly [name: string, meaning: string])[];
@@ -16,6 +31,15 @@ export interface CommandSpec {
   /** Where a trailing free-text note starts in the arguments, so a note may mention `--help`. */
   readonly noteFrom?: number;
 }
+
+export type CommandSpec = Described &
+  (
+    | { readonly effect: typeof Effect.Read; readonly accepts?: never }
+    | {
+        readonly effect: Exclude<Effect, typeof Effect.Read>;
+        readonly accepts: Accepts | typeof OWN_PARSER;
+      }
+  );
 
 /** Keeps each name as a key while every entry is read as a `CommandSpec`. */
 function table<Name extends string>(specs: Record<Name, CommandSpec>): Record<Name, CommandSpec> {
@@ -29,6 +53,13 @@ const ATTACH = [
   'a reference file for the task to read, checked first; repeatable',
 ] as const;
 const RELEASE = ['--release-dependents', 'open tasks waiting on this one stop waiting'] as const;
+
+const ONE: Accepts = { min: 1, max: 1 };
+const TWO: Accepts = { min: 2, max: 2 };
+const DRY_RUN_FLAG = { '--dry-run': FlagTakes.Nothing };
+const TASK_FLAGS = { '--attach': FlagTakes.Repeated, ...DRY_RUN_FLAG };
+const PROJECT_AND_FILE: Accepts = { ...TWO, flags: DRY_RUN_FLAG };
+const RELEASABLE: Accepts = { ...ONE, flags: { '--release-dependents': FlagTakes.Nothing } };
 
 /**
  * Every command's signature and what it does. The registry (`COMMANDS`) is typed by these names, so a
@@ -69,18 +100,21 @@ export const SPECS = table({
     args: '<projectId> <draft.json> [--attach <path>]... [--dry-run]',
     effect: Effect.Action,
     summary: 'file a task from a JSON draft, checked against the New Task rules',
+    accepts: { ...TWO, flags: TASK_FLAGS },
     options: [PROJECT_ID, ATTACH, DRY_RUN],
   },
   goal: {
     args: '<projectId> <brief.md> [--dry-run]',
     effect: Effect.Action,
     summary: 'adopt a goal brief',
+    accepts: PROJECT_AND_FILE,
     options: [PROJECT_ID, DRY_RUN],
   },
   'plan-import': {
     args: '<projectId> <bundle.json> [--dry-run]',
     effect: Effect.Action,
     summary: "import a planning effort's bundle into one Plan",
+    accepts: PROJECT_AND_FILE,
     options: [PROJECT_ID, DRY_RUN],
   },
   knowledge: {
@@ -99,24 +133,28 @@ export const SPECS = table({
     args: '<projectId> <decision.json> [--dry-run]',
     effect: Effect.Action,
     summary: 'record a decision',
+    accepts: PROJECT_AND_FILE,
     options: [PROJECT_ID, DRY_RUN],
   },
   principle: {
     args: '<projectId> <principle.json> [--dry-run]',
     effect: Effect.Action,
     summary: 'record a principle',
+    accepts: PROJECT_AND_FILE,
     options: [PROJECT_ID, DRY_RUN],
   },
   supersede: {
     args: '<decisionId|principleId> <changes.json> [--dry-run]',
     effect: Effect.Action,
     summary: 'replace a current decision or principle with a changed copy',
+    accepts: PROJECT_AND_FILE,
     options: [DRY_RUN],
   },
   edit: {
     args: '<taskId> [patch.json] [--attach <path>]... [--dry-run]',
     effect: Effect.Action,
     summary: "change a task's fields or attach files",
+    accepts: { min: 1, max: 2, flags: TASK_FLAGS },
     options: [
       ['[patch.json]', 'only the fields that change; optional with --attach'],
       ATTACH,
@@ -127,17 +165,20 @@ export const SPECS = table({
     args: '<taskId> [--release-dependents]',
     effect: Effect.Action,
     summary: 'remove a task that has never started',
+    accepts: RELEASABLE,
     options: [RELEASE],
   },
   start: {
     args: '<taskId>',
     effect: Effect.Action,
     summary: 'start a task, which spends usage',
+    accepts: ONE,
   },
   move: {
     args: '<taskId> <column name|state>',
     effect: Effect.Action,
     summary: 'move a card to a Board column',
+    accepts: TWO,
     options: [['state', "back to the column the task's state implies"]],
   },
   task: {
@@ -172,6 +213,7 @@ export const SPECS = table({
     args: '<inboxId> <choice> [note]',
     effect: Effect.Action,
     summary: 'answer an Inbox card with one of its choices',
+    accepts: { min: 2, max: null },
     options: [
       ['<choice>', "an option's label, word for word, as inbox <inboxId> prints it"],
       ['[note]', 'the remaining words, sent as the note'],
@@ -182,42 +224,50 @@ export const SPECS = table({
     args: '<batchId>',
     effect: Effect.Action,
     summary: 'ship an open batch',
+    accepts: ONE,
   },
   abandon: {
     args: '<batchId>',
     effect: Effect.Action,
     summary: 'abandon a batch',
+    accepts: ONE,
   },
   close: {
     args: '<taskId> [--release-dependents]',
     effect: Effect.Action,
     summary: 'close a failed task, or one a pass left behind',
+    accepts: RELEASABLE,
     options: [RELEASE],
   },
   cancel: {
     args: '<workstreamId>',
     effect: Effect.Action,
     summary: 'stop a queued or running run',
+    accepts: ONE,
   },
   join: {
     args: '<taskId> <batchId>',
     effect: Effect.Action,
     summary: 'start a task inside an open batch: one branch, one PR',
+    accepts: TWO,
   },
   next: {
     args: '<taskId>',
     effect: Effect.Action,
     summary: 'put a task first in line',
+    accepts: ONE,
   },
   hold: {
     args: '<taskId>',
     effect: Effect.Action,
     summary: "hold a task's queued run",
+    accepts: ONE,
   },
   hazards: {
     args: '<projectId> [additions.json] [--dry-run]',
     effect: Effect.Conditional,
     summary: "print a project's hazards, or add to them",
+    accepts: { min: 1, max: 2, flags: DRY_RUN_FLAG },
     writesWhen: 'additions.json is given without --dry-run',
     options: [PROJECT_ID, ['[additions.json]', 'hazards to add; nothing is removed'], DRY_RUN],
   },
@@ -225,12 +275,14 @@ export const SPECS = table({
     args: '<projectId> <2-20|off>',
     effect: Effect.Action,
     summary: 'set a flaky vitest file aside after N flakes; only when the builder asks',
+    accepts: TWO,
     options: [PROJECT_ID, ['<2-20|off>', 'how many flakes, or off']],
   },
   evals: {
     args: '<projectId> [manifest.json]',
     effect: Effect.Conditional,
     summary: "print a project's eval suites, or record an assessment",
+    accepts: { min: 1, max: 2 },
     writesWhen: 'manifest.json is given',
     options: [PROJECT_ID, ['[manifest.json]', 'the assessment to record']],
   },
@@ -238,6 +290,7 @@ export const SPECS = table({
     args: '<projectId> <suiteKey> [--cap <usd>]',
     effect: Effect.Action,
     summary: "start a suite's live eval, which costs money",
+    accepts: { ...TWO, flags: { '--cap': FlagTakes.Value } },
     options: [PROJECT_ID, ['--cap <usd>', "a lower cost cap than 10db's default"]],
   },
   'eval-runs': {
@@ -283,6 +336,7 @@ export const SPECS = table({
     args: '<workstreamId> [note]',
     effect: Effect.Action,
     summary: 'retry a failed run, which spends usage',
+    accepts: { min: 1, max: null },
     options: [['[note]', 'the remaining words: what changed since it failed']],
     noteFrom: 1,
   },
@@ -298,6 +352,7 @@ export const SPECS = table({
     args: '[--since <date>] [--until <date>] [--save | --project <projectId|name> --json]',
     effect: Effect.Conditional,
     summary: "the night report, as Markdown, or one project's figures as JSON",
+    accepts: OWN_PARSER,
     writesWhen: '--save is given',
     options: [
       ['--since <date>', 'the first day of the range'],
