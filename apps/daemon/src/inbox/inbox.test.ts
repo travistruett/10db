@@ -2147,7 +2147,7 @@ describe('permission broker in a sandboxed lane', () => {
     const card = onlyOpenCard();
     expect(card.body).toContain(a);
     expect(card.body).toContain(b);
-    expect(card.detail?.['summary']).toBe(b);
+    expect(card.detail?.['summary']).toBe(`${b} and 1 more`);
   });
 
   it('does not let an old unscoped Read or Edit rule cover a sandboxed card', () => {

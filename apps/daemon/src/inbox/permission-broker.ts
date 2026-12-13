@@ -422,8 +422,10 @@ function unattendedReason(kind: SkipKind, path: string | null): string {
   }
 }
 
-const unattendedLimit = (kind: SkipKind): LimitName | null =>
-  kind === SkipKind.MonitorSocket ? LimitName.SendsDataOut : null;
+const unattendedLimit = (kind: SkipKind): LimitName | null => {
+  if (kind === SkipKind.MonitorSocket) return LimitName.SendsDataOut;
+  return kind === SkipKind.SecretRead ? LimitName.ReadsSecrets : null;
+};
 
 /**
  * A command nested deeply enough to overflow the stack in a shell scanner is one nothing can
@@ -1022,13 +1024,19 @@ export function createPermissionBroker(
     }
     const [first] = asking;
     if (first === undefined && !req.escalated) return { behavior: 'allow' };
-    const body = asking.length > 1 ? asking.join('\n') : undefined;
+    const more = asking.length - 1;
+    const body = more > 0 ? asking.join('\n') : undefined;
     const secret = asking.some((path) => reachesSecretOnCard(path, sandbox.fileAccess));
     return {
-      summary: first ?? summarize(req),
+      summary:
+        first === undefined
+          ? summarize(req)
+          : more > 0
+            ? `${first} and ${String(more)} more`
+            : first,
       ...(body === undefined ? {} : { body }),
       realPaths: asking,
-      kind: SkipKind.ReadOutside,
+      kind: secret ? SkipKind.SecretRead : SkipKind.ReadOutside,
       ...(secret ? { secret } : {}),
     };
   }

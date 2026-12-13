@@ -1,5 +1,5 @@
 export { areaOverlaps, holdsOwner, owningClaim } from './owning-claim';
-export { judgeToolUse, type FileAccessJudge, type GuardVerdict } from './judge';
+export { judgeToolUse, type FileAccessJudge, type GuardVerdict, type ReadAsk } from './judge';
 export { stringField } from './tool-input';
 export { editPathOf, isEditTool } from './edit-path';
 export { CLASSIFIER_TOOLS, judgePreToolUse, readsEndlessFile } from './pre-tool-use';

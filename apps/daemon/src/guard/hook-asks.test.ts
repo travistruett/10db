@@ -20,7 +20,8 @@ const ALL_HAZARDS: Claims = [
 const access: FileAccessJudge = {
   read: () => 'ok',
   write: () => 'ok',
-  readAsk: (_tool, input) => (JSON.stringify(input).includes('outside') ? 'outside' : null),
+  readAsk: (_tool, input) =>
+    JSON.stringify(input).includes('outside') ? { reason: 'outside' } : null,
   writeAsk: (path) => (path.includes('.mcp.json') ? 'a Claude Code config path' : null),
 };
 

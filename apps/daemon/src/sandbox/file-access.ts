@@ -359,6 +359,25 @@ function isClosedOnOpenBase(real: string, reads: OpenReads): boolean {
   );
 }
 
+/** Whether `real` is a secret file or pattern the context lists, or under one. */
+function isListedSecret(real: string, ctx: FileAccessContext): boolean {
+  return (
+    (ctx.secretFiles ?? []).some((file) => isEqualOrUnder(real, file)) ||
+    (ctx.secretPatterns ?? []).some((entry) => secretPatternCloses(entry, real))
+  );
+}
+
+/**
+ * Whether a protected read of `real` reads a secret, which an unattended lane lists under the limit:
+ * a listed secret, and on the open base a secret's name or a credential store too.
+ */
+function isSecretPath(real: string, ctx: FileAccessContext): boolean {
+  return (
+    isListedSecret(real, ctx) ||
+    (ctx.openReads !== undefined && isClosedOnOpenBase(real, ctx.openReads))
+  );
+}
+
 function judgeRead(real: string, ctx: FileAccessContext, tree: boolean): ReadAccess {
   if (ctx.openReads !== undefined && isClosedOnOpenBase(real, ctx.openReads)) return 'protected';
   const access = judgeClosedBaseRead(real, ctx, tree);
@@ -378,9 +397,7 @@ function judgeClosedBaseRead(real: string, ctx: FileAccessContext, tree: boolean
   // A secret may be a directory (a `.env` folder, or a `.env` link's target): its whole tree is closed,
   // but for a Read of the checkout's own secret where the builder is there to allow it.
   if (!tree && isSecretOnCard(real, ctx)) return 'ask';
-  if ((ctx.secretFiles ?? []).some((file) => isEqualOrUnder(real, file))) return 'protected';
-  if ((ctx.secretPatterns ?? []).some((entry) => secretPatternCloses(entry, real)))
-    return 'protected';
+  if (isListedSecret(real, ctx)) return 'protected';
   if ((ctx.setupReads ?? []).some((read) => isEqualOrUnder(real, read))) {
     // A search of an opened folder that holds a secret file would read it: search a narrower one.
     if (tree && (ctx.secretFiles ?? []).some((file) => isEqualOrUnder(file, real)))
@@ -543,9 +560,10 @@ export function fileAccessJudge(ctx: FileAccessContext): FileAccessJudge {
       try {
         for (path of readPathsOf(toolName, input)) {
           if (isOverLongPath(path)) return { refuse: OVER_LONG_PATH_REFUSAL };
-          const { access } = readAccess(path, ctx, toolName !== 'Read', cwd);
+          const { access, realPath } = readAccess(path, ctx, toolName !== 'Read', cwd);
           if (access === 'protected') {
-            return { refuse: `${path} is a protected path; 10db never lets a lane read it.` };
+            const refuse = `${path} is a protected path; 10db never lets a lane read it.`;
+            return isSecretPath(realPath, ctx) ? { refuse, secret: true } : { refuse };
           }
           if (access === 'contains-protected') {
             return {
@@ -565,13 +583,16 @@ export function fileAccessJudge(ctx: FileAccessContext): FileAccessJudge {
           const { access, realPath } = readAccess(path, ctx, toolName !== 'Read', cwd);
           if (access === 'ask') {
             return reachesSecretOnCard(realPath, ctx)
-              ? `${path} holds the project's secrets, so the builder is asked before it is read.`
-              : `${path} is outside the paths a lane may read without asking.`;
+              ? {
+                  reason: `${path} holds the project's secrets, so the builder is asked before it is read.`,
+                  secret: true,
+                }
+              : { reason: `${path} is outside the paths a lane may read without asking.` };
           }
         }
         return null;
       } catch {
-        return `${toolName} could not be judged.`;
+        return { reason: `${toolName} could not be judged.` };
       }
     },
     writeAsk(path) {
