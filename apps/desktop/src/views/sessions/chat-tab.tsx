@@ -211,7 +211,7 @@ export function ChatTab({
     pageSize: INBOX_PAGE_SIZE_MAX,
   });
   const openTask = useOpenTask();
-  const open = useConversationCards(chat.conversationId);
+  const open = useConversationCards(chat.conversationId, chat.projectId);
   const asks = pendingAsks(open);
   const [sendError, setSendError] = useState<string | null>(null);
   const inTerminal = conversation.state === ConversationState.TakenOver;

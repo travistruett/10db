@@ -77,7 +77,12 @@ export {
 } from './sign-in-card';
 export { hazardCardFoldKey, hazardRemovalCard, pendingHazardRemovals } from './hazard-card';
 export { earlierMcpApproval, requestMcpApproval } from './mcp-approval';
-export { applyHookApproval, hookApprovalFoldKey, requestHookApproval } from './hook-approval';
+export {
+  applyHookApproval,
+  hookApprovalCard,
+  hookApprovalFoldKey,
+  requestHookApproval,
+} from './hook-approval';
 export { createRepoMcpServers } from './repo-mcp-servers';
 export { applyPrecedentConflictAnswer } from './precedent-card';
 export { createPrecedentService, type PrecedentService } from './precedent-service';

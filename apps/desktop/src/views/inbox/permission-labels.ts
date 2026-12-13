@@ -18,6 +18,7 @@ import {
   type InboxOption,
 } from '@10db/contracts';
 import { z } from 'zod';
+import { HOOK_APPROVAL_LABELS, hookReview } from './hook-approval';
 import { MCP_APPROVAL_LABELS, mcpReview } from './mcp-approval';
 import {
   SCOPE_ALL_PROJECTS,
@@ -155,6 +156,7 @@ export function optionLabel(
   // A lane's question the run went ahead on: the option it assumed is the one to keep.
   if (item.detail?.[ASSUMED_OPTION_DETAIL] === option.label) return `Keep: ${option.label}`;
   if (mcpReview(item)) return MCP_APPROVAL_LABELS[option.label] ?? option.label;
+  if (hookReview(item)) return HOOK_APPROVAL_LABELS[option.label] ?? option.label;
   if (isPrincipleCard(item) && isPrincipleVerdict(option.label)) {
     const words = PRINCIPLE_VERDICT_LABELS[option.label];
     return option.label === PrincipleVerdict.AcceptArea && area !== null

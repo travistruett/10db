@@ -150,7 +150,9 @@ function withProjectHooks(
   for (const [event, groups] of Object.entries(projectHooks)) {
     if (OWNED_HOOKS.has(event) || !Array.isArray(groups)) continue;
     const earlier = merged[event];
-    merged[event] = [...(Array.isArray(earlier) ? earlier : []), ...groups];
+    const before: readonly unknown[] = Array.isArray(earlier) ? earlier : [];
+    const added: readonly unknown[] = groups;
+    merged[event] = [...before, ...added];
   }
   return merged;
 }

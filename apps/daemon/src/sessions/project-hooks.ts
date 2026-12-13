@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { HookReview, TENDB_CLAUDE_HOOK_EVENTS } from '@10db/contracts';
+import { type HookReview, TENDB_CLAUDE_HOOK_EVENTS } from '@10db/contracts';
 import { z } from 'zod';
 import { readRepoConfigFileIn, RepoConfigFileError } from './repo-config-file';
 
@@ -93,7 +93,8 @@ export function readProjectHooks(checkout: string): ProjectHooks {
     return none(`${SETTINGS_FILE} is not valid JSON`);
   }
   const parsed = SettingsHooks.safeParse(json);
-  if (!parsed.success) return none(`${SETTINGS_FILE} has hooks in a shape Claude Code doesn't read`);
+  if (!parsed.success)
+    return none(`${SETTINGS_FILE} has hooks in a shape Claude Code doesn't read`);
   const hooks: ProjectHook[] = [];
   for (const [event, groups] of Object.entries(parsed.data.hooks ?? {})) {
     for (const group of groups) {
@@ -123,7 +124,9 @@ export interface HookGroupSetting {
 }
 
 /** The `hooks` setting that runs exactly these hooks, grouped by event and matcher in the repo's order. */
-export function hooksSettings(approved: readonly ProjectHook[]): Record<string, HookGroupSetting[]> {
+export function hooksSettings(
+  approved: readonly ProjectHook[],
+): Record<string, HookGroupSetting[]> {
   const settings: Record<string, HookGroupSetting[]> = {};
   for (const { review, hook } of approved) {
     const groups = (settings[review.event] ??= []);

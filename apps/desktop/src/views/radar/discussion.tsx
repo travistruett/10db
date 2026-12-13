@@ -114,7 +114,7 @@ export function DiscussionThread({
   const [accessError, setAccessError] = useState<string | null>(null);
   const { items } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
-  const open = useConversationCards(chat.conversationId);
+  const open = useConversationCards(chat.conversationId, chat.projectId);
   const { open: openSession, notice } = useOpenSessionNotice();
   const [edges, setEdges] = useState<HiddenEdges>({
     top: false,
@@ -261,7 +261,7 @@ export function DiscussionAsk({
   const conversation =
     useConversation(chat?.conversationId ?? null).data ?? chat?.conversation ?? null;
   const { items } = useConversationItemsState(chat?.conversationId ?? null);
-  const open = useConversationCards(chat?.conversationId ?? null);
+  const open = useConversationCards(chat?.conversationId ?? null, chat?.projectId ?? null);
   const asks = pendingAsks(open);
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   const stopNow = (): void => {

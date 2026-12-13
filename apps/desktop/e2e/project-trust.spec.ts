@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect } from '@playwright/test';
+import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { daemonUrl } from './daemon-url';
 import { test } from './routed-test';
@@ -370,4 +371,60 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   expect(filed.description).toContain('Never run the live command');
   expect(filed.description).toContain('Bad: "case 3"');
   expect(filed.description).toContain('`acme/model-b`');
+});
+
+// The repo's hooks wait on one card per project, shown in the project's chat: each hook by event and matcher
+// with what it runs on expand, the guard's events apart with no tick, and Allow All closes it. A sandboxed
+// session raises the card; this daemon runs no sandbox, so `apps/daemon/scripts/seed-hook-card.ts` raises it
+// from the same checkout.
+test("a chat shows the project's hook card, and Allow All closes it", async ({ page, request }) => {
+  const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
+  const projectId = await createProject(request, 'hook-card', undefined, {
+    '.claude/settings.json': JSON.stringify({
+      hooks: {
+        Stop: [{ hooks: [{ type: 'command', command: 'echo stopped >> .hook-log' }] }],
+        PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: './guard.sh' }] }],
+      },
+    }),
+  });
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-hook-card.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, checkout: join(E2E_DIR, 'hook-card-repo') }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  const created = await request.post(`${daemonUrl}/chats`, {
+    headers: auth,
+    data: { projectId, model: null, tabPosition: 0 },
+  });
+  expect(created.ok()).toBe(true);
+  const chatId = z.looseObject({ id: z.string() }).parse(await created.json()).id;
+  await claudeIsInstalled(page);
+  await page.goto(`/sessions?chat=${chatId}`);
+
+  const card = page.getByRole('region', { name: 'Waiting for your answer' });
+  await expect(card.getByText("Run the repo's hook in this project's sessions?")).toBeVisible();
+  const stop = card.getByRole('button', { name: /^Stop/ });
+  await expect(stop).toHaveAttribute('aria-expanded', 'false');
+  await stop.click();
+  await expect(card.getByText('echo stopped >> .hook-log')).toBeVisible();
+  await expect(card.getByRole('checkbox', { name: 'Run Stop' })).toBeChecked();
+  // The guard's event is listed apart, with no tick.
+  await expect(card.getByText(/Can’t run in 10db sessions/)).toBeVisible();
+  await expect(card.getByText('PreToolUse · Bash')).toBeVisible();
+  await expect(card.getByRole('checkbox', { name: 'Run PreToolUse · Bash' })).toHaveCount(0);
+
+  await card.getByRole('radio', { name: /Allow All/ }).click();
+  await card.getByRole('button', { name: 'Send Answer' }).click();
+  await expect(card).toHaveCount(0);
+
+  // Later specs open Sessions on its first session, so the chat this one made is archived.
+  expect((await request.post(`${daemonUrl}/chats/${chatId}/archive`, { headers: auth })).ok()).toBe(
+    true,
+  );
 });

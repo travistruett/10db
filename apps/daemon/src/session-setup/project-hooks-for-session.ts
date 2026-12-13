@@ -35,11 +35,15 @@ export function projectHooksForSession(args: {
   if (read.problem !== null)
     return { hooks: null, leftOut: [{ what: "the repo's hooks", why: read.problem }] };
   if (read.hooks.length === 0) return { hooks: null, leftOut: [] };
-  if (args.harness === Provider.Codex)
-    return {
-      hooks: null,
-      leftOut: [{ what: "the project's hooks in .claude/settings.json", why: CODEX_LACKS }],
-    };
+  switch (args.harness) {
+    case Provider.Codex:
+      return {
+        hooks: null,
+        leftOut: [{ what: "the project's hooks in .claude/settings.json", why: CODEX_LACKS }],
+      };
+    case Provider.Claude:
+      break;
+  }
   const approvals = hookApprovals(args.db, args.projectId, args.onInvalid);
   const owned = read.hooks.filter((h) => h.review.owned);
   const approved = read.hooks.filter((h) => !h.review.owned && approvals.has(h.review.hash));

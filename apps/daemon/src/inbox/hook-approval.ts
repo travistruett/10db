@@ -13,7 +13,7 @@ import {
 import type { WriteContext } from '@10db/db';
 import { approveHooks } from '../permissions';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
-import type { InboxService } from './service';
+import type { FlagInput, InboxService } from './service';
 import { visible } from './repo-text';
 
 /** Hooks the body names one by one; the rest are counted, and the card's detail lists them all. */
@@ -24,7 +24,8 @@ const SHOWN_ROOM = 300;
 export const hookApprovalFoldKey = (projectId: ProjectId): string => `project-hooks:${projectId}`;
 
 function hookLine(review: HookReview): string {
-  const where = review.matcher === '' ? review.event : `${review.event} (${visible(review.matcher)})`;
+  const where =
+    review.matcher === '' ? review.event : `${review.event} (${visible(review.matcher)})`;
   return `- ${where}: ${clipText(visible(review.shown), SHOWN_ROOM)}`;
 }
 
@@ -51,7 +52,10 @@ function hookApprovalBody(pending: readonly HookReview[], leftOut: readonly Hook
 }
 
 const HOOK_OPTIONS = [
-  { label: HookApprovalChoice.AllowAll, description: "Run every hook listed in this project's sessions" },
+  {
+    label: HookApprovalChoice.AllowAll,
+    description: "Run every hook listed in this project's sessions",
+  },
   {
     label: HookApprovalChoice.AllowSelected,
     description: "Run only the hooks you ticked in this project's sessions",
@@ -63,25 +67,27 @@ const HOOK_OPTIONS = [
 ];
 
 /**
- * Raises the project's hook card, or rewrites the open one with the hooks waiting now. It is project-wide,
- * so no workstream's end cancels it, and a lane never waits on it.
+ * The project's hook card for the hooks waiting now. It is project-wide, so no workstream's end cancels it,
+ * and a lane never waits on it.
  */
-export function requestHookApproval(
-  inbox: InboxService,
+export function hookApprovalCard(
   projectId: ProjectId,
   pending: readonly HookReview[],
   leftOut: readonly HookReview[],
-): InboxItemDto {
+): FlagInput {
   const count = pending.length === 1 ? 'a hook' : `${String(pending.length)} hooks`;
   const detail: HookApprovalDetail = { pending: [...pending], leftOut: [...leftOut] };
-  return inbox.flag({
+  return {
     projectId,
     workstreamId: null,
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title: `Run the repo's ${count} in this project's sessions?`,
+    title:
+      pending.length === 1
+        ? "Run the repo's hook in this project's sessions?"
+        : `Run the repo's ${String(pending.length)} hooks in this project's sessions?`,
     brief: {
       happened: `The repo's .claude/settings.json declares ${count} you haven't approved.`,
       yours:
@@ -94,14 +100,28 @@ export function requestHookApproval(
     detail: { [HOOK_APPROVAL_DETAIL]: detail },
     foldKey: hookApprovalFoldKey(projectId),
     refresh: true,
-  });
+  };
+}
+
+/** Raises the project's hook card, or rewrites the open one with the hooks waiting now. */
+export function requestHookApproval(
+  inbox: InboxService,
+  projectId: ProjectId,
+  pending: readonly HookReview[],
+  leftOut: readonly HookReview[],
+): InboxItemDto {
+  return inbox.flag(hookApprovalCard(projectId, pending, leftOut));
 }
 
 /**
  * In the answer's own transaction: approves every waiting hook, or the picked ones among them. A pick the
  * card doesn't hold approves nothing, so a stale selection can't approve a hook the builder never saw.
  */
-export function applyHookApproval(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): void {
+export function applyHookApproval(
+  ctx: WriteContext,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+): void {
   const detail = HookApprovalDetail.safeParse(item.detail?.[HOOK_APPROVAL_DETAIL]);
   if (!detail.success) return;
   const runnable = detail.data.pending.filter((review) => !review.owned);

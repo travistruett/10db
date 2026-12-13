@@ -1,9 +1,14 @@
 import type { HookReview, ProjectId } from '@10db/contracts';
-import { getAppSetting, setAppSetting, type DbReader, type Json, type WriteContext } from '@10db/db';
+import {
+  getAppSetting,
+  setAppSetting,
+  type DbReader,
+  type Json,
+  type WriteContext,
+} from '@10db/db';
 import { z } from 'zod';
 
-const hookApprovalsSetting = (projectId: ProjectId): string =>
-  `trust.hook-approvals.${projectId}`;
+const hookApprovalsSetting = (projectId: ProjectId): string => `trust.hook-approvals.${projectId}`;
 
 /** What the builder approved, kept so Settings can name it after the repo's file changes. */
 const ApprovedHook = z.object({ event: z.string(), matcher: z.string(), summary: z.string() });
@@ -39,7 +44,11 @@ export function approveHooks(
   if (reviews.length === 0) return;
   const approvals: Record<string, Json> = Object.fromEntries(hookApprovals(ctx.tx, projectId));
   for (const review of reviews) {
-    approvals[review.hash] = { event: review.event, matcher: review.matcher, summary: review.shown };
+    approvals[review.hash] = {
+      event: review.event,
+      matcher: review.matcher,
+      summary: review.shown,
+    };
   }
   setAppSetting(ctx, hookApprovalsSetting(projectId), approvals);
 }

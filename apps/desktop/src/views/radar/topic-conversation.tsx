@@ -144,7 +144,7 @@ export function TopicConversation({
   const send = useSendConversationMessage();
   const stop = useStopConversation();
   const redo = useRedoConversation();
-  const open = useConversationCards(chat.conversationId);
+  const open = useConversationCards(chat.conversationId, chat.projectId);
   const asks = pendingAsks(open);
   const [sendError, setSendError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
