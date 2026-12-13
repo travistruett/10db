@@ -1332,7 +1332,9 @@ export function createInboxService(deps: {
         if (!parks && item.kind === InboxKind.Question) {
           // Inside this transaction: an area the project lacks refuses the answer and the card stays open.
           recordAnswerDecision(ctx, updated, answer, getProject(ctx.tx, item.projectId));
-          const proposed = proposeStandingRules(ctx, updated, answer);
+          // Only the builder's own words state a rule of theirs: an agent's never do, delegated or not.
+          const proposed =
+            answerer === Answerer.Builder ? proposeStandingRules(ctx, updated, answer) : [];
           // The resolved card says a principle was proposed and links to it.
           if (proposed.length > 0) {
             updated = updateInboxItem(ctx, id, {
