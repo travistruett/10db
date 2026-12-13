@@ -142,6 +142,56 @@ describe('a required check that fails once on a head', () => {
     expect(h.gh.reruns).toEqual(['1']);
   });
 
+  it('keeps the other failed jobs of the run off the card while it waits, and no other run', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    const ofTheRun = '/widgets/actions/runs/1/';
+    // The same names outside the run: another run, another repository, and another CI.
+    const others = [
+      actionsJob('shard', linkIn('2', '21'), 'FAILURE'),
+      actionsJob('build', linkIn('1', '61', 'acme/gadgets'), 'FAILURE'),
+      actionsJob('scan', 'https://ci.example.com/build/1', 'FAILURE'),
+    ];
+    const asked = (): string => {
+      const { body } = h.only(checksCards());
+      for (const other of others) expect(body).toContain(other.detailsUrl);
+      return body;
+    };
+    fails(prUrl, job('build'));
+    h.gh.setChecks(prUrl, [
+      actionsJob('shard', linkIn('1', '12'), 'FAILURE'),
+      actionsJob('build', JOB_LINK, 'FAILURE'),
+      ...others,
+    ]);
+    const first = watcher();
+    await begin(first);
+    expect(asked()).not.toContain(ofTheRun);
+    await first.stop();
+
+    // A restart while it waits reads the stored rerun.
+    const w = watcher();
+    await begin(w);
+    await round(w);
+    expect(asked()).not.toContain(ofTheRun);
+    expect(asks()).toHaveLength(1);
+    expect(h.gh.reruns).toEqual(['1']);
+    h.inbox.answer(h.only(checksCards()).id, { choice: 'dismiss' });
+
+    // The rerun fails again: the fix starts, and the job it does not own is asked about.
+    const again = linkIn('1', '14');
+    fails(prUrl, job('build', '78'));
+    h.gh.setJobLog('78', { kind: 'ready', log: 'boom\n' });
+    h.gh.setChecks(prUrl, [
+      actionsJob('shard', again, 'FAILURE'),
+      actionsJob('build', linkIn('1', '78'), 'FAILURE'),
+      ...others,
+    ]);
+    await round(w);
+    expect(fixBatches(root)).toHaveLength(1);
+    expect(h.only(checksCards()).body).toContain(again);
+    expect(h.gh.reruns).toEqual(['1']);
+  });
+
   it('is run again and fixed, never merged, while the builder is told a later run passed it', async () => {
     const { batch: root } = await shipped(h);
     const prUrl = root.prUrl ?? '';
@@ -943,6 +993,12 @@ describe('a failed job whose own workflow run is still going', () => {
     fails(prUrl, job('ci-ok', '90'));
     await round(w);
     expect(h.gh.reruns).toEqual(['1']);
+    expect(checksCards()).toEqual([]);
+
+    // The rerun fails too: what it held is asked about, and a fix takes the aggregate.
+    fails(prUrl, job('ci-ok', '91'));
+    h.gh.setJobLog('91', { kind: 'ready', log: 'boom\n' });
+    await round(w);
     expect(h.only(checksCards()).body).toContain(running);
     expect(h.only(checksCards()).body).not.toContain('- ci-ok');
     expect(asks()).toHaveLength(2);
