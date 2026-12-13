@@ -1,13 +1,18 @@
 import {
   BuilderOwns,
+  HookApprovalChoice,
+  type HookReview,
   InvalidError,
   MCP_APPROVAL_DETAIL,
   type McpServerReview,
+  type ProjectId,
 } from '@10db/contracts';
 import { createTestStore, getMcpApproval, seedProject, type Store } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore } from '../events';
+import { hookApprovals } from '../permissions';
 import { decidedByBuilder } from './card-tier';
+import { requestHookApproval } from './hook-approval';
 import { requestMcpApproval } from './mcp-approval';
 import { createInboxService, type InboxService } from './service';
 
@@ -407,5 +412,43 @@ describe('MCP approval cards', () => {
     });
     inbox.answer(plain.id, { choice: 'approve' });
     expect(getMcpApproval(store.db, project.id, 'docs', 'c'.repeat(64))).toBeNull();
+  });
+});
+
+const hook = (n: number, overrides: Partial<HookReview> = {}): HookReview => ({
+  hash: String(n).repeat(64),
+  event: 'Stop',
+  matcher: '',
+  type: 'command',
+  shown: `echo ${String(n)}`,
+  owned: false,
+  ...overrides,
+});
+
+describe('the hook approval card', () => {
+  const approvedHashes = (projectId: ProjectId): string[] => [
+    ...hookApprovals(store.db, projectId).keys(),
+  ];
+
+  it('approves every waiting hook, only the picks it holds, or none', () => {
+    const project = seedProject(store);
+    const owned = hook(9, { event: 'PreToolUse', owned: true });
+    const all = requestHookApproval(inbox, project.id, [hook(1), hook(2)], [owned]);
+    expect(all.body).toContain('- Stop: echo 1');
+    inbox.answer(all.id, { choice: HookApprovalChoice.AllowAll });
+    expect(approvedHashes(project.id).toSorted()).toEqual([hook(1).hash, hook(2).hash]);
+
+    const other = seedProject(store);
+    const some = requestHookApproval(inbox, other.id, [hook(3), hook(4)], []);
+    inbox.answer(some.id, {
+      choice: HookApprovalChoice.AllowSelected,
+      picks: [hook(4).hash, hook(5).hash, owned.hash],
+    });
+    expect(approvedHashes(other.id)).toEqual([hook(4).hash]);
+
+    const third = seedProject(store);
+    const later = requestHookApproval(inbox, third.id, [hook(6)], []);
+    inbox.answer(later.id, { choice: HookApprovalChoice.NotNow });
+    expect(approvedHashes(third.id)).toEqual([]);
   });
 });

@@ -1,0 +1,45 @@
+import type { HookReview, ProjectId } from '@10db/contracts';
+import { getAppSetting, setAppSetting, type DbReader, type Json, type WriteContext } from '@10db/db';
+import { z } from 'zod';
+
+const hookApprovalsSetting = (projectId: ProjectId): string =>
+  `trust.hook-approvals.${projectId}`;
+
+/** What the builder approved, kept so Settings can name it after the repo's file changes. */
+const ApprovedHook = z.object({ event: z.string(), matcher: z.string(), summary: z.string() });
+export type ApprovedHook = z.infer<typeof ApprovedHook>;
+
+const StoredHookApprovals = z.record(z.string().regex(/^[0-9a-f]{64}$/), ApprovedHook);
+
+/**
+ * The hooks the builder approved in a project, by hash. A stored value that is not the shape is no
+ * approvals, the safe side, and `onInvalid` is told.
+ */
+export function hookApprovals(
+  db: DbReader,
+  projectId: ProjectId,
+  onInvalid?: (stored: unknown) => void,
+): ReadonlyMap<string, ApprovedHook> {
+  const stored = getAppSetting(db, hookApprovalsSetting(projectId));
+  if (stored === undefined) return new Map();
+  const parsed = StoredHookApprovals.safeParse(stored);
+  if (!parsed.success) {
+    onInvalid?.(stored);
+    return new Map();
+  }
+  return new Map(Object.entries(parsed.data));
+}
+
+/** Approves these exact hooks in the project, beside the ones approved before. */
+export function approveHooks(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  reviews: readonly HookReview[],
+): void {
+  if (reviews.length === 0) return;
+  const approvals: Record<string, Json> = Object.fromEntries(hookApprovals(ctx.tx, projectId));
+  for (const review of reviews) {
+    approvals[review.hash] = { event: review.event, matcher: review.matcher, summary: review.shown };
+  }
+  setAppSetting(ctx, hookApprovalsSetting(projectId), approvals);
+}
