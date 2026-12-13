@@ -1,4 +1,4 @@
-import type { HookHash, HookReview, ProjectId } from '@10db/contracts';
+import { HookHash, type HookReview, type ProjectId } from '@10db/contracts';
 import {
   getAppSetting,
   setAppSetting,
@@ -51,6 +51,43 @@ export function approveHooks(
     };
   }
   setAppSetting(ctx, hookApprovalsSetting(projectId), approvals);
+}
+
+const hookAcknowledgementsSetting = (projectId: ProjectId): string =>
+  `trust.hook-acknowledgements.${projectId}`;
+
+const StoredHookAcknowledgements = z.array(HookHash);
+
+/**
+ * The hooks the builder was told can't run in the project's sandboxed sessions, by hash, so their card comes
+ * back only for a hook that changed. A stored value that is not the shape is none, so the builder is told
+ * again, and `onInvalid` is told.
+ */
+export function acknowledgedHooks(
+  db: DbReader,
+  projectId: ProjectId,
+  onInvalid?: (stored: unknown) => void,
+): ReadonlySet<string> {
+  const stored = getAppSetting(db, hookAcknowledgementsSetting(projectId));
+  if (stored === undefined) return new Set();
+  const parsed = StoredHookAcknowledgements.safeParse(stored);
+  if (!parsed.success) {
+    onInvalid?.(stored);
+    return new Set();
+  }
+  return new Set(parsed.data);
+}
+
+/** Records that the builder was told these exact hooks can't run, beside the ones recorded before. */
+export function acknowledgeHooks(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  reviews: readonly HookReview[],
+): void {
+  if (reviews.length === 0) return;
+  const told = new Set(acknowledgedHooks(ctx.tx, projectId));
+  for (const review of reviews) told.add(review.hash);
+  setAppSetting(ctx, hookAcknowledgementsSetting(projectId), [...told]);
 }
 
 /**

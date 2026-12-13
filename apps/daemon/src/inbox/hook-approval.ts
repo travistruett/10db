@@ -10,7 +10,7 @@ import {
   Urgency,
 } from '@10db/contracts';
 import type { WriteContext } from '@10db/db';
-import { approveHooks } from '../permissions';
+import { acknowledgeHooks, approveHooks } from '../permissions';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import type { FlagInput, InboxService } from './service';
 import { visible } from './repo-text';
@@ -76,9 +76,68 @@ const HOOK_OPTIONS = [
   },
 ];
 
+/** What the card says and offers; the rest of it is the same whatever hooks it lists. */
+type HookCardWords = Pick<FlagInput, 'title' | 'brief' | 'body' | 'options'>;
+
+const hookCount = (reviews: readonly HookReview[]): string =>
+  reviews.length === 1 ? 'a hook' : `${String(reviews.length)} hooks`;
+
+function approvalWords(
+  pending: readonly HookReview[],
+  leftOut: readonly HookReview[],
+): HookCardWords {
+  return {
+    title:
+      pending.length === 1
+        ? "Run the repo's hook in this project's sessions?"
+        : `Run the repo's ${String(pending.length)} hooks in this project's sessions?`,
+    brief: {
+      happened: `The repo's .claude/settings.json declares ${hookCount(pending)} you haven't approved.`,
+      yours:
+        'A hook runs a command outside the sandbox, and a lane can change the file, so only you can say which run.',
+      did: ['Started sessions without them.'],
+      ifLeft: 'Sessions keep running without these hooks.',
+    },
+    body: hookApprovalBody(pending, leftOut),
+    options: HOOK_OPTIONS,
+  };
+}
+
 /**
- * The project's hook card for the hooks waiting now. It is project-wide, so no workstream's end cancels it,
- * and a lane never waits on it.
+ * The card when no hook waits and some can't run: it asks for nothing to be run, so it offers no Allow, and
+ * its one answer records that the builder was told.
+ */
+function cannotRunWords(leftOut: readonly HookReview[]): HookCardWords {
+  return {
+    title:
+      leftOut.length === 1
+        ? "The repo's hook can't run in sandboxed sessions"
+        : `The repo's ${String(leftOut.length)} hooks can't run in sandboxed sessions`,
+    brief: {
+      happened: `The repo's .claude/settings.json declares ${hookCount(leftOut)} that this project's sandboxed sessions can't run.`,
+      yours:
+        "A repo's hooks are its guardrails, so you should know which don't run: 10db's guard owns these events, where a repo hook could change a call after the guard judged it.",
+      did: ['Started sessions without them.'],
+      ifLeft: 'Nothing changes: sessions keep running without these hooks.',
+    },
+    body: [
+      "The repo's .claude/settings.json declares hooks on events 10db's guard owns, so this project's sandboxed sessions run without them:",
+      ...listedLines(leftOut),
+      "A repo hook on one of these events could change a call after the guard judged it, so no answer runs them there. A Full access chat loads the repo's settings itself and runs them, as Claude Code does.",
+      'Any change to one of these hooks tells you again.',
+    ].join('\n'),
+    options: [
+      {
+        label: HookApprovalChoice.Acknowledge,
+        description: 'Close this card; a change to one of these hooks tells you again',
+      },
+    ],
+  };
+}
+
+/**
+ * The project's hook card for the hooks waiting now, or, when none waits, for the ones that can't run. It is
+ * project-wide, so no workstream's end cancels it, and a lane never waits on it.
  */
 export function hookApprovalCard(
   projectId: ProjectId,
@@ -87,7 +146,6 @@ export function hookApprovalCard(
 ): FlagInput {
   const pending = waiting.map(shownReview);
   const leftOut = unrunnable.map(shownReview);
-  const count = pending.length === 1 ? 'a hook' : `${String(pending.length)} hooks`;
   const detail: HookApprovalDetail = { pending, leftOut };
   return {
     projectId,
@@ -96,19 +154,7 @@ export function hookApprovalCard(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title:
-      pending.length === 1
-        ? "Run the repo's hook in this project's sessions?"
-        : `Run the repo's ${String(pending.length)} hooks in this project's sessions?`,
-    brief: {
-      happened: `The repo's .claude/settings.json declares ${count} you haven't approved.`,
-      yours:
-        'A hook runs a command outside the sandbox, and a lane can change the file, so only you can say which run.',
-      did: ['Started sessions without them.'],
-      ifLeft: 'Sessions keep running without these hooks.',
-    },
-    body: hookApprovalBody(pending, leftOut),
-    options: HOOK_OPTIONS,
+    ...(pending.length === 0 ? cannotRunWords(leftOut) : approvalWords(pending, leftOut)),
     detail: { [HOOK_APPROVAL_DETAIL]: detail },
     foldKey: hookApprovalFoldKey(projectId),
     refresh: true,
@@ -127,7 +173,9 @@ export function requestHookApproval(
 
 /**
  * In the answer's own transaction: approves every waiting hook, or the picked ones among them. A pick the
- * card doesn't hold approves nothing, so a stale selection can't approve a hook the builder never saw.
+ * card doesn't hold approves nothing, so a stale selection can't approve a hook the builder never saw. Every
+ * answer but Not Now also records the hooks the card listed as unable to run, so the builder is told of them
+ * again only when one changes.
  */
 export function applyHookApproval(
   ctx: WriteContext,
@@ -146,5 +194,9 @@ export function applyHookApproval(
       item.projectId,
       runnable.filter((review) => picks.has(review.hash)),
     );
+  } else if (answer.choice !== HookApprovalChoice.Acknowledge) {
+    // Not Now stores nothing, so the next session asks again.
+    return;
   }
+  acknowledgeHooks(ctx, item.projectId, detail.data.leftOut);
 }

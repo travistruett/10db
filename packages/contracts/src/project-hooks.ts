@@ -41,6 +41,8 @@ export const HookApprovalChoice = {
   AllowAll: 'allow-all',
   AllowSelected: 'allow-selected',
   NotNow: 'not-now',
+  /** The one answer of a card that lists only hooks no answer can run: the builder has seen them. */
+  Acknowledge: 'acknowledge',
 } as const;
 export type HookApprovalChoice = (typeof HookApprovalChoice)[keyof typeof HookApprovalChoice];
 
