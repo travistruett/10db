@@ -1150,7 +1150,7 @@ export const failedRerunNotices = {
     const it = one ? 'it' : 'them';
     const short = head.slice(0, 7);
     const line = {
-      [FailedRerunOutcome.Rerun]: `${what} failed; 10db ran ${it} again once before fixing ${it}`,
+      [FailedRerunOutcome.Rerun]: `${what} failed; 10db ran ${it} again once, and ${one ? 'its' : 'their'} result is not confirmed yet`,
       [FailedRerunOutcome.Failed]: `${what} failed again on ${one ? 'its' : 'their'} rerun, so ${one ? 'it counts' : 'they count'} as the change's`,
       [FailedRerunOutcome.Flaked]: `${what} failed on ${short}, then passed when 10db ran ${it} again: a flaky check`,
       [FailedRerunOutcome.Refused]: `${what} failed and 10db could not run ${it} again: ${detail.slice(0, 300)}`,
@@ -1158,7 +1158,7 @@ export const failedRerunNotices = {
     const tail = {
       [FailedRerunOutcome.Rerun]: `10db ran ${it} again once before starting a CI fix or asking you: a check that passes on the rerun was flaky, and one that fails again is the change's.`,
       [FailedRerunOutcome.Failed]: `${one ? 'It' : 'They'} failed again, so the failure is the change's, and 10db fixes it as it would any failing check.`,
-      [FailedRerunOutcome.Flaked]: `${one ? 'It' : 'They'} passed when 10db ran ${it} again, so the pull request went on to merge. A "Flaky check" notice in Activity names ${it}.`,
+      [FailedRerunOutcome.Flaked]: `${one ? 'It' : 'They'} passed when 10db ran ${it} again, so there is nothing to fix in the change. A "Flaky check" notice in Activity names ${it}.`,
       [FailedRerunOutcome.Refused]: `GitHub refused the rerun, so 10db treats the failure as the change's.`,
     }[record.outcome];
     return {
@@ -1170,6 +1170,22 @@ export const failedRerunNotices = {
           : 'info',
       line,
       body: `${what} failed on the pull request's head (${head}), and the base branch does not fail ${it}. ${tail} 10db runs a head's failed checks again only once. This notice goes when the pull request gets a new commit.`,
+      record: JSON.stringify(record),
+    };
+  },
+  /**
+   * The minutes a rerun gets have passed and GitHub shows no pass or failure of `missing`. The record
+   * stays as it was, still to settle.
+   */
+  unconfirmed: (head: string, record: FailedRerunRecord, missing: readonly string[]): Notice => {
+    const names = missing.map((n) => `"${n}"`).join(', ');
+    const one = missing.length === 1;
+    const what = `required ${one ? 'check' : 'checks'} ${names}`;
+    return {
+      key: failedRerunKey(head),
+      tone: 'warning',
+      line: `The rerun of ${what} is unconfirmed: GitHub shows no pass or failure`,
+      body: `10db ran the failed checks of the pull request's head (${head}) again once, and GitHub shows neither a pass nor a failure of ${what} from that rerun. 10db does not count ${one ? 'it' : 'them'} as passed. The rerun may still be running or waiting for a runner, or ${one ? 'the check' : 'a check'} may have been skipped or may never report: the pull request's checks on GitHub say which. A result that shows up is read then, and 10db does not run this head's failed checks again. This notice goes when the pull request gets a new commit.`,
       record: JSON.stringify(record),
     };
   },

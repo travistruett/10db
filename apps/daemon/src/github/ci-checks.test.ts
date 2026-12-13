@@ -52,6 +52,8 @@ describe('when the required checks ran', () => {
       { name: 'docs', bucket: 'skipping', startedAt: NO_TIME, completedAt: NO_TIME },
     ]).prRequiredChecks(PR, CALL);
     expect(listed.runs).toEqual(RUNS);
+    // Only a job that passed is one a rerun can be proven by: a skipped one is left out.
+    expect(listed.passed?.map((job) => job.name)).toEqual(['build']);
 
     const run = (name: string, conclusion: string, startedAt: unknown, completedAt: unknown) => ({
       __typename: 'CheckRun',
