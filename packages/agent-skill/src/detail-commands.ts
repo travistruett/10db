@@ -16,7 +16,7 @@ const TASK_USAGE = 'task <taskId>';
 const INBOX_USAGE = 'inbox [<inboxId> | --project <projectId|name>]';
 const INBOX_ITEM_USAGE = 'inbox-item <inboxId>';
 
-async function read<S extends z.ZodType>(
+export async function read<S extends z.ZodType>(
   deps: CommandDeps,
   path: string,
   schema: S,
@@ -47,7 +47,8 @@ export async function taskCommand(args: readonly string[], deps: CommandDeps): P
   }
 }
 
-const openCards = (deps: CommandDeps) => read(deps, '/inbox?state=OPEN', z.array(InboxCardView));
+export const openCards = (deps: CommandDeps) =>
+  read(deps, '/inbox?state=OPEN', z.array(InboxCardView));
 
 /** What a card with no options takes, as the short list's last column says it. */
 function withoutOptions(card: InboxCardView): string {

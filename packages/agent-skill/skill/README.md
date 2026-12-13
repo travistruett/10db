@@ -15,6 +15,7 @@ remove (while unstarted) and start tasks.
 - `tendb.mjs`: the API client, built from `packages/agent-skill/src` (Node 22+, no dependencies). Commands are `context`, `project` (reads only), `areas`,
   `pages` (reads only: which page a file or route is pictured on, and a dry run of one new page),
   `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON),
+  `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON),
   `create [--dry-run]`, `edit [--dry-run]`, `remove`, `start`, `hazards [--dry-run]` (add-only) and
   more; SKILL.md lists them all.
 
@@ -29,6 +30,8 @@ A project's task list holds its open tasks and its newest finished ones; a comma
 finished task names it (`?taskIds=` for a draft's `dependsOn`, `?goalId=` for a goal's tasks) or reads it
 by its ID (`GET /tasks/:id`, which `task` prints and `move` and `join` use to find a task's project).
 `inbox` reads `GET /inbox`, and prints named fields of a card, never its stored `detail`.
+`overview` reads `GET /projects/:id/batches`, `GET /workstreams`, `GET /inbox`, `GET /status` and `GET /admission`,
+once each; `batch` reads the batch list, and all of its history only when the batch is not in it.
 
 A project matches the session when the session's repo, or the main checkout behind a git worktree,
 is the project's `repoPath`.

@@ -29,6 +29,8 @@ node $T cancel <workstreamId>            # stop a queued or running run (ws_…)
 node $T workstreams [--project <projectId|name>] [--all]  # runs: id, state, task, batch, step, failure kind, title
 node $T workstream <workstreamId>        # one run: state, step, last failure, what it waits for
 node $T batches <projectId|name>         # a project's batches: state, branch, PR, failure, notices
+node $T overview <projectId|name>        # one project now, as JSON: runs, batches needing someone, Inbox ids, holds; reads only
+node $T batch <projectId|name> <batchId> # one batch, however old, as JSON: PR, checks, CI fixes; reads only
 node $T retry <workstreamId> [note]      # retry a failed run; the note says what changed
 node $T status                           # what holds new work (load, disk, memory, lanes, drain) and why
 node $T report [--since <date>] [--until <date>] [--save]  # the night report: verified landings per root outcome, cost, binding constraint
@@ -114,8 +116,54 @@ Several tasks from one conversation: create each, then report them together.
 
 ## Runs, batches and why nothing starts
 
-`workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless it is given `--save`; `retry` writes. Use them to find out where work is
+`overview`, `batch`, `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless it is given `--save`; `retry` writes. Use them to find out where work is
 instead of guessing.
+
+- **Start with `overview <project>`** to see what is running and what holds up a pull request. One call prints one
+  JSON object: `project`, `runs` (queued, running, waiting and paused, each with `taskId`, `workstreamId`, `batchId`,
+  `state`, `step`, `wait`), `batches` that need someone (unfinished ones, shipped pull requests not yet merged, and
+  their CI fixes), open `inbox` cards (read one with `inbox <id>`) and `machine`. `machine` holds apply to every
+  project on the Mac, not just this one. Finished runs and merged pull requests are left out; a failed run shows as
+  its Inbox card.
+- **Look one batch up with `batch <project> <batchId>`**, however long ago it finished. It prints what `overview`
+  prints for a batch:
+
+  ```json
+  {
+    "readAt": "2026-12-12T09:00:00.000Z",
+    "project": { "id": "prj_…", "name": "widgets" },
+    "batch": {
+      "id": "bat_…",
+      "state": "SHIPPED",
+      "branch": "10db/…",
+      "baseBranch": "main",
+      "prUrl": "https://github.com/acme/widgets/pull/4",
+      "pr": {
+        "state": "open",
+        "checks": "failing",
+        "failing": ["gate"],
+        "checkedAt": "2026-12-12T08:58:00.000Z"
+      },
+      "requiredChecks": {
+        "state": "failing",
+        "head": "a1b2c3…",
+        "failing": ["gate"],
+        "pending": [],
+        "cancelled": []
+      },
+      "fixes": [{ "id": "bat_…", "state": "OPEN", "head": "a1b2c3…" }],
+      "notices": []
+    }
+  }
+  ```
+
+- **Last known or live.** Everything is what 10db had recorded, not a live read of GitHub. `readAt` is when you
+  asked 10db; `pr.checkedAt` is when 10db last read the pull request, so say "failing as of 08:58", never just
+  "failing". Only the latest reading is kept. `pr.state: "unknown"` means that read failed (`unknownReason` says
+  why) and `pr.checks` is the last GitHub reported. `requiredChecks` has no time of its own: `head` is the commit
+  it was read at, and a CI fix batch reads its root's (`readFromBatchId`). `pr: null` or `requiredChecks: null`
+  means never read, not passing. `SHIPPED` means the pull request was opened, not that it passed or merged, and a
+  `notices` line is a message, never a check result. For a live answer, ask GitHub (`gh pr checks <prUrl>`).
 
 - **Read the night report** with `report`: the last night (19:00 to 08:00 local; before 08:00, the night still running, up to now) by default, or any range (`--since 2026-11-28 --until 2026-12-05`; a date is local midnight, and `--until` includes its day). It prints Markdown: per project, verified landings per root outcome (loop-filed follow-ups are cost, not output), lead time, sessions, hand-offs by cause, check minutes, plan use, idle minutes with a free lane and eligible work and the binding constraint. `--until` alone reads the day before it. `--save` has the daemon write the file under its data directory (`night-reports/`); it also writes one each morning at 08:00, and on start when the last night's is missing.
 - **Find a run's id** from `start` (it prints it for a direct start) or `workstreams --project <project>`. The list

@@ -47,6 +47,7 @@ import {
   placeLabel,
   summaryOf,
 } from './knowledge-commands';
+import { batchCommand, overviewCommand } from './overview-commands';
 import { pagesCommand } from './pages-command';
 import { readJson } from './read-json';
 import {
@@ -836,6 +837,8 @@ const COMMANDS: Record<string, Command> = {
   workstreams: workstreamsCommand,
   workstream: workstreamCommand,
   batches: batchesCommand,
+  batch: batchCommand,
+  overview: overviewCommand,
   retry: retryCommand,
   status: statusCommand,
   report: reportCommand,

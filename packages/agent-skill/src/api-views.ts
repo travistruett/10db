@@ -1,4 +1,4 @@
-import { ExternalLink, InboxKind, InboxOption, InboxState } from '@10db/contracts';
+import { BatchDto, ExternalLink, InboxKind, InboxOption, InboxState } from '@10db/contracts';
 import { z } from 'zod';
 
 // The parts of the daemon's answers the commands read. Fields a command only passes on are `unknown`.
@@ -193,6 +193,32 @@ export const BatchView = z.looseObject({
   notices: z.array(z.looseObject({ line: z.string() })).default([]),
 });
 export type BatchView = z.infer<typeof BatchView>;
+
+/**
+ * All `overview` and `batch` read of a batch, and so all they can print: the daemon's own shape, so an
+ * older row gets the same defaults, without the worktree and log paths.
+ */
+export const BatchStateView = BatchDto.pick({
+  id: true,
+  title: true,
+  state: true,
+  branch: true,
+  baseBranch: true,
+  prUrl: true,
+  pr: true,
+  prRequired: true,
+  prMergeBlocked: true,
+  landingProtection: true,
+  landingInLine: true,
+  ciFixOf: true,
+  ciFixHead: true,
+  ciStopped: true,
+  failure: true,
+  notices: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type BatchStateView = z.infer<typeof BatchStateView>;
 
 /** What `GET /status` answers: the holds shown now and how busy the Mac is. */
 export const StatusView = z.looseObject({

@@ -27,6 +27,10 @@ API.
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
 - `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless given `--save` (`src/runs-commands.ts`); `retry` writes, through the
   daemon's own retry, which refuses a run that can't be retried. None branches on the account's provider.
+- `overview` and `batch` (`src/overview-commands.ts`) print JSON from named fields only (`BatchStateView`). They read
+  each list once, never per task or run, and print only after every read answers. A check result comes from the
+  stored pull request and required checks, never from a notice or a batch's state. Machine paths in the daemon's
+  free text are replaced. A name two projects share is refused. Both behave the same on every provider.
 - `pages` (`src/pages-command.ts`) judges files, routes and a proposed page with the daemon's own functions from
   `@10db/contracts` (`page-routes.ts`, `areaRolesProblem`), never a copy of them. It parses `GET /projects` with a
   view naming only what it prints, so a project's commands and account can't reach its output, and it never writes.
