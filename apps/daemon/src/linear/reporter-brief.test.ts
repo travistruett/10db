@@ -1,6 +1,7 @@
 import {
   EvidenceKind,
   ExternalKind,
+  MAX_STEP_SUMMARY,
   mintId,
   StepRole,
   StepStatus,
@@ -189,6 +190,29 @@ describe('the reporter brief keeps what a run did not verify', () => {
     }
     setSteps();
     for (const brief of briefs()) expect(brief).toContain('Implementation report: none recorded');
+  });
+
+  it('keeps what an earlier build session wrote, and says when its report was not kept', () => {
+    const deferred = 'The second reminder is deferred until the cadence is decided.';
+    const report = (summary: string, attempt: number) => ({
+      summary,
+      sessionId: mintId('Session'),
+      at: AT,
+      attempt,
+    });
+    setSteps(
+      step({ attempts: 1, earlierReports: [report(deferred, 1)], report: report('Fixed.', 2) }),
+    );
+    for (const brief of briefs()) {
+      expect(brief.indexOf(deferred)).toBeGreaterThan(-1);
+      expect(brief.indexOf('Fixed.')).toBeGreaterThan(brief.indexOf(deferred));
+      expect(brief).not.toContain('kept no report');
+    }
+    setSteps(step({ attempts: 1, report: report('Fixed.', 2) }));
+    for (const brief of briefs()) expect(brief).toContain('Build attempt 1 kept no report');
+    // The runner stores only the start of a report this long, so its end is gone before the brief reads it.
+    setSteps(built('x'.repeat(MAX_STEP_SUMMARY)));
+    for (const brief of briefs()) expect(brief).toContain('cut off when it was recorded');
   });
 
   it('gives a complete success its passing check and criteria, with no gap line', () => {

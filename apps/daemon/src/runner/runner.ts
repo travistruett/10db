@@ -9510,6 +9510,9 @@ export function createRunner(opts: RunnerOptions): Runner {
                         i === now.stepIndex
                           ? {
                               ...s,
+                              ...(s.report === undefined
+                                ? {}
+                                : { earlierReports: [...(s.earlierReports ?? []), s.report] }),
                               report: {
                                 summary: report.slice(0, MAX_STEP_SUMMARY),
                                 sessionId: outcome.sessionId,

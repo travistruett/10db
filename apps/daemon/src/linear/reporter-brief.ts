@@ -4,10 +4,12 @@ import {
   EvidenceKind,
   implementationReportFor,
   LinearPostState,
+  MAX_STEP_SUMMARY,
   nonBlockingFindings,
   parseFindings,
   PhaseStatus,
   reviewRounds,
+  StepRole,
   Verdict,
   type CriterionStanding,
   type EvidenceDto,
@@ -64,6 +66,10 @@ interface WorkstreamFacts {
     readonly at: string;
     readonly current: boolean;
   } | null;
+  /** The reports that newer ones replaced, oldest first. */
+  readonly earlierReports: readonly { readonly text: string; readonly at: string }[];
+  /** The attempts of a build step, before its current one, that no kept report covers. */
+  readonly unreportedAttempts: readonly number[];
   /** Newest first. */
   readonly verdicts: readonly {
     readonly by: string;
@@ -128,6 +134,12 @@ function cap(text: string, chars = TEXT_CHARS): string {
   const cut = String(clean.length - chars);
   return `${clean.slice(0, half)} [${cut} characters cut here: what they said is unknown] ${clean.slice(-half)}`;
 }
+
+/** A stored report as long as the limit lost its end when the runner recorded it. */
+const reportText = (summary: string): string =>
+  summary.length < MAX_STEP_SUMMARY
+    ? cap(summary)
+    : `${cap(summary)} [cut off when it was recorded: what came after is unknown]`;
 
 /** One evidence row in words: what it is, when, and for a command how it ended. */
 function evidenceLine(e: EvidenceDto): string {
@@ -233,6 +245,17 @@ export function readReporterFacts(
   const workstreams = runs.map((ws, index): WorkstreamFacts => {
     const rounds = reviewRounds(ws.steps);
     const report = implementationReportFor(ws.steps, ws.steps.length);
+    const builds = ws.steps
+      .filter((s) => s.role === StepRole.Implement)
+      .map((s) => ({
+        attempts: s.attempts,
+        reports: [...(s.earlierReports ?? []), ...(s.report === undefined ? [] : [s.report])],
+      }));
+    const unreportedAttempts = builds.flatMap((b) =>
+      Array.from({ length: b.attempts }, (_, i) => i + 1).filter(
+        (n) => !b.reports.some((r) => r.attempt === n),
+      ),
+    );
     const evidence = listEvidence(db, ws.id);
     const recordedGaps: string[] = [];
     if (!evidence.some((e) => e.kind === EvidenceKind.Gate)) recordedGaps.push('No gate ran.');
@@ -277,7 +300,13 @@ export function readReporterFacts(
       report:
         report === null
           ? null
-          : { text: cap(report.summary), at: report.at, current: report.current },
+          : { text: reportText(report.summary), at: report.at, current: report.current },
+      // The newest is the last of them, and is `report`.
+      earlierReports: builds
+        .flatMap((b) => b.reports)
+        .slice(0, -1)
+        .map((r) => ({ text: reportText(r.summary), at: r.at })),
+      unreportedAttempts,
       verdicts: rounds.map((r) => ({
         by: r.personaName,
         verdict: r.result.verdict ?? 'none',
@@ -352,7 +381,7 @@ const RULES = [
   'A `pr_merged` update says what landed: the pull request link and that it is merged.',
   'A `landed` update says the work landed on the base branch at the commit its detail names, as `Landed on <baseBranch> at <first 12 characters of commit>`. It was committed directly, with no pull request: say nothing was opened or merged on GitHub, and name no pull request.',
   "A `reconcile` update is 10db's daily check that the issue still matches its task: write no comment for it, and say nothing on the issue. Read the issue (`get_issue`) and its team's statuses (`list_issue_statuses`), then call `report_linear_post` with its post id, `nothingToReport` true and `status`, which for this update also carries `labels`: the names of the labels the issue has, an empty list when it has none. When 10db's answer lists a `save_issue` in `next`, make it with exactly those arguments; when it lists none, the issue is where it belongs.",
-  "An `ended`, `pr_merged` or `landed` update keeps every gap of its run, in plain words with the reason given: anything failed, skipped, deferred or untested, a criterion not read as met, and a finding left open, not blocking or moved to a follow-up. Look in the implementation report, the verdicts, the findings, the acceptance reading, the evidence and the recorded gaps. A gap stays when the gate passed, the work was approved or an earlier comment already named it. Only a later check that the facts show passing, of that same thing, clears it, and it clears nothing else. An earlier run's gap, and one an earlier comment on the issue names, stays the same way.",
+  "An `ended`, `pr_merged` or `landed` update keeps every gap of its run, in plain words with the reason given: anything failed, skipped, deferred or untested, a criterion not read as met, and a finding left open, not blocking or moved to a follow-up. Look in every implementation report, the earlier ones too, the verdicts, the findings, the acceptance reading, the evidence and the recorded gaps. A gap stays when a later report says nothing of it, the gate passed, the work was approved or an earlier comment already named it. Only a later check that the facts show passing, of that same thing, clears it, and it clears nothing else. An earlier run's gap, and one an earlier comment on the issue names, stays the same way.",
   'Never write that everything was tested, verified or complete, or that nothing is skipped, open or left. With no gap to name, say concretely what passed and stop. A report, acceptance reading or browser result that is missing, cut or from before the build ran again says nothing either way: never present it as passed, and do not invent a check for it.',
   "One comment per update, with real line breaks, never a typed `\\n`, and no footer (10db adds it). The status is set apart from the comment, and links and pictures are 10db's to set: do not write about doing them.",
   "10db picks the status, not you. For each owed update that names a status move, read the issue's status (`get_issue`) and every status of its own team (`list_issue_statuses` for the team `get_issue` shows), and give them to `report_linear_post` as `status`: `current`, the issue's status name, and `statuses`, each with its name and type, and its position only when Linear shows one. 10db refuses that update's `report_linear_post` without them. When 10db's answer lists a `save_issue` in `next`, make it with exactly those arguments; the guard refuses any other status. 10db records the status it set on the update's row.",
@@ -470,6 +499,15 @@ export function reporterBrief(facts: ReporterFacts): string {
   ];
   for (const w of facts.workstreams) {
     const lines = [`Run ${String(w.attempt)}:`];
+    for (const r of w.earlierReports)
+      lines.push(
+        `Earlier implementation report, written ${r.at}:`,
+        data('implementation-report', r.text),
+      );
+    for (const n of w.unreportedAttempts)
+      lines.push(
+        `Build attempt ${String(n)} kept no report, so what it tested, skipped or deferred is unknown.`,
+      );
     if (w.report === null)
       lines.push(
         'Implementation report: none recorded, so what the build tested, skipped or deferred is unknown.',
