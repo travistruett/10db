@@ -25,15 +25,14 @@
   changed app address abort a load, and nothing of an aborted load is written; an abandoning pass's
   afters wait until it leaves that state; while the browser is fetched or checked, as start-up does when a live
   project has an app address, befores and afters wait and a turn picture is not asked; the first waiting before
-  starts ahead of every other request, since its task's launch waits on it only so long, then the first rehearsal;
-  a story request (a rehearsal on the live page, a replay on the finished one) is never deferred: the queue's
+  starts ahead of every other request, then the first rehearsal;
+  a story request (a rehearsal or a replay) is never deferred: the queue's
   `CaptureStep.dropped` names every one it declines, replaces or removes. A rehearsal (`rehearse`, asked by
   `report_pages`) plays the reported story on the task's live page with no frames, signed in as an after is; a
   task in a local copy is not rehearsed (its replay runs when the copy ships), and one that outlives the tool
   call's wait is told to the lane as a note. Once a fetch works after a refusal, the missed afters are asked again,
   `decisions/2026-11-26-an-after-picture-waits-for-the-browser-fetch.md`). It follows the bus: a local copy's task
-  gets its after only when its batch is SHIPPED, once the change is in the project (a copy with its own app is
-  below), and start-up catches up missing befores and last hour's afters. Which tasks and routes: `picture-routes.ts` (a pass page,
+  gets its after only when its batch is SHIPPED (a copy with its own app is below), and start-up catches up missing befores and last hour's afters. Which tasks and routes: `picture-routes.ts` (a pass page,
   or a Your-folder or `taskInPicturedCopy` task naming a page area whose route loads, no `[`/`:` segment; every route × the project's
   matrix). The before rule (`before-rule.ts`): a before is asked only while no task of its pass has a turn or
   put-back work (a pass page) or the task has no session (any other), no kept work, no judge `none` (`readTaskPicturesNeed`); a copy task needs `pictures`, or no answer and `takesPictures`. It is dropped when a session of the task reported a
@@ -46,7 +45,7 @@
   0600 before the command writes, deleted once read; the address is never logged. The storage state is
   `<data dir>/browser/<project id>/state.json` (0600, temp and rename), read back through zod
   (`storage-state.ts`). The state is forgotten when the app address or the dev login command changes. A capture signs in when no state is kept, and once again when a page lands elsewhere; a
-  page still elsewhere says so once on the task's thread (`ELSEWHERE_NOTICE`) and on the status line. A route still elsewhere after a fresh sign-in gets no further sign-in for that task, and a dev login stopped with its capture leaves the last sign-in as it was. No picture is taken before the API listens (`PicturesDeps.daemonPort`), nor of an app address on its port, checked again before each sign-in and shot. A refused browser fetch is retried on the next ask after ten minutes or when a pass opens. Start-up holds back the afters of a closing or abandoned pass, and removes dev login logs a stopped daemon left. Each capture logs its route, outcome and bytes; one that keeps nothing says why. `GET /tasks/:taskId/screens`, `GET
+  route still elsewhere after that says so once on the task's thread (`ELSEWHERE_NOTICE`) and on the status line, and gets no further sign-in for that task. A dev login stopped with its capture leaves the last sign-in as it was. No picture is taken before the API listens (`PicturesDeps.daemonPort`), nor of an app address on its port, checked again before each sign-in and shot. A refused browser fetch is retried on the next ask after ten minutes or when a pass opens. Start-up holds back the afters of a closing or abandoned pass, and removes dev login logs a stopped daemon left. Each capture logs its route, outcome and bytes; one that keeps nothing says why. `GET /tasks/:taskId/screens`, `GET
   /screens/:screenId` (a PNG, private and immutable; 404 once pruned) and `GET /projects/:projectId/pictures`
   are refused to screens. `DaemonOptions.pictures` is `{ kind: 'pinned' }` from the entry point; tests give a
   camera (`test/fake-camera.ts`); absent, the daemon takes no pictures and fetches nothing. No picture is
@@ -57,8 +56,8 @@
 - The story player (`story-player.ts`, `PageCamera.playStory`): a story is loaded as a shot is (same context, reach, viewport,
   storage state and fixed time; a start that is not `clean` ends it `NotLoaded`, an `elsewhere` one flagged so the service signs in
   again) and run by `runSteps` under 20 s for the steps and 5 s a step to find then act. Each step finds one element by role, label, text or
-  test id (never CSS: none is `NoMatch`, several `ManyMatched`), acts, settles up to 3 s, must land on a `keptRoute` page area
-  (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
+  test id (never CSS: none is `NoMatch`, several `ManyMatched`), acts, settles up to 3 s, must land on the app's own origin and a `keptRoute` page area
+  (`kept-route.ts`'s `landedRoute`, after every step and `goto`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
   paths on linked pages; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on
   first visit), not a step's 5 s, within the story's 20 s.
   A step's `why` is a `StoryFailure` key, never an error message, target or page text (message logged, masked).
@@ -113,8 +112,8 @@
   `daemon/start.ts`;
   `decisions/2026-11-25-the-daemon-uploads-a-tasks-pictures-to-linear-and-says-why-it-has-none.md`): the command,
   its exit code and the masked last lines of its output, kept per project (`pictures-sign-in.<projectId>`) and cleared
-  when a sign-in succeeds or the app address or dev login command changes. The builder's card is the sign-in check's (above). `Pictures.outlook(taskId)` is the one place that says what a task that names a page can expect of
-  its after: `none` (with a `why` when it has no after: no app address, no page named, no capture recorded), `wait` (an After capture of it is queued or running), `later` (a local copy not yet shipped) or
+  when a sign-in succeeds or the app address or dev login command changes. `Pictures.outlook(taskId)` is the one place that says what a task that names a page can expect of
+  its after: `none` (with a `why`: no app address, no page named, no capture recorded), `wait` (an After capture of it, verdict included, is queued or running), `later` (a local copy not yet shipped) or
   `skipped` with the reason (a separate copy, the recorded sign-in failure, a refused browser); the Linear `ended` and
   landing comments and the Slack post read it, and the Linear reporter waits on `wait`.
 - The broken preview (Workbench spec §8.2, §8.4,
@@ -154,13 +153,13 @@
   task whose copy stands, a copy task's before included, (`copyOfTask`, `copy-task.ts`: local or pull-request, not landed or retired, with a
   worktree) the copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
   the copy's id, for at most 20 minutes (a start may rebuild a template; a timeout names its last line), its log kept as the dev login's is, and `copyAppAddress`
-  takes its last line as a loopback origin off the daemon's port and not the shared address. The command is told
-  `PORT` and `TENDB_APP_URL` in every copy (`decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`): a
-  pass's is the free port 10db picked, a local or pull-request copy's is read from its id (`copyAppPort`,
+  takes its last line as a loopback origin off the daemon's port and not the shared address. In every copy
+  (`decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`), a
+  pass's `PORT` is the free port 10db picked, a local or pull-request copy's is read from its id (`copyAppPort`,
   `sandbox/command-env.ts`), so one command runs in both. The dev login
   runs in the copy's folder with `TENDB_PLACE`, `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; `sandbox/env-allowlist.ts` lets `TENDB_APP_URL` through), and its state is
   `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
-  since a localhost cookie is shared by every port, and a changed start command or copy switch forgets them too. A pass's copy runs the same command with the port 10db picked (`runCopyApp`'s `app`: `PORT`, and its tracked env files open); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
+  since a localhost cookie is shared by every port, and a changed start command or copy switch forgets them too. A pass's copy also opens its tracked env files to the command (`runCopyApp`'s `app`); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
   a command that fails logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
   pull-request copy never does (`holdCopy`;
@@ -211,7 +210,7 @@
   could list, only the reported routes are taken. So `askAfter` asks every task outside a pass that
   `afterMayFollowChange` (Your folder or a pictured copy, a project with a routed page area) and the capture
   decides; `outlook` answers `wait` for a queued after only when the task names a page, so nothing waits on a
-  backend task's capture, and answers a failed change-followed after's own reason (`afterFailedWhy`) as `skipped`.
+  backend task's capture.
   Such a task's brief carries the pictures rule too. Befores, turn pictures and a pass
   page's after still take every page area the task names. `report_pages` is
   accepted for any task that takes pictures, a task in a local copy included.
@@ -240,8 +239,7 @@
   before: the text rule only.
   A file gone or a picture that will not decode is `unsettled` or `after_only` with the reason, never missing. The
   verdict is keyed to the newest after (a later after replaces it); readers treat one as stale when an after came
-  after its `computedAt`. `outlook` answers `wait` while an After capture of the task is queued or running, which
-  includes making the verdict, and start-up's catch-up asks the after again for a task whose newest after is
+  after its `computedAt`. Start-up's catch-up asks the after again for a task whose newest after is
   unsettled with no verdict (`afterOwed`).
 - `PageCamera.crop` takes a picture of one element, for a reviewer's note. It runs in a fresh context under the
   shot's origin guard and deadline, adds each cookie as `{ name, value, url: appUrl }` (host-only, so no
@@ -274,7 +272,5 @@
   its PNG composites in the verdict's write; a story that failed or was dropped keeps the composite and a failure
   key. A story route with no verdict route posts nothing, and a newer after's replay supersedes the older. Every
   sentence and caption kept passes `scanOutbound` first.
-- `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` counts a story step as landed: the app's own
-  origin and a page area's route (`keptRoute`), else null. The player calls it after every step and for every `goto`.
 - A copy profile (`repoFile.copy`) starts a copy (`copy-stack-ready.ts`): the address is `http://127.0.0.1:<port>`, `webBinding` and each health path replace `answersInTime`, and `lastCommandRuns` reads either command's run.
 - `browserSignIn`: Open in Browser's one-use dev-login link, `next` = route; never logged.
