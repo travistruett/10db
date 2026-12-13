@@ -9,6 +9,7 @@ import {
   mintId,
   PassGateState,
   PassNoticeKind,
+  PicturesNeed,
   WorkstreamStep,
   type PageAnswer,
   type PassId,
@@ -941,7 +942,7 @@ describe('a task whose page looks the same', () => {
   }
 
   /** The pictures service over a fake camera: its start-up catch-up judges, composes and replays what is owed. */
-  function startPicturesOver(cam: FakeCamera): Pictures {
+  function startPicturesOver(cam: FakeCamera, need: PicturesNeed | null = null): Pictures {
     return startPictures({
       state: h.ctx.state,
       bus: h.bus,
@@ -971,7 +972,7 @@ describe('a task whose page looks the same', () => {
       clock: new ManualClock(),
       logger: silentLogger,
       devUi: null,
-      picturesNeed: () => null,
+      picturesNeed: () => need,
       onAfterCapture: (taskId) => poster?.announceTask(taskId),
     });
   }
@@ -1074,7 +1075,8 @@ describe('a task whose page looks the same', () => {
   it('posts a changed route as its before and after and its steps as a GIF, once', async () => {
     const slack = slackOver();
     const task = finished('Billing page', { '/people': 'changed' }, '/people');
-    const pictures = startPicturesOver(new FakeCamera());
+    // Judged as needing no recording: QA's story still plays, since only it reaches the state that changed.
+    const pictures = startPicturesOver(new FakeCamera(), PicturesNeed.Pictures);
     await waitFor(() => slack.uploads.length > 0 || undefined);
     await pictures.stop();
 

@@ -350,8 +350,8 @@ export interface PicturesDeps {
    */
   readonly changedFiles?: (taskId: TaskId) => Promise<readonly string[] | null>;
   /**
-   * What the judge read the task needs in pictures; null when it gave no answer. A reported story's
-   * recording is made only for `pictures_and_gif` or no answer; the after always follows the change.
+   * What the judge read the task needs in pictures; null when it gave no answer. Only the before asks it:
+   * the after follows the change and a reported story always plays.
    */
   readonly picturesNeed: (taskId: TaskId) => PicturesNeed | null;
   /** Told when a load found nothing answering at a project 10db runs the preview of. */
@@ -2396,9 +2396,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         if (!abort.signal.aborted)
           log.warn({ taskId, err: errorText(error) }, 'no composite was made');
       }
-      const need = deps.picturesNeed(taskId);
-      const recording = need === null || need === PicturesNeed.PicturesAndGif;
-      if (recording && stories.length > 0 && !abort.signal.aborted) {
+      // Every reported story plays: only its steps reach the state that changed.
+      if (stories.length > 0 && !abort.signal.aborted) {
         const end = await replayStories(getTask(db, taskId), stories, abort.signal);
         if (end === null) superseded = !abort.signal.aborted;
         else if (end.kind === 'played') replayed = [...end.routes];
