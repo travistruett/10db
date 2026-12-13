@@ -15,7 +15,7 @@ export const AGENT_SKILL_ALLOWED = {
   'GET /health': 'none; it is open to every caller before any token is checked',
   'GET /agent-skill': 'context, project',
   'GET /projects': 'context, project, goals and every command that names a project',
-  'GET /projects/:projectId/tasks': 'context, goals',
+  'GET /projects/:projectId/tasks': 'context, goals, linked',
   'GET /projects/:projectId/board-columns': 'move',
   'GET /projects/:projectId/knowledge': 'knowledge',
   'GET /projects/:projectId/goals': 'context, goals',

@@ -48,6 +48,7 @@ import {
   placeLabel,
   summaryOf,
 } from './knowledge-commands';
+import { linkedCommand } from './linked-command';
 import { batchCommand, overviewCommand } from './overview-commands';
 import { pagesCommand } from './pages-command';
 import { readJson } from './read-json';
@@ -818,6 +819,7 @@ const COMMANDS: Record<CommandName, Command> = {
   start,
   move,
   task: taskCommand,
+  linked: linkedCommand,
   inbox: inboxCommand,
   'inbox-item': inboxItemCommand,
   answer,

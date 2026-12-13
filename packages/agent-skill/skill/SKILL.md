@@ -42,6 +42,7 @@ node $T close <taskId> [--release-dependents]   # close a failed task, or one a 
 node $T ship <batchId>                   # ship an open batch, as its Ship does
 node $T abandon <batchId>                # abandon a batch, as its Abandon does
 node $T task <taskId>                    # one task whole, as JSON: status, why, description, criteria; reads only
+node $T linked <projectId|name> <issue-key>...  # the task linked to each Linear issue, finished ones too; reads only
 node $T inbox                            # open Inbox cards: id, kind, title, choices
 node $T inbox --project <projectId|name> # one project's open cards whole, as JSON; reads only
 node $T inbox <inboxId>                  # one card whole, open or closed, as JSON; reads only
@@ -307,6 +308,40 @@ $ node $T inbox inb_…
 }
 $ node $T answer inb_… "Keep the first"
 ```
+
+## Find the task for a Linear issue
+
+Before filing from Linear issues, or to reconcile a milestone, ask for them all at once with `linked`:
+
+```
+$ node $T linked demo AMP-56 AMP-57
+{
+  "format": 1,
+  "project": { "id": "prj_…", "name": "demo" },
+  "results": [
+    {
+      "key": "AMP-56",
+      "found": true,
+      "task": {
+        "id": "tsk_…",
+        "title": "Odd files can't freeze 10db",
+        "status": "done",
+        "boardStatus": "done",
+        "external": { "kind": "linear", "id": "AMP-56", "issueId": "…", "url": "https://linear.app/…" },
+        "workstreamId": "ws_…",
+        "dependsOn": [],
+        "unmetDependencies": []
+      }
+    },
+    { "key": "AMP-57", "found": false }
+  ]
+}
+```
+
+Only a task's Linear link (`external`) in that project matches, never a title or a URL in its text, and a removed
+task is not found. `found: false` means no task is linked, so create one or ask. A command that exits 1 told you
+nothing about any key. `workstreamId` is the latest run (null before the first). `unmetDependencies` says what an
+open task waits on. No field says a task is ready, which branch it is on or that its work was accepted.
 
 ## Edit, remove, start, order and land
 

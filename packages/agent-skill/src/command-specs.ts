@@ -145,6 +145,14 @@ export const SPECS = table({
     effect: Effect.Read,
     summary: 'one task whole, as JSON',
   },
+  linked: {
+    args: '<projectId|name> <issue-key>...',
+    effect: Effect.Read,
+    summary: 'the task linked to each Linear issue, finished ones included, as JSON',
+    options: [
+      ['<issue-key>...', "up to 100 keys such as AMP-56, matched exactly on a task's Linear link"],
+    ],
+  },
   inbox: {
     args: '[<inboxId> | --project <projectId|name>]',
     effect: Effect.Read,
