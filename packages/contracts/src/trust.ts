@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { JudgeKind } from './agent-capabilities';
 import { AccountId } from './ids';
+import { ApprovedHookDto } from './project-hooks';
 import { YourMcpServerDto, YourMcpServerKey } from './your-mcp';
 
 // What comes along into each lane, pass and Plan session (Settings › Trust): one switch per kind of
@@ -185,5 +186,10 @@ export const ProjectTrustDto = z.object({
    * its sessions take none whatever the switches say. Always false on an account with no connectors.
    */
   connectorsOffByRepo: z.boolean().default(false),
+  /**
+   * The hooks of the project's `.claude/settings.json` the builder approved, in the order approved. One the
+   * repo has since changed or dropped stays listed until it is revoked.
+   */
+  approvedHooks: z.array(ApprovedHookDto).default([]),
 });
 export type ProjectTrustDto = z.infer<typeof ProjectTrustDto>;

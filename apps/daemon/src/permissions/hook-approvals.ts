@@ -1,4 +1,4 @@
-import type { HookReview, ProjectId } from '@10db/contracts';
+import type { HookHash, HookReview, ProjectId } from '@10db/contracts';
 import {
   getAppSetting,
   setAppSetting,
@@ -51,4 +51,18 @@ export function approveHooks(
     };
   }
   setAppSetting(ctx, hookApprovalsSetting(projectId), approvals);
+}
+
+/**
+ * Takes one hook's approval back in the project, so its next sandboxed session leaves the hook out and asks
+ * again. False when the hash is not approved there.
+ */
+export function revokeHook(ctx: WriteContext, projectId: ProjectId, hash: HookHash): boolean {
+  const approved = hookApprovals(ctx.tx, projectId);
+  if (!approved.has(hash)) return false;
+  const kept: Record<string, Json> = Object.fromEntries(
+    [...approved].filter(([key]) => key !== hash),
+  );
+  setAppSetting(ctx, hookApprovalsSetting(projectId), kept);
+  return true;
 }

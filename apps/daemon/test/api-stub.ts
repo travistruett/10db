@@ -165,6 +165,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     startMcpSignIn: none,
     projectTrust: none,
     setProjectTrust: none,
+    revokeProjectHook: none,
     liveSystems: none,
     setLiveSystems: none,
     liveSystemProposals: none,

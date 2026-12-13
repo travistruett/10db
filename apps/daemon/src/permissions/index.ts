@@ -21,7 +21,7 @@ export {
 } from './expected-write';
 export { mcpGrantRules, mcpServerPattern, mcpToolGrant } from './mcp-server-rule';
 export { laneAutoMode, setLaneAutoMode } from './lane-auto-mode';
-export { approveHooks, hookApprovals } from './hook-approvals';
+export { approveHooks, hookApprovals, revokeHook } from './hook-approvals';
 export { laneRefusedTools } from './lane-refused-tools';
 export {
   approveMcpServer,

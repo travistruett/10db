@@ -377,7 +377,10 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
 // with what it runs on expand, the guard's events apart with no tick, and Allow All closes it. A sandboxed
 // session raises the card; this daemon runs no sandbox, so `apps/daemon/scripts/seed-hook-card.ts` raises it
 // from the same checkout.
-test("a chat shows the project's hook card, and Allow All closes it", async ({ page, request }) => {
+test("a chat shows the project's hook card, Allow All closes it, and Trust revokes it", async ({
+  page,
+  request,
+}) => {
   const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
   const projectId = await createProject(request, 'hook-card', undefined, {
     '.claude/settings.json': JSON.stringify({
@@ -422,6 +425,19 @@ test("a chat shows the project's hook card, and Allow All closes it", async ({ p
   await card.getByRole('radio', { name: /Allow All/ }).click();
   await card.getByRole('button', { name: 'Send Answer' }).click();
   await expect(card).toHaveCount(0);
+
+  // This Project › Trust lists the approved hook with what it runs, and Remove takes the approval back.
+  await page.addInitScript((id: string) => {
+    window.localStorage.setItem('tendb.project', JSON.stringify(id));
+  }, projectId);
+  await page.goto('/settings/project-trust');
+  const main = page.getByRole('main');
+  const remove = main.getByRole('button', { name: 'Remove Stop' });
+  await expect(remove).toBeVisible();
+  await expect(main.getByText('echo stopped >> .hook-log')).toBeVisible();
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect(main.getByText('Repo Hooks')).toHaveCount(0);
 
   // Later specs open Sessions on its first session, so the chat this one made is archived.
   expect((await request.post(`${daemonUrl}/chats/${chatId}/archive`, { headers: auth })).ok()).toBe(

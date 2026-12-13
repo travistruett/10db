@@ -303,6 +303,34 @@
     "connectorsOffByRepo": {
       "default": false,
       "type": "boolean"
+    },
+    "approvedHooks": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "event": {
+            "type": "string"
+          },
+          "matcher": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash",
+          "event",
+          "matcher",
+          "summary"
+        ]
+      }
     }
   },
   "required": [

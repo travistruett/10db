@@ -194,6 +194,7 @@ import type {
   PrecedentPatch,
   ProjectPrecedentsDto,
   ProjectTrustDto,
+  HookHash,
   TrustOverrides,
   TrustSettingsDto,
   TrustSwitches,
@@ -1256,6 +1257,11 @@ export interface ApiServices extends PlanRecordServices {
   /** A project's Trust: its overrides, the switches its sessions use, and what would come along; throws NotFoundError. */
   projectTrust(projectId: ProjectId): Promise<ProjectTrustDto>;
   setProjectTrust(projectId: ProjectId, overrides: TrustOverrides): Promise<ProjectTrustDto>;
+  /**
+   * Takes back the builder's approval of one of the project's hooks, so its next sandboxed session leaves the
+   * hook out and asks again; throws NotFoundError when the hash is not approved there.
+   */
+  revokeProjectHook(projectId: ProjectId, hash: HookHash): Promise<ProjectTrustDto>;
   /** The hosts, cloud profiles and namespaces the judge treats as live in a project; throws NotFoundError. */
   liveSystems(projectId: ProjectId): LiveSystemsDto;
   /** Replaces them, trimmed and without duplicates; read when each session starts. */

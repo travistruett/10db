@@ -22,6 +22,17 @@ export const HookReview = z.object({
 });
 export type HookReview = z.infer<typeof HookReview>;
 
+/** A hook the builder approved in a project, as Settings › Trust lists it. */
+export const ApprovedHookDto = z.object({
+  hash: HookHash,
+  event: z.string(),
+  /** The group's matcher; empty when the group had none. */
+  matcher: z.string(),
+  /** What the hook ran or sent when it was approved: its command, prompt or URL. */
+  summary: z.string(),
+});
+export type ApprovedHookDto = z.infer<typeof ApprovedHookDto>;
+
 /** The options on a project's hook approval card. */
 export const HookApprovalChoice = {
   AllowAll: 'allow-all',

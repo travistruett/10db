@@ -11,5 +11,7 @@
   (`inbox/hook-approval.ts`) is one per project (fold key `project-hooks:<projectId>`, `refresh: true`), so a later
   session rewrites it with the hooks waiting then. Allow All approves every runnable hook in its detail, Allow Selected
   only the answer's `picks` that the detail holds, Not Now nothing. No session waits on the card; repo text reaches it
-  through `inbox/repo-text.ts`.
+  through `inbox/repo-text.ts`. Settings › Trust lists a project's approvals on `ProjectTrustDto.approvedHooks`, and
+  `DELETE /projects/:projectId/hook-approvals/:hash` (`revokeHook`) takes one back; it is not builder-only, as it
+  only narrows what sessions run.
 - `rules.ts`'s `WRITE_TOOLS` holds Claude Code's tool names; a Codex edit reaches the broker as one `Edit` per hunk. A new harness maps its edits to these names or adds its own.

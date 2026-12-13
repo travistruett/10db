@@ -129,6 +129,7 @@ import {
   AppStopBody,
   ProjectId,
   TrustGrantId,
+  HookHash,
   TrustPrecedentId,
   PrecedentAnswer,
   PrecedentPatch,
@@ -1138,6 +1139,14 @@ export function createApp(deps: ApiDeps) {
             c.req.valid('json'),
           ),
         ),
+    )
+    .delete('/projects/:projectId/hook-approvals/:hash', async (c) =>
+      c.json(
+        await deps.services.revokeProjectHook(
+          ProjectId.parse(c.req.param('projectId')),
+          HookHash.parse(c.req.param('hash')),
+        ),
+      ),
     )
     .get('/projects/:projectId/trust-grants', (c) =>
       c.json(deps.services.trustGrants(ProjectId.parse(c.req.param('projectId')))),
