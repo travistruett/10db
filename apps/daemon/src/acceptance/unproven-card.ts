@@ -8,13 +8,14 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import { fixRoundOf, getWorkstreamRow, unprovenFollowUpOf, type WriteContext } from '@10db/db';
-import { CardTier, decidedByBuilder, flagCard, OutOfMovesKind, outOfMovesFields } from '../inbox';
-
-/**
- * Why the card is raised: the fix tasks are spent, the fix was cancelled, every open check is a measurement 10db
- * timed at landing and found not met, or a measurement is open among other checks once the change has landed.
- */
-export type UnprovenWhy = 'rounds_spent' | 'fix_cancelled' | 'measured' | 'open_at_landing';
+import {
+  CardTier,
+  decidedByBuilder,
+  flagCard,
+  OutOfMovesKind,
+  outOfMovesFields,
+  UnprovenWhy,
+} from '../inbox';
 
 /** One card per run and round, so a fix cancelled after Spend More Attempts raises a new one. */
 export const unprovenCardKey = (workstreamId: WorkstreamId, round: number): string =>
@@ -36,15 +37,40 @@ function titleOf(input: {
   const first = clipText(input.results[0]?.criterion ?? input.taskTitle, TITLE_ROOM);
   const task = clipText(input.taskTitle, TITLE_ROOM);
   const more = input.results.length > 1 ? ` and ${String(input.results.length - 1)} more` : '';
-  if (input.why === 'measured') return `10db measured "${first}"${more} on ${task}: not met`;
-  if (input.why === 'open_at_landing') return `"${first}"${more} on ${task} is not proven`;
-  if (input.why === 'fix_cancelled') return `The fix for "${first}" on ${task} was cancelled`;
-  return `10db couldn't prove "${first}"${more} on ${task} after ${String(input.attempts)} attempts`;
+  const what = `"${first}"${more} on ${task}`;
+  switch (input.why) {
+    case UnprovenWhy.RoundsSpent:
+      return `Landed, but ${what} is unproven after ${String(input.attempts)} attempts`;
+    case UnprovenWhy.FixCancelled:
+      return `Landed: the fix task for ${what} was cancelled`;
+    case UnprovenWhy.FixMissing:
+      return `Landed: the fix task for ${what} is missing`;
+    case UnprovenWhy.Measured:
+      return `Landed, but 10db measured ${what} as not met`;
+    case UnprovenWhy.OpenAtLanding:
+      return `Landed, but ${what} is not proven`;
+  }
+}
+
+/** The first line of the card's body, above the open checks. */
+function leadOf(why: UnprovenWhy, attempts: number): string {
+  switch (why) {
+    case UnprovenWhy.RoundsSpent:
+      return `The change is landed. 10db filed fix tasks for these checks, and they are still unproven after ${String(attempts)} attempts:`;
+    case UnprovenWhy.FixCancelled:
+      return 'The change is landed. The fix task for these checks was cancelled, so they are still unproven:';
+    case UnprovenWhy.FixMissing:
+      return 'The change is landed. The fix task for these checks is no longer on the board, so they are still unproven:';
+    case UnprovenWhy.Measured:
+      return 'The change is landed. These measurements are not met by the numbers 10db took when it landed:';
+    case UnprovenWhy.OpenAtLanding:
+      return 'The change is landed. These checks are not proven, or 10db could not time a measurement among them:';
+  }
 }
 
 /**
- * Raises the builder's card for a landed run whose checks 10db could not prove: its fix tasks are spent, or the
- * fix it filed was cancelled. The change stays landed and nothing waits on the card. It is keyed by the run and
+ * Raises the builder's card for a landed run with open checks (`UnprovenWhy` says why no fix task is working on
+ * them). The change stays landed and no run waits on the card. It is keyed by the run and
  * the round, so a repeat sweep raises nothing and a later cancelled fix raises one new card.
  */
 export function raiseUnprovenOutOfMoves(
@@ -69,14 +95,11 @@ export function raiseUnprovenOutOfMoves(
     batchId: null,
     workstreamId: input.workstreamId,
     subject: input.taskTitle,
+    unproven: {
+      why: input.why,
+      attempts: input.why === UnprovenWhy.RoundsSpent ? input.attempts : null,
+    },
   });
-  const lead = {
-    fix_cancelled: 'The fix task for these checks was cancelled, so they are still unproven:',
-    rounds_spent: `10db filed fix tasks for these checks, and they are still unproven after ${String(input.attempts)} attempts:`,
-    measured: 'These measurements are not met by the numbers 10db took when the change landed:',
-    open_at_landing:
-      'These checks are not proven now that the change has landed, or 10db could not time a measurement among them:',
-  }[input.why];
   flagCard(ctx, {
     projectId: input.projectId,
     workstreamId: input.workstreamId,
@@ -86,7 +109,10 @@ export function raiseUnprovenOutOfMoves(
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title: titleOf(input),
     brief,
-    body: [lead, ...input.results.map((r) => `- ${r.criterion}: ${foundNote(r.note)}`)].join('\n'),
+    body: [
+      leadOf(input.why, input.attempts),
+      ...input.results.map((r) => `- ${r.criterion}: ${foundNote(r.note)}`),
+    ].join('\n'),
     options,
     detail,
     foldKey: input.foldKey ?? unprovenCardKey(input.workstreamId, round),

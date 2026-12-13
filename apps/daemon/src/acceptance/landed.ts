@@ -43,7 +43,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import type { OutOfMovesMoves } from '../inbox';
+import { UnprovenWhy, type OutOfMovesMoves } from '../inbox';
 import { acceptedCriteria } from './card';
 import { tryItStep } from './hands';
 import { unprovenResults } from './read';
@@ -232,8 +232,8 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       attempts: fixRoundOf(ctx.tx, task.id),
       why:
         untimed.length === 0 && everyResult.every((r) => owned(r.criterion))
-          ? 'measured'
-          : 'open_at_landing',
+          ? UnprovenWhy.Measured
+          : UnprovenWhy.OpenAtLanding,
       foldKey: key,
     });
     return { ...NOTHING, steps, cards: 1 };
@@ -256,7 +256,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       taskTitle: task.title,
       results,
       attempts: follow.round,
-      why: 'fix_cancelled',
+      why: follow.taskId === null ? UnprovenWhy.FixMissing : UnprovenWhy.FixCancelled,
     });
     return { ...NOTHING, steps, cards: 1 };
   }
@@ -282,7 +282,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     taskTitle: task.title,
     results,
     attempts: round,
-    why: 'rounds_spent',
+    why: UnprovenWhy.RoundsSpent,
   });
   return { ...NOTHING, steps, cards: 1 };
 }
