@@ -721,12 +721,18 @@ describe('Pictures to Slack', () => {
 
     // The next push retries, joins, and posts one message with both pictures and the link.
     slack.joinError = null;
+    picture(people, 'before', '/people', 'people before');
+    picture(people, 'after', '/people', 'people after');
     signOff(people, 'src/people/page.tsx', 'people\n// signed\n');
     await push();
     await waitFor(() => slack.uploads.length > 0 || undefined);
     expect(slack.uploads).toHaveLength(1);
     expect(slack.joins).toEqual(['C1']);
+    // Four pictures for three places: the second pair is left out whole and named, never halved.
     expect(slack.uploads[0]).toMatchObject({ channel_id: 'C1', files: 2 });
+    expect(slack.uploads[0]?.comment).toContain(
+      'Left out, a message carries 3 pictures: the before and after of `/people`',
+    );
     expect(slack.uploads[0]?.comment).toContain(`<${off?.url ?? 'missing'}|PR #`);
     expect(slack.uploads[0]?.comment).toContain('Polish pages');
     expect(h.cards().filter((c) => c.title.includes('did not reach Slack'))).toHaveLength(0);
