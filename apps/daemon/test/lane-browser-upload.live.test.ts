@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { BrowserAnswer, mintId } from '@10db/contracts';
 import { createTestStore } from '@10db/db';
 import { systemClock } from '../src/clock';
-import { loadEnv } from '../src/env';
+import { loadDataDirEnv, loadEnv } from '../src/env';
 import { downloadFile, ensurePinned, extractZipWithTar } from '../src/environment';
 import { createEventBus, createStateStore } from '../src/events';
 import { createLaneBrowsers, launchPlaywrightDriver, systemPortReaders } from '../src/lane-browser';
@@ -49,7 +49,8 @@ const SERVER = `
 it.skipIf(loadEnv(process.env).TENDB_LIVE_BROWSER !== '1')(
   'uploads through the button that opens a hidden input, over the lane tool in the pinned browser',
   async () => {
-    const exe = await ensurePinned(join(defaultDataDir(), 'live-tests'), BROWSER_PIN, {
+    const dataDir = loadDataDirEnv(process.env) ?? defaultDataDir();
+    const exe = await ensurePinned(join(dataDir, 'live-tests'), BROWSER_PIN, {
       download: downloadFile,
       extract: extractZipWithTar,
     });
