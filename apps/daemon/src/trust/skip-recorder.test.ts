@@ -83,6 +83,17 @@ describe('the skip recorder', () => {
     expect(skips.inTurn().lastCallSkipped).toBe(false);
   });
 
+  it('a skip no call id names counts, but never makes the turn’s last call skipped', () => {
+    const { skips } = recorder();
+    skips.seen('a');
+    skips.record({ ...skip('a'), toolUseId: null, source: 'broker' });
+    expect(skips.inTurn()).toEqual({
+      lastCallSkipped: false,
+      last: { limit: 'sends_data_out', reason: 'the web' },
+      skips: 1,
+    });
+  });
+
   it('a question doesn’t count', () => {
     const { skips, listed } = recorder();
     skips.seen('q');

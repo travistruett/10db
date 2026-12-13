@@ -106,9 +106,10 @@ export function createSkipRecorder(
       }
       // A question was answered, not skipped: it never stops a turn.
       if (skip.kind === SkipKind.Question) return;
-      // A skip no call id names is a call of its own, made now.
+      // A skip no call id names (a proxy's refusal, a late report) counts, but is never a call of the
+      // turn: the call it came from returned, so it never makes the turn's last call skipped and never
+      // resumes a turn whose calls all came back.
       const id = skip.toolUseId ?? `\0unnamed-${String((unnamed += 1))}`;
-      if (skip.toolUseId === null) order.push(id);
       skipped.set(id, { limit: skip.limit, reason: skip.reason });
     },
     seen(toolUseId) {
