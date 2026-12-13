@@ -871,11 +871,11 @@ describe('Pictures to Slack', () => {
     ]);
     expect(slack.uploads).toHaveLength(0);
 
-    // The retry posts one message with the one after, the project and the task, and withdraws the item.
+    // The retry posts one message with the before and after, the project and the task, and withdraws the item.
     slack.joinError = null;
     await post.retryTasks();
     expect(slack.uploads).toHaveLength(1);
-    expect(slack.uploads[0]).toMatchObject({ channel_id: 'C1', files: 1 });
+    expect(slack.uploads[0]).toMatchObject({ channel_id: 'C1', files: 2 });
     expect(slack.uploads[0]?.comment).toBe(
       [
         `*${h.project.name}* · <https://linear.app/acme/issue/AMP-84/billing-page|AMP-84> *Billing page* · landed on \`main\``,
@@ -1030,8 +1030,8 @@ describe('a task whose page looks the same', () => {
     expect(slack.uploads).toHaveLength(1);
   });
 
-  // The bugs that escaped: pages that looked the same, or an outlined pixel diff, were posted as the change.
-  it('posts a recorded story as its GIF and a changed route as one after with no before or outlines, and only names a page that looks the same', async () => {
+  // The bug that escaped: a page that looked the same was posted as the change.
+  it('posts a recorded story as its GIF and a changed route as its comparison, and only names a page that looks the same', async () => {
     const slack = slackOver();
     finished(
       'Billing page',
@@ -1043,11 +1043,11 @@ describe('a task whose page looks the same', () => {
     await waitFor(() => slack.uploads.length > 0 || undefined);
     await pictures.stop();
 
-    // Replayed once, frames kept: its GIF stands for /settings; /people is its one after, never a composite.
+    // Replayed once, frames kept: its GIF stands for /settings; /people is its comparison.
     expect(cam.stories).toHaveLength(1);
     expect(cam.stories[0]?.frames).toBe(true);
     expect(slack.uploads).toHaveLength(1);
-    expect(slack.uploads[0]?.names.sort()).toEqual(['1-people-after.png', '1-settings-steps.gif']);
+    expect(slack.uploads[0]?.names.sort()).toEqual(['1-people-change.png', '1-settings-steps.gif']);
     const comment = slack.uploads[0]?.comment ?? '';
     expect(comment).toContain('No story was recorded for `/people`');
     expect(comment).not.toContain('No story was recorded for `/settings`');
@@ -1092,7 +1092,7 @@ describe('a task whose page looks the same', () => {
     await waitFor(() => slack.uploads.length > 0 || undefined);
     await pictures.stop();
 
-    expect(slack.uploads[0]?.names).toEqual(['1-people-after.png']);
+    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png']);
     expect(slack.uploads[0]?.comment).toContain(
       "Steps on `/people`: step 2 failed: no element matched the step's target",
     );
@@ -1110,7 +1110,7 @@ describe('a task whose page looks the same', () => {
     await waitFor(() => slack.uploads.length > 0 || undefined);
     await pictures.stop();
 
-    expect(slack.uploads[0]?.names).toEqual(['1-people-after.png']);
+    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png']);
     expect(slack.uploads[0]?.comment).toContain(
       'Steps on `/people` were not shown: the browser is not available',
     );

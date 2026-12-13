@@ -97,19 +97,15 @@ export interface TaskPostText {
   readonly facts: TaskPostFacts;
 }
 
-/** A finished task's post: headline, why, how it went, and a line about its pictures when one is owed. */
+/** A finished task's post: headline, why, how it went, and the lines about its pictures when any is owed. */
 export function taskPostText(
   input: TaskPostText,
-  pictures:
-    | { readonly more: number; readonly notes: readonly string[] }
-    | { readonly skipped: string },
+  pictures: { readonly notes: readonly string[] } | { readonly skipped: string },
 ): string {
   const tail =
     'skipped' in pictures
       ? `No before and after pictures: ${escapeSlack(continued(pictures.skipped))}.`
-      : pictures.more > 0
-        ? `${String(pictures.more)} more ${pictures.more === 1 ? 'picture is' : 'pictures are'} in 10db.`
-        : null;
+      : null;
   return clipped(
     [
       headline(input.project, input.title, input.facts),
@@ -129,8 +125,7 @@ export function passPostText(input: {
   readonly pass: string;
   readonly url: string;
   readonly pages: readonly { readonly title: string; readonly link: PostLink | null }[];
-  readonly more: number;
-  /** What is said of the pages not pictured (`noteLines`). */
+  /** What is said of the pages not pictured (`noteLines`) and of the pictures left out. */
   readonly notes?: readonly string[];
 }): string {
   const count = input.pages.length;
@@ -143,11 +138,6 @@ export function passPostText(input: {
         .slice(0, MAX_LISTED_PAGES)
         .map((page) => `• ${issueLink(page.link)}${escapeSlack(page.title)}`),
       ...(hidden > 0 ? [`• and ${String(hidden)} more`] : []),
-      ...(input.more > 0
-        ? [
-            `${String(input.more)} more ${input.more === 1 ? 'picture is' : 'pictures are'} in the pull request.`,
-          ]
-        : []),
       ...(input.notes ?? []).map(escapeSlack),
     ].join('\n'),
   );

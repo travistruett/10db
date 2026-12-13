@@ -2286,12 +2286,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
         },
       };
     });
-    const gifRoutes = new Set(replayed.filter((p) => p.gif !== null).map((p) => p.route));
     let replaced: string[];
     try {
-      for (const c of composed)
-        if (!gifRoutes.has(c.route))
-          files.push({ composite: c, ...writePicture(deps.dataDir, c.png) });
+      // A replayed route keeps its comparison beside its GIF: a destination picks what it posts.
+      for (const c of composed) files.push({ composite: c, ...writePicture(deps.dataDir, c.png) });
       for (const route of replayed)
         if (route.gif !== null)
           gifs.push({ route, ...writePicture(deps.dataDir, route.gif.bytes, PictureFormat.Gif) });

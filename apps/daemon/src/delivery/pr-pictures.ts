@@ -134,166 +134,171 @@ function routeWord(route: string): string {
  * the same file left out.
  */
 export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
-  return pages.flatMap((page, index) => {
-    const name = (route: string, kind: string, format: PictureFormat = PictureFormat.Png) =>
-      `${String(index + 1)}-${routeWord(route)}-${kind}.${format}`;
-    const byId = (id: string | null): TaskScreenDto | undefined =>
-      id === null ? undefined : page.screens.find((s) => s.id === id);
-    const { verdict } = page;
-    if (page.pending) return [];
-    if (verdict !== null)
-      return verdict.routes.flatMap((r): PagePicturePair[] => {
-        const after = byId(r.afterId);
-        const before = byId(r.beforeId);
-        if (after === undefined) return [];
-        // A replayed story's GIF is the route's one image, whatever its verdict.
-        const steps = page.composites.find(
-          (c) => c.route === r.route && c.format === PictureFormat.Gif,
-        );
-        if (steps !== undefined)
-          return [
-            {
-              title: page.title,
-              route: r.route,
-              before:
-                r.verdict === PictureVerdict.Changed && before !== undefined
-                  ? { name: name(r.route, 'before'), screen: before }
-                  : null,
-              after: { name: name(r.route, 'after'), screen: after },
-              verdict: r.verdict,
-              why: r.reason,
-              composite: {
-                name: name(r.route, 'steps', PictureFormat.Gif),
-                storedPath: steps.storedPath,
-                format: PictureFormat.Gif,
-                caption: steps.caption,
-                alsoIn: null,
-              },
-            },
-          ];
-        if (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly)
-          return [];
-        const pair = {
-          title: page.title,
-          route: r.route,
-          before:
-            r.verdict === PictureVerdict.Changed && before !== undefined
-              ? { name: name(r.route, 'before'), screen: before }
-              : null,
-          after: { name: name(r.route, 'after'), screen: after },
-          verdict: r.verdict,
-          why: r.reason,
-          composite: null,
-        };
-        // A changed route with composites is posted as one image for each change, never as its raw pair.
-        const made =
-          r.verdict === PictureVerdict.Changed
-            ? page.composites.filter((c) => c.route === r.route && c.format === PictureFormat.Png)
-            : [];
-        return made.length === 0
-          ? [pair]
-          : made.map((c, at) => ({
-              ...pair,
-              composite: {
-                name: name(r.route, at === 0 ? 'change' : `change-${String(at + 1)}`),
-                storedPath: c.storedPath,
-                format: c.format,
-                caption: c.caption,
-                alsoIn: c.alsoIn,
-              },
-            }));
-      });
-    const routes = [...new Set(page.screens.map((s) => s.route))];
-    return routes.flatMap((route) => {
-      const first = page.screens.find((s) => s.route === route);
-      if (first === undefined) return [];
-      const same = page.screens.filter(
-        (s) =>
-          s.route === route &&
-          s.viewport.width === first.viewport.width &&
-          s.viewport.height === first.viewport.height &&
-          s.theme === first.theme,
-      );
-      const before = same.find((s) => s.kind === ScreenKind.Before);
-      const after = same.findLast((s) => s.kind === ScreenKind.After);
-      if (before === undefined && after === undefined) return [];
-      if (before?.sha256 === after?.sha256) return [];
-      // A task whose after is not taken yet (a local copy, until it lands) shows its before alone.
-      return [
-        {
-          title: page.title,
-          route,
-          before: before === undefined ? null : { name: name(route, 'before'), screen: before },
-          after: after === undefined ? null : { name: name(route, 'after'), screen: after },
-          verdict: before === undefined ? PictureVerdict.AfterOnly : PictureVerdict.Changed,
-          why: before === undefined ? 'no before was taken' : null,
-          composite: null,
-        },
-      ];
-    });
-  });
+  return pages.flatMap(pagePlan);
 }
 
-/**
- * What Slack shows of each page: a route's recorded story as its one GIF, else its one readiness-checked after,
- * never a before or a composite of pixel outlines. A route that looks the same or whose app was not ready, and
- * a page with no verdict yet, show nothing.
- */
-export function storyOrAfterPlan(pages: readonly PageScreens[]): PagePicturePair[] {
-  return pages.flatMap((page, index) => {
-    const { verdict } = page;
-    if (page.pending) return [];
-    const name = (route: string, kind: string, format: PictureFormat = PictureFormat.Png) =>
-      `${String(index + 1)}-${routeWord(route)}-${kind}.${format}`;
-    // An after taken before verdicts existed is shown as it was: each route's last after, in its first look.
-    if (verdict === null)
-      return picturePlan([page]).flatMap((pair): PagePicturePair[] =>
-        pair.after === null
-          ? []
-          : [
-              {
-                ...pair,
-                before: null,
-                after: { name: name(pair.route, 'after'), screen: pair.after.screen },
-                verdict: PictureVerdict.AfterOnly,
-                why: null,
-              },
-            ],
-      );
+/** One page's part of the plan; `index` is its place among the pages, which its file names carry. */
+function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
+  const name = (route: string, kind: string, format: PictureFormat = PictureFormat.Png) =>
+    `${String(index + 1)}-${routeWord(route)}-${kind}.${format}`;
+  const byId = (id: string | null): TaskScreenDto | undefined =>
+    id === null ? undefined : page.screens.find((s) => s.id === id);
+  const { verdict } = page;
+  if (page.pending) return [];
+  if (verdict !== null)
     return verdict.routes.flatMap((r): PagePicturePair[] => {
-      const after = page.screens.find((s) => s.id === r.afterId);
+      const after = byId(r.afterId);
+      const before = byId(r.beforeId);
       if (after === undefined) return [];
+      // A replayed story's GIF is the route's one image, whatever its verdict.
       const steps = page.composites.find(
         (c) => c.route === r.route && c.format === PictureFormat.Gif,
       );
-      const composite =
-        steps === undefined
-          ? null
-          : {
+      if (steps !== undefined)
+        return [
+          {
+            title: page.title,
+            route: r.route,
+            before:
+              r.verdict === PictureVerdict.Changed && before !== undefined
+                ? { name: name(r.route, 'before'), screen: before }
+                : null,
+            after: { name: name(r.route, 'after'), screen: after },
+            verdict: r.verdict,
+            why: r.reason,
+            composite: {
               name: name(r.route, 'steps', PictureFormat.Gif),
               storedPath: steps.storedPath,
               format: PictureFormat.Gif,
               caption: steps.caption,
               alsoIn: null,
-            };
-      if (
-        composite === null &&
-        (r.verdict === PictureVerdict.Unsettled || r.verdict === PictureVerdict.Same)
-      )
-        return [];
-      return [
-        {
-          title: page.title,
-          route: r.route,
-          before: null,
-          after: { name: name(r.route, 'after'), screen: after },
-          verdict: r.verdict,
-          why: r.reason,
-          composite,
-        },
-      ];
+            },
+          },
+        ];
+      if (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly) return [];
+      const pair = {
+        title: page.title,
+        route: r.route,
+        before:
+          r.verdict === PictureVerdict.Changed && before !== undefined
+            ? { name: name(r.route, 'before'), screen: before }
+            : null,
+        after: { name: name(r.route, 'after'), screen: after },
+        verdict: r.verdict,
+        why: r.reason,
+        composite: null,
+      };
+      // A changed route with composites is posted as one image for each change, never as its raw pair.
+      const made =
+        r.verdict === PictureVerdict.Changed
+          ? page.composites.filter((c) => c.route === r.route && c.format === PictureFormat.Png)
+          : [];
+      return made.length === 0
+        ? [pair]
+        : made.map((c, at) => ({
+            ...pair,
+            composite: {
+              name: name(r.route, at === 0 ? 'change' : `change-${String(at + 1)}`),
+              storedPath: c.storedPath,
+              format: c.format,
+              caption: c.caption,
+              alsoIn: c.alsoIn,
+            },
+          }));
+    });
+  const routes = [...new Set(page.screens.map((s) => s.route))];
+  return routes.flatMap((route) => {
+    const first = page.screens.find((s) => s.route === route);
+    if (first === undefined) return [];
+    const same = page.screens.filter(
+      (s) =>
+        s.route === route &&
+        s.viewport.width === first.viewport.width &&
+        s.viewport.height === first.viewport.height &&
+        s.theme === first.theme,
+    );
+    const before = same.find((s) => s.kind === ScreenKind.Before);
+    const after = same.findLast((s) => s.kind === ScreenKind.After);
+    if (before === undefined && after === undefined) return [];
+    if (before?.sha256 === after?.sha256) return [];
+    // A task whose after is not taken yet (a local copy, until it lands) shows its before alone.
+    return [
+      {
+        title: page.title,
+        route,
+        before: before === undefined ? null : { name: name(route, 'before'), screen: before },
+        after: after === undefined ? null : { name: name(route, 'after'), screen: after },
+        verdict: before === undefined ? PictureVerdict.AfterOnly : PictureVerdict.Changed,
+        why: before === undefined ? 'no before was taken' : null,
+        composite: null,
+      },
+    ];
+  });
+}
+
+/** A page as it reads with no recorded story: the pictures of each route themselves. */
+function withoutSteps(page: PageScreens): PageScreens {
+  return { ...page, composites: page.composites.filter((c) => c.format !== PictureFormat.Gif) };
+}
+
+/** An image of a Slack post, and what a line about it calls it. */
+export interface SlackImage extends PostedImage {
+  readonly what: 'the before' | 'the after' | 'the comparison' | 'the steps';
+}
+
+/** A route's pictures as Slack posts them. */
+export interface SlackRoute {
+  readonly route: string;
+  /** Its comparisons, else its before and after, else its after alone: each is sent whole or not at all. */
+  readonly stills: readonly (readonly SlackImage[])[];
+  /** Its replayed story's GIF; null for none. */
+  readonly steps: SlackImage | null;
+}
+
+/** A pair's images, or a composite's one; a raw pair's title says which side it is. */
+function slackImages(pair: PagePicturePair): SlackImage[] {
+  const images = postedImages([pair]);
+  if (pair.composite !== null) {
+    const what = pair.composite.format === PictureFormat.Gif ? 'the steps' : 'the comparison';
+    return images.map((image) => ({ ...image, what }));
+  }
+  return images.map((image, at) =>
+    pair.before !== null && at === 0
+      ? { ...image, title: `Before · ${image.title}`, what: 'the before' as const }
+      : { ...image, title: `After · ${image.title}`, what: 'the after' as const },
+  );
+}
+
+/**
+ * What Slack posts of each page. A changed route shows its before and after, as the composites made of it or the
+ * two pictures, and its story's GIF beside them. A route with no before shows its GIF, else its after. A route
+ * that looks the same or whose app was not ready shows its GIF only, and a page with no verdict yet nothing.
+ */
+export function slackPlan(pages: readonly PageScreens[]): SlackRoute[] {
+  return pages.flatMap((page, index) => {
+    const planned = pagePlan(page, index);
+    const still = pagePlan(withoutSteps(page), index);
+    return [...new Set(planned.map((p) => p.route))].map((route): SlackRoute => {
+      const story = planned.find(
+        (p) => p.route === route && p.composite?.format === PictureFormat.Gif,
+      );
+      return {
+        route,
+        stills: still
+          .filter(
+            (p) =>
+              p.route === route && (story === undefined || p.verdict === PictureVerdict.Changed),
+          )
+          .map(slackImages),
+        steps: story === undefined ? null : (slackImages(story)[0] ?? null),
+      };
     });
   });
+}
+
+/** The routes of a Slack post that have no before to show, each with why, whether a GIF stands for it or not. */
+export function slackAfterOnly(pages: readonly PageScreens[]): PictureNotes['afterOnly'] {
+  return pictureNotes(pages.map(withoutSteps)).afterOnly;
 }
 
 /** Whether a page's after showed the app's own error or loading state, so none was posted. */
@@ -308,9 +313,10 @@ export function appNotReadyIn(pages: readonly PageScreens[]): boolean {
 }
 
 /**
- * What Slack says beside its pictures: the pictured routes with no recorded story, the routes that look the
- * same (and, when nothing else is pictured, that the change was not), the steps of a story that were not shown,
- * an app that was not ready (once, unless `notReadySaid`), and any other page that did not settle.
+ * What Slack says beside a task's pictures: the pictured routes with no recorded story, the routes with no before
+ * and why, the routes that look the same (and, when nothing else is pictured, that the change was not), the steps
+ * of a story that were not shown, an app that was not ready (once, unless `notReadySaid`), and any other page that
+ * did not settle.
  */
 export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = false): string[] {
   const noStory: string[] = [];
@@ -336,8 +342,13 @@ export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = fal
           `The app was not ready: ${notReady.join(', ')}. No picture was taken; 10db will try again a few times`,
         ]
       : []),
-    ...noteLines({ same: notes.same, afterOnly: [], loading: other, stepsFailed: [] }),
-    ...(notes.same.length > 0 && storyOrAfterPlan(pages).length === 0
+    ...noteLines({
+      same: notes.same,
+      afterOnly: slackAfterOnly(pages),
+      loading: other,
+      stepsFailed: [],
+    }),
+    ...(notes.same.length > 0 && slackPlan(pages).length === 0
       ? ['The change was not pictured']
       : []),
   ];
