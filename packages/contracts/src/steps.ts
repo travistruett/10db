@@ -44,6 +44,14 @@ export const FindingFollowUp = z.object({
 });
 export type FindingFollowUp = z.infer<typeof FindingFollowUp>;
 
+/**
+ * What a QA step said of a change's screens in place of a story that proves them: `unchanged`, nothing on
+ * screen differs, so nothing is pictured; `waived`, it shows but no story can reach it. Destinations say each
+ * in fixed words, apart from the QA verdict and the checks.
+ */
+export const PageAnswer = { Unchanged: 'unchanged', Waived: 'waived' } as const;
+export type PageAnswer = (typeof PageAnswer)[keyof typeof PageAnswer];
+
 export const StepResult = z.object({
   summary: z.string().min(1).max(MAX_STEP_SUMMARY),
   verdict: z.enum(Verdict).nullable(),
@@ -52,6 +60,8 @@ export const StepResult = z.object({
   at: z.iso.datetime(),
   /** A Review or QA step's check of each watchpoint file it read: ✓ or ⚠ and why. */
   watchpointNotes: WatchpointNotes.optional(),
+  /** An approving QA step's answer on screens with no story; absent when it gave none. */
+  pageAnswer: z.enum(PageAnswer).optional(),
   /**
    * A Plan step's calls its brief needs the builder for (empty when none), or a Plan Review's calls the plan
    * makes that its brief does not declare. Absent when the step did not say, which a plan's approval reads as

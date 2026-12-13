@@ -22,6 +22,7 @@ import {
   McpToolOutputs,
   MergeBaseResult,
   NotFoundError,
+  PageAnswer,
   PrincipleDraft,
   ProposalKind,
   QUESTION_CATEGORY_HINTS,
@@ -68,6 +69,8 @@ import {
   findOpenProposalCard,
   findToolOp,
   FollowUpOrigin,
+  getAppSetting,
+  setAppSetting,
   getProposal,
   proposalSourceTask,
   recordJudgeOutcome,
@@ -182,7 +185,7 @@ import { storedHarnessTraits } from '../environment';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
 import { keptRoute, pageAreaRoutes, taskInLocalCopy } from '../pictures';
-import { needsPageStory, picturesTaken } from './page-story';
+import { needsPageStory, picturesTaken, unprovenStories } from './page-story';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
   CLAIM_POLL_MS,
@@ -397,7 +400,18 @@ const PLAN_BEFORE_COMMIT = 'Record your plan with mcp__10db__complete_step first
 
 /** Why a QA step may not approve yet, and both ways on: the second always gets it through. */
 const PAGE_STORY_REFUSAL =
-  'This change can show on a page and this run has no page story. Call report_pages with a route and a story for the page that shows it (10db replays it, browser or not), then call complete_step again. If no story can show it, call complete_step again with noPageStory saying why.';
+  'This change can show on a page and this run has no page story. Call report_pages with a route and a story that ends on what shows the change (10db replays it, browser or not), then call complete_step again. If nothing on screen differs, say why in nothingChanged; if it differs but no story can show it, say why in noPageStory.';
+
+const BOTH_PAGE_ANSWERS =
+  'Send noPageStory (a change on screen that no story can show) or nothingChanged (nothing on screen differs), not both.';
+
+/** The setting that marks a run whose QA was asked once to correct a story that had not passed. */
+const storyAskedSetting = (workstreamId: WorkstreamId): string =>
+  `story-correction.${workstreamId}`;
+
+/** The one correction a QA approval is held for; calling again records the verdict. */
+const unprovenRefusal = (stories: readonly string[]): string =>
+  `Nothing yet proves the change shows: ${stories.join('; ')}. Correct it with report_pages, ending on a wait_for that names what shows the change, then call complete_step again. 10db asks this once: calling again records your verdict, and how the replay came out is said beside the task.`;
 
 /**
  * write_handoff's answer for a session 10db has not asked to hand off: what to do instead, by why it
@@ -2316,15 +2330,28 @@ export function createToolHandlers(
       if (earlier?.sessionId === sessionId)
         return McpToolOutputs.complete_step.parse(earlier.result);
       const qaStep = currentStep(getWorkstreamRow(db, workstreamId)).role === StepRole.Qa;
+      if (qaStep && input.noPageStory !== undefined && input.nothingChanged !== undefined)
+        throw new InvalidError(BOTH_PAGE_ANSWERS);
       // Asked before the write, since git answers asynchronously. A rejection is not held: the fix
       // comes back through QA.
       if (
         qaStep &&
         input.verdict === Verdict.Approve &&
         input.noPageStory === undefined &&
-        (await needsPageStory({ db, git: deps.git }, { ...context(), workstreamId }))
-      )
-        throw new InvalidError(PAGE_STORY_REFUSAL);
+        input.nothingChanged === undefined
+      ) {
+        if (await needsPageStory({ db, git: deps.git }, { ...context(), workstreamId }))
+          throw new InvalidError(PAGE_STORY_REFUSAL);
+        const unproven = unprovenStories(db, { task: context().task, workstreamId });
+        const asked = storyAskedSetting(workstreamId);
+        if (unproven.length > 0 && getAppSetting(db, asked) === undefined) {
+          // Marked before the refusal, so the next call is never held again.
+          deps.state.write((ctx) => {
+            setAppSetting(ctx, asked, true);
+          });
+          throw new InvalidError(unprovenRefusal(unproven));
+        }
+      }
       const answered = deps.state.write((ctx) => {
         const row = getWorkstreamRow(ctx.tx, workstreamId);
         const step = currentStep(row);
@@ -2391,14 +2418,24 @@ export function createToolHandlers(
             `A step records at most ${String(MAX_STEP_FINDINGS)} findings; send the most important ones.`,
           );
         // The summary is what the task view shows, so the builder reads why nothing was pictured.
-        const summary =
-          step.role === StepRole.Qa && input.noPageStory !== undefined
-            ? `${input.summary}\n\nNo page story: ${input.noPageStory}`
-            : input.summary;
+        const said =
+          step.role !== StepRole.Qa
+            ? null
+            : input.nothingChanged !== undefined
+              ? {
+                  answer: PageAnswer.Unchanged,
+                  line: `Nothing changed on screen: ${input.nothingChanged}`,
+                }
+              : input.noPageStory !== undefined
+                ? { answer: PageAnswer.Waived, line: `No page story: ${input.noPageStory}` }
+                : null;
+        const summary = said === null ? input.summary : `${input.summary}\n\n${said.line}`;
         if (summary.length > MAX_STEP_SUMMARY)
           throw new InvalidError(
-            `With its noPageStory reason the summary is over ${String(MAX_STEP_SUMMARY)} characters; send a shorter summary.`,
+            `With its reason for no page story the summary is over ${String(MAX_STEP_SUMMARY)} characters; send a shorter summary.`,
           );
+        // A rejected step's answer proves nothing about the screen the fix will leave.
+        const pageAnswer = said !== null && verdict === Verdict.Approve ? said.answer : null;
         // Only a Review or QA step reads a diff, so only theirs checks watchpoint files; a plan review's are dropped.
         const watchpointNotes =
           (step.role === StepRole.Review || step.role === StepRole.Qa) &&
@@ -2418,6 +2455,7 @@ export function createToolHandlers(
           sessionId,
           at: ctx.now,
           ...(watchpointNotes === null ? {} : { watchpointNotes }),
+          ...(pageAnswer === null ? {} : { pageAnswer }),
           ...(builderCalls === null ? {} : { builderCalls }),
           ...(findings.length === 0 ? {} : { findings }),
         };

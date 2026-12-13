@@ -442,7 +442,16 @@ export const McpToolInputs = {
       .max(NO_PAGE_STORY_MAX)
       .optional()
       .describe(
-        'QA steps only: why no page story was reported for a change that could show on a page.',
+        'QA steps only: why no story can show a change that does show on a page. 10db says the replay was waived.',
+      ),
+    nothingChanged: z
+      .string()
+      .trim()
+      .min(1)
+      .max(NO_PAGE_STORY_MAX)
+      .optional()
+      .describe(
+        'QA steps only, instead of noPageStory: why nothing on screen differs, such as a moved file or a refactor. 10db then posts no picture of the task.',
       ),
     watchpointNotes: WatchpointNotes.optional().describe(
       'Review and QA steps only: one entry per watchpoint file you checked, { path, note } with the note starting ✓ when it holds up or ⚠ when it does not, and why, at most 400 characters. Leave it out of a plan or plan review.',

@@ -1631,7 +1631,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
 describe('a QA step on a change that could show on a page', () => {
   const APP = 'http://127.0.0.1:8801';
 
-  it('is not approved with no page story unless it says why', async () => {
+  it('is not approved with no page story unless it says why, and asks once for a story that has not passed', async () => {
     const project = seedProject(base, {
       repoPath: repo.path,
       areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
@@ -1647,11 +1647,22 @@ describe('a QA step on a change that could show on a page', () => {
     mkdirSync(join(repo.path, 'src', 'api'), { recursive: true });
     writeFileSync(join(repo.path, 'src', 'api', 'merge.ts'), 'export const merged = true;\n');
     const approve = { summary: 'Every criterion is met.', verdict: 'approve' };
-    const recorded = () => currentStep(getWorkstreamRow(base.db, qa.workstream.id)).result?.summary;
+    const result = () => currentStep(getWorkstreamRow(base.db, qa.workstream.id)).result;
+    const recorded = () => result()?.summary;
 
     const refused = await qa.call('complete_step', { opId: 'complete-bare', ...approve });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain('report_pages');
+    expect(recorded()).toBeUndefined();
+
+    // Nothing changed on screen and no story can show it are two answers; a call gives one.
+    const both = await qa.call('complete_step', {
+      opId: 'complete-both',
+      ...approve,
+      noPageStory: 'Only a log line changed.',
+      nothingChanged: 'A file moved.',
+    });
+    expect(both.isError).toBe(true);
     expect(recorded()).toBeUndefined();
 
     await qa.call('complete_step', {
@@ -1660,17 +1671,37 @@ describe('a QA step on a change that could show on a page', () => {
       noPageStory: 'Only a log line changed.',
     });
     expect(recorded()).toBe('Every criterion is met.\n\nNo page story: Only a log line changed.');
+    expect(result()?.pageAnswer).toBe('waived');
+
+    await qa.call('complete_step', {
+      opId: 'complete-same',
+      ...approve,
+      nothingChanged: 'A file moved.',
+    });
+    expect(recorded()).toBe('Every criterion is met.\n\nNothing changed on screen: A file moved.');
+    expect(result()?.pageAnswer).toBe('unchanged');
 
     const named = await qa.call('report_pages', {
       opId: 'pages-shown',
       routes: ['/'],
       stories: [
-        { route: '/', steps: [{ action: 'click', target: { text: 'Merge' }, caption: 'Merge' }] },
+        {
+          route: '/',
+          steps: [
+            { action: 'click', target: { text: 'Merge' }, caption: 'Merge' },
+            { action: 'wait_for', target: { text: 'Merged' }, caption: 'It is merged' },
+          ],
+        },
       ],
     });
     expect(named.text).toContain('"accepted":["/"]');
+    // No browser rehearsed it: QA is told once, so it can correct the story, and is not held after that.
+    const asked = await qa.call('complete_step', { opId: 'complete-unrehearsed', ...approve });
+    expect(asked.isError).toBe(true);
+    expect(asked.text).toContain('not rehearsed');
     const approved = await qa.call('complete_step', { opId: 'complete-shown', ...approve });
     expect(approved.isError).toBe(false);
     expect(recorded()).toBe('Every criterion is met.');
+    expect(result()?.pageAnswer).toBeUndefined();
   });
 });
