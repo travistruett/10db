@@ -3655,6 +3655,7 @@ export function createApp(deps: ApiDeps) {
           deps.services.listWorkstreams({
             active: query.active !== 'false',
             reach: readListReach(query),
+            ...(query.batchId === undefined ? {} : { batchId: query.batchId }),
           }),
         );
       },

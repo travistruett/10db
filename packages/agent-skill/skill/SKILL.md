@@ -32,9 +32,10 @@ node $T cancel <workstreamId>            # stop a queued or running run (ws_…)
 node $T workstreams [--project <projectId|name>] [--all]  # runs: id, state, task, batch, step, failure kind, title
 node $T workstream <workstreamId>        # one run: state, step, last failure, what it waits for
 node $T workstream <workstreamId> --review  # its latest recorded review and findings, as JSON; reads only
+node $T workstream <workstreamId> --wait    # its recorded wait and the exact task and run it names, as JSON; reads only
 node $T batches <projectId|name>         # a project's batches: state, branch, PR, failure, notices
 node $T overview <projectId|name>        # one project now, as JSON: runs, batches needing someone, Inbox ids, holds; reads only
-node $T batch <projectId|name> <batchId> # one batch, however old, as JSON: PR, checks, CI fixes; reads only
+node $T batch <projectId|name> <batchId> [--runs] # one batch, however old, as JSON: PR, checks, CI fixes (--runs: and all its runs); reads only
 node $T retry <workstreamId> [note]      # retry a failed run; the note says what changed
 node $T status [--json]                  # what holds new work (load, disk, memory, lanes, drain) and why
 node $T report [--since <date>] [--until <date>] [--save]  # the night report: verified landings per root outcome, cost, binding constraint
@@ -279,6 +280,45 @@ instead of guessing.
   }
   ```
 
+- **Follow every run of one batch with `batch <project> <batchId> --runs`**, ended ones included, however old. It
+  adds `format` and `runs` to the object above, oldest run first:
+
+  ```
+  $ node $T batch prj_… bat_… --runs
+  {
+    "readAt": "2026-12-12T09:00:00.000Z",
+    "limits": "…",
+    "project": { "id": "prj_…", "name": "widgets" },
+    "format": 1,
+    "batch": { "id": "bat_…", "state": "OPEN" },
+    "runs": [
+      {
+        "taskId": "tsk_…",
+        "taskTitle": "…",
+        "workstreamId": "ws_…",
+        "batchId": "bat_…",
+        "state": "DONE",
+        "step": { "number": 3 },
+        "wait": null,
+        "notice": null,
+        "pausedUntil": null,
+        "lastActivityAt": "2026-12-12T08:40:00.000Z",
+        "attempt": 0,
+        "createdAt": "2026-12-12T08:00:00.000Z",
+        "updatedAt": "2026-12-12T08:40:00.000Z"
+      }
+    ]
+  }
+  $ node $T workstream ws_…             # a run: what it waits for, or why it failed
+  $ node $T workstream ws_… --review    # its latest recorded review
+  ```
+
+  Each run of a task started again is listed, and a retried run keeps its ID (`attempt` counts its tries since
+  it started or was last retried). A CI fix is a batch of its own: take its ID from `batch.fixes` and ask it. An
+  empty `runs` means the batch has none; a failed read prints nothing. The batch and its runs are separate reads,
+  so an open batch can change between them. A `DONE` run, or a stored `pr.state`, does not prove the work landed:
+  ask GitHub.
+
 - **Last known or live.** Everything is what 10db had recorded, not a live read of GitHub. `readAt` is when you
   asked 10db; `pr.checkedAt` is when 10db last read the pull request, so say "failing as of 08:58", never just
   "failing". Only the latest reading is kept. `pr.state: "unknown"` means the latest read failed, at
@@ -303,10 +343,44 @@ instead of guessing.
   A **verified landing** is about checks on the landed change: required checks or an auto-merge for a pull request, 10db's own checks for direct delivery. It does not show that the change works in production or that every criterion of a Linear issue was reviewed, and nothing is polled from GitHub for this read.
 
 - **Find a run's id** from `start` (it prints it for a direct start) or `workstreams --project <project>`. The list
-  shows active runs; `--all` adds finished ones in the list's window. A run's line is its id, state, task, batch
-  (`-` in direct delivery), step, failure kind and title.
+  shows active runs; `--all` adds recent history, not all of it: the latest run of each task the project lists
+  (open tasks and the 50 newest finished), so an older run or an earlier try is missing. For every run of one
+  batch use `batch <project> <batchId> --runs`. A run's line is its id, state, task, batch (`-` in direct
+  delivery), step, failure kind and title.
 - **Read a failure** with `workstream <id>`: `failure` has the kind and the reason, `waiting` what a queued run
   waits for, `notice` any other line the Board shows on it.
+- **Follow a recorded wait with `workstream <id> --wait`**, to the exact task and run it names. It works on any
+  account (Claude or Codex) and prints one object:
+
+  ```json
+  {
+    "format": 1,
+    "workstreamId": "ws_…",
+    "projectId": "prj_…",
+    "taskId": "tsk_…",
+    "batchId": null,
+    "state": "QUEUED",
+    "wait": {
+      "kind": "dependency",
+      "line": "for Parse the file to finish",
+      "endless": false,
+      "since": "2026-12-13T03:00:00.000Z",
+      "on": { "taskId": "tsk_…", "workstreamId": null }
+    },
+    "pausedUntil": null,
+    "notice": null
+  }
+  ```
+
+  `wait` is what 10db's queue last recorded, and `wait.on` is the only thing that names what it waits on: run
+  `workstream <on.workstreamId> --wait`, or, when `on.workstreamId` is null, `task <on.taskId> --progress` (its
+  `workstreamId` is that task's latest run, and null before the first). `on: null` names no target, as when the
+  run waits for a free lane: don't pick one from `line`. `wait: null` means none is recorded, not that the run
+  can start or is moving. `endless: true` means the wait can't end by itself: tell the user. `notice` is a
+  separate message with a `tone` (`info` or `warning`), never a wait. A `QUEUED` run may still have a step marked
+  running, so go by `state`. A read is a snapshot: it is never a reason to retry, cancel or grant a permission.
+  A reply 10db doesn't send whole, or about another run, fails and prints nothing; that is not "no wait".
+
 - **Read the findings behind a review** with `workstream <id> --review`, instead of guessing from the failure
   reason. It works on any account (Claude or Codex) and prints one object:
 
@@ -363,7 +437,7 @@ instead of guessing.
   work until it installs; the line may name the running steps and say Install Now ends the wait). Holds end by
   themselves: never kill processes or change Capacity from here, and tell the user what holds and for how long it
   is likely to. Install Now is the user's to press: it cuts off running steps. With no hold and tasks still queued,
-  read `workstream <id>`'s `waiting`.
+  read `workstream <id> --wait`.
 - **A `notice` line holds no new lane by itself, so never stop or wait for one alone:** `update` (an update waits
   for a quiet moment and lanes still start, or a line left over from a drain), `models` (one account's queued work
   waits for its model list) and `github` (background reads of GitHub are slowed or paused). Notices are about the
@@ -419,7 +493,7 @@ $ node $T task tsk_… --progress
   "unmetDependencies": [{ "taskId": "tsk_…", "hold": "unlanded" }]
 }
 $ node $T workstream ws_…                 # that run; its batchId, when not null, is the batch to read
-$ node $T batch prj_… bat_…
+$ node $T batch prj_… bat_… --runs       # and every run beside it
 $ node $T task tsk_… --progress           # the same question of a prerequisite that holds it
 ```
 
