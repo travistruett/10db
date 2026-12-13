@@ -147,7 +147,13 @@ export const PageStory = z.strictObject({
     .min(1)
     .max(512)
     .describe('The route the story starts on; also named in routes.'),
-  steps: z.array(StoryStep).min(1).max(STORY_STEPS_MAX),
+  steps: z
+    .array(StoryStep)
+    .min(1)
+    .max(STORY_STEPS_MAX)
+    .describe(
+      'The steps that reach the screen that changed, a tab or dialog included; the last is a wait_for naming what shows the change.',
+    ),
 });
 export type PageStory = z.infer<typeof PageStory>;
 
