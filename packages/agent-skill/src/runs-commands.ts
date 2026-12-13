@@ -1,9 +1,12 @@
-import { AdmissionHoldKind, StatusKind } from '@10db/contracts';
 import { z } from 'zod';
-import { AdmissionView, BatchView, StatusView, WorkstreamView } from './api-views';
+import { BatchView, ReviewedRunView, WaitRunView, WorkstreamView } from './api-views';
+import { usageOf } from './command-specs';
 import { workstreamId, type CommandDeps } from './commands';
-import { TendbError } from './errors';
-import { projectByRef } from './project-ref';
+import { AppUnreachableError, TendbError } from './errors';
+import { clean } from './local-paths';
+import { machineOf, readHolds } from './machine-status';
+import { onlyProjectByRef } from './project-ref';
+import { REVIEW_LIMITS, reviewOf } from './run-review';
 
 const GB = 1024 ** 3;
 
@@ -34,7 +37,7 @@ function stepText(run: WorkstreamView): string {
     : `step ${String(number)}`;
 }
 
-const WORKSTREAMS_USAGE = 'workstreams [--project <projectId|name>] [--all]';
+const WORKSTREAMS_USAGE = usageOf('workstreams');
 
 /** Prints runs, one tab-separated line each. Reads only. */
 export async function workstreamsCommand(
@@ -51,7 +54,7 @@ export async function workstreamsCommand(
       i += 1;
     } else throw new TendbError(`usage: ${WORKSTREAMS_USAGE}`);
   }
-  const project = projectRef === undefined ? null : await projectByRef(deps, projectRef);
+  const project = projectRef === undefined ? null : await onlyProjectByRef(deps, projectRef);
   // Active runs by default; --all adds the run list's finished ones, in its own window.
   const runs = await call(
     deps,
@@ -77,26 +80,131 @@ export async function workstreamsCommand(
   }
 }
 
-/** Prints one run in full: its state, step, last failure and what it waits for. Reads only. */
-export async function workstreamCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
-  const id = workstreamId(args[0], 'workstream <workstreamId>');
-  const run = await call(deps, 'GET', `/workstreams/${id}`, WorkstreamView);
+/** What both forms of `workstream` say of which run and step they read. */
+function identityOf(run: WorkstreamView) {
   const step = run.steps[run.stepIndex];
+  return {
+    id: run.id,
+    state: run.state,
+    task: { id: run.taskId, title: run.taskTitle },
+    projectId: run.projectId,
+    batchId: run.batchId,
+    attempt: run.attempt,
+    step: {
+      number: run.stepIndex + 1,
+      of: run.steps.length,
+      role: step?.role ?? null,
+      status: step?.status ?? null,
+    },
+  };
+}
+
+const UNREADABLE_RUN =
+  'The 10db app answered the run in a form this skill does not read, so nothing is printed.';
+
+/** Refuses a reply about a run other than the one asked for, in words that name neither. */
+function refuseOtherRun(run: { readonly id: string }, id: string): void {
+  if (run.id !== id)
+    throw new TendbError(
+      '10db answered with another run than the one asked for; nothing is printed.',
+    );
+}
+
+/** Fixed words for each way the app can turn the wait read down: a server's words are never shown. */
+function waitRefusal(e: TendbError): TendbError {
+  if (e instanceof AppUnreachableError) return e;
+  switch (e.status) {
+    case 401:
+      return e;
+    case 404:
+      return new TendbError('No run has that ID.', 404);
+    case 409:
+      return new TendbError(
+        "This 10db-task skill isn't the one this 10db app ships. Restart 10db to update it.",
+        409,
+      );
+    case null:
+      return new TendbError(UNREADABLE_RUN);
+    default:
+      return new TendbError('The 10db app could not answer the run read.', e.status);
+  }
+}
+
+/**
+ * Prints what one run recorded it waits for, as versioned JSON: IDs, state, the queue's wait, the pause and
+ * the notice, each as recorded and none worked out from another.
+ */
+async function printWait(deps: CommandDeps, id: string): Promise<void> {
+  let raw: unknown;
+  try {
+    raw = await deps.api('GET', `/workstreams/${id}`);
+  } catch (e) {
+    if (e instanceof TendbError) throw waitRefusal(e);
+    throw e;
+  }
+  const parsed = WaitRunView.safeParse(raw);
+  if (!parsed.success) throw new TendbError(UNREADABLE_RUN);
+  const run = parsed.data;
+  refuseOtherRun(run, id);
+  const { wait, notice } = run;
   deps.out(
     JSON.stringify(
       {
-        id: run.id,
-        state: run.state,
-        task: { id: run.taskId, title: run.taskTitle },
+        format: 1,
+        workstreamId: run.id,
         projectId: run.projectId,
+        taskId: run.taskId,
         batchId: run.batchId,
-        attempt: run.attempt,
-        step: {
-          number: run.stepIndex + 1,
-          of: run.steps.length,
-          role: step?.role ?? null,
-          status: step?.status ?? null,
+        state: run.state,
+        wait: wait === null ? null : { ...wait, line: clean(wait.line) },
+        pausedUntil: run.pausedUntil,
+        notice: notice === null ? null : { tone: notice.tone, line: clean(notice.line) },
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+/**
+ * Prints one run: its state, step, last failure and what it waits for; with --review its latest review, or
+ * with --wait its recorded wait. Reads only, refuses a line it would not read as typed before it calls the
+ * app, and prints nothing of a reply about another run.
+ */
+export async function workstreamCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
+  const usage = usageOf('workstream');
+  const [raw, flag, ...extra] = args;
+  if ((flag !== undefined && flag !== '--review' && flag !== '--wait') || extra.length > 0)
+    throw new TendbError(`usage: ${usage}`);
+  const id = workstreamId(raw, usage);
+  if (flag === '--wait') {
+    await printWait(deps, id);
+    return;
+  }
+  const path = `/workstreams/${id}`;
+  if (flag === '--review') {
+    const run = await call(deps, 'GET', path, ReviewedRunView);
+    refuseOtherRun(run, id);
+    const { task, ...identity } = identityOf(run);
+    deps.out(
+      JSON.stringify(
+        {
+          limits: REVIEW_LIMITS,
+          workstream: { ...identity, task: { id: task.id, title: clean(task.title) } },
+          review: reviewOf(run),
         },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  const run = await call(deps, 'GET', path, WorkstreamView);
+  refuseOtherRun(run, id);
+  deps.out(
+    JSON.stringify(
+      {
+        ...identityOf(run),
         failure:
           run.failureKind === null && run.failureReason === null
             ? null
@@ -115,8 +223,8 @@ export async function workstreamCommand(args: readonly string[], deps: CommandDe
 /** Prints a project's batches, one tab-separated line each, with their notices under them. Reads only. */
 export async function batchesCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const [ref] = args;
-  if (!ref) throw new TendbError('usage: batches <projectId|name>');
-  const project = await projectByRef(deps, ref);
+  if (!ref) throw new TendbError(`usage: ${usageOf('batches')}`);
+  const project = await onlyProjectByRef(deps, ref);
   const batches = await call(deps, 'GET', `/projects/${project.id}/batches`, z.array(BatchView));
   if (batches.length === 0) deps.out(`${project.name} has no batches in view.`);
   for (const b of batches) {
@@ -137,7 +245,7 @@ export async function batchesCommand(args: readonly string[], deps: CommandDeps)
 /** Retries a failed run, as the window's Retry does; the note says what changed. */
 export async function retryCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const [raw, ...note] = args;
-  const id = workstreamId(raw, 'retry <workstreamId> [note]');
+  const id = workstreamId(raw, usageOf('retry'));
   const run = await call(
     deps,
     'POST',
@@ -148,46 +256,30 @@ export async function retryCommand(args: readonly string[], deps: CommandDeps): 
   deps.out(`Retried ${run.id} for ${run.taskId} "${run.taskTitle}" (${run.state}).`);
 }
 
-/** What each hold's name is in the output: the admission kinds as they are, the status ones by what they wait on. */
-const STATUS_HOLD_NAMES: Record<string, string> = {
-  [StatusKind.UpdateHold]: 'drain',
-  [StatusKind.ModelListWait]: 'models',
-};
+const orUnknown = (count: number | null): string => (count === null ? 'unknown' : String(count));
 
-const gb = (bytes: number): string => (bytes / GB).toFixed(1);
+const gb = (bytes: number | null): string =>
+  bytes === null ? 'unknown' : `${(bytes / GB).toFixed(1)} GB`;
 
-/** Prints what holds new work and the readings behind it. Reads only. */
-export async function statusCommand(_args: readonly string[], deps: CommandDeps): Promise<void> {
-  const status = await call(deps, 'GET', '/status', StatusView);
-  const admission = await call(deps, 'GET', '/admission', AdmissionView);
-  // An admission hold repeats in the status lines, so only the admission list says it.
-  const others = status.lines.filter((l) => l.kind !== StatusKind.AdmissionHold);
-  const loadBusiest =
-    status.lines.find((l) => l.kind === StatusKind.AdmissionHold)?.busiest ??
-    status.busy?.busiest ??
-    [];
-  const holds = [
-    ...admission.holds.map((h) => ({
-      name: h.kind,
-      line: h.line,
-      busiest: h.kind === AdmissionHoldKind.Load ? loadBusiest : [],
-    })),
-    ...others.map((l) => ({
-      name: STATUS_HOLD_NAMES[l.kind] ?? l.kind,
-      line: l.line,
-      busiest: [] as string[],
-    })),
-  ];
-  const holding = holds.length > 0 || status.busy?.holding === true;
-  deps.out(`Holding new work: ${holding ? 'yes' : 'no'}`);
+/** Prints what holds new work and the readings behind it, as lines or with --json. Reads only. */
+export async function statusCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
+  if (args.length > 1 || (args[0] !== undefined && args[0] !== '--json'))
+    throw new TendbError(`usage: ${usageOf('status')}`);
+  const machine = machineOf(await readHolds(deps));
+  if (args[0] === '--json') {
+    deps.out(JSON.stringify(machine, null, 2));
+    return;
+  }
+  const { holding, holds, notices, lanes, disk, load } = machine;
+  deps.out(`Holding new work: ${holding === null ? 'unknown' : holding ? 'yes' : 'no'}`);
   for (const h of holds) {
     const fields = ['hold', h.name, oneLine(h.line)];
     if (h.busiest.length > 0) fields.push(`busiest: ${h.busiest.join(', ')}`);
     deps.out(fields.join('\t'));
   }
-  if (!holding) deps.out('Nothing is holding new work.');
-  deps.out(`lanes\t${String(admission.lanesRunning)}/${String(admission.machineLaneCap)}`);
-  const free = admission.freeBytes === null ? 'unknown' : `${gb(admission.freeBytes)} GB`;
-  deps.out(`disk\t${free} free, floor ${gb(admission.diskFloorBytes)} GB`);
-  if (status.busy) deps.out(`load\t${String(status.busy.level)}x the limit`);
+  if (holding === false) deps.out('Nothing is holding new work.');
+  for (const notice of notices) deps.out(`notice\t${notice.name}\t${oneLine(notice.line)}`);
+  deps.out(`lanes\t${orUnknown(lanes.running)}/${orUnknown(lanes.cap)}`);
+  deps.out(`disk\t${gb(disk.freeBytes)} free, floor ${gb(disk.floorBytes)}`);
+  deps.out(`load\t${load === null ? 'unknown' : `${String(load.timesLimit)}x the limit`}`);
 }

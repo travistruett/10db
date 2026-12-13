@@ -29,7 +29,8 @@ export interface GateResult {
   /**
    * The hosts the sandbox refused a failed gate, lower case, each once. Empty for a gate that passed,
    * was stopped, or ran with no sandbox; when it is not, the tail ends saying the gate (or, for a
-   * package install, the install) was blocked.
+   * package install, the install) was blocked. A request with `reportEveryBlockedHost` gets them for a
+   * run that exited 0 or ran out of time too, and all of them.
    */
   readonly blockedHosts: readonly string[];
   /**
@@ -86,6 +87,12 @@ export interface GateRequest {
    * directory for it, and its output calls it the install, not the gate, when a host was blocked.
    */
   readonly packageInstall?: boolean;
+  /**
+   * True for a caller that retries on the hosts the sandbox refused (an onboarding proof): every one is
+   * reported, not the first ten, and also for a run that exited 0 or ran out of time, since a refused
+   * download can leave a command that goes on or hangs.
+   */
+  readonly reportEveryBlockedHost?: boolean;
   /** Checkout-relative env files open for reading, never writing: a Docker live eval run only. */
   readonly dotEnvReadable?: readonly string[];
   /** The copy the gate's batch runs in (`copyIdForBatch`); absent or null for any other gate. */
@@ -230,7 +237,12 @@ function runGroup(
   };
   // Only a sandboxed gate has srt's proxy to refuse a host; its debug log shares the command's stderr.
   const filter =
-    sandboxed === null ? null : createBlockedHostFilter({ commandLines: sandboxed.commandLines });
+    sandboxed === null
+      ? null
+      : createBlockedHostFilter({
+          commandLines: sandboxed.commandLines,
+          ...(request.reportEveryBlockedHost === true ? { maxHosts: Number.MAX_SAFE_INTEGER } : {}),
+        });
   // A key a sandboxed run was handed never reaches the log or the tail: each stream is scrubbed apart.
   const secret = sandboxed === null ? undefined : request.secretEnv;
   const outScrub = secret === undefined ? null : createSecretScrubber(secret);
@@ -303,12 +315,15 @@ function runGroup(
       // A gate that died by a signal has no code, and fails.
       const exitCode = timedOut ? TIMEOUT_EXIT : aborted ? ABORT_EXIT : (code ?? 1);
       // A gate that passed, timed out or was stopped has nothing to ask about.
+      const noAsk = exitCode === 0 || timedOut || aborted;
+      const seen = [...(filter?.blocked() ?? [])];
       const blockedHosts =
-        exitCode === 0 || timedOut || aborted ? [] : [...(filter?.blocked() ?? [])];
+        !noAsk || (request.reportEveryBlockedHost === true && !aborted) ? seen : [];
       // Said last, so the evidence keeps it however much the gate printed before.
       const dockerRefused = sandboxed?.dockerRefused() === true;
       if (dockerRefused) onData(`\n${DOCKER_REFUSAL}\n`);
-      if (blockedHosts.length > 0)
+      // A run that exited 0 reports the hosts it was refused but says nothing in its output: it succeeded.
+      if (blockedHosts.length > 0 && exitCode !== 0)
         onData(
           blockedHostsNote(
             blockedHosts,

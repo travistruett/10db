@@ -8,7 +8,7 @@ export type {
   StoryPlay,
 } from './camera';
 export { refusedCamera, ShotOutcome } from './camera';
-export type { LaneSignIn, Pictures, PicturesOutlook } from './pictures';
+export type { LaneCopySite, LaneSignIn, Pictures, PicturesOutlook } from './pictures';
 export type { StorageState } from './storage-state';
 export { MISSED_AFTER_MS, startPictures } from './pictures';
 export { createSignInReporter } from './sign-in-record';
@@ -41,14 +41,19 @@ export {
   taskInLocalCopy,
   taskInPicturedCopy,
 } from './copy-task';
-export { afterMayFollowChange, pageRouteLoads, routedPages, takesPictures } from './picture-routes';
-export { isUnshownFile } from './unshown-file';
+export { afterMayFollowChange, routedPages, takesPictures } from './picture-routes';
+export { isUnshownFile } from '@10db/contracts';
 export { startPruning } from './prune';
 export { keepScreen, pngSize, removeUnnamed, writePicture } from './picture-files';
 export { keptRoute, pageAreaRoutes } from './kept-route';
 export { checkShotsOf, missingLines } from './design-shots';
 export { realAccountProblem } from './fictional-account';
-export { loginOutputTail, maskedProse, signInFailsSentence } from './sign-in-output';
+export {
+  APP_NOT_HELD_PROBLEM,
+  loginOutputTail,
+  maskedProse,
+  signInFailsSentence,
+} from './sign-in-output';
 export { parseLoginUrl, runDevLogin, signIn } from './sign-in';
 export type { SignInDeps, SignInProject, SignInResult, SignInStep } from './sign-in';
 export type { TaskCopy } from './copy-task';

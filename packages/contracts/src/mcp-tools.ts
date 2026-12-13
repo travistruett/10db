@@ -37,6 +37,7 @@ import {
   QUESTION_CATEGORY_HINTS,
   QuestionCategory,
   Severity,
+  TaskStatus,
   Urgency,
   Verdict,
 } from './states';
@@ -130,6 +131,16 @@ export const KnowledgeKindFilter = {
 } as const;
 export type KnowledgeKindFilter = (typeof KnowledgeKindFilter)[keyof typeof KnowledgeKindFilter];
 
+/** A task the pack's task directly depends on, by name and record only. */
+export const PackPrerequisite = z.object({
+  id: TaskId,
+  title: z.string(),
+  status: z.enum(TaskStatus),
+  /** Its latest run is in this run's batch. */
+  sameBatch: z.boolean(),
+});
+export type PackPrerequisite = z.infer<typeof PackPrerequisite>;
+
 export const ContextPack = z.object({
   task: z.object({
     title: z.string(),
@@ -169,11 +180,22 @@ export const ContextPack = z.object({
   mockups: z.array(ApprovedMockup).default([]),
   /** What the build wrote when its session ended, for a step after it; null for the build itself and when none. */
   implementationReport: ImplementationReport.nullable().default(null),
+  /**
+   * The tasks this one directly depends on, as recorded when the pack was built; `omitted` counts
+   * those not listed. Null when it depends on none.
+   */
+  prerequisites: z
+    .object({ tasks: z.array(PackPrerequisite), omitted: z.int() })
+    .nullable()
+    .default(null),
 });
 export type ContextPack = z.infer<typeof ContextPack>;
 
 /** Most follow-up tasks one step result may file. */
 export const MAX_FOLLOW_UPS = 10;
+
+/** The longest reason a QA step may give for reporting no page story. */
+const NO_PAGE_STORY_MAX = 300;
 
 /** A task a review step asks 10db to file: the rest (project, landing, areas, Icebox) comes from the task it reviews. */
 export const FollowUpInput = z.object({
@@ -432,6 +454,24 @@ export const McpToolInputs = {
       .nullable()
       .default(null)
       .describe('Required for plan_review, review and QA steps; null for a plan step.'),
+    noPageStory: z
+      .string()
+      .trim()
+      .min(1)
+      .max(NO_PAGE_STORY_MAX)
+      .optional()
+      .describe(
+        'QA steps only: why no story can show a change that does show on a page. 10db says the replay was waived.',
+      ),
+    nothingChanged: z
+      .string()
+      .trim()
+      .min(1)
+      .max(NO_PAGE_STORY_MAX)
+      .optional()
+      .describe(
+        'QA steps only, instead of noPageStory: why nothing on screen differs, such as a moved file or a refactor. 10db then posts no picture of the task.',
+      ),
     watchpointNotes: WatchpointNotes.optional().describe(
       'Review and QA steps only: one entry per watchpoint file you checked, { path, note } with the note starting ✓ when it holds up or ⚠ when it does not, and why, at most 400 characters. Leave it out of a plan or plan review.',
     ),

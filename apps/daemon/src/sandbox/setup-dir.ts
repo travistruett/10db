@@ -13,6 +13,7 @@ import {
   type Dirent,
 } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
+import { BUILDER_SKILLS_PLUGIN } from '@10db/contracts';
 import { foldPathCase } from '../guard';
 import { COMMAND_SKILLS_DIR, writeCommandSkills, type CommandSource } from './codex-command-skills';
 import { carriedEntries, wrapPlugin } from './plugin-wrapper';
@@ -100,7 +101,11 @@ const GONE = 'its folder is gone; Claude Code may have updated it';
  * The plugin names 10db's own setup takes, compared in lower case: a plugin named so would load its skills
  * under the namespace of the builder's skills, the project's or 10db's harness.
  */
-const RESERVED_NAMES: ReadonlySet<string> = new Set(['yours', 'project', '10db-harness']);
+const RESERVED_NAMES: ReadonlySet<string> = new Set([
+  BUILDER_SKILLS_PLUGIN,
+  'project',
+  '10db-harness',
+]);
 const RESERVED = "its name is one 10db's own setup uses";
 const NEEDED_GROUND =
   'a .env link in it leads to a folder the session needs, which 10db would have to close';
@@ -520,8 +525,8 @@ export function createSetupDir(
     };
     const linked: string[] = [];
     if (kept.keptSkills.length > 0) {
-      const yours = join(dir, 'yours');
-      writeManifest(yours, 'yours');
+      const yours = join(dir, BUILDER_SKILLS_PLUGIN);
+      writeManifest(yours, BUILDER_SKILLS_PLUGIN);
       makeDir(join(yours, 'skills'));
       for (const skill of kept.keptSkills) {
         try {

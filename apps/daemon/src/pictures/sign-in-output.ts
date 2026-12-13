@@ -86,7 +86,18 @@ const LANE_SIGN_IN_SENTENCES: readonly RegExp[] = [
   ),
   /^The browser could not sign in at the address the dev login printed$/,
   /^The project has no app address$/,
+  /^The copy is gone$/,
+  /^10db no longer holds the copy's app$/,
 ];
+
+/**
+ * Said when the app a QA lane's copy browser would sign in to is not the one 10db's runtime holds for it:
+ * stopped, replaced, or served by another process on the leased address.
+ */
+export const APP_NOT_HELD_PROBLEM = "10db no longer holds the copy's app";
+
+/** Said when a QA lane's copy was retired or replaced before its browser could be signed in to it. */
+export const COPY_GONE_PROBLEM = 'The copy is gone';
 
 /** Said when the kept sign-in holds no cookie of the app's host. */
 export const NO_SESSION_PROBLEM = 'The kept sign-in holds no session for this app';

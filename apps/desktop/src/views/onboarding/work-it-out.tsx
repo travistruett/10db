@@ -1,9 +1,12 @@
 import { OnboardingState, type ProjectId } from '@10db/contracts';
-import { Button, CloseButton, Group, Loader, Stack, Text } from '@mantine/core';
+import { Anchor, Button, CloseButton, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconCircleCheckFilled } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { showChecklist } from '../../desktop/notify-onboarding';
 import { isRunning, useOnboarding, useOnboardingActions } from '../../daemon/onboarding-queries';
+import { SettingsSectionKey } from '../settings/sections';
+import { allowedNames } from './allowed-names';
 import { elapsedWords } from './elapsed-words';
 import { Failure } from './failure';
 import { NoApp } from './no-app';
@@ -118,6 +121,29 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
       ) : (
         <Rows run={current} />
       )}
+      {current.runHosts.length === 0 ? null : (
+        <Text size="xs" c="dimmed">
+          {`Allowed downloads from ${allowedNames(current.runHosts)} for this run.`}
+        </Text>
+      )}
+      {current.dockerTurnedOn ? (
+        <Text size="xs" c="dimmed">
+          {"Docker is on for this project's copies. Turn it off in "}
+          <Anchor
+            size="xs"
+            renderRoot={(props) => (
+              <Link
+                {...props}
+                to="/settings/$section"
+                params={{ section: SettingsSectionKey.NetworkHosts }}
+              />
+            )}
+          >
+            Settings
+          </Anchor>
+          .
+        </Text>
+      ) : null}
       {current.wait === null ? null : (
         <Stack gap={6} data-onboarding-wait>
           <Text size="sm">{current.wait.sentence}</Text>

@@ -9,6 +9,11 @@ export class TendbError extends Error {
   }
 }
 
+/** No answer came from the app at all; the words hold only what the skill read on this Mac. */
+export class AppUnreachableError extends TendbError {
+  override readonly name = 'AppUnreachableError';
+}
+
 /** The command line named no command, or one the skill doesn't have. */
 export class UnknownCommandError extends TendbError {
   override readonly name = 'UnknownCommandError';

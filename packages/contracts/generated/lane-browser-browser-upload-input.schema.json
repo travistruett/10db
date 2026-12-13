@@ -15,6 +15,10 @@
         "minLength": 1,
         "maxLength": 4096
       }
+    },
+    "via": {
+      "type": "string",
+      "const": "chooser"
     }
   },
   "required": [

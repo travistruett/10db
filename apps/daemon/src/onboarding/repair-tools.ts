@@ -17,15 +17,20 @@ export const PROVE_APP_TOOL = 'prove_app';
 export const CANNOT_WORK_OUT_TOOL = 'cannot_work_out';
 export const ProveAppInput = z.strictObject({});
 export const CannotWorkOutInput = z.strictObject({
-  found: z.string().max(2000),
-  decide: z.string().max(2000),
+  headline: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((text) => text.split(/\s+/).length <= 12, 'At most 12 words'),
+  decide: z.string().max(2000).optional(),
+  found: z.string().max(2000).default(''),
 });
 export type CannotWorkOutInput = z.infer<typeof CannotWorkOutInput>;
 
 const PROVE_APP_DESCRIPTION =
   'Prove the app at the commit this branch is at now: 10db starts it in a fresh copy it cuts, signs in, takes a picture of the first page and tears the copy down. Commit your work first. Answers how it went; when it passes, your session ends. A proof can take minutes: if it answers that it is still proving, call it again to wait.';
 const CANNOT_WORK_OUT_DESCRIPTION =
-  'End the session when no way works: what you found, and what the builder must decide, in plain sentences with no commands. Say here if a change to .worktreeinclude or a compose file would have mattered, since copies read those at the base branch.';
+  'End the session when no way works. headline: what stopped you, at most 12 words. decide: optional, one question for the builder, only when they have a real choice. found: what you found, shown only under Details. Plain sentences, no commands. Say here if a change to .worktreeinclude or a compose file would have mattered, since copies read those at the base branch.';
 
 /** What the lane's tools hand to the onboarding run they belong to. */
 export interface OnboardingToolHost {

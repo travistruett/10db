@@ -12,9 +12,25 @@ remove (while unstarted) and start tasks.
 ## Files
 
 - `SKILL.md`: what Claude follows.
-- `tendb.mjs`: the API client, built from `packages/agent-skill/src` (Node 22+, no dependencies). Commands are `context`, `project` (reads only), `areas`,
+- `tendb.mjs`: the API client, built from `packages/agent-skill/src` (Node 22+, no dependencies). Commands are `context`, `project` (reads only;
+  with `--app`, which app and sign-in the folder and a task copy are set up to use, without their commands),
+  `areas` (reads only: the areas each file falls in; `--json` for programs),
+  `pages` (reads only: which page a file or route is pictured on, a preview of a task's before and after
+  routes, and a dry run of one new page),
+  `pictures` (reads only: one task's recorded befores and afters, the verdict stored for its newest after, its QA
+  answer and its capture outlook now, as counts and fixed categories in JSON),
+  `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON;
+  `task <id> --progress` is only what the task waits on and its latest run's ID, to follow with `workstream`),
+  `linked` (read only: the task of one project linked to each Linear issue key, as JSON),
+  `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON;
+  `batch <project> <batchId> --runs` adds every run of that batch, ended ones included),
+  `workstream <id> --review` (read only: a run's latest recorded review and its findings, as JSON),
+  `workstream <id> --wait` (read only: a run's recorded wait, the task and run it names, its pause and notice,
+  as versioned JSON; one `GET /workstreams/:id`),
+  `report` (the night report; with `--project <id|name> --json`, one project's figures only, read only),
   `create [--dry-run]`, `edit [--dry-run]`, `remove`, `start`, `hazards [--dry-run]` (add-only) and
-  more; SKILL.md lists them all.
+  more; SKILL.md lists them all, and so do `help` and `help --json`, which answer offline, as `--version`
+  (this skill's digest) does.
 
 ## How it reaches the app
 
@@ -25,10 +41,19 @@ as an agent's, never the builder's. It calls `GET /projects`, `GET /kinds`, `GET
 `POST /projects/:id/tasks`, `PATCH /tasks/:id`, `POST /tasks/:id/remove` and `POST /tasks/:id/start`.
 A project's task list holds its open tasks and its newest finished ones; a command that needs an older
 finished task names it (`?taskIds=` for a draft's `dependsOn`, `?goalId=` for a goal's tasks) or reads it
-by its ID (`GET /tasks/:id`, which `move` and `join` use to find a task's project).
+by its ID (`GET /tasks/:id`, which `task` prints, with or without `--progress`, and `move` and `join` use to
+find a task's project).
+`linked` asks for the whole list (`?history=all`), once, after `GET /projects`.
+`inbox` reads `GET /inbox`, and prints named fields of a card, never its stored `detail`.
+`overview` reads `GET /projects/:id/batches`, `GET /workstreams`, `GET /inbox`, `GET /status` and `GET /admission`,
+once each; `batch` reads the batch list, and all of its history only when the batch is not in it, and with
+`--runs` then reads `GET /workstreams?active=false&batchId=` once.
 
 A project matches the session when the session's repo, or the main checkout behind a git worktree,
 is the project's `repoPath`.
+
+Pass a project's ID, as `context` lists it. A command that also takes a name accepts it only while one
+project has it, and `eval-run`, which costs money, takes the ID only.
 
 ## Validation
 

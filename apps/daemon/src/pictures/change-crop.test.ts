@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planCrop, tidyOutlines, CROP_MIN_HEIGHT, CROP_MIN_WIDTH, CROP_PAD } from './change-crop';
+import { compositeHtml } from './composite-html';
 import { comparePages, type Cluster, type DecodedPicture } from './picture-diff';
 
 const cluster = (x: number, y: number, width: number, height: number): Cluster => ({
@@ -32,10 +33,45 @@ describe('what the image of a changed page shows', () => {
     expect(shifted.kind).toBe('viewport');
     expect(shifted.box).toEqual({ x: 0, y: 300 - CROP_PAD, width: 1440, height: 900 });
 
-    // Two spots far apart: the whole page, each outlined.
+    // Two spots far apart: the whole page, each outlined, and only the rows round them drawn.
     const apart = planCrop([cluster(100, 100, 64, 32), cluster(900, 3800, 64, 32)], tall, VIEWPORT);
     expect(apart.kind).toBe('page');
     expect(apart.outlines).toHaveLength(2);
+    expect(apart.bands).toEqual([
+      { x: 52, y: 0, width: 960, height: CROP_MIN_HEIGHT },
+      { x: 52, y: 3681, width: 960, height: CROP_MIN_HEIGHT },
+    ]);
+    // So it is drawn at full size, before over after; and two wide pages are never squeezed side by side.
+    const side = { dataUrl: 'data:image/png;base64,', width: 1440, height: 4000 };
+    const page = (bands: typeof apart.bands, omitted = false) =>
+      compositeHtml({ before: side, after: side, bands, outlines: [], omitted, caption: null });
+    expect(page(apart.bands).viewport).toEqual({ width: 984, height: 1204 });
+    expect(page([{ x: 0, y: 0, width: 800, height: 900 }]).viewport.width).toBe(824);
+    expect(apart.omitted).toBe(false);
+
+    // Changes all down a long page: the rows stop at a screen's height, from the top, so the image is never shrunk
+    // to hold them, and it says that more is not shown. One change taller than a screen is cut the same way.
+    const spread = planCrop(
+      Array.from({ length: 19 }, (_, i) => cluster(600, 100 + 200 * i, 64, 32)),
+      tall,
+      VIEWPORT,
+    );
+    expect(spread.bands.reduce((sum, b) => sum + b.height, 0)).toBeLessThanOrEqual(900);
+    expect(spread.omitted).toBe(true);
+    const drawn = page(spread.bands, spread.omitted).html;
+    expect(drawn).toContain('More changes further down the page are not shown');
+    expect(drawn).toContain('scale(1)');
+    const long = planCrop([cluster(600, 1000, 160, 1500)], tall, VIEWPORT);
+    expect(long.bands).toEqual([{ x: 0, y: 952, width: 808, height: 900 }]);
+    expect(long.omitted).toBe(true);
+    // Changes ending near the page's left are shown from that edge, so the labels that name a control stay whole;
+    // ones further right keep a crop round them.
+    expect(spot.box).toMatchObject({ x: 0, width: 808 });
+    const far = planCrop([cluster(1200, 2000, 160, 32)], tall, VIEWPORT);
+    expect(far.box).toMatchObject({ x: 960, width: CROP_MIN_WIDTH });
+    // A narrow page keeps its whole width.
+    const narrow = planCrop([cluster(700, 2000, 64, 1000)], { width: 900, height: 4000 }, VIEWPORT);
+    expect(narrow.bands[0]).toMatchObject({ x: 0, width: 900 });
 
     // A text change with no pixel cluster: the top of the page, nothing outlined.
     expect(planCrop([], tall, VIEWPORT)).toMatchObject({ kind: 'viewport', outlines: [] });

@@ -11,6 +11,7 @@ import {
   PrincipleWrite,
 } from '@10db/contracts';
 import { z } from 'zod';
+import { usageOf } from './command-specs';
 import { TendbError } from './errors';
 
 // What the Knowledge commands decide without the API: which flags make a list query, how a record reads on
@@ -44,8 +45,7 @@ export const KnowledgeListView = z.object({
 });
 export type KnowledgeListView = z.infer<typeof KnowledgeListView>;
 
-const LIST_USAGE =
-  'usage: knowledge <projectId> [--q <text>] [--kind decision|principle|policy|heuristic|belief]... [--scope you|project|area] [--shelf current|past|all] [--page <n>]';
+const LIST_USAGE = `usage: ${usageOf('knowledge')}`;
 
 const LIST_FLAGS: Record<string, string> = {
   '--q': 'q',

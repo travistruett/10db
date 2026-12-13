@@ -1,14 +1,17 @@
 import { readAppPreviewHealth } from '../app-preview-health';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   EventType,
   EvidenceKind,
+  mintId,
   PassGateState,
   PassNoticeKind,
+  PicturesNeed,
   WorkstreamStep,
+  type PageAnswer,
   type PassId,
   type ScreenKind,
   type ProjectInput,
@@ -18,6 +21,7 @@ import { AbandonStep, AppUrl } from '@10db/contracts';
 import {
   abandonPassAndBatch,
   getAppSetting,
+  getPictureVerdict,
   setAbandonStep,
   getBatch,
   getBatchRow,
@@ -44,6 +48,7 @@ import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { noisePng, pngImage } from '../../test/png';
 import { FakeCamera } from '../../test/fake-camera';
+import { fakeSlack } from '../../test/fake-slack';
 import { createSignInReporter, startPictures, writePicture, type Pictures } from '../pictures';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
@@ -720,12 +725,18 @@ describe('Pictures to Slack', () => {
 
     // The next push retries, joins, and posts one message with both pictures and the link.
     slack.joinError = null;
+    picture(people, 'before', '/people', 'people before');
+    picture(people, 'after', '/people', 'people after');
     signOff(people, 'src/people/page.tsx', 'people\n// signed\n');
     await push();
     await waitFor(() => slack.uploads.length > 0 || undefined);
     expect(slack.uploads).toHaveLength(1);
     expect(slack.joins).toEqual(['C1']);
+    // Four pictures for three places: the second pair is left out whole and named, never halved.
     expect(slack.uploads[0]).toMatchObject({ channel_id: 'C1', files: 2 });
+    expect(slack.uploads[0]?.comment).toContain(
+      'Left out, a message carries 3 pictures: the before and after of `/people`',
+    );
     expect(slack.uploads[0]?.comment).toContain(`<${off?.url ?? 'missing'}|PR #`);
     expect(slack.uploads[0]?.comment).toContain('Polish pages');
     expect(h.cards().filter((c) => c.title.includes('did not reach Slack'))).toHaveLength(0);
@@ -870,11 +881,11 @@ describe('Pictures to Slack', () => {
     ]);
     expect(slack.uploads).toHaveLength(0);
 
-    // The retry posts one message with the one after, the project and the task, and withdraws the item.
+    // The retry posts one message with the before and after, the project and the task, and withdraws the item.
     slack.joinError = null;
     await post.retryTasks();
     expect(slack.uploads).toHaveLength(1);
-    expect(slack.uploads[0]).toMatchObject({ channel_id: 'C1', files: 1 });
+    expect(slack.uploads[0]).toMatchObject({ channel_id: 'C1', files: 2 });
     expect(slack.uploads[0]?.comment).toBe(
       [
         `*${h.project.name}* · <https://linear.app/acme/issue/AMP-84/billing-page|AMP-84> *Billing page* · landed on \`main\``,
@@ -885,6 +896,27 @@ describe('Pictures to Slack', () => {
     expect(h.cards().filter((c) => c.title.includes('did not reach Slack'))).toHaveLength(0);
     expect(getAppSetting(h.state.db, `slack-pictures-posted.${h.project.id}`)).toHaveProperty(
       task.id,
+    );
+
+    // Half a pair that cannot be read is sent as neither, and said; a page with no after posts no lone before,
+    // and one with no before and no replayed story posts no lone after.
+    const broken = h.addTask('Broken page', { areas: ['settings'] });
+    picture(broken, 'before', '/settings', 'broken before');
+    picture(broken, 'after', '/settings', 'broken after');
+    picture(broken, 'after', '/people', 'broken people after');
+    picture(broken, 'before', '/billing', 'broken billing before');
+    picture(broken, 'before', '/reports', 'broken reports before');
+    picture(broken, 'after', '/reports', 'broken reports after');
+    rmSync(join(h.dataDir, `${broken.id}-before-settings.png`));
+    done(broken);
+    post.announceTask(broken.id);
+    await waitFor(() => slack.uploads.length === 2);
+    expect(slack.uploads[1]).toMatchObject({ files: 2 });
+    expect(slack.uploads[1]?.comment).toContain(
+      'Left out the before and after of `/settings`: the before could not be read',
+    );
+    expect(slack.uploads[1]?.comment).toContain(
+      'Not pictured, with no before and no verified replay: `/people` (no before was taken)',
     );
   });
 });
@@ -911,7 +943,7 @@ describe('a task whose page looks the same', () => {
   }
 
   /** The pictures service over a fake camera: its start-up catch-up judges, composes and replays what is owed. */
-  function startPicturesOver(cam: FakeCamera): Pictures {
+  function startPicturesOver(cam: FakeCamera, need: PicturesNeed | null = null): Pictures {
     return startPictures({
       state: h.ctx.state,
       bus: h.bus,
@@ -941,14 +973,30 @@ describe('a task whose page looks the same', () => {
       clock: new ManualClock(),
       logger: silentLogger,
       devUi: null,
-      picturesNeed: () => null,
+      picturesNeed: () => need,
       onAfterCapture: (taskId) => poster?.announceTask(taskId),
     });
   }
 
-  /** A finished task with a before and an after of each route, a story reported on `storyRoute`. */
-  function finished(title: string, routes: Record<string, 'same' | 'changed'>, storyRoute: string) {
+  /**
+   * A finished task with a before and an after of each route (a `new` route has no before), a story reported on
+   * `storyRoute` if named, and what its QA step answered of the screens.
+   */
+  function finished(
+    title: string,
+    routes: Record<string, 'same' | 'changed' | 'new'>,
+    storyRoute: string | null,
+    pageAnswer?: PageAnswer,
+  ) {
     const task = h.addTask(title, { areas: ['settings', 'people'] });
+    // The run starts before its pictures: a before older than the task's first run judges nothing.
+    const run =
+      storyRoute === null && pageAnswer === undefined
+        ? null
+        : h.state.write((w) => {
+            const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
+            return insertWorkstream(w, task.id, { first }).id;
+          });
     const stored = (kind: ScreenKind, route: string, bytes: Uint8Array): void => {
       const file = writePicture(h.dataDir, bytes);
       h.state.write((w) =>
@@ -971,34 +1019,89 @@ describe('a task whose page looks the same', () => {
       );
     };
     for (const [route, look] of Object.entries(routes)) {
-      stored('before', route, pngImage(64, 64));
+      if (look !== 'new') stored('before', route, pngImage(64, 64));
       // The same pixels in other bytes, or another picture.
       stored('after', route, look === 'same' ? pngImage(64, 64, 9) : noisePng(64, 64));
     }
     h.state.write((w) => {
-      const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
-      const run = insertWorkstream(w, task.id, { first }).id;
-      insertTaskPageReports(w, {
-        taskId: task.id,
-        workstreamId: run,
-        turnId: null,
-        routes: [storyRoute],
-      });
-      const [report] = listTaskPageReports(w.tx, { taskId: task.id, workstreamId: run });
-      if (report === undefined) throw new Error('no report');
-      setTaskPageStory(w, {
-        reportId: report.id,
-        steps: [
-          { action: 'click', target: { role: 'button', name: 'New' }, caption: 'Open the form' },
-        ],
-      });
+      if (run !== null && pageAnswer !== undefined) {
+        const step = WorkstreamStep.parse({
+          role: 'qa',
+          personaId: null,
+          personaName: 'QA',
+          tools: 'read_only',
+          profileId: null,
+          model: 'claude-sonnet-5-5',
+          effort: 'medium',
+          need: 50,
+          reason: 'test',
+          overBudget: false,
+          pinned: false,
+          status: 'done',
+          attempts: 0,
+          startedAt: w.now,
+          sessionFloor: 0,
+          result: {
+            summary: 'Checked.',
+            verdict: 'approve',
+            sessionId: mintId('Session'),
+            at: w.now,
+            pageAnswer,
+          },
+        });
+        patchWorkstream(w, run, null, { steps: [step] });
+      }
+      if (run !== null && storyRoute !== null) {
+        insertTaskPageReports(w, {
+          taskId: task.id,
+          workstreamId: run,
+          turnId: null,
+          routes: [storyRoute],
+        });
+        const [report] = listTaskPageReports(w.tx, { taskId: task.id, workstreamId: run });
+        if (report === undefined) throw new Error('no report');
+        // An editor behind a record, a tab and a button: the story ends on the control that changed.
+        setTaskPageStory(w, {
+          reportId: report.id,
+          steps: [
+            { action: 'click', target: { role: 'link', name: 'Ada' }, caption: 'Open Ada' },
+            { action: 'click', target: { role: 'tab', name: 'Billing' }, caption: 'Open Billing' },
+            { action: 'click', target: { role: 'button', name: 'Edit' }, caption: 'Edit the plan' },
+            { action: 'wait_for', target: { label: 'Plan name' }, caption: 'The plan editor' },
+          ],
+        });
+      }
       setTaskStatus(w, task.id, 'done');
     });
     return task;
   }
 
-  // The bug that escaped: a before and an after that looked alike, or an outlined pixel diff, were posted as the change.
-  it('posts a recorded story as its GIF and every other route as one after with no before or outlines, and says no story was recorded', async () => {
+  // The bug that escaped: a changed page reached Slack with no before, its comparison dropped for the GIF.
+  it('posts a changed route as its before and after and its steps as a GIF, once', async () => {
+    const slack = slackOver();
+    const task = finished('Billing page', { '/people': 'changed' }, '/people');
+    // Judged as needing no recording: QA's story still plays, since only it reaches the state that changed.
+    const pictures = startPicturesOver(new FakeCamera(), PicturesNeed.Pictures);
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+    await pictures.stop();
+
+    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png', '1-people-steps.gif']);
+    expect(slack.bytes.get('1-people-change.png')?.subarray(1, 4).toString()).toBe('PNG');
+    const gif = slack.bytes.get('1-people-steps.gif');
+    expect(gif?.subarray(0, 6).toString()).toBe('GIF89a');
+    // Each frame opens with a graphic control extension: the camera's two frames both arrive.
+    expect(gif?.toString('hex').split('21f904')).toHaveLength(3);
+    // The mark is written after the upload; a second announcement posts nothing.
+    await waitFor(
+      () => getAppSetting(h.state.db, `slack-pictures-posted.${h.project.id}`) ?? undefined,
+    );
+    poster?.announceTask(task.id);
+    await h.jobs.idle();
+    expect(slack.uploads).toHaveLength(1);
+  });
+
+  // The bug that escaped: a page that looked the same was posted as the change.
+  it('posts a recorded story as its GIF and a changed route as its comparison, and only names a page that looks the same', async () => {
     const slack = slackOver();
     finished(
       'Billing page',
@@ -1010,20 +1113,75 @@ describe('a task whose page looks the same', () => {
     await waitFor(() => slack.uploads.length > 0 || undefined);
     await pictures.stop();
 
-    // Replayed once, frames kept: its GIF stands for /settings; the others are their one after, never a composite.
+    // Replayed once, frames kept: its GIF stands for /settings; /people is its comparison.
     expect(cam.stories).toHaveLength(1);
     expect(cam.stories[0]?.frames).toBe(true);
     expect(slack.uploads).toHaveLength(1);
-    expect(slack.uploads[0]?.names.sort()).toEqual([
-      '1-people-after.png',
-      '1-settings-steps.gif',
-      '1-that-after.png',
-    ]);
+    expect(slack.uploads[0]?.names.sort()).toEqual(['1-people-change.png', '1-settings-steps.gif']);
     const comment = slack.uploads[0]?.comment ?? '';
     expect(comment).toContain('No story was recorded for `/people`');
-    expect(comment).toContain('No story was recorded for `/that`');
     expect(comment).not.toContain('No story was recorded for `/settings`');
-    expect(comment).not.toContain('Looked the same');
+    expect(comment).toContain('Looked the same: `/that`');
+    expect(comment).not.toContain('No story was recorded for `/that`');
+    expect(comment).not.toContain('not pictured');
+  });
+
+  it('posts no picture when every page looks the same, and says the change was not pictured', async () => {
+    const slack = slackOver();
+    const task = finished('Billing page', { '/people': 'same', '/that': 'same' }, null);
+    const pictures = startPicturesOver(new FakeCamera());
+    // Nothing to compose, so start-up announces nothing: the capture that took the after would have.
+    await waitFor(() => getPictureVerdict(h.ctx.state.db, task.id) ?? undefined);
+    poster?.announceTask(task.id);
+    await waitFor(() => slack.uploads.length + slack.posts.length > 0 || undefined);
+    await pictures.stop();
+
+    expect(slack.uploads).toHaveLength(0);
+    const text = slack.posts[0]?.text ?? '';
+    expect(text).toContain('Looked the same: `/people`, `/that`');
+    expect(text).toContain('The change was not pictured');
+    expect(text).not.toContain('No story was recorded');
+  });
+
+  // The bug that escaped: a file move posted "No story was recorded for /accounts" and a generic table.
+  it('posts no picture QA says is unchanged, no lone after without a replay, and says a waived replay', async () => {
+    const slack = slackOver();
+    // Announced after its verdict is made: a task with nothing to compose is not announced at start-up.
+    const announced = async (task: TaskDto) => {
+      const pictures = startPicturesOver(new FakeCamera());
+      await waitFor(() => getPictureVerdict(h.ctx.state.db, task.id) ?? undefined);
+      poster?.announceTask(task.id);
+      await waitFor(
+        () =>
+          (
+            getAppSetting(h.state.db, `slack-pictures-posted.${h.project.id}`) as
+              | Record<string, unknown>
+              | undefined
+          )?.[task.id] ?? undefined,
+      );
+      await pictures.stop();
+    };
+
+    await announced(finished('Moved files', { '/people': 'changed' }, null, 'unchanged'));
+    expect(slack.uploads).toHaveLength(0);
+    const unchanged = slack.posts.at(-1)?.text ?? '';
+    expect(unchanged).toContain(
+      "QA says nothing changed on screen at `/people`, so no picture is posted; 10db's comparison differs on `/people`",
+    );
+    expect(unchanged).not.toContain('No story was recorded');
+
+    await announced(finished('New page', { '/people': 'new' }, null));
+    expect(slack.uploads).toHaveLength(0);
+    const lone = slack.posts.at(-1)?.text ?? '';
+    expect(lone).toContain('Not pictured, with no before and no verified replay: `/people`');
+    expect(lone).not.toContain('No story was recorded');
+    expect(lone).not.toContain('After only');
+
+    await announced(finished('Drag to reorder', { '/people': 'changed' }, null, 'waived'));
+    expect(slack.uploads.at(-1)?.names).toEqual(['1-people-change.png']);
+    const waived = slack.uploads.at(-1)?.comment ?? '';
+    expect(waived).toContain('Replay waived on `/people`: QA says no story can show this change');
+    expect(waived).not.toContain('No story was recorded');
   });
 
   it('posts the page as it looked, and the step that failed, when its story did not play whole', async () => {
@@ -1045,7 +1203,7 @@ describe('a task whose page looks the same', () => {
     await waitFor(() => slack.uploads.length > 0 || undefined);
     await pictures.stop();
 
-    expect(slack.uploads[0]?.names).toEqual(['1-people-after.png']);
+    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png']);
     expect(slack.uploads[0]?.comment).toContain(
       "Steps on `/people`: step 2 failed: no element matched the step's target",
     );
@@ -1063,7 +1221,7 @@ describe('a task whose page looks the same', () => {
     await waitFor(() => slack.uploads.length > 0 || undefined);
     await pictures.stop();
 
-    expect(slack.uploads[0]?.names).toEqual(['1-people-after.png']);
+    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png']);
     expect(slack.uploads[0]?.comment).toContain(
       'Steps on `/people` were not shown: the browser is not available',
     );
@@ -1128,64 +1286,4 @@ async function reapsTheGate(name: string, abandoned: boolean): Promise<void> {
     if (alive(gate.grandchildPid)) process.kill(gate.grandchildPid, 'SIGKILL');
     gate.cleanup();
   }
-}
-
-/** A fake Slack over `fetch`: one public channel the bot is not in, and every upload recorded. */
-function fakeSlack() {
-  const state = {
-    uploads: [] as { channel_id: string; comment: string; files: number; names: string[] }[],
-    posts: [] as { channel: string; text: string }[],
-    joins: [] as string[],
-    joinError: null as string | null,
-    fetch: ((input: URL | string, init?: RequestInit) => {
-      const url = new URL(String(input));
-      const json = (body: unknown) => Promise.resolve(Response.json(body));
-      if (url.hostname === 'files.example') return Promise.resolve(new Response('OK'));
-      switch (url.pathname.split('/').pop() ?? '') {
-        case 'conversations.list':
-          return json({
-            ok: true,
-            channels: [
-              { id: 'C1', name: 'ui', is_private: false, is_member: state.joins.length > 0 },
-            ],
-          });
-        case 'chat.postMessage': {
-          const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
-            channel: string;
-            text: string;
-          };
-          state.posts.push({ channel: body.channel, text: body.text });
-          return json({ ok: true });
-        }
-        case 'conversations.join': {
-          if (state.joinError !== null) return json({ ok: false, error: state.joinError });
-          state.joins.push('C1');
-          return json({ ok: true });
-        }
-        case 'files.getUploadURLExternal':
-          return json({
-            ok: true,
-            upload_url: `https://files.example/${url.searchParams.get('filename') ?? ''}`,
-            file_id: `F-${url.searchParams.get('filename') ?? ''}`,
-          });
-        case 'files.completeUploadExternal': {
-          const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
-            channel_id: string;
-            initial_comment: string;
-            files: { id: string }[];
-          };
-          state.uploads.push({
-            channel_id: body.channel_id,
-            comment: body.initial_comment,
-            files: body.files.length,
-            names: body.files.map((f) => f.id.replace(/^F-/, '')),
-          });
-          return json({ ok: true });
-        }
-        default:
-          return json({ ok: false, error: 'unknown_method' });
-      }
-    }) as typeof fetch,
-  };
-  return state;
 }

@@ -8,6 +8,7 @@ export {
   type SessionScope,
   type AssessAnswer,
   type AssessReading,
+  type AssessRequest,
   type Judge,
   type JudgeAnswer,
   type JudgeRequest,

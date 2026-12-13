@@ -1,10 +1,10 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createSocket, type Socket as UdpSocket } from 'node:dgram';
-import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { mintId, StoryFailure, type AppUrl, type StoryStep } from '@10db/contracts';
+import { AppUrl, CopyId, mintId, StoryFailure, type StoryStep } from '@10db/contracts';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
@@ -23,6 +23,9 @@ import { ShotOutcome, type PageCamera } from './camera';
 import { launchChromium } from './playwright';
 import { createPlaywrightCamera } from './playwright-camera';
 import { compositeHtml } from './composite-html';
+import { APP_NOT_HELD_PROBLEM } from './sign-in-output';
+import type { StorageState } from './storage-state';
+import { GIF_MAX_BYTES, stepGif } from './story-frames';
 import { PNG } from 'pngjs';
 
 // What only the real headless shell can prove (plan A4): that it sends loopback through the daemon's
@@ -190,7 +193,35 @@ function appHandler(daemonPort: number, udpPort: number) {
             `<h1>Story</h1><label>Name <input id="n"></label>
             <button id="go" onclick="document.getElementById('out').textContent = 'Hello ' + document.getElementById('n').value">Greet</button>
             <button id="leave" onclick="location.href = '/not-a-page'">Leave</button>
-            <p id="out">Nobody yet</p>`,
+            <p id="out">Nobody yet</p>
+            <button onclick="setTimeout(drawTab, 3400)">Open record</button><p id="docs">Closed</p>`,
+            `<script>
+              let opened = 0;
+              function drawTab() {
+                const tab = document.createElement('button');
+                tab.textContent = 'Documents';
+                tab.onclick = () => { document.getElementById('docs').textContent = 'Opened ' + ++opened; };
+                document.body.append(tab);
+              }
+            </script>`,
+          ),
+        );
+        return;
+      case 'accounts':
+        // A list, a record, a tab and a dialog editor: each step replaces what the one before clicked.
+        if (second === '') {
+          html(page('<h1>Accounts</h1><a href="/accounts/ada">Ada Lovelace</a>'));
+          return;
+        }
+        html(
+          page(
+            `<h1>Ada Lovelace</h1><div role="tablist"><button role="tab" onclick="billing()">Billing</button></div>
+            <div id="panel"><p>Overview</p></div>`,
+            `<script>
+              const panel = () => document.getElementById('panel');
+              function billing() { panel().innerHTML = '<button onclick="edit()">Edit plan</button>'; }
+              function edit() { panel().innerHTML = '<div role="dialog" aria-label="Edit plan"><label>Plan name <input value="Team"></label></div>'; }
+            </script>`,
           ),
         );
         return;
@@ -360,15 +391,37 @@ async function serverChild(env: Record<string, string>): Promise<{
   const code = `
     const http = require('node:http');
     let hits = 0;
+    let cookies = 0;
+    let logins = 0;
+    const other = 'http://127.0.0.1:' + process.env.OTHER_PORT;
     const server = http.createServer((req, res) => {
       if (req.url === '/count') { res.end(String(hits)); return; }
+      if (req.url === '/cookies') { res.end(String(cookies)); return; }
+      if (req.url === '/logins') { res.end(String(logins)); return; }
+      if (req.url === '/login') { logins += 1; res.end('signed in'); return; }
       hits += 1;
+      if (req.headers.cookie !== undefined) cookies += 1;
+      if (req.url === '/redirect') {
+        res.writeHead(302, { location: other + '/x' });
+        res.end();
+        return;
+      }
       res.setHeader('content-type', 'text/html');
+      if (req.url === '/leaks') {
+        res.end('<title>leaking</title><img src="' + other + '/img"><script>const ws = new Promise((done) => { const s = new WebSocket("ws://127.0.0.1:' + process.env.OTHER_PORT + '/ws"); s.onopen = done; s.onerror = done; s.onclose = done; }); const got = fetch("' + other + '/x", { credentials: "include" }).catch(() => undefined); Promise.all([ws, got]).then(() => { document.title = "settled"; });</script>');
+        return;
+      }
       if (req.url === '/fetch-other') {
         res.end('<title>fetcher</title><script>fetch("http://127.0.0.1:' + process.env.OTHER_PORT + '/x").then(() => { document.title = "reached"; }, () => { document.title = "blocked"; });</script>');
         return;
       }
       res.end('<title>' + process.env.TITLE + '</title><h1>ok</h1>');
+    });
+    // A socket's handshake is a hit too.
+    server.on('upgrade', (req, socket) => {
+      hits += 1;
+      if (req.headers.cookie !== undefined) cookies += 1;
+      socket.destroy();
     });
     server.listen(0, '127.0.0.1', () => console.log(server.address().port));
   `;
@@ -834,8 +887,9 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     const draw = compositeHtml({
       before: side,
       after: side,
-      box: { x: 0, y: 0, width: 1440, height: 2000 },
+      bands: [{ x: 0, y: 0, width: 1440, height: 2000 }],
       outlines: [{ x: 100, y: 100, width: 300, height: 80, bracket: false }],
+      omitted: false,
       caption: 'Button New is now Create Invoice',
     });
     const started = Date.now();
@@ -896,6 +950,57 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       { action: 'click', target: { role: 'button', name: 'Missing' }, caption: 'Nothing' },
     ]);
     expect(none.why).toBe(StoryFailure.NoMatch);
+    // A tab drawn well after its click is used on the first play, and clicked once.
+    const late = await play([
+      { action: 'click', target: { role: 'button', name: 'Open record' }, caption: 'Open it' },
+      { action: 'click', target: { role: 'button', name: 'Documents' }, caption: 'Its documents' },
+      { action: 'wait_for', target: { text: 'Opened 1' }, caption: 'The documents' },
+    ]);
+    expect(late).toMatchObject({ ok: true, why: null });
+    expect(late.frames).toHaveLength(4);
+  }, 120_000);
+
+  it('reaches an editor behind a list, a record and a tab, and makes its GIF', async () => {
+    const play = (last: string) =>
+      camera.playStory({
+        appUrl,
+        route: '/accounts',
+        steps: [
+          {
+            action: 'click',
+            target: { role: 'link', name: 'Ada Lovelace' },
+            caption: 'Open Ada',
+          },
+          { action: 'click', target: { role: 'tab', name: 'Billing' }, caption: 'Open Billing' },
+          {
+            action: 'click',
+            target: { role: 'button', name: 'Edit plan' },
+            caption: 'Edit the plan',
+          },
+          { action: 'wait_for', target: { label: last }, caption: 'The plan editor' },
+        ],
+        areaRoutes: ['/accounts', '/accounts/[id]'],
+        viewport: VIEWPORT,
+        theme: 'default',
+        storageState: null,
+        devUi: null,
+        frames: true,
+        flagged: () => false,
+        signal: new AbortController().signal,
+      });
+    const reached = await play('Plan name');
+    expect(reached).toMatchObject({ ok: true, why: null });
+    expect(reached.steps.map((s) => s.landed)).toEqual(Array(4).fill('/accounts/ada'));
+    // The result, then one a step; the result is the editor, not the list the story started on.
+    expect(reached.frames).toHaveLength(5);
+    const frames = reached.frames.map((f) => PNG.sync.read(Buffer.from(f.png)));
+    expect(frames[0]?.data.equals(frames[1]?.data ?? Buffer.alloc(0))).toBe(false);
+    const gif = stepGif(frames);
+    expect(Buffer.from(gif).subarray(0, 6).toString()).toBe('GIF89a');
+    expect(gif.length).toBeLessThan(GIF_MAX_BYTES);
+    // A final target that is not there proves nothing: no frame is kept.
+    const missed = await play('Owner');
+    expect(missed).toMatchObject({ ok: false, frames: [] });
   }, 120_000);
 
   it('lets a lane browser reach only its own server, below the routing', async () => {
@@ -947,6 +1052,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       docker: false,
       builderApp: null,
       runtimeApp: null,
+      copySignIn: null,
       members: () => [{ pid: own.pid, startedAt: ownRow.startedAt, pgid: ownRow.pgid }],
     };
     const call = <T>(fn: Parameters<typeof browsers.use<T>>[2]) =>
@@ -969,6 +1075,186 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       const spoof = await titleOf(`http://127.0.0.2:${String(own.port)}/`);
       expect(spoof.refused.join('\n')).toContain('127.0.0.2');
       expect(spoof.page?.url).not.toContain('127.0.0.2');
+    } finally {
+      await browsers.close();
+      own.child.kill();
+      other.child.kill();
+    }
+  }, 120_000);
+
+  it("keeps a copy's sign-in from every server but the copy's app", async () => {
+    const other = await serverChild({ TITLE: 'B page' });
+    const own = await serverChild({ TITLE: 'A page', OTHER_PORT: String(other.port) });
+    const table = await systemProcessTable();
+    const rowOf = (pid: number) => {
+      const row = table.find((r) => r.pid === pid);
+      if (row === undefined) throw new Error('the server child is not in the process table');
+      return row;
+    };
+    const ownRow = rowOf(own.pid);
+    const otherRow = rowOf(other.pid);
+    const copy = join(dir.path, 'copy-lane');
+    const tempDirOfLane = join(dir.path, 'copy-lane-temp');
+    const runtimeDir = join(dir.path, 'copy-runtime');
+    for (const made of [copy, tempDirOfLane, runtimeDir]) mkdirSync(made);
+    // The runtime's ledger names the copy app's process; the lane's own names the other server, which
+    // the lane could reach were its browser not signed in.
+    const ledgerPath = join(runtimeDir, `10db-proc-${String(process.pid)}-${'c'.repeat(12)}.json`);
+    writeFileSync(
+      ledgerPath,
+      JSON.stringify({
+        version: 1,
+        kind: 'preview',
+        daemonGroup: null,
+        members: [{ pid: own.pid, startedAt: ownRow.startedAt, pgid: ownRow.pgid }],
+      }),
+      { mode: 0o600 },
+    );
+    const state: StorageState = {
+      cookies: [
+        {
+          name: 'copy-session',
+          value: COOKIE_MARKER,
+          // No port: the browser itself would send this cookie to any port of the host.
+          domain: '127.0.0.1',
+          path: '/',
+          expires: -1,
+          httpOnly: true,
+          secure: false,
+          sameSite: 'Lax',
+        },
+      ],
+      origins: [],
+    };
+    const browsers = createLaneBrowsers({
+      dataDir: join(dir.path, 'copy-lane-data'),
+      ledgers: { sweep, root: join(dir.path, 'files') },
+      processes: { table: systemProcessTable },
+      launches: createBrowserLaunches(),
+      build: { ready: () => Promise.resolve(exe), fetching: () => false },
+      launch: launchPlaywrightDriver,
+      // As the exchange does: a login runs only on proof the runtime serves the app, and its state is
+      // answered only on that proof again.
+      copySignIn: async (_projectId, _site, held) => {
+        if (!(await held())) return { kind: 'failed', problem: APP_NOT_HELD_PROBLEM };
+        await (await fetch(`http://127.0.0.1:${String(own.port)}/login`)).text();
+        return (await held())
+          ? { kind: 'signed-in', state }
+          : { kind: 'failed', problem: APP_NOT_HELD_PROBLEM };
+      },
+      readers: systemPortReaders(
+        process.env['HOME'] ?? '',
+        process.env,
+        systemProcessTable,
+        systemClock,
+      ),
+      daemonPort: () => daemon.port,
+      clock: systemClock,
+      logger: recordingLogger([]),
+    });
+    const taskId = mintId('Task');
+    const session = {
+      sessionId: mintId('Session'),
+      projectId: mintId('Project'),
+      taskId,
+      workstreamId: mintId('Workstream'),
+      copy,
+      tempDir: tempDirOfLane,
+      fileAccess: {
+        checkout: copy,
+        home: process.env['HOME'] ?? '',
+        protectedReads: [],
+        readList: [],
+        configDir: copy,
+        providerSessionId: null,
+        sandboxTemp: { roots: [], own: tempDirOfLane },
+      },
+      registeredCheckouts: [],
+      loopback: true,
+      docker: false,
+      builderApp: null,
+      runtimeApp: { port: own.port, ledgerPath },
+      copySignIn: {
+        taskId,
+        appUrl: AppUrl.parse(`http://127.0.0.1:${String(own.port)}`),
+        copy: { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: copy, appUrl: null },
+      },
+      // The lane's own ledger names both servers: unsigned, it could reach either.
+      members: () =>
+        [ownRow, otherRow].map(({ pid, startedAt, pgid }) => ({ pid, startedAt, pgid })),
+    };
+    const call = <T>(fn: Parameters<typeof browsers.use<T>>[2]) =>
+      browsers.use(session, AbortSignal.timeout(55_000), fn);
+    // A launch whose sign-in outlasts the call's short wait answers "signing in"; the next call joins it.
+    const open = (url: string) =>
+      waitForAsync(async () => {
+        try {
+          return await call((driver, _proxy, notes) =>
+            driver
+              .open(url, undefined, new AbortController().signal)
+              .then((answer) => ({ ...answer, notes: [...notes, ...answer.notes] })),
+          );
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('signing the browser in')) {
+            return undefined;
+          }
+          throw error;
+        }
+      }, 30_000);
+    const sawCookie = async (port: number) =>
+      Number(await (await fetch(`http://127.0.0.1:${String(port)}/cookies`)).text());
+    const logins = async () =>
+      Number(await (await fetch(`http://127.0.0.1:${String(own.port)}/logins`)).text());
+    const ownUrl = `http://127.0.0.1:${String(own.port)}`;
+    try {
+      // Signed in: the copy's app is sent the session.
+      const first = await open(`${ownUrl}/`);
+      expect(first.page?.title).toBe('A page');
+      expect(first.notes.join('\n')).toContain("as the copy's dev-login test user");
+      // The page, and a favicon when the browser asks for one.
+      expect(await sawCookie(own.port)).toBeGreaterThan(0);
+      // A page of the other server, which this lane's own ledger names.
+      const direct = await open(`http://127.0.0.1:${String(other.port)}/`);
+      expect(direct.page?.title).not.toBe('B page');
+      // A redirect hop to it.
+      const hop = await open(`${ownUrl}/redirect`);
+      expect(hop.page?.title).not.toBe('B page');
+      // An image, a credentialed fetch and a WebSocket to it from the app's own page.
+      await open(`${ownUrl}/leaks`);
+      await waitForAsync(
+        async () =>
+          (await call((driver) => driver.snapshot(new AbortController().signal))).page?.title ===
+          'settled',
+      );
+      // The app's port under another name of the same machine.
+      const renamed = await open(`http://localhost:${String(own.port)}/`);
+      expect(renamed.page?.title).not.toBe('A page');
+      expect(await hits(other.port)).toBe(0);
+      expect(await sawCookie(other.port)).toBe(0);
+      expect(await logins()).toBe(1);
+
+      // The runtime retires the app while its server still answers and the lane could reach it: the
+      // signed-in browser sends it nothing more, and its relaunch runs no login and carries no session.
+      const ownHits = await hits(own.port);
+      const ownCookies = await sawCookie(own.port);
+      writeFileSync(
+        ledgerPath,
+        JSON.stringify({ version: 1, kind: 'preview', daemonGroup: null, members: [] }),
+        { mode: 0o600 },
+      );
+      const retired = await open(`${ownUrl}/`);
+      expect(retired.page?.title).not.toBe('A page');
+      expect(await hits(own.port)).toBe(ownHits);
+      const relaunched = await open(`${ownUrl}/`);
+      expect(relaunched.notes).toEqual(
+        expect.arrayContaining([
+          "the copy's app stopped or changed, so the signed-in browser was closed and its cookies were cleared",
+          `10db could not sign this browser in: ${APP_NOT_HELD_PROBLEM}`,
+        ]),
+      );
+      expect(relaunched.page?.title).toBe('A page');
+      expect(await sawCookie(own.port)).toBe(ownCookies);
+      expect(await logins()).toBe(1);
     } finally {
       await browsers.close();
       own.child.kill();

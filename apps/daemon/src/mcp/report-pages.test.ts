@@ -51,6 +51,13 @@ describe('judgeStories', () => {
       accepted: ['/settings'],
       why: 'Step 1 (click)',
     },
+    {
+      // A click alone can leave any page resting: only a target that is waited for proves the change.
+      name: 'a story that does not end on what shows the change',
+      story: story('/settings', click('Save it')),
+      accepted: ['/settings'],
+      why: 'end with a wait_for',
+    },
   ])('refuses $name and never quotes it', ({ story: s, accepted, why }) => {
     const out = judgeStories({ stories: [s], accepted, areaRoutes: AREAS, flagged });
     expect(out.kept).toEqual([]);
@@ -62,7 +69,15 @@ describe('judgeStories', () => {
 
   it('keeps a story on its route in kept form', () => {
     const out = judgeStories({
-      stories: [story('/people/42?x=1', click('Save it'))],
+      stories: [
+        PageStory.parse({
+          route: '/people/42?x=1',
+          steps: [
+            click('Save it'),
+            { action: 'wait_for', target: { text: 'Saved' }, caption: 'It is saved' },
+          ],
+        }),
+      ],
       accepted: ['/people/42'],
       areaRoutes: AREAS,
       flagged,

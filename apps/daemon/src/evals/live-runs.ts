@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import {
   AccountKind,
+  EVAL_LIVE_REFUSAL_TEXT,
   EvalLiveRefusal,
   EvalLiveRefused,
   EvalLiveRunState,
@@ -58,19 +59,7 @@ import type { EvalsService } from './service';
 const REFUSAL_TEXT: Readonly<Record<EvalLiveRefusal | 'shuttingDown' | 'archived', string>> = {
   shuttingDown: '10db is stopping, so it starts no live eval.',
   archived: 'This project is archived.',
-  [EvalLiveRefusal.NoLive]: 'This suite records no live run settings, so 10db has no Run for it.',
-  [EvalLiveRefusal.NoSandbox]: 'This 10db runs no sandbox, so it will not run a live eval.',
-  [EvalLiveRefusal.DockerOff]:
-    "This suite runs in Docker and the project's Docker switch is off. Turn it on in the project's settings first.",
-  [EvalLiveRefusal.ManifestChanged]:
-    'The suite changed since the window showed it. Open Run again to see what it will do now.',
-  [EvalLiveRefusal.Busy]: 'A live eval is already running in this project.',
-  [EvalLiveRefusal.NoModels]: 'This suite takes no model from 10db, so it has no models to try.',
-  [EvalLiveRefusal.BadModel]: 'A picked model is not one this suite accepts.',
-  [EvalLiveRefusal.SpendUnreadable]:
-    "10db could not read this account's spend from OpenRouter, so it could not hold the cap. Try again, or pick another account.",
-  [EvalLiveRefusal.NoAccount]:
-    'None of your accounts can pay for this suite. Add one for its provider in Settings › Accounts.',
+  ...EVAL_LIVE_REFUSAL_TEXT,
 };
 const KEY_UNREADABLE_TEXT =
   "10db could not read this account's key, so the eval would have none. Check the account in Settings › Accounts, or pick another.";

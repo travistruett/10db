@@ -147,7 +147,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /system/agents/:tool/fetch-again',
   // Moves where the project's open tasks work: the builder's Move Open Tasks.
   'POST /projects/:projectId/placement',
-  // Starts work that runs commands: passes, previews, sign-ins, live evals and sweeps.
+  // Starts work that runs commands: passes, previews, sign-ins and sweeps.
   'POST /projects/:projectId/passes',
   'POST /projects/:projectId/preview/restart',
   'POST /projects/:projectId/preview/sign-in',
@@ -164,11 +164,11 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /projects/:projectId/onboarding/retry',
   'POST /projects/:projectId/onboarding/task',
   'POST /projects/:projectId/onboarding/commit',
+  'POST /projects/:projectId/onboarding/allow-hosts',
   'POST /projects/:projectId/onboarding/not-now',
   'POST /projects/:projectId/onboarding/stop',
   'POST /projects/:projectId/onboarding/speed-up',
   'POST /projects/:projectId/workbench-setup',
-  'POST /projects/:projectId/evals/:suiteKey/live/runs',
   'POST /projects/:projectId/evals/:suiteKey/sweeps',
 
   // A window's answer to a screen it was asked to draw, and a screen claim.
@@ -255,10 +255,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /projects/:projectId/eval-suggest',
   'GET /projects/:projectId/evals/:suiteKey',
   'GET /projects/:projectId/evals/:suiteKey/candidates',
-  'GET /projects/:projectId/evals/:suiteKey/live',
-  'GET /projects/:projectId/evals/:suiteKey/live/billing',
   'GET /projects/:projectId/evals/:suiteKey/sweeps/latest',
-  'GET /projects/:projectId/evals/live/runs',
   'GET /projects/:projectId/branches',
   'GET /projects/:projectId/evals/sweeps/:sweepId',
   'GET /projects/:projectId/folder',
@@ -333,6 +330,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /tasks/:taskId/screens',
   'GET /tasks/:taskId/session',
   'GET /tasks/:taskId/shape',
+  'GET /tasks/:taskId/ship-together',
   'GET /tasks/:taskId/step-plan',
   'GET /tasks/:taskId/turns',
   'GET /tasks/:taskId/turns/:turnId/diff',
@@ -440,6 +438,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'PUT /chats/:chatId/planning',
   'POST /shapes/:shapeId/findings/:findingId/dismiss',
   'POST /shapes/:shapeId/principles/:principleId/withdraw',
+  'POST /shapes/:shapeId/tasks/:taskId/split',
   'POST /shapes/:shapeId/proposals/:proposalId/drop',
   'POST /shapes/:shapeId/proposals/:proposalId/restore',
   'POST /shapes/:shapeId/proposals/:proposalId/unpin',
@@ -450,6 +449,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /tasks/:taskId/linear-link',
   'POST /tasks/:taskId/links',
   'POST /tasks/:taskId/reopen',
+  'POST /tasks/:taskId/split-pull-request',
   'POST /tasks/:taskId/stop',
   'POST /tasks/:taskId/thread',
   'POST /tasks/:taskId/thread/:messageId/send-to-agent',

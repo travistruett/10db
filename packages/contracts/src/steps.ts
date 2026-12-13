@@ -37,6 +37,21 @@ export const StepFinding = z.object({
 });
 export type StepFinding = z.infer<typeof StepFinding>;
 
+/** A task filed for one blocking finding the judge sorted as a follow-up. */
+export const FindingFollowUp = z.object({
+  taskId: TaskId,
+  title: z.string().min(1),
+});
+export type FindingFollowUp = z.infer<typeof FindingFollowUp>;
+
+/**
+ * What a QA step said of a change's screens in place of a story that proves them: `unchanged`, nothing on
+ * screen differs, so nothing is pictured; `waived`, it shows but no story can reach it. Destinations say each
+ * in fixed words, apart from the QA verdict and the checks.
+ */
+export const PageAnswer = { Unchanged: 'unchanged', Waived: 'waived' } as const;
+export type PageAnswer = (typeof PageAnswer)[keyof typeof PageAnswer];
+
 export const StepResult = z.object({
   summary: z.string().min(1).max(MAX_STEP_SUMMARY),
   verdict: z.enum(Verdict).nullable(),
@@ -45,6 +60,8 @@ export const StepResult = z.object({
   at: z.iso.datetime(),
   /** A Review or QA step's check of each watchpoint file it read: ✓ or ⚠ and why. */
   watchpointNotes: WatchpointNotes.optional(),
+  /** An approving QA step's answer on screens with no story; absent when it gave none. */
+  pageAnswer: z.enum(PageAnswer).optional(),
   /**
    * A Plan step's calls its brief needs the builder for (empty when none), or a Plan Review's calls the plan
    * makes that its brief does not declare. Absent when the step did not say, which a plan's approval reads as
@@ -55,6 +72,11 @@ export const StepResult = z.object({
   findings: z.array(StepFinding).max(MAX_STEP_FINDINGS).optional(),
   /** The run's newest own commit the review judged; absent when it had none or git failed. */
   head: z.string().optional(),
+  /**
+   * The tasks filed for a rejection's blockers when the judge sorted every one as a follow-up: the verdict stays
+   * `reject`, and the work went on without a send-back. Absent on any other result.
+   */
+  followUps: z.array(FindingFollowUp).max(MAX_STEP_FINDINGS).optional(),
 });
 export type StepResult = z.infer<typeof StepResult>;
 
@@ -138,6 +160,8 @@ export const WorkstreamStep = z.object({
   result: StepResult.nullable(),
   /** An implement step's latest report (see `StepReport`); absent on any other step and until a session of it has ended. */
   report: StepReport.optional(),
+  /** The reports that later sessions' reports replaced in `report`, oldest first. Absent until one was. */
+  earlierReports: z.array(StepReport).optional(),
   /** Results this step kept when it ran again (a rejection it was sent back for), oldest first. */
   earlier: z.array(StepResult).default([]),
   /** Times this step's rejection sent the work back since the attempts last started over; a retry sets it to 0. */

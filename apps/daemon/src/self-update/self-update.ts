@@ -10,6 +10,7 @@ import {
   type ShapeId,
   Urgency,
   StatusKind,
+  UPDATE_WAIT_STATUS_KEY,
 } from '@10db/contracts';
 import {
   deleteAppSetting,
@@ -31,7 +32,6 @@ import {
   COPY_WAIT_MAX_MS,
   drainNotBefore,
   SELF_UPDATE_INSTALLED_AT_KEY,
-  UPDATE_WAIT_STATUS_KEY,
 } from './update-window';
 import { carriesUrgentFix } from './urgent-fix';
 

@@ -7,6 +7,7 @@ import type {
   StoryPlay,
   Shot,
   ShotOutcome,
+  StorageState,
 } from '../src/pictures';
 import { pngImage, pngOfSize } from './png';
 
@@ -154,9 +155,11 @@ export class FakeCamera implements PageCamera {
       liveBoxes: [],
     });
   }
+  /** What a sign-in leads to; no cookie by default. */
+  signInState: StorageState = { cookies: [], origins: [] };
   signIn(input: { url: string }): Promise<never> {
     this.signIns.push(input.url);
-    return Promise.resolve({ cookies: [], origins: [] } as never);
+    return Promise.resolve(this.signInState as never);
   }
   status(): BrowserStatus {
     return this.browser;

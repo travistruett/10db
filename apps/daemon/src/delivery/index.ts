@@ -130,8 +130,11 @@ export {
   pictureNotes,
   picturePlan,
   postedImages,
+  showsAChange,
+  taskNotes,
   type PostedImage,
 } from './pr-pictures';
+export { pictureSummaryOf } from './picture-summary';
 export {
   createKeptWorkGate,
   holdsSavedFiles,
@@ -280,3 +283,12 @@ export {
   type SkipFollowUpDeps,
 } from './skip-follow-up';
 export { followUpStart } from './follow-up-start';
+export {
+  askShipTogether,
+  recordShipTogether,
+  shipPartners,
+  shipTogetherOf,
+  splitShipTogether,
+  type ShipTogetherCall,
+  type ShipTogetherJudge,
+} from './ship-together';

@@ -69,9 +69,30 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   to <appUrl>; try again in a minute" and the run goes on. Once it settles the memo is cleared, so a relaunch
   reads the kept state fresh. The launch's `notes` say it signed in as the dev-login test user, or that it
   could not and why (a closed-set sentence, never a command's output); a project with no dev login launches
-  unsigned with no note. The state is never logged.
+  unsigned with no note. The state is never logged. A QA step outside a pass whose copy app the runtime holds
+  (`session.copySignIn`, set by the runner) asks `deps.copySignIn` (`Pictures.laneCopySignIn`) instead, under
+  the same memo, deadline and end signal: it runs the copy's saved dev login and keeps nothing, so every relaunch
+  runs it again. The login runs only on proof that the runtime's own launch serves the leased address: the
+  address must give a pin (`signedInPin`) on `runtimeApp.port`, and `held` (a fresh pinned port owner each
+  time, so no kept verdict stands in for a reading) must say owned before the command runs, again before
+  its state is answered, and once more before that state seeds a browser (a sign-in can outlast a call's wait); otherwise it answers `APP_NOT_HELD_PROBLEM` and the browser launches unsigned with
+  "10db no longer holds the copy's app", so proof of the copy alone never runs a login. A retired copy is refused
+  before and after the run ("The copy is gone"), and a changed login command aborts the run or discards its answer.
+  Signed in, the browser is pinned to the leased origin (`SignedInPin`: host as written, port and scheme):
+  - The driver's route guard, its WebSocket guard and `open` judge every URL with `pinnedUrlTarget`, and the
+    proxy passes the written host and whether it is a tunnel to the port owner. Anything else is refused
+    (`SIGNED_IN_PIN_REFUSAL`) before any reading: another port, `localhost` for `127.0.0.1`, https for http,
+    so redirect hops, subresources and sockets too. A tunnel names no scheme, so for an http app the proxy
+    passes one to the pinned host and port (a WebSocket needs it); the driver holds the scheme.
+  - The pinned port is owned by the runtime app rule alone (`PortSession.signedIn`): the lane's own ledger,
+    a builder's app and a compose stack never own it, so a server the lane starts there once the app stops
+    gets no cookie.
+  - A kept verdict holds only while the runtime ledger names the same processes, read at every check. Once
+    the pinned port is refused the owner refuses every later check (`SIGNED_IN_APP_LOST`) and the browser is
+    closed with a note that its cookies were cleared; the next call relaunches and the proof decides.
+    A copy with no saved dev login and a failed one launch unsigned and unpinned, each with its own fixed note.
 - **The driver** (`playwright-driver.ts`, `launchPlaywrightDriver`): one context per launched browser (its
-  cookie jar; seeded with the sign-in's `storageState` for a builder-app session), downloads refused, service workers blocked. Playwright's routing is the first check and the
+  cookie jar; seeded with the sign-in's `storageState` for a builder-app or copy sign-in session), downloads refused, service workers blocked. Playwright's routing is the first check and the
   proxy is what holds: an http(s) request passes when `laneUrlTarget` names a port; `data:` and `blob:`
   pass unless they are a main-frame navigation; every other scheme is aborted. WebSockets connect only to a
   loopback target. A main-frame navigation the route cannot see (to a scheme other than http(s)) is sent to
@@ -83,8 +104,24 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   `browser_act` in flight said `dialog: "accept"`; each is reported in `dialogs`. A snapshot is
   `ariaSnapshot({ mode: 'ai' })` cut at `SNAPSHOT_MAX_CHARS`. A call stopped by its signal probes the current
   page; one that will not answer throws `BrowserStuckError`, so the browser closes.
-- **Live test**: `pictures/browser.live.test.ts` (`TENDB_LIVE_BROWSER=1`) runs a lane browser against two
-  loopback servers, one in the session's ledger.
+- **Uploads**: `browser_upload` with a `ref` alone puts the files into that file input. A page that hides its
+  input behind a button takes `{ ref: <the button>, paths, via: "chooser" }`: the driver clicks the button
+  once and gives the bytes to the chooser this page then opens. Nothing is clicked without `via`, and no
+  hidden input is searched for. The chooser listener is the call's own and goes when it ends or is stopped.
+  A click that no chooser followed may still open one late, so the page takes no further chooser upload
+  until it loads a new document (`browser_open` again). In use: a snapshot shows `button "Upload Files"
+  [ref=f1e2]` and no input; `browser_upload { ref: "f1e2", paths: ["fixtures/a.png"] }` answers `Node is not
+  an HTMLInputElement` and touches nothing; `{ ref: "f1e2", paths: ["fixtures/a.png"], via: "chooser" }`
+  attaches it. A refused path is refused before the click, so it never opens a chooser. A note saying no
+  file chooser opened means nothing was sent: the control opened no chooser within the wait, whether it is
+  not an upload trigger, its chooser is slower than the wait, or the page uses `showOpenFilePicker`. Only a
+  new document clears the block; a `browser_open` that changes only the `#fragment` keeps the old document,
+  where the late chooser could still open, so `browser_open` the URL without the fragment.
+- **Live tests** (`TENDB_LIVE_BROWSER=1`, never in CI): `pictures/browser.live.test.ts` runs a lane browser
+  against two loopback servers, one in the session's ledger; `test/lane-browser-upload.live.test.ts` uploads
+  through the tool in the pinned browser, both ways and the refusals, and checks the bytes its server got.
+  It keeps the browser under `TENDB_DATA_DIR` when set, else the default data dir, and downloads it from
+  `cdn.playwright.dev` the first time.
 - **The tools** (`mcp/browser-tools.ts`, offered by `mcp/server.ts` `laneTools` when `McpDeps.laneBrowser` and
   `dataDir` are given): `browser_upload` reads each file itself in `mcp/browser-files.ts` (`O_NOFOLLOW`,
   a regular file, a fresh `readAccess` that must land in the copy, temp dir or setup reads, the same dev and

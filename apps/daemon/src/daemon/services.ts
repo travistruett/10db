@@ -171,7 +171,7 @@ import {
   patchTask,
   placeTaskByRule,
   placementRuleMoves,
-  judgeCallAnswer,
+  judgeCallSaidNo,
   readTaskSizing,
   recordJudgeOutcome,
   type WriteContext,
@@ -229,6 +229,9 @@ import {
   createFailedRestarts,
   readCleanupReport,
   runSkippedCalls,
+  shipTogetherOf,
+  splitShipTogether,
+  pictureSummaryOf,
   undoHandMadeRemoval,
   workstreamChanges,
   type BatchStarter,
@@ -316,7 +319,9 @@ import type { GateSlots } from '../verify';
 import { ProjectMcpError, readRepoMcp, type RepoMcp } from '../sessions';
 import {
   allowFoundHosts,
+  allowHostsForBuilder,
   allowNetworkHost,
+  keepSetupHosts,
   laneAutoMode,
   listNetworkHosts,
   removeNetworkHost,
@@ -433,7 +438,7 @@ function recordOverrides(
       !held.has(key) &&
       !task.kindsOff.includes(key) &&
       call !== undefined &&
-      judgeCallAnswer(ctx.tx, call) === 'no'
+      judgeCallSaidNo(ctx.tx, call, key)
     )
       recordJudgeOutcome(ctx, call, JudgeOutcome.Overridden);
   }
@@ -1132,6 +1137,8 @@ export function createServices(deps: {
           ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
           ...(input.pages === undefined ? {} : { pages: input.pages }),
           ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
+          ...(input.model === undefined ? {} : { model: input.model }),
+          ...(input.effort === undefined ? {} : { effort: input.effort }),
           send: { firstMessage: input.firstMessage },
         });
       } catch (error) {
@@ -1210,6 +1217,22 @@ export function createServices(deps: {
     },
     renamePass: (passId, input) => deps.state.write((ctx) => renamePass(ctx, passId, input.name)),
     discardKeptWork: (taskId) => deps.discardKeptWork(taskId),
+    shipTogether: (taskId) => shipTogetherOf(db, getTask(db, taskId).id),
+    async splitPullRequest(taskId) {
+      refuseArchived(db, getTask(db, taskId).projectId);
+      const batches = await splitShipTogether(
+        {
+          state: deps.state,
+          cancel: (id) => deps.runner.cancel(id),
+          startApart: (projectId, input, apart) => deps.starter.startApart(projectId, input, apart),
+          inbox: deps.inbox,
+          shipper: deps.shipper,
+        },
+        taskId,
+      );
+      deps.scheduler.requestTick();
+      return batches;
+    },
     goalPassPages: (goalId) => goalPassPages({ db, git: deps.git }, goalId),
     taskTurns: (taskId) => taskTurns({ db, git: deps.git, files: turnFiles }, taskId),
     turnFileDiff: (taskId, turnId, path) =>
@@ -1358,10 +1381,18 @@ export function createServices(deps: {
     adoptGoal: (projectId, input) => adoptGoal(deps, projectId, input),
     getGoal: (id) => getGoal(db, id),
     updateGoal: (id, patch) => deps.state.write((ctx) => updateGoal(ctx, id, patch)),
-    listWorkstreams({ active, reach }) {
+    listWorkstreams({ active, reach, batchId }) {
       const live = new Set(listActiveProjects(db).map((p) => p.id));
+      const states = active ? { states: ACTIVE_STATES } : {};
+      // One batch's runs are few and asked for by name, so they need no window.
+      const filter =
+        batchId !== undefined
+          ? { batchId, ...states }
+          : active
+            ? states
+            : runListFilter(db, live, reach);
       return (
-        listWorkstreams(db, active ? { states: ACTIVE_STATES } : runListFilter(db, live, reach))
+        listWorkstreams(db, filter)
           .filter((w) => live.has(w.projectId))
           // The summary schema drops the step rows: the list stays small and a run's own read carries them.
           .map((run) =>
@@ -1666,6 +1697,11 @@ export function createServices(deps: {
       };
     },
     taskScreens: (taskId) => deps.pictures.screens(taskId),
+    taskPictureSummary: (taskId) => {
+      // The task first: an unknown one is refused before anything else is read.
+      const task = getTask(db, taskId);
+      return pictureSummaryOf(db, task, deps.pictures.outlook(taskId), deps.clock.now());
+    },
     screenPicture: (screenId) => deps.pictures.screenFile(screenId),
     taskDesignCheck: (taskId) => deps.pictures.designCheck(taskId),
     designCheckPicture: (checkId, part) => deps.pictures.designCheckFile(checkId, part),
@@ -1712,9 +1748,25 @@ export function createServices(deps: {
       getProject(db, projectId);
       return deps.onboarding.openAsTask(projectId);
     },
-    commitOnboarding: (projectId, signal) => {
+    commitOnboarding: async (projectId, signal, body) => {
       getProject(db, projectId);
-      return deps.onboarding.commit(projectId, signal);
+      const run = await deps.onboarding.commit(projectId, signal);
+      // The hosts the proof allowed for itself go to the project's tasks and checks only on the builder's Commit.
+      const used = deps.onboarding.get(projectId)?.runHosts ?? [];
+      if (body.keepHosts && used.length > 0)
+        keepSetupHosts(
+          deps.state,
+          projectId,
+          used.map((entry) => entry.host),
+        );
+      return run;
+    },
+    allowOnboardingHosts: (projectId, body) => {
+      getProject(db, projectId);
+      // Checked first: a refused click writes nothing.
+      if (deps.onboarding.inFlight(projectId)) throw new ConflictError('it is running');
+      allowHostsForBuilder(deps.state, projectId, body.hosts);
+      return deps.onboarding.retry(projectId);
     },
     notNowOnboarding: (projectId) => {
       getProject(db, projectId);

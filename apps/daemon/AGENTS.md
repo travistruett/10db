@@ -63,13 +63,16 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   project's Slack channel: a pass's when its pull request exists and its URL is not yet in
   `slack-pictures-posted.<projectId>`, and a finished task's (`announceTask`, from the pictures service's
   `onAfterCapture`, which fires on the task's stored picture verdict) when its newest after picture's id (an
-  unsettled one counts) is not the task's mark there. What it posts is the verdict (`delivery/pr-pictures.ts`
-  `picturePlan`, `pictureNotes`, `noteLines`: a changed route's before and after, an after-only route's after, a
-  line for the routes that looked the same or never settled; a route whose story replayed whole is its one `.gif`
-  image whatever its verdict, and one whose story stopped says "Steps on `/x`: step N failed: <fixed sentence>"
-  and keeps its PNG), a task with only a line to say posts it as text;
-  Linear's `ended` comment and the pass pull request's Pictures section read the same plan
-  (`decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`). Posts are detached (`void`, own
+  unsettled one counts) is not the task's mark there. What it posts comes from the verdict
+  (`delivery/pr-pictures.ts`; `decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`). Linear's
+  `ended` comment and the pass pull request's Pictures section read `picturePlan`, `pictureNotes` and `noteLines`: a
+  changed route's composites or its before and after, an after-only route's after, a line for the routes that looked
+  the same or never settled; a route whose story replayed whole is its one `.gif` whatever its verdict, and one
+  whose story stopped says "Steps on `/x`: step N failed: <fixed sentence>" and keeps its PNG. Slack's task and pass
+  posts read `slackPlan`, which keeps a changed route's before and after beside its GIF, sends every route's pair
+  before any GIF, never half a pair, and names what did not fit
+  (`decisions/2026-12-12-slack-shows-a-changed-pages-before-and-after-beside-its-story.md`). A task with only a line
+  to say posts it as text. Posts are detached (`void`, own
   catch, the client's own timeouts), one in flight per pass or task, and a failure folds into one Inbox item per
   pass or task (`pictures-to-slack:<id>`). A pass retries at its next push; a task's `retryTasks` runs at start-up,
   when Settings › Sharing is saved and every 15 minutes, and `catchUp` posts tasks done within `MISSED_AFTER_MS`. The

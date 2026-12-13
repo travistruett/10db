@@ -36,6 +36,16 @@ const Timestamp = z.iso.datetime();
 export const ShapeRoundMark = { New: 'new', Changed: 'changed', Moved: 'moved' } as const;
 export type ShapeRoundMark = (typeof ShapeRoundMark)[keyof typeof ShapeRoundMark];
 
+/** A task of an accepted goal that the judge made from several of the plan's tasks. */
+export const ShapeMergedTaskDto = z.object({
+  taskId: TaskId,
+  /** The plan's task keys it was made from, in plan order. */
+  keys: z.array(z.string()),
+  /** Split Back can still take it apart: nothing has started it. */
+  canSplit: z.boolean(),
+});
+export type ShapeMergedTaskDto = z.infer<typeof ShapeMergedTaskDto>;
+
 /** What Convert made from a proposal; a goal lists its tasks, a loose task is one, a decision has its own id. */
 export const ShapeConvertedDto = z.object({
   goalId: GoalId.nullable(),
@@ -53,6 +63,8 @@ export const ShapeConvertedDto = z.object({
   retired: z.boolean().optional(),
   /** The task's issue was already a task on the Board, so Convert skipped it and `taskIds` holds that card. */
   alreadyOnBoard: z.boolean().optional(),
+  /** A goal's tasks that Convert merged and Split Back has not taken apart; absent when it has none. */
+  merged: z.array(ShapeMergedTaskDto).optional(),
 });
 export type ShapeConvertedDto = z.infer<typeof ShapeConvertedDto>;
 

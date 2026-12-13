@@ -1,5 +1,7 @@
 import type {
   OnboardingRunDto,
+  OnboardingAllowHostsBody,
+  OnboardingCommitBody,
   OnboardingStartBody,
   OnboardingFileDto,
   OnboardingLogDto,
@@ -268,6 +270,7 @@ import type {
   ShapeUndoAcceptResult,
   ShapeStartCountsDto,
   ShapeId,
+  ShipTogetherDto,
   ShapeMessageDto,
   ShapeOfDto,
   ShapeProposalId,
@@ -317,6 +320,7 @@ import type {
   TaskPictureKind,
   TaskScreenId,
   TaskScreensDto,
+  TaskPictureSummary,
   TaskDesignCheckDto,
   DesignCheckId,
   PicturesStatusDto,
@@ -620,6 +624,13 @@ export interface ApiServices extends PlanRecordServices {
   renamePass(passId: PassId, input: PassRename): PassDto;
   /** Discard Saved Work: forgets the task's saved Workbench work and deletes its kept ref; 409 in a pass. */
   discardKeptWork(taskId: TaskId): Promise<void>;
+  /** The task the judge put in this one's pull request; null when it did not or one of them left. */
+  shipTogether(taskId: TaskId): ShipTogetherDto | null;
+  /**
+   * Split: the task leaves the pull request the judge grouped it into and starts again in its own; 409
+   * once its run committed or the batch is shipping.
+   */
+  splitPullRequest(taskId: TaskId): Promise<BatchDto[]>;
   /**
    * The Workbench setup: the project's areas rebuilt from its repository with a page per route, and
    * the settings it suggests and the branch's unpushed commits. Reads only; 404 for a project there is none of.
@@ -752,6 +763,11 @@ export interface ApiServices extends PlanRecordServices {
    * ConflictError (409), in words, for a task that has a run or a dependent.
    */
   undoShapeAccept(shapeId: ShapeId, acceptId: ShapeAcceptId): ShapeUndoAcceptResult;
+  /**
+   * Split Back: takes a task Convert made from several apart again. InvalidError (400) for any other
+   * task; ConflictError (409) once it has started.
+   */
+  splitShapeTask(shapeId: ShapeId, taskId: TaskId): void;
   /** What Accept and Start would do with these pending proposals, for the confirm; writes nothing. */
   shapeStartCounts(shapeId: ShapeId, proposalIds: readonly ShapeProposalId[]): ShapeStartCountsDto;
   /** Withdraw Decision: a decision the conversation wrote; throws ConflictError unless it is the head of its chain. */
@@ -846,6 +862,11 @@ export interface ApiServices extends PlanRecordServices {
   taskLinearPosts(taskId: TaskId): TaskLinearDto;
   /** A task's pictures of the builder's app (Workbench spec §10), oldest first. */
   taskScreens(taskId: TaskId): TaskScreensDto;
+  /**
+   * What a task's pictures and stored verdict come to, and its after's outlook now, as counts and categories
+   * only; the 10db-task skill's `pictures`. Reads and nothing else; NotFoundError for an unknown task.
+   */
+  taskPictureSummary(taskId: TaskId): TaskPictureSummary;
   /** A picture's PNG; throws NotFoundError for a pruned or missing one. */
   screenPicture(screenId: TaskScreenId): Uint8Array<ArrayBuffer>;
   /** A task's newest design check, for its drawer. */
@@ -871,7 +892,16 @@ export interface ApiServices extends PlanRecordServices {
   /** Open as a Task: a Board task of the failed run, with its brief and log in its description. */
   openOnboardingAsTask(projectId: ProjectId): TaskId;
   /** Commit 10db.json: a pull request, or a landing in the folder. A refusal is a conflict with its sentence. */
-  commitOnboarding(projectId: ProjectId, signal: AbortSignal): Promise<OnboardingRunDto>;
+  commitOnboarding(
+    projectId: ProjectId,
+    signal: AbortSignal,
+    body: OnboardingCommitBody,
+  ): Promise<OnboardingRunDto>;
+  /**
+   * Allow and Set Up Again: stores the hosts a failed setup was refused as the builder's project rules and
+   * starts the next attempt; a run in flight is a conflict.
+   */
+  allowOnboardingHosts(projectId: ProjectId, body: OnboardingAllowHostsBody): OnboardingRunDto;
   /** Not Now on the proof: closes the project's Inbox item; the start page keeps offering the review. */
   notNowOnboarding(projectId: ProjectId): void;
   /** Stop: ends the run in flight, its copy torn down. */
@@ -974,11 +1004,13 @@ export interface ApiServices extends PlanRecordServices {
   /**
    * The active runs, or the run list: every run not finished, the latest run of each task the task window
    * lists (`listTaskWindow`) and every run of the tasks `reach` names or of its goal, or all of history. No
-   * run's steps: a view that needs them reads `readWorkstream`.
+   * run's steps: a view that needs them reads `readWorkstream`. With `batchId`, that batch's runs instead,
+   * however old: the reach and the window don't apply.
    */
   listWorkstreams(filter: {
     readonly active: boolean;
     readonly reach: ListReach;
+    readonly batchId?: BatchId;
   }): WorkstreamSummaryDto[];
   /** One run with its steps. Throws NotFoundError for an unknown run. */
   readWorkstream(id: WorkstreamId): WorkstreamDto;

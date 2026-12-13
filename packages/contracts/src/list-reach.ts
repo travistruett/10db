@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { GoalId, TaskId } from './ids';
+import { BatchId, GoalId, TaskId } from './ids';
 
 /**
  * How many finished tasks the project's task list sends beyond the open ones: the newest by update time.
@@ -47,9 +47,12 @@ export type ListReachQuery = z.output<typeof ListReachQuery>;
 /**
  * The query string of `GET /workstreams`. `active` picks the runs that are not finished (the default) or the
  * run list; the run list is the window of runs of the tasks the project lists (`ListReachQuery` says how
- * far each field reaches).
+ * far each field reaches). `batchId` picks one batch's runs instead, however old: no window applies to them.
  */
-export const WorkstreamListQuery = ListReachQuery.extend({ active: z.string().optional() });
+export const WorkstreamListQuery = ListReachQuery.extend({
+  active: z.string().optional(),
+  batchId: BatchId.optional(),
+});
 export type WorkstreamListQuery = z.output<typeof WorkstreamListQuery>;
 
 /** The reach a validated query string asks for. */

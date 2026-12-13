@@ -9,6 +9,7 @@ import {
   listShapeQuestions,
   type DbReader,
 } from '@10db/db';
+import { mergedTasks } from './task-merge';
 
 // Shape spec §12. What a reopened conversation is told about the rows Convert made: each as the goal
 // or task it became, with where it stands now. Read-only: the session may only propose a change for a
@@ -41,7 +42,10 @@ export function convertedStateLines(db: DbReader, shapeId: ShapeId): string[] {
           : run === undefined
             ? 'not started'
             : `started (${run.state.toLowerCase()})${isSpentTask(db, task.id) ? ', can be removed' : ''}`;
-      return `- ${link.key} → task ${task.id} "${task.title}" — ${where}`;
+      // A task made from several has a line for each of its keys, which says they are one.
+      const [merged] = mergedTasks(db, [task.id]);
+      const from = merged === undefined ? '' : `, one task made from ${merged.keys.join(', ')}`;
+      return `- ${link.key} → task ${task.id} "${task.title}" — ${where}${from}`;
     }
     if (link.principleId !== null) {
       const principle = getPrinciple(db, link.principleId);

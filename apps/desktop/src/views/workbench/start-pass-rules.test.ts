@@ -207,6 +207,12 @@ describe('openRequest', () => {
       pageCap: 4,
       goalId,
     });
+    // What the builder left alone is not sent, so each task keeps its Build cell.
+    const settings: PickTicks = { pages: ['settings'], tasks: [] };
+    const picked = openRequest(settings, null, [], { model: 'a-model', effort: null });
+    expect(picked.model).toBe('a-model');
+    expect(picked).not.toHaveProperty('effort');
+    expect(openRequest(settings, null, [], { model: null, effort: 'high' }).effort).toBe('high');
   });
 });
 

@@ -1,5 +1,6 @@
 import type {
   ProjectId,
+  ShapeId,
   ShapePreviewDto,
   ShapeProposalDto,
   ShapeTaskSizeDto,
@@ -7,6 +8,7 @@ import type {
 import { Box } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { GoalTaskRow } from './goal-task-row';
+import { MergedTasks } from './merged-tasks';
 import { PlanSection } from './plan-section';
 import classes from './plan-rows.module.css';
 import { PreviewPanel, RUN_SECTION } from './preview-panel';
@@ -49,6 +51,7 @@ export const FOLDED_AT_FIRST: ReadonlySet<string> = new Set([RUN_SECTION, Sectio
 
 export interface ProposedListProps {
   readonly projectId: ProjectId;
+  readonly shapeId: ShapeId;
   readonly groups: ProposedGroups;
   /** Each proposed task's derived size, and its actual once converted and finished (§8). */
   readonly sizes: readonly ShapeTaskSizeDto[];
@@ -76,6 +79,7 @@ export interface ProposedListProps {
  */
 export function ProposedList({
   projectId,
+  shapeId,
   groups,
   sizes,
   preview,
@@ -107,20 +111,23 @@ export function ProposedList({
     const review = reviewOf?.(goal);
     const own = sizesOf(goal);
     return (
-      <Box component="ul" m={0} p={0} style={{ listStyle: 'none' }}>
-        {goal.body.tasks.map((task) => (
-          <GoalTaskRow
-            key={task.key}
-            goal={goal}
-            task={task}
-            size={own.find((s) => s.key === task.key)}
-            review={review?.tasks.find((t) => t.key === task.key)}
-            handlers={handlers}
-            open={open}
-            onOpenChange={setOpen}
-          />
-        ))}
-      </Box>
+      <>
+        <MergedTasks shapeId={shapeId} goal={goal} />
+        <Box component="ul" m={0} p={0} style={{ listStyle: 'none' }}>
+          {goal.body.tasks.map((task) => (
+            <GoalTaskRow
+              key={task.key}
+              goal={goal}
+              task={task}
+              size={own.find((s) => s.key === task.key)}
+              review={review?.tasks.find((t) => t.key === task.key)}
+              handlers={handlers}
+              open={open}
+              onOpenChange={setOpen}
+            />
+          ))}
+        </Box>
+      </>
     );
   };
   const rowOf = (row: ShapeProposalDto, own: SectionKey, children?: ReactNode) => (

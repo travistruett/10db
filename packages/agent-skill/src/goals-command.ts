@@ -1,9 +1,10 @@
 import { GoalDto, GoalStatus, listReachSearch } from '@10db/contracts';
 import { z } from 'zod';
+import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { GoalListView, TaskView } from './api-views';
-import { projectByRef } from './project-ref';
+import { onlyProjectByRef } from './project-ref';
 
 async function read<S extends z.ZodType>(
   deps: CommandDeps,
@@ -80,8 +81,8 @@ function goalText(goal: GoalDto, status: string, tasks: Map<string, TaskView>): 
 /** Prints a project's goals, one tab-separated line each, or one goal in full. Reads only. */
 export async function goalsCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const [ref, goalId] = args;
-  if (!ref) throw new TendbError('usage: goals <projectId|name> [goalId]');
-  const project = await projectByRef(deps, ref);
+  if (!ref) throw new TendbError(`usage: ${usageOf('goals')}`);
+  const project = await onlyProjectByRef(deps, ref);
   const list = await read(deps, `/projects/${project.id}/goals`, GoalListView);
   if (goalId === undefined) {
     if (list.goals.length === 0) deps.out(`${project.name} has no goals.`);

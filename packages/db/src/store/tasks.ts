@@ -616,6 +616,29 @@ export function findOpenTaskByFirstLine(
   return row?.id ?? null;
 }
 
+/** An open task of the project, other than `except`, with `criterion` among its acceptance criteria, or null. */
+export function findOpenTaskByCriterion(
+  db: DbReader,
+  projectId: ProjectId,
+  except: TaskId,
+  criterion: string,
+): { readonly id: TaskId; readonly title: string } | null {
+  const row = db
+    .select({ id: schema.tasks.id, title: schema.tasks.title })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        eq(schema.tasks.status, TaskStatus.Open),
+        ne(schema.tasks.id, except),
+        sql`EXISTS (SELECT 1 FROM json_each(${schema.tasks.acceptanceCriteria}) WHERE value = ${criterion})`,
+      ),
+    )
+    .limit(1)
+    .get();
+  return row ?? null;
+}
+
 /**
  * The title of an open or done task of the project, other than `except` and created after `after`, whose
  * acceptance criteria include every one of `criteria` word for word, or null. A cancelled task asks for
@@ -1144,6 +1167,55 @@ export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] 
       ];
     return [{ ...base, ended: null }];
   });
+}
+
+/** A task another directly depends on, as its record names it: never its description or thread. */
+export interface DirectPrerequisite {
+  readonly id: TaskId;
+  readonly title: string;
+  readonly status: TaskStatus;
+  /** Its latest run is in the batch asked about. Says nothing of what that batch's branch holds. */
+  readonly sameBatch: boolean;
+}
+
+/**
+ * The first `limit` tasks of its own project that a task directly depends on, unfinished ones first,
+ * and how many there are in all. `batchId` is the dependent run's batch.
+ */
+export function directPrerequisites(
+  db: DbReader,
+  of: {
+    readonly projectId: ProjectId;
+    readonly taskId: TaskId;
+    readonly batchId: BatchId | null;
+  },
+  limit: number,
+): { readonly tasks: DirectPrerequisite[]; readonly total: number } {
+  const direct = and(
+    eq(schema.taskDeps.taskId, of.taskId),
+    eq(schema.tasks.projectId, of.projectId),
+  );
+  const rows = db
+    .select({ id: schema.tasks.id, title: schema.tasks.title, status: schema.tasks.status })
+    .from(schema.taskDeps)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.dependsOnId))
+    .where(direct)
+    .orderBy(sql`${schema.tasks.status} = ${TaskStatus.Done}`, asc(schema.tasks.id))
+    .limit(limit)
+    .all();
+  const counted = db
+    .select({ total: count() })
+    .from(schema.taskDeps)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.dependsOnId))
+    .where(direct)
+    .get();
+  return {
+    tasks: rows.map((row) => ({
+      ...row,
+      sameBatch: of.batchId !== null && latestRun(db, row.id)?.batchId === of.batchId,
+    })),
+    total: counted?.total ?? 0,
+  };
 }
 
 /** What stands between a finished dependency's work and the base its dependent starts from. */
@@ -2551,6 +2623,49 @@ export function patchTask(
     ...(fields.title === undefined ? {} : { data: { title: fields.title } }),
   });
   return getTask(ctx.tx, id);
+}
+
+/**
+ * Gives a task that has not started the words of one of the plan tasks it was made from, as Split Back
+ * does. Unlike `patchTask` it may leave the task with no acceptance criteria, as the plan task had none.
+ * The caller has checked that nothing started it.
+ */
+export function rewriteUnstartedTask(
+  ctx: WriteContext,
+  id: TaskId,
+  words: {
+    readonly title: string;
+    readonly why: string;
+    readonly description: string;
+    readonly acceptanceCriteria: readonly string[];
+  },
+): void {
+  const title = Title.parse(words.title);
+  const result = ctx.tx
+    .update(schema.tasks)
+    .set({
+      title,
+      why: Why.parse(words.why),
+      description: words.description,
+      acceptanceCriteria: [...words.acceptanceCriteria],
+      updatedAt: ctx.now,
+    })
+    .where(eq(schema.tasks.id, id))
+    .run();
+  if (result.changes === 0) throw new NotFoundError('task', id);
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id, data: { title } });
+}
+
+/** Replaces what a task waits on. The caller keeps the dependencies free of cycles. */
+export function setTaskDependencies(
+  ctx: WriteContext,
+  id: TaskId,
+  dependsOn: readonly TaskId[],
+): void {
+  ctx.tx.delete(schema.taskDeps).where(eq(schema.taskDeps.taskId, id)).run();
+  for (const dependsOnId of new Set(dependsOn))
+    ctx.tx.insert(schema.taskDeps).values({ taskId: id, dependsOnId }).run();
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
 }
 
 /**

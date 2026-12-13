@@ -28,7 +28,7 @@ describe('ciRerunStep', () => {
     failing: RequiredCheckJobDto[];
     pending: RequiredCheckJobDto[];
     cancelled?: RequiredCheckJobDto[];
-    listed?: boolean;
+    passed?: RequiredCheckJobDto[];
     now: number;
     step: CiRerunStep;
   }[] = [
@@ -96,13 +96,64 @@ describe('ciRerunStep', () => {
       step: { kind: 'failedAgain' },
     },
     {
-      name: 'rerun: no rerun check fails or runs: flaked',
+      name: 'rerun: a new job of the rerun run passed: flaked',
       record: ran,
       change: [],
       failing: [job('lint', '81')],
       pending: [],
+      passed: [job('build', '78')],
       now: AT + 1,
       step: { kind: 'flaked', names: ['build'] },
+    },
+    {
+      name: 'rerun: only a sibling is listed, the rerun check is absent: hold, it has not passed',
+      record: ran,
+      change: [],
+      failing: [],
+      pending: [],
+      passed: [job('lint', '81')],
+      now: AT + 140_000,
+      step: { kind: 'hold', names: ['build'] },
+    },
+    {
+      name: 'rerun: still absent past the minutes: unconfirmed',
+      record: ran,
+      change: [],
+      failing: [],
+      pending: [],
+      passed: [job('lint', '81')],
+      now: AT + CHECKS_START_MS,
+      step: { kind: 'unconfirmed', names: ['build'] },
+    },
+    {
+      name: "rerun: the old job or another run's job of the name is no replacement",
+      record: ran,
+      change: [],
+      failing: [],
+      pending: [],
+      passed: [job('build', '77'), job('build', '90', '2')],
+      now: AT + 1,
+      step: { kind: 'hold', names: ['build'] },
+    },
+    {
+      name: 'rerun: one of two names passed: the other is unconfirmed',
+      record: { ...ran, jobs: ['77', '79'], names: ['build', 'unit'] },
+      change: [],
+      failing: [],
+      pending: [],
+      passed: [job('build', '78')],
+      now: AT + CHECKS_START_MS,
+      step: { kind: 'unconfirmed', names: ['unit'] },
+    },
+    {
+      name: 'rerun: one name in two runs, one job replaced: not passed yet',
+      record: { ...ran, runs: ['1', '2'], jobs: ['77', '90'] },
+      change: [],
+      failing: [],
+      pending: [],
+      passed: [job('build', '78')],
+      now: AT + 1,
+      step: { kind: 'hold', names: ['build'] },
     },
     {
       name: 'rerun: a rerun check cancelled: hold, it never passed',
@@ -120,19 +171,8 @@ describe('ciRerunStep', () => {
       change: [],
       failing: [],
       pending: [],
-      listed: false,
       now: AT + CHECKS_START_MS - 1,
       step: { kind: 'hold', names: ['build'] },
-    },
-    {
-      name: 'rerun: no checks listed, past the minutes: nothing, and never flaked',
-      record: ran,
-      change: [],
-      failing: [],
-      pending: [],
-      listed: false,
-      now: AT + CHECKS_START_MS,
-      step: { kind: 'none' },
     },
     ...(['failed', 'flaked', 'refused'] as const).map((outcome) => ({
       name: `${outcome}: a head is never rerun twice`,
@@ -144,7 +184,8 @@ describe('ciRerunStep', () => {
       step: { kind: 'none' } as const,
     })),
   ];
-  it.each(rows)('$name', ({ record, change, failing, pending, cancelled, listed, now, step }) => {
+  it.each(rows)('$name', (row) => {
+    const { record, change, failing, pending, cancelled, passed, now, step } = row;
     expect(
       ciRerunStep({
         record,
@@ -152,7 +193,7 @@ describe('ciRerunStep', () => {
         failing,
         pending,
         cancelled: cancelled ?? [],
-        listed: listed ?? true,
+        passed: passed ?? [],
         now,
       }),
     ).toEqual(step);

@@ -23,13 +23,11 @@ import { captionBarHtml, outlineHtml, zoomWindow, type Box } from './story-frame
 
 /** The steps of a story share this long, from the first step's start. */
 export const STORY_DEADLINE_MS = 20_000;
-/** One action's own bound. */
+/** One step's own bound, shared by the wait for its target and the action on it. */
 export const STEP_TIMEOUT_MS = 5_000;
 const LOAD_TIMEOUT_MS = 30_000;
 /** How long a page gets to quiet down after a step; a page still busy is not a failure. */
 export const STEP_SETTLE_MS = 3_000;
-/** How long a target gets to appear before it counts as matching nothing. */
-const TARGET_WAIT_MS = 1_500;
 
 /** What the camera gives the player: its own settle and load, so the player never reaches into the camera. */
 export interface StoryHost {
@@ -145,8 +143,29 @@ async function drawFrame(
 }
 
 /**
+ * What a story's last `wait_for` named, looked for again on the page the result shows: still on a page
+ * area, one element and visible. Answers its box, measured now.
+ */
+async function awaitedBox(
+  page: Page,
+  input: Pick<StoryInput, 'appUrl' | 'areaRoutes'>,
+  locator: Locator,
+  timeout: number,
+): Promise<Box> {
+  if (landedRoute(input.appUrl, page.url(), input.areaRoutes) === null)
+    throw new StepFailure(StoryFailure.LandedOff);
+  const matches = await locator.count();
+  if (matches > 1) throw new StepFailure(StoryFailure.ManyMatched);
+  if (matches === 0 || !(await locator.isVisible())) throw new StepFailure(StoryFailure.NoMatch);
+  const box = await boxOf(locator, timeout);
+  if (box === null) throw new StepFailure(StoryFailure.NotDrawn);
+  return box;
+}
+
+/**
  * Plays `input.steps` on `page`, which has loaded the story's first page. Answers the steps reached; a
- * step that fails, lands off a page area or is flagged ends the story there with no frames.
+ * step that fails, lands off a page area or is flagged ends the story there with no frames. A story that
+ * ends on `wait_for` fails too when what it named is not on the page once the steps are done.
  */
 export async function runSteps(
   page: Page,
@@ -191,21 +210,30 @@ export async function runSteps(
           );
         }
       } else if (locator !== null) {
+        const stepUntil = clock.now().getTime() + timeout;
         if (step.action === 'wait_for') {
           await locator.first().waitFor({ state: 'visible', timeout });
         } else {
+          // The next page may still be compiling, so its control can be drawn well into the step.
           await locator
             .first()
-            .waitFor({ state: 'attached', timeout: Math.min(TARGET_WAIT_MS, timeout) })
+            .waitFor({ state: 'attached', timeout })
             .catch(() => undefined);
+          input.signal.throwIfAborted();
         }
         const matches = await locator.count();
         if (matches === 0) return stopped(n, StoryFailure.NoMatch);
         if (matches > 1) return stopped(n, StoryFailure.ManyMatched);
-        if (step.action === 'click') await locator.click({ timeout });
-        else if (step.action === 'fill') await locator.fill(step.value, { timeout });
-        else if (step.action === 'select') await locator.selectOption(step.value, { timeout });
-        else if (step.action === 'press') await locator.press(step.key, { timeout });
+        if (step.action !== 'wait_for') {
+          // What the wait left of the step. Playwright reads a timeout of 0 as no timeout at all.
+          const rest = stepUntil - clock.now().getTime();
+          if (rest <= 0) return stopped(n, StoryFailure.TimedOut);
+          if (step.action === 'click') await locator.click({ timeout: rest });
+          else if (step.action === 'fill') await locator.fill(step.value, { timeout: rest });
+          else if (step.action === 'select')
+            await locator.selectOption(step.value, { timeout: rest });
+          else await locator.press(step.key, { timeout: rest });
+        }
       } else if (step.action === 'press') {
         await page.keyboard.press(step.key);
       }
@@ -223,7 +251,9 @@ export async function runSteps(
         const drawLeft = until - clock.now().getTime();
         if (drawLeft <= 0) return stopped(n, StoryFailure.TimedOut);
         const drawTimeout = Math.min(STEP_TIMEOUT_MS, drawLeft);
-        if (locator !== null && step.action !== 'goto') box = await boxOf(locator, drawTimeout);
+        // A step that removed its own target has nothing to outline, and measuring it would wait for it.
+        if (locator !== null && step.action !== 'goto' && (await locator.first().isVisible()))
+          box = await boxOf(locator, drawTimeout);
         const window = zoomWindow(box, input.viewport);
         frames.push(
           await drawFrame(page, { n, of: total, caption: step.caption }, box, window, drawTimeout),
@@ -242,25 +272,30 @@ export async function runSteps(
     }
   }
 
-  if (input.frames && last !== null) {
+  const end = input.steps.at(-1);
+  const awaited = end?.action === 'wait_for' ? locate(page, end.target) : null;
+  if (awaited !== null || last !== null) {
     try {
       const left = until - clock.now().getTime();
       if (left <= 0) return stopped(total, StoryFailure.TimedOut);
       const timeout = Math.min(STEP_TIMEOUT_MS, left);
-      // The result frame is the page as it is now: it is scanned like a step's page before it is drawn.
-      const aria = await page.locator('body').ariaSnapshot({ timeout });
-      if (input.flagged(shownText(aria))) return stopped(total, StoryFailure.Flagged);
-      const result = await drawFrame(
-        page,
-        { n: null, of: total, caption: last.caption },
-        last.box,
-        last.window,
-        timeout,
-      );
-      frames.unshift(result);
+      const found = awaited === null ? null : await awaitedBox(page, input, awaited, timeout);
+      // Frames are on: the result frame is the page as it is now, scanned before it is drawn.
+      if (last !== null) {
+        const aria = await page.locator('body').ariaSnapshot({ timeout });
+        if (input.flagged(shownText(aria))) return stopped(total, StoryFailure.Flagged);
+        const result = await drawFrame(
+          page,
+          { n: null, of: total, caption: last.caption },
+          found ?? last.box,
+          found === null ? last.window : zoomWindow(found, input.viewport),
+          timeout,
+        );
+        frames.unshift(result);
+      }
     } catch (error) {
       input.signal.throwIfAborted();
-      host.logger.info({ error: maskedProse(String(error)) }, 'a story result frame failed');
+      host.logger.info({ error: maskedProse(String(error)) }, 'a story result failed');
       return stopped(total, kindOf(error));
     }
   }

@@ -10,6 +10,8 @@ import {
   pictureNotes,
   picturePlan,
   postedImages,
+  showsAChange,
+  taskNotes,
   type PostedImage,
 } from '../delivery';
 import type { PicturesOutlook } from '../pictures';
@@ -31,8 +33,9 @@ export type ReporterPicture = Pick<PostedImage, 'file' | 'name' | 'label'>;
 
 /**
  * The task's images its stored verdict says changed (a changed route's one composite, else its before and after;
- * a route with no before, its after alone), at most `MAX_LINEAR_PICTURES`; how many did not fit; the lines that name the routes not
- * pictured (looked the same, after only, still loading); and whether the task has an after at all.
+ * a route with no before, its replayed story's GIF alone), at most `MAX_LINEAR_PICTURES`; how many did not fit;
+ * the lines that name the routes not pictured (looked the same, no before, still loading) and what QA said in
+ * place of a story; and whether the task has an after at all.
  */
 export function reporterPictures(
   db: DbReader,
@@ -45,12 +48,17 @@ export function reporterPictures(
 } {
   const pages = [pageScreensOf(db, getTask(db, taskId))];
   const plan = picturePlan(pages);
-  const all = postedImages(plan);
+  const found = pictureNotes(pages);
+  const all = postedImages(plan.filter(showsAChange));
   return {
     pictures: all.slice(0, MAX_LINEAR_PICTURES),
     more: Math.max(0, all.length - MAX_LINEAR_PICTURES),
-    hasAfter: plan.some((pair) => pair.after !== null) || pictureNotes(pages).same.length > 0,
-    notes: noteLines(pictureNotes(pages)),
+    // An after that shows nothing to post was still taken.
+    hasAfter:
+      plan.some((pair) => pair.after !== null) ||
+      found.same.length > 0 ||
+      (found.unchanged?.length ?? 0) > 0,
+    notes: noteLines(taskNotes(pages, found)),
   };
 }
 

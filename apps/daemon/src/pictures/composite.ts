@@ -188,8 +188,9 @@ export async function composeRoutes(
         const { html, viewport } = compositeHtml({
           before: sideOf(lead.beforePicture, lead.beforeBytes),
           after: sideOf(lead.afterPicture, lead.afterBytes),
-          box: lead.plan.box,
+          bands: lead.plan.bands,
           outlines: lead.plan.outlines,
+          omitted: lead.plan.omitted,
           caption: lead.caption,
         });
         const png = await io.draw(html, viewport);

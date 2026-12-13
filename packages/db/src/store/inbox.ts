@@ -74,11 +74,11 @@ export const ASKED_TOPIC_KEY = 'askedTopic';
 const LIVE_STATES: InboxState[] = [InboxState.Open, InboxState.Answered, InboxState.Delivering];
 
 /**
- * A closed card's options with each label cut to the longest the contract allows. A card stored before its
- * labels were bounded still reads; an open card keeps its labels whole, since an answer names one exactly.
+ * A card's options with each label cut to the longest the contract allows, so a card stored with a longer
+ * label still reads and one such card cannot fail the whole Inbox list. Writers keep labels in bounds, so an
+ * open card's labels come back whole.
  */
 function shownOptions(row: typeof schema.inboxItems.$inferSelect): InboxOption[] {
-  if (row.state === InboxState.Open) return row.options;
   return row.options.map((o) => ({ ...o, label: clipText(o.label, INBOX_OPTION_LABEL_MAX) }));
 }
 

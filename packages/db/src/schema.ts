@@ -152,7 +152,7 @@ import type {
   FixBy,
   RigorSource,
   Ships,
-  SkillName,
+  KindSkill,
   Rigor,
   RoutingRuleId,
   SessionId,
@@ -1168,6 +1168,8 @@ export const permissionRules = sqliteTable('permission_rules', {
   pattern: text('pattern'),
   sourceInboxId: text('source_inbox_id').$type<InboxItemId>(),
   foundIn: text('found_in'),
+  /** What wrote a rule 10db made on its own, such as `setup`; null for every rule a card or the builder made. */
+  source: text('source'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -1749,7 +1751,7 @@ export const kinds = sqliteTable('kinds', {
     .notNull()
     .default(sql`'[]'`),
   skills: text('skills', { mode: 'json' })
-    .$type<SkillName[]>()
+    .$type<KindSkill[]>()
     .notNull()
     .default(sql`'[]'`),
   position: integer('position').notNull(),
@@ -2745,6 +2747,10 @@ export const passes = sqliteTable(
       .references((): AnySQLiteColumn => batches.id),
     /** How many pages the pass holds, and so how many of its lanes run (W11). */
     pageCap: integer('page_cap').notNull().default(4),
+    /** The model the builder picked for the pass's build sessions; null runs each task's Build cell. */
+    model: text('model'),
+    /** The effort the builder picked for them; null leaves each task's own. */
+    effort: text('effort').$type<Effort>(),
     /** The branch HEAD named when the pass opened. */
     returnBranch: text('return_branch').notNull(),
     /** The commit HEAD was at when the pass opened; the pass's branch starts here. */
@@ -3100,16 +3106,17 @@ export const taskScreens = sqliteTable(
 );
 
 /**
- * The one image a changed route is posted as (`pictures/composite.ts`): its before over its after, the change
- * outlined, one row per route and look it leads, keyed to the after it was made for. Made with the task's
- * verdict and replaced with it; its file lies under `screens/` by hash.
+ * The images made of a route (`pictures/composite.ts`): the comparison of a changed route's before and after,
+ * the change outlined, one per route and look it leads, and the GIF of its replayed story. One row per after
+ * and format, so a route keeps both. Made with the task's verdict and replaced with it; each file lies under
+ * `screens/` by hash.
  */
 export const taskPictureComposites = sqliteTable(
   'task_picture_composites',
   {
     afterId: text('after_id')
       .$type<TaskScreenId>()
-      .primaryKey()
+      .notNull()
       .references(() => taskScreens.id),
     taskId: text('task_id')
       .$type<TaskId>()
@@ -3136,6 +3143,7 @@ export const taskPictureComposites = sqliteTable(
     createdAt: createdAt(),
   },
   (t) => [
+    primaryKey({ columns: [t.afterId, t.format] }),
     index('task_picture_composites_task_idx').on(t.taskId),
     index('task_picture_composites_sha_idx').on(t.sha256),
   ],

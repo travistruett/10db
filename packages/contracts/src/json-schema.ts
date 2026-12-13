@@ -7,6 +7,7 @@ import {
   TaskScreenDto,
   TaskScreensDto,
 } from './task-screens';
+import { TaskPictureSummary } from './task-picture-summary';
 import { TaskDesignCheckDto } from './design-check';
 import { TaskSessionDto } from './task-session';
 import { TaskFileDto, TaskMessageDto, TaskMessageInput, TaskThreadDto } from './task-thread';
@@ -112,6 +113,7 @@ import {
   BatchStartInput,
   BatchStartResult,
   ProjectViewDto,
+  ShipTogetherDto,
   TaskStartResult,
 } from './batches';
 import {
@@ -548,6 +550,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'batch-dto': BatchDto,
   'batch-start-input': BatchStartInput,
   'batch-start-result': BatchStartResult,
+  'ship-together-dto': ShipTogetherDto,
   'project-view-dto': ProjectViewDto,
   'auto-ceiling-today-dto': AutoCeilingTodayDto,
   'task-start-result': TaskStartResult,
@@ -798,6 +801,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'task-thread-dto': TaskThreadDto,
   'task-screen-dto': TaskScreenDto,
   'task-screens-dto': TaskScreensDto,
+  'task-picture-summary': TaskPictureSummary,
   'task-design-check-dto': TaskDesignCheckDto,
   'task-screen-added-data': TaskScreenAddedData,
   'screens-matrix': ScreensMatrix,

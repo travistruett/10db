@@ -1,4 +1,6 @@
 import {
+  clipText,
+  INBOX_OPTION_LABEL_MAX,
   ACCOUNT_CARD_DETAIL,
   AccountCardChoice,
   AccountKind,
@@ -10,7 +12,6 @@ import {
   HARNESS_LABEL,
   type CardBrief,
   type CardDecision,
-  clipText,
   needsSecret,
   signInHarnessOf,
   signsInWithLogin,
@@ -127,6 +128,9 @@ function stillNeeds(account: AccountDto): string {
 const offered = (account: AccountDto): string =>
   `${accountDisplayName(account)}${stillNeeds(account)}`;
 
+/** A move answer's label, cut to the longest a card's answer may be: an account's name can carry its email and id. */
+const moveChoice = (text: string): string => clipText(text, INBOX_OPTION_LABEL_MAX);
+
 /**
  * A usage limit paused every lane on the account. The card offers to continue the project on each
  * account it could move to now (accounts spec §6); a lane in flight starts there from its handoff.
@@ -137,7 +141,10 @@ export function usageLimitCard(
   project: ProjectDto,
   targets: readonly AccountDto[],
 ): AccountCard {
-  const moves = targets.map((t) => ({ choice: `Continue on ${offered(t)}`, accountId: t.id }));
+  const moves = targets.map((t) => ({
+    choice: moveChoice(`Continue on ${offered(t)}`),
+    accountId: t.id,
+  }));
   const paused =
     until === null
       ? 'until the account is fixed.'
@@ -230,7 +237,10 @@ export function usageHighCard(
   report: UsageReport,
   models: readonly NamedModel[] = [],
 ): AccountCard {
-  const moves = targets.map((t) => ({ choice: `Move to ${offered(t)}`, accountId: t.id }));
+  const moves = targets.map((t) => ({
+    choice: moveChoice(`Move to ${offered(t)}`),
+    accountId: t.id,
+  }));
   const only = targets.length === 1 ? targets[0] : undefined;
   const where = only ? only.label : 'another account';
   const resets = report.resetsAt ? ` It resets at ${report.resetsAt.toISOString()}.` : '';
@@ -291,7 +301,7 @@ export function chosenModelCard(
 ): AccountCard {
   const names = tasks.map((t) => `"${t.title}"`).join(', ');
   const chosen = [...new Set(tasks.map((t) => t.model))].join(', ');
-  const moveAnyway = `Move to ${offered(fallback)} anyway`;
+  const moveAnyway = moveChoice(`Move to ${offered(fallback)} anyway`);
   const clear = {
     choice: AccountCardChoice.ClearModelAndMove,
     taskIds: tasks.map((t) => t.id),

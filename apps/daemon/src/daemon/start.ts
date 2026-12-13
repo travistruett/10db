@@ -64,6 +64,7 @@ import {
   harnessesOf,
   SecondOpinionState,
   OnboardingState,
+  TITLE_MAX,
   OnboardingStopReason,
   BrowserState,
 } from '@10db/contracts';
@@ -409,7 +410,7 @@ import {
   type StateStore,
 } from '../events';
 import { createGit, memoryPinStore, resolveGit, runGit } from '../git';
-import { readCommitted, readComposeServices } from '../folders';
+import { oneLine, readCommitted, readComposeServices } from '../folders';
 import { createHazardAssessor, subscribeHazardAssessment } from '../hazards';
 import {
   announceCoverage,
@@ -800,9 +801,13 @@ import {
 } from '../evals';
 import { droppingEdgeWrite, droppingWrite } from './release-dependents';
 import { runLsof } from '../lsof';
+import { removedNetworkHosts } from '../permissions';
 import {
   createOnboarding,
+  baseHasFile,
   createProver,
+  createRunHosts,
+  createUnlistedHostJudge,
   createRepair,
   leftoversOf,
   onboardingTools,
@@ -1021,11 +1026,16 @@ export interface DaemonOptions {
    * which shows no commit and never updates itself. The bundle replaces itself only when `updatable`.
    */
   readonly build?: BuildInfo | null;
-  /** Self-update overrides: tests pass a short interval, a fake head of main and a fake installer. */
+  /** Self-update overrides: tests pass a short interval, a fake main and a fake installer. */
   readonly selfUpdate?: {
     readonly intervalMs?: number;
     readonly headOf?: (repo: string) => Promise<string>;
     readonly isAhead?: (repo: string, base: string, head: string) => Promise<boolean>;
+    readonly commitSubjects?: (
+      repo: string,
+      base: string,
+      head: string,
+    ) => Promise<readonly string[]>;
     readonly installer?: ScriptInstaller;
   };
   /** What reads the load and the busy processes, and how much and how long counts as overloaded; tests replace them. */
@@ -1452,7 +1462,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The on-demand pictures of a Design review and `check_design`, which run well after the pictures start.
   const picturesNow: Pick<
     Pictures,
-    'shootNow' | 'drawMockup' | 'bytesOf' | 'rehearse' | 'takeStoryNotes'
+    'shootNow' | 'drawMockup' | 'bytesOf' | 'rehearse' | 'awaitRehearsals' | 'takeStoryNotes'
   > = {
     shootNow: (input) =>
       pictures?.shootNow(input) ?? Promise.reject(new Error('Pictures have not started yet')),
@@ -1463,6 +1473,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     rehearse: (reportId, waitMs) =>
       pictures?.rehearse(reportId, waitMs) ??
       Promise.reject(new Error('Pictures have not started yet')),
+    // Nothing is rehearsed before pictures start, so nothing is waited for.
+    awaitRehearsals: (reportIds, waitMs) =>
+      pictures?.awaitRehearsals(reportIds, waitMs) ?? Promise.resolve(true),
     takeStoryNotes: (workstreamId) => pictures?.takeStoryNotes(workstreamId) ?? [],
   };
   let preview: Preview | null = null;
@@ -1853,6 +1866,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     disk: diskHold,
     memory: memoryHold,
     drain: updateDrain,
+    updateHold: () => updateDrain.draining || installHold.draining,
     laneCap: () => laneCaps.global,
     db: state.db,
   });
@@ -2027,6 +2041,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             pictures === null
               ? Promise.resolve({ kind: 'failed', problem: 'The dev login did not sign in' })
               : pictures.laneSignIn(projectId, signal),
+          copySignIn: (projectId, site, held, signal) =>
+            pictures === null
+              ? Promise.resolve({ kind: 'failed', problem: 'The dev login did not sign in' })
+              : pictures.laneCopySignIn(projectId, site, held, signal),
           daemonPort: () => listenPort,
           clock,
           logger: logger.child({ component: 'lane-browser' }),
@@ -2908,6 +2926,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'shape' }),
     filesDir: shapesDir,
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
+    judge,
     screens,
     pictures: picturesNow,
     figmaFetch: opts.figmaFetch ?? outbound,
@@ -3764,8 +3783,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     signIn: async (input) => (await cameraReady.promise).signIn(input),
     shoot: async (input) => (await cameraReady.promise).shoot(input),
   };
+  // What an onboarding proof allows for itself and is refused: read by the gate its copies' commands run under.
+  const onboardingHosts = createRunHosts();
   const passAppSignIn: SignInDeps = {
-    gate: gateRunner,
+    gate: onboardingHosts.gate(gateRunner),
     camera: passAppCamera,
     dataDir: opts.dataDir,
     now: () => clock.now().getTime(),
@@ -4759,6 +4780,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       stacks: (roots) => watchStacks(delivery.copyContainers, roots),
       browserRefused: () => browserHost?.status().state === BrowserState.Refused,
       clock,
+      runHosts: onboardingHosts,
+      baseHas: (project) => baseHasFile(git, project),
+      decideUnlisted: createUnlistedHostJudge({ judge }),
+      removedHosts: (projectId) => removedNetworkHosts(state.db, projectId),
     }),
   });
   onboardingOfFiles = onboarding;
@@ -5123,6 +5148,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         services.startBatch(task.projectId, { title: task.title, taskIds: [task.id] }, own);
       else services.startTask(task.id, undefined, own);
     },
+    together: {
+      judge,
+      start: ([lead, partner]) =>
+        services.startBatch(
+          lead.projectId,
+          {
+            title: oneLine(`${lead.title}; ${partner.title}`, TITLE_MAX),
+            taskIds: [lead.id, partner.id],
+          },
+          { selfStarted: true, pulled: true },
+        ),
+      wake: () => {
+        createdScheduler.requestTick();
+      },
+    },
     logger: logger.child({ component: 'lane-pull' }),
   });
   startSignInSetup = (taskId) => {
@@ -5267,7 +5307,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           opts.selfUpdate?.headOf ??
           githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
         isAhead: opts.selfUpdate?.isAhead ?? githubMainIsAhead(ghExec, ghCall),
-        commitSubjects: githubCommitSubjects(ghExec, ghCall),
+        commitSubjects: opts.selfUpdate?.commitSubjects ?? githubCommitSubjects(ghExec, ghCall),
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
         mayStage: (lastAt) => githubBudget.mayRead(updateIntervalMs, lastAt),
         stopStage: () => installer.stop(),
@@ -5977,6 +6017,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         },
       );
       createdScheduler.stop();
+      await lanePull?.stop();
       // A step that settles during the rest of the stop must not start a new paid run: sweeps end first.
       await evalSweeps.stopAll();
       stallSweep.stop();

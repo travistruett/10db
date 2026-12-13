@@ -1,7 +1,6 @@
 import {
-  PageRoute,
+  judgePageRoute,
   REPORTED_ROUTES_MAX,
-  routeUrl,
   StoryStatus,
   type AppUrl,
   type PageStory,
@@ -9,7 +8,7 @@ import {
   type StoryStep,
   type StoryTarget,
 } from '@10db/contracts';
-import { keptRoute, pageRouteLoads } from '../pictures';
+import { keptRoute } from '../pictures';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "Which pages": what
 // report_pages keeps of the routes an agent names. The browser loads each one signed in as the
@@ -43,30 +42,20 @@ export function judgeReportedRoutes(input: {
     const refuse = (reason: string): void => {
       refused.push({ route, reason });
     };
-    if (input.refusal !== null) refuse(input.refusal);
-    else if (input.appUrl === null)
-      refuse('This project has no app address, so 10db takes no pictures of it.');
-    else if (!PageRoute.safeParse(route).success || routeUrl(input.appUrl, route) === null)
+    if (input.refusal !== null) {
+      refuse(input.refusal);
+      continue;
+    }
+    const judged = judgePageRoute(input.appUrl, input.areaRoutes, route);
+    if ('refusal' in judged) refuse(judged.refusal);
+    else if (kept.has(judged.page)) accepted.push(judged.page);
+    else if (kept.size >= REPORTED_ROUTES_MAX)
       refuse(
-        'Not a path on the app: a route starts with one /, such as /people/42 or /people?tab=all, with no host, #, \\ or space.',
+        `This ${input.per} already names four routes for its pictures, the most it may: this one is not loaded.`,
       );
-    else if (!pageRouteLoads(route))
-      refuse('Name the route with its parameter filled in, such as /people/42, not /people/[id].');
     else {
-      const page = keptRoute(input.areaRoutes, route);
-      if (page === null)
-        refuse(
-          `This is not a page area's route, so 10db does not load it: name a page area's route, each parameter one plain value of letters, digits, _ or - (${input.areaRoutes.join(', ') || 'this project has none'}).`,
-        );
-      else if (kept.has(page)) accepted.push(page);
-      else if (kept.size >= REPORTED_ROUTES_MAX)
-        refuse(
-          `This ${input.per} already names four routes for its pictures, the most it may: this one is not loaded.`,
-        );
-      else {
-        kept.add(page);
-        accepted.push(page);
-      }
+      kept.add(judged.page);
+      accepted.push(judged.page);
     }
   }
   return { accepted: [...new Set(accepted)], refused };
@@ -132,6 +121,11 @@ export function judgeStories(input: {
         break;
       }
     }
+    // What a story ends on is its proof: a click can leave any page resting, so the last step has to wait for
+    // the thing that shows the change, which the replay checks again as it draws the result.
+    if (why === null && story.steps.at(-1)?.action !== 'wait_for')
+      why =
+        'A story must end with a wait_for that names what shows the change: the control, tab panel or dialog it is in.';
     if (why !== null) refuse(why);
     else kept.push({ route, steps: story.steps });
   }

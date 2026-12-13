@@ -1,9 +1,12 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  Effort,
   mintId,
+  ModelTier,
   PassNoticeKind,
   Rigor,
+  StepRole,
   TaskMessageAuthor,
   WHOLE_PROJECT_PAGE,
   type AreaDef,
@@ -12,13 +15,14 @@ import {
   type ProjectInput,
   type TaskDto,
 } from '@10db/contracts';
-import { getPassProgress, listTaskThread, offeredText, patchProject } from '@10db/db';
+import { getPassProgress, listTaskThread, offeredText, patchProject, patchTask } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { tempDir } from '../../test/fixtures';
 import type { AgentAdapter } from '../sessions';
+import { resolveStepPlan } from '../team';
 import type { PutBackKeptWork } from './index';
-import { findingTargets, reviewPassTip, type PassReviewDeps } from './pass-review';
+import { findingTargets, passHasReview, reviewPassTip, type PassReviewDeps } from './pass-review';
 import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §8.3, D19, D21: the one review of a pass's pull request reads its diff once, and
@@ -88,6 +92,7 @@ afterEach(() => {
 
 interface Asked {
   readonly prompt: string;
+  readonly model: string;
   readonly effort: string | undefined;
   readonly timeoutMs: number | undefined;
 }
@@ -106,7 +111,8 @@ function setup(answer: string): {
   const asked: Asked[] = [];
   const adapter: Pick<AgentAdapter, 'complete'> = {
     complete: (ask) => {
-      asked.push({ prompt: ask.prompt, effort: ask.effort, timeoutMs: ask.timeoutMs });
+      const { prompt, model, effort, timeoutMs } = ask;
+      asked.push({ prompt, model, effort, timeoutMs });
       return Promise.resolve(answer);
     },
   };
@@ -193,6 +199,38 @@ describe('reviewPassTip', () => {
     expect(
       listTaskThread(h.store.db, settings.id).filter((m) => m.body.includes('the title is wrong')),
     ).toHaveLength(1);
+  });
+
+  it("runs on the Review cell of the pass's strongest rigor, whichever task has it and whatever model that task pins", async () => {
+    for (const [i, first] of [Rigor.Standard, Rigor.Light].entries()) {
+      if (i > 0) {
+        h.close();
+        scratch.cleanup();
+      }
+      const { deps, asked } = setup('No findings.');
+      const { passId, settings, people } = await openedPass();
+      const careful = h.addTask('Careful and unpinned', { areas: ['shared'] });
+      h.state.write((w) => {
+        patchTask(w, settings.id, { rigor: first });
+        patchTask(w, people.id, {
+          rigor: Rigor.Careful,
+          modelSetting: { kind: 'tier', tier: ModelTier.Efficient },
+          effortPin: Effort.Low,
+        });
+        patchTask(w, careful.id, { rigor: Rigor.Careful });
+      });
+      const cell = resolveStepPlan(h.store.db, careful.id).steps.find(
+        (s) => s.role === StepRole.Review,
+      );
+
+      expect.soft(passHasReview(h.store.db, passId), first).toBe(true);
+      const tip = h.commit('src/settings/page.tsx', 'signed off\n');
+      expect.soft(await review(deps, passId, tip), first).toBe('reviewed');
+
+      expect
+        .soft(asked[0], first)
+        .toMatchObject({ model: cell?.model ?? 'no cell', effort: cell?.effort ?? 'no cell' });
+    }
   });
 
   /** Five files of about 100 kB each on the settings page, one commit each: a diff of about 500 kB. */

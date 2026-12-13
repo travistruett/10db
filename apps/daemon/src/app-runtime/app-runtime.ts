@@ -153,10 +153,18 @@ export type AppHeld =
       readonly output: string;
       /** The start failed at a command the sandbox refused Docker. */
       readonly dockerRefused?: true;
+      /** The start was not let in: it does not fit in memory now. */
+      readonly noRoom?: true;
     };
 
 export interface AppRuntime {
   hold(target: AppTarget, options: HoldOptions, signal: AbortSignal): Promise<AppHeld>;
+  /**
+   * Waits until a `HoldFor.Work` start of the target would be let in; false when `signal` or a stop ends the wait
+   * first. It looks again each time an app stops, a lease ends or the meter samples, and stops, reserves and leases
+   * nothing: the hold that follows decides for real.
+   */
+  untilRoom(target: AppTarget, forRun: WorkstreamId | null, signal: AbortSignal): Promise<boolean>;
   open(
     target: AppTarget,
     how: AppOpenHow,
@@ -916,6 +924,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     copyProblem: false,
     ask,
   });
+  /** A refusal for memory alone, told apart from every other so a caller may wait for room. */
+  const noRoom = (sentence: string | null): Extract<Acquired, { ok: false }> => ({
+    ...failed(sentence ?? 'No room'),
+    noRoom: true,
+  });
 
   const runsApp = (entry: Entry): boolean => entry.external === null;
 
@@ -1159,12 +1172,12 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           entry.reserved = need.bytes;
           return null;
         }
-        if (decision.kind === AdmissionKind.Skip) return failed(decision.sentence ?? 'No room');
+        if (decision.kind === AdmissionKind.Skip) return noRoom(decision.sentence);
         if (decision.kind === AdmissionKind.StopThenStart) {
           const before = inUseBytes();
           for (const target of decision.stops) freed += await stopForRoom(target);
           // What was stopped is not what it was thought to be: the start does not fit after all.
-          if (inUseBytes() >= before) return failed(decision.sentence ?? 'No room');
+          if (inUseBytes() >= before) return noRoom(decision.sentence);
           continue;
         }
         if (choice === AppStartChoice.StopIdlest || choice === AppStartChoice.StopApp) {
@@ -1320,6 +1333,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         readonly copyProblem: boolean;
         readonly ask: AppBudgetAsk | null;
         readonly dockerRefused?: true;
+        readonly noRoom?: true;
       };
 
   const fail = (
@@ -1526,6 +1540,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         copyProblem: acquired.copyProblem,
         output: acquired.output,
         ...(acquired.dockerRefused ? { dockerRefused: acquired.dockerRefused } : {}),
+        ...(acquired.noRoom ? { noRoom: acquired.noRoom } : {}),
       };
     const verdict = acquired.held?.verdict;
     if (verdict === undefined) {
@@ -1542,17 +1557,22 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return { ok: true, lease: leaseOf(acquired, verdict) };
   }
 
-  /** What starting the target's app is expected to take, and whether it fits now: `admit`'s rule, run dry. */
-  function expectOf(target: AppTarget): AppExpect {
+  /** The project whose app the target is; null for a pass's, which its pass runs. */
+  const projectIdOf = (target: AppTarget): ProjectId | null =>
+    target.kind === AppTargetKind.Task
+      ? getTask(db, target.taskId).projectId
+      : target.kind === AppTargetKind.Pass
+        ? null
+        : target.projectId;
+
+  /** `admit`'s rule run dry for a target: what its start is expected to take, and what would be decided now. */
+  function dryAdmission(
+    target: AppTarget,
+    projectId: ProjectId,
+    holdFor: HoldFor,
+    forRun: WorkstreamId | null,
+  ) {
     const entry = entryOf(target);
-    const projectId =
-      target.kind === AppTargetKind.Task
-        ? getTask(db, target.taskId).projectId
-        : target.kind === AppTargetKind.Pass
-          ? null
-          : target.projectId;
-    if (projectId === null)
-      return { bytes: 0, ms: null, measured: false, fits: true, sentence: '' };
     const project = getProject(db, projectId);
     const cost = readAppCost(db, projectId);
     const warm = entry?.parked ?? false;
@@ -1567,14 +1587,49 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       needBytes: need.bytes,
       needContainerBytes: need.containerBytes,
       inUseBytes: inUseBytes() - (entry === undefined ? 0 : usedBy(entry)),
-      budgetBytes: copyBudgetBytes({ totalBytes: total, otherBusyLanes: busyLaneCount(db, null) }),
+      budgetBytes: copyBudgetBytes({
+        totalBytes: total,
+        otherBusyLanes: busyLaneCount(db, forRun),
+      }),
       pressure: memory?.pressure ?? null,
       engineFreeBytes: memory?.engineFreeBytes ?? null,
       engineTotalBytes: memory?.engineTotalBytes ?? null,
       floorBytes: memory?.floorBytes ?? 0,
       running: runningApps(true).filter((app) => app.copyId !== entry?.copyId),
-      holdFor: HoldFor.Builder,
+      holdFor,
     });
+    return { cost, warm, need, decision };
+  }
+
+  async function untilRoom(
+    target: AppTarget,
+    forRun: WorkstreamId | null,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    // Read as a call: each may change while this waits.
+    const ended = (): boolean => signal.aborted || stopping.signal.aborted;
+    while (!ended()) {
+      // The meter looks again for the wait, even with no app running to measure.
+      ensureMeter();
+      await untilChange([signal, stopping.signal]);
+      if (ended()) break;
+      const projectId = projectIdOf(target);
+      if (projectId === null) break;
+      const entry = entryOf(target);
+      // Another hold may have brought the app up: then no start has to be made.
+      if (entry !== undefined && !needsStart(entry)) return true;
+      const { kind } = dryAdmission(target, projectId, HoldFor.Work, forRun).decision;
+      if (kind === AdmissionKind.Start || kind === AdmissionKind.StopThenStart) return true;
+    }
+    return false;
+  }
+
+  /** What starting the target's app is expected to take, and whether it fits now. */
+  function expectOf(target: AppTarget): AppExpect {
+    const projectId = projectIdOf(target);
+    if (projectId === null)
+      return { bytes: 0, ms: null, measured: false, fits: true, sentence: '' };
+    const { cost, warm, need, decision } = dryAdmission(target, projectId, HoldFor.Builder, null);
     const ms = warm ? (cost?.warmMs ?? cost?.coldMs ?? null) : (cost?.coldMs ?? null);
     const fits = decision.kind === AdmissionKind.Start;
     const parts = [`About ${(need.bytes / 1e9).toFixed(1)} GB`];
@@ -1706,6 +1761,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
 
   return {
     hold,
+    untilRoom,
     open,
     lanesChanged: poke,
     seen(copyId) {

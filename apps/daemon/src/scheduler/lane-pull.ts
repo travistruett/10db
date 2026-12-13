@@ -4,7 +4,9 @@ import {
   QueueWaitKind,
   WorkspaceMode,
   WorkstreamState,
+  JudgeOutcome,
   type AccountId,
+  type BatchDto,
   type ProjectDto,
   type ProjectId,
   type TaskDto,
@@ -24,12 +26,22 @@ import {
   listQueuedProjectRuns,
   listUnfinishedBatches,
   placeTaskByRule,
+  recordJudgeOutcome,
   type LaneCounts,
   type QueuedProjectRun,
 } from '@10db/db';
 import { dayOf, unready, type AccountRuntime, type AutoCeiling } from '../accounts';
 import type { Clock } from '../clock';
-import { awaitsMergedDependency, folderLanding, START_REFUSED_OF_THESE_TASKS } from '../delivery';
+import {
+  askShipTogether,
+  awaitsMergedDependency,
+  folderLanding,
+  recordShipTogether,
+  shipPartners,
+  START_REFUSED_OF_THESE_TASKS,
+  type ShipTogetherCall,
+  type ShipTogetherJudge,
+} from '../delivery';
 import type { StateStore } from '../events';
 import { cardsResolvedByEvent, type AutoCeilingCards, type AutoStartNotices } from '../inbox';
 import { StartGateAnswer, type LinearStartGate } from '../linear';
@@ -67,12 +79,32 @@ export interface LanePullDeps {
   readonly linearGate: Pick<LinearStartGate, 'answer'>;
   /** Starts the task as the Board's Start does, marked as pulled. Throws when the start is refused. */
   readonly start: (task: TaskDto) => void;
+  /** The judge's grouping of two Ready tasks into one pull request; without it each starts alone. */
+  readonly together?: {
+    readonly judge: ShipTogetherJudge;
+    /** Starts both in one start, marked as pulled. Throws when the start is refused. */
+    readonly start: (tasks: readonly [TaskDto, TaskDto]) => BatchDto[];
+    /** Asks for another pass once the question is answered. */
+    readonly wake: () => void;
+  };
   readonly logger: Logger;
 }
 
 export interface LanePull {
-  /** Starts at most one Ready task, of the project with the fewest lanes that can take one. */
+  /**
+   * Starts at most one Ready task, of the project with the fewest lanes that can take one, or two the
+   * judge says ship in one pull request.
+   */
   run(): void;
+  /** Ends the questions being asked, so nothing is written after it. */
+  stop(): Promise<void>;
+}
+
+/** A project's one question about a pair: `answer` is undefined while the model is asked. */
+interface Question {
+  readonly leadId: TaskId;
+  readonly partnerId: TaskId;
+  answer?: ShipTogetherCall | null;
 }
 
 /**
@@ -89,6 +121,51 @@ export function createLanePull(deps: LanePullDeps): LanePull {
    * project's setting stays on. A join writes its run later and a refused one writes none.
    */
   const tried = new Map<ProjectId, Set<TaskId>>();
+  const questions = new Map<ProjectId, Question>();
+  const asking = new Set<Promise<void>>();
+  const stopping = new AbortController();
+
+  /** Marks an answer that grouped two tasks and was never applied. */
+  function unused(answer: ShipTogetherCall | null | undefined): void {
+    if (answer?.together !== true) return;
+    deps.state.write((w) => {
+      recordJudgeOutcome(w, answer.callId, JudgeOutcome.Stopped);
+    });
+  }
+
+  function drop(projectId: ProjectId): void {
+    const question = questions.get(projectId);
+    questions.delete(projectId);
+    unused(question?.answer);
+  }
+
+  /** Asks off the tick, which stays synchronous: a plan login's answer can take a minute. */
+  function ask(
+    together: NonNullable<LanePullDeps['together']>,
+    lead: TaskDto,
+    partner: TaskDto,
+  ): void {
+    const question: Question = { leadId: lead.id, partnerId: partner.id };
+    questions.set(lead.projectId, question);
+    const done = askShipTogether(together.judge, db, lead, partner, stopping.signal)
+      .catch((error: unknown) => {
+        deps.logger.warn(
+          { taskId: lead.id, err: error instanceof Error ? error.message : String(error) },
+          'Auto-start could not ask whether two tasks ship together',
+        );
+        return null;
+      })
+      .then((answer) => {
+        if (questions.get(lead.projectId) !== question) {
+          unused(answer);
+          return;
+        }
+        question.answer = answer;
+        if (!stopping.signal.aborted) together.wake();
+      })
+      .finally(() => asking.delete(done));
+    asking.add(done);
+  }
 
   /**
    * Whether a start this pull made was refused and its card is still open: what refused it (a dirty
@@ -130,6 +207,8 @@ export function createLanePull(deps: LanePullDeps): LanePull {
 
   /** Whether the project has a free lane, nothing waiting for one and an account that can start. */
   function canTake(project: ProjectDto, lanes: LaneCounts): boolean {
+    const question = questions.get(project.id);
+    if (question !== undefined && question.answer === undefined) return false;
     // A pass's pages are not listed: they wait for the builder and run in the pass's lanes.
     if (listQueuedProjectRuns(db, project.id).some(waitsForLane)) return false;
     if (
@@ -211,11 +290,15 @@ export function createLanePull(deps: LanePullDeps): LanePull {
   }
 
   /**
-   * The project's next task to start. A task whose Linear issue says to plan first or is blocked there is
-   * passed over, and is not tried, so it is pulled once its issue changes. While the first task that could
-   * start has its issue read, nothing below it is taken: the order holds until the read answers.
+   * The project's next task to start of those `mayTake` lets through. A task whose Linear issue says to
+   * plan first or is blocked there is passed over, and is not tried, so it is pulled once its issue
+   * changes. While the first task that could start has its issue read, the answer is `Checking` and
+   * nothing below it is taken: the order holds until the read answers.
    */
-  function nextTask(project: ProjectDto): TaskDto | null {
+  function nextTask(
+    project: ProjectDto,
+    mayTake: (task: TaskDto) => boolean,
+  ): TaskDto | typeof StartGateAnswer.Checking | null {
     const owed = new Set(listOwedTasks(db).map((t) => t.id));
     const { candidates } = proposeCandidates(db, project.id, 0);
     // Set from inside the callback, so held in an object the type checker does not narrow.
@@ -225,12 +308,50 @@ export function createLanePull(deps: LanePullDeps): LanePull {
       if (owed.has(id) || tried.get(project.id)?.has(id)) return true;
       if (deps.joiningProblem(id) !== null) return true;
       const task = getTask(db, id);
-      if (leftForBuilder(project, task) || notStartable(project, task)) return true;
+      if (!mayTake(task)) return true;
       const linear = deps.linearGate.answer(task);
       if (linear === StartGateAnswer.Checking) read.checking = true;
       return linear !== StartGateAnswer.Clear;
     });
-    return read.checking ? null : (next?.task ?? null);
+    return read.checking ? StartGateAnswer.Checking : (next?.task ?? null);
+  }
+
+  /**
+   * The next task below `lead` that the rules let share its pull request, or the one named. The rules
+   * pass only a copy task outside a landing, so none of them would start in Your folder.
+   */
+  function partnerFor(
+    project: ProjectDto,
+    lead: TaskDto,
+    named?: TaskId,
+  ): TaskDto | typeof StartGateAnswer.Checking | null {
+    const pairs = shipPartners(db, project);
+    return nextTask(
+      project,
+      (task) =>
+        (named === undefined || task.id === named) &&
+        pairs(lead, task) &&
+        !notStartable(project, task),
+    );
+  }
+
+  /** Marks the tasks tried and starts them; a refused start leaves them on the Board. */
+  function attempt(project: ProjectDto, tasks: readonly TaskDto[], start: () => void): void {
+    const seen = tried.get(project.id) ?? new Set<TaskId>();
+    for (const task of tasks) seen.add(task.id);
+    tried.set(project.id, seen);
+    try {
+      start();
+    } catch (error) {
+      // The tasks stay on the Board, where the builder can start them.
+      deps.logger.warn(
+        {
+          taskIds: tasks.map((task) => task.id),
+          err: error instanceof Error ? error.message : String(error),
+        },
+        'Auto-start could not start a task',
+      );
+    }
   }
 
   /** Starts the project's next task, or says which limit holds it back. True once a start was tried. */
@@ -240,7 +361,12 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     const spent = pulled >= project.autoStartPerDay;
     if (spent && deps.notices.raised(project, day)) return false;
     if (!canTake(project, countLanes(db))) return false;
-    const task = nextTask(project);
+    const first = nextTask(
+      project,
+      (next) => !leftForBuilder(project, next) && !notStartable(project, next),
+    );
+    const task = first === StartGateAnswer.Checking ? null : first;
+    if (task === null || questions.get(project.id)?.leadId !== task.id) drop(project.id);
     if (task === null) return false;
     if (spent) {
       deps.notices.raise(project, day, task.title);
@@ -251,17 +377,41 @@ export function createLanePull(deps: LanePullDeps): LanePull {
       deps.ceiling.raise(project.id, [{ title: task.title }]);
       return false;
     }
-    const seen = tried.get(project.id) ?? new Set<TaskId>();
-    tried.set(project.id, seen.add(task.id));
-    try {
-      deps.start(task);
-    } catch (error) {
-      // The task stays on the Board, where the builder can start it.
-      deps.logger.warn(
-        { taskId: task.id, err: error instanceof Error ? error.message : String(error) },
-        'Auto-start could not start a task',
-      );
+    // A pair is two of the day's pulls.
+    const room = pulled + 2 <= project.autoStartPerDay;
+    const asked = questions.get(project.id);
+    const { together } = deps;
+    if (asked === undefined && room && together !== undefined && !together.judge.off) {
+      const partner = partnerFor(project, task);
+      // The pick waits while the partner's Linear issue is read.
+      if (partner === StartGateAnswer.Checking) return false;
+      if (partner !== null) {
+        ask(together, task, partner);
+        return false;
+      }
     }
+    const answer = asked?.answer;
+    const partner =
+      room && answer?.together === true ? partnerFor(project, task, asked?.partnerId) : null;
+    if (partner === StartGateAnswer.Checking) return false;
+    if (together === undefined || answer?.together !== true || partner === null) {
+      drop(project.id);
+      attempt(project, [task], () => {
+        deps.start(task);
+      });
+      return true;
+    }
+    questions.delete(project.id);
+    let batches: readonly BatchDto[] = [];
+    attempt(project, [task, partner], () => {
+      batches = together.start([task, partner]);
+    });
+    const [batch, second] = batches;
+    if (batch === undefined || second !== undefined) unused(answer);
+    else
+      deps.state.write((w) => {
+        recordShipTogether(w, answer.callId, batch.id, [task.id, partner.id]);
+      });
     return true;
   }
 
@@ -274,9 +424,15 @@ export function createLanePull(deps: LanePullDeps): LanePull {
       for (const project of projects) {
         if (project.autoStart) continue;
         tried.delete(project.id);
+        drop(project.id);
       }
       if (deps.held()) return;
       for (const project of projects) if (project.autoStart && pull(project)) return;
+    },
+    async stop() {
+      stopping.abort();
+      await Promise.all(asking);
+      for (const projectId of [...questions.keys()]) drop(projectId);
     },
   };
 }

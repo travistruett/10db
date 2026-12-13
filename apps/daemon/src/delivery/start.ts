@@ -45,7 +45,6 @@ import {
   pendingSkipFollowUps,
   queuedCopyBatchIds,
   unfinishedCopiesOf,
-  listBatches,
   listWorkstreams,
   listWorkstreamPlaces,
   patchBatch,
@@ -88,7 +87,7 @@ import { ghCall, networkCall, raise, raiseIn, showNotice, type DeliveryContext }
 import { copySlots } from './copy-slots';
 import { unfinishedDependencies, unmergedDependencies, type BlockedTask } from './deps';
 import { goalJoin, startPairs, type OpenGoalBatch } from './goal-batches';
-import { goalShipping } from './goal-shipping';
+import { goalShipping, openCopyBatches } from './goal-shipping';
 import { groupByDependency } from './grouping';
 import { jobKey, JobQueue } from './jobs';
 import { landingHold, planLandings, shippedLandingNotice } from './landing-join';
@@ -129,6 +128,8 @@ export interface BatchStarter {
    * background, and their refusals are cards (batch delivery spec §5, task placement spec §5).
    */
   startBatch(projectId: ProjectId, input: BatchStartInput, opts?: StartOptions): BatchDto[];
+  /** The builder's `startBatch` of a task that left the batch `apart`, which no join may offer it. */
+  startApart(projectId: ProjectId, input: BatchStartInput, apart: BatchId): BatchDto[];
   /**
    * One task in a local project that works in a separate copy: a new batch of its own, cut at once, or,
    * while the project's copies take all of its lane cap (`copySlots`), held until `advanceCopyQueue`
@@ -892,7 +893,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       );
       const batch =
         inCopy(task) && !linked && shipping.ships(task)
-          ? goalJoin(task, (open ??= openCopyBatches(project.id, ending, apart)), shipping)
+          ? goalJoin(task, (open ??= openCopyBatches(db, project.id, [ending, apart])), shipping)
           : null;
       if (batch === null) {
         unjoined.push(task);
@@ -928,20 +929,6 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ],
       placement: (task) => joinedMode.get(task.id) ?? task.workspaceMode,
     };
-  }
-
-  /** The project's open batches that work in a copy, each with the tasks it holds. */
-  function openCopyBatches(
-    projectId: ProjectId,
-    ending: BatchId | undefined,
-    apart: BatchId | undefined,
-  ): OpenGoalBatch<BatchDto>[] {
-    return listBatches(db, { projectId, states: [BatchState.Open] })
-      .filter((batch) => batch.id !== ending && batch.id !== apart && batch.worktreePath !== null)
-      .map((batch) => ({
-        batch,
-        tasks: listWorkstreams(db, { batchId: batch.id }).map((w) => getTask(db, w.taskId)),
-      }));
   }
 
   /**
@@ -1472,6 +1459,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
 
   return {
     startBatch,
+    startApart: startBatchApart,
     startTask(taskId, opts) {
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);

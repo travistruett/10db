@@ -1,3 +1,16 @@
+import {
+  BatchDto,
+  ExternalLink,
+  InboxKind,
+  InboxOption,
+  InboxState,
+  Notice,
+  QueueWait,
+  StepRole,
+  StepStatus,
+  Verdict,
+  WorkstreamSummaryDto,
+} from '@10db/contracts';
 import { z } from 'zod';
 
 // The parts of the daemon's answers the commands read. Fields a command only passes on are `unknown`.
@@ -14,7 +27,13 @@ export const ProjectView = z.looseObject({
   id: z.string(),
   name: z.string(),
   repoPath: z.string(),
-  areas: z.array(z.looseObject({ name: z.string(), globs: z.array(z.string()) })),
+  areas: z.array(
+    z.looseObject({
+      name: z.string(),
+      globs: z.array(z.string()),
+      catchAll: z.boolean().optional(),
+    }),
+  ),
   defaultRigor: z.unknown(),
   flakeQuarantineAfter: z.unknown(),
   gateCommand: z.unknown(),
@@ -50,6 +69,33 @@ export const TaskView = z.looseObject({
   kinds: z.array(z.object({ key: z.string() })).default([]),
 });
 export type TaskView = z.infer<typeof TaskView>;
+
+const LinkedRow = z.object({
+  id: z.string(),
+  title: z.string(),
+  // Absent for a task no Linear issue is linked to.
+  external: ExternalLink.optional(),
+  /** The task's latest run; absent when it has none. */
+  workstreamId: z.string().optional(),
+  dependsOn: z.array(z.string()).default([]),
+  unmetDependencies: z
+    .array(z.object({ taskId: z.string(), title: z.string(), hold: z.string() }))
+    .default([]),
+});
+
+/**
+ * What `linked` reads of a row of the task list. A row marked `settled` is done and merged, and names no
+ * status or column; every other row names both.
+ */
+export const LinkedTaskView = z.union([
+  LinkedRow.extend({ settled: z.literal(true) }),
+  LinkedRow.extend({
+    settled: z.literal(false).optional(),
+    status: z.string(),
+    boardStatus: z.string(),
+  }),
+]);
+export type LinkedTaskView = z.infer<typeof LinkedTaskView>;
 
 /** One task read whole (`GET /tasks/:taskId`): what finds its project. */
 export const TaskOwnerView = z.looseObject({
@@ -97,12 +143,41 @@ export const AttachedView = z.looseObject({
   description: z.string(),
 });
 
-export const InboxItemView = z.object({
+/** All `task` reads of a task, and so all it can print. */
+export const TaskDetailView = z.object({
   id: z.string(),
-  kind: z.string(),
+  projectId: z.string(),
+  status: z.string(),
+  boardStatus: z.string(),
   title: z.string(),
-  options: z.array(z.object({ label: z.string() })),
+  why: z.string(),
+  description: z.string(),
+  acceptanceCriteria: z.array(z.string()),
+  areas: z.array(z.string()),
+  dependsOn: z.array(z.string()),
+  // The Linear issue the task was made from; null for a task made by hand.
+  external: ExternalLink.nullable().default(null),
 });
+
+/**
+ * What the Inbox commands read of a card. `detail` is read for the few things the commands name and is
+ * never printed; a card's sessions, people and answer are not read at all.
+ */
+export const InboxCardView = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  kind: z.enum(InboxKind),
+  state: z.enum(InboxState),
+  category: z.string(),
+  urgency: z.string(),
+  title: z.string(),
+  body: z.string(),
+  recommendation: z.string().nullable(),
+  options: z.array(InboxOption),
+  detail: z.record(z.string(), z.json()).nullable(),
+  targets: z.array(z.object({ workstreamId: z.string() })),
+});
+export type InboxCardView = z.infer<typeof InboxCardView>;
 
 export const StartedView = z.object({ id: z.string() }).nullable();
 export const HeldView = z.object({ state: z.string() });
@@ -151,6 +226,79 @@ export const WorkstreamView = z.looseObject({
 });
 export type WorkstreamView = z.infer<typeof WorkstreamView>;
 
+/**
+ * All `batch --runs` reads of a run of `GET /workstreams`: the daemon's own shape, so a row with a field
+ * missing or a malformed ID is refused rather than filled in.
+ */
+export const BatchRunView = WorkstreamSummaryDto.pick({
+  id: true,
+  taskId: true,
+  taskTitle: true,
+  projectId: true,
+  batchId: true,
+  state: true,
+  attempt: true,
+  stepIndex: true,
+  wait: true,
+  notice: true,
+  pausedUntil: true,
+  lastActivityAt: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type BatchRunView = z.infer<typeof BatchRunView>;
+
+/**
+ * All `workstream --wait` reads of a run of `GET /workstreams/:id`: the daemon's own shape, with no
+ * defaults, so a reply missing what says whether the run waits is refused rather than read as no wait.
+ */
+export const WaitRunView = WorkstreamSummaryDto.pick({
+  id: true,
+  taskId: true,
+  projectId: true,
+  batchId: true,
+  state: true,
+  pausedUntil: true,
+}).extend({
+  wait: QueueWait.nullable(),
+  notice: Notice.pick({ tone: true, line: true }).nullable(),
+});
+
+/**
+ * All `workstream --review` reads of a step's result, and so all it can print: never the session that
+ * recorded it or its summary. A key that is absent was not recorded.
+ */
+const ReviewResultView = z.object({
+  verdict: z.enum(Verdict).nullable(),
+  at: z.iso.datetime(),
+  head: z.string().optional(),
+  findings: z
+    .array(
+      z.object({
+        blocking: z.boolean(),
+        location: z.string().nullable().default(null),
+        text: z.string(),
+      }),
+    )
+    .optional(),
+  followUps: z.array(z.object({ taskId: z.string(), title: z.string() })).optional(),
+});
+export type ReviewResultView = z.infer<typeof ReviewResultView>;
+
+const ReviewStepView = z.object({
+  role: z.enum(StepRole),
+  status: z.enum(StepStatus),
+  startedAt: z.iso.datetime().nullable().default(null),
+  shippedAtLimit: z.object({}).optional(),
+  result: ReviewResultView.nullable(),
+  earlier: z.array(ReviewResultView).default([]),
+});
+export type ReviewStepView = z.infer<typeof ReviewStepView>;
+
+/** A run as `workstream --review` takes it, with what its steps recorded. */
+export const ReviewedRunView = WorkstreamView.extend({ steps: z.array(ReviewStepView) });
+export type ReviewedRunView = z.infer<typeof ReviewedRunView>;
+
 /** A batch of `GET /projects/:id/batches`. */
 export const BatchView = z.looseObject({
   id: z.string(),
@@ -164,11 +312,41 @@ export const BatchView = z.looseObject({
 });
 export type BatchView = z.infer<typeof BatchView>;
 
+/**
+ * All `overview` and `batch` read of a batch, and so all they can print: the daemon's own shape, so an
+ * older row gets the same defaults, without the worktree and log paths.
+ */
+export const BatchStateView = BatchDto.pick({
+  id: true,
+  title: true,
+  state: true,
+  branch: true,
+  baseBranch: true,
+  prUrl: true,
+  pr: true,
+  prRequired: true,
+  prMergeBlocked: true,
+  landingProtection: true,
+  landingInLine: true,
+  ciFixOf: true,
+  ciFixHead: true,
+  ciStopped: true,
+  failure: true,
+  notices: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type BatchStateView = z.infer<typeof BatchStateView>;
+
+/** What `batch --runs` reads of a batch: it also says whose it is, so no join takes another project's. */
+export const OwnedBatchView = BatchStateView.extend({ projectId: BatchDto.shape.projectId });
+
 /** What `GET /status` answers: the holds shown now and how busy the Mac is. */
 export const StatusView = z.looseObject({
   lines: z
     .array(
       z.looseObject({
+        key: z.string().default(''),
         kind: z.string(),
         label: z.string(),
         line: z.string(),
@@ -192,8 +370,10 @@ export type StatusView = z.infer<typeof StatusView>;
 export const AdmissionView = z.looseObject({
   holds: z.array(z.looseObject({ kind: z.string(), line: z.string() })).default([]),
   freeBytes: z.number().nullable().default(null),
-  diskFloorBytes: z.number().default(0),
-  lanesRunning: z.number().default(0),
-  machineLaneCap: z.number().default(0),
+  diskFloorBytes: z.number().nullable().default(null),
+  lanesRunning: z.number().nullable().default(null),
+  machineLaneCap: z.number().nullable().default(null),
+  /** An update holds new work. Null from a host too old to say, so unknown rather than no. */
+  updateHold: z.boolean().nullable().default(null),
 });
 export type AdmissionView = z.infer<typeof AdmissionView>;

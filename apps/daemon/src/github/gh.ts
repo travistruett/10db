@@ -21,6 +21,7 @@ import {
 import { createConditionalGet } from './conditional-get';
 import { classicChecksNeeded, landingProtectionOf } from './landing-rules';
 import { RateResource, type RateReading } from './rate-backoff';
+import { supersededFailures } from './superseded-checks';
 import {
   WATCH_PAGE,
   watchAnswer,
@@ -135,6 +136,12 @@ export interface PullRequestStatus {
   /** When it merged, and the commit the merge made on its base; null while it is not merged or gh gives none. */
   readonly mergedAt: string | null;
   readonly mergeSha: string | null;
+  /**
+   * `checks` and `failingChecks` without the failed runs a later run of the same check passed, for
+   * what the builder reads and never for a decision. Absent when nothing is left out: only the shared
+   * query's read of an open pull request carries what tells the runs apart.
+   */
+  readonly report?: Pick<PullRequestStatus, 'checks' | 'failingChecks'>;
 }
 
 export const MergeBlocked = { Conflicts: 'conflicts', Behind: 'behind' } as const;
@@ -157,13 +164,15 @@ export interface CiJob {
  * if any failed, else `cancelled` if any was cancelled (bucket `cancel`: GitHub or a newer push
  * stopped the run, and nothing in it failed), else `pending` if any is running or queued, else
  * `passing`; `none` when GitHub reports no required checks. `failing` lists the failed ones,
- * `cancelled` the cancelled ones (also when a failed one wins), `pending` those still running.
+ * `cancelled` the cancelled ones (also when a failed one wins), `pending` those still running, and
+ * `passed` those that passed, skipped ones left out. A check in none of them is not known to have passed.
  */
 export interface RequiredChecks {
   readonly state: 'passing' | 'pending' | 'cancelled' | 'failing' | 'none';
   readonly failing: CiJob[];
   readonly pending: CiJob[];
   readonly cancelled: CiJob[];
+  readonly passed?: readonly CiJob[];
   /** When each check ran, said of a `passing` list only. */
   readonly runs?: readonly RequiredRun[];
 }
@@ -897,6 +906,7 @@ function requiredChecksOf(
   const failing: CiJob[] = [];
   const pending: CiJob[] = [];
   const cancelled: CiJob[] = [];
+  const passed: CiJob[] = [];
   for (const item of items) {
     const link = httpsOrNull(item.link);
     const job: CiJob = {
@@ -911,6 +921,8 @@ function requiredChecksOf(
     };
     switch (item.bucket) {
       case 'pass':
+        passed.push(job);
+        break;
       case 'skipping':
         break;
       case 'fail':
@@ -929,18 +941,19 @@ function requiredChecksOf(
         );
     }
   }
-  if (failing.length > 0) return { state: 'failing', failing, pending, cancelled };
+  const lists = { failing, pending, cancelled, passed };
+  if (failing.length > 0) return { state: 'failing', ...lists };
   // A cancelled check wins over a running one: the pull request cannot merge until it runs again.
-  if (cancelled.length > 0) return { state: 'cancelled', failing, pending, cancelled };
-  if (pending.length > 0) return { state: 'pending', failing, pending, cancelled };
-  if (items.length === 0) return { state: 'none', failing, pending, cancelled };
+  if (cancelled.length > 0) return { state: 'cancelled', ...lists };
+  if (pending.length > 0) return { state: 'pending', ...lists };
+  if (items.length === 0) return { state: 'none', ...lists };
   const runs = items.map((item) => ({
     name: item.name,
     skipped: item.bucket === 'skipping',
     startedAt: checkTime(item.startedAt),
     completedAt: checkTime(item.completedAt),
   }));
-  return { state: 'passing', failing, pending, cancelled, runs };
+  return { state: 'passing', ...lists, runs };
 }
 
 function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
@@ -963,6 +976,23 @@ function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
     mergeSha: view.mergeCommit,
     ...summariseChecks(view.statusCheckRollup ?? []),
   };
+}
+
+/**
+ * `status` with its report, when an open head has a failed run that a later run passed. `rollup` and
+ * `nodes` list the same checks in the same order. A head with an entry 10db can't read gets none.
+ */
+function withReport(
+  status: PullRequestStatus,
+  rollup: readonly CheckRollupEntry[],
+  nodes: readonly unknown[],
+): PullRequestStatus {
+  if (status.state !== PrState.Open || rollup.some((item) => item.__typename === 'Unreadable'))
+    return status;
+  const superseded = supersededFailures(nodes, FAILING_CONCLUSIONS);
+  if (superseded.size === 0) return status;
+  const { checks, failingChecks } = summariseChecks(rollup.filter((_, at) => !superseded.has(at)));
+  return { ...status, report: { checks, failingChecks } };
 }
 
 /** The pull request's number when `url` is a pull request of `repo`, else null. */
@@ -1240,7 +1270,7 @@ export function createGh(
               const open = status.state === PrState.Open;
               const readsChecks = open || status.state === PrState.Merged;
               read.set(url, {
-                status,
+                status: withReport(status, parsed.data.statusCheckRollup ?? [], fields.nodes),
                 required:
                   readsChecks && fields.required !== null
                     ? requiredChecksOf(args, fields.required)

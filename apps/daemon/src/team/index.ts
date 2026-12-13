@@ -10,6 +10,8 @@ export {
   insertPlannedWorkstream,
   neverRetried,
   planForStart,
+  planTaskWith,
+  readStepPlanInputs,
   resolveStepPlan,
   retryWorkstream,
   startTaskWithPlan,

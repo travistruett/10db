@@ -196,13 +196,21 @@
     "skills": {
       "type": "array",
       "items": {
-        "type": "string",
-        "enum": [
-          "planning",
-          "test-first",
-          "review-checklist",
-          "brainstorming",
-          "handoff"
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "planning",
+              "test-first",
+              "review-checklist",
+              "brainstorming",
+              "handoff"
+            ]
+          },
+          {
+            "type": "string",
+            "pattern": "^yours:[\\s\\S]{1,}$"
+          }
         ]
       }
     }

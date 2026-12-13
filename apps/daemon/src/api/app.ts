@@ -191,6 +191,8 @@ import {
   NewTaskInput,
   PlacementMoveRequest,
   OnboardingRunDto,
+  OnboardingAllowHostsBody,
+  OnboardingCommitBody,
   ProjectBranchesDto,
   OnboardingStartBody,
   OnboardingSpeedUpBody,
@@ -1748,6 +1750,13 @@ export function createApp(deps: ApiDeps) {
         ),
       ),
     )
+    .post('/shapes/:shapeId/tasks/:taskId/split', (c) => {
+      deps.services.splitShapeTask(
+        ShapeId.parse(c.req.param('shapeId')),
+        TaskId.parse(c.req.param('taskId')),
+      );
+      return c.body(null, 204);
+    })
     .post(
       '/shapes/:shapeId/decisions/:decisionId/withdraw',
       validator('json', (value): ShapeWithdrawInput => ShapeWithdrawInput.parse(value)),
@@ -2363,6 +2372,12 @@ export function createApp(deps: ApiDeps) {
       await deps.services.discardKeptWork(TaskId.parse(c.req.param('taskId')));
       return c.body(null, 204);
     })
+    .get('/tasks/:taskId/ship-together', (c) =>
+      c.json(deps.services.shipTogether(TaskId.parse(c.req.param('taskId')))),
+    )
+    .post('/tasks/:taskId/split-pull-request', async (c) =>
+      c.json(await deps.services.splitPullRequest(TaskId.parse(c.req.param('taskId'))), 202),
+    )
     .post('/projects/:projectId/workbench-setup', async (c) =>
       c.json(
         await deps.services.workbenchSetup(
@@ -2666,14 +2681,19 @@ export function createApp(deps: ApiDeps) {
     .get(
       '/projects/:projectId/evals/:suiteKey/live/billing',
       validator('query', (value): EvalLiveBillingQuery => EvalLiveBillingQuery.parse(value)),
-      async (c) =>
-        c.json(
+      async (c) => {
+        const { account } = c.req.valid('query');
+        // The skill reads the figures of the account its run would bill, never another account's key limit.
+        if (c.var.principal.kind === 'agent_skill' && account !== undefined)
+          return c.json(AGENT_SKILL_REFUSAL, 403);
+        return c.json(
           await deps.services.evalLiveBilling(
             ProjectId.parse(c.req.param('projectId')),
             EvalSuiteKey.parse(c.req.param('suiteKey')),
-            c.req.valid('query').account,
+            account,
           ),
-        ),
+        );
+      },
     )
     .post(
       '/projects/:projectId/evals/:suiteKey/sweeps',
@@ -2705,17 +2725,23 @@ export function createApp(deps: ApiDeps) {
       '/projects/:projectId/evals/:suiteKey/live/runs',
       validator('json', (value): RunEvalLiveBody => RunEvalLiveBody.parse(value)),
       async (c) => {
+        const projectId = ProjectId.parse(c.req.param('projectId'));
+        const suiteKey = EvalSuiteKey.parse(c.req.param('suiteKey'));
+        const { previewHash, accountId, capUsd } = c.req.valid('json');
+        // The skill spends the builder's money only as the window's defaults would: the account 10db picks and
+        // the default cap or a lower one. Picking an account or raising the cap is the builder's.
+        if (c.var.principal.kind === 'agent_skill') {
+          if (accountId !== undefined) return c.json(AGENT_SKILL_REFUSAL, 403);
+          if (capUsd !== undefined) {
+            const billing = await deps.services.evalLiveBilling(projectId, suiteKey, undefined);
+            if (capUsd > billing.defaultCapUsd) return c.json(AGENT_SKILL_REFUSAL, 403);
+          }
+        }
         try {
-          const { previewHash, accountId, capUsd } = c.req.valid('json');
-          const run = await deps.services.startEvalLive(
-            ProjectId.parse(c.req.param('projectId')),
-            EvalSuiteKey.parse(c.req.param('suiteKey')),
-            previewHash,
-            {
-              ...(accountId === undefined ? {} : { accountId }),
-              ...(capUsd === undefined ? {} : { capUsd }),
-            },
-          );
+          const run = await deps.services.startEvalLive(projectId, suiteKey, previewHash, {
+            ...(accountId === undefined ? {} : { accountId }),
+            ...(capUsd === undefined ? {} : { capUsd }),
+          });
           return c.json(run, 201);
         } catch (error) {
           if (error instanceof EvalLiveRefused)
@@ -3321,6 +3347,17 @@ export function createApp(deps: ApiDeps) {
     .get('/tasks/:taskId/screens', (c) =>
       c.json(deps.services.taskScreens(TaskId.parse(c.req.param('taskId')))),
     )
+    // The 10db-task skill's `pictures`: its refusals are fixed words, so neither the ID nor a message is echoed.
+    .get('/tasks/:taskId/picture-summary', (c) => {
+      const taskId = TaskId.safeParse(c.req.param('taskId'));
+      if (!taskId.success) return c.json({ error: 'invalid' }, 400);
+      try {
+        return c.json(deps.services.taskPictureSummary(taskId.data));
+      } catch (error) {
+        if (error instanceof NotFoundError) return c.json({ error: 'not_found' }, 404);
+        throw error;
+      }
+    })
     .get('/screens/:screenId', (c) =>
       c.body(
         deps.services.screenPicture(TaskScreenId.parse(c.req.param('screenId'))),
@@ -3423,9 +3460,24 @@ export function createApp(deps: ApiDeps) {
           await deps.services.commitOnboarding(
             ProjectId.parse(c.req.param('projectId')),
             c.req.raw.signal,
+            // A click with no body keeps the hosts, as it always has.
+            OnboardingCommitBody.parse(commitBody(await c.req.text())),
           ),
         ),
       ),
+    )
+    .post(
+      '/projects/:projectId/onboarding/allow-hosts',
+      validator('json', (value): OnboardingAllowHostsBody => OnboardingAllowHostsBody.parse(value)),
+      (c) =>
+        c.json(
+          OnboardingRunDto.parse(
+            deps.services.allowOnboardingHosts(
+              ProjectId.parse(c.req.param('projectId')),
+              c.req.valid('json'),
+            ),
+          ),
+        ),
     )
     .post('/projects/:projectId/onboarding/not-now', (c) => {
       deps.services.notNowOnboarding(ProjectId.parse(c.req.param('projectId')));
@@ -3603,6 +3655,7 @@ export function createApp(deps: ApiDeps) {
           deps.services.listWorkstreams({
             active: query.active !== 'false',
             reach: readListReach(query),
+            ...(query.batchId === undefined ? {} : { batchId: query.batchId }),
           }),
         );
       },
@@ -4010,3 +4063,14 @@ export function createApp(deps: ApiDeps) {
 }
 
 export type AppType = ReturnType<typeof createApp>;
+
+/** A commit request's JSON body; an empty one is the defaults. */
+function commitBody(text: string): unknown {
+  if (text.trim() === '') return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Not JSON: the schema refuses it, so the caller gets the same 400 as any other bad body.
+    return undefined;
+  }
+}

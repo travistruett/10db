@@ -20,19 +20,22 @@ code.
      name, a made-up email). Never use or touch real data.
    - Take one `mcp__10db__browser_screenshot` per criterion, with a note that names the
      criterion, so the task shows what you saw.
-   - Name each flow that shows the change working with `mcp__10db__report_pages`: one story per
-     flow, at most 12 steps, each a click, fill, select, press, wait_for or goto with a short
-     caption. 10db replays the story into a GIF on the task, its last page shown first as the
-     result, so a story ends on the change. A flow that only looked around, or could not reach
-     the change (another persona, data you could not make), is not named. The steps run again,
-     so keep them safe to repeat.
 3. Without the browser, or for what it can't reach, check by reading the code and any
    end-to-end flow each criterion runs through. When your brief names the task's commits, the
    change is those commits only. A criterion with no test of its own is not a problem. 10db
    already ran the gate; your shell can only read, apart from the app command your brief names. List each criterion you could not exercise
    under a "Not verified here" heading, with why.
-4. Note anything a user would trip on: confusing errors, missing states, wrong defaults.
-5. Call `mcp__10db__complete_step` with a verdict. The summary lists every criterion as met or
+4. Before you approve a change to what a page does or shows, backend and shared code included,
+   name that page with `mcp__10db__report_pages` and a story, browser or not: one story per flow,
+   at most 12 steps (click, fill, select, press, wait_for, goto), each captioned. The steps reach
+   the screen that changed (its tab, dialog or editor) and end with a `wait_for` naming what
+   shows the change. 10db replays them into a GIF, so keep them safe to repeat, and correct a
+   failed story once. A flow that only looked around, or could not reach the change, is not named.
+5. With no story, say which in `mcp__10db__complete_step`: `nothingChanged` when nothing on
+   screen differs (moved files, a refactor), so 10db posts no picture; `noPageStory` when it
+   differs but no story can show it.
+6. Note anything a user would trip on: confusing errors, missing states, wrong defaults.
+7. Call `mcp__10db__complete_step` with a verdict. The summary lists every criterion as met or
    not met, with its evidence (the screenshot, what you saw). Reject for any criterion that is
    not met or a problem a user would hit, and number the steps to reproduce it.
 

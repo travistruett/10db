@@ -27,7 +27,85 @@ API.
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
 - `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless given `--save` (`src/runs-commands.ts`); `retry` writes, through the
   daemon's own retry, which refuses a run that can't be retried. None branches on the account's provider.
+- `workstream <id> --review` (`src/run-review.ts`) prints the newest review verdict on a run and its `standing`,
+  from the same single-run read. A recorded rejection is not always a blocker: a retry or send-back leaves it on
+  its step while the build reruns, a later run of the step files it in `earlier`, and filed follow-ups keep the
+  verdict `reject` (`apps/daemon/src/team/step-flow.ts`). A change there that adds a way past a verdict adds it to
+  `standingOf`. Its views name only what it prints, so sessions, summaries and reports can't reach the output.
+  `workstream` is a `read`, so its handler refuses extra arguments itself.
+- Every `workstream <id>` view (`src/runs-commands.ts`) compares the reply's run ID with the one asked for and
+  prints nothing of another run.
+- `workstream <id> --wait` has its own `format`: IDs, state, the queue's `wait`, `pausedUntil` and the notice's
+  tone and line, from the one single-run read. `WaitRunView` takes no default, so a missing or malformed field
+  fails rather than reading as no wait, and every refusal is fixed words. A wait's target is `wait.on` alone,
+  never worked out from a line, a notice or a step. Same on every provider.
+- `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s
+  `machine`. It decides from typed fields: an `update_hold` line is a hold only while `GET /admission` says
+  `updateHold`, a missing reading makes `holding` null, and every other status line but the admission's is a
+  notice. Never read a line's words to classify it.
+- `overview` and `batch` (`src/overview-commands.ts`) print JSON from named fields only (`BatchStateView`). They read
+  each list once, never per task or run, and print only after every read answers. A check result comes from the
+  stored pull request and required checks, never from a notice or a batch's state. Machine paths in the daemon's
+  free text are replaced. A name two projects share is refused. Both behave the same on every provider.
+  `batch --runs` asks `GET /workstreams?batchId=` only after the project is known to have the batch, and prints
+  nothing unless every batch record read is that project's, and every run reads whole, is of that batch and
+  project and has an ID no other row has. A task may have several runs.
+- `report --project <ref> --json` (`src/report-command.ts`) narrows the machine-wide `GET /night-report` to one
+  project in the CLI, and never sends `save`. It prints only the fields `ScopedFigures` names: a report field that
+  can carry another project, a title, a card or free text stays out. It refuses a repeated or unknown flag before
+  it calls the app. It behaves the same on every provider.
+- `project --app` (`src/project-app-command.ts`) has its own `format`: from one `GET /projects`, whether each app
+  setting is there and where a copy's comes from, never a command or path, and fixed words for every failure. It
+  decides with contracts' `folderCommand`, `copyStartCommand`, `copySignInCommand` and `unfoldCommand`, so a
+  change to what a copy runs belongs there. It reads configuration only and claims nothing about a run. The guide's
+  example is compared with the real output by `apps/daemon/test/agent-skill-app.test.ts`. Same on every provider.
+- `areas` (`src/areas-command.ts`) repeats the daemon's `classifyPath` (`apps/daemon/src/guard/paths.ts`): glob
+  matching is contracts' `areaGlobCovers`, but the catch-all rule and this host's case folding are written twice.
+  A change to either rule changes both; `apps/daemon/test/agent-skill-areas.test.ts` compares them. It takes its
+  paths by `repoPath` (`src/repo-path.ts`), as `pages --file` does.
+- `pages` (`src/pages-command.ts`) judges files, routes and a proposed page with the daemon's own functions from
+  `@10db/contracts` (`page-routes.ts`, `areaRolesProblem`), never a copy of them. It parses `GET /projects` with a
+  view naming only what it prints, so a project's commands and account can't reach its output, and it never writes.
+  `--preview` (`src/pages-preview.ts`) chooses its routes with contracts' `selectPictureRoutes` and
+  `keptReportedRoutes`, the daemon's own, and only explains what they chose. `--file` is judged by spelling alone.
+- `pictures` (`src/pictures-command.ts`) reads `GET /tasks/:taskId/picture-summary`, the only picture route the
+  skill's token reaches (`apps/daemon/src/api/agent-skill-access.ts`). It takes one exact `TaskId`, calls
+  `deps.api` itself rather than `call` (which echoes zod messages and server bodies), and prints only what the
+  strict `TaskPictureSummary` contract parses for the task asked about. Every refusal is fixed words by HTTP
+  status; only `AppUnreachableError`'s own words (what the skill read on this Mac) pass through.
+  `apps/daemon/test/agent-skill-pictures.test.ts` runs it against the real daemon.
+- A command that takes a project's name chooses with `projectsNamed` (`src/project-ref.ts`): the project with that
+  ID, else those with that name, refusing more than one; an ID-shaped ref is never read as a name. `eval-run` spends
+  money, so it takes the exact ID (`projectWithId`), and a new command that spends does the same.
+- `eval-run` and `eval-runs` (`src/eval-run-command.ts`) start and read a suite's live eval: `eval-run` reads the
+  preview (`GET .../evals/:suiteKey/live`) and billing (`.../live/billing`), then `POST .../live/runs` with the
+  preview's hash and no account, so the daemon picks who pays (the project's account when it can pay for the suite's
+  key, else the default account, else the first that can) and the output names it; `--cap` only lowers 10db's
+  default, and the daemon refuses the skill's token a named account or a higher cap. `eval-runs`
+  reads `GET /projects/:id/evals/live/runs`. Stop and sweeps stay the builder's
+  (`docs/architecture/decisions/2026-12-12-the-agent-skill-may-start-live-evals-within-the-cap.md`); their output
+  lines stay stable like every command's.
+- `task`, `inbox` and `inbox-item` (`src/detail-commands.ts`) print only the fields their views in
+  `src/api-views.ts` name, and never a card's `detail`: a field taken from it is named in `cardOf` and parsed. The
+  answer rules stay on the server. A closed card is found by reading the whole Inbox, only when the open list
+  misses it.
+- `task --progress` (`src/task-progress.ts`) has its own `format`: IDs, states and holds from one `GET /tasks/:id`,
+  never a title or other text, and fixed words for every failure. It passes on the daemon's unmet dependencies and
+  latest run; it never works out for itself whether a prerequisite has landed. Same on every provider.
+- `linked` (`src/linked-command.ts`) prints JSON with its own `format`. A task's `external` kind and id are the
+  only match, never a title, dependency or URL in text. It reads the project's whole task list once, however many
+  keys, and prints only after every read answers: a missing link is `found: false`, a failed read exits 1 with no
+  output. It behaves the same on every provider.
 - `SKILL.md` names every key of `COMMANDS` as `node $T <name>`; `src/skill-doc.test.ts` fails when one is missing.
+- Every command has an entry in `src/command-specs.ts` (`COMMANDS` is typed by its names): signature, effect,
+  summary and options. A usage error takes its signature from `usageOf`, never its own string; a new flag goes
+  there too. A command with a trailing free-text note sets `noteFrom`.
+- A command that isn't `read` declares what it takes in its spec's `accepts`, and `runCommand` refuses anything else
+  (`src/command-arguments.ts`) before the handler reads a file or calls the app: a new flag is added there, or the
+  command refuses it. `report` parses its own (`OWN_PARSER`), by the same rule for what reads as an option.
+- `help`, `<command> --help` and `--version` (`src/discovery.ts`) are answered by `main.ts` before `runCommand`,
+  and read nothing but the skill's own `VERSION`. `help --json` is read by programs: renaming or removing a field
+  raises its `format`.
 - `create` and `edit` take repeatable `--attach <path>`: each file is checked locally (a regular file, not empty,
   within `ATTACHMENT_MAX_BYTES`), then sent once the task exists as a `FileBody` (`src/connection.ts`), a raw
   octet-stream body read from disk as it goes, never JSON. A refusal (400 or 413) is printed and the rest still go;

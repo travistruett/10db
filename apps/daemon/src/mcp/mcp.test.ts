@@ -23,12 +23,15 @@ import {
   insertSession,
   insertTask,
   insertWorkstream,
+  keepStoryRehearsal,
   listEventsAfter,
   listInbox,
+  listTaskPageReports,
   listTasks,
   listTaskThread,
   moveTask,
   pageActivity,
+  patchProject,
   patchTask,
   patchWorkstream,
   releaseClaim,
@@ -43,6 +46,8 @@ import {
   type Store,
 } from '@10db/db';
 import {
+  AppUrl,
+  AreaRole,
   ConflictError,
   currentStep,
   DecisionRule,
@@ -54,8 +59,10 @@ import {
   PermissionChoice,
   Provider,
   QuestionCategory,
+  RehearsalOutcome,
   SkipKind,
   SkipSource,
+  StepRole,
   Urgency,
   TaskId,
   TaskStatus,
@@ -79,6 +86,7 @@ import {
 import type { Judge } from '../judge';
 import { claimedChanges, handOverEdits, ownsFolderWork } from '../runner';
 import type { DependencyChanges, MigrationsBase } from '../delivery';
+import type { Pictures } from '../pictures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createGit } from '../git';
 import { judgeToolUse, protectedPaths } from '../guard';
@@ -124,6 +132,8 @@ const awaySessions = new Map<string, AwayLane>();
 const handoffCauses = new Map<string, HandoffCause>();
 /** How long one request_claim call waits before answering "still waiting"; a test shortens it. */
 let claimWaitSliceMs = 60_000;
+/** Waits for the story rehearsals of these reports, as pictures does; a test replaces it. */
+let awaitRehearsals: Pictures['awaitRehearsals'];
 /** The handler's claim waits, which the daemon also hands the scheduler. */
 let claimWaits: ClaimWaits;
 /** Ends the daemon's subscription that drops a finished task's pending yield. */
@@ -196,6 +206,7 @@ beforeEach(async () => {
   sessionAbort = new AbortController();
   sessionStops.clear();
   claimWaitSliceMs = 60_000;
+  awaitRehearsals = () => Promise.resolve(true);
   nowMs = 0;
   repeatsTitle = null;
   judgeOff = false;
@@ -281,6 +292,15 @@ beforeEach(async () => {
     },
     startPrerequisite: (id) => {
       startedPrerequisites.push(id);
+    },
+    // No browser here, so a story is never rehearsed; only the wait for one is a test's to drive.
+    pictures: {
+      shootNow: () => Promise.reject(new Error('no browser')),
+      drawMockup: () => Promise.reject(new Error('no browser')),
+      bytesOf: () => 0,
+      rehearse: () => Promise.reject(new Error('no browser')),
+      awaitRehearsals: (reportIds, waitMs) => awaitRehearsals(reportIds, waitMs),
+      takeStoryNotes: () => [],
     },
     migrationsBase: {
       take: (id, signal) => {
@@ -1621,5 +1641,110 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(answer.json).toMatchObject({ taskId: owner.task.id });
     expect(answer.json?.['note']).toContain('was cancelled');
     expect(listTasks(state.db, owner.project.id)).toHaveLength(tasksAtStart);
+  });
+});
+
+describe('a QA step on a change that could show on a page', () => {
+  const APP = 'http://127.0.0.1:8801';
+
+  it('is not approved with no page story unless it says why, and asks once for a story that has not passed', async () => {
+    const project = seedProject(base, {
+      repoPath: repo.path,
+      areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
+    });
+    state.write((ctx) => patchProject(ctx, project.id, { appUrl: AppUrl.parse(APP) }));
+    const qa = await seedSession(['api'], undefined, { project, title: 'Alpha' });
+    state.write((ctx) => {
+      const step = currentStep(getWorkstreamRow(ctx.tx, qa.workstream.id));
+      patchWorkstream(ctx, qa.workstream.id, null, {
+        steps: [{ ...step, role: StepRole.Qa, tools: ToolAccess.ReadOnly }],
+      });
+    });
+    mkdirSync(join(repo.path, 'src', 'api'), { recursive: true });
+    writeFileSync(join(repo.path, 'src', 'api', 'merge.ts'), 'export const merged = true;\n');
+    const approve = { summary: 'Every criterion is met.', verdict: 'approve' };
+    const result = () => currentStep(getWorkstreamRow(base.db, qa.workstream.id)).result;
+    const recorded = () => result()?.summary;
+
+    const refused = await qa.call('complete_step', { opId: 'complete-bare', ...approve });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('report_pages');
+    expect(recorded()).toBeUndefined();
+
+    // Nothing changed on screen and no story can show it are two answers; a call gives one.
+    const both = await qa.call('complete_step', {
+      opId: 'complete-both',
+      ...approve,
+      noPageStory: 'Only a log line changed.',
+      nothingChanged: 'A file moved.',
+    });
+    expect(both.isError).toBe(true);
+    expect(recorded()).toBeUndefined();
+
+    await qa.call('complete_step', {
+      opId: 'complete-why',
+      ...approve,
+      noPageStory: 'Only a log line changed.',
+    });
+    expect(recorded()).toBe('Every criterion is met.\n\nNo page story: Only a log line changed.');
+    expect(result()?.pageAnswer).toBe('waived');
+
+    await qa.call('complete_step', {
+      opId: 'complete-same',
+      ...approve,
+      nothingChanged: 'A file moved.',
+    });
+    expect(recorded()).toBe('Every criterion is met.\n\nNothing changed on screen: A file moved.');
+    expect(result()?.pageAnswer).toBe('unchanged');
+
+    const named = await qa.call('report_pages', {
+      opId: 'pages-shown',
+      routes: ['/'],
+      stories: [
+        {
+          route: '/',
+          steps: [
+            { action: 'click', target: { text: 'Merge' }, caption: 'Merge' },
+            { action: 'wait_for', target: { text: 'Merged' }, caption: 'It is merged' },
+          ],
+        },
+      ],
+    });
+    expect(named.text).toContain('"accepted":["/"]');
+    // A rehearsal still running has not spent the one correction: QA waits for its result.
+    awaitRehearsals = () => Promise.resolve(false);
+    const early = await qa.call('complete_step', { opId: 'complete-early', ...approve });
+    expect(early.isError).toBe(true);
+    expect(early.text).toContain('still running');
+    // It then fails, and that failed step is what QA is told once, so it can correct the story.
+    awaitRehearsals = () => {
+      const [report] = listTaskPageReports(base.db, {
+        taskId: qa.task.id,
+        workstreamId: qa.workstream.id,
+      });
+      if (report?.storyAt == null) throw new Error('no story was stored');
+      const { id: reportId, storyAt } = report;
+      state.write((ctx) =>
+        keepStoryRehearsal(ctx, {
+          reportId,
+          rehearsal: {
+            storyAt,
+            outcome: RehearsalOutcome.Failed,
+            steps: [{ step: 1, ok: false, landed: '/', why: null }],
+            why: null,
+            at: state.now(),
+          },
+        }),
+      );
+      return Promise.resolve(true);
+    };
+    const asked = await qa.call('complete_step', { opId: 'complete-failed', ...approve });
+    expect(asked.isError).toBe(true);
+    expect(asked.text).toContain('failed at step 1');
+    // Asked once: the next call records.
+    const approved = await qa.call('complete_step', { opId: 'complete-shown', ...approve });
+    expect(approved.isError).toBe(false);
+    expect(recorded()).toBe('Every criterion is met.');
+    expect(result()?.pageAnswer).toBeUndefined();
   });
 });
