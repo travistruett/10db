@@ -1810,6 +1810,7 @@ describe.skipIf(!live)('lane sandbox in auto mode, live', () => {
           plan: null,
           mockups: [],
           implementationReport: null,
+          prerequisites: null,
         },
       });
       const run = await runLane({

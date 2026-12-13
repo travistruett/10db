@@ -37,6 +37,7 @@ import {
   QUESTION_CATEGORY_HINTS,
   QuestionCategory,
   Severity,
+  TaskStatus,
   Urgency,
   Verdict,
 } from './states';
@@ -130,6 +131,16 @@ export const KnowledgeKindFilter = {
 } as const;
 export type KnowledgeKindFilter = (typeof KnowledgeKindFilter)[keyof typeof KnowledgeKindFilter];
 
+/** A task the pack's task directly depends on, by name and record only. */
+export const PackPrerequisite = z.object({
+  id: TaskId,
+  title: z.string(),
+  status: z.enum(TaskStatus),
+  /** Its latest run is in this run's batch. */
+  sameBatch: z.boolean(),
+});
+export type PackPrerequisite = z.infer<typeof PackPrerequisite>;
+
 export const ContextPack = z.object({
   task: z.object({
     title: z.string(),
@@ -169,6 +180,14 @@ export const ContextPack = z.object({
   mockups: z.array(ApprovedMockup).default([]),
   /** What the build wrote when its session ended, for a step after it; null for the build itself and when none. */
   implementationReport: ImplementationReport.nullable().default(null),
+  /**
+   * The tasks this one directly depends on, as recorded when the pack was built; `omitted` counts
+   * those not listed. Null when it depends on none.
+   */
+  prerequisites: z
+    .object({ tasks: z.array(PackPrerequisite), omitted: z.int() })
+    .nullable()
+    .default(null),
 });
 export type ContextPack = z.infer<typeof ContextPack>;
 
