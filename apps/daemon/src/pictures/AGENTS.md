@@ -250,11 +250,12 @@
   `prune.ts`'s task-done kinds, which would remove a crop 14 days after its task is done while its note is
   still open: the mailbox's retention write (`review-links/mailbox.ts`) marks the crops pruned when it deletes
   an ended link 30 days after it ended, and the picture sweep removes the files.
-- The composite (`decisions/2026-12-01-a-changed-page-is-posted-as-one-composite-drawn-by-the-pictures-browser.md`): a
+- The composite (`decisions/2026-12-01-a-changed-page-is-posted-as-one-composite-drawn-by-the-pictures-browser.md`,
+  amended by `decisions/2026-12-12-slack-shows-a-changed-pages-before-and-after-beside-its-story.md`): a
   before or after shot (`ShootInput.keepPage`) also keeps the whole page (`Shot.fullPng`, at most 8,000 px high) and
   its aria snapshot (`Shot.ariaText`) in `task_screens.full_sha256` and `aria_text`. When the verdict is made, a
   `changed` route is compared whole (`comparePages`, the shorter padded and the padding counted), `planCrop` picks the
-  part shown, `aria-caption.ts` words the first one or two text changes (scanned whole by the outbound scan, then cut
+  part shown (its `bands`), `aria-caption.ts` words the first one or two text changes (scanned whole by the outbound scan, then cut
   to 120 characters), and `composite.ts` draws it through `drawHtml` (`composite-html.ts`: `data:` images, no
   script). The draw starts only when no before waits (`untilNoBefore`, at most 15 s), and the verdict is stored with
   its composites (`task_picture_composites`) in one write, so a destination never sees one without the other;
@@ -266,11 +267,11 @@
   agent text drawn into a signed-in page, so it is escaped (`& < > " '`) and never part of an attribute; numbers go
   through `px`. The caller checks a GIF against `GIF_MAX_BYTES`.
 - The replay (`playReplay` in `pictures.ts`): once a task's verdicts are final, the newest story of each verdict
-  route is replayed, run as an after is, even when no route changed. A story played whole becomes a GIF, kept in
-  place of the route's PNG composites in the same write as the verdict; a story that failed or was dropped keeps the
-  composite and a failure key. A story route with no verdict route posts nothing, and a newer after's replay
-  supersedes the older. Every sentence and caption kept passes `scanOutbound` first.
-- `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` is what counts a story step as landed: the app's own
+  route is replayed, run as an after is, even when no route changed. A story played whole becomes a GIF, kept beside
+  its PNG composites in the verdict's write; a story that failed or was dropped keeps the composite and a failure
+  key. A story route with no verdict route posts nothing, and a newer after's replay supersedes the older. Every
+  sentence and caption kept passes `scanOutbound` first.
+- `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` counts a story step as landed: the app's own
   origin and a page area's route (`keptRoute`), else null. The player calls it after every step and for every `goto`.
 - A copy profile (`repoFile.copy`) starts a copy (`copy-stack-ready.ts`): the address is `http://127.0.0.1:<port>`, `webBinding` and each health path replace `answersInTime`, and `lastCommandRuns` reads either command's run.
 - `browserSignIn`: Open in Browser's one-use dev-login link, `next` = route; never logged.
