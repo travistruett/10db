@@ -124,7 +124,9 @@ const projectRow = (id: string, name: string) => ({
   sandboxDocker: null,
 });
 
-describe('10db-task discovery, bundled, with no app, project or token', () => {
+// Each CLI call is a process of its own, which a loaded runner spawns slowly. A test that times out keeps
+// running, and its `close()` removes the app folder the next test is using.
+describe('10db-task discovery, bundled, with no app, project or token', { timeout: 60_000 }, () => {
   // Value: protects=an agent can learn the installed CLI's commands and version offline; fails_when=help
   // needs the app, drops a registered command, or states a wrong signature or version; why_new=the CLI is
   // the contract every agent session reads before it acts, and no test ran it without a daemon;
@@ -353,8 +355,7 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
     } finally {
       app.close();
     }
-    // A process for each row, which a loaded runner spawns slowly.
-  }, 60_000);
+  });
 
   // Value: protects=a harness reads one project's night without another's data; fails_when=a repeated
   // date is silently resolved, a scoped read writes, or it prints another project's or machine-wide
@@ -709,7 +710,7 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
     } finally {
       app.close();
     }
-  }, 60_000);
+  });
 
   // Value: protects=a name the CLI lacks fails loudly; fails_when=an Object property name such as
   // `constructor` runs and exits 0, or unknown help exits 0; why_new=escaped bug: the registry lookup
