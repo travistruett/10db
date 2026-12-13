@@ -246,6 +246,8 @@ import type {
   TopicSource,
   TopicState,
   ResearchProjects,
+  ReplayDecision,
+  ReplayQuestion,
 } from '@10db/contracts';
 import { ConversationItemKind, EventType, USAGE_HANDOFF_AT } from '@10db/contracts';
 import { sql } from 'drizzle-orm';
@@ -1960,6 +1962,13 @@ export const judgeCalls = sqliteTable(
     precedentId: text('precedent_id').$type<TrustPrecedentId>(),
     /** The program the shell call runs (`trust/program-key.ts`); null for a call with no key. */
     programKey: text('program_key'),
+    /**
+     * The question as it was asked, so another model can be asked it again; null for a decision no replay
+     * scores, and once the call's input is cleared.
+     */
+    asked: text('asked', { mode: 'json' }).$type<ReplayQuestion>(),
+    /** The Inbox item the question was about, so what the builder did with it is found; null when none. */
+    subject: text('subject').$type<InboxItemId>(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1968,6 +1977,27 @@ export const judgeCalls = sqliteTable(
       .on(t.precedentId, t.createdAt)
       .where(sql`precedent_id IS NOT NULL`),
   ],
+);
+
+/** How a model did on one decision's logged calls in the builder's latest replay of it. */
+export const judgeReplays = sqliteTable(
+  'judge_replays',
+  {
+    decision: text('decision').$type<ReplayDecision>().notNull(),
+    model: text('model').notNull(),
+    name: text('name').notNull(),
+    ranAt: text('ran_at').notNull(),
+    sent: integer('sent').notNull(),
+    answered: integer('answered').notNull(),
+    scored: integer('scored').notNull(),
+    agreed: integer('agreed').notNull(),
+    /** What the answered calls that reported a cost cost together, and how many reported one. */
+    costUsd: real('cost_usd').notNull(),
+    costed: integer('costed').notNull(),
+    /** The answered calls' waits together. */
+    latencyMs: integer('latency_ms').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.decision, t.model] })],
 );
 
 // --- Shape (~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §13) ----------------

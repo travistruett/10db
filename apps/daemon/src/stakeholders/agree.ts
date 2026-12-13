@@ -134,6 +134,7 @@ export async function settleConversation(deps: AgreeDeps, c: Conversation): Prom
     try {
       const answer = await deps.judge.choose({
         decision: JudgeDecision.ThreadAnswer,
+        subject: card.id,
         state: JSON.stringify({
           question: card.title,
           options: options.map((o, i) => ({ letter: letters[i], label: o.label })),

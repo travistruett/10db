@@ -7,7 +7,7 @@ import {
   type TendbDatabase,
   type WriteContext,
 } from '@10db/db';
-import { JUDGE_INPUT_RETENTION_MS, JUDGE_LOG_RETENTION_MS } from '../judge';
+import { inputKeptSince, JUDGE_LOG_RETENTION_MS } from '../judge';
 import type { Logger } from '../log';
 
 /** Calls cleared or deleted in one write: the daemon's thread is held for a few milliseconds, not a prune. */
@@ -65,9 +65,9 @@ export function createJudgeLogRetention(deps: JudgeLogRetentionDeps): JudgeLogRe
 
   const prune = async (): Promise<void> => {
     const startedAt = performance.now();
-    const now = deps.now().getTime();
-    const clearBefore = new Date(now - JUDGE_INPUT_RETENTION_MS).toISOString();
-    const deleteBefore = new Date(now - JUDGE_LOG_RETENTION_MS).toISOString();
+    const now = deps.now();
+    const clearBefore = inputKeptSince(now);
+    const deleteBefore = new Date(now.getTime() - JUDGE_LOG_RETENTION_MS).toISOString();
     let after: string | null = null;
     const cleared = await inBatches(() => {
       const progress = deps.write((ctx) =>

@@ -171,6 +171,10 @@ import type {
   JudgeCallsPageDto,
   JudgeCallsPageQuery,
   JudgeConfigPatch,
+  JudgeReplayPreviewDto,
+  JudgeReplayPreviewQuery,
+  JudgeReplayRequest,
+  JudgeReplaysDto,
   JudgeStatusDto,
   JudgeTestResultDto,
   KeepAwakeMode,
@@ -490,6 +494,11 @@ export interface ApiServices extends PlanRecordServices {
   judgeDecisionStats(): DecisionStatsListDto;
   /** OpenRouter's decision models; ConflictError with the judge off, UpstreamError when OpenRouter can't be read. */
   listDecisionModels(): Promise<DecisionModelListDto>;
+  /** What a replay of one decision's logged calls would send, and to whom. */
+  previewJudgeReplay(query: JudgeReplayPreviewQuery): Promise<JudgeReplayPreviewDto>;
+  /** Starts a replay behind the call; ConflictError while one runs or when none can. */
+  startJudgeReplay(request: JudgeReplayRequest): Promise<JudgeReplaysDto>;
+  listJudgeReplays(): JudgeReplaysDto;
   listProjects(): ProjectViewDto[];
   /** Projects the builder archived, for Restore. */
   listArchivedProjects(): ProjectDto[];

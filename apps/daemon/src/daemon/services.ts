@@ -223,6 +223,7 @@ import { dropPair } from '../mcp';
 import { placementAfterEdit, proposePlacement } from '../placement';
 import { chooseTaskAreas, type SizingService } from '../sizing';
 import type { Judge } from '../judge';
+import type { DecisionReplay } from '../decision-replay';
 import type { Logger } from '../log';
 import type { ApiServices, TaskLookupServices, TaskRemovalServices, TaskStarted } from '../api';
 import {
@@ -515,6 +516,7 @@ export function createServices(deps: {
   /** `TENDB_JUDGE=off` or `TENDB_BENCHMARKS=off`: OpenRouter is never read. */
   readonly openRouterOff: boolean;
   readonly judge: JudgeApiServices;
+  readonly decisionReplay: DecisionReplay;
   /** gh's login and the Sign In that changes it. */
   readonly github: GithubApiServices;
   /** People, the Slack connection, timers, routes and sends. */
@@ -1668,6 +1670,9 @@ export function createServices(deps: {
     listModelProfiles: () => listModelProfiles(db),
     patchModelProfile: (id, patch) => deps.state.write((ctx) => patchModelProfile(ctx, id, patch)),
     ...deps.judge,
+    previewJudgeReplay: (query) => deps.decisionReplay.preview(query),
+    startJudgeReplay: (request) => deps.decisionReplay.start(request),
+    listJudgeReplays: () => deps.decisionReplay.list(),
     ...deps.github,
     ...deps.stakeholders,
     ...deps.trust,

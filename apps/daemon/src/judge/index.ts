@@ -1,6 +1,7 @@
 export {
   createJudge,
   DECISIONS_ACCOUNT_WOULD_SETTLE,
+  inputKeptSince,
   JUDGE_INPUT_RETENTION_MS,
   JUDGE_LOG_RETENTION_MS,
   SESSION_JUDGE_TIMEOUT_MS,
@@ -15,6 +16,8 @@ export {
   type JudgeService,
   JudgeTestKind,
 } from './judge';
+export { askModel } from './ask';
+export { ModelApi } from './openrouter';
 export { FLOOR_BACKOFF_MS } from './backoff';
 export { fenced } from './fenced-text';
 export type { NoulQuestion } from './noul-questions';
