@@ -42,6 +42,9 @@ once each; `batch` reads the batch list, and all of its history only when the ba
 A project matches the session when the session's repo, or the main checkout behind a git worktree,
 is the project's `repoPath`.
 
+Pass a project's ID, as `context` lists it. A command that also takes a name accepts it only while one
+project has it, and `eval-run`, which costs money, takes the ID only.
+
 ## Validation
 
 `create` checks the draft against `TaskInput` in `packages/contracts/src/entities.ts` and against the

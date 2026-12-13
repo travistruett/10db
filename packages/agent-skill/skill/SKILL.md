@@ -56,7 +56,7 @@ node $T plan-import <projectId> <bundle.json> [--dry-run]  # import a planning e
 node $T hazards <projectId> [additions.json] [--dry-run]  # print hazards, or add to them (never removes)
 node $T quarantine <projectId> <2-20|off>  # only when the builder asks: set a vitest file aside in 10db's checks after N flakes
 node $T evals <projectId> [manifest.json]  # print the project's eval suites, or record an assessment's manifest
-node $T eval-run <projectId> <suiteKey> [--cap <usd>]  # start a suite's live eval on an account 10db picks (costs money)
+node $T eval-run <projectId> <suiteKey> [--cap <usd>]  # start a suite's live eval on an account 10db picks (costs money); exact project ID only, never a name
 node $T eval-runs <projectId> [suiteKey]  # a project's live runs: state, exit, spend against the cap, output tail
 node $T knowledge <projectId> [--q <text>] [--kind ...] [--scope ...] [--shelf current|past|all] [--page <n>]
 node $T decision <projectId> <decision.json> [--dry-run]   # record a decision
