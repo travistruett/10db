@@ -74,8 +74,8 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   the same memo, deadline and end signal: it runs the copy's saved dev login and keeps nothing, so every relaunch
   runs it again. The login runs only on proof that the runtime's own launch serves the leased address: the
   address must give a pin (`signedInPin`) on `runtimeApp.port`, and `held` (a fresh pinned port owner each
-  time, so no kept verdict stands in for a reading) must say owned before the command runs and again before
-  its state is answered; otherwise it answers `APP_NOT_HELD_PROBLEM` and the browser launches unsigned with
+  time, so no kept verdict stands in for a reading) must say owned before the command runs, again before
+  its state is answered, and once more before that state seeds a browser (a sign-in can outlast a call's wait); otherwise it answers `APP_NOT_HELD_PROBLEM` and the browser launches unsigned with
   "10db no longer holds the copy's app", so proof of the copy alone never runs a login. A retired copy is refused
   before and after the run ("The copy is gone"), and a changed login command aborts the run or discards its answer.
   Signed in, the browser is pinned to the leased origin (`SignedInPin`: host as written, port and scheme):

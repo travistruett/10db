@@ -271,10 +271,17 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
     { kind: 'failed', problem: 'The dev login command failed (exit 1)' },
   ];
   const asked: { site: LaneCopySite; signal: AbortSignal }[] = [];
+  // When set, the next held ask answers only once the test releases it.
+  let later: Promise<LaneSignIn> | null = null;
   const { seeded, session, openFor } = startBrowsers(async (_projectId, site, held, signal) => {
     asked.push({ site, signal });
     // As pictures does: no login runs for an app the runtime's launch does not serve.
     if (!(await held())) return { kind: 'failed', problem: APP_NOT_HELD_PROBLEM };
+    if (later !== null) {
+      const released = later;
+      later = null;
+      return released;
+    }
     const answer = answers.shift();
     // The last ask never answers: only the session's end stops it.
     return (
@@ -364,13 +371,31 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
   }
   expect(seeded).toHaveLength(5);
 
+  // A sign-in that outlasts a call's wait and settles after the runtime's ledger empties hands its state to
+  // no browser: the next call launches unsigned and says why.
+  let release: (answer: LaneSignIn) => void = () => undefined;
+  later = new Promise<LaneSignIn>((resolve) => {
+    release = resolve;
+  });
+  const late = openFor(copySession());
+  await expect(late.run({ url: url(b.port) })).resolves.toMatch(/signing the browser in/);
+  runtimeAppOn(b.port, []);
+  release({ kind: 'signed-in', state: SIGNED_IN });
+  expect(await late.run({ url: url(a.port) })).toMatchObject({
+    page: { status: 200 },
+    notes: expect.arrayContaining([notHeld]) as unknown,
+  });
+  expect(seeded).toHaveLength(6);
+  expect(seeded.at(-1)).toBeUndefined();
+  expect(b.requests).toEqual(['/']);
+
   // A session that ends while its sign-in runs stops it, and no browser launches for it.
   const pending = copySession();
   const call = openFor(pending).run({ url: url(b.port) });
   await expect(call).resolves.toMatch(/signing the browser in/);
   await browsers.end(pending.sessionId);
   expect(asked.at(-1)?.signal.aborted).toBe(true);
-  expect(seeded).toHaveLength(5);
+  expect(seeded).toHaveLength(6);
 });
 
 it('a session ends at once while the browser is still downloading', async () => {

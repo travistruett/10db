@@ -392,10 +392,13 @@ async function serverChild(env: Record<string, string>): Promise<{
     const http = require('node:http');
     let hits = 0;
     let cookies = 0;
+    let logins = 0;
     const other = 'http://127.0.0.1:' + process.env.OTHER_PORT;
     const server = http.createServer((req, res) => {
       if (req.url === '/count') { res.end(String(hits)); return; }
       if (req.url === '/cookies') { res.end(String(cookies)); return; }
+      if (req.url === '/logins') { res.end(String(logins)); return; }
+      if (req.url === '/login') { logins += 1; res.end('signed in'); return; }
       hits += 1;
       if (req.headers.cookie !== undefined) cookies += 1;
       if (req.url === '/redirect') {
@@ -1130,10 +1133,15 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       launches: createBrowserLaunches(),
       build: { ready: () => Promise.resolve(exe), fetching: () => false },
       launch: launchPlaywrightDriver,
-      copySignIn: async (_projectId, _site, held) =>
-        (await held())
+      // As the exchange does: a login runs only on proof the runtime serves the app, and its state is
+      // answered only on that proof again.
+      copySignIn: async (_projectId, _site, held) => {
+        if (!(await held())) return { kind: 'failed', problem: APP_NOT_HELD_PROBLEM };
+        await (await fetch(`http://127.0.0.1:${String(own.port)}/login`)).text();
+        return (await held())
           ? { kind: 'signed-in', state }
-          : { kind: 'failed', problem: APP_NOT_HELD_PROBLEM },
+          : { kind: 'failed', problem: APP_NOT_HELD_PROBLEM };
+      },
       readers: systemPortReaders(
         process.env['HOME'] ?? '',
         process.env,
@@ -1171,18 +1179,32 @@ describe.skipIf(!live)('the pinned browser, live', () => {
         appUrl: AppUrl.parse(`http://127.0.0.1:${String(own.port)}`),
         copy: { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: copy, appUrl: null },
       },
-      members: () => [{ pid: other.pid, startedAt: otherRow.startedAt, pgid: otherRow.pgid }],
+      // The lane's own ledger names both servers: unsigned, it could reach either.
+      members: () =>
+        [ownRow, otherRow].map(({ pid, startedAt, pgid }) => ({ pid, startedAt, pgid })),
     };
     const call = <T>(fn: Parameters<typeof browsers.use<T>>[2]) =>
       browsers.use(session, AbortSignal.timeout(55_000), fn);
+    // A launch whose sign-in outlasts the call's short wait answers "signing in"; the next call joins it.
     const open = (url: string) =>
-      call((driver, _proxy, notes) =>
-        driver
-          .open(url, undefined, new AbortController().signal)
-          .then((answer) => ({ ...answer, notes: [...notes, ...answer.notes] })),
-      );
+      waitForAsync(async () => {
+        try {
+          return await call((driver, _proxy, notes) =>
+            driver
+              .open(url, undefined, new AbortController().signal)
+              .then((answer) => ({ ...answer, notes: [...notes, ...answer.notes] })),
+          );
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('signing the browser in')) {
+            return undefined;
+          }
+          throw error;
+        }
+      }, 30_000);
     const sawCookie = async (port: number) =>
       Number(await (await fetch(`http://127.0.0.1:${String(port)}/cookies`)).text());
+    const logins = async () =>
+      Number(await (await fetch(`http://127.0.0.1:${String(own.port)}/logins`)).text());
     const ownUrl = `http://127.0.0.1:${String(own.port)}`;
     try {
       // Signed in: the copy's app is sent the session.
@@ -1209,6 +1231,30 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       expect(renamed.page?.title).not.toBe('A page');
       expect(await hits(other.port)).toBe(0);
       expect(await sawCookie(other.port)).toBe(0);
+      expect(await logins()).toBe(1);
+
+      // The runtime retires the app while its server still answers and the lane could reach it: the
+      // signed-in browser sends it nothing more, and its relaunch runs no login and carries no session.
+      const ownHits = await hits(own.port);
+      const ownCookies = await sawCookie(own.port);
+      writeFileSync(
+        ledgerPath,
+        JSON.stringify({ version: 1, kind: 'preview', daemonGroup: null, members: [] }),
+        { mode: 0o600 },
+      );
+      const retired = await open(`${ownUrl}/`);
+      expect(retired.page?.title).not.toBe('A page');
+      expect(await hits(own.port)).toBe(ownHits);
+      const relaunched = await open(`${ownUrl}/`);
+      expect(relaunched.notes).toEqual(
+        expect.arrayContaining([
+          "the copy's app stopped or changed, so the signed-in browser was closed and its cookies were cleared",
+          `10db could not sign this browser in: ${APP_NOT_HELD_PROBLEM}`,
+        ]),
+      );
+      expect(relaunched.page?.title).toBe('A page');
+      expect(await sawCookie(own.port)).toBe(ownCookies);
+      expect(await logins()).toBe(1);
     } finally {
       await browsers.close();
       own.child.kill();

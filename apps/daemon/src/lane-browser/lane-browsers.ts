@@ -235,10 +235,15 @@ export function createLaneBrowsers(deps: {
     const copySite = session.copySignIn;
     const runtimeApp = session.runtimeApp;
     const copySignIn = deps.copySignIn;
-    let app: { readonly appUrl: string; readonly pin: SignedInPin | null };
+    let app: {
+      readonly appUrl: string;
+      readonly pin: SignedInPin | null;
+      /** In a copy, the proof read again before a settled sign-in's state seeds a browser. */
+      readonly held: (() => Promise<boolean>) | null;
+    };
     let start: () => Promise<LaneSignIn>;
     if (builderApp !== null && signIn !== undefined) {
-      app = { appUrl: builderApp.appUrl, pin: null };
+      app = { appUrl: builderApp.appUrl, pin: null, held: null };
       start = () => signIn(session.projectId, entry.end.signal);
     } else if (
       builderApp === null &&
@@ -255,7 +260,7 @@ export function createLaneBrowsers(deps: {
       // compose stack and a kept verdict never stand in for the runtime's launch.
       const held = async (): Promise<boolean> =>
         (await ownerFor(session, ledgerRoot, pin).check(pin.port)).kind === 'owned';
-      app = { appUrl: copySite.appUrl, pin };
+      app = { appUrl: copySite.appUrl, pin, held };
       start = () => copySignIn(session.projectId, copySite, held, entry.end.signal);
     } else return unsigned;
     entry.signingIn ??= start().catch((): LaneSignIn => ({
@@ -285,6 +290,11 @@ export function createLaneBrowsers(deps: {
     const inCopy = app.pin !== null;
     switch (result.kind) {
       case 'signed-in':
+        // A settled sign-in may have waited past a call: its state is handed over only while the runtime
+        // still serves the app, read afresh now.
+        if (app.held !== null && !(await app.held().catch(() => false))) {
+          return { ...unsigned, note: `${COULD_NOT_SIGN_IN}${APP_NOT_HELD_PROBLEM}` };
+        }
         return {
           state: result.state,
           note: inCopy
