@@ -34,6 +34,7 @@ import {
   markSent,
   newThreadsSince,
   openSends,
+  overrideRouteCalls,
   sendForCard,
   sendingSends,
   sendSummary,
@@ -673,6 +674,10 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
           routedBy: RoutedBy.Builder,
           suggestion: null,
         });
+        const rerouted =
+          people.length !== card.assignees.length ||
+          people.some((p) => !card.assignees.includes(p.handle));
+        if (rerouted) overrideRouteCalls(ctx, cardId);
         const old = sendForCard(ctx.tx, cardId);
         if (old?.state === 'draft') dropDraft(ctx, old.id);
         return draftFor(ctx, routed, {
@@ -694,6 +699,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
       if (!found) throw new ConflictError('There is nothing to take back');
       state.write((ctx) => {
         toBuilder(ctx, cardId);
+        overrideRouteCalls(ctx, cardId);
         if (found.state === 'draft') closeSend(ctx, found.id, 'taken_back');
       });
       // A post still in flight is closed, and the line said, once it lands (`landed`).

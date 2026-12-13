@@ -128,6 +128,7 @@ export * from './settings';
 export * from './stock-hazards';
 export * from './judge-calls';
 export * from './judge-call-stats';
+export * from './judge-replays';
 export * from './judge-config';
 export * from './small-proposal-limit';
 export * from './trust-grants';

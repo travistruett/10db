@@ -82,6 +82,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"linear","kind":"card","label":"Status Convention"},
   {"section":"linear","kind":"row","label":"Keep Issues Updated","description":"A task made from a Linear issue comments on it and moves its status."},
   {"section":"linear","kind":"row","label":"Update Note","description":"How the updates should read."},
+  {"section":"models","kind":"card","label":"Agreement and Cost","description":"How often each model agreed with what happened, on your own decisions. A ring marks the current model."},
   {"section":"models","kind":"card","label":"Decision Models","description":"Every model the account can run a decision on."},
   {"section":"models","kind":"card","label":"Intelligence and Cost"},
   {"section":"models","kind":"card","label":"Language Models"},

@@ -87,6 +87,9 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /judge/calls/page',
   'GET /judge/decisions',
   'GET /judge/models',
+  'GET /judge/replay',
+  'POST /judge/replay',
+  'GET /judge/replays',
   // A project's trust, its production systems, its repository's MCP servers and its standing grants.
   'GET /projects/:projectId/trust',
   'PUT /projects/:projectId/trust',

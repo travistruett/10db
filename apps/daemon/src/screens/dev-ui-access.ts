@@ -87,6 +87,8 @@ export const DEV_UI_READS: readonly string[] = [
   '/judge/calls',
   '/judge/calls/page',
   '/judge/decisions',
+  '/judge/replay',
+  '/judge/replays',
   '/rules/stats',
   '/judge/models',
   '/benchmarks/status',

@@ -10,6 +10,8 @@ export { createSlackConnections, type SlackConnections } from './slack-connectio
 export { recordBot } from './send-returns';
 export { createTimerWatch, type TimerWatch } from './timer-watch';
 export { routedAway } from './routed-away';
+export { stakeholderOptions } from './compose';
+export { OPTION_LETTERS } from './letters';
 export {
   boundTeam,
   cleanUpSlackSignIns,

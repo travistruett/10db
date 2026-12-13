@@ -2,11 +2,15 @@ import {
   DecisionModelListDto,
   DecisionStatsListDto,
   JudgeCallsPageDto,
+  JudgeReplayPreviewDto,
+  JudgeReplaysDto,
   type AccountId,
   JudgeStatusDto,
   JudgeTestResultDto,
   type JudgeCallsPageQuery,
   type JudgeConfigPatch,
+  type JudgeReplayRequest,
+  type ReplayDecision,
 } from '@10db/contracts';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { readJson } from './client';
@@ -20,6 +24,9 @@ export const judgeKeys = {
   callsPage: (query: JudgeCallsPageQuery) => ['judge', 'calls', query] as const,
   decisions: ['judge', 'decisions'],
   models: ['judge', 'models'],
+  replays: ['judge', 'replays'],
+  replayPreview: (decision: ReplayDecision | null, limit: number) =>
+    ['judge', 'replay-preview', decision, limit] as const,
 } as const;
 
 /** The daemon keeps OpenRouter's list for hours; an open Settings page needn't ask it again sooner than this. */
@@ -92,6 +99,51 @@ export function usePatchJudge() {
       // A switch of account changes whose models the picker offers.
       void queryClient.invalidateQueries({ queryKey: judgeKeys.models });
       return queryClient.invalidateQueries({ queryKey: judgeKeys.status });
+    },
+  });
+}
+
+/** A run's results land model by model, without an event. */
+const REPLAY_POLL_MS = 1_000;
+
+/** Every decision's replay results, and the run in progress; polls only while one runs. */
+export function useJudgeReplays() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: judgeKeys.replays,
+    queryFn: async () => readJson(await client.judge.replays.$get(), JudgeReplaysDto),
+    refetchInterval: (query) => (query.state.data?.running ? REPLAY_POLL_MS : false),
+  });
+}
+
+/** What a replay would send; only asked for while `decision` is one a replay can score. */
+export function useReplayPreview(decision: ReplayDecision | null, limit: number) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: judgeKeys.replayPreview(decision, limit),
+    queryFn: async () => {
+      if (decision === null) throw new Error('nothing to preview');
+      return readJson(
+        await client.judge.replay.$get({ query: { decision, limit: String(limit) } }),
+        JudgeReplayPreviewDto,
+      );
+    },
+    enabled: decision !== null,
+    // The estimate shown is the cap the run is given, so it is read again each time the section opens.
+    staleTime: 0,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useStartReplay() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (request: JudgeReplayRequest) =>
+      readJson(await client.judge.replay.$post({ json: request }), JudgeReplaysDto),
+    onSuccess: (replays) => {
+      queryClient.setQueryData(judgeKeys.replays, replays);
     },
   });
 }

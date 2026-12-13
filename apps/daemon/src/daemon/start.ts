@@ -245,6 +245,7 @@ import {
   createSocketRegistry,
   createTickets,
 } from '../devices';
+import { createDecisionReplay } from '../decision-replay';
 import {
   createSharingService,
   createSharingSettings,
@@ -1347,6 +1348,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     readCredential: readJudgeCredential,
     off: opts.judgeOff === true,
     logger: logger.child({ component: 'judge' }),
+  });
+  const decisionReplay = createDecisionReplay({
+    state,
+    clock,
+    fetch: outbound,
+    models: decisionModels,
+    readCredential: readJudgeCredential,
+    off: opts.judgeOff === true,
+    logger: logger.child({ component: 'decision-replay' }),
   });
   /** The live OpenRouter accounts, the one Decisions run on first. */
   const liveOpenRouterAccounts = (): AccountId[] => {
@@ -4891,6 +4901,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       credits: creditsWatch,
       clock,
     }),
+    decisionReplay,
     stakeholders: createStakeholderApiServices({
       state,
       keychain: judgeKeychain,
@@ -5996,6 +6007,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     try {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();
+      await decisionReplay.stop();
       reviewRoad?.mailbox.stop();
       await reviewRoad?.links.stop();
       await reviewRoad?.crops.stop();

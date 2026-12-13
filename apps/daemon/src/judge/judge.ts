@@ -10,6 +10,9 @@ import {
   type AskedDecision,
   JudgeDecision,
   isAskedDecision,
+  isReplayDecision,
+  type InboxItemId,
+  type ReplayQuestion,
   type JudgeCallId,
   type JudgeConfig,
   type JudgeOutcome,
@@ -51,6 +54,10 @@ import { untilAborted } from './until-aborted';
 export const JUDGE_LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 /** A call keeps its stored input this long; the rest of its row stays for `JUDGE_LOG_RETENTION_MS`. */
 export const JUDGE_INPUT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The oldest creation time whose input is still kept at `now`: retention clears what is older. */
+export const inputKeptSince = (now: Date): string =>
+  new Date(now.getTime() - JUDGE_INPUT_RETENTION_MS).toISOString();
 /** How long a question asked in a session on the project's own account may take: a CLI start is slow. */
 export const SESSION_JUDGE_TIMEOUT_MS = 60_000;
 /** How much later a session's own deadline is than the call's, so the call's timeout is the one logged. */
@@ -116,6 +123,8 @@ export interface JudgeRequest {
   readonly taskId?: TaskId;
   /** The project the call is about, when the caller has it: only for finding its account, never logged. */
   readonly projectId?: ProjectId;
+  /** The Inbox item the question is about, logged so what the builder does with it can score the answer. */
+  readonly subject?: InboxItemId;
   readonly signal?: AbortSignal;
 }
 
@@ -374,6 +383,15 @@ function choiceOf(
     question: req.question,
     options: req.options,
     ...(req.criteria === undefined ? {} : { criteria: req.criteria }),
+  };
+}
+
+/** The choice a request asked, without what it sent about: that is the row's `state`. */
+function askedOf(req: JudgeRequest): ReplayQuestion {
+  return {
+    question: req.question,
+    options: [...req.options],
+    ...(req.criteria === undefined ? {} : { criteria: { ...req.criteria } }),
   };
 }
 
@@ -664,6 +682,9 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       readonly secondary?: boolean | undefined;
       readonly precedentId?: TrustPrecedentId | undefined;
       readonly programKey?: string | null | undefined;
+      /** The choice asked, kept with the row for a decision a replay scores. */
+      readonly asked?: ReplayQuestion | undefined;
+      readonly subject?: InboxItemId | undefined;
     },
     send: (transport: Transport) => Promise<T>,
     session: SessionQuestion<T>,
@@ -697,6 +718,8 @@ export function createJudge(deps: JudgeDeps): JudgeService {
             taskId: req.taskId ?? null,
             precedentId: fields.byPrecedent === true ? (req.precedentId ?? null) : null,
             programKey: req.programKey ?? null,
+            asked: req.asked ?? null,
+            subject: req.subject ?? null,
           }),
         );
       const fallback = (
@@ -903,6 +926,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
           req.criteria === undefined
             ? req.question
             : `${req.question}\nOptions:${optionsText(req)}`,
+        ...(isReplayDecision(req.decision) ? { asked: askedOf(req) } : {}),
       },
       (transport) => askModel({ ...transport, ...choiceOf(req) }),
       {

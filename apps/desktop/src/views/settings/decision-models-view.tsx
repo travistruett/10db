@@ -14,6 +14,7 @@ import { DecisionModelDrawer } from './decision-model-drawer';
 import { answersByModel, decisionModelSeries } from './decision-model-series';
 import { DecisionModelsChart } from './decision-models-chart';
 import { DecisionModelsTable } from './decision-models-table';
+import { ReplayChart } from './replay-chart';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { SectionHeading } from './section-heading';
 import { SettingsSectionKey } from './sections';
@@ -107,6 +108,7 @@ export function DecisionModelsView() {
               : ''}
           </Text>
         </Stack>
+        <ReplayChart currentOf={(decision) => judge.config.decisions[decision].model} />
         <Stack gap="sm">
           <SectionHeading
             title="Decision Models"

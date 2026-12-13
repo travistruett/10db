@@ -13,6 +13,7 @@ import {
   type ShapeId,
   type ShapeJudgeDecision,
   type ConversationItemId,
+  type JudgeCallId,
 } from '@10db/contracts';
 import {
   getJudgeConfig,
@@ -162,11 +163,10 @@ function truthOf(conv: Conversation, row: ShadowAnswerRow): Truth {
   return citedTruth(conv, row.messageId, QUESTION_KINDS);
 }
 
-/** Settings › Decisions: each Shape decision's shadow answers at or above its floor, and how many agreed. */
-export function shadowAgreement(db: DbReader, now: Date): ShadowAgreementDto[] {
-  const config = getJudgeConfig(db);
+/** Each conversation a shadow answer is about, read once. */
+function conversationReader(db: DbReader, now: Date): (shapeId: ShapeId) => Conversation {
   const conversations = new Map<ShapeId, Conversation>();
-  const conversation = (shapeId: ShapeId): Conversation => {
+  return (shapeId) => {
     const known = conversations.get(shapeId);
     if (known) return known;
     const shape = getShape(db, shapeId);
@@ -180,6 +180,23 @@ export function shadowAgreement(db: DbReader, now: Date): ShadowAgreementDto[] {
     conversations.set(shapeId, conv);
     return conv;
   };
+}
+
+/** What happened after each logged Shape call whose answer is known by now. */
+export function shadowTruths(db: DbReader, now: Date): ReadonlyMap<JudgeCallId, boolean> {
+  const conversation = conversationReader(db, now);
+  const truths = new Map<JudgeCallId, boolean>();
+  for (const row of listShadowAnswers(db)) {
+    const truth = truthOf(conversation(row.shapeId), row);
+    if (truth !== null) truths.set(row.judgeCallId, truth);
+  }
+  return truths;
+}
+
+/** Settings › Decisions: each Shape decision's shadow answers at or above its floor, and how many agreed. */
+export function shadowAgreement(db: DbReader, now: Date): ShadowAgreementDto[] {
+  const config = getJudgeConfig(db);
+  const conversation = conversationReader(db, now);
   const rows = listShadowAnswers(db);
   return SHAPE_JUDGE_DECISIONS.map((decision) => {
     const floor = config.decisions[decision].floor;

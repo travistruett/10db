@@ -99,6 +99,7 @@ export function createTriage(deps: TriageDeps): Triage {
     const [taskId] = targetTaskIds(state.db, card.targets);
     const answer = await deps.judge.choose({
       decision: JudgeDecision.QuestionRoute,
+      subject: card.id,
       state: stateText(card),
       question: QUESTION,
       options: before.options,
