@@ -92,7 +92,10 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   [ref=f1e2]` and no input; `browser_upload { ref: "f1e2", paths: ["fixtures/a.png"] }` answers `Node is not
   an HTMLInputElement` and touches nothing; `{ ref: "f1e2", paths: ["fixtures/a.png"], via: "chooser" }`
   attaches it. A refused path is refused before the click, so it never opens a chooser. A note saying no
-  file chooser opened means the control was not an upload trigger and nothing was sent.
+  file chooser opened means nothing was sent: the control opened no chooser within the wait, whether it is
+  not an upload trigger, its chooser is slower than the wait, or the page uses `showOpenFilePicker`. Only a
+  new document clears the block; a `browser_open` that changes only the `#fragment` keeps the old document,
+  where the late chooser could still open, so `browser_open` the URL without the fragment.
 - **Live tests** (`TENDB_LIVE_BROWSER=1`, never in CI): `pictures/browser.live.test.ts` runs a lane browser
   against two loopback servers, one in the session's ledger; `test/lane-browser-upload.live.test.ts` uploads
   through the tool in the pinned browser, both ways and the refusals, and checks the bytes its server got.

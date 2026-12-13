@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { BrowserAnswer, mintId } from '@10db/contracts';
@@ -67,7 +67,9 @@ it.skipIf(loadEnv(process.env).TENDB_LIVE_BROWSER !== '1')(
     });
     const own = (await systemProcessTable()).find((row) => row.pid === child.pid);
     if (own === undefined) throw new Error('the server child is not in the process table');
-    const copy = join(dir.path, 'copy');
+    // The real path: macOS's TMPDIR sits under /var, a link to /private/var, and the file check
+    // compares each upload's real path with the copy.
+    const copy = join(realpathSync.native(dir.path), 'copy');
     const ledgerRoot = join(dir.path, 'ledgers');
     mkdirSync(copy);
     mkdirSync(ledgerRoot);
