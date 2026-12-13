@@ -369,7 +369,7 @@ export interface McpDeps {
   /** Draws a mock-up and shoots the app for `check_design`; absent, a lane is not offered it. */
   readonly pictures?: Pick<
     Pictures,
-    'shootNow' | 'drawMockup' | 'bytesOf' | 'rehearse' | 'takeStoryNotes'
+    'shootNow' | 'drawMockup' | 'bytesOf' | 'rehearse' | 'awaitRehearsals' | 'takeStoryNotes'
   >;
   /** Serves a worktree lane's own app for one `check_design`; absent, such a lane compares by reading. */
   readonly serveWorktree?: DesignCheckDeps['serveWorktree'];
@@ -408,6 +408,10 @@ const BOTH_PAGE_ANSWERS =
 /** The setting that marks a run whose QA was asked once to correct a story that had not passed. */
 const storyAskedSetting = (workstreamId: WorkstreamId): string =>
   `story-correction.${workstreamId}`;
+
+/** A QA approval asked while a rehearsal is pending: the one correction is kept for its result. */
+const stillRehearsing = (stories: readonly string[]): string =>
+  `A story's rehearsal is still running (${stories.join('; ')}). Call complete_step again to wait for its result.`;
 
 /** The one correction a QA approval is held for; calling again records the verdict. */
 const unprovenRefusal = (stories: readonly string[]): string =>
@@ -2342,14 +2346,25 @@ export function createToolHandlers(
       ) {
         if (await needsPageStory({ db, git: deps.git }, { ...context(), workstreamId }))
           throw new InvalidError(PAGE_STORY_REFUSAL);
-        const unproven = unprovenStories(db, { task: context().task, workstreamId });
+        const run = { task: context().task, workstreamId };
         const asked = storyAskedSetting(workstreamId);
-        if (unproven.length > 0 && getAppSetting(db, asked) === undefined) {
-          // Marked before the refusal, so the next call is never held again.
-          deps.state.write((ctx) => {
-            setAppSetting(ctx, asked, true);
-          });
-          throw new InvalidError(unprovenRefusal(unproven));
+        const pending = unprovenStories(db, run);
+        if (pending.length > 0 && getAppSetting(db, asked) === undefined) {
+          const reports = listTaskPageReports(db, { taskId: run.task.id, workstreamId });
+          const rehearsed = await (deps.pictures?.awaitRehearsals(
+            reports.map((r) => r.id),
+            deps.claimWaitSliceMs ?? CLAIM_WAIT_SLICE_MS,
+          ) ?? Promise.resolve(true));
+          if (!rehearsed) throw new InvalidError(stillRehearsing(pending));
+          // Read again: the rehearsal waited for may have passed, or failed at a step.
+          const unproven = unprovenStories(db, run);
+          if (unproven.length > 0) {
+            // Marked before the refusal, so the next call is never held again.
+            deps.state.write((ctx) => {
+              setAppSetting(ctx, asked, true);
+            });
+            throw new InvalidError(unprovenRefusal(unproven));
+          }
         }
       }
       const answered = deps.state.write((ctx) => {

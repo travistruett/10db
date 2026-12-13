@@ -1457,7 +1457,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The on-demand pictures of a Design review and `check_design`, which run well after the pictures start.
   const picturesNow: Pick<
     Pictures,
-    'shootNow' | 'drawMockup' | 'bytesOf' | 'rehearse' | 'takeStoryNotes'
+    'shootNow' | 'drawMockup' | 'bytesOf' | 'rehearse' | 'awaitRehearsals' | 'takeStoryNotes'
   > = {
     shootNow: (input) =>
       pictures?.shootNow(input) ?? Promise.reject(new Error('Pictures have not started yet')),
@@ -1468,6 +1468,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     rehearse: (reportId, waitMs) =>
       pictures?.rehearse(reportId, waitMs) ??
       Promise.reject(new Error('Pictures have not started yet')),
+    // Nothing is rehearsed before pictures start, so nothing is waited for.
+    awaitRehearsals: (reportIds, waitMs) =>
+      pictures?.awaitRehearsals(reportIds, waitMs) ?? Promise.resolve(true),
     takeStoryNotes: (workstreamId) => pictures?.takeStoryNotes(workstreamId) ?? [],
   };
   let preview: Preview | null = null;

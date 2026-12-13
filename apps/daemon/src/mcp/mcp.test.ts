@@ -23,8 +23,10 @@ import {
   insertSession,
   insertTask,
   insertWorkstream,
+  keepStoryRehearsal,
   listEventsAfter,
   listInbox,
+  listTaskPageReports,
   listTasks,
   listTaskThread,
   moveTask,
@@ -57,6 +59,7 @@ import {
   PermissionChoice,
   Provider,
   QuestionCategory,
+  RehearsalOutcome,
   SkipKind,
   SkipSource,
   StepRole,
@@ -83,6 +86,7 @@ import {
 import type { Judge } from '../judge';
 import { claimedChanges, handOverEdits, ownsFolderWork } from '../runner';
 import type { DependencyChanges, MigrationsBase } from '../delivery';
+import type { Pictures } from '../pictures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createGit } from '../git';
 import { judgeToolUse, protectedPaths } from '../guard';
@@ -128,6 +132,8 @@ const awaySessions = new Map<string, AwayLane>();
 const handoffCauses = new Map<string, HandoffCause>();
 /** How long one request_claim call waits before answering "still waiting"; a test shortens it. */
 let claimWaitSliceMs = 60_000;
+/** Waits for the story rehearsals of these reports, as pictures does; a test replaces it. */
+let awaitRehearsals: Pictures['awaitRehearsals'];
 /** The handler's claim waits, which the daemon also hands the scheduler. */
 let claimWaits: ClaimWaits;
 /** Ends the daemon's subscription that drops a finished task's pending yield. */
@@ -200,6 +206,7 @@ beforeEach(async () => {
   sessionAbort = new AbortController();
   sessionStops.clear();
   claimWaitSliceMs = 60_000;
+  awaitRehearsals = () => Promise.resolve(true);
   nowMs = 0;
   repeatsTitle = null;
   judgeOff = false;
@@ -285,6 +292,15 @@ beforeEach(async () => {
     },
     startPrerequisite: (id) => {
       startedPrerequisites.push(id);
+    },
+    // No browser here, so a story is never rehearsed; only the wait for one is a test's to drive.
+    pictures: {
+      shootNow: () => Promise.reject(new Error('no browser')),
+      drawMockup: () => Promise.reject(new Error('no browser')),
+      bytesOf: () => 0,
+      rehearse: () => Promise.reject(new Error('no browser')),
+      awaitRehearsals: (reportIds, waitMs) => awaitRehearsals(reportIds, waitMs),
+      takeStoryNotes: () => [],
     },
     migrationsBase: {
       take: (id, signal) => {
@@ -1695,10 +1711,37 @@ describe('a QA step on a change that could show on a page', () => {
       ],
     });
     expect(named.text).toContain('"accepted":["/"]');
-    // No browser rehearsed it: QA is told once, so it can correct the story, and is not held after that.
-    const asked = await qa.call('complete_step', { opId: 'complete-unrehearsed', ...approve });
+    // A rehearsal still running has not spent the one correction: QA waits for its result.
+    awaitRehearsals = () => Promise.resolve(false);
+    const early = await qa.call('complete_step', { opId: 'complete-early', ...approve });
+    expect(early.isError).toBe(true);
+    expect(early.text).toContain('still running');
+    // It then fails, and that failed step is what QA is told once, so it can correct the story.
+    awaitRehearsals = () => {
+      const [report] = listTaskPageReports(base.db, {
+        taskId: qa.task.id,
+        workstreamId: qa.workstream.id,
+      });
+      if (report?.storyAt == null) throw new Error('no story was stored');
+      const { id: reportId, storyAt } = report;
+      state.write((ctx) =>
+        keepStoryRehearsal(ctx, {
+          reportId,
+          rehearsal: {
+            storyAt,
+            outcome: RehearsalOutcome.Failed,
+            steps: [{ step: 1, ok: false, landed: '/', why: null }],
+            why: null,
+            at: state.now(),
+          },
+        }),
+      );
+      return Promise.resolve(true);
+    };
+    const asked = await qa.call('complete_step', { opId: 'complete-failed', ...approve });
     expect(asked.isError).toBe(true);
-    expect(asked.text).toContain('not rehearsed');
+    expect(asked.text).toContain('failed at step 1');
+    // Asked once: the next call records.
     const approved = await qa.call('complete_step', { opId: 'complete-shown', ...approve });
     expect(approved.isError).toBe(false);
     expect(recorded()).toBe('Every criterion is met.');

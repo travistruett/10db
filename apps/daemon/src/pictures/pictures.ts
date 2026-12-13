@@ -511,6 +511,11 @@ export interface Pictures {
    * note for the task's lane (`takeStoryNotes`). Answers `not_rehearsed` with why when no run can be made.
    */
   rehearse(reportId: TaskPageReportId, waitMs: number): Promise<StoryAnswer>;
+  /**
+   * Waits for these reports' rehearsals that are queued or running: true once each has its result or was
+   * dropped, false when one is still pending after `waitMs`.
+   */
+  awaitRehearsals(reportIds: readonly TaskPageReportId[], waitMs: number): Promise<boolean>;
   /** Hands out, once each, the notes of the lane's carried rehearsals; empty when there are none. */
   takeStoryNotes(workstreamId: WorkstreamId): string[];
   /** The size of a kept picture's file by its hash; 0 when there is none. */
@@ -689,6 +694,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     carried: boolean;
     settled: boolean;
     timer: NodeJS.Timeout | undefined;
+    /** Resolved when the waiter is settled. */
+    readonly ended: PromiseWithResolvers<undefined>;
   }
   const storyWaiters = new Map<CaptureRequest, StoryWaiter>();
   /** One story of a verdict route, to replay in the route's look. */
@@ -807,6 +814,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     waiter.settled = true;
     clearTimeout(waiter.timer);
     storyWaiters.delete(request);
+    waiter.ended.resolve(undefined);
     if (!waiter.carried) {
       waiter.answer(answer);
       return;
@@ -1149,6 +1157,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         carried: false,
         settled: false,
         timer: undefined,
+        ended: Promise.withResolvers<undefined>(),
       };
       waiter.timer = setTimeout(() => {
         if (waiter.settled) return;
@@ -1163,6 +1172,25 @@ export function startPictures(deps: PicturesDeps): Pictures {
       storyWaiters.set(request, waiter);
       ask(request);
     });
+  }
+
+  async function awaitRehearsals(
+    reportIds: readonly TaskPageReportId[],
+    waitMs: number,
+  ): Promise<boolean> {
+    const pending = [...storyWaiters].flatMap(([request, waiter]) =>
+      request.reportId !== undefined && reportIds.includes(request.reportId)
+        ? [waiter.ended.promise]
+        : [],
+    );
+    if (pending.length === 0) return true;
+    const late = Promise.withResolvers<boolean>();
+    const timer = setTimeout(() => {
+      late.resolve(false);
+    }, waitMs);
+    const ended = await Promise.race([Promise.all(pending).then(() => true), late.promise]);
+    clearTimeout(timer);
+    return ended;
   }
 
   /** A waiting launch goes on once no before of its task waits or loads. */
@@ -3705,6 +3733,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       }
     },
     rehearse,
+    awaitRehearsals,
     takeStoryNotes(workstreamId) {
       const lines = storyNotes.get(workstreamId) ?? [];
       storyNotes.delete(workstreamId);

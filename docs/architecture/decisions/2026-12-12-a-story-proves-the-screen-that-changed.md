@@ -19,8 +19,9 @@ only the before.
 A QA step answers for the screen with a story, with `nothingChanged` (nothing on screen differs) or with
 `noPageStory` (it differs and no story can show it), never both of the last two. The answer counts only from an
 approved QA step that is done. When a story of the run has no passed rehearsal, the approval is refused once a
-run; the next call records the verdict. A pass's page and a task in a local copy are not rehearsed, so they are
-not held.
+run; the next call records the verdict. A rehearsal still queued or running is waited for first, so that one
+refusal names how it ended; while it is still pending the approval is refused without spending it. A pass's page
+and a task in a local copy are not rehearsed, so they are not held.
 
 What the destinations post:
 
