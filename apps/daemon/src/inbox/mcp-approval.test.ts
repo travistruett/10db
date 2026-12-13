@@ -1,13 +1,20 @@
 import {
   BuilderOwns,
+  HOOK_APPROVAL_DETAIL,
+  HookApprovalChoice,
+  HookApprovalDetail,
+  type HookReview,
   InvalidError,
   MCP_APPROVAL_DETAIL,
   type McpServerReview,
+  type ProjectId,
 } from '@10db/contracts';
 import { createTestStore, getMcpApproval, seedProject, type Store } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore } from '../events';
+import { acknowledgedHooks, hookApprovals } from '../permissions';
 import { decidedByBuilder } from './card-tier';
+import { requestHookApproval } from './hook-approval';
 import { requestMcpApproval } from './mcp-approval';
 import { createInboxService, type InboxService } from './service';
 
@@ -407,5 +414,85 @@ describe('MCP approval cards', () => {
     });
     inbox.answer(plain.id, { choice: 'approve' });
     expect(getMcpApproval(store.db, project.id, 'docs', 'c'.repeat(64))).toBeNull();
+  });
+});
+
+const hook = (n: number, overrides: Partial<HookReview> = {}): HookReview => ({
+  hash: String(n).repeat(64),
+  event: 'Stop',
+  matcher: '',
+  type: 'command',
+  shown: `echo ${String(n)}`,
+  owned: false,
+  ...overrides,
+});
+
+describe('the hook approval card', () => {
+  const approvedHashes = (projectId: ProjectId): string[] => [
+    ...hookApprovals(store.db, projectId).keys(),
+  ];
+
+  it('approves every waiting hook, only the picks it holds, or none', () => {
+    const project = seedProject(store);
+    const owned = hook(9, { event: 'PreToolUse', owned: true });
+    const hidden = hook(2, { shown: 'echo 2‮' });
+    const all = requestHookApproval(inbox, project.id, [hook(1), hidden], [owned]);
+    const escaped = String.raw`echo 2\u{202e}`;
+    expect(all.body).toContain('- Stop: echo 1');
+    expect(all.body).toContain(`- Stop: ${escaped}`);
+    expect(HookApprovalDetail.parse(all.detail?.[HOOK_APPROVAL_DETAIL]).pending[1]?.shown).toBe(
+      escaped,
+    );
+    inbox.answer(all.id, { choice: HookApprovalChoice.AllowAll });
+    expect(approvedHashes(project.id).toSorted()).toEqual([hook(1).hash, hook(2).hash]);
+    expect(hookApprovals(store.db, project.id).get(hidden.hash)?.summary).toBe(escaped);
+
+    const other = seedProject(store);
+    const some = requestHookApproval(inbox, other.id, [hook(3), hook(4)], []);
+    inbox.answer(some.id, {
+      choice: HookApprovalChoice.AllowSelected,
+      picks: [hook(4).hash, hook(5).hash, owned.hash],
+    });
+    expect(approvedHashes(other.id)).toEqual([hook(4).hash]);
+
+    const third = seedProject(store);
+    const later = requestHookApproval(inbox, third.id, [hook(6)], []);
+    inbox.answer(later.id, { choice: HookApprovalChoice.NotNow });
+    expect(approvedHashes(third.id)).toEqual([]);
+  });
+
+  it("lists hooks that can't run with nothing to approve, and records the ones the builder was told of", () => {
+    const told = (projectId: ProjectId): string[] => [...acknowledgedHooks(store.db, projectId)];
+    const formatter = hook(9, { event: 'PostToolUse', matcher: 'Edit|Write', owned: true });
+    const guard = hook(8, { event: 'PreToolUse', owned: true });
+
+    const project = seedProject(store);
+    const one = requestHookApproval(inbox, project.id, [], [formatter]);
+    expect(one.title).toBe("The repo's hook can't run in sandboxed sessions");
+    expect(one.options.map((o) => o.label)).toEqual([HookApprovalChoice.Acknowledge]);
+    expect(one.body).toContain('- PostToolUse (Edit|Write): echo 9');
+    // The same open card, rewritten for the hooks the next session found.
+    const both = requestHookApproval(inbox, project.id, [], [formatter, guard]);
+    expect(both.id).toBe(one.id);
+    expect(both.title).toBe("The repo's 2 hooks can't run in sandboxed sessions");
+    // No answer on this card runs a hook.
+    expect(() => inbox.answer(both.id, { choice: HookApprovalChoice.AllowAll })).toThrow(
+      InvalidError,
+    );
+    expect(told(project.id)).toEqual([]);
+    inbox.answer(both.id, { choice: HookApprovalChoice.Acknowledge });
+    expect(told(project.id).toSorted()).toEqual([guard.hash, formatter.hash]);
+    expect(approvedHashes(project.id)).toEqual([]);
+
+    // On a card that also asks, Not Now records nothing and an Allow answer records what it listed as left out.
+    const mixed = seedProject(store);
+    const asked = requestHookApproval(inbox, mixed.id, [hook(1)], [formatter]);
+    expect(asked.title).toBe("Run the repo's hook in this project's sessions?");
+    inbox.answer(asked.id, { choice: HookApprovalChoice.NotNow });
+    expect(told(mixed.id)).toEqual([]);
+    const again = requestHookApproval(inbox, mixed.id, [hook(1)], [formatter]);
+    inbox.answer(again.id, { choice: HookApprovalChoice.AllowSelected, picks: [] });
+    expect(told(mixed.id)).toEqual([formatter.hash]);
+    expect(approvedHashes(mixed.id)).toEqual([]);
   });
 });

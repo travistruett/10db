@@ -2,12 +2,7 @@ import { AccountId } from '@10db/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
-import {
-  accountPauseDto,
-  accountSignInDto,
-  accountUsageDto,
-  DEFAULT_ACCOUNT,
-} from '../../../test/account-fixtures';
+import { accountPauseDto, accountUsageDto, DEFAULT_ACCOUNT } from '../../../test/account-fixtures';
 import { baseHandlers, daemonUrl, renderApp, server } from '../../../test/daemon';
 import { formatMoment } from './account-pause';
 
@@ -23,9 +18,6 @@ it('shows the account’s pause with a Resume that lifts a refusal', async () =>
       resumes.push(String(params['accountId']));
       return HttpResponse.json([]);
     }),
-    http.get(daemonUrl('/accounts/:accountId/signin'), ({ params }) =>
-      HttpResponse.json(accountSignInDto({ accountId: AccountId.parse(params['accountId']) })),
-    ),
     http.get(daemonUrl('/accounts/connecting'), () => HttpResponse.json(null)),
     ...baseHandlers(),
   );

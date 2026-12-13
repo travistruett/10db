@@ -8,8 +8,9 @@ the Claude Code login you already use (`claude /login`, in `CLAUDE_CONFIG_DIR` i
 Add and manage accounts in Settings › Accounts:
 
 - **Add account** asks for a kind and a label (a metered account also takes a monthly cap). A second Claude
-  subscription shows the sign-in command for its own config directory: run it in a terminal, then press
-  **Check sign-in**. 10db shows the email it found, and **Confirm** records it as the account's identity.
+  subscription or a ChatGPT plan then has **Connect**, which signs it in through your browser into its own config
+  directory. 10db checks the identity when the sign-in finishes (**Check Sign-In** checks it again), shows the
+  email it found, and **Confirm** records it as the account's identity.
 - A keyed account (an Anthropic API key, an OpenRouter key or Bedrock on a bearer token) takes its secret in a
   password field. The secret goes to your login Keychain, never to 10db's database, and the screen forgets it as
   soon as it is sent. After a check, an API-key or Bedrock account that reports an organization can **Require** it.

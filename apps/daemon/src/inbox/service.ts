@@ -139,6 +139,7 @@ import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
 import { OUT_OF_MOVES_DETAIL, OutOfMovesDetail, OutOfMovesKind } from './out-of-moves-card';
 import { applyMcpApproval } from './mcp-approval';
+import { applyHookApproval } from './hook-approval';
 import {
   acceptPlanReview,
   declaredKinds,
@@ -1349,6 +1350,7 @@ export function createInboxService(deps: {
         if (item.kind === InboxKind.Proposal) applyProposalVerdict(ctx, updated, answer);
         if (item.kind === InboxKind.Flag) {
           applyMcpApproval(ctx, updated, answer);
+          applyHookApproval(ctx, updated, answer);
           applyGateHostChoice(ctx, updated, answer);
           applyDockerChoice(ctx, updated, answer);
           applyPassLocalhostChoice(ctx, updated, answer);

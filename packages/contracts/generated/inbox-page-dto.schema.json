@@ -614,6 +614,15 @@
                       }
                     ]
                   },
+                  "picks": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
                   "answerer": {
                     "type": "string",
                     "enum": [

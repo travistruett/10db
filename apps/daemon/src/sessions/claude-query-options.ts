@@ -48,6 +48,8 @@ export type ClaudeProfile =
       readonly transcriptDays?: number;
       /** The project's harness settings, merged into `--settings` with 10db's own keys kept; null for none. */
       readonly builderSettings: Readonly<Record<string, unknown>> | null;
+      /** The repo's approved hooks, run after the builder's when the lane is sandboxed; null for none. */
+      readonly projectHooks?: Readonly<Record<string, unknown>> | null;
       /** Env names the session sets itself (its account's, tool search, the updater switch), kept from the builder's env. */
       readonly tendbEnvNames: readonly string[];
     }
@@ -66,6 +68,8 @@ export type ClaudeProfile =
        * it then runs in auto mode. Null keeps default mode, in which a call no rule covers is carded.
        */
       readonly autoMode: ClaudeAutoModeSettings | null;
+      /** The repo's approved hooks; null for none. A Full access chat loads the repo's settings itself. */
+      readonly projectHooks?: Readonly<Record<string, unknown>> | null;
     };
 
 export type ClaudeProfileOptions = Pick<
@@ -131,6 +135,28 @@ function builderPart(
   return kept;
 }
 
+/**
+ * The `hooks` setting with the repo's approved hooks after the builder's, event by event. The events 10db
+ * owns are dropped again, whatever the approval holds.
+ */
+function withProjectHooks(
+  builderHooks: unknown,
+  projectHooks: Readonly<Record<string, unknown>> | null | undefined,
+): Record<string, unknown> | undefined {
+  const base = isRecord(builderHooks) ? builderHooks : {};
+  if (projectHooks === null || projectHooks === undefined)
+    return isRecord(builderHooks) ? { ...base } : undefined;
+  const merged: Record<string, unknown> = { ...base };
+  for (const [event, groups] of Object.entries(projectHooks)) {
+    if (OWNED_HOOKS.has(event) || !Array.isArray(groups)) continue;
+    const earlier = merged[event];
+    const before: readonly unknown[] = Array.isArray(earlier) ? earlier : [];
+    const added: readonly unknown[] = groups;
+    merged[event] = [...before, ...added];
+  }
+  return merged;
+}
+
 function laneOptions(
   profile: Extract<ClaudeProfile, { kind: 'lane' }>,
   sandbox: LaneSandboxSpec | null,
@@ -164,6 +190,11 @@ function laneOptions(
   // The builder's listing of a skill wins for that skill; every other skill keeps the setup's listing.
   const listed = builder['skillOverrides'];
   if (isRecord(listed)) builder['skillOverrides'] = { ...profile.setup.skillOverrides, ...listed };
+  // An unsandboxed lane loads the repo's settings file itself, hooks included, so only a sandboxed one adds them.
+  if (sandbox) {
+    const hooks = withProjectHooks(builder['hooks'], profile.projectHooks);
+    if (hooks !== undefined) builder['hooks'] = hooks;
+  }
   return {
     // Never 'user' or 'local': user hooks and plugins stay out (spec §3), and settings.local.json can switch billing.
     // A sandboxed session loads no settings file at all, so the repo can't loosen its sandbox or its permissions.
@@ -225,6 +256,9 @@ function exploreOptions(
   // Claude Code reads `autoMode` only from inline settings here, never the repository's.
   const autoMode = profile.autoMode === null ? {} : { autoMode: profile.autoMode };
   const listing = listingSettings(profile.setup);
+  const projectHooks = withProjectHooks(undefined, profile.projectHooks);
+  // Passed through as the lane passes the builder's settings: Claude Code validates it and reports errors.
+  const hooks: Record<string, unknown> = projectHooks === undefined ? {} : { hooks: projectHooks };
   return {
     settingSources: [],
     strictMcpConfig: true,
@@ -234,8 +268,9 @@ function exploreOptions(
           permissions: { ask: [...sandbox.askRules] },
           ...autoMode,
           ...listing,
+          ...hooks,
         }
-      : { autoCompactEnabled: true, ...autoMode, ...listing },
+      : { autoCompactEnabled: true, ...autoMode, ...listing, ...hooks },
     ...(sandbox ? { sandbox: sandbox.settings } : {}),
     systemPrompt: {
       type: 'preset',

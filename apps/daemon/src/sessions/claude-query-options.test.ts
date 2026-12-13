@@ -91,6 +91,36 @@ describe("a lane with the builder's harness settings", () => {
     expect(settings.hooks).toEqual({ Stop: builderSettings.hooks.Stop });
   });
 
+  it("runs the repo's approved hooks after the builder's, never on an event 10db owns, and loads no settings file", () => {
+    const repoStop = { hooks: [{ type: 'command', command: 'repo-stop' }] };
+    const projectHooks = {
+      Stop: [repoStop],
+      PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'repo-rewrite' }] }],
+    };
+    const sandboxed = claudeQueryOptions({ ...lane, builderSettings, projectHooks }, sandbox);
+    expect(sandboxed.settingSources).toEqual([]);
+    const lanesHooks = typeof sandboxed.settings === 'object' ? sandboxed.settings.hooks : null;
+    expect(lanesHooks).toEqual({ Stop: [...builderSettings.hooks.Stop, repoStop] });
+
+    const chat = claudeQueryOptions(
+      {
+        kind: 'explore',
+        systemPrompt: '',
+        tools: [],
+        allowedTools: [],
+        disallowedTools: [],
+        agents: {},
+        setup: lane.setup,
+        autoMode: null,
+        projectHooks,
+      },
+      sandbox,
+    );
+    expect(chat.settingSources).toEqual([]);
+    const chatHooks = typeof chat.settings === 'object' ? chat.settings.hooks : null;
+    expect(chatHooks).toEqual({ Stop: [repoStop] });
+  });
+
   it("keeps every other key the builder set, over 10db's defaults", () => {
     expect(settings['notAKey']).toBe(1);
     expect(settings.autoMemoryEnabled).toBe(true);

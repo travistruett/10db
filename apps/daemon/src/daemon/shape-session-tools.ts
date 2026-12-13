@@ -38,6 +38,7 @@ import {
 import {
   leftOutNote,
   planSessionSetup,
+  projectHooksForSession,
   readChatInstructions,
   yourMcpForSession,
 } from '../session-setup';
@@ -481,6 +482,24 @@ export function createShapePreparer(
     try {
       for (const failure of sandboxed.mcpFailures)
         flagMcpFailure(inbox, project.id, null, failure, project.repoPath);
+      // The repo's approved hooks, from the folder the session works in; the rest wait on the project's hook
+      // card. A Full access relay's Claude Code reads the settings file itself, and a session sent no repository has none.
+      const repoHooks =
+        input.relayOnly === true || input.repository === false
+          ? null
+          : projectHooksForSession({
+              db: state.db,
+              inbox,
+              projectId: project.id,
+              checkout: input.checkout ?? project.repoPath,
+              harness: input.harness,
+              onInvalid: (stored) => {
+                logger.warn(
+                  { stored },
+                  'a stored hook approvals or acknowledgements value is not a shape 10db reads',
+                );
+              },
+            });
       const broker = createPermissionBroker(
         { state, inbox, git: deps.git, logger },
         {
@@ -570,6 +589,7 @@ export function createShapePreparer(
           fileAccess: fileAccessJudge(sandboxed.fileAccess),
         },
         projectMcpServers: { ...remote, ...sandboxed.mcpServers },
+        projectHooks: repoHooks?.hooks ?? null,
         yourMcpServers: yourServers(sandboxed.yourMcpServers),
         claudeConnectors: yours.connectorsOn,
         claudeConnectorsOff: yours.connectorsOff,
@@ -595,6 +615,7 @@ export function createShapePreparer(
               ...sandboxed.setup.leftOut,
               ...yours.leftOut,
               ...(sandboxed.yourMcpLeftOut ?? []),
+              ...(repoHooks?.leftOut ?? []),
             ]),
           ]
             .filter((line) => line !== null)

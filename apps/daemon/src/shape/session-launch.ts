@@ -141,6 +141,8 @@ export interface ShapePrepared {
   /** How the PreToolUse hook judges the session's commands; present with the sandbox. */
   readonly commands?: NonNullable<ShapeAccess['commands']>;
   readonly projectMcpServers: Readonly<Record<string, SessionMcpServer>>;
+  /** The repo's hooks the builder approved, as Claude Code's `hooks` setting; absent or null for none. */
+  readonly projectHooks?: Readonly<Record<string, unknown>> | null;
   /** The builder's own approved MCP servers, planned as the session was prepared; each call is judged. */
   readonly yourMcpServers: Readonly<Record<string, YourSessionServer>>;
   /** Whether the Your MCP servers switch is on, so a plan session may take the builder's claude.ai connectors. */

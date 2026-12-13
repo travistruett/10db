@@ -48,9 +48,6 @@ function serve(): unknown[] {
     http.get(daemonUrl('/accounts/:accountId/usage'), ({ params }) =>
       HttpResponse.json(accountUsageDto({ accountId: AccountId.parse(params['accountId']) })),
     ),
-    http.get(daemonUrl('/accounts/:accountId/signin'), ({ params }) =>
-      HttpResponse.json(accountSignInDto({ accountId: AccountId.parse(params['accountId']) })),
-    ),
     ...baseHandlers(),
   );
   renderApp('/settings/accounts');
@@ -71,10 +68,9 @@ describe('AddAccountModal', () => {
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     const drawer = await screen.findByRole('dialog', { name: /Company A/ });
-    fireEvent.click(
-      await within(drawer).findByRole('button', { name: 'Sign In from Terminal Instead' }),
-    );
-    expect(await within(drawer).findByText('1. In Terminal, run')).toBeTruthy();
+    expect(await within(drawer).findByRole('button', { name: 'Connect' })).toBeTruthy();
+    expect(within(drawer).getByRole('button', { name: 'Check Sign-In' })).toBeTruthy();
+    expect(within(drawer).queryByRole('button', { name: /Terminal/ })).toBeNull();
     expect(posts).toEqual([
       { kind: 'claude_subscription', label: 'Company A', payer: '', laneCap: 4, settings: {} },
     ]);

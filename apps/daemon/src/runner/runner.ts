@@ -516,6 +516,7 @@ import {
   leftOutNote,
   loadedLine,
   planSessionSetup,
+  projectHooksForSession,
   projectInstructionsLoaded,
   yourMcpForSession,
 } from '../session-setup';
@@ -5085,11 +5086,30 @@ export function createRunner(opts: RunnerOptions): Runner {
     ];
     // A builder's skill a kind names is named only where this session loaded it, and said where not.
     const sessionSkills = loadableSkills(skills, laneSession?.setup.loaded.skills ?? []);
+    // The repo's hooks a sandboxed lane runs: the approved ones, from its own worktree. The rest wait on the
+    // project's hook card, which the lane never waits on. An unsandboxed lane loads the settings file itself.
+    const repoHooks =
+      laneSession === null
+        ? null
+        : projectHooksForSession({
+            db,
+            inbox: opts.inbox,
+            projectId: project.id,
+            checkout,
+            harness: provider,
+            onInvalid: (stored) => {
+              opts.logger.warn(
+                { stored },
+                'a stored hook approvals or acknowledgements value is not a shape 10db reads',
+              );
+            },
+          });
     const setupLeftOut = [
       ...setupPlan.leftOut,
       ...(laneSession?.setup.leftOut ?? []),
       ...kindSkillsLeftOut(sessionSkills.missing, switches),
       ...yourLeftOut,
+      ...(repoHooks?.leftOut ?? []),
     ];
     if (setupLeftOut.length > 0)
       opts.logger.info({ workstreamId: id, leftOut: setupLeftOut }, 'session setup left out');
@@ -6127,6 +6147,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               }),
         account: launch.expect,
         projectMcpServers: { ...mcpServers.remote, ...laneSession?.mcpServers },
+        projectHooks: repoHooks?.hooks ?? null,
         yourMcpServers: yourServers,
         claudeConnectors,
         claudeConnectorsOff: yours.connectorsOff,

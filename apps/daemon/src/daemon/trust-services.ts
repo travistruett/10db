@@ -32,8 +32,10 @@ import type { Judge } from '../judge';
 import {
   approveMcpServer,
   appTrustSwitches,
+  hookApprovals,
   mcpApprovals,
   projectTrustOverrides,
+  revokeHook,
   setAppTrustSwitches,
   setProjectTrustOverrides,
   trustSwitchesFor,
@@ -71,6 +73,7 @@ export type TrustServices = Pick<
   | 'approveYourMcpServer'
   | 'projectTrust'
   | 'setProjectTrust'
+  | 'revokeProjectHook'
   | 'liveSystems'
   | 'setLiveSystems'
   | 'trustGrants'
@@ -399,6 +402,14 @@ export function createTrustServices(deps: {
       connectors,
       connectorsOffInClaude: offInClaude(projectId, connectors ?? []),
       connectorsOffByRepo: connectorAccount(projectId) !== null && repoTurnsConnectorsOff(repoPath),
+      approvedHooks: [
+        ...hookApprovals(db, projectId, (stored) => {
+          deps.log.warn(
+            { projectId, stored },
+            'the stored hook approvals are not a shape 10db reads, so none holds',
+          );
+        }),
+      ].map(([hash, hook]) => ({ hash, ...hook })),
     };
   };
 
@@ -466,6 +477,12 @@ export function createTrustServices(deps: {
       deps.state.write((ctx) => {
         setProjectTrustOverrides(ctx, projectId, overrides);
       });
+      return projectTrust(projectId);
+    },
+    async revokeProjectHook(projectId, hash) {
+      getProject(db, projectId);
+      const revoked = deps.state.write((ctx) => revokeHook(ctx, projectId, hash));
+      if (!revoked) throw new NotFoundError('approved hook', hash);
       return projectTrust(projectId);
     },
     liveSystems,

@@ -22,7 +22,8 @@ const WRAP = { overflowWrap: 'anywhere' } as const;
  * memory, so a drawer opened later, in another window or after a restart shows the truth. The login is
  * written by the agent; 10db never sees it. A finished sign-in calls `onConnected`, which runs the
  * identity check. In a window showing another Mac, a ChatGPT plan's page calls back to that Mac, so
- * Connect opens nothing and the drawer says where and how to finish (`host-sign-in.tsx`).
+ * Connect opens nothing and the drawer says where and how to finish (`host-sign-in.tsx`); Claude Code
+ * opens its page on that Mac's screen, and the drawer says to finish it there.
  */
 export function ConnectAccount({
   account,
@@ -31,7 +32,7 @@ export function ConnectAccount({
 }: {
   readonly account: AccountDto;
   readonly onConnected: () => void;
-  /** Icon buttons on Connect's line, such as the Terminal steps' toggle; hidden while a sign-in waits. */
+  /** Buttons on Connect's line; hidden while a sign-in waits. */
   readonly beside?: ReactNode;
 }) {
   const queryClient = useQueryClient();
@@ -43,7 +44,10 @@ export function ConnectAccount({
   const ended = useAccountLoginEnd(account.id);
   const link = useAccountSignInLink(account.id);
   const remote = useRemoteHost();
-  const host = account.agent?.signInPage === AccountSignInPage.AppOpens ? remote : null;
+  const appOpens = account.agent?.signInPage === AccountSignInPage.AppOpens;
+  // The other Mac, when the window finishes the sign-in itself, or when the agent opens its page there.
+  const host = appOpens ? remote : null;
+  const browserOn = appOpens ? null : remote;
   const [confirming, setConfirming] = useState(false);
   // Set at the click: the mutation's own pending state is not visible to a second click in the same tick.
   const starting = useRef(false);
@@ -87,11 +91,19 @@ export function ConnectAccount({
       <Stack gap="xs" align="flex-start">
         {host === null ? (
           <Text size="sm" style={WRAP}>
-            Waiting for you to sign in in your browser. This page updates when you are done.
+            {browserOn === null
+              ? 'Waiting for you to sign in in your browser. This page updates when you are done.'
+              : `Waiting for you to sign in on ${browserOn.name}. Finish it there (Screen Sharing). This page updates when you are done.`}
           </Text>
         ) : (
           <HostCodexWaiting host={host} link={link} />
         )}
+        {appOpens ? (
+          <Text size="sm" style={WRAP}>
+            Sign-in asks which workspace to use. Pick the one whose plan should pay for this
+            account&apos;s work.
+          </Text>
+        ) : null}
         <Button
           variant="default"
           loading={stopping}
@@ -179,6 +191,11 @@ export function ConnectAccount({
         </Button>
         {beside}
       </Group>
+      {browserOn === null ? null : (
+        <Text size="sm" c="dimmed" style={WRAP}>
+          This opens a browser on {browserOn.name}. Finish it there (Screen Sharing).
+        </Text>
+      )}
       {failure === null ? null : (
         <Alert color="red" role="alert" style={WRAP}>
           {failure}
