@@ -11,7 +11,13 @@ import {
   type RequiredCheckJobDto,
 } from '@10db/contracts';
 import { z } from 'zod';
-import { BatchRunView, BatchStateView, WorkstreamView, type ProjectView } from './api-views';
+import {
+  BatchRunView,
+  BatchStateView,
+  OwnedBatchView,
+  WorkstreamView,
+  type ProjectView,
+} from './api-views';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { openCards, read } from './detail-commands';
@@ -47,12 +53,19 @@ const cleanOrNull = (text: string | null): string | null => (text === null ? nul
 const RunView = WorkstreamView.extend({ taskId: TaskId, state: z.enum(WorkstreamState) });
 type RunView = z.infer<typeof RunView>;
 
+const batchesPath = (projectId: string, history: boolean) =>
+  `/projects/${projectId}/batches${listReachSearch(history ? { history } : undefined)}`;
+
 const batchesOf = (deps: CommandDeps, projectId: string, history = false) =>
-  read(
-    deps,
-    `/projects/${projectId}/batches${listReachSearch(history ? { history } : undefined)}`,
-    z.array(BatchStateView),
-  );
+  read(deps, batchesPath(projectId, history), z.array(BatchStateView));
+
+/** The same list for `--runs`, refused whole when any record in it is another project's. */
+async function ownBatchesOf(deps: CommandDeps, projectId: string, history = false) {
+  const batches = await read(deps, batchesPath(projectId, history), z.array(OwnedBatchView));
+  if (batches.some((batch) => batch.projectId !== projectId))
+    throw new TendbError('10db answered with a batch of another project; nothing is printed.');
+  return batches;
+}
 
 const names = (jobs: readonly RequiredCheckJobDto[]): string[] => jobs.map((job) => job.name);
 
@@ -181,7 +194,7 @@ function print(deps: CommandDeps, project: ProjectView, body: object, limits = L
 
 /**
  * One batch's runs, ended ones included, however old: one read, and all of them this batch's and this
- * project's, or none.
+ * project's and each listed once, or none.
  */
 async function runsOfBatch(deps: CommandDeps, projectId: string, batchId: BatchId) {
   let raw: unknown;
@@ -199,6 +212,9 @@ async function runsOfBatch(deps: CommandDeps, projectId: string, batchId: BatchI
     throw new TendbError(
       '10db answered with runs of another batch or project; nothing is printed.',
     );
+  // One run listed twice contradicts itself, whatever each row says of it.
+  if (new Set(runs.data.map((run) => run.id)).size !== runs.data.length)
+    throw new TendbError('10db answered with the same run more than once; nothing is printed.');
   return runs.data.map((run) => ({
     ...runOf(run),
     attempt: run.attempt,
@@ -255,11 +271,12 @@ export async function batchCommand(args: readonly string[], deps: CommandDeps): 
     throw new TendbError(`usage: ${BATCH_USAGE} (bat_…)`);
   const project = await onlyProjectByRef(deps, ref);
   const byId = (b: BatchStateView) => b.id === id.data;
-  let batches = await batchesOf(deps, project.id);
+  const readBatches = flag === undefined ? batchesOf : ownBatchesOf;
+  let batches: BatchStateView[] = await readBatches(deps, project.id);
   const listed = batches.find(byId);
   // An old finished batch is in no default list, and a merged or closed one listed for a recent fix
   // comes without its older fixes: only these read all of history.
-  if (!listed || mayLackFixes(listed, batches)) batches = await batchesOf(deps, project.id, true);
+  if (!listed || mayLackFixes(listed, batches)) batches = await readBatches(deps, project.id, true);
   const batch = batches.find(byId);
   if (!batch)
     throw new TendbError(

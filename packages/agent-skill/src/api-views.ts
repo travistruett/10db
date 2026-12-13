@@ -320,6 +320,9 @@ export const BatchStateView = BatchDto.pick({
 });
 export type BatchStateView = z.infer<typeof BatchStateView>;
 
+/** What `batch --runs` reads of a batch: it also says whose it is, so no join takes another project's. */
+export const OwnedBatchView = BatchStateView.extend({ projectId: BatchDto.shape.projectId });
+
 /** What `GET /status` answers: the holds shown now and how busy the Mac is. */
 export const StatusView = z.looseObject({
   lines: z

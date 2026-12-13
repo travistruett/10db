@@ -33,6 +33,7 @@ const project = {
 
 const batch = {
   id: BATCH,
+  projectId: PROJECT,
   title: 'Followed',
   state: 'OPEN',
   branch: null,
@@ -69,20 +70,29 @@ const run = {
   updatedAt: AT,
 };
 
-/** Runs `batch --runs` against an app whose run list answers `body`; what it printed, or the error's words. */
-async function runsWith(body: string) {
+/** What the batch list answers: its default form, and with all of history. */
+interface Lists {
+  readonly recent: object[];
+  readonly history?: object[];
+}
+
+/**
+ * Runs `batch --runs` against an app whose run list answers `body` and batch list `lists`; what it printed,
+ * or the error's words.
+ */
+async function runsWith(body: string, lists: Lists = { recent: [batch] }) {
   const lines: string[] = [];
-  const answers = (path: string) =>
-    path === '/projects'
+  const answers = ({ pathname, searchParams }: URL) =>
+    pathname === '/projects'
       ? JSON.stringify([project])
-      : path === '/workstreams'
+      : pathname === '/workstreams'
         ? body
-        : JSON.stringify([batch]);
+        : JSON.stringify(searchParams.has('history') ? (lists.history ?? []) : lists.recent);
   const deps: CommandDeps = {
     // The network is the boundary: a fake fetch stands in for the app.
     api: httpApi({ base: 'http://127.0.0.1:1', token: 't' }, null, (input) => {
-      const { pathname } = new URL(new Request(input).url);
-      return Promise.resolve(new Response(answers(pathname), { status: 200 }));
+      const url = new URL(new Request(input).url);
+      return Promise.resolve(new Response(answers(url), { status: 200 }));
     }),
     out: (line) => lines.push(line),
     cwd: '/',
@@ -102,13 +112,53 @@ async function runsWith(body: string) {
 const UNREADABLE =
   'The 10db app answered the runs in a form this skill does not read, so nothing is printed.';
 const ELSEWHERE = '10db answered with runs of another batch or project; nothing is printed.';
+const FOREIGN_BATCH = '10db answered with a batch of another project; nothing is printed.';
+const TWICE = '10db answered with the same run more than once; nothing is printed.';
+
+const ROOT = mintId('Batch');
+const foreign = (record: object) => ({
+  ...record,
+  projectId: mintId('Project'),
+  title: PRIVATE,
+});
 
 describe('batch --runs', () => {
-  // Value: protects=a run list is printed only when it reads whole and every run is of the confirmed batch and
-  // project; fails_when=a stray, half-shaped or cut-off answer prints a list, or its text reaches the agent;
-  // why_new=project scoping at the skill's boundary (permissions, core); no_claim=a list that reads is complete;
-  // agent-skill-overview.test.ts covers that against the daemon.
-  const rows: { name: string; body: string; error: string }[] = [
+  // Value: protects=a run list is printed only when it reads whole, names each run once, and every run and
+  // batch record is of the confirmed batch and project; fails_when=a stray, repeated, half-shaped or cut-off
+  // answer prints a list, or its text reaches the agent; why_new=project scoping at the skill's boundary
+  // (permissions, core); no_claim=a list that reads is complete; agent-skill-overview.test.ts covers that,
+  // and repeated tasks and an empty list, against the daemon.
+  const rows: { name: string; body: string; lists?: Lists; error: string }[] = [
+    {
+      name: "a batch labelled as another project's",
+      body: JSON.stringify([run]),
+      lists: { recent: [foreign(batch)] },
+      error: FOREIGN_BATCH,
+    },
+    {
+      name: "another project's root batch",
+      body: JSON.stringify([run]),
+      lists: { recent: [{ ...batch, ciFixOf: ROOT }, foreign({ ...batch, id: ROOT })] },
+      error: FOREIGN_BATCH,
+    },
+    {
+      name: "another project's fix batch",
+      body: JSON.stringify([run]),
+      lists: { recent: [batch, foreign({ ...batch, id: ROOT, ciFixOf: BATCH })] },
+      error: FOREIGN_BATCH,
+    },
+    {
+      name: "another project's batch found only in history",
+      body: JSON.stringify([run]),
+      lists: { recent: [], history: [foreign(batch)] },
+      error: FOREIGN_BATCH,
+    },
+    { name: 'a run listed twice', body: JSON.stringify([run, run]), error: TWICE },
+    {
+      name: 'one run ID under two tasks',
+      body: JSON.stringify([run, { ...run, taskId: mintId('Task'), state: 'DONE' }]),
+      error: TWICE,
+    },
     {
       name: "another batch's run",
       body: JSON.stringify([run, { ...run, batchId: mintId('Batch') }]),
@@ -132,7 +182,7 @@ describe('batch --runs', () => {
     { name: 'no list', body: JSON.stringify({ runs: [] }), error: UNREADABLE },
     { name: 'a cut-off answer', body: JSON.stringify([run]).slice(0, -1), error: UNREADABLE },
   ];
-  it.each(rows)('answers $name in fixed words and prints nothing', async ({ body, error }) => {
-    expect(await runsWith(body)).toEqual({ error, out: '' });
+  it.each(rows)('answers $name in fixed words and prints nothing', async (row) => {
+    expect(await runsWith(row.body, row.lists)).toEqual({ error: row.error, out: '' });
   });
 });

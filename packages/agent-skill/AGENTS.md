@@ -42,7 +42,8 @@ API.
   stored pull request and required checks, never from a notice or a batch's state. Machine paths in the daemon's
   free text are replaced. A name two projects share is refused. Both behave the same on every provider.
   `batch --runs` asks `GET /workstreams?batchId=` only after the project is known to have the batch, and prints
-  nothing unless every run reads whole and is of that batch and project.
+  nothing unless every batch record read is that project's, and every run reads whole, is of that batch and
+  project and has an ID no other row has. A task may have several runs.
 - `report --project <ref> --json` (`src/report-command.ts`) narrows the machine-wide `GET /night-report` to one
   project in the CLI, and never sends `save`. It prints only the fields `ScopedFigures` names: a report field that
   can carry another project, a title, a card or free text stays out. It refuses a repeated or unknown flag before
