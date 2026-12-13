@@ -54,6 +54,7 @@ import { linkedCommand } from './linked-command';
 import { batchCommand, overviewCommand } from './overview-commands';
 import { pagesCommand } from './pages-command';
 import { picturesCommand } from './pictures-command';
+import { printProjectApp } from './project-app-command';
 import { onlyProjectByRef } from './project-ref';
 import { readJson } from './read-json';
 import {
@@ -370,7 +371,9 @@ function landingLabel(p: ProjectView): string {
 }
 
 /** A project's settings as the builder sees them in Settings, for verifying a setup. Reads only. */
-const projectSettings: Command = async ([ref], deps) => {
+const projectSettings: Command = async (args, deps) => {
+  if (args.includes('--app')) return printProjectApp(args, deps);
+  const [ref] = args;
   if (!ref) throw new TendbError(`usage: ${usageOf('project')}`);
   const p = await onlyProjectByRef(deps, ref);
   const accounts = await accountsOf(deps);
