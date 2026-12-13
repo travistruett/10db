@@ -295,14 +295,16 @@ export const SPECS = table({
     ],
   },
   report: {
-    args: '[--since <date>] [--until <date>] [--save]',
+    args: '[--since <date>] [--until <date>] [--save | --project <projectId|name> --json]',
     effect: Effect.Conditional,
-    summary: 'the night report, as Markdown',
+    summary: "the night report, as Markdown, or one project's figures as JSON",
     writesWhen: '--save is given',
     options: [
       ['--since <date>', 'the first day of the range'],
       ['--until <date>', 'the last day of the range, included'],
       ['--save', 'also have the daemon write the report to a file'],
+      ['--project <projectId|name>', 'only this project, with --json; reads only'],
+      ['--json', 'the figures of the --project as one JSON object'],
     ],
   },
 });

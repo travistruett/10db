@@ -36,6 +36,7 @@ node $T batch <projectId|name> <batchId> # one batch, however old, as JSON: PR, 
 node $T retry <workstreamId> [note]      # retry a failed run; the note says what changed
 node $T status [--json]                  # what holds new work (load, disk, memory, lanes, drain) and why
 node $T report [--since <date>] [--until <date>] [--save]  # the night report: verified landings per root outcome, cost, binding constraint
+node $T report --project <projectId|name> --json [--since <date>] [--until <date>]  # one project's figures only, as JSON; reads only
 node $T move <taskId> <column name|state>  # move a card to a column; `state` returns it to its state's
                                          #   column (unparks it from Icebox)
 node $T close <taskId> [--release-dependents]   # close a failed task, or one a pass left behind
@@ -88,14 +89,19 @@ Ask before you rely on a command: the installed skill may be older than what you
     "commands": [
       {
         "name": "report",
-        "usage": "report [--since <date>] [--until <date>] [--save]",
+        "usage": "report [--since <date>] [--until <date>] [--save | --project <projectId|name> --json]",
         "effect": "conditional",
         "writesWhen": "--save is given",
-        "summary": "the night report, as Markdown",
+        "summary": "the night report, as Markdown, or one project's figures as JSON",
         "options": [
           { "name": "--since <date>", "meaning": "the first day of the range" },
           { "name": "--until <date>", "meaning": "the last day of the range, included" },
-          { "name": "--save", "meaning": "also have the daemon write the report to a file" }
+          { "name": "--save", "meaning": "also have the daemon write the report to a file" },
+          {
+            "name": "--project <projectId|name>",
+            "meaning": "only this project, with --json; reads only"
+          },
+          { "name": "--json", "meaning": "the figures of the --project as one JSON object" }
         ],
         "aliasOf": null,
         "aliases": []
@@ -217,6 +223,17 @@ instead of guessing.
   (`gh pr checks <prUrl>`).
 
 - **Read the night report** with `report`: the last night (19:00 to 08:00 local; before 08:00, the night still running, up to now) by default, or any range (`--since 2026-11-28 --until 2026-12-05`; a date is local midnight, and `--until` includes its day). It prints Markdown: per project, verified landings per root outcome (loop-filed follow-ups are cost, not output), lead time, sessions, hand-offs by cause, check minutes, plan use, idle minutes with a free lane and eligible work and the binding constraint. `--until` alone reads the day before it. `--save` has the daemon write the file under its data directory (`night-reports/`); it also writes one each morning at 08:00, and on start when the last night's is missing.
+- **Read one project's night with `report --project <projectId|name> --json`**, instead of scraping the Markdown, which covers every project on the Mac. Use it when the user asks what landed or waited overnight in one project. In Claude Code or in Codex, run it as a shell command (Codex needs network access to localhost):
+
+  ```
+  node ~/.10db/skills/10db-task/tendb.mjs report --project widgets --json
+  node ~/.10db/skills/10db-task/tendb.mjs report --project prj_… --json --since 2026-12-12 --until 2026-12-13
+  ```
+
+  It prints one object: `format`, the window read (`since`, `until`), `generatedAt`, `limits`, `project` (`id`, `name`) and `report`. `report` holds `delivery`; `groups` (runs by harness: `claude`, `codex`, `claude+codex` or `none`); `verifiedLandings` and `unverifiedLandings` (root outcomes); `lead`; `roots` (`taskId`, `landing`, `landedAt`, `runs`, `followUpRuns`, `sessions`, `handoffs`, `checkMinutes`, plan and token use; read a title with `task <id>`); `loopFiledRuns` (follow-up cost); `checkFailures`; and `lanes` (waits and idle minutes). A zero is a measured zero and a null is not known. `report: null` means the night report has no run, root outcome or active lane for this project in the window; a project 10db doesn't know, or a name two share, exits 1 instead. It takes no `--save` and writes nothing, and each flag is given once.
+
+  A **verified landing** is about checks on the landed change: required checks or an auto-merge for a pull request, 10db's own checks for direct delivery. It does not show that the change works in production or that every criterion of a Linear issue was reviewed, and nothing is polled from GitHub for this read.
+
 - **Find a run's id** from `start` (it prints it for a direct start) or `workstreams --project <project>`. The list
   shows active runs; `--all` adds finished ones in the list's window. A run's line is its id, state, task, batch
   (`-` in direct delivery), step, failure kind and title.

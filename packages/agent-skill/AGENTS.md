@@ -35,6 +35,10 @@ API.
   each list once, never per task or run, and print only after every read answers. A check result comes from the
   stored pull request and required checks, never from a notice or a batch's state. Machine paths in the daemon's
   free text are replaced. A name two projects share is refused. Both behave the same on every provider.
+- `report --project <ref> --json` (`src/report-command.ts`) narrows the machine-wide `GET /night-report` to one
+  project in the CLI, and never sends `save`. It prints only the fields `ScopedFigures` names: a report field that
+  can carry another project, a title, a card or free text stays out. It refuses a repeated or unknown flag before
+  it calls the app. It behaves the same on every provider.
 - `pages` (`src/pages-command.ts`) judges files, routes and a proposed page with the daemon's own functions from
   `@10db/contracts` (`page-routes.ts`, `areaRolesProblem`), never a copy of them. It parses `GET /projects` with a
   view naming only what it prints, so a project's commands and account can't reach its output, and it never writes.
