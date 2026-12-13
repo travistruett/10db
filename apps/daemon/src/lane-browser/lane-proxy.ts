@@ -61,7 +61,10 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
       refused(method, target, parsed.why);
       return null;
     }
-    const verdict = await owner.check(parsed.port);
+    const verdict = await owner.check(parsed.port, {
+      host: parsed.host,
+      tunnel: method.toUpperCase() === 'CONNECT',
+    });
     if (verdict.kind === 'refused') {
       refused(method, target, verdict.why);
       return null;

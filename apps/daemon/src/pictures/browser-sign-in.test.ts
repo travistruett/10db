@@ -136,9 +136,10 @@ function taskInCopy(): { taskId: TaskId; batchId: BatchId; copy: TaskCopy } {
 
 // Value: protects=a QA lane's copy browser signs in with the copy's saved dev login, its state cut to the
 // copy app's host, with nothing written under the browser folder, no run recorded, absent and failed told
-// apart in fixed words, and a retired copy or a changed command refused; fails_when=the lane state is
-// written or recorded, cookies of another host reach the lane, a failure carries the token, or a run
-// for an old command or a gone copy seeds the browser; why_new=core: sign-in secrets and browser reach;
+// apart in fixed words, and a retired copy, a changed command or an app the runtime's launch does not
+// serve refused; fails_when=the lane state is written or recorded, cookies of another host reach the
+// lane, a failure carries the token, the login runs or answers its state on proof of the copy alone, or a
+// run for an old command or a gone copy seeds the browser; why_new=core: sign-in secrets and browser reach;
 // no_claim=the real browser honours the cookie, or the app's own login works.
 it("signs a copy's QA browser in to the copy's app and keeps nothing", async () => {
   const camera = new FakeCamera();
@@ -157,8 +158,16 @@ it("signs a copy's QA browser in to the copy's app and keeps nothing", async () 
   const { taskId, batchId, copy } = taskInCopy();
   const site = { taskId, appUrl: COPY_APP, copy };
   const signal = new AbortController().signal;
+  const held = () => Promise.resolve(true);
+  const notHeld = { kind: 'failed', problem: "10db no longer holds the copy's app" };
 
-  expect(await service.laneCopySignIn(h.project.id, site, signal)).toEqual({
+  // An app the runtime's launch does not serve gets no login: the command never runs, though the copy stands.
+  expect(
+    await service.laneCopySignIn(h.project.id, site, () => Promise.resolve(false), signal),
+  ).toEqual(notHeld);
+  expect(camera.signIns).toEqual([]);
+
+  expect(await service.laneCopySignIn(h.project.id, site, held, signal)).toEqual({
     kind: 'signed-in',
     state: {
       cookies: [{ ...COOKIE, domain: '127.0.0.1' }],
@@ -166,6 +175,18 @@ it("signs a copy's QA browser in to the copy's app and keeps nothing", async () 
     },
   });
   expect(camera.signIns).toEqual([`${COPY_APP}/login?t=secret`]);
+
+  // An app that stopped or changed hands while the login ran: its state is handed to nobody.
+  const answers = [true, false];
+  expect(
+    await service.laneCopySignIn(
+      h.project.id,
+      site,
+      () => Promise.resolve(answers.shift() ?? false),
+      signal,
+    ),
+  ).toEqual(notHeld);
+  expect(camera.signIns).toHaveLength(2);
   // No kept state, no token log left and no run recorded for Settings.
   expect(readdirSync(join(h.dataDir, 'browser', h.project.id))).toEqual([]);
   expect(ran).toEqual([]);
@@ -173,11 +194,11 @@ it("signs a copy's QA browser in to the copy's app and keeps nothing", async () 
   h.state.write((w) =>
     patchProject(w, h.project.id, { devLoginCommand: `echo ${COPY_APP}/login?t=secret; exit 3` }),
   );
-  const failed = await service.laneCopySignIn(h.project.id, site, signal);
+  const failed = await service.laneCopySignIn(h.project.id, site, held, signal);
   expect(failed).toEqual({ kind: 'failed', problem: 'The dev login command failed (exit 3)' });
 
   h.state.write((w) => patchProject(w, h.project.id, { devLoginCommand: null }));
-  expect(await service.laneCopySignIn(h.project.id, site, signal)).toEqual({
+  expect(await service.laneCopySignIn(h.project.id, site, held, signal)).toEqual({
     kind: 'no-dev-login',
   });
 
@@ -185,7 +206,7 @@ it("signs a copy's QA browser in to the copy's app and keeps nothing", async () 
   h.state.write((w) =>
     patchProject(w, h.project.id, { devLoginCommand: `/bin/sleep 30; echo ${COPY_APP}/login` }),
   );
-  const changed = service.laneCopySignIn(h.project.id, site, signal);
+  const changed = service.laneCopySignIn(h.project.id, site, held, signal);
   h.state.write((w) =>
     patchProject(w, h.project.id, { devLoginCommand: `echo ${COPY_APP}/login?t=new` }),
   );
@@ -193,10 +214,10 @@ it("signs a copy's QA browser in to the copy's app and keeps nothing", async () 
 
   // A retired copy is not signed in to.
   h.state.write((w) => patchLocalCopy(w, batchId, { step: CopyStep.Retired }));
-  expect(await service.laneCopySignIn(h.project.id, site, signal)).toEqual({
+  expect(await service.laneCopySignIn(h.project.id, site, held, signal)).toEqual({
     kind: 'failed',
     problem: 'The copy is gone',
   });
-  expect(camera.signIns).toHaveLength(1);
+  expect(camera.signIns).toHaveLength(2);
   expect(readdirSync(join(h.dataDir, 'browser', h.project.id))).toEqual([]);
 });

@@ -7,22 +7,22 @@ import { systemProcessTable, type ProcessMember } from '../sandbox';
 import {
   laneProxyTarget,
   laneUrlTarget,
+  pinnedUrlTarget,
   portVerdict,
+  SIGNED_IN_APP_LOST,
+  SIGNED_IN_PIN_REFUSAL,
+  signedInPin,
   type PortJudgement,
   type PortReadings,
   type PortSession,
+  type SignedInPin,
 } from './lane-reach';
 import { builderAppFor } from './builder-app';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ledgerMemberKeys } from '../sandbox';
-import {
-  createPortOwner,
-  SIGNED_IN_PIN_REFUSAL,
-  systemPortReaders,
-  type PortReaders,
-} from './port-owner';
+import { createPortOwner, systemPortReaders, type PortReaders } from './port-owner';
 import type { LaneBrowserSession } from './session';
 
 const port = (p: number) => ({ kind: 'port', port: p });
@@ -86,6 +86,7 @@ const session = (over: Partial<PortSession> = {}): PortSession => ({
   laneMembers: new Set(),
   runtimeApp: null,
   runtimeMembers: new Set(),
+  signedIn: false,
   ...over,
 });
 const chain = (...pids: [number, string][]) => pids.map(([pid, startedAt]) => ({ pid, startedAt }));
@@ -450,7 +451,11 @@ describe('ledgerMemberKeys', () => {
 });
 
 describe('createPortOwner', () => {
-  const lane = (): LaneBrowserSession => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  const lane = (runtimeApp: LaneBrowserSession['runtimeApp']): LaneBrowserSession => {
     const members: ProcessMember[] = [{ pid: 100, startedAt: 't0', pgid: 100 }];
     return {
       copy: '/work/copy',
@@ -458,12 +463,28 @@ describe('createPortOwner', () => {
       registeredCheckouts: [],
       loopback: true,
       docker: false,
-      runtimeApp: null,
+      runtimeApp,
       members: () => members,
     } as unknown as LaneBrowserSession;
   };
-  const setup = (onlyPort: number | null = null) => {
+  /** An owner whose lane holds pid 100 (and its child 200), pinned to the app pid 300 serves when `pin` is set. */
+  const setup = (pin: SignedInPin | null = null, onLost?: () => void) => {
     const clock = new ManualClock();
+    const dir = mkdtempSync(join(tmpdir(), 'runtime-ledger-'));
+    dirs.push(dir);
+    const ledgerPath = join(dir, '10db-proc-1-aaaaaaaaaaaa.json');
+    const ledger = (pids: number[]): void => {
+      writeFileSync(
+        ledgerPath,
+        JSON.stringify({
+          version: 1,
+          kind: 'preview',
+          daemonGroup: null,
+          members: pids.map((pid) => ({ pid, startedAt: 't2', pgid: pid })),
+        }),
+      );
+    };
+    ledger([300]);
     let owner = 200;
     let reads = 0;
     let listening = true;
@@ -490,8 +511,9 @@ describe('createPortOwner', () => {
         browserPids: () => new Set(),
         laneMembers: () => new Set(),
       },
-      lane(),
-      onlyPort,
+      lane(pin === null ? null : { port: pin.port, ledgerPath }),
+      pin,
+      onLost,
     );
     return {
       clock,
@@ -499,16 +521,50 @@ describe('createPortOwner', () => {
       give: (pid: number) => (owner = pid),
       reads: () => reads,
       silence: () => (listening = false),
+      ledger,
     };
   };
 
-  it("a browser holding a copy's sign-in reaches only that app's port, the lane's own servers refused unread", async () => {
-    const { portOwner, reads } = setup(3000);
-    expect(await portOwner.check(3001)).toEqual({ kind: 'refused', why: SIGNED_IN_PIN_REFUSAL });
+  it("a browser holding a copy's sign-in reaches only that app's origin, and only while the runtime's ledger names its server", async () => {
+    const pin = { host: '127.0.0.1', port: 3000, secure: false };
+    const pinned = { kind: 'refused', why: SIGNED_IN_PIN_REFUSAL };
+    expect(signedInPin('http://127.0.0.1:3000')).toEqual(pin);
+    expect(pinnedUrlTarget('http://127.0.0.1:3000/a', pin)).toMatchObject(port(3000));
+    for (const elsewhere of [
+      'http://localhost:3000/',
+      'https://127.0.0.1:3000/',
+      'http://127.0.0.1:3001/',
+    ]) {
+      expect(pinnedUrlTarget(elsewhere, pin)).toEqual(pinned);
+    }
+
+    let lost = 0;
+    const { portOwner, give, reads, ledger } = setup(pin, () => (lost += 1));
+    give(300);
+    expect(await portOwner.check(3001)).toEqual(pinned);
+    expect(await portOwner.check(3000, { host: 'localhost', tunnel: false })).toEqual(pinned);
     expect(reads()).toBe(0);
-    expect((await portOwner.check(3000)).kind).toBe('owned');
+    expect((await portOwner.check(3000, { host: '127.0.0.1', tunnel: true })).kind).toBe('owned');
+    // An https app takes no plain request.
+    const secure = setup({ ...pin, secure: true });
+    secure.give(300);
+    expect(await secure.portOwner.check(3000, { host: '127.0.0.1', tunnel: false })).toEqual(
+      pinned,
+    );
+    // The lane's own server on the app's port is not the app, though an unsigned browser may reach it.
+    expect((await setup(pin).portOwner.check(3000)).kind).toBe('refused');
+    expect((await setup().portOwner.check(3000)).kind).toBe('owned');
     // The pin never widens reach: the daemon's own port stays refused.
-    expect((await setup(7433).portOwner.check(7433)).kind).toBe('refused');
+    expect((await setup({ ...pin, port: 7433 }).portOwner.check(7433)).kind).toBe('refused');
+
+    // A ledger emptied inside the kept verdict's five seconds is read at the next connection, and the
+    // browser stays refused even when the ledger names the server again.
+    expect(lost).toBe(0);
+    ledger([]);
+    expect((await portOwner.check(3000)).kind).toBe('refused');
+    ledger([300]);
+    expect(await portOwner.check(3000)).toEqual({ kind: 'refused', why: SIGNED_IN_APP_LOST });
+    expect(lost).toBe(1);
   });
 
   it('keeps a verdict 5 s, then reads again so a port that changed hands is refused', async () => {
@@ -650,6 +706,30 @@ describe('portVerdict: the runtime app rule', () => {
       'a ledger member with no runtime app',
       { listeners: [listener('127.0.0.1')], compose: null },
       session({ runtimeMembers: new Set(['400:t5']) }),
+      8800,
+      refused,
+    ],
+    [
+      "a signed-in browser and the runtime's listener",
+      { listeners: [listener('127.0.0.1')], compose: null },
+      withRuntime({ signedIn: true }),
+      8800,
+      owned('127.0.0.1'),
+    ],
+    [
+      "a signed-in browser and the lane's own listener on the app's port, the runtime ledger empty",
+      { listeners: [listener('127.0.0.1', mine)], compose: null },
+      withRuntime({ signedIn: true, runtimeMembers: new Set() }),
+      8800,
+      refused,
+    ],
+    [
+      "a signed-in browser and a compose stack of the lane's copy on the app's port",
+      {
+        listeners: [listener('127.0.0.1', others)],
+        compose: [{ workingDir: '/work/copy', hostIp: '127.0.0.1' }],
+      },
+      withRuntime({ signedIn: true }),
       8800,
       refused,
     ],

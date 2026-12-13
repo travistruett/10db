@@ -121,6 +121,7 @@ beforeEach(async () => {
     launchOptions('/nowhere', 1, root, {}),
     systemClock,
     undefined,
+    null,
     // The slice of Playwright's `Browser` the driver uses.
     () => Promise.resolve(browser as unknown as Browser),
   );

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { AppUrl, CopyId, mintId, type BrowserAnswer, type ProjectId } from '@10db/contracts';
 import { createEventBus, createStateStore } from '../src/events';
 import {
+  APP_NOT_HELD_PROBLEM,
   createBrowserLaunches,
   type LaneCopySite,
   type LaneSignIn,
@@ -91,6 +92,7 @@ function startBrowsers(
   copySignIn?: (
     projectId: ProjectId,
     site: LaneCopySite,
+    held: () => Promise<boolean>,
     signal: AbortSignal,
   ) => Promise<LaneSignIn>,
 ) {
@@ -216,18 +218,21 @@ function startBrowsers(
   return { seeded, session, openFor };
 }
 
-/** A runtime ledger naming the process that serves `b`, outside the lanes' ledger root. */
-function runtimeAppOn(port: number): RuntimeApp {
+/**
+ * A runtime ledger outside the lanes' ledger root, naming the process that serves `b` unless `pids` says
+ * otherwise; writing it again under the same `tag` changes what a session already holding it reads.
+ */
+function runtimeAppOn(port: number, pids: number[] = [OTHER_PID], tag = 'a'): RuntimeApp {
   const dir = join(root, 'runtime');
   mkdirSync(dir, { recursive: true });
-  const ledgerPath = join(dir, `10db-proc-${String(process.pid)}-aaaaaaaaaaaa.json`);
+  const ledgerPath = join(dir, `10db-proc-${String(process.pid)}-${tag.repeat(12)}.json`);
   writeFileSync(
     ledgerPath,
     JSON.stringify({
       version: 1,
       kind: 'preview',
       daemonGroup: null,
-      members: [{ pid: OTHER_PID, startedAt: STARTED, pgid: OTHER_PID }],
+      members: pids.map((pid) => ({ pid, startedAt: STARTED, pgid: pid })),
     }),
     { mode: 0o600 },
   );
@@ -266,20 +271,23 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
     { kind: 'failed', problem: 'The dev login command failed (exit 1)' },
   ];
   const asked: { site: LaneCopySite; signal: AbortSignal }[] = [];
-  const { seeded, session, openFor } = startBrowsers((_projectId, site, signal) => {
+  const { seeded, session, openFor } = startBrowsers(async (_projectId, site, held, signal) => {
     asked.push({ site, signal });
+    // As pictures does: no login runs for an app the runtime's launch does not serve.
+    if (!(await held())) return { kind: 'failed', problem: APP_NOT_HELD_PROBLEM };
     const answer = answers.shift();
     // The last ask never answers: only the session's end stops it.
-    return answer === undefined
-      ? new Promise<LaneSignIn>((_resolve, reject) => {
-          signal.addEventListener('abort', () => {
-            reject(new Error('aborted'));
-          });
-        })
-      : Promise.resolve(answer);
+    return (
+      answer ??
+      new Promise<LaneSignIn>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          reject(new Error('aborted'));
+        });
+      })
+    );
   });
   const appUrl = AppUrl.parse(`http://127.0.0.1:${String(b.port)}`);
-  const copySession = (): LaneBrowserSession => ({
+  const copySession = (over: Partial<LaneBrowserSession> = {}): LaneBrowserSession => ({
     ...session,
     sessionId: mintId('Session'),
     runtimeApp: runtimeAppOn(b.port),
@@ -288,21 +296,60 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
       appUrl,
       copy: { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: root, appUrl: null },
     },
+    ...over,
   });
   const url = (port: number) => `http://127.0.0.1:${String(port)}/`;
+  const notHeld = "10db could not sign this browser in: 10db no longer holds the copy's app";
 
-  // Signed in: seeded with the copy's state, and every port but the copy app's is refused, the lane's own too.
+  // Signed in: seeded with the copy's state, and everything but the copy app's own origin is refused: the
+  // lane's own server, and the app's port under another host name.
   const signedIn = openFor(copySession());
   expect(await signedIn.run({ url: url(b.port) })).toMatchObject({
     page: { status: 200 },
     notes: expect.arrayContaining([
-      `10db signed this browser in to ${appUrl} as the copy's dev-login test user; while signed in it reaches only that app`,
+      `10db signed this browser in to ${appUrl} as the copy's dev-login test user; while signed in it reaches only that address, written exactly so`,
     ]) as unknown,
   });
   expect(await signedIn.run({ url: url(a.port) })).toMatchObject({ page: { status: 403 } });
+  expect(await signedIn.run({ url: `http://localhost:${String(b.port)}/` })).toMatchObject({
+    page: { status: 403 },
+  });
   expect(a.requests).toEqual([]);
   expect(b.requests).toEqual(['/']);
   expect(seeded).toEqual([SIGNED_IN]);
+
+  // The runtime's ledger emptied while the server still answers: the signed-in browser is refused at its
+  // next request, closed, and its relaunch is not signed in, since nothing proves the app is the runtime's.
+  runtimeAppOn(b.port, []);
+  expect(await signedIn.run({ url: url(b.port) })).toMatchObject({ page: { status: 403 } });
+  expect(b.requests).toEqual(['/']);
+  expect(await signedIn.run({ url: url(a.port) })).toMatchObject({
+    page: { status: 200 },
+    notes: expect.arrayContaining([
+      "the copy's app stopped or changed, so the signed-in browser was closed and its cookies were cleared",
+      notHeld,
+    ]) as unknown,
+  });
+  expect(seeded).toEqual([SIGNED_IN, undefined]);
+
+  // A server the lane itself runs on the leased port is not the runtime's app: an unsigned lane browser
+  // reaches it, and no login runs for it.
+  const lanes = openFor(
+    copySession({
+      runtimeApp: runtimeAppOn(a.port, [OTHER_PID], 'b'),
+      copySignIn: {
+        taskId: session.taskId,
+        appUrl: AppUrl.parse(`http://127.0.0.1:${String(a.port)}`),
+        copy: { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: root, appUrl: null },
+      },
+    }),
+  );
+  expect(await lanes.run({ url: url(a.port) })).toMatchObject({
+    page: { status: 200 },
+    notes: expect.arrayContaining([notHeld]) as unknown,
+  });
+  expect(answers).toHaveLength(2);
+  expect(seeded).toEqual([SIGNED_IN, undefined, undefined]);
 
   // A copy with no saved dev login, and one whose login failed, start signed out, say which, and reach as before.
   for (const note of [
@@ -315,7 +362,7 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
       notes: expect.arrayContaining([note]) as unknown,
     });
   }
-  expect(seeded).toEqual([SIGNED_IN, undefined, undefined]);
+  expect(seeded).toHaveLength(5);
 
   // A session that ends while its sign-in runs stops it, and no browser launches for it.
   const pending = copySession();
@@ -323,7 +370,7 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
   await expect(call).resolves.toMatch(/signing the browser in/);
   await browsers.end(pending.sessionId);
   expect(asked.at(-1)?.signal.aborted).toBe(true);
-  expect(seeded).toHaveLength(3);
+  expect(seeded).toHaveLength(5);
 });
 
 it('a session ends at once while the browser is still downloading', async () => {

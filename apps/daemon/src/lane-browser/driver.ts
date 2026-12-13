@@ -2,6 +2,7 @@ import type { BrowserAnswer, BrowserToolInputs, ScreenViewport } from '@10db/con
 import type { z } from 'zod';
 import type { Clock } from '../clock';
 import type { BrowserLaunch, StorageState } from '../pictures';
+import type { SignedInPin } from './lane-reach';
 
 /** A file a lane uploads, read and checked by the handler: the driver never opens a path. */
 export interface UploadFile {
@@ -45,9 +46,13 @@ export interface LaneDriver {
   close(): Promise<void>;
 }
 
-/** Launches a driver; its deadlines run on `clock`. A `storageState` seeds the context's cookies and storage. */
+/**
+ * Launches a driver; its deadlines run on `clock`. A `storageState` seeds the context's cookies and
+ * storage, and a `pin` beside it is the one origin the seeded browser may open or request.
+ */
 export type LaunchLaneDriver = (
   options: BrowserLaunch,
   clock: Clock,
   storageState?: StorageState,
+  pin?: SignedInPin | null,
 ) => Promise<LaneDriver>;

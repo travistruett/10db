@@ -9,6 +9,7 @@ import {
   BrowserStuckError,
   DeadlineError,
   launchOptions,
+  APP_NOT_HELD_PROBLEM,
   NO_LEDGER_PROBLEM,
   openBrowserLedger,
   withDeadline,
@@ -26,7 +27,8 @@ import {
 } from '../sandbox';
 import type { LaneDriver, LaunchLaneDriver } from './driver';
 import { startLaneProxy, type LaneProxy } from './lane-proxy';
-import { createPortOwner, type PortReaders } from './port-owner';
+import { signedInPin, type SignedInPin } from './lane-reach';
+import { createPortOwner, type PortOwner, type PortReaders } from './port-owner';
 import type { LaneBrowserSession } from './session';
 
 /** How long any one call may take, counted from its arrival, a wait behind another call included. */
@@ -43,6 +45,9 @@ const STOPPED = 'the browser had stopped, so its cookies were cleared; sign in a
 const RESTARTED =
   'the browser was restarted after a stuck page, so its cookies were cleared; sign in again';
 const COPY_SAVES_NO_LOGIN = 'this copy saves no dev login, so the browser starts signed out';
+const COULD_NOT_SIGN_IN = '10db could not sign this browser in: ';
+const APP_LOST =
+  "the copy's app stopped or changed, so the signed-in browser was closed and its cookies were cleared";
 
 /** A call can't be run; the message is what the lane is told. */
 export class LaneBrowserError extends Error {
@@ -116,10 +121,15 @@ export function createLaneBrowsers(deps: {
   readonly launch: LaunchLaneDriver;
   /** Signs a builder-app session's browser in; absent, it launches unsigned. */
   readonly signIn?: (projectId: ProjectId, signal: AbortSignal) => Promise<LaneSignIn>;
-  /** Signs a copy session's browser in to the copy's app; absent, it launches unsigned. */
+  /**
+   * Signs a copy session's browser in to the copy's app; absent, it launches unsigned. `held` answers
+   * whether the runtime's own launch serves the app's address now, and must be true before the login
+   * runs and before its state is answered.
+   */
   readonly copySignIn?: (
     projectId: ProjectId,
     site: LaneCopySite,
+    held: () => Promise<boolean>,
     signal: AbortSignal,
   ) => Promise<LaneSignIn>;
   readonly readers: PortReaders;
@@ -174,6 +184,27 @@ export function createLaneBrowsers(deps: {
     logger.info({ sessionId, why }, 'closed the lane browser');
   }
 
+  /** A port owner for one browser launch, or for one proof that the runtime holds a pinned app. */
+  const ownerFor = (
+    session: LaneBrowserSession,
+    ledgerRoot: string,
+    pin: SignedInPin | null,
+    onLost?: () => void,
+  ): PortOwner =>
+    createPortOwner(
+      {
+        clock: deps.clock,
+        readers: deps.readers,
+        daemonPort: deps.daemonPort,
+        proxyPorts,
+        browserPids,
+        laneMembers: () => ledgerMemberKeys(ledgerRoot),
+      },
+      session,
+      pin,
+      onLost,
+    );
+
   const sessionDir = (sessionId: SessionId): string =>
     join(deps.dataDir, 'browser', 'lanes', sessionId);
 
@@ -190,23 +221,24 @@ export function createLaneBrowsers(deps: {
   async function signInFor(
     entry: Entry,
     session: LaneBrowserSession,
+    ledgerRoot: string,
     signal: AbortSignal,
   ): Promise<{
     readonly state: StorageState | undefined;
     readonly note: string | null;
-    /** The one port a browser seeded with a copy's sign-in reaches; null when it reaches as before. */
-    readonly onlyPort: number | null;
+    /** The one origin a browser seeded with a copy's sign-in reaches; null when it reaches as before. */
+    readonly pin: SignedInPin | null;
   }> {
-    const unsigned = { state: undefined, note: null, onlyPort: null } as const;
+    const unsigned = { state: undefined, note: null, pin: null } as const;
     const builderApp = session.builderApp;
     const signIn = deps.signIn;
     const copySite = session.copySignIn;
     const runtimeApp = session.runtimeApp;
     const copySignIn = deps.copySignIn;
-    let app: { readonly appUrl: string; readonly onlyPort: number | null };
+    let app: { readonly appUrl: string; readonly pin: SignedInPin | null };
     let start: () => Promise<LaneSignIn>;
     if (builderApp !== null && signIn !== undefined) {
-      app = { appUrl: builderApp.appUrl, onlyPort: null };
+      app = { appUrl: builderApp.appUrl, pin: null };
       start = () => signIn(session.projectId, entry.end.signal);
     } else if (
       builderApp === null &&
@@ -214,8 +246,17 @@ export function createLaneBrowsers(deps: {
       runtimeApp !== null &&
       copySignIn !== undefined
     ) {
-      app = { appUrl: copySite.appUrl, onlyPort: runtimeApp.port };
-      start = () => copySignIn(session.projectId, copySite, entry.end.signal);
+      const pin = signedInPin(copySite.appUrl);
+      // The address to sign in at must be the one whose listeners the runtime's ledger can prove.
+      if (pin === null || pin.port !== runtimeApp.port) {
+        return { ...unsigned, note: `${COULD_NOT_SIGN_IN}${APP_NOT_HELD_PROBLEM}` };
+      }
+      // Each proof reads afresh, under the signed-in rule: the lane's own allowance, a builder's app, a
+      // compose stack and a kept verdict never stand in for the runtime's launch.
+      const held = async (): Promise<boolean> =>
+        (await ownerFor(session, ledgerRoot, pin).check(pin.port)).kind === 'owned';
+      app = { appUrl: copySite.appUrl, pin };
+      start = () => copySignIn(session.projectId, copySite, held, entry.end.signal);
     } else return unsigned;
     entry.signingIn ??= start().catch((): LaneSignIn => ({
       kind: 'failed',
@@ -241,21 +282,21 @@ export function createLaneBrowsers(deps: {
     }
     // Settled: a relaunch asks again, reading the kept state fresh or, in a copy, signing in afresh.
     entry.signingIn = null;
-    const inCopy = app.onlyPort !== null;
+    const inCopy = app.pin !== null;
     switch (result.kind) {
       case 'signed-in':
         return {
           state: result.state,
           note: inCopy
-            ? `10db signed this browser in to ${app.appUrl} as the copy's dev-login test user; while signed in it reaches only that app`
+            ? `10db signed this browser in to ${app.appUrl} as the copy's dev-login test user; while signed in it reaches only that address, written exactly so`
             : `10db signed this browser in to ${app.appUrl} as the project's dev-login test user`,
-          onlyPort: app.onlyPort,
+          pin: app.pin,
         };
       case 'failed':
         return {
           state: undefined,
-          note: `10db could not sign this browser in: ${result.problem}`,
-          onlyPort: null,
+          note: `${COULD_NOT_SIGN_IN}${result.problem}`,
+          pin: null,
         };
       case 'no-dev-login':
         return { ...unsigned, note: inCopy ? COPY_SAVES_NO_LOGIN : null };
@@ -289,7 +330,7 @@ export function createLaneBrowsers(deps: {
       throw new LaneBrowserError(`10db's browser could not be fetched: ${message(error)}`);
     }
     if (isClosed() || isEnded(entry)) throw new LaneBrowserError('the session ended');
-    const signedIn = await signInFor(entry, session, signal);
+    const signedIn = await signInFor(entry, session, ledgers.root, signal);
     if (isClosed() || isEnded(entry)) throw new LaneBrowserError('the session ended');
     const artifactsDir = join(sessionDir(session.sessionId), 'artifacts');
     await mkdir(artifactsDir, { recursive: true, mode: 0o700 });
@@ -312,19 +353,15 @@ export function createLaneBrowsers(deps: {
     let proxy: LaneProxy | null = null;
     const made: { driver: LaneDriver | null } = { driver: null };
     try {
-      const owner = createPortOwner(
-        {
-          clock: deps.clock,
-          readers: deps.readers,
-          daemonPort: deps.daemonPort,
-          proxyPorts,
-          browserPids,
-          laneMembers: () => ledgerMemberKeys(ledgers.root),
-        },
-        session,
-        signedIn.onlyPort,
-      );
-      proxy = await startLaneProxy(owner, logger);
+      // A signed-in browser whose app stopped or changed hands is closed, and its session with it: the
+      // next call launches afresh, where the sign-in's own proof decides.
+      const onLost = (): void => {
+        entry.carry.push(APP_LOST);
+        void enqueue(entry, () =>
+          shutBrowser(entry, session.sessionId, "the copy's app is no longer held"),
+        );
+      };
+      proxy = await startLaneProxy(ownerFor(session, ledgers.root, signedIn.pin, onLost), logger);
       const env: Record<string, string> = {};
       for (const name of ['HOME', 'TMPDIR']) {
         const value = process.env[name];
@@ -333,7 +370,7 @@ export function createLaneBrowsers(deps: {
       const options = launchOptions(exe, proxy.port, artifactsDir, env);
       await launches.one(async () => {
         await ledger.mark();
-        made.driver = await deps.launch(options, deps.clock, signedIn.state);
+        made.driver = await deps.launch(options, deps.clock, signedIn.state, signedIn.pin);
         await ledger.track(exe);
       });
     } catch (error) {
