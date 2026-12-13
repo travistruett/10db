@@ -1,4 +1,5 @@
 import type { LimitName, SkipKind } from '@10db/contracts';
+import { quotedValue } from './quoted-value';
 
 // Trust line §5: what an unattended lane is told when a call is skipped, and the line that hands a
 // skipped call back to auto mode once the builder approves it.
@@ -58,13 +59,14 @@ export interface ApprovedAction {
 const APPROVED_LINE_MAX = 300;
 
 /**
- * The allow line an approved classifier denial goes back as: the call and its reason quoted as JSON,
- * so nothing the agent wrote reads as a rule of its own. An approval covers what the builder saw and
- * no more, so a call cut short, or longer than a line holds, gives none.
+ * The allow line an approved classifier denial goes back as: the call and its reason each quoted as
+ * one escaped string, so nothing the agent wrote breaks the line, hides text or reads as a rule of its
+ * own. An approval covers what the builder saw and no more, so a call cut short, or longer than a
+ * line holds, gives none.
  */
 export function approvedLine(a: ApprovedAction): string | null {
   if (a.cut || a.summary.length > APPROVED_LINE_MAX) return null;
-  const quoted = JSON.stringify(a.summary);
-  const reason = JSON.stringify(a.reason.slice(0, 200));
+  const quoted = quotedValue(a.summary);
+  const reason = quotedValue(a.reason.slice(0, 200));
   return `Approved By The Builder: the call ${quoted}, skipped earlier because ${reason}, is approved as written.`;
 }
