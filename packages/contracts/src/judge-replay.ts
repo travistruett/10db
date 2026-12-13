@@ -42,6 +42,8 @@ export const JudgeReplayPreviewDto = z.object({
   decision: z.enum(ReplayDecision),
   /** The decision's logged calls that still hold what they sent. */
   logged: z.int().min(0),
+  /** How many days a logged call keeps what it sent: as far back as a replay reaches. */
+  keptDays: z.int().min(1),
   /** Those whose outcome is known: the only ones that can be scored. */
   known: z.int().min(0),
   /** The newest of the known ones, up to the limit asked for: what each model is sent. */
@@ -69,8 +71,8 @@ export const JudgeReplayRequest = z
     limit: ReplayLimit,
     /** The makers the builder ticked: every model of theirs that can be called is asked. */
     makers: z.array(z.string().min(1)).min(1),
-    /** The estimate the builder was shown: the run never spends past it. */
-    maxUsd: z.number().positive(),
+    /** The estimate the builder was shown: the run never spends past it. Zero when every model asked is free. */
+    maxUsd: z.number().min(0),
   })
   .strict();
 export type JudgeReplayRequest = z.infer<typeof JudgeReplayRequest>;

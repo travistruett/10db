@@ -21,7 +21,13 @@ import {
 } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
-import { askModel, ModelApi, type DecisionModelList, type JudgeCredential } from '../judge';
+import {
+  askModel,
+  JUDGE_INPUT_RETENTION_MS,
+  ModelApi,
+  type DecisionModelList,
+  type JudgeCredential,
+} from '../judge';
 import type { Logger } from '../log';
 import { agrees } from './score';
 import { scorableCalls, type ScorableCall } from './truths';
@@ -34,6 +40,7 @@ const MODELS_AT_ONCE = 6;
 const FRAMING_BYTES = 500;
 const ANSWER_TOKENS = 200;
 const PER_MILLION = 1_000_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** Room for the last digits of adding the same bounds up in another order. */
 const ROUNDING = 1 + 1e-9;
 
@@ -250,6 +257,7 @@ export function createDecisionReplay(deps: DecisionReplayDeps): DecisionReplay {
       const models = on.ok ? await askable() : [];
       return {
         decision,
+        keptDays: JUDGE_INPUT_RETENTION_MS / DAY_MS,
         ...counts,
         calls: calls.length,
         account: on.ok ? on.label : null,

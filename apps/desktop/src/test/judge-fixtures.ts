@@ -163,6 +163,21 @@ export function serveJudge(initial: {
       await note(request);
       return HttpResponse.json(initial.test);
     }),
+    http.get(daemonUrl('/judge/replays'), () =>
+      HttpResponse.json({ results: [], running: null }),
+    ),
+    http.get(daemonUrl('/judge/replay'), ({ request }) =>
+      HttpResponse.json({
+        decision: new URL(request.url).searchParams.get('decision'),
+        logged: 0,
+        keptDays: 7,
+        known: 0,
+        calls: 0,
+        account: null,
+        unavailable: null,
+        models: [],
+      }),
+    ),
     http.get(daemonUrl('/judge/calls'), () => HttpResponse.json(initial.calls ?? [])),
     http.get(daemonUrl('/judge/calls/page'), async ({ request }) => {
       await note(request);

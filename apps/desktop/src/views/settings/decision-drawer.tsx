@@ -21,6 +21,7 @@ import {
 } from './decision-numbers';
 import { StatusMark } from './decisions-table';
 import { RecentDecisions } from './recent-decisions';
+import { ReplaySection } from './replay-section';
 import { SureEnough } from './sure-enough';
 
 function Section({ title, children }: { readonly title: string; readonly children: ReactNode }) {
@@ -155,6 +156,9 @@ function DrawerBody({
               ? 'No calls in the last 30 days'
               : lastThirtyDaysParts(stats).join(' · ')}
         </Text>
+      </Section>
+      <Section title="Try on My Decisions">
+        <ReplaySection decision={decision} current={config.model} />
       </Section>
       <RecentDecisions decision={decision} {...(models === undefined ? {} : { models })} />
     </Stack>
