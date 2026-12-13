@@ -105,7 +105,7 @@ export const SPECS = table({
     options: [['<taskId>', 'tsk_…, exactly as task or context prints it']],
   },
   pages: {
-    args: '<projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]',
+    args: '<projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]... | --preview --task <taskId>] [--propose <page.json>] [--expect <digest>]',
     effect: Effect.Read,
     summary: 'which page a change pictures; try a page mapping',
     options: [
@@ -121,6 +121,10 @@ export const SPECS = table({
       [
         '--area <name>',
         'with --preview, an area the task names; repeatable, in the order it names them',
+      ],
+      [
+        '--task <taskId>',
+        "with --preview, a prediction from that task's areas and current settings, not its pictures; not with --area or --propose",
       ],
       ['--propose <page.json>', 'judge with one more or replaced page; saves nothing'],
       ['--expect <digest>', 'fail if the page settings changed since an earlier settingsDigest'],
@@ -186,7 +190,10 @@ export const SPECS = table({
     summary: "change a task's fields or attach files",
     accepts: { min: 1, max: 2, flags: TASK_FLAGS },
     options: [
-      ['[patch.json]', 'only the fields that change; optional with --attach'],
+      [
+        '[patch.json]',
+        'only the fields that change, areas only while unclaimed; optional with --attach',
+      ],
       ATTACH,
       DRY_RUN,
     ],

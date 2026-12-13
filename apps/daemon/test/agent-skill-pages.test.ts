@@ -3,7 +3,7 @@ import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { buildAgentSkill } from '@10db/agent-skill';
-import { pageAreaRoutes, ProjectDto } from '@10db/contracts';
+import { mintId, pageAreaRoutes, ProjectDto, TaskDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -109,6 +109,9 @@ const Output = z.strictObject({
     })
     .optional(),
   notes: z.array(z.string()),
+  prediction: z
+    .strictObject({ taskId: z.string(), areas: z.array(z.string()), note: z.string() })
+    .optional(),
   preview: z
     .strictObject({
       assumptions: z.array(z.string()),
@@ -306,6 +309,85 @@ describe('10db-task pages, bundled, against the real daemon', () => {
       pages: [],
       files: [{ path: 'src/a.ts', pages: [], shared: [], after: 'none' }],
     });
+  });
+
+  // Value: protects=--task previews a real task as its ordered --area list would and prints none of its
+  // text; fails_when=its areas are reordered or dropped, task content reaches the output, another
+  // project's task is read as this one's, or the skill's token cannot make the read; why_new=core: the
+  // skill's grant to read one task; no_claim=nothing is captured, signed in to or dispatched.
+  it("previews a real task's pages as its ordered --area list would", async () => {
+    const areas = [
+      { name: 'accounts', globs: ['app/accounts/**'], role: 'page', route: '/accounts' },
+      { name: 'home', globs: ['app/home/**'], role: 'page', route: '/' },
+      { name: 'orders', globs: ['app/orders/**'], role: 'page', route: '/orders/[id]' },
+      { name: 'ui', globs: ['src/**'], role: 'shared' },
+    ];
+    const demo = await createProject('demo', areas);
+    const project = await api.patch(`/projects/${demo.id}`, ProjectDto, {
+      appUrl: 'http://localhost:3000',
+    });
+    const other = await createProject('SENTINEL-OTHER', areas);
+    const task = (projectId: string, named: string[]) =>
+      api.post(`/projects/${projectId}/tasks`, TaskDto, {
+        title: 'SENTINEL-TITLE',
+        why: 'SENTINEL-WHY',
+        description: 'SENTINEL-DESCRIPTION',
+        acceptanceCriteria: ['SENTINEL-CRITERION'],
+        areas: named,
+      });
+
+    async function predicted(named: string[], ...given: string[]) {
+      const { id } = await task(project.id, named);
+      const byTask = await pages('demo', '--preview', '--task', id, ...given);
+      const byList = await pages(
+        'demo',
+        '--preview',
+        ...named.flatMap((a) => ['--area', a]),
+        ...given,
+      );
+      const { prediction, ...rest } = byTask.out;
+      expect(rest).toEqual(byList.out);
+      expect(prediction).toMatchObject({ taskId: id, areas: named });
+      expect(prediction?.note).toMatch(/prediction from current settings.*pictures <taskId>/i);
+      expect(byTask.text).not.toContain('SENTINEL');
+      const found = byTask.out.preview;
+      if (!found) throw new Error(`no preview in ${byTask.text}`);
+      return found;
+    }
+
+    const shared = ['--file', 'src/component.tsx', '--route', '/orders/42'];
+    expect(await predicted(['ui'], ...shared)).toMatchObject({
+      before: [],
+      afterOnly: ['/orders/42'],
+    });
+    expect(
+      await predicted(['ui', 'home'], '--file', 'src/component.tsx', '--route', '/'),
+    ).toMatchObject({
+      before: [{ route: '/', page: 'home' }],
+      after: [{ route: '/', page: 'home', paired: true }],
+      afterOnly: [],
+    });
+    const ordered = await predicted(
+      ['orders', 'home', 'accounts'],
+      ...['--file', 'src/component.tsx'],
+    );
+    expect(ordered.before.map((r) => r.route)).toEqual(['/', '/accounts']);
+    expect(ordered.absent.find((a) => a.input === 'orders')?.reason).toContain(
+      'parameter filled in',
+    );
+
+    // Another project's task, and no task at all: nothing of either is shown.
+    const foreign = await task(other.id, ['accounts']);
+    const wrong = await cli('demo', '--preview', '--task', foreign.id);
+    expect(wrong).toMatchObject({ code: 1, stdout: '' });
+    expect(wrong.stderr.trim()).toBe(`Task ${foreign.id} is not in this project.`);
+    const missing = mintId('Task');
+    const none = await cli('demo', '--preview', '--task', missing);
+    expect(none).toMatchObject({ code: 1, stdout: '' });
+    expect(none.stderr).toContain(`No task ${missing}.`);
+    expect(
+      (await api.get('/projects', z.array(ProjectDto))).find((p) => p.id === project.id),
+    ).toEqual(project);
   });
 
   // Value: protects=--file names only a path inside the repository; fails_when=`..`, an empty segment or

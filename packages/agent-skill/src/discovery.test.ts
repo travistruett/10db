@@ -149,7 +149,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     expect(named('pages')).toMatchObject({
       effect: 'read',
       usage:
-        'pages <projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]',
+        'pages <projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]... | --preview --task <taskId>] [--propose <page.json>] [--expect <digest>]',
     });
     expect(named('inbox')).toMatchObject({ effect: 'read', aliases: ['inbox-item'] });
     expect(named('inbox-item')).toMatchObject({ aliasOf: 'inbox', usage: 'inbox-item <inboxId>' });
@@ -175,6 +175,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
       '--route <route>',
       '--preview',
       '--area <name>',
+      '--task <taskId>',
       '--propose <page.json>',
     ])
       expect(pages).toContain(flag);

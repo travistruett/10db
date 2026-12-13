@@ -82,6 +82,8 @@ API.
   view naming only what it prints, so a project's commands and account can't reach its output, and it never writes.
   `--preview` (`src/pages-preview.ts`) chooses its routes with contracts' `selectPictureRoutes` and
   `keptReportedRoutes`, the daemon's own, and only explains what they chose. `--file` is judged by spelling alone.
+  `--task` reads that one task's areas (`readOwnTask`) into the same preview, and every refusal of its two
+  reads is fixed words: no server text, and nothing of a task or another project.
 - `pictures` (`src/pictures-command.ts`) reads `GET /tasks/:taskId/picture-summary`, the only picture route the
   skill's token reaches (`apps/daemon/src/api/agent-skill-access.ts`). It takes one exact `TaskId`, calls
   `deps.api` itself rather than `call` (which echoes zod messages and server bodies), and prints only what the

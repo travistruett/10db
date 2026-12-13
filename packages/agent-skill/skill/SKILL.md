@@ -20,7 +20,7 @@ node $T context --cwd <dir> --require-match  # the one project holding <dir>, or
 node $T project <projectId|name>         # one project's settings; reads only
 node $T project <projectId|name> --app   # which app and sign-in the folder and a task copy are set up to use; reads only
 node $T areas <projectId|name> <path>... [--json]  # which areas repo-relative paths fall in; reads only
-node $T pages <projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]
+node $T pages <projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]... | --preview --task <taskId>] [--propose <page.json>] [--expect <digest>]
                                          # which page a change pictures; try a page mapping; reads only
 node $T pictures <taskId>                # a task's recorded pictures, current verdict and capture outlook, as JSON; reads only
 node $T create <projectId> <draft.json> [--attach <path>]... [--dry-run]
@@ -189,8 +189,8 @@ A folder with a sign-in, and copies switched off (on one line as printed; wrappe
 }
 ```
 
-For which page a change pictures, run `pages <projectId|name> --preview`; for what was recorded for a task,
-`pictures <taskId>`.
+For which page a change would picture, run `pages <projectId|name> --preview`, with `--task <taskId>` for a
+task's own areas: a prediction. For what was recorded for a task, run `pictures <taskId>`.
 
 **Finding a goal:** the builder names a goal by its title: run `context` (each project lists its open goals with ids), then `goals <project> <goalId>` to read it in full: objective, notes, criteria and tasks. `goals <project>` also lists done goals.
 
@@ -787,9 +787,10 @@ open task waits on. No field says a task is ready, which branch it is on or that
 ## Edit, remove, start, order and land
 
 - **Edit** an open task's title, why, description, criteria, rigor or kinds with a patch file holding only
-  the fields that change. Areas can be edited too (`"areas": [...]`, the project's names) while none of
-  the task's runs holds a claim: not while it runs. Dependencies can't be edited: remove the task and
-  create it again while it hasn't started.
+  the fields that change. Areas can be edited too (`"areas": [...]`, the project's names) while they are
+  unclaimed: none of the task's runs holds a claim (not while it runs), no earlier run left saved work and
+  no pass holds it. Dependencies can't be edited: remove the task and create it again while it hasn't
+  started.
 - **Close or remove a task other open tasks wait on** with `--release-dependents`: they stop waiting on it (its
   dependency links are deleted) and the command prints each one. Without the flag the call is refused, except a
   Close that marks the task Done, which holds nothing up.
@@ -902,6 +903,17 @@ node $T pages demo --preview --area accounts --area client-review --file src/com
 `beforeOnly` list the rest. `absent` says why an input gives no route or is left out, and `assumptions` what the
 preview takes for granted. Here, if `client-review`'s route is `/accounts/[id]`, it gives no before, and the
 reported `/accounts/demo` is an after only. A route is not a picture.
+
+`--task <taskId>` in place of `--area` reads that one task's areas, in their recorded order:
+
+```
+node $T pages demo --preview --task tsk_… --file src/component.tsx --route /accounts/demo
+```
+
+It adds `prediction`: the `taskId`, those `areas` and a `note`. It is a prediction from current settings, with
+the files and routes you give: it reads no changed file, sign-in, eligibility or story, and no picture.
+`pictures <taskId>` shows what was recorded. It takes no `--area` or `--propose`, and refuses a task of
+another project, or one naming an area the settings no longer have.
 
 **Inspect, propose, save, verify.** Say `demo` has the page `accounts` (`app/accounts/**`, route `/accounts`)
 and the shared area `ui` (`src/**`), and you edit `src/components/record.tsx`, shown at
