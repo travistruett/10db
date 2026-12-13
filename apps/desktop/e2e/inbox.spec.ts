@@ -1019,6 +1019,22 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
     await expect(
       page.getByRole('row', { name: /Watchpoint Read/ }).getByText('Not running on this account'),
     ).toBeVisible();
+
+    // A decision nothing is recorded about says why it can't be replayed. One that can be asks the daemon,
+    // which sends nothing with the judge off and says so.
+    await page.getByRole('button', { name: 'Watchpoint Read' }).click();
+    const watchpointRead = page.getByRole('dialog', { name: 'Watchpoint Read' });
+    await expect(
+      watchpointRead.getByText('No score: 10db records nothing after this decision'),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(watchpointRead).toBeHidden();
+    await page.getByRole('button', { name: 'Who a Question Goes To' }).click();
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Who a Question Goes To' })
+        .getByText('10db was started with TENDB_JUDGE=off, so nothing is sent.'),
+    ).toBeVisible();
   } finally {
     // Later specs run under the builder's list, so it goes back to how it was.
     const restored = await request.put(`${daemonUrl}/settings/watchpoints`, {
