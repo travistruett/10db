@@ -1381,10 +1381,18 @@ export function createServices(deps: {
     adoptGoal: (projectId, input) => adoptGoal(deps, projectId, input),
     getGoal: (id) => getGoal(db, id),
     updateGoal: (id, patch) => deps.state.write((ctx) => updateGoal(ctx, id, patch)),
-    listWorkstreams({ active, reach }) {
+    listWorkstreams({ active, reach, batchId }) {
       const live = new Set(listActiveProjects(db).map((p) => p.id));
+      const states = active ? { states: ACTIVE_STATES } : {};
+      // One batch's runs are few and asked for by name, so they need no window.
+      const filter =
+        batchId !== undefined
+          ? { batchId, ...states }
+          : active
+            ? states
+            : runListFilter(db, live, reach);
       return (
-        listWorkstreams(db, active ? { states: ACTIVE_STATES } : runListFilter(db, live, reach))
+        listWorkstreams(db, filter)
           .filter((w) => live.has(w.projectId))
           // The summary schema drops the step rows: the list stays small and a run's own read carries them.
           .map((run) =>

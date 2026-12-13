@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { BatchView, ReviewedRunView, WorkstreamView } from './api-views';
+import { BatchView, ReviewedRunView, WaitRunView, WorkstreamView } from './api-views';
 import { usageOf } from './command-specs';
 import { workstreamId, type CommandDeps } from './commands';
-import { TendbError } from './errors';
+import { AppUnreachableError, TendbError } from './errors';
 import { clean } from './local-paths';
 import { machineOf, readHolds } from './machine-status';
 import { onlyProjectByRef } from './project-ref';
@@ -99,19 +99,92 @@ function identityOf(run: WorkstreamView) {
   };
 }
 
+const UNREADABLE_RUN =
+  'The 10db app answered the run in a form this skill does not read, so nothing is printed.';
+
+/** Refuses a reply about a run other than the one asked for, in words that name neither. */
+function refuseOtherRun(run: { readonly id: string }, id: string): void {
+  if (run.id !== id)
+    throw new TendbError(
+      '10db answered with another run than the one asked for; nothing is printed.',
+    );
+}
+
+/** Fixed words for each way the app can turn the wait read down: a server's words are never shown. */
+function waitRefusal(e: TendbError): TendbError {
+  if (e instanceof AppUnreachableError) return e;
+  switch (e.status) {
+    case 401:
+      return e;
+    case 404:
+      return new TendbError('No run has that ID.', 404);
+    case 409:
+      return new TendbError(
+        "This 10db-task skill isn't the one this 10db app ships. Restart 10db to update it.",
+        409,
+      );
+    case null:
+      return new TendbError(UNREADABLE_RUN);
+    default:
+      return new TendbError('The 10db app could not answer the run read.', e.status);
+  }
+}
+
 /**
- * Prints one run: its state, step, last failure and what it waits for, or with --review its latest review.
- * Reads only, and refuses a line it would not read as typed before it calls the app.
+ * Prints what one run recorded it waits for, as versioned JSON: IDs, state, the queue's wait, the pause and
+ * the notice, each as recorded and none worked out from another.
+ */
+async function printWait(deps: CommandDeps, id: string): Promise<void> {
+  let raw: unknown;
+  try {
+    raw = await deps.api('GET', `/workstreams/${id}`);
+  } catch (e) {
+    if (e instanceof TendbError) throw waitRefusal(e);
+    throw e;
+  }
+  const parsed = WaitRunView.safeParse(raw);
+  if (!parsed.success) throw new TendbError(UNREADABLE_RUN);
+  const run = parsed.data;
+  refuseOtherRun(run, id);
+  const { wait, notice } = run;
+  deps.out(
+    JSON.stringify(
+      {
+        format: 1,
+        workstreamId: run.id,
+        projectId: run.projectId,
+        taskId: run.taskId,
+        batchId: run.batchId,
+        state: run.state,
+        wait: wait === null ? null : { ...wait, line: clean(wait.line) },
+        pausedUntil: run.pausedUntil,
+        notice: notice === null ? null : { tone: notice.tone, line: clean(notice.line) },
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+/**
+ * Prints one run: its state, step, last failure and what it waits for; with --review its latest review, or
+ * with --wait its recorded wait. Reads only, refuses a line it would not read as typed before it calls the
+ * app, and prints nothing of a reply about another run.
  */
 export async function workstreamCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const usage = usageOf('workstream');
   const [raw, flag, ...extra] = args;
-  if ((flag !== undefined && flag !== '--review') || extra.length > 0)
+  if ((flag !== undefined && flag !== '--review' && flag !== '--wait') || extra.length > 0)
     throw new TendbError(`usage: ${usage}`);
   const id = workstreamId(raw, usage);
+  if (flag === '--wait') {
+    await printWait(deps, id);
+    return;
+  }
   const path = `/workstreams/${id}`;
-  if (flag !== undefined) {
+  if (flag === '--review') {
     const run = await call(deps, 'GET', path, ReviewedRunView);
+    refuseOtherRun(run, id);
     const { task, ...identity } = identityOf(run);
     deps.out(
       JSON.stringify(
@@ -127,6 +200,7 @@ export async function workstreamCommand(args: readonly string[], deps: CommandDe
     return;
   }
   const run = await call(deps, 'GET', path, WorkstreamView);
+  refuseOtherRun(run, id);
   deps.out(
     JSON.stringify(
       {

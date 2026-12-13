@@ -27,7 +27,7 @@ export const AGENT_SKILL_ALLOWED = {
   'GET /accounts': 'project',
   'GET /inbox': 'inbox, inbox-item, overview',
   'GET /goals/:goalId': 'goals',
-  'GET /workstreams': 'workstreams, overview',
+  'GET /workstreams': 'workstreams, overview, batch --runs',
   'GET /workstreams/:id': 'workstream',
   'GET /projects/:projectId/batches': 'batches, overview, batch',
   'GET /status': 'status, overview',

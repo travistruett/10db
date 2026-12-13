@@ -1004,11 +1004,13 @@ export interface ApiServices extends PlanRecordServices {
   /**
    * The active runs, or the run list: every run not finished, the latest run of each task the task window
    * lists (`listTaskWindow`) and every run of the tasks `reach` names or of its goal, or all of history. No
-   * run's steps: a view that needs them reads `readWorkstream`.
+   * run's steps: a view that needs them reads `readWorkstream`. With `batchId`, that batch's runs instead,
+   * however old: the reach and the window don't apply.
    */
   listWorkstreams(filter: {
     readonly active: boolean;
     readonly reach: ListReach;
+    readonly batchId?: BatchId;
   }): WorkstreamSummaryDto[];
   /** One run with its steps. Throws NotFoundError for an unknown run. */
   readWorkstream(id: WorkstreamId): WorkstreamDto;

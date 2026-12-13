@@ -21,8 +21,11 @@ remove (while unstarted) and start tasks.
   `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON;
   `task <id> --progress` is only what the task waits on and its latest run's ID, to follow with `workstream`),
   `linked` (read only: the task of one project linked to each Linear issue key, as JSON),
-  `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON),
+  `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON;
+  `batch <project> <batchId> --runs` adds every run of that batch, ended ones included),
   `workstream <id> --review` (read only: a run's latest recorded review and its findings, as JSON),
+  `workstream <id> --wait` (read only: a run's recorded wait, the task and run it names, its pause and notice,
+  as versioned JSON; one `GET /workstreams/:id`),
   `report` (the night report; with `--project <id|name> --json`, one project's figures only, read only),
   `create [--dry-run]`, `edit [--dry-run]`, `remove`, `start`, `hazards [--dry-run]` (add-only) and
   more; SKILL.md lists them all, and so do `help` and `help --json`, which answer offline, as `--version`
@@ -42,7 +45,8 @@ find a task's project).
 `linked` asks for the whole list (`?history=all`), once, after `GET /projects`.
 `inbox` reads `GET /inbox`, and prints named fields of a card, never its stored `detail`.
 `overview` reads `GET /projects/:id/batches`, `GET /workstreams`, `GET /inbox`, `GET /status` and `GET /admission`,
-once each; `batch` reads the batch list, and all of its history only when the batch is not in it.
+once each; `batch` reads the batch list, and all of its history only when the batch is not in it, and with
+`--runs` then reads `GET /workstreams?active=false&batchId=` once.
 
 A project matches the session when the session's repo, or the main checkout behind a git worktree,
 is the project's `repoPath`.
