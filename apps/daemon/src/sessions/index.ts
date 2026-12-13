@@ -114,6 +114,7 @@ export { describeIssuePaths } from './config-issues';
 export { ClaudeOAuth } from './claude-oauth';
 export { connectorProbeRoot, sweepConnectorProbeRoot } from './claude-connectors';
 export { repoTurnsConnectorsOff } from './project-settings';
+export { hooksSettings, readProjectHooks, type HookGroupSetting } from './project-hooks';
 export { McpServerName } from './mcp-server-name';
 export { toolCallActivity, toolCallTarget, type ToolTarget } from './tool-target';
 export { mcpToolPrefix } from './mcp-tool-names';

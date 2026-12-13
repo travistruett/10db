@@ -49,6 +49,7 @@ import { CheckCard } from './check-card';
 import { PlanCard } from './plan-card';
 import { isPrecedentCard, PrecedentCard } from './precedent-card';
 import { ReviewRejection, reviewRejection } from '../review/review-rejection';
+import { HookApprovalDetails, hookReview } from './hook-approval';
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
 import { CardActions, KeyHint } from './card-actions';
 import { CardBriefBlock, marks } from './card-brief';
@@ -257,6 +258,7 @@ export function InboxCard({
   const slackTeam = useProjectIntegrations(item.projectId).data?.slack.teamId ?? null;
   const mode = stakeholderMode(item, people, slackTeam);
   const review = mcpReview(item);
+  const hooks = hookReview(item);
   const rejection = reviewRejection(item);
   const principle = usePrincipleOf(item, selected);
   const session = useSessionOfCard(item);
@@ -265,7 +267,7 @@ export function InboxCard({
   const fromChat = useTaskSession(taskOfCard).data?.fromChat ?? null;
   const viewTask = useViewTaskButton(item, !framed);
   const batch = useBatchActions(item, onDismiss);
-  const kind = review ? 'MCP server' : KIND_LABELS[item.kind];
+  const kind = review ? 'MCP server' : hooks ? 'Project hooks' : KIND_LABELS[item.kind];
   const header = (extra: ReactNode = null) => (
     <CardHeader
       item={item}
@@ -396,6 +398,8 @@ export function InboxCard({
         {brief === null ? null : <CardBriefBlock item={item} />}
         {review ? (
           <McpApprovalDetails review={review} body={item.body} />
+        ) : hooks ? (
+          <HookApprovalDetails item={item} review={hooks} />
         ) : brief === null || item.body === '' ? (
           <CardBody item={item} />
         ) : (

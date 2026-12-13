@@ -1,5 +1,6 @@
 import {
   type ApproveYourMcpServer,
+  type HookHash,
   LiveSystemProposalsDto,
   LiveSystemsDto,
   McpSignInsDto,
@@ -152,6 +153,26 @@ export function useSetProjectTrust(projectId: ProjectId) {
     onSuccess: (trust) => {
       queryClient.setQueryData(trustKeys.project(projectId), trust);
     },
+  });
+}
+
+/** Takes back one approved hook; the answer is the project's trust as it stands after it. */
+export function useRevokeHook(projectId: ProjectId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (hash: HookHash) =>
+      readJson(
+        await client.projects[':projectId']['hook-approvals'][':hash'].$delete({
+          param: { projectId, hash },
+        }),
+        ProjectTrustDto,
+      ),
+    onSuccess: (trust) => {
+      queryClient.setQueryData(trustKeys.project(projectId), trust);
+    },
+    // A hook revoked elsewhere is gone from the list once it is read again.
+    onError: () => queryClient.invalidateQueries({ queryKey: trustKeys.project(projectId) }),
   });
 }
 

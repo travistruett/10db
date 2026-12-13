@@ -310,6 +310,7 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
       setup: claudeSetup(spec),
       ...(deps.transcriptDays === undefined ? {} : { transcriptDays: deps.transcriptDays }),
       builderSettings: spec.harnessSettings ?? null,
+      projectHooks: spec.projectHooks ?? null,
       tendbEnvNames: Object.keys({
         ...spec.env,
         ...laneToolSearchEnv(spec.env, spec.model),
@@ -441,6 +442,7 @@ function exploreQueryOptions(
       : { fileCheckpointing: spec.profile.fileCheckpointing }),
     setup: claudeSetup(spec),
     autoMode: spec.profile.judge === JudgeKind.Native ? renderClaudeAutoMode(spec.policy) : null,
+    projectHooks: spec.projectHooks ?? null,
   } as const;
   const { sandboxEnv, ...profileOptions } =
     full === undefined
