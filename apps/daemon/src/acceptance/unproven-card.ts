@@ -38,9 +38,10 @@ function titleOf(input: {
   const task = clipText(input.taskTitle, TITLE_ROOM);
   const more = input.results.length > 1 ? ` and ${String(input.results.length - 1)} more` : '';
   const what = `"${first}"${more} on ${task}`;
+  const is = more === '' ? 'is' : 'are';
   switch (input.why) {
     case UnprovenWhy.RoundsSpent:
-      return `Landed, but ${what} is unproven after ${String(input.attempts)} attempts`;
+      return `Landed, but ${what} ${is} unproven after ${String(input.attempts)} attempts`;
     case UnprovenWhy.FixCancelled:
       return `Landed: the fix task for ${what} was cancelled`;
     case UnprovenWhy.FixMissing:
@@ -48,7 +49,7 @@ function titleOf(input: {
     case UnprovenWhy.Measured:
       return `Landed, but 10db measured ${what} as not met`;
     case UnprovenWhy.OpenAtLanding:
-      return `Landed, but ${what} is not proven`;
+      return `Landed, but ${what} ${is} not proven`;
   }
 }
 

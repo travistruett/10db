@@ -508,7 +508,7 @@ export async function recoverOnStartup(opts: {
           reason: restartReason,
           patch: {
             recoveryAttempts: attempts,
-            failureReason: `Recovery failed ${String(attempts)} times`,
+            failureReason: `Automatic recovery used up (limit ${String(opts.maxRecoveryAttempts)})`,
             failureKind: WorkstreamFailure.SessionFailed,
             ...(row.steps.length > 0 ? { steps: failStep(row.steps, row.stepIndex) } : {}),
           },
@@ -554,8 +554,9 @@ export async function recoverOnStartup(opts: {
       });
       opts.state.write((ctx) => {
         flagFailedRun(ctx, row, {
-          body: `Recovery failed ${String(attempts)} times.`,
-          yours: `Restarts interrupted this run more times than the ${String(opts.maxRecoveryAttempts)} that 10db recovers. This Mac has to stay up long enough for it to finish.`,
+          body: 'A daemon restart interrupted this run after its automatic recovery was used up.',
+          // `recoveryAttempts` also grows on session crashes and stalls, so it is not a count of restarts.
+          yours: `This run has no automatic recovery left (limit ${String(opts.maxRecoveryAttempts)}). Session failures, stalls and daemon restarts all count toward it, and the last was a daemon restart. What keeps interrupting the run has to be cleared before it can finish.`,
           options: oom.options,
           detail: { ...batch?.detail, ...oom.detail },
         });

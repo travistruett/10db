@@ -226,7 +226,7 @@ export function failedYours(input: {
     case WorkstreamFailure.LandingRefused:
       return 'The work is finished on its branch, but 10db could not land it. What stopped the landing has to be cleared first.';
     case WorkstreamFailure.BaseNotMerged:
-      return 'The base could not be brought into this work. What is named above has to be cleared before the run can go on.';
+      return 'The base could not be brought into this work. What this card names has to be cleared before the run can go on.';
     case WorkstreamFailure.Blocked:
       return `${step} reported that it is blocked. What it named has to be cleared, or the task changed, before another run.`;
     case WorkstreamFailure.HandoffLoop:
