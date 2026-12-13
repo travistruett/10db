@@ -11,6 +11,7 @@ import {
   unfoldCommand,
 } from '@10db/contracts';
 import { z } from 'zod';
+import { isOption } from './command-arguments';
 import type { CommandDeps } from './commands';
 import { usageOf } from './command-specs';
 import { AppUnreachableError, TendbError } from './errors';
@@ -142,7 +143,7 @@ function viewOf(project: AppProject) {
 export async function printProjectApp(args: readonly string[], deps: CommandDeps): Promise<void> {
   const rest = args.filter((arg) => arg !== '--app');
   const [ref] = rest;
-  if (args.length !== 2 || rest.length !== 1 || !ref || ref.startsWith('--')) {
+  if (args.length !== 2 || rest.length !== 1 || !ref || isOption(ref)) {
     throw new TendbError(`usage: ${usageOf('project')}`);
   }
   deps.out(JSON.stringify(viewOf(await readProject(ref, deps))));
