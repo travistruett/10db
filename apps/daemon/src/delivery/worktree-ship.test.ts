@@ -18,6 +18,7 @@ import {
   AreaRole,
   BuilderOwns,
   DesignCheckPurpose,
+  EventType,
   ScreenKind,
   StepRole,
   type BatchDto,
@@ -460,6 +461,7 @@ describe('shipping a worktree batch', () => {
     return {
       batchId: batch.id,
       taskId: ws.taskId,
+      runId: ws.id,
       pictures,
       post,
       camera,
@@ -480,7 +482,10 @@ describe('shipping a worktree batch', () => {
   it("takes a pull-request task's after once when its copy's memory frees up, holding the teardown for it", async () => {
     const held = await shippedShortOfMemory();
     try {
-      expect(held.pictures.outlook(held.taskId).kind).toBe('wait');
+      expect(held.pictures.outlook(held.taskId)).toEqual({
+        kind: 'wait',
+        cause: 'awaiting_room',
+      });
       expect([held.camera.shots.length, held.slack.posts.length, held.ran()]).toEqual([0, 0, '']);
 
       held.memory.freeBytes = 4e9;
@@ -505,7 +510,10 @@ describe('shipping a worktree batch', () => {
       await h.jobs.idle();
       await waitFor(() => held.slack.posts.length > 0);
 
-      expect(held.pictures.outlook(held.taskId).kind).toBe('skipped');
+      expect(held.pictures.outlook(held.taskId)).toMatchObject({
+        kind: 'skipped',
+        cause: 'memory_refused',
+      });
       expect(held.ran()).toBe('down\n');
 
       held.memory.freeBytes = 4e9;
@@ -520,6 +528,29 @@ describe('shipping a worktree batch', () => {
         "No before and after pictures: memory was too short to start the separate copy's own app.",
       );
       expect(held.slack.posts[0]?.text).not.toContain('no app to shoot');
+
+      // A later attempt that fails another way, even in the same words, is not a memory refusal.
+      const shoot = held.camera.shoot.bind(held.camera);
+      held.camera.shoot = async (input) => ({
+        ...(await shoot(input)),
+        outcome: 'failed',
+        png: null,
+        reason: "memory was too short to start the separate copy's own app",
+      });
+      h.bus.publish([
+        {
+          seq: Number.MAX_SAFE_INTEGER,
+          type: EventType.WorkstreamChanged,
+          entityType: 'workstream',
+          entityId: held.runId,
+          data: { from: 'RUNNING', to: 'DONE' },
+          at: h.state.now(),
+        },
+      ]);
+      await waitFor(() => {
+        const outlook = held.pictures.outlook(held.taskId);
+        return outlook.kind === 'skipped' && outlook.cause === 'capture_failed';
+      });
     } finally {
       await held.pictures.stop();
     }
@@ -538,7 +569,10 @@ describe('shipping a worktree batch', () => {
       held.post.announceTask(held.taskId);
       await new Promise((resolve) => setImmediate(resolve));
 
-      expect(held.pictures.outlook(held.taskId).kind).toBe('skipped');
+      expect(held.pictures.outlook(held.taskId)).toMatchObject({
+        kind: 'skipped',
+        cause: 'memory_refused',
+      });
       expect(held.camera.shots).toEqual([]);
       expect(held.slack.uploads).toEqual([]);
       expect(held.slack.posts.map((p) => p.text)).toEqual([

@@ -119,6 +119,7 @@
   Each answer also carries a `cause` from contracts' closed `OutlookCause`, one per branch of `outlook`, set where
   the branch answers and never read from the reason's words; `not_known` is the last branch, where nothing still
   held says why (a failed capture's cause is in memory and gone after a restart). A new branch adds its own cause.
+  A failed capture is `memory_refused` on typed evidence (`noRoom`, an ended wait for room), else `capture_failed`.
   The 10db-task skill's `pictures` read (`delivery/picture-summary.ts`) sends the cause and never the reason.
 - The broken preview (Workbench spec §8.2, §8.4,
   `decisions/2026-11-10-a-broken-preview-is-read-from-the-page-load-that-takes-the-picture.md`): each capture of
@@ -233,8 +234,7 @@
   (`afterRetries`, `afterTried`) and fires nothing; that verdict is final, except that an `isAppNotReady` after is
   asked again after 1, 5 and 15 minutes (`scheduleNotReadyRetry`, `NOT_READY_DELAYS_MS`, cancelled by `stop`,
   cleared by any other verdict). `afterFailedWhy` (in memory) holds the capture's own reason when an after kept
-  nothing (the first shot's reason, a failed sign-in, an app that did not start); `outlook` answers it as
-  `skipped`, ahead of the project's last sign-in failure.
+  nothing, with its `OutlookCause`; `outlook` answers them as `skipped`, ahead of the project's last sign-in failure.
   Live text is set aside (`live-text.ts`, `decisions/2026-12-01-a-verdict-sets-aside-live-text.md`): a shot with
   `keepPage` also keeps `Shot.liveBoxes` from 10db's own `LIVE_TEXT_SCRIPT` (never page code): every element the page
   declares live (role `timer` or `marquee`, a `<time>`, or `data-10db-live`, the opt-in a project uses to mark a

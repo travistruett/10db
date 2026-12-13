@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { buildAgentSkill } from '@10db/agent-skill';
@@ -214,11 +215,16 @@ const Ran = z.object({ code: z.number(), stdout: z.string(), stderr: z.string() 
 
 /** The bundled CLI; never synchronous, which would stop the daemon in this process from answering. */
 async function cli(...args: string[]) {
+  return cliAt(home.path, ...args);
+}
+
+/** The bundled CLI under `homeDir`, whose app directory says which app it reads. */
+async function cliAt(homeDir: string, ...args: string[]) {
   try {
     const { stdout, stderr } = await promisify(execFile)(
       process.execPath,
       [join(shipped.path, 'tendb.mjs'), ...args],
-      { cwd: home.path, env: { HOME: home.path, PATH: process.env['PATH'] } },
+      { cwd: homeDir, env: { HOME: homeDir, PATH: process.env['PATH'] } },
     );
     return { code: 0, stdout, stderr };
   } catch (e) {
@@ -396,6 +402,48 @@ describe('10db-task pictures, bundled, against the real daemon', () => {
       stories: [],
       signIns: [],
     });
+  });
+
+  // Value: protects=an agent reads a memory refusal as its own cause through the built command, in one GET;
+  // fails_when=the bundle's contract rejects the cause, or the command reads anything else; why_new=escaped bug
+  // (a memory refusal read as a generic capture failure); no_claim=a stand-in app answers, since this daemon
+  // captures nothing; worktree-ship.test.ts covers how the cause is chosen.
+  it('prints a memory refusal as its own cause', async () => {
+    const taskId = mintId('Task');
+    const refused = {
+      format: 1,
+      taskId,
+      projectId: mintId('Project'),
+      readAt: PAGE_TIME,
+      recorded: empty,
+      verdict: NONE,
+      outlook: { state: 'skipped', cause: 'memory_refused', projectWide: false },
+      limitations: PICTURE_SUMMARY_LIMITATIONS,
+    };
+    const asked: string[] = [];
+    const app = createServer((req, res) => {
+      asked.push(`${req.method ?? ''} ${req.url ?? ''}`);
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(refused));
+    });
+    const other = tempDir('pictures stand-in');
+    try {
+      await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve));
+      const { port } = z.object({ port: z.int() }).parse(app.address());
+      const appDir = join(other.path, 'Library', 'Application Support', '10db');
+      mkdirSync(appDir, { recursive: true });
+      writeFileSync(join(appDir, 'daemon.json'), JSON.stringify({ port }));
+      writeFileSync(join(appDir, AGENT_SKILL_TOKEN_FILE), 'stand-in');
+
+      const ran = await cliAt(other.path, 'pictures', taskId);
+
+      expect(ran).toMatchObject({ code: 0, stderr: '' });
+      expect(JSON.parse(ran.stdout)).toEqual(refused);
+      expect(asked).toEqual([`GET /tasks/${taskId}/picture-summary`]);
+    } finally {
+      app.close();
+      other.cleanup();
+    }
   });
 
   // Value: protects=the skill's token reaches the summary alone, never a task's raw pictures, and an error never
