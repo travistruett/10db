@@ -30,9 +30,10 @@ The composite draws a crop or a whole page taller than a screen as the rows roun
 and below, one shared width of at least 720 px (a page up to 960 px wide keeps its whole width) and a divider between
 rows. A screen is the viewport's height, 1,100 px at most. Rows are taken from the top while they fit in one screen,
 and a single change taller than that is cut; the image then says "More changes further down the page are not shown".
-The two panels stand side by side only when the part shown is taller than wide and both fit in 1,200 px; otherwise the
-before is over the after. The pull request and Linear post this same image. The case where the changes cover most of
-the page is as before.
+A crop or rows ending within 960 px of the page's left edge start at that edge, so the labels that name a control are
+not cut. The two panels stand side by side only when the part shown is taller than wide and both fit in 1,200 px;
+otherwise the before is over the after. The pull request and Linear post this same image. The case where the changes
+cover most of the page is as before.
 
 The readiness rules of the 2026-12-02 record and the unchanged-page rule of the 2026-12-12 record hold. Nothing here
 calls a model, so it is the same on every provider.

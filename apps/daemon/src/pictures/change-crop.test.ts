@@ -62,8 +62,13 @@ describe('what the image of a changed page shows', () => {
     expect(drawn).toContain('More changes further down the page are not shown');
     expect(drawn).toContain('scale(1)');
     const long = planCrop([cluster(600, 1000, 160, 1500)], tall, VIEWPORT);
-    expect(long.bands).toEqual([{ x: 320, y: 952, width: 720, height: 900 }]);
+    expect(long.bands).toEqual([{ x: 0, y: 952, width: 808, height: 900 }]);
     expect(long.omitted).toBe(true);
+    // Changes ending near the page's left are shown from that edge, so the labels that name a control stay whole;
+    // ones further right keep a crop round them.
+    expect(spot.box).toMatchObject({ x: 0, width: 808 });
+    const far = planCrop([cluster(1200, 2000, 160, 32)], tall, VIEWPORT);
+    expect(far.box).toMatchObject({ x: 960, width: CROP_MIN_WIDTH });
     // A narrow page keeps its whole width.
     const narrow = planCrop([cluster(700, 2000, 64, 1000)], { width: 900, height: 4000 }, VIEWPORT);
     expect(narrow.bands[0]).toMatchObject({ x: 0, width: 900 });

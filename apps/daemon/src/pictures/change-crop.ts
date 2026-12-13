@@ -23,8 +23,11 @@ const SHIFTED_SHARE = 0.5;
 const WHOLE_SHARE = 0.5;
 /** The narrowest rows of a long page, so the changes keep some of what is beside them. */
 const BAND_MIN_WIDTH = 720;
-/** A page no wider than this keeps its whole width in its rows. */
-const BAND_WHOLE_WIDTH = 960;
+/**
+ * A page no wider than this keeps its whole width in its rows, and what is shown of a wider one starts at its left
+ * edge when it ends within this of it.
+ */
+const FROM_LEFT_WIDTH = 960;
 /** The space drawn between two rows of a page. */
 export const BAND_GAP = 16;
 /** The most height of page shown as one side, however tall the viewport: two sides stay within one draw. */
@@ -134,6 +137,15 @@ function grown(box: Box, width: number, height: number, canvas: Box): Box {
 }
 
 /**
+ * `box` widened to the page's left edge when it ends near it: what names a control (a row's label, the side
+ * navigation) sits to its left, and a crop centred on the change would cut it mid-word.
+ */
+function fromLeft(box: Box, canvas: Box): Box {
+  const right = box.x + box.width;
+  return right <= FROM_LEFT_WIDTH && right <= canvas.width ? { ...box, x: 0, width: right } : box;
+}
+
+/**
  * The rows of a page that hold its changed clusters, each with room above and below and at least a small crop's
  * height, those that touch merged. They share one width: the clusters' span with the same room, never narrow, and
  * the whole width of a narrow page. Rows are taken from the top while they and the gaps between them stand within
@@ -143,8 +155,8 @@ function bandsOf(clusters: readonly Cluster[], canvas: Box, maxHeight: number): 
   const left = Math.max(0, Math.min(...clusters.map((c) => c.x)) - CROP_PAD);
   const right = Math.min(canvas.width, Math.max(...clusters.map((c) => c.x + c.width)) + CROP_PAD);
   const across = grown(
-    { x: left, y: 0, width: right - left, height: canvas.height },
-    canvas.width <= BAND_WHOLE_WIDTH ? canvas.width : BAND_MIN_WIDTH,
+    fromLeft({ x: left, y: 0, width: right - left, height: canvas.height }, canvas),
+    canvas.width <= FROM_LEFT_WIDTH ? canvas.width : BAND_MIN_WIDTH,
     canvas.height,
     canvas,
   );
@@ -216,20 +228,19 @@ export function planCrop(
   const left = Math.min(...clusters.map((c) => c.x));
   const right = Math.max(...clusters.map((c) => c.x + c.width));
   const bottom = Math.max(...clusters.map((c) => c.y + c.height));
-  const padded = grown(
-    {
-      x: Math.max(0, left - CROP_PAD),
-      y: Math.max(0, top - CROP_PAD),
-      width: Math.min(canvas.width, right + CROP_PAD) - Math.max(0, left - CROP_PAD),
-      height: Math.min(canvas.height, bottom + CROP_PAD) - Math.max(0, top - CROP_PAD),
-    },
-    CROP_MIN_WIDTH,
-    CROP_MIN_HEIGHT,
-    canvas,
-  );
+  const spot: Box = {
+    x: Math.max(0, left - CROP_PAD),
+    y: Math.max(0, top - CROP_PAD),
+    width: Math.min(canvas.width, right + CROP_PAD) - Math.max(0, left - CROP_PAD),
+    height: Math.min(canvas.height, bottom + CROP_PAD) - Math.max(0, top - CROP_PAD),
+  };
+  const padded = grown(spot, CROP_MIN_WIDTH, CROP_MIN_HEIGHT, canvas);
+  // Whether the change is most of the page is asked of its own box, before any context is added to it.
   const whole = area(padded) / area(canvas) > WHOLE_SHARE;
   const kind = whole ? 'page' : 'crop';
-  const shown = whole ? canvas : padded;
+  const shown = whole
+    ? canvas
+    : grown(fromLeft(spot, canvas), CROP_MIN_WIDTH, CROP_MIN_HEIGHT, canvas);
   const rowsMax = Math.min(viewport.height, ROWS_MAX_HEIGHT);
   if (shown.height <= rowsMax)
     return {
