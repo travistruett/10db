@@ -30,6 +30,7 @@ import {
   TaskOwnerView,
   TaskView,
 } from './api-views';
+import { usageOf, type CommandName } from './command-specs';
 import { FileBody, type Api } from './connection';
 import { inboxCommand, inboxItemCommand, taskCommand } from './detail-commands';
 import { TendbError, UnknownCommandError } from './errors';
@@ -365,7 +366,7 @@ function landingLabel(p: ProjectView): string {
 
 /** A project's settings as the builder sees them in Settings, for verifying a setup. Reads only. */
 const projectSettings: Command = async ([ref], deps) => {
-  if (!ref) throw new TendbError('usage: project <projectId|name>');
+  if (!ref) throw new TendbError(`usage: ${usageOf('project')}`);
   const projects = await projectsOf(deps);
   const p = projects.find((x) => x.id === ref) ?? projects.find((x) => x.name === ref);
   if (!p) {
@@ -416,7 +417,7 @@ const projectSettings: Command = async ([ref], deps) => {
 };
 
 const areas: Command = async ([id, ...paths], deps) => {
-  if (!id || paths.length === 0) throw new TendbError('usage: areas <projectId> <path>...');
+  if (!id || paths.length === 0) throw new TendbError(`usage: ${usageOf('areas')}`);
   const p = await projectById(deps, id);
   for (const path of paths) {
     const hits = p.areas
@@ -426,8 +427,8 @@ const areas: Command = async ([id, ...paths], deps) => {
   }
 };
 
-const CREATE_USAGE = 'create <projectId> <draft.json> [--attach <path>]... [--dry-run]';
-const EDIT_USAGE = 'edit <taskId> [patch.json] [--attach <path>]... [--dry-run]';
+const CREATE_USAGE = usageOf('create');
+const EDIT_USAGE = usageOf('edit');
 
 const create: Command = async (args, deps) => {
   const { attach, rest: flags } = withAttachments(args);
@@ -515,7 +516,7 @@ function printReleased(
     deps.out(`Released ${r.id} "${r.title}": it no longer waits on this task.`);
 }
 
-const REMOVE_USAGE = `remove <taskId> [${RELEASE_FLAG}]`;
+const REMOVE_USAGE = usageOf('remove');
 const remove: Command = async ([raw, ...flags], deps) => {
   const id = taskId(raw, REMOVE_USAGE);
   const body = releaseBody(flags, REMOVE_USAGE);
@@ -525,7 +526,7 @@ const remove: Command = async ([raw, ...flags], deps) => {
 };
 
 const start: Command = async ([raw], deps) => {
-  const id = taskId(raw, 'start <taskId>');
+  const id = taskId(raw, usageOf('start'));
   const started = await call(deps, 'POST', `/tasks/${id}/start`, StartedView);
   // A workstream answers for a direct start; a batch for a pull-request start, whose branch is cut after.
   const kind = started?.id.startsWith('bat_') ? 'batch' : 'workstream';
@@ -535,8 +536,8 @@ const start: Command = async ([raw], deps) => {
 };
 
 const move: Command = async ([raw, column], deps) => {
-  const id = taskId(raw, 'move <taskId> <column name|state>');
-  if (!column) throw new TendbError('usage: move <taskId> <column name|state>');
+  const id = taskId(raw, usageOf('move'));
+  if (!column) throw new TendbError(`usage: ${usageOf('move')}`);
   let to: string | null = null;
   if (column !== 'state') {
     const located = await findTask(deps, id);
@@ -565,25 +566,25 @@ const move: Command = async ([raw, column], deps) => {
 };
 
 const answer: Command = async ([id, choice, ...note], deps) => {
-  if (!id || !choice) throw new TendbError('usage: answer <inboxId> <choice> [note]');
+  if (!id || !choice) throw new TendbError(`usage: ${usageOf('answer')}`);
   const body = note.length > 0 ? { choice, note: note.join(' ') } : { choice };
   const item = await call(deps, 'POST', `/inbox/${id}/answer`, ActedOn, body);
   deps.out(`Answered ${item.id} "${item.title.slice(0, 80)}" with ${choice}.`);
 };
 
 const ship: Command = async ([raw], deps) => {
-  const id = batchId(raw, 'ship <batchId>');
+  const id = batchId(raw, usageOf('ship'));
   const batch = await call(deps, 'POST', `/batches/${id}/ship`, ActedOn);
   deps.out(`Shipping ${batch.id} "${batch.title}" (${batch.state ?? ''}).`);
 };
 
 const abandon: Command = async ([raw], deps) => {
-  const id = batchId(raw, 'abandon <batchId>');
+  const id = batchId(raw, usageOf('abandon'));
   const batch = await call(deps, 'POST', `/batches/${id}/abandon`, ActedOn);
   deps.out(`Abandoned ${batch.id} "${batch.title}" (${batch.state ?? ''}).`);
 };
 
-const CLOSE_USAGE = `close <taskId> [${RELEASE_FLAG}]`;
+const CLOSE_USAGE = usageOf('close');
 const close: Command = async ([raw, ...flags], deps) => {
   const id = taskId(raw, CLOSE_USAGE);
   const body = releaseBody(flags, CLOSE_USAGE);
@@ -594,14 +595,14 @@ const close: Command = async ([raw, ...flags], deps) => {
 
 /** Stops a queued or running run, as the window's Cancel does. */
 const cancel: Command = async ([raw], deps) => {
-  const id = workstreamId(raw, 'cancel <workstreamId>');
+  const id = workstreamId(raw, usageOf('cancel'));
   const run = await call(deps, 'POST', `/workstreams/${id}/cancel`, WorkstreamDto);
   deps.out(`Cancelled ${run.id} for ${run.taskId} "${run.taskTitle}" (${run.state}).`);
 };
 
 const joinBatch: Command = async ([rawTask, rawBatch], deps) => {
-  const id = taskId(rawTask, 'join <taskId> <batchId>');
-  const batch = batchId(rawBatch, 'join <taskId> <batchId>');
+  const id = taskId(rawTask, usageOf('join'));
+  const batch = batchId(rawBatch, usageOf('join'));
   const located = await findTask(deps, id);
   if (!located) throw new TendbError(`No project has task ${id}.`);
   const batches = await call(
@@ -622,7 +623,7 @@ const joinBatch: Command = async ([rawTask, rawBatch], deps) => {
 };
 
 const runNext: Command = async ([raw], deps) => {
-  const id = taskId(raw, 'next <taskId>');
+  const id = taskId(raw, usageOf('next'));
   const result = await call(deps, 'POST', `/tasks/${id}/run-next`, RunNextView);
   const waiting = result?.waitingOn?.length ?? 0;
   const waits = waiting > 0 ? ` It waits on ${String(waiting)} unfinished task(s) first.` : '';
@@ -630,14 +631,14 @@ const runNext: Command = async ([raw], deps) => {
 };
 
 const hold: Command = async ([raw], deps) => {
-  const id = taskId(raw, 'hold <taskId>');
+  const id = taskId(raw, usageOf('hold'));
   const workstream = await call(deps, 'POST', `/tasks/${id}/hold`, HeldView);
   deps.out(`Held ${id} (${workstream.state}).`);
 };
 
 /** Lists a project's decisions and principles, the builder's own (All Projects) included. Reads only. */
 const knowledge: Command = async ([projectId, ...flags], deps) => {
-  if (!projectId) throw new TendbError('usage: knowledge <projectId> [--q <text>] [--kind ...]');
+  if (!projectId) throw new TendbError(`usage: ${usageOf('knowledge')}`);
   const list = await get(deps, knowledgeListPath(projectId, flags), KnowledgeListView);
   if (list.search.message) deps.out(list.search.message);
   for (const item of list.items) deps.out(knowledgeLine(item));
@@ -648,7 +649,7 @@ const knowledge: Command = async ([projectId, ...flags], deps) => {
 
 /** Records a decision or a principle; the same command shape for both, `kind` naming the route. */
 function record(kind: KnowledgeItemKind): Command {
-  const usage = `usage: ${kind} <projectId> <${kind}.json> [--dry-run]`;
+  const usage = `usage: ${usageOf(kind)}`;
   return async (args, deps) => {
     const {
       dryRun,
@@ -676,7 +677,7 @@ const supersede: Command = async (args, deps) => {
     dryRun,
     rest: [id, file],
   } = withDryRun(args);
-  const usage = 'usage: supersede <decisionId|principleId> <changes.json> [--dry-run]';
+  const usage = `usage: ${usageOf('supersede')}`;
   if (!id || !file) throw new TendbError(usage);
   const kind = kindOfId(id);
   if (!kind) {
@@ -699,7 +700,7 @@ const goal: Command = async (args, deps) => {
     dryRun,
     rest: [id, file],
   } = withDryRun(args);
-  if (!id || !file) throw new TendbError('usage: goal <projectId> <brief.md> [--dry-run]');
+  if (!id || !file) throw new TendbError(`usage: ${usageOf('goal')}`);
   let text: string;
   try {
     text = deps.readFile(file);
@@ -726,8 +727,7 @@ const planImport: Command = async (args, deps) => {
     dryRun,
     rest: [id, file],
   } = withDryRun(args);
-  if (!id || !file)
-    throw new TendbError('usage: plan-import <projectId> <bundle.json> [--dry-run]');
+  if (!id || !file) throw new TendbError(`usage: ${usageOf('plan-import')}`);
   let bundlePath: string;
   try {
     bundlePath = deps.realpath(file);
@@ -760,7 +760,7 @@ const hazards: Command = async (args, deps) => {
     dryRun,
     rest: [id, file],
   } = withDryRun(args);
-  if (!id) throw new TendbError('usage: hazards <projectId> [additions.json] [--dry-run]');
+  if (!id) throw new TendbError(`usage: ${usageOf('hazards')}`);
   const p = await projectById(deps, id);
   if (!file) {
     print(deps, p.hazards);
@@ -789,7 +789,7 @@ const quarantine: Command = async (args, deps) => {
   const [id, value] = args;
   const after = value === 'off' ? null : Number(value);
   if (!id || (after !== null && !(Number.isInteger(after) && after >= 2 && after <= 20)))
-    throw new TendbError('usage: quarantine <projectId> <2-20|off>');
+    throw new TendbError(`usage: ${usageOf('quarantine')}`);
   const p = await projectById(deps, id);
   const saved = await call(deps, 'PATCH', `/projects/${p.id}`, SavedQuarantine, {
     flakeQuarantineAfter: after,
@@ -801,7 +801,7 @@ const quarantine: Command = async (args, deps) => {
   );
 };
 
-const COMMANDS: Record<string, Command> = {
+const COMMANDS: Record<CommandName, Command> = {
   context,
   project: projectSettings,
   areas,
@@ -844,15 +844,21 @@ const COMMANDS: Record<string, Command> = {
   report: reportCommand,
 };
 
-/** Every command the CLI accepts, so SKILL.md can be checked to name each one. */
-export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);
+/** Whether the CLI has this command; a name every object inherits, such as `constructor`, is not one. */
+export const isCommandName = (name: string): name is CommandName => Object.hasOwn(COMMANDS, name);
 
-const USAGE = `usage: node tendb.mjs ${COMMAND_NAMES.join('|')} ... (commands and arguments: SKILL.md beside this file)`;
+/** Every command the CLI accepts, so help lists each one and SKILL.md can be checked to name it. */
+export const COMMAND_NAMES: readonly CommandName[] = Object.keys(COMMANDS).filter(isCommandName);
+
+const USAGE = `usage: node tendb.mjs ${COMMAND_NAMES.join('|')} ... (help lists them; help <command> gives the signature)`;
+
+export const unknownCommand = (name: string): UnknownCommandError =>
+  new UnknownCommandError(`Unknown command "${name}".\n${USAGE}`);
 
 /** Runs one command line, as `node tendb.mjs <argv>` does. */
 export async function runCommand(argv: readonly string[], deps: CommandDeps): Promise<void> {
   const [name, ...rest] = argv;
-  const run = name === undefined ? undefined : COMMANDS[name];
-  if (!run) throw new UnknownCommandError(USAGE);
-  await run(rest, deps);
+  if (name === undefined) throw new UnknownCommandError(USAGE);
+  if (!isCommandName(name)) throw unknownCommand(name);
+  await COMMANDS[name](rest, deps);
 }

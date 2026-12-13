@@ -12,14 +12,15 @@ import {
 } from '@10db/contracts';
 import { z } from 'zod';
 import { BatchStateView, WorkstreamView, type ProjectView } from './api-views';
+import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { openCards, read } from './detail-commands';
 import { TendbError } from './errors';
 import { onlyProjectByRef } from './project-ref';
 import { readHolds } from './runs-commands';
 
-const OVERVIEW_USAGE = 'overview <projectId|name>';
-const BATCH_USAGE = 'batch <projectId|name> <batchId>';
+const OVERVIEW_USAGE = usageOf('overview');
+const BATCH_USAGE = usageOf('batch');
 
 /** What both reads can and can't say, in the output itself so a reader without the guide has it too. */
 const LIMITS =

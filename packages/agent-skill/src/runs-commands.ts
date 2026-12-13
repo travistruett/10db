@@ -1,6 +1,7 @@
 import { AdmissionHoldKind, StatusKind } from '@10db/contracts';
 import { z } from 'zod';
 import { AdmissionView, BatchView, StatusView, WorkstreamView } from './api-views';
+import { usageOf } from './command-specs';
 import { workstreamId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { projectByRef } from './project-ref';
@@ -34,7 +35,7 @@ function stepText(run: WorkstreamView): string {
     : `step ${String(number)}`;
 }
 
-const WORKSTREAMS_USAGE = 'workstreams [--project <projectId|name>] [--all]';
+const WORKSTREAMS_USAGE = usageOf('workstreams');
 
 /** Prints runs, one tab-separated line each. Reads only. */
 export async function workstreamsCommand(
@@ -79,7 +80,7 @@ export async function workstreamsCommand(
 
 /** Prints one run in full: its state, step, last failure and what it waits for. Reads only. */
 export async function workstreamCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
-  const id = workstreamId(args[0], 'workstream <workstreamId>');
+  const id = workstreamId(args[0], usageOf('workstream'));
   const run = await call(deps, 'GET', `/workstreams/${id}`, WorkstreamView);
   const step = run.steps[run.stepIndex];
   deps.out(
@@ -115,7 +116,7 @@ export async function workstreamCommand(args: readonly string[], deps: CommandDe
 /** Prints a project's batches, one tab-separated line each, with their notices under them. Reads only. */
 export async function batchesCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const [ref] = args;
-  if (!ref) throw new TendbError('usage: batches <projectId|name>');
+  if (!ref) throw new TendbError(`usage: ${usageOf('batches')}`);
   const project = await projectByRef(deps, ref);
   const batches = await call(deps, 'GET', `/projects/${project.id}/batches`, z.array(BatchView));
   if (batches.length === 0) deps.out(`${project.name} has no batches in view.`);
@@ -137,7 +138,7 @@ export async function batchesCommand(args: readonly string[], deps: CommandDeps)
 /** Retries a failed run, as the window's Retry does; the note says what changed. */
 export async function retryCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const [raw, ...note] = args;
-  const id = workstreamId(raw, 'retry <workstreamId> [note]');
+  const id = workstreamId(raw, usageOf('retry'));
   const run = await call(
     deps,
     'POST',

@@ -9,12 +9,13 @@ import {
   RunEvalLiveBody,
 } from '@10db/contracts';
 import { z } from 'zod';
+import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { projectByRef } from './project-ref';
 
-const RUN_USAGE = 'usage: eval-run <projectId> <suiteKey> [--cap <usd>]';
-const RUNS_USAGE = 'usage: eval-runs <projectId> [suiteKey]';
+const RUN_USAGE = `usage: ${usageOf('eval-run')}`;
+const RUNS_USAGE = `usage: ${usageOf('eval-runs')}`;
 const NOTHING_STARTED = 'Refused, nothing started.';
 const FAILED_WITH = /failed with (?:400|409): (.*)$/su;
 const LiveRefusalBody = z.object({ refusal: z.enum(EvalLiveRefusal), message: z.string() });

@@ -12,6 +12,8 @@ print them.
 
 ```
 T=~/.10db/skills/10db-task/tendb.mjs
+node $T help [command] [--json]          # what this CLI supports; offline (also --help, and <command> --help)
+node $T --version                        # this installed skill's version; offline
 node $T context                          # projects for this repo: areas, default rigor, kinds, open tasks and open goals
                                          #   (each with dependsOn, rigor, effectiveRigor and kinds)
 node $T project <projectId|name>         # one project's settings; reads only
@@ -63,6 +65,47 @@ node $T supersede <dec_…|pri_…> <changes.json> [--dry-run] # replace a curre
 
 **Landing:** related tasks go in one batch by default (start the first, `join` the rest), not one PR
 per task. The builder works in big shifts and prefers fewer, larger landings.
+
+## Ask what the CLI supports
+
+Ask before you rely on a command: the installed skill may be older than what you remember. `help`, `<command>
+--help` and `--version` answer from the installed files alone: no app, project, git or token, and no command runs.
+
+- `help` (or `--help`) lists every command with `read`, `action` (changes something) or `conditional` (reads
+  unless its help says when it writes).
+- `help <command>` or `<command> --help` gives the signature and options. In `answer` and `retry`, `--help` inside
+  a note of several words stays part of the note.
+- `help --json` (or `help <command> --json`) is for a program:
+
+  ```json
+  {
+    "format": 1,
+    "skillVersion": "1a2b3c4d5e6f",
+    "skillVersionState": "ok",
+    "run": "node tendb.mjs <usage>",
+    "discovery": ["help [<command>] [--json]", "<command> --help", "--version"],
+    "commands": [
+      {
+        "name": "report",
+        "usage": "report [--since <date>] [--until <date>] [--save]",
+        "effect": "conditional",
+        "writesWhen": "--save is given",
+        "summary": "the night report, as Markdown",
+        "options": [
+          { "name": "--save", "meaning": "also have the daemon write the report to a file" }
+        ],
+        "aliasOf": null,
+        "aliases": []
+      }
+    ]
+  }
+  ```
+
+  `format` goes up when a field is renamed or removed; new fields and commands can appear without it. A command
+  that is not listed is not supported, and running it exits 2.
+
+- `skillVersion` is a digest of the installed skill's files, not the version of the running 10db. It is null, and
+  `--version` prints `unknown (VERSION missing)` or `unknown (VERSION invalid)`, when that file can't be used.
 
 ## Create
 

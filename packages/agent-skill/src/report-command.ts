@@ -1,8 +1,9 @@
 import { NightReportDto } from '@10db/contracts';
+import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 
-const USAGE = 'report [--since <date>] [--until <date>] [--save]';
+const USAGE = usageOf('report');
 
 /** The value after `flag`, or undefined when the flag is not given. */
 function flagValue(args: readonly string[], flag: string): string | undefined {

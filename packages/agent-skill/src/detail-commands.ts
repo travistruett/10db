@@ -8,13 +8,14 @@ import {
 } from '@10db/contracts';
 import { z } from 'zod';
 import { InboxCardView, TaskDetailView } from './api-views';
+import { usageOf } from './command-specs';
 import { taskId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { projectByRef } from './project-ref';
 
-const TASK_USAGE = 'task <taskId>';
-const INBOX_USAGE = 'inbox [<inboxId> | --project <projectId|name>]';
-const INBOX_ITEM_USAGE = 'inbox-item <inboxId>';
+const TASK_USAGE = usageOf('task');
+const INBOX_USAGE = usageOf('inbox');
+const INBOX_ITEM_USAGE = usageOf('inbox-item');
 
 export async function read<S extends z.ZodType>(
   deps: CommandDeps,
