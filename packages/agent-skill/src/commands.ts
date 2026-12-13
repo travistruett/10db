@@ -1,4 +1,4 @@
-import { basename, matchesGlob, resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import {
   ATTACHMENT_MAX_BYTES,
   BatchId,
@@ -30,6 +30,7 @@ import {
   TaskOwnerView,
   TaskView,
 } from './api-views';
+import { areasCommand } from './areas-command';
 import { checkArguments } from './command-arguments';
 import { usageOf, type CommandName } from './command-specs';
 import { FileBody, type Api } from './connection';
@@ -413,17 +414,6 @@ const projectSettings: Command = async ([ref], deps) => {
   });
 };
 
-const areas: Command = async ([id, ...paths], deps) => {
-  if (!id || paths.length === 0) throw new TendbError(`usage: ${usageOf('areas')}`);
-  const p = await projectById(deps, id);
-  for (const path of paths) {
-    const hits = p.areas
-      .filter((a) => a.globs.some((g) => matchesGlob(path, g)))
-      .map((a) => a.name);
-    deps.out(`${path}\t${hits.length > 0 ? hits.join(', ') : '(no area)'}`);
-  }
-};
-
 const CREATE_USAGE = usageOf('create');
 const EDIT_USAGE = usageOf('edit');
 
@@ -801,7 +791,7 @@ const quarantine: Command = async (args, deps) => {
 const COMMANDS: Record<CommandName, Command> = {
   context,
   project: projectSettings,
-  areas,
+  areas: areasCommand,
   pages: pagesCommand,
   create,
   goal,
