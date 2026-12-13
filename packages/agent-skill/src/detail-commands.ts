@@ -11,6 +11,7 @@ import { InboxCardView, TaskDetailView } from './api-views';
 import { usageOf } from './command-specs';
 import { taskId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
+import { outOfMovesOf } from './out-of-moves-summary';
 import { onlyProjectByRef, projectWithId } from './project-ref';
 import { printTaskBoard } from './task-board';
 import { printTaskProgress } from './task-progress';
@@ -87,6 +88,7 @@ function cardOf(card: InboxCardView) {
     closesItself: detail?.[CARD_CLOSES_ITSELF] === true,
     dismissible: card.state === InboxState.Open && isDismissable(card),
     workstreamIds: [...new Set(targets.map((t) => t.workstreamId))],
+    outOfMoves: outOfMovesOf(card),
   };
 }
 

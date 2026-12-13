@@ -57,7 +57,8 @@ find a task's project).
 `task <id> --board` reads that too, for the project, then the list once with `?taskIds=<id>`.
 `linked` asks for the whole list (`?history=all`), once, after `GET /projects`.
 `tasks` asks for the list once, after `GET /projects`, with `?history=all` only when given `--all`.
-`inbox` reads `GET /inbox`, and prints named fields of a card, never its stored `detail`.
+`inbox` reads `GET /inbox`, and prints named fields of a card, never its stored `detail`; from an out-of-moves
+card's it prints `outOfMoves`: what stopped, and whether only the builder answers.
 `overview` reads `GET /projects/:id/batches`, `GET /workstreams`, `GET /inbox`, `GET /status` and `GET /admission`,
 once each; `batch` reads the batch list, and all of its history only when the batch is not in it, and with
 `--runs` then reads `GET /workstreams?active=false&batchId=` once.

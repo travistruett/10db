@@ -263,7 +263,10 @@ export const SPECS = table({
     effect: Effect.Read,
     summary: 'open Inbox cards, or one card whole as JSON',
     options: [
-      ['<inboxId>', 'one card, open or closed, as JSON'],
+      [
+        '<inboxId>',
+        'one card, open or closed, as JSON; `outOfMoves` says why 10db stopped, and whether only the builder answers',
+      ],
       ['--project <projectId|name>', "one project's open cards whole, as JSON"],
     ],
   },
