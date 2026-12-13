@@ -1,11 +1,16 @@
 import {
+  AcceptanceVerdict,
   ConflictError,
   EvidenceKind,
   implementationReportFor,
   LinearPostState,
+  nonBlockingFindings,
   parseFindings,
+  PhaseStatus,
   reviewRounds,
   Verdict,
+  type CriterionStanding,
+  type EvidenceDto,
   type ExternalLink,
   type LinearEventKind,
   type LinearStatusConvention,
@@ -23,6 +28,7 @@ import {
   listWorkstreams,
   type DbReader,
 } from '@10db/db';
+import { acceptedCriteria } from '../acceptance';
 import { isLoopTask } from './loop';
 import { plainFact, SIGNED_OUT_LINE } from './reporter-comment';
 import { reporterSettings } from './reporter-settings';
@@ -33,14 +39,12 @@ import { linearLinkOf } from './task-link';
 // about a task, read once into a plain value, and the brief that renders them with the reporter's rules.
 // The reporter never reads the repository or 10db's database, so the brief is all it knows.
 
-/** Long text, a report or a finding list, is cut here, and the brief says how much was cut. */
+/** A report, a verdict or a finding list longer than this loses its middle, and the brief says how much. */
 const TEXT_CHARS = 4000;
-
-interface Capped {
-  readonly text: string;
-  /** How many characters were cut off the end; 0 when the text is whole. */
-  readonly cut: number;
-}
+/** A check's command longer than this loses its middle the same way. */
+const COMMAND_CHARS = 200;
+/** Most denied permissions listed per run; the brief says when there were earlier ones. */
+const DENIED_SHOWN = 20;
 
 /** A row the task already has recorded, so the reporter can see what was posted and set before. */
 interface RecordedRow {
@@ -54,21 +58,34 @@ interface RecordedRow {
 
 interface WorkstreamFacts {
   readonly attempt: number;
-  readonly report: Capped | null;
+  /** The build's newest report; not `current` when the build ran again and wrote none. */
+  readonly report: {
+    readonly text: string;
+    readonly at: string;
+    readonly current: boolean;
+  } | null;
+  /** Newest first. */
   readonly verdicts: readonly {
     readonly by: string;
     readonly verdict: string;
-    readonly summary: Capped;
+    readonly at: string;
+    readonly summary: string;
   }[];
   /** The findings of the latest rejection that no later approval answers. */
-  readonly openFindings: Capped | null;
-  readonly evidence: readonly { readonly kind: string; readonly summary: string }[];
+  readonly openFindings: string | null;
+  /** What a review let through: findings that did not block, and those moved to a follow-up task. */
+  readonly leftOpen: string | null;
+  /** Oldest first, each with when it was recorded and, for a command, how it exited. */
+  readonly evidence: readonly string[];
+  /** The newest acceptance reading, criterion by criterion; null when none was recorded. */
+  readonly acceptance: string | null;
+  readonly browserRecorded: boolean;
   readonly commitShas: readonly string[];
-  /** What the run did not verify: actions skipped, permissions denied, and a gate that never ran. */
-  readonly missing: readonly string[];
+  /** The gaps 10db itself recorded: actions skipped, permissions denied, and a gate that never ran. */
+  readonly recordedGaps: readonly string[];
 }
 
-/** The task, its link, the project's note, the rows, and per workstream its report, verdicts, findings, evidence, gaps, PR and pictures. */
+/** The task, its link, the project's note, the rows, and per workstream its report, verdicts, findings, checks, gaps, PR and pictures. */
 export interface ReporterFacts {
   readonly task: {
     readonly title: string;
@@ -100,10 +117,93 @@ export interface ReporterFacts {
   readonly direct: boolean;
 }
 
-function cap(text: string): Capped {
-  return text.length <= TEXT_CHARS
-    ? { text, cut: 0 }
-    : { text: text.slice(0, TEXT_CHARS), cut: text.length - TEXT_CHARS };
+/**
+ * The start and the end of a long text: what was deferred or left to do is often written last. Ids and
+ * home paths go first, so a cut can't split one into a piece that no longer reads as either.
+ */
+function cap(text: string, chars = TEXT_CHARS): string {
+  const clean = plainFact(text);
+  if (clean.length <= chars) return clean;
+  const half = chars / 2;
+  const cut = String(clean.length - chars);
+  return `${clean.slice(0, half)} [${cut} characters cut here: what they said is unknown] ${clean.slice(-half)}`;
+}
+
+/** One evidence row in words: what it is, when, and for a command how it ended. */
+function evidenceLine(e: EvidenceDto): string {
+  const line = `- ${e.createdAt} ${e.kind}: ${e.summary}`;
+  switch (e.kind) {
+    case EvidenceKind.Agent:
+    case EvidenceKind.Gate: {
+      const exit = `${e.exitCode === 0 ? '' : 'failed, '}exit ${String(e.exitCode)}`;
+      const ran = `${line} · \`${cap(e.command, COMMAND_CHARS)}\`, ${exit}`;
+      const detail = e.kind === EvidenceKind.Gate ? e.detail : null;
+      if (detail === null) return ran;
+      const skipped = (detail.phases ?? [])
+        .filter((p) => p.status === PhaseStatus.Skipped)
+        .map((p) => p.name);
+      return [
+        ran,
+        detail.timedOut ? 'it timed out' : null,
+        skipped.length === 0 ? null : `phases skipped: ${skipped.join(', ')}`,
+        detail.quarantined.length === 0
+          ? null
+          : `tests set aside: ${detail.quarantined.join(', ')}`,
+        detail.flaky.length === 0
+          ? null
+          : `tests that passed only on a rerun: ${detail.flaky.join(', ')}`,
+      ]
+        .filter((part) => part !== null)
+        .join('; ');
+    }
+    case EvidenceKind.Browser:
+      return `${line} (a picture of a page, not a pass of any flow)`;
+    case EvidenceKind.Landing:
+      return `${line} (covers only the landed commit's check and review)`;
+    case EvidenceKind.Builder:
+    case EvidenceKind.NoRevert:
+    case EvidenceKind.Watchpoint:
+    case EvidenceKind.EvalCoverage:
+    case EvidenceKind.Acceptance:
+      return line;
+  }
+}
+
+const VERDICT_WORDS: Readonly<Record<AcceptanceVerdict, string>> = {
+  met: 'met',
+  not_met: 'not met',
+  unclear: 'unclear',
+  unread: 'not read',
+};
+
+const STANDING_WORDS: Readonly<Record<CriterionStanding, string>> = {
+  unprovable: 'no one can prove it before the merge',
+  product_call: 'a call for the builder to make',
+};
+
+/** The run's newest acceptance reading over the task's criteria; a criterion it left out reads as not read. */
+function acceptanceShown(
+  evidence: readonly EvidenceDto[],
+  criteria: readonly string[],
+  accepted: ReadonlySet<string>,
+): string | null {
+  const row = evidence.findLast((e) => e.kind === EvidenceKind.Acceptance);
+  if (row?.kind !== EvidenceKind.Acceptance || row.detail === null) return null;
+  const read = row.detail.criteria;
+  const lines = read.map((c) => {
+    const standing = c.standing === undefined ? '' : `; ${STANDING_WORDS[c.standing]}`;
+    const waived =
+      c.verdict !== AcceptanceVerdict.Met && accepted.has(c.criterion)
+        ? '; accepted by the builder without proof'
+        : '';
+    return `- ${VERDICT_WORDS[c.verdict]}: ${c.criterion} (${c.note}${standing}${waived})`;
+  });
+  const left = criteria.filter((c) => !read.some((r) => r.criterion === c));
+  return [
+    `Read at ${row.createdAt}${row.detail.sentBack ? '; this reading sent the work back' : ''}:`,
+    ...lines,
+    ...left.map((c) => `- ${VERDICT_WORDS.unread}: ${c}`),
+  ].join('\n');
 }
 
 /** The task's pull request: the newest batch of its runs that has one. The guard and the brief both read it. */
@@ -134,12 +234,33 @@ export function readReporterFacts(
     const rounds = reviewRounds(ws.steps);
     const report = implementationReportFor(ws.steps, ws.steps.length);
     const evidence = listEvidence(db, ws.id);
-    const missing: string[] = [];
-    if (!evidence.some((e) => e.kind === EvidenceKind.Gate)) missing.push('No gate ran.');
+    const recordedGaps: string[] = [];
+    if (!evidence.some((e) => e.kind === EvidenceKind.Gate)) recordedGaps.push('No gate ran.');
     for (const skip of listSkipsForWorkstream(db, ws.id))
-      missing.push(`Skipped: ${skip.summary} (${skip.reason})`);
-    for (const denied of deniedPermissionsForWorkstream(db, ws.id))
-      missing.push(`Denied by the builder: ${denied.summary}`);
+      recordedGaps.push(`Skipped: ${skip.summary} (${skip.reason})`);
+    // One more than is shown, to tell whether there were earlier ones; they come oldest first.
+    const denied = deniedPermissionsForWorkstream(db, ws.id, DENIED_SHOWN + 1);
+    if (denied.length > DENIED_SHOWN) recordedGaps.push('Earlier denials are not listed.');
+    for (const d of denied.slice(-DENIED_SHOWN))
+      recordedGaps.push(
+        `Denied by the builder: ${d.summary}${d.note === null ? '' : ` (${d.note})`}`,
+      );
+    const leftOpen = new Set(
+      rounds.flatMap((r) => [
+        ...nonBlockingFindings(r.result).map(
+          (f) =>
+            `- ${r.personaName}, not blocking: ${f.location === null ? '' : `${f.location}: `}${f.text}`,
+        ),
+        ...(r.result.followUps ?? []).map(
+          (f) => `- ${r.personaName}, moved to a follow-up task: ${f.title}`,
+        ),
+      ]),
+    );
+    for (const s of ws.steps)
+      if (s.shippedAtLimit !== undefined)
+        leftOpen.add(
+          `- ${s.personaName}: shipped at the retry limit with findings open, filed as: ${s.shippedAtLimit.followUpTitle}`,
+        );
     // Newest first, so the first round of a role is its latest: a rejection there is still open.
     const latest = new Map<number, (typeof rounds)[number]>();
     for (const round of rounds)
@@ -153,16 +274,23 @@ export function readReporterFacts(
     );
     return {
       attempt: index + 1,
-      report: report === null ? null : cap(report.summary),
+      report:
+        report === null
+          ? null
+          : { text: cap(report.summary), at: report.at, current: report.current },
       verdicts: rounds.map((r) => ({
         by: r.personaName,
         verdict: r.result.verdict ?? 'none',
+        at: r.result.at,
         summary: cap(r.result.summary),
       })),
       openFindings: findings.length === 0 ? null : cap(findings.join('\n')),
-      evidence: evidence.map((e) => ({ kind: e.kind, summary: e.summary })),
+      leftOpen: leftOpen.size === 0 ? null : cap([...leftOpen].join('\n')),
+      evidence: evidence.map(evidenceLine),
+      acceptance: acceptanceShown(evidence, task.acceptanceCriteria, acceptedCriteria(db, ws.id)),
+      browserRecorded: evidence.some((e) => e.kind === EvidenceKind.Browser),
       commitShas: listWorkstreamCommitShas(db, ws.id),
-      missing,
+      recordedGaps,
     };
   });
   return {
@@ -216,15 +344,16 @@ const HAND_OVER_AGENT = [
 const RULES = [
   'Name the issue by its Linear id (given above) wherever a tool asks for it, never by its identifier.',
   'Read the issue (`get_issue`) first, and its comments (`list_comments`) when an update depends on what is said there. 10db knows which updates are already recorded, so an owed update is never already posted: write it.',
-  'Write for a partner who did not watch the run: plain words, a few short sentences that say only what this update is about. Say "the second attempt", not an attempt number. Never write an id (`ws_…`, `tsk_…`, `lnp_…`), a step number, a persona or step name, or a file path outside the repository; 10db removes any it finds, so a comment that leans on one reads badly.',
+  'Write for a partner who did not watch the run: plain words, a few short sentences that say only what this update is about, and as many more as its gaps need. Say "the second attempt", not an attempt number. Never write an id (`ws_…`, `tsk_…`, `lnp_…`), a step number, a persona or step name, or a file path outside the repository; 10db removes any it finds, so a comment that leans on one reads badly.',
   'A `run_started` update says only what started: the task, which attempt it is when it is not the first, and the account or provider when the facts name it. Nothing about results, since none exist yet.',
   'A `waiting` update says what is blocked and what it waits on, and who: the builder, a reviewer, a sign-in, a permission. Its facts hold the latest item; the run may have raised several, so say what the run needs, not a count.',
   "A `verdict` update is the run's one comment on review: say in a sentence or two what the reviews found, the plan review first when the facts hold one, then the review of the work. Say approved or sent back, with the open findings in plain words and the file when one is named.",
-  'An `ended` update says how the run ended (done, failed or cancelled, and why), what landed, and what is left. Name the landed commit once, by its short id from the facts, and the pull request link when the facts have one; never map claims to commits. Close with what is skipped or not verified, each with its reason, or say nothing is. Say what waits on someone (a review, a merge, a decision), or that nothing does. A pull request that is open waits on its review and merge.',
+  'An `ended` update says how the run ended (done, failed or cancelled, and why), what landed, and what is left. Name the landed commit once, by its short id from the facts, and the pull request link when the facts have one; never map claims to commits. Say what waits on someone (a review, a merge, a decision) when something does. A pull request that is open waits on its review and merge.',
   'A `pr_merged` update says what landed: the pull request link and that it is merged.',
   'A `landed` update says the work landed on the base branch at the commit its detail names, as `Landed on <baseBranch> at <first 12 characters of commit>`. It was committed directly, with no pull request: say nothing was opened or merged on GitHub, and name no pull request.',
   "A `reconcile` update is 10db's daily check that the issue still matches its task: write no comment for it, and say nothing on the issue. Read the issue (`get_issue`) and its team's statuses (`list_issue_statuses`), then call `report_linear_post` with its post id, `nothingToReport` true and `status`, which for this update also carries `labels`: the names of the labels the issue has, an empty list when it has none. When 10db's answer lists a `save_issue` in `next`, make it with exactly those arguments; when it lists none, the issue is where it belongs.",
-  'Open findings and unverified checks are named in plain words wherever they apply.',
+  "An `ended`, `pr_merged` or `landed` update keeps every gap of its run, in plain words with the reason given: anything failed, skipped, deferred or untested, a criterion not read as met, and a finding left open, not blocking or moved to a follow-up. Look in the implementation report, the verdicts, the findings, the acceptance reading, the evidence and the recorded gaps. A gap stays when the gate passed, the work was approved or an earlier comment already named it. Only a later check that the facts show passing, of that same thing, clears it, and it clears nothing else. An earlier run's gap, and one an earlier comment on the issue names, stays the same way.",
+  'Never write that everything was tested, verified or complete, or that nothing is skipped, open or left. With no gap to name, say concretely what passed and stop. A report, acceptance reading or browser result that is missing, cut or from before the build ran again says nothing either way: never present it as passed, and do not invent a check for it.',
   "One comment per update, with real line breaks, never a typed `\\n`, and no footer (10db adds it). The status is set apart from the comment, and links and pictures are 10db's to set: do not write about doing them.",
   "10db picks the status, not you. For each owed update that names a status move, read the issue's status (`get_issue`) and every status of its own team (`list_issue_statuses` for the team `get_issue` shows), and give them to `report_linear_post` as `status`: `current`, the issue's status name, and `statuses`, each with its name and type, and its position only when Linear shows one. 10db refuses that update's `report_linear_post` without them. When 10db's answer lists a `save_issue` in `next`, make it with exactly those arguments; the guard refuses any other status. 10db records the status it set on the update's row.",
   'A `save_issue` in `next` that carries `addLabels` adds that label alone: send `addLabels` unchanged, and never `labels` or `removeLabels`, which the guard refuses.',
@@ -253,9 +382,6 @@ const data = (name: string, text: string, plain = true): string => {
   const clean = (plain ? plainFact(text) : text).replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   return `<data name="${name}">\n${clean}\n</data>`;
 };
-
-const shown = (c: Capped): string =>
-  c.cut === 0 ? c.text : `${c.text}\n[${String(c.cut)} more characters cut]`;
 
 /** An owed update's status move in words: the project's convention for its transition, the default, or none. */
 const moveOf = (
@@ -344,29 +470,40 @@ export function reporterBrief(facts: ReporterFacts): string {
   ];
   for (const w of facts.workstreams) {
     const lines = [`Run ${String(w.attempt)}:`];
+    if (w.report === null)
+      lines.push(
+        'Implementation report: none recorded, so what the build tested, skipped or deferred is unknown.',
+      );
+    else
+      lines.push(
+        w.report.current
+          ? `Implementation report, written ${w.report.at}:`
+          : `Implementation report from ${w.report.at}, before the build ran again and wrote none:`,
+        data('implementation-report', w.report.text),
+      );
     lines.push(
-      w.report === null
-        ? 'Implementation report: none.'
-        : data('implementation-report', shown(w.report)),
+      w.verdicts.length === 0
+        ? 'Review verdicts: none recorded.'
+        : 'Review verdicts, newest first:',
     );
     for (const v of w.verdicts)
-      lines.push(`Verdict (${v.verdict}):\n${data('verdict', `By ${v.by}\n${shown(v.summary)}`)}`);
-    lines.push(
-      w.openFindings === null
-        ? 'Open findings: none.'
-        : data('open-findings', shown(w.openFindings)),
-    );
+      lines.push(
+        `Verdict (${v.verdict}, ${v.at}):\n${data('verdict', `By ${v.by}\n${v.summary}`)}`,
+      );
+    if (w.openFindings !== null) lines.push(data('open-findings', w.openFindings));
+    if (w.leftOpen !== null) lines.push(data('left-open-findings', w.leftOpen));
     lines.push(
       w.evidence.length === 0
-        ? 'Evidence: none.'
-        : data('evidence', w.evidence.map((e) => `- ${e.kind}: ${e.summary}`).join('\n')),
+        ? 'Evidence: none recorded.'
+        : data('evidence', w.evidence.join('\n')),
     );
+    if (w.acceptance !== null) lines.push(data('acceptance-reading', w.acceptance));
+    else if (task.acceptanceCriteria.length > 0)
+      lines.push('Acceptance reading: none recorded, so no criterion is known to be met.');
+    if (!w.browserRecorded) lines.push('Browser result: none recorded.');
     if (w.commitShas.length > 0) lines.push(commitsShown(w.commitShas));
-    lines.push(
-      w.missing.length === 0
-        ? 'Not verified: nothing recorded.'
-        : data('not-verified', w.missing.map((m) => `- ${m}`).join('\n')),
-    );
+    if (w.recordedGaps.length > 0)
+      lines.push(data('recorded-gaps', w.recordedGaps.map((m) => `- ${m}`).join('\n')));
     out.push(lines.join('\n'));
   }
   return out.join('\n\n');
