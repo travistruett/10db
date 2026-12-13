@@ -60,6 +60,7 @@ import { useProjectFolder } from '../../daemon/project-folder-queries';
 import { useDaemon, useDaemonStatus } from '../../daemon/provider';
 import { useInboxPage } from '../../daemon/queries';
 import { useHandBack, useTakeover, useTakeoverCommand } from '../../daemon/takeover-queries';
+import { hookReview } from '../inbox/hook-approval';
 import dayjs from 'dayjs';
 import { chatEntries } from './chat-entries';
 import { proposalTitle } from './plan/proposal-text';
@@ -510,7 +511,15 @@ export function ChatTab({
   };
   const seenCards = useRef(open.length);
   useEffect(() => {
-    if (open.length > seenCards.current) say({ kind: 'asks', label: caps.label });
+    if (open.length > seenCards.current) {
+      // The newest card is the one that arrived, and the repo's hook card is no command asking to run.
+      const arrived = open.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      say(
+        arrived !== undefined && hookReview(arrived) !== null
+          ? { kind: 'hooks' }
+          : { kind: 'asks', label: caps.label },
+      );
+    }
     seenCards.current = open.length;
     // `say` only reads `onAnnounce`.
     // oxlint-disable-next-line react/exhaustive-deps
