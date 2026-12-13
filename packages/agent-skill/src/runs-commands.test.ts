@@ -158,21 +158,44 @@ const printed = (summary: string, attempt: number | null, current: boolean) => (
 });
 
 describe('workstream --implementation', () => {
-  // Value: protects=an agent tells a current report from a stale one and from none; fails_when=the view
-  // dates a report otherwise than the run's own later steps are handed it, takes a plan or a verdict for a
-  // report, or prints a field it does not name, a local path included; why_new=skill's token reading a
-  // model's text past its boundary (permissions, core); no_claim=the report is true or the work landed.
-  const rows: { name: string; steps: object[]; report: ReturnType<typeof printed> | null }[] = [
+  // Value: protects=an agent tells a current report from a stale one, from none and from a plan alone;
+  // fails_when=the view dates a report otherwise than the run's own later steps are handed it, takes a plan
+  // or a verdict for a report or a verdict for a plan, or prints a field it does not name, a local path
+  // included; why_new=skill's token reading a model's text past its boundary (permissions, core);
+  // no_claim=the report is true or the work landed.
+  const rows: {
+    name: string;
+    steps: object[];
+    hasPlan?: true;
+    report: ReturnType<typeof printed> | null;
+  }[] = [
     {
       name: 'a reported skip',
       steps: [step({ report: reported('Skipped: it already works.', 1) })],
       report: printed('Skipped: it already works.', 1, true),
     },
-    { name: 'no report', steps: [step({})], report: null },
     {
-      name: 'a plan with no implementation report',
-      steps: [step({ role: 'plan', result: planned }), step({ plansFirst: true, result: planned })],
+      name: 'no report, past a verdict and a result that is no plan',
+      steps: [step({ result: planned }), step({ role: 'review', result: planned })],
       report: null,
+    },
+    {
+      name: "a Plan step's plan with no implementation report",
+      steps: [step({ role: 'plan', result: planned }), step({})],
+      hasPlan: true,
+      report: null,
+    },
+    {
+      name: "a build's own plan with no implementation report",
+      steps: [step({ plansFirst: true, result: planned })],
+      hasPlan: true,
+      report: null,
+    },
+    {
+      name: 'a report after a plan',
+      steps: [step({ role: 'plan', result: planned }), step({ report: reported('Built.', 1) })],
+      hasPlan: true,
+      report: printed('Built.', 1, true),
     },
     {
       name: 'a report from an earlier try',
@@ -231,6 +254,7 @@ describe('workstream --implementation', () => {
       taskId: answer.taskId,
       batchId: answer.batchId,
       state: 'FAILED',
+      hasPlan: row.hasPlan ?? false,
       report: row.report,
     });
     expect(reads).toEqual([`GET /workstreams/${ASKED}`]);
@@ -241,6 +265,7 @@ describe('workstream --implementation', () => {
     { name: 'no steps field', body: JSON.stringify({ ...run, steps: undefined }) },
     { name: 'no attempts field', body: JSON.stringify(runOf({ ...whole, attempts: undefined })) },
     { name: 'no start field', body: JSON.stringify(runOf({ ...whole, startedAt: undefined })) },
+    { name: 'no result field', body: JSON.stringify(runOf({ ...whole, result: undefined })) },
     { name: 'a null report', body: JSON.stringify(runOf({ ...whole, report: null })) },
     {
       name: 'a report with no time',

@@ -972,13 +972,16 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
       at: '2026-12-13T03:00:00.000Z',
       attempt: 1,
     };
+    const plan = { summary: 'SENTINEL-PLAN', verdict: null, sessionId: report.sessionId };
     daemon.state.write((ctx) => {
-      patchWorkstream(ctx, brokenRun, null, { steps: [{ ...built, report }] });
+      patchWorkstream(ctx, brokenRun, null, {
+        steps: [{ ...built, plansFirst: true, result: { ...plan, at: report.at }, report }],
+      });
     });
     const implementation = async (id: string) => {
       const out = await cli('workstream', id, '--implementation');
       expect(out.stderr).toBe('');
-      expect(out.stdout).not.toContain(home.path);
+      for (const secret of [home.path, 'SENTINEL']) expect(out.stdout).not.toContain(secret);
       return JSON.parse(out.stdout) as unknown;
     };
     expect(await implementation(brokenRun)).toStrictEqual({
@@ -988,6 +991,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
       taskId: broken,
       batchId: null,
       state: 'FAILED',
+      hasPlan: true,
       report: {
         summary: 'Changed nothing.\nThe check is already in <local path>',
         at: '2026-12-13T03:00:00.000Z',
@@ -995,7 +999,11 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
         current: true,
       },
     });
-    expect(await implementation(finished)).toMatchObject({ taskId: finishedTask, report: null });
+    expect(await implementation(finished)).toMatchObject({
+      taskId: finishedTask,
+      hasPlan: false,
+      report: null,
+    });
 
     // The other views of the same run still read.
     for (const flags of [[], ['--review']]) {

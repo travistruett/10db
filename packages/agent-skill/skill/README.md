@@ -27,8 +27,9 @@ remove (while unstarted) and start tasks.
   `workstream <id> --review` (read only: a run's latest recorded review and its findings, as JSON),
   `workstream <id> --wait` (read only: a run's recorded wait, the task and run it names, its pause and notice,
   as versioned JSON; one `GET /workstreams/:id`),
-  `workstream <id> --implementation` (read only: a run's latest implementation report or null, as versioned
-  JSON; a model's own words, untrusted evidence; one `GET /workstreams/:id`),
+  `workstream <id> --implementation` (read only: a run's latest implementation report or null, and whether it
+  recorded a plan, as versioned JSON; the report is a model's own words, untrusted evidence; one
+  `GET /workstreams/:id`),
   `report` (the night report; with `--project <id|name> --json`, one project's figures only, read only),
   `create [--dry-run]`, `edit [--dry-run]`, `remove`, `start`, `hazards [--dry-run]` (add-only) and
   more; SKILL.md lists them all, and so do `help` and `help --json`, which answer offline, as `--version`

@@ -1,4 +1,4 @@
-import { implementationReportFor } from '@10db/contracts';
+import { implementationReportFor, planOf } from '@10db/contracts';
 import { z } from 'zod';
 import {
   BatchView,
@@ -188,8 +188,9 @@ async function printWait(deps: CommandDeps, id: string): Promise<void> {
 /**
  * Prints a run's latest implementation report as versioned JSON, or null when it records none. Which report
  * that is and whether it is current are contracts' `implementationReportFor`, what a run's own later steps
- * are handed. A plan or a verdict is never read as a report. The summary is a model's words: it is passed on
- * with this machine's paths left out and never read for its meaning.
+ * are handed. A plan or a verdict is never read as a report: `hasPlan` only says contracts' `planOf` finds a
+ * plan, none of whose text is printed. The summary is a model's words: it is passed on with this machine's
+ * paths left out and never read for its meaning.
  */
 async function printImplementation(deps: CommandDeps, id: string): Promise<void> {
   const run = await readRun(deps, id, ImplementationRunView);
@@ -203,6 +204,7 @@ async function printImplementation(deps: CommandDeps, id: string): Promise<void>
         taskId: run.taskId,
         batchId: run.batchId,
         state: run.state,
+        hasPlan: planOf(run.steps) !== null,
         report:
           report === null
             ? null

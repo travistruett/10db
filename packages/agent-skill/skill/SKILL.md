@@ -492,6 +492,7 @@ instead of guessing.
     "taskId": "tsk_…",
     "batchId": null,
     "state": "FAILED",
+    "hasPlan": false,
     "report": {
       "summary": "I changed nothing: the parser already skips empty rows (see <local path>).",
       "at": "2026-12-13T03:00:00.000Z",
@@ -505,10 +506,14 @@ instead of guessing.
   it as a review outcome, and never take it to mean the work landed. A report that says something was skipped
   is its claim: check it against the code before you pass it on as fact.
   - `current: true`: it is from the step's latest try.
-  - `current: false`: the build ran again after it and wrote nothing, so it describes an earlier try.
+  - `current: false`: the build was sent back or started again since this report, so it describes an earlier
+    try. It does not say the rerun wrote nothing, which may still be queued or running: check `state`.
   - `attempt: null`: the report was stored without a number; go by `current`.
-  - `report: null`: no implementation report is recorded. That includes a run that has only a plan, which is
-    never shown as a report. It is not a success, a failure or a skip: say you don't know.
+  - `report: null`: no implementation report is recorded. It is not a success, a failure or a skip: say you
+    don't know.
+  - `hasPlan: true`: the run recorded a plan, by a Plan step or by a build that plans first. With `report: null`
+    that is a plan and no report; `hasPlan: false` with `report: null` is neither. The flag says nothing about
+    whether the build ran or succeeded, and the plan is never printed.
 
   Only the latest report is printed, never a transcript or an earlier one. Paths of this machine are replaced by
   `<local path>`. A reply 10db doesn't send whole, or about another run, fails and prints nothing.

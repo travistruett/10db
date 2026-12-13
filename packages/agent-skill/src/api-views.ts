@@ -6,6 +6,7 @@ import {
   InboxState,
   Notice,
   QueueWait,
+  StepResult,
   StepRole,
   StepStatus,
   Verdict,
@@ -267,7 +268,8 @@ export const WaitRunView = WorkstreamSummaryDto.pick({
 
 /**
  * All `workstream --implementation` reads of a run of `GET /workstreams/:id`: the daemon's own shape, with no
- * defaults, so a reply missing what dates a report is refused rather than read as no report or a current one.
+ * defaults, so a reply missing what dates a report or records a plan is refused rather than read as no
+ * report, a current one or no plan. A step's `result` only says whether a plan is recorded.
  */
 export const ImplementationRunView = WorkstreamSummaryDto.pick({
   id: true,
@@ -283,7 +285,8 @@ export const ImplementationRunView = WorkstreamSummaryDto.pick({
       attempts: true,
       startedAt: true,
       report: true,
-    }),
+      plansFirst: true,
+    }).extend({ result: StepResult.pick({ summary: true, at: true }).nullable() }),
   ),
 });
 

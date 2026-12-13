@@ -236,8 +236,13 @@ export interface TaskPlan {
   readonly at: string;
 }
 
+/** What of a step says whether it recorded the run's plan, and what the plan is. */
+type PlanningStep = Pick<WorkstreamStep, 'role' | 'personaName' | 'plansFirst'> & {
+  readonly result: Pick<StepResult, 'summary' | 'at'> | null;
+};
+
 /** The latest plan a run recorded: a Plan step's result, or the one a build step that plans first wrote. */
-export function planOf(steps: readonly WorkstreamStep[]): TaskPlan | null {
+export function planOf(steps: readonly PlanningStep[]): TaskPlan | null {
   const step = steps.findLast(
     (s) =>
       s.result !== null &&
