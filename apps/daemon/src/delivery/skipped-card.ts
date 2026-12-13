@@ -3,7 +3,9 @@ import {
   CARD_RESOLUTION,
   type BatchDto,
   type CardResolution,
+  type DaemonEvent,
   BuilderOwns,
+  EventType,
   ConflictError,
   InboxKind,
   InboxState,
@@ -276,6 +278,22 @@ async function changedPaths(
     );
     return null;
   }
+}
+
+/**
+ * The run an event may have given a skipped item to: a run that just ended, or the run of a skip just
+ * recorded, which may have ended before its late report arrived. A skip during a live run costs
+ * `raiseSkippedCard` one row read.
+ */
+export function skipCardRunOf(event: DaemonEvent): WorkstreamId | null {
+  if (event.type === EventType.WorkstreamChanged) {
+    const to = event.data['to'];
+    if (to !== WorkstreamState.Done && to !== WorkstreamState.Failed) return null;
+    return WorkstreamId.safeParse(event.entityId).data ?? null;
+  }
+  if (event.type === EventType.TaskChanged && event.data['skipped'] !== undefined)
+    return WorkstreamId.safeParse(event.data['workstreamId']).data ?? null;
+  return null;
 }
 
 /**
