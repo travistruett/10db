@@ -1,5 +1,5 @@
 import type { ApprovedHookDto, ProjectId } from '@10db/contracts';
-import { Button, Text } from '@mantine/core';
+import { Button, Code, Text } from '@mantine/core';
 import { useRevokeHook } from '../../../daemon/trust-queries';
 import { SettingRow, SettingsCard } from '../setting-row';
 
@@ -9,8 +9,8 @@ function hookLabel(hook: ApprovedHookDto): string {
 }
 
 /**
- * The hooks of the project's `.claude/settings.json` the builder approved, each with what it ran when
- * approved and Remove. Hidden when none is approved: a waiting hook is on its card, not here.
+ * The hooks of the project's `.claude/settings.json` the builder approved, each whole as its card showed it
+ * when approved, and Remove. Hidden when none is approved: a waiting hook is on its card, not here.
  */
 export function ApprovedHooks({
   projectId,
@@ -29,7 +29,13 @@ export function ApprovedHooks({
       {hooks.map((hook) => {
         const label = hookLabel(hook);
         return (
-          <SettingRow key={hook.hash} label={label} description={hook.summary}>
+          <SettingRow
+            key={hook.hash}
+            label={label}
+            description={
+              <Code style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{hook.summary}</Code>
+            }
+          >
             <Button
               variant="default"
               size="compact-sm"

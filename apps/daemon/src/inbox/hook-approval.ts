@@ -1,6 +1,5 @@
 import {
   BuilderOwns,
-  clipText,
   HOOK_APPROVAL_DETAIL,
   HookApprovalChoice,
   HookApprovalDetail,
@@ -18,15 +17,26 @@ import { visible } from './repo-text';
 
 /** Hooks the body names one by one; the rest are counted, and the card's detail lists them all. */
 const LISTED = 20;
-const SHOWN_ROOM = 300;
 
 /** One project's hook card, whatever hooks it asks about now. */
 export const hookApprovalFoldKey = (projectId: ProjectId): string => `project-hooks:${projectId}`;
 
+/**
+ * The hook with its repo text escaped, as the card shows it everywhere. The hash still names the hook as
+ * written, and approving stores this text, so Settings › Trust lists what the builder saw.
+ */
+const shownReview = (review: HookReview): HookReview => ({
+  ...review,
+  event: visible(review.event),
+  matcher: visible(review.matcher),
+  type: visible(review.type),
+  shown: visible(review.shown),
+});
+
+/** Each hook whole, never clipped: the approval covers every field of it. */
 function hookLine(review: HookReview): string {
-  const where =
-    review.matcher === '' ? review.event : `${review.event} (${visible(review.matcher)})`;
-  return `- ${where}: ${clipText(visible(review.shown), SHOWN_ROOM)}`;
+  const where = review.matcher === '' ? review.event : `${review.event} (${review.matcher})`;
+  return `- ${where}: ${review.shown}`;
 }
 
 function listedLines(reviews: readonly HookReview[]): string[] {
@@ -72,11 +82,13 @@ const HOOK_OPTIONS = [
  */
 export function hookApprovalCard(
   projectId: ProjectId,
-  pending: readonly HookReview[],
-  leftOut: readonly HookReview[],
+  waiting: readonly HookReview[],
+  unrunnable: readonly HookReview[],
 ): FlagInput {
+  const pending = waiting.map(shownReview);
+  const leftOut = unrunnable.map(shownReview);
   const count = pending.length === 1 ? 'a hook' : `${String(pending.length)} hooks`;
-  const detail: HookApprovalDetail = { pending: [...pending], leftOut: [...leftOut] };
+  const detail: HookApprovalDetail = { pending, leftOut };
   return {
     projectId,
     workstreamId: null,

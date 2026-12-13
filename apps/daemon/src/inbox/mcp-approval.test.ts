@@ -1,6 +1,8 @@
 import {
   BuilderOwns,
+  HOOK_APPROVAL_DETAIL,
   HookApprovalChoice,
+  HookApprovalDetail,
   type HookReview,
   InvalidError,
   MCP_APPROVAL_DETAIL,
@@ -433,10 +435,17 @@ describe('the hook approval card', () => {
   it('approves every waiting hook, only the picks it holds, or none', () => {
     const project = seedProject(store);
     const owned = hook(9, { event: 'PreToolUse', owned: true });
-    const all = requestHookApproval(inbox, project.id, [hook(1), hook(2)], [owned]);
+    const hidden = hook(2, { shown: 'echo 2‮' });
+    const all = requestHookApproval(inbox, project.id, [hook(1), hidden], [owned]);
+    const escaped = String.raw`echo 2\u{202e}`;
     expect(all.body).toContain('- Stop: echo 1');
+    expect(all.body).toContain(`- Stop: ${escaped}`);
+    expect(HookApprovalDetail.parse(all.detail?.[HOOK_APPROVAL_DETAIL]).pending[1]?.shown).toBe(
+      escaped,
+    );
     inbox.answer(all.id, { choice: HookApprovalChoice.AllowAll });
     expect(approvedHashes(project.id).toSorted()).toEqual([hook(1).hash, hook(2).hash]);
+    expect(hookApprovals(store.db, project.id).get(hidden.hash)?.summary).toBe(escaped);
 
     const other = seedProject(store);
     const some = requestHookApproval(inbox, other.id, [hook(3), hook(4)], []);
