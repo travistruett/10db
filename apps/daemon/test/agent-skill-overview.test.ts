@@ -970,7 +970,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
     // A failed run whose build left an account of its work, read as a driver would after `workstream <id>`.
     const built = currentStep({ steps: [], stepIndex: 0, model: 'sonnet', effort: Effort.Medium });
     const report = {
-      summary: `Changed nothing.\nThe check is already in ${home.path}/notes.`,
+      summary: `Changed nothing.\nThe check is already in ${home.path}/notes.\nSee ~/My Notes/a.md`,
       sessionId: mintId('Session'),
       at: '2026-12-13T03:00:00.000Z',
       attempt: 1,
@@ -996,7 +996,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
       state: 'FAILED',
       hasPlan: true,
       report: {
-        summary: 'Changed nothing.\nThe check is already in <local path>',
+        summary: 'Changed nothing.\nThe check is already in <local path>\nSee <local path>',
         at: '2026-12-13T03:00:00.000Z',
         attempt: 1,
         current: true,
@@ -1010,7 +1010,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
 
     // An approval of a diagnostic only, which the daemon records as any approval: only its summary says so.
     const approval = {
-      summary: `Approved as a diagnostic only: nothing is fixed. See ${home.path}/notes.`,
+      summary: `Approved as a diagnostic only: nothing is fixed. See ${home.path}/notes and ~/notes`,
       verdict: Verdict.Approve,
       sessionId: report.sessionId,
       at: '2026-12-13T04:00:00.000Z',
@@ -1047,7 +1047,8 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
         verdict: 'approve',
         recordedAt: '2026-12-13T04:00:00.000Z',
         head: 'abc123',
-        summary: 'Approved as a diagnostic only: nothing is fixed. See <local path>',
+        summary:
+          'Approved as a diagnostic only: nothing is fixed. See <local path> and <local path>',
       },
     });
     // A run with a plan and a report and no verdict has no review to note.

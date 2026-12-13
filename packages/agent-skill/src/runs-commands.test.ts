@@ -241,6 +241,32 @@ describe('workstream --implementation', () => {
       ],
       report: printed('Edited <local path>\nlog: <local path>\nDone.', 1, true),
     },
+    {
+      name: 'home paths, and tildes that are none',
+      steps: [
+        step({
+          report: reported(
+            [
+              'Edited ~/Library/Application Support/10db/x.ts, ~/My Notes/a.md; (~/.10db/y.log)',
+              'PATH=~/bin, `~/a` "~/b" \'~/c\'',
+              'Kept ~5 min, a ~ b, x~/y, src/~/z, ./~/w, packages/db/a.ts',
+              'https://example.test/~/guide',
+            ].join('\n'),
+            1,
+          ),
+        }),
+      ],
+      report: printed(
+        [
+          'Edited <local path>, <local path>; (<local path>)',
+          'PATH=<local path>, `<local path>` "<local path>" \'<local path>\'',
+          'Kept ~5 min, a ~ b, x~/y, src/~/z, ./~/w, packages/db/a.ts',
+          'https://example.test/~/guide',
+        ].join('\n'),
+        1,
+        true,
+      ),
+    },
   ];
   it.each(rows)('prints $name from one read', async (row) => {
     const answer = runOf(...row.steps);
@@ -327,11 +353,13 @@ describe('workstream --review-note', () => {
       steps: [
         build(1),
         reviewStep({
-          result: verdictOf('approve', 3, 'Only the diagnostic: /Users/a/x.log', { head: 'abc' }),
+          result: verdictOf('approve', 3, 'Only the diagnostic: /Users/a/x.log and ~/x.log', {
+            head: 'abc',
+          }),
         }),
       ],
       standing: 'current',
-      summary: 'Only the diagnostic: <local path>',
+      summary: 'Only the diagnostic: <local path> and <local path>',
     },
     {
       name: 'a plan review',
