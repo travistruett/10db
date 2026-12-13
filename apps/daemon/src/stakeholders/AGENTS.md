@@ -35,3 +35,41 @@
   secrets only, posts a `builder_reply` line keyed on the question's `ts` and the text's hash (found again with
   `findLine` after a crash), then `answerAsked` clears the return in one write. A newer question makes that write a
   no-op and stays.
+
+## Stakeholder questions
+
+- `src/stakeholders/` holds the stakeholder-question logic (designed in
+  `~/Agents/notes/10db/specs/2026-11-11-10db-stakeholder-questions-design.md`). `triage.ts` routes a question card
+  that no explicit route claimed: `InboxService.ask` inserts it `routedBy: 'triage_pending'` with the builder when
+  something is wired to run triage (`onQuestionOpened`) and the judge can run (not `TENDB_JUDGE=off`, the master
+  switch and `question_route` on), and the callback runs `triage.run` after the write commits. `run` never throws,
+  and every outcome leaves pending in one `setInboxRecipients` write (`judge`, `builder` or `rule`) before
+  `afterRouted`, which parks the card's sessions through `Runner.parkFor`. A card no longer pending is left as it
+  is. The start sweep settles a card a crash left pending.
+- A routed question is drafted in the transaction that routes it (`drafts.ts`, `draftOnOpen`; a recipient with no
+  Slack contact makes the card the builder's), and `sends.ts` sends it: `afterDraft` sends at once only when
+  `holdFor` finds no reason (scan, limit, review, in that order; a person's send mode alone decides review, the first message included), `send` rescans and refuses a hold,
+  and the post carries `tendb_send` metadata so `recoverSending` finds a post a crash left in flight instead of
+  posting twice. `onCardChanged`, subscribed to `inbox.changed`, closes the send and says why in every thread it
+  used (`closing-lines.ts`). With Slack off (`TENDB_SLACK=off`, no token) every draft stays as it is.
+- `reply-watch.ts` reads each open send's thread and the DM's top level every minute (and twice at once after the
+  clock jumped), on the injected clock. A lone recipient's reply is joined and answers the card through
+  `InboxService.answerAs` once a tick finds nothing newer (`quietSince` is in memory, so a restart costs one tick);
+  it also posts the reminder, looks for sends left mid-post (`recoverSending`) on every good tick, and keeps the
+  connection state (`slack-connection.ts`: `refused` and `none` stop the watch until `reconnect()`, three failed
+  ticks make it `unreachable`). With several open questions in one DM a top-level reply is matched by the judge
+  (`reply_match`) or by asking "Which one is this for?" (`reply-match.ts`). `timer-watch.ts` returns an overdue
+  send to the builder from the wall clock alone, with no Slack (`timers.ts` holds the pure rule).
+- A reply is sorted before it answers the card (`reply-kind.ts`, the `reply_kind` judge decision, a rule when no judge
+  runs): an `answer` answers as it always did; a `simple_question` is answered in the thread by the answer writer
+  (an `auto_answer` line keyed on the reply's first `ts`, so one per question; none from a returned send; only a
+  human participant's words are ever sorted); a `builder_question`, or any automated answer that cannot be posted, is put on the send (`asked`) and
+  returns it to the Inbox; `chatter` is skipped.
+- `bring-in.ts` moves a conversation to a group DM when a participant mentions someone (`moveSend` keeps the old
+  thread as `moved_from`, forgets the proposal and approval marks, and counts nobody toward a limit), and `agree.ts`
+  settles a conversation with several voices: the judge's `thread_answer` becomes a proposal line with the bot's own
+  ✅ seeded, a recipient's ✅ is seen on one tick and confirmed on the next, and disagreement returns the card to
+  the builder with no decision. Every line 10db posts about a send carries `tendb_send` metadata (`bot-lines.ts`),
+  so a crash between a post and its write finds the line again instead of posting it twice.
+- A question card routed to anyone but the builder parks its session at once (`onWaitStart` reads the card again),
+  even with another wait open, so a stakeholder's words never reach a live `ask_human` call.

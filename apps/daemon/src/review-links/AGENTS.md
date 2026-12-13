@@ -125,3 +125,13 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   no load meets a port another process has taken. Logs name a note by its id and the outcome only.
   A browser that is `off` is not prepared yet: crops ask for it (`prepare`) and wait up to 60 s as for a fetch.
   `cancel` waits for the load it aborts, which may sit behind another shot's deadline (up to about 100 s).
+
+## The review road
+
+- The review road is four modules: `review-door/` (a process of its own under the gate's sandbox, importing no
+  daemon module), `review-tunnel/` (the pinned `cloudflared` under its own Seatbelt profile), `review-links/`
+  (Connect This Mac, Test, Disconnect and the links) and `review-preview/` (a link's review commit and guest
+  server). `/review-links` passes only `this_mac` and `device`. `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are
+  protected reads (`sandbox/protected-reads.ts`). `POST /review-router/connect`, `POST /review-router/test` and
+  `DELETE /review-router` refuse every principal but `this_mac`. The daemon holds no Cloudflare API token
+  (`docs/architecture/03-trust-boundaries.md` §4.15).
