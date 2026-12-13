@@ -24,13 +24,13 @@ describe('the cause a failed-run card names', () => {
     expect(blockedBySetup({ skips: [SkipKind.WebOrMcp], lastClaimRefused: false })).toBe(false);
   });
 
-  it('says setup for a setup block and the work for a rejected one', () => {
+  it('says setup only for a setup block, and blames no one for a rejected review', () => {
     expect(failureCauseLine(WorkstreamFailure.Blocked, true)).toBe(
       "Cause: 10db's setup, not the work itself.",
     );
     expect(failureCauseLine(WorkstreamFailure.Blocked)).toBe("Cause: the task's own work.");
     expect(failureCauseLine(WorkstreamFailure.RejectedAtLimit, true)).toBe(
-      "Cause: the task's own work.",
+      'Cause: not known. A review finding is a reported concern, not a proven defect.',
     );
   });
 });

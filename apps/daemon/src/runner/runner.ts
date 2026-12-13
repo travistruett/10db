@@ -3651,7 +3651,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                   reason:
                     step.sentBack === 0
                       ? `The ${step.role} step rejected the work with ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'}, and this task allows no fix round`
-                      : `The ${step.role} step still has ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'} after ${String(step.sentBack)} review round${step.sentBack === 1 ? '' : 's'}`,
+                      : `The ${step.role} step still reports ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'}, after the work was sent back for changes ${String(step.sentBack)} time${step.sentBack === 1 ? '' : 's'} in this attempt`,
                   ...(result
                     ? {
                         words: reviewWords({

@@ -3702,8 +3702,8 @@ describe('flows', () => {
     });
   });
 
-  // Value: protects=a card counts the rejections that happened, with or without commits;
-  // fails_when=it says tries were used up after one, or drops or invents a rejection;
+  // Value: protects=a stopped review's card gives no contradictory count and no unproven blame;
+  // fails_when=it says tries were used up after one, counts two ways, or calls a finding the task's fault;
   // why_new=escaped bug in the Inbox's explanation; no_claim=how the card is drawn.
   it.each([
     {
@@ -3712,7 +3712,7 @@ describe('flows', () => {
       reason:
         'The review step rejected the work with 1 blocking finding, and this task allows no fix round',
       yours:
-        'The review step found blockers once, and this task allows no fix round. Fix the findings before retrying.',
+        'The review step did not accept the work, and this task allows no fix round. Check what the reviewer reported, then retry with a correction, or with evidence that it is wrong.',
     },
     {
       rounds: 0,
@@ -3724,8 +3724,10 @@ describe('flows', () => {
     {
       rounds: 1,
       commits: true,
-      reason: 'The review step still has 1 blocking finding after 1 review round',
-      yours: 'The review step found blockers twice. Fix the findings before retrying.',
+      reason:
+        'The review step still reports 1 blocking finding, after the work was sent back for changes 1 time in this attempt',
+      yours:
+        'The review step did not accept the work. Check what the reviewer reported, then retry with a correction, or with evidence that it is wrong.',
     },
     {
       rounds: 1,
@@ -3821,7 +3823,8 @@ describe('flows', () => {
       expect(listTasks(engine.store.db, engine.project.id).map((t) => t.id)).toEqual([task.id]);
       expect(ws(workstream.id)).toMatchObject({
         state: 'FAILED',
-        failureReason: 'The review step still has 1 blocking finding after 3 review rounds',
+        failureReason:
+          'The review step still reports 1 blocking finding, after the work was sent back for changes 3 times in this attempt',
         failureKind: 'rejected_at_limit',
       });
       const card = listInbox(engine.store.db, { states: ['OPEN'] }).find((i) => i.kind === 'flag');

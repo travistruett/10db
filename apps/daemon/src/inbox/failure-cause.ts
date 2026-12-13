@@ -53,7 +53,7 @@ const CAUSES: Record<WorkstreamFailure, { readonly side: FailureSide; readonly l
   [WorkstreamFailure.RetryLimit]: { side: FailureSide.Task, line: "Cause: the task's own work." },
   [WorkstreamFailure.RejectedAtLimit]: {
     side: FailureSide.Task,
-    line: "Cause: the task's own work.",
+    line: 'Cause: not known. A review finding is a reported concern, not a proven defect.',
   },
   [WorkstreamFailure.NothingBuilt]: {
     side: FailureSide.Task,
