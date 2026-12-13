@@ -89,7 +89,7 @@ export function causesByCheck(jobs: readonly ReadJob[]): Map<string, string> {
 }
 
 /** The batch, or undefined once it is gone: a stored lead can outlive its row. */
-function findBatch(db: DbReader, id: BatchId): BatchDto | undefined {
+export function findBatch(db: DbReader, id: BatchId): BatchDto | undefined {
   try {
     return getBatch(db, id);
   } catch (error) {

@@ -114,7 +114,7 @@ describe('a required check that fails once on a head', () => {
     h.gh.setJobLog('78', { kind: 'ready', log: 'boom\n' });
     await round(w);
     expect(fixBatches(root)).toHaveLength(1);
-    expect(checksCards()).toHaveLength(1);
+    expect(checksCards()).toEqual([]);
     expect(h.gh.reruns).toEqual(['1']);
   });
 
@@ -699,6 +699,95 @@ describe('a required check that sums up other jobs and fails on the base too', (
 
     expect(fixBatches(root)).toHaveLength(1);
     expect(waitNotice(root)).toBeUndefined();
+  });
+});
+
+const repairNotice = (root: BatchDto) =>
+  getBatch(h.store.db, root.id).notices.find((n) => n.key === 'checks-being-fixed');
+/** The interrupts that tell the builder to do the repair. */
+const asks = () => h.notices().filter((n) => n.body.includes('fix it on the branch'));
+const fixRun = (root: BatchDto) =>
+  h.only(listWorkstreams(h.store.db, { batchId: h.only(fixBatches(root)).id })).id;
+
+describe('a failing check a fix of this head owns', () => {
+  it('asks nothing while the fix is live, across a restart, and clears when it passes', async () => {
+    const { batch: root, head } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    rollup(prUrl, 'FAILURE');
+    h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
+    const first = watcher();
+    await failsAfterRerun(first, root);
+    await first.stop();
+    const w = watcher();
+    await begin(w);
+
+    expect(fixBatches(root)).toHaveLength(1);
+    expect(checksCards()).toEqual([]);
+    expect(asks()).toEqual([]);
+    expect(repairNotice(root)?.line).toContain('build');
+    expect(repairNotice(root)?.line).toContain(head.slice(0, 7));
+    expect(repairNotice(root)?.body).toContain(JOB_LINK);
+
+    reads(prUrl, [job('build', '90')]);
+    rollup(prUrl, 'SUCCESS');
+    await round(w);
+    expect(checksCards()).toEqual([]);
+    expect(asks()).toEqual([]);
+    expect(repairNotice(root)).toBeUndefined();
+  });
+
+  it('asks once when the fix stops on the same head, and not again after a restart', async () => {
+    const { batch: root } = await shipped(h);
+    rollup(root.prUrl ?? '', 'FAILURE');
+    h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
+    const w = watcher();
+    await failsAfterRerun(w, root);
+    expect(checksCards()).toEqual([]);
+
+    h.settle(fixRun(root), 'FAILED');
+    await round(w);
+    expect(h.only(checksCards()).body).toContain(JOB_LINK);
+    expect(repairNotice(root)).toBeUndefined();
+
+    await w.stop();
+    await begin(watcher());
+    expect(checksCards()).toHaveLength(1);
+    expect(asks()).toHaveLength(1);
+  });
+
+  it('still asks for a check the fix does not own, and for its own check on a new head', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    const external = job('ci/status', null);
+    h.gh.setChecks(
+      prUrl,
+      ['build', 'ci/status'].map((name) => ({
+        __typename: 'CheckRun' as const,
+        name,
+        status: 'COMPLETED',
+        conclusion: 'FAILURE',
+        detailsUrl: JOB_LINK,
+      })),
+    );
+    h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
+    const w = watcher();
+    fails(prUrl, job('build', '76'), external);
+    await begin(w);
+    fails(prUrl, job('build'), external);
+    await round(w);
+
+    expect(fixBatches(root)).toHaveLength(1);
+    expect(h.only(checksCards()).title).toContain(': ci/status');
+    expect(h.only(checksCards()).body).not.toContain('- build');
+
+    // Someone else's commit: the fix was made for the head before it.
+    h.gh.setHead(prUrl, 'b'.repeat(40));
+    fails(prUrl, job('build', '78'), external);
+    await round(w);
+    fails(prUrl, job('build', '79'), external);
+    await round(w);
+    expect(h.only(checksCards()).body).toContain('- build');
+    expect(fixBatches(root)).toHaveLength(1);
   });
 });
 
