@@ -6,11 +6,12 @@ import {
   type HookReview,
   type InboxAnswer,
   type InboxItemDto,
+  InvalidError,
   type ProjectId,
   Urgency,
 } from '@10db/contracts';
 import type { WriteContext } from '@10db/db';
-import { acknowledgeHooks, approveHooks } from '../permissions';
+import { acknowledgeHooks, approveHooks, keepHooksOff } from '../permissions';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import type { FlagInput, InboxService } from './service';
 import { visible } from './repo-text';
@@ -57,7 +58,10 @@ function hookApprovalBody(pending: readonly HookReview[], leftOut: readonly Hook
       ...listedLines(leftOut),
     );
   }
-  lines.push('Each approval covers the hook exactly as written. Any change to it asks again.');
+  lines.push(
+    'Each approval covers the hook exactly as written. Any change to it asks again.',
+    "Keep Off Until Changed keeps the ticked hooks out of this project's sandboxed sessions and stops this card asking about them until one changes; it runs nothing. A Full access chat loads the repo's settings itself and runs its hooks, as Claude Code does.",
+  );
   return lines.join('\n');
 }
 
@@ -73,6 +77,11 @@ const HOOK_OPTIONS = [
   {
     label: HookApprovalChoice.NotNow,
     description: 'Sessions run without them; the next session asks again',
+  },
+  {
+    label: HookApprovalChoice.KeepOff,
+    description:
+      'Sessions run without the ticked hooks and stop asking until one changes; nothing runs',
   },
 ];
 
@@ -180,10 +189,29 @@ export function requestHookApproval(
 }
 
 /**
+ * The hooks a Keep Off answer names: every pick must be a distinct hook the card asks about now. The card is
+ * rewritten in place when a session finds other hooks, so a pick made on an older version names a hook it no
+ * longer holds, and is refused rather than silencing a different command.
+ */
+function keptOffPicks(runnable: readonly HookReview[], answer: InboxAnswer): HookReview[] {
+  const picks = answer.picks ?? [];
+  if (picks.length === 0) throw new InvalidError('Tick the hooks to keep off, then answer');
+  if (new Set(picks).size !== picks.length) throw new InvalidError('A hook is ticked twice');
+  const byHash = new Map(runnable.map((review) => [review.hash, review]));
+  return picks.map((pick) => {
+    const review = byHash.get(pick);
+    if (review === undefined)
+      throw new InvalidError('This card no longer asks about a ticked hook; tick them again');
+    return review;
+  });
+}
+
+/**
  * In the answer's own transaction: approves every waiting hook, or the picked ones among them. A pick the
- * card doesn't hold approves nothing, so a stale selection can't approve a hook the builder never saw. Every
- * answer but Not Now also records the hooks the card listed as unable to run, so the builder is told of them
- * again only when one changes.
+ * card doesn't hold approves nothing, so a stale selection can't approve a hook the builder never saw. Keep
+ * Off remembers the picked hooks as refused, and refuses the whole answer for a pick the card doesn't hold.
+ * Every answer but Not Now and Keep Off also records the hooks the card listed as unable to run, so the
+ * builder is told of them again only when one changes.
  */
 export function applyHookApproval(
   ctx: WriteContext,
@@ -193,6 +221,11 @@ export function applyHookApproval(
   const detail = HookApprovalDetail.safeParse(item.detail?.[HOOK_APPROVAL_DETAIL]);
   if (!detail.success) return;
   const runnable = detail.data.pending.filter((review) => !review.owned);
+  if (answer.choice === HookApprovalChoice.KeepOff) {
+    // The hooks it can't run stay unacknowledged: keeping one hook off says nothing of the guard's events.
+    keepHooksOff(ctx, item.projectId, keptOffPicks(runnable, answer));
+    return;
+  }
   if (answer.choice === HookApprovalChoice.AllowAll) {
     approveHooks(ctx, item.projectId, runnable);
   } else if (answer.choice === HookApprovalChoice.AllowSelected) {

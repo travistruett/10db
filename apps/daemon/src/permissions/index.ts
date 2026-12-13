@@ -25,7 +25,11 @@ export {
   acknowledgedHooks,
   acknowledgeHooks,
   approveHooks,
+  askAgainHook,
+  AskAgainOutcome,
   hookApprovals,
+  keepHooksOff,
+  keptOffHooks,
   revokeHook,
 } from './hook-approvals';
 export { laneRefusedTools } from './lane-refused-tools';

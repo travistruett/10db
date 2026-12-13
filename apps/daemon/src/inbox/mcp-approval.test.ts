@@ -1,18 +1,21 @@
 import {
+  Answerer,
   BuilderOwns,
   HOOK_APPROVAL_DETAIL,
   HookApprovalChoice,
   HookApprovalDetail,
   type HookReview,
+  InboxAnswerRefused,
+  InboxState,
   InvalidError,
   MCP_APPROVAL_DETAIL,
   type McpServerReview,
   type ProjectId,
 } from '@10db/contracts';
-import { createTestStore, getMcpApproval, seedProject, type Store } from '@10db/db';
+import { createTestStore, getInboxItem, getMcpApproval, seedProject, type Store } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore } from '../events';
-import { acknowledgedHooks, hookApprovals } from '../permissions';
+import { acknowledgedHooks, hookApprovals, keptOffHooks } from '../permissions';
 import { decidedByBuilder } from './card-tier';
 import { requestHookApproval } from './hook-approval';
 import { requestMcpApproval } from './mcp-approval';
@@ -494,5 +497,39 @@ describe('the hook approval card', () => {
     inbox.answer(again.id, { choice: HookApprovalChoice.AllowSelected, picks: [] });
     expect(told(mixed.id)).toEqual([formatter.hash]);
     expect(approvedHashes(mixed.id)).toEqual([]);
+  });
+
+  it("keeps off only hooks the card asks about now, is the builder's alone, and is never approved", () => {
+    const keptOff = (projectId: ProjectId): string[] => [
+      ...keptOffHooks(store.db, projectId).keys(),
+    ];
+    const project = seedProject(store);
+    const owned = hook(9, { event: 'PreToolUse', owned: true });
+    const card = requestHookApproval(inbox, project.id, [hook(1), hook(2)], [owned]);
+    const keepOff = (picks: string[], answerer?: Answerer) =>
+      inbox.answer(card.id, { choice: HookApprovalChoice.KeepOff, picks }, answerer);
+    expect(() => keepOff([])).toThrow(InvalidError);
+    expect(() => keepOff([hook(5).hash])).toThrow(InvalidError);
+    expect(() => keepOff([owned.hash])).toThrow(InvalidError);
+    expect(() => keepOff([hook(1).hash, hook(1).hash])).toThrow(InvalidError);
+    expect(() => keepOff([hook(1).hash], Answerer.Agent)).toThrow(InboxAnswerRefused);
+    // The card is rewritten in place once hook 1 changes into hook 3: a pick made before names neither.
+    requestHookApproval(inbox, project.id, [hook(3), hook(2)], [owned]);
+    expect(() => keepOff([hook(1).hash])).toThrow(InvalidError);
+    expect(keptOff(project.id)).toEqual([]);
+    expect(getInboxItem(store.db, card.id).state).toBe(InboxState.Open);
+
+    keepOff([hook(3).hash]);
+    expect(keptOff(project.id)).toEqual([hook(3).hash]);
+    expect(keptOffHooks(store.db, project.id).get(hook(3).hash)?.summary).toBe('echo 3');
+    expect(approvedHashes(project.id)).toEqual([]);
+    // Keeping a hook off tells nothing of the ones the guard owns.
+    expect([...acknowledgedHooks(store.db, project.id)]).toEqual([]);
+
+    // A card that still lists the kept-off hook can't approve it.
+    const later = requestHookApproval(inbox, project.id, [hook(3), hook(2)], []);
+    inbox.answer(later.id, { choice: HookApprovalChoice.AllowAll });
+    expect(approvedHashes(project.id)).toEqual([hook(2).hash]);
+    expect(keptOff(project.id)).toEqual([hook(3).hash]);
   });
 });

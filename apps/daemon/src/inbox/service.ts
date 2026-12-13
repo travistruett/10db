@@ -24,6 +24,8 @@ import {
   ConflictError,
   DomainError,
   FeedbackChoice,
+  HOOK_APPROVAL_DETAIL,
+  HookApprovalChoice,
   InboxAnswer,
   InboxAnswerRefused,
   InboxKind,
@@ -1246,6 +1248,13 @@ export function createInboxService(deps: {
           answerer !== Answerer.Builder
         )
           throw new InboxAnswerRefused('Only the builder answers this card');
+        // Keeping a repo hook off silences its question for good: an agent never does that for the builder.
+        if (
+          answer.choice === HookApprovalChoice.KeepOff &&
+          current.detail?.[HOOK_APPROVAL_DETAIL] !== undefined &&
+          answerer !== Answerer.Builder
+        )
+          throw new InboxAnswerRefused('Only the builder keeps a repo hook off');
         deps.onFlagAnswer?.(current, answer, context);
       }
       if (current.kind === InboxKind.Check && current.state === InboxState.Open) {
