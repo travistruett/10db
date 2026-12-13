@@ -12,7 +12,8 @@ remove (while unstarted) and start tasks.
 ## Files
 
 - `SKILL.md`: what Claude follows.
-- `tendb.mjs`: the API client, built from `packages/agent-skill/src` (Node 22+, no dependencies). Commands are `context`, `project` (reads only),
+- `tendb.mjs`: the API client, built from `packages/agent-skill/src` (Node 22+, no dependencies). Commands are `context`, `project` (reads only;
+  with `--app`, which app and sign-in the folder and a task copy are set up to use, without their commands),
   `areas` (reads only: the areas each file falls in; `--json` for programs),
   `pages` (reads only: which page a file or route is pictured on, a preview of a task's before and after
   routes, and a dry run of one new page),

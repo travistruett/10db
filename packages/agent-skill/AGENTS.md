@@ -54,6 +54,11 @@ API.
   project in the CLI, and never sends `save`. It prints only the fields `ScopedFigures` names: a report field that
   can carry another project, a title, a card or free text stays out. It refuses a repeated or unknown flag before
   it calls the app. It behaves the same on every provider.
+- `project --app` (`src/project-app-command.ts`) has its own `format`: from one `GET /projects`, whether each app
+  setting is there and where a copy's comes from, never a command or path, and fixed words for every failure. It
+  decides with contracts' `folderCommand`, `copyStartCommand`, `copySignInCommand` and `unfoldCommand`, so a
+  change to what a copy runs belongs there. It reads configuration only and claims nothing about a run. The guide's
+  example is compared with the real output by `apps/daemon/test/agent-skill-app.test.ts`. Same on every provider.
 - `areas` (`src/areas-command.ts`) repeats the daemon's `classifyPath` (`apps/daemon/src/guard/paths.ts`): glob
   matching is contracts' `areaGlobCovers`, but the catch-all rule and this host's case folding are written twice.
   A change to either rule changes both; `apps/daemon/test/agent-skill-areas.test.ts` compares them. It takes its
