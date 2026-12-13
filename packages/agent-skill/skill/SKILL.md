@@ -1,6 +1,6 @@
 ---
 name: 10db-task
-description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, and to list runs and batches, retry a failed run, or find out why nothing is starting.
+description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, to read one task or Inbox card whole, and to list runs and batches, retry a failed run, or find out why nothing is starting.
 ---
 
 # Create and manage 10db tasks
@@ -16,6 +16,8 @@ node $T context                          # projects for this repo: areas, defaul
                                          #   (each with dependsOn, rigor, effectiveRigor and kinds)
 node $T project <projectId|name>         # one project's settings; reads only
 node $T areas <projectId> <path>...      # which areas repo-relative paths fall in
+node $T pages <projectId|name> [--file <path>]... [--route <route>]... [--propose <page.json>] [--expect <digest>]
+                                         # which page a change pictures; try a page mapping; reads only
 node $T create <projectId> <draft.json> [--attach <path>]... [--dry-run]
 node $T edit <taskId> [patch.json] [--attach <path>]... [--dry-run]   # title, description, acceptanceCriteria, rigor, kinds; attach files
 node $T remove <taskId> [--release-dependents]  # a task that has never started
@@ -27,6 +29,8 @@ node $T cancel <workstreamId>            # stop a queued or running run (ws_…)
 node $T workstreams [--project <projectId|name>] [--all]  # runs: id, state, task, batch, step, failure kind, title
 node $T workstream <workstreamId>        # one run: state, step, last failure, what it waits for
 node $T batches <projectId|name>         # a project's batches: state, branch, PR, failure, notices
+node $T overview <projectId|name>        # one project now, as JSON: runs, batches needing someone, Inbox ids, holds; reads only
+node $T batch <projectId|name> <batchId> # one batch, however old, as JSON: PR, checks, CI fixes; reads only
 node $T retry <workstreamId> [note]      # retry a failed run; the note says what changed
 node $T status                           # what holds new work (load, disk, memory, lanes, drain) and why
 node $T report [--since <date>] [--until <date>] [--save]  # the night report: verified landings per root outcome, cost, binding constraint
@@ -35,7 +39,11 @@ node $T move <taskId> <column name|state>  # move a card to a column; `state` re
 node $T close <taskId> [--release-dependents]   # close a failed task, or one a pass left behind
 node $T ship <batchId>                   # ship an open batch, as its Ship does
 node $T abandon <batchId>                # abandon a batch, as its Abandon does
+node $T task <taskId>                    # one task whole, as JSON: status, why, description, criteria; reads only
 node $T inbox                            # open Inbox cards: id, kind, title, choices
+node $T inbox --project <projectId|name> # one project's open cards whole, as JSON; reads only
+node $T inbox <inboxId>                  # one card whole, open or closed, as JSON; reads only
+node $T inbox-item <inboxId>             # the same as inbox <inboxId>
 node $T answer <inboxId> <choice> [note] # answer an Inbox card with one of its choices
 node $T goal <projectId> <brief.md> [--dry-run]  # adopt a goal brief (goals spec §11)
 node $T goals <projectId|name> [goalId]  # list a project's goals (id, status, title, open and done tasks), or read one in full
@@ -108,8 +116,58 @@ Several tasks from one conversation: create each, then report them together.
 
 ## Runs, batches and why nothing starts
 
-`workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless it is given `--save`; `retry` writes. Use them to find out where work is
+`overview`, `batch`, `workstreams`, `workstream`, `batches` and `status` only read, and so does `report` unless it is given `--save`; `retry` writes. Use them to find out where work is
 instead of guessing.
+
+- **Start with `overview <project>`** to see what is running and what holds up a pull request. One call prints one
+  JSON object: `project`, `runs` (queued, running, waiting and paused, each with `taskId`, `workstreamId`, `batchId`,
+  `state`, `step`, `wait`), `batches` that need someone (unfinished ones, shipped pull requests not yet merged, and
+  their CI fixes), open `inbox` cards (read one with `inbox <id>`) and `machine`. `machine` holds apply to every
+  project on the Mac, not just this one. Finished runs and merged pull requests are left out; a failed run shows as
+  its Inbox card.
+- **Look one batch up with `batch <project> <batchId>`**, however long ago it finished. It prints what `overview`
+  prints for a batch:
+
+  ```json
+  {
+    "readAt": "2026-12-12T09:00:00.000Z",
+    "project": { "id": "prj_…", "name": "widgets" },
+    "batch": {
+      "id": "bat_…",
+      "state": "SHIPPED",
+      "branch": "10db/…",
+      "baseBranch": "main",
+      "prUrl": "https://github.com/acme/widgets/pull/4",
+      "pr": {
+        "state": "open",
+        "checks": "failing",
+        "failing": ["gate"],
+        "checkedAt": "2026-12-12T08:58:00.000Z",
+        "readFailedAt": null
+      },
+      "requiredChecks": {
+        "state": "failing",
+        "head": "a1b2c3…",
+        "failing": ["gate"],
+        "pending": [],
+        "cancelled": []
+      },
+      "fixes": [{ "id": "bat_…", "state": "OPEN", "head": "a1b2c3…" }],
+      "notices": []
+    }
+  }
+  ```
+
+- **Last known or live.** Everything is what 10db had recorded, not a live read of GitHub. `readAt` is when you
+  asked 10db; `pr.checkedAt` is when 10db last read the pull request, so say "failing as of 08:58", never just
+  "failing". Only the latest reading is kept. `pr.state: "unknown"` means the latest read failed, at
+  `pr.readFailedAt` (`unknownReason` says why): `pr.checkedAt` is null, and `pr.checks` and `pr.failing` are from
+  an earlier read whose time is not kept, so say "passing when last read, time unknown; the latest read failed",
+  never "passing as of" any time. `requiredChecks` has no time of its own and can be older than `pr.checkedAt`:
+  `head` is the commit it was read at, and a CI fix batch reads its root's (`readFromBatchId`). `pr: null` or
+  `requiredChecks: null` means never read, not passing. `SHIPPED` means the pull request was opened, not that it
+  passed or merged, and a `notices` line is a message, never a check result. For a live answer, ask GitHub
+  (`gh pr checks <prUrl>`).
 
 - **Read the night report** with `report`: the last night (19:00 to 08:00 local; before 08:00, the night still running, up to now) by default, or any range (`--since 2026-11-28 --until 2026-12-05`; a date is local midnight, and `--until` includes its day). It prints Markdown: per project, verified landings per root outcome (loop-filed follow-ups are cost, not output), lead time, sessions, hand-offs by cause, check minutes, plan use, idle minutes with a free lane and eligible work and the binding constraint. `--until` alone reads the day before it. `--save` has the daemon write the file under its data directory (`night-reports/`); it also writes one each morning at 08:00, and on start when the last night's is missing.
 - **Find a run's id** from `start` (it prints it for a direct start) or `workstreams --project <project>`. The list
@@ -132,6 +190,52 @@ instead of guessing.
   queued work waits for its model list). Holds end by themselves: never kill processes or change Capacity from
   here, and tell the user what holds and for how long it is likely to. Install Now is the user's to press: it cuts
   off running steps. With no hold and tasks still queued, read `workstream <id>`'s `waiting`.
+
+## Read a task or an Inbox card
+
+`task`, `inbox` and `inbox-item` only read. `context` lists this repo's open tasks with their ids, `inbox` the open
+cards of every project, and `workstreams` each run's task.
+
+- `task <taskId>` prints one object: `id`, `projectId`, `status`, `boardStatus`, `title`, `why`, `description`,
+  `acceptanceCriteria` (in order), `areas`, `dependsOn` and `external` (the Linear issue, or null). An id that is
+  malformed or names no task fails; it never lists anything instead.
+- `inbox --project <projectId|name>` prints `{project: {id, name}, cards: [...]}`, that project's open cards only.
+- `inbox <inboxId>` (or `inbox-item <inboxId>`) prints `{project: {id, name}, card: {...}}`, also for a closed
+  card: check `state` is `OPEN` before you answer it.
+
+A card has `id`, `projectId`, `kind`, `state`, `category`, `urgency`, `title`, `body`, `recommendation`,
+`recommendationReason`, `brief` (10db's `happened`, `yours`, `did` and `ifLeft` lines, or null), `options` (each
+`label`, `description` and, when set, `undo` and `needsNote`), `closesItself`, `dismissible` and `workstreamIds`.
+`answer` takes an option's `label` word for word. A card that `closesItself` needs nothing from you and is never
+`dismissible`. Being able to read a card is no permission to answer it: see Inbox cards below.
+
+```
+$ node $T inbox inb_…
+{
+  "project": { "id": "prj_…", "name": "demo" },
+  "card": {
+    "id": "inb_…",
+    "projectId": "prj_…",
+    "kind": "question",
+    "state": "OPEN",
+    "category": "product",
+    "urgency": "normal",
+    "title": "Which row should the importer keep when two match?",
+    "body": "The import file can hold the same customer twice…",
+    "recommendation": "Keep the first",
+    "recommendationReason": "It loses nothing already imported.",
+    "brief": null,
+    "options": [
+      { "label": "Keep the first", "description": "Later rows are dropped." },
+      { "label": "Keep the last", "description": "Earlier rows are replaced.", "needsNote": true }
+    ],
+    "closesItself": false,
+    "dismissible": false,
+    "workstreamIds": []
+  }
+}
+$ node $T answer inb_… "Keep the first"
+```
 
 ## Edit, remove, start, order and land
 
@@ -168,7 +272,7 @@ instead of guessing.
   only when the builder asks, as for `--release-dependents`.
 - **Ship** an open batch and **abandon** one only when the user asks, as the batch's Ship and Abandon buttons do.
   Read `batches` first.
-- **Inbox cards** (`inbox` lists them, `answer <id> <choice> [note]` answers one) you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
+- **Inbox cards** (`inbox` lists them, `inbox <id>` reads one whole, `answer <id> <choice> [note]` answers one) you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
   criterion, accepting a Try it card and allowing a Read card are the builder's alone unless they turned on
   "Let an Agent Answer for You" in Settings › Lane Permissions for that kind; otherwise the daemon refuses, and
   you leave the card to them. Never claim to be the builder.
@@ -219,6 +323,67 @@ click. Read first, write second, report after.
 a principle; `question`, `choice`, `rationale`, `scope`, `area` for a decision) and keeps the rest. Moving a
 `you` record into a project needs `projectId` too. It only works on the current record; a 409 names the one that
 is current. There is no command to withdraw or retire: that is the builder's, in the Knowledge view.
+
+## Check which page a change pictures
+
+10db pictures a change on the project's **page** areas. `pages` says what the saved settings make of the files
+you touch and the routes you would report, with the same rules `report_pages` uses, so you learn of a refusal
+before your run does. It reads only, and prints JSON:
+
+- `pages` and `shared`: each page's name, label, route, globs and whether its route loads as it stands, and the
+  shared areas. `appUrl` and `capture` (viewports, themes, ready selector) are the saved settings; null means the
+  project has not said.
+- `--file <path>` (repository-relative, repeatable): the `pages` and `shared` areas holding it. A shared area is
+  no page. `after` is `matched_page` (a page holding it has a route that loads), `named_pages_fallback` (the after
+  falls back to the pages the task names) or `none`.
+- `--route <route>` (repeatable): `eligible`, the address 10db `loads`, the `page` it belongs to, or the `reason`
+  it is refused. `beforeFromPageRoute` is false when the page's route has a parameter such as `[id]`: that route
+  alone gives no picture, so report it filled in. Eligible never means a picture was taken: see `notes`.
+
+**Inspect, propose, save, verify.** Say `demo` has the page `accounts` (`app/accounts/**`, route `/accounts`)
+and the shared area `ui` (`src/**`), and you edit `src/components/record.tsx`, shown at
+`/accounts/[id]?tab=documents`.
+
+1. Inspect:
+
+   ```
+   node $T pages demo --file src/components/record.tsx --route /accounts/42
+   ```
+
+   The file is in `ui` and in no page, and the route is refused: no page has it.
+
+2. Propose one page in a file, `record.json`. Its keys are `name`, `globs`, `role` (always `page`), `route` and,
+   if wanted, `label`; a page of the same name is replaced.
+
+   ```json
+   {
+     "name": "record",
+     "globs": ["src/components/record.tsx"],
+     "role": "page",
+     "route": "/accounts/[id]?tab=documents"
+   }
+   ```
+
+   ```
+   node $T pages demo --propose record.json --file src/components/record.tsx --route /accounts/42
+   ```
+
+   The file is now in the page `record`, and `/accounts/42` loads as `/accounts/42?tab=documents`. Its route has
+   a parameter, so report `/accounts/42` with `report_pages` to get it pictured. A page may sit inside a shared
+   area but never overlap another page: `app/accounts/[id]/**` is refused, as `accounts` already holds everything
+   under `app/accounts/`.
+
+3. Nothing was saved. Ask the builder to add it in the project's Settings › Areas (Add Area: Name, Paths, Kind
+   Page, Route, Label) and save. Never change it yourself.
+
+4. Verify with a fresh read, without `--propose`: `record` is now among `pages`.
+
+   ```
+   node $T pages demo --file src/components/record.tsx --route /accounts/42
+   ```
+
+Each answer carries a `settingsDigest`. Pass it as `--expect <digest>` before relying on an earlier answer: the
+command fails when the page settings have changed since.
 
 ## Verify a project's setup
 

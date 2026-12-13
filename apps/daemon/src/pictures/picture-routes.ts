@@ -1,6 +1,8 @@
 import {
   AreaRole,
-  PageRoute,
+  isUnshownFile,
+  pageRouteLoads,
+  pagesShowing,
   WorkspaceMode,
   type AreaDef,
   type PassSharedChangeDto,
@@ -11,7 +13,8 @@ import {
   type TaskDto,
 } from '@10db/contracts';
 import { areaMatches } from '../guard';
-import { isUnshownFile } from './unshown-file';
+
+export { pageRouteLoads } from '@10db/contracts';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "Which pages", "When"
 // and "How": which tasks take pictures, of which routes, and which turns are worth one.
@@ -26,14 +29,6 @@ export interface PictureTarget {
 type RoutedProject = Pick<ProjectDto, 'appUrl' | 'screens'> & {
   readonly areas: readonly Pick<AreaDef, 'name' | 'role' | 'route' | 'globs'>[];
 };
-
-/** A route the browser can load as it stands: a path with no parameter segment (`[id]`, `:id`). */
-export const pageRouteLoads = (route: string): boolean =>
-  PageRoute.safeParse(route).success &&
-  !route
-    .split('?')[0]
-    ?.split('/')
-    .some((segment) => segment.includes('[') || segment.startsWith(':'));
 
 /** A page area the task names, with the route a picture of it loads. */
 export interface RoutedPage {
@@ -101,9 +96,7 @@ export function pictureRoutes(
   let routes = named;
   if (changed !== undefined) {
     const files = changed ?? [];
-    const matched = routesOf(
-      pages.filter((a) => files.some((file) => a.globs.some((glob) => areaMatches(file, glob)))),
-    );
+    const matched = routesOf(pagesShowing(pages, files, areaMatches));
     const shown = files.some((file) => !isUnshownFile(file));
     const followed =
       matched.length > 0
