@@ -281,9 +281,11 @@
 - `failedYours` (`failure-words.ts`) writes the failed card's "why it is yours" line from the failure's kind and
   recorded counts, never a reason's text; the judge's ask, recovery's card and a kindless failure write their own.
   It names a used-up limit only for the gate and the retry limit, never counts off `attempt` (gate, merge and
-  builder send-backs share it), and a review's card counts its recorded rejections (`reviewRound`). A failed gate's
-  cause line (`failure-cause.ts`) names the failed checks and says the cause is not known: an exit code, a failing
-  test or a time limit is no proof the task caused it.
+  builder send-backs share it). A review stopped at its fix limit (`rejected_at_limit`) counts only in its body:
+  this attempt's send-backs (`sentBack`), not every recorded rejection (`reviewRound`, which the nothing-built card
+  still says). A finding is a reported concern, so neither line blames the task. A failed gate's cause line
+  (`failure-cause.ts`) names the failed checks and says the cause is not known: an exit code, a failing test or a
+  time limit is no proof the task caused it.
 - The nothing-built card is titled `Nothing was built: <task title>`; the review's blocker is the first line of its
   body, not the title. That card offers Change the Task and Drop It only: Park the task is answered for a live
   run's question (`park-answer.ts` skips an ended run), so a failed run's card does not carry it.
