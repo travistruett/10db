@@ -21,8 +21,8 @@ remove (while unstarted) and start tasks.
   answer and its capture outlook now, as counts and fixed categories in JSON),
   `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON;
   `task <id> --progress` is only what the task waits on and its latest run's ID, to follow with `workstream`;
-  `task <id> --board` is its attachment count, prerequisite depth, Linear marker, last recorded Linear hold and
-  blocked reason, as versioned JSON),
+  `task <id> --board` is whether a board column parks it, its attachment count, prerequisite depth, Linear
+  marker, last recorded Linear hold and blocked reason, as versioned JSON),
   `tasks <id|name> --title <text> [--all]` (read only: at most 20 tasks of one project whose title holds the text,
   and how many there are, as JSON; open tasks, or with `--all` finished ones too; removed (cancelled) tasks are
   never listed),
