@@ -97,7 +97,7 @@ function boundTo(driver: LaneDriver, call: AbortSignal): LaneDriver {
     open: (url, viewport, signal) => driver.open(url, viewport, joined(signal)),
     snapshot: (signal) => driver.snapshot(joined(signal)),
     act: (input, signal) => driver.act(input, joined(signal)),
-    upload: (ref, files, signal) => driver.upload(ref, files, joined(signal)),
+    upload: (ref, files, via, signal) => driver.upload(ref, files, via, joined(signal)),
     screenshot: (fullPage, signal) => driver.screenshot(fullPage, joined(signal)),
     isConnected: () => driver.isConnected(),
     close: () => driver.close(),
