@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { mintId, Provider } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -65,7 +73,10 @@ describe.skipIf(!SEATBELT)('the setup reads under the sandbox (Seatbelt)', () =>
     rmSync(root, { recursive: true, force: true });
   });
 
-  function forSession(setup?: SetupInput): Promise<LaneSession> {
+  function forSession(
+    setup?: SetupInput,
+    checkouts: readonly string[] = [repo.path],
+  ): Promise<LaneSession> {
     return lanes.forSession({
       project: {
         id: mintId('Project'),
@@ -78,7 +89,7 @@ describe.skipIf(!SEATBELT)('the setup reads under the sandbox (Seatbelt)', () =>
       provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir: join(home, '.claude'),
-      checkouts: [repo.path],
+      checkouts,
       mcpServers: {},
       ...(setup === undefined ? {} : { setup }),
     });
@@ -193,12 +204,14 @@ describe.skipIf(!SEATBELT)('the setup reads under the sandbox (Seatbelt)', () =>
       symlinkSync(target, path);
       return { name: `l${String(i)}`, path, skillFile: join(target, 'SKILL.md') };
     });
+    const setup = { skills: [...skills, ...linked], plugins: [], projectFiles: [] };
     const plain = await forSession();
-    const session = await forSession({
-      skills: [...skills, ...linked],
-      plugins: [],
-      projectFiles: [],
-    });
+    const session = await forSession(setup);
+    // Another project's checkout directly in the root: denied whole, so the root still opens whole.
+    const other = join(home, '.claude/skills/proj');
+    cpSync(repo.path, other, { recursive: true });
+    write(join(other, 'README'), 'x\n');
+    const beside = await forSession(setup, [repo.path, other]);
     try {
       const size = (s: LaneSession): number =>
         s.spec.settings.filesystem.allowRead.length + s.spec.settings.filesystem.denyRead.length;
@@ -206,9 +219,14 @@ describe.skipIf(!SEATBELT)('the setup reads under the sandbox (Seatbelt)', () =>
       expect(probe(session, `cat '${skills[0]?.path ?? ''}/SKILL.md'`)).toBe('ok');
       expect(probe(session, `cat '${skills.at(-1)?.path ?? ''}/SKILL.md'`)).toBe('ok');
       expect(probe(session, `cat '${linked.at(-1)?.path ?? ''}/SKILL.md'`)).toBe('ok');
+      expect(size(beside) - size(plain)).toBeLessThanOrEqual(26);
+      expect(probe(beside, `cat '${skills[0]?.path ?? ''}/SKILL.md'`)).toBe('ok');
+      expect(probe(beside, `ls '${other}'`)).toBe('denied');
+      expect(probe(beside, `cat '${other}/README'`)).toBe('denied');
     } finally {
       await plain.dispose();
       await session.dispose();
+      await beside.dispose();
     }
   }, 120_000);
 });

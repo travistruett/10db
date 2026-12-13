@@ -43,7 +43,8 @@ export interface SessionSetup {
   /**
    * The `.env*` files and folders under the reads, and the real paths of `.env*` links: the profile, the
    * file tools' rules and the file-access judge keep each closed, a folder with its tree, inside an opened
-   * folder.
+   * folder. They also hold each registered checkout that sits in a skill root opened whole, denied as a
+   * whole folder.
    */
   readonly secretFiles: readonly string[];
 }
@@ -75,6 +76,11 @@ export interface SetupJudge {
   refuse(real: string): string | null;
   /** Whether closing a real path would close what the session needs (`holdsSessionGround`). */
   holdsSessionGround(real: string): boolean;
+  /**
+   * Whether a refused real folder is only lane-writable ground the session reads nothing in, so it can be
+   * denied whole by path (`closableLaneGround`).
+   */
+  closableGround(real: string): boolean;
   /** Whether a project copy's checkout file, by its path under the checkout, is a checkout secret. */
   isCheckoutSecret(source: string): boolean;
 }
@@ -88,7 +94,10 @@ export interface KeptSetup {
   readonly keptProjectFiles: SetupInput['projectFiles'];
   /** The folders to open, collapsed. */
   readonly reads: string[];
-  /** The `.env*` files and folders under the reads, and the real paths of `.env*` links: denied inside them. */
+  /**
+   * The `.env*` files and folders under the reads, the real paths of `.env*` links, and the registered
+   * checkouts in a skill root opened whole: denied inside them.
+   */
   readonly secretFiles: string[];
   readonly leftOut: LeftOut[];
 }
@@ -166,9 +175,13 @@ function linkTargetsIn(folder: string): string[] {
 /**
  * Every `.env*` file or folder and every `.git` under `root` (and the real path of a `.env*` link, and of
  * every link inside a `.env*` folder), not entering links, `.env*` folders, `node_modules` or `.git`; or
- * the first folder that can't be listed, since it could hide one.
+ * the first folder that can't be listed, since it could hide one. Never enters a folder in `closed`,
+ * which is denied whole.
  */
-function walkSecrets(root: string): { secrets: string[] } | { unlistable: string } {
+function walkSecrets(
+  root: string,
+  closed: ReadonlySet<string>,
+): { secrets: string[] } | { unlistable: string } {
   const secrets: string[] = [];
   const pending = [root];
   for (let dir = pending.pop(); dir !== undefined; dir = pending.pop()) {
@@ -181,6 +194,7 @@ function walkSecrets(root: string): { secrets: string[] } | { unlistable: string
     }
     for (const entry of entries) {
       const path = join(dir, entry.name);
+      if (closed.has(path)) continue;
       // A `.env*` folder is a secret as a whole: it is denied, not walked.
       if (foldPathCase(entry.name).startsWith(SECRET_FILE_PREFIX)) {
         secrets.push(path);
@@ -202,18 +216,20 @@ function walkSecrets(root: string): { secrets: string[] } | { unlistable: string
  * Why a read can't open as it stands, a skill or plugin taking the blame for what lies in it: the reads'
  * secrets when every read can be listed and named, else the first path that stops it. The profile refuses
  * a path holding a glob character or a line break, so a read or secret it couldn't name would refuse the
- * session; `at` is the read itself for a secret that lies elsewhere (a `.env*` link's target).
+ * session; `at` is the read itself for a secret that lies elsewhere (a `.env*` link's target). The
+ * folders in `closed` are denied whole and never walked.
  */
 function firstBlocked(
   reads: readonly string[],
   judge: SetupJudge,
+  closed: ReadonlySet<string>,
 ): { secretFiles: string[] } | { at: string; why: (where: string) => string } {
   const secretFiles: string[] = [];
   const blame = (secret: string, read: string): string =>
     isEqualOrUnder(secret, read) ? secret : read;
   for (const read of reads) {
     if (!isSandboxPath(read)) return { at: read, why: () => UNNAMEABLE };
-    const walked = walkSecrets(read);
+    const walked = walkSecrets(read, closed);
     if ('unlistable' in walked)
       return { at: walked.unlistable, why: (where) => `a folder in it can't be listed: ${where}` };
     const odd = walked.secrets.find((secret) => !isSandboxPath(secret));
@@ -223,28 +239,47 @@ function firstBlocked(
     if (wide !== undefined) return { at: blame(wide, read), why: () => NEEDED_GROUND };
     secretFiles.push(...walked.secrets);
   }
-  return { secretFiles: [...new Set(secretFiles)].sort() };
+  return { secretFiles: [...new Set([...secretFiles, ...closed])].sort() };
 }
 
-/** One skill root's real path, and whether a real directory directly in it was refused. */
-function rootState(
-  root: string,
-  refuse: (real: string) => string | null,
-): { real: string; whole: boolean } | null {
+/** A skill root's real path, whether it may open whole, and the folders in it denied whole if it does. */
+interface RootState {
+  readonly real: string;
+  whole: boolean;
+  readonly closed: readonly string[];
+}
+
+/**
+ * One skill root's state. It opens whole when every real directory directly in it passes, or when the
+ * only refused ones are lane-writable ground the session reads nothing in (a registered checkout): those
+ * are denied whole by path, so a checkout's files, new ones too, stay closed. Any other refusal opens the
+ * root folder by folder.
+ */
+function rootState(root: string, judge: SetupJudge): RootState | null {
   const real = realOrNull(root);
   if (real === null) return null;
-  if (refuse(real) !== null) return { real, whole: false };
+  const folderByFolder = { real, whole: false, closed: [] };
+  // A root holding a checkout is refused for it; it may still open whole once that checkout is denied.
+  const refused = judge.refuse(real) !== null;
+  if (refused && !judge.closableGround(real)) return folderByFolder;
   let entries: Dirent[];
   try {
     entries = readdirSync(real, { withFileTypes: true });
   } catch {
-    return { real, whole: false };
+    return folderByFolder;
   }
+  const closed: string[] = [];
   // A link is judged by the kernel at its real path, which stays closed; only a real folder counts.
-  const whole = entries.every(
-    (entry) => !entry.isDirectory() || refuse(join(real, entry.name)) === null,
-  );
-  return { real, whole };
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const path = join(real, entry.name);
+    if (judge.refuse(path) === null) continue;
+    if (!judge.closableGround(path) || !isSandboxPath(path)) return folderByFolder;
+    closed.push(path);
+  }
+  // Refused with no folder in it to deny, the root lies in lane-writable ground or holds it through a link.
+  if (refused && closed.length === 0) return folderByFolder;
+  return { real, whole: true, closed };
 }
 
 /**
@@ -332,7 +367,7 @@ export function keepSetup(input: SetupInput, judge: SetupJudge, home: string): K
   const roots = setupReadRoots(home)
     .filter((root) => !root.endsWith(`${sep}plugins`))
     .flatMap((root) => {
-      const state = rootState(root, refuse);
+      const state = rootState(root, judge);
       return state === null ? [] : [state];
     });
   // A folder that can't be listed leaves its skill or plugin out, and opens its root folder by folder.
@@ -353,7 +388,7 @@ export function keepSetup(input: SetupInput, judge: SetupJudge, home: string): K
         [folder, fileDir].filter((path) => !whole.some((root) => isEqualOrUnder(path, root.real))),
       ),
     ]);
-    const blocked = firstBlocked(reads, judge);
+    const blocked = firstBlocked(reads, judge, new Set(whole.flatMap((root) => root.closed)));
     if (!('at' in blocked))
       return {
         keptSkills: skills.map(({ skill }) => skill),

@@ -76,7 +76,7 @@ import {
   type SetupJudge,
 } from './setup-dir';
 import type { SetupInput } from './setup-input';
-import { holdsSessionGround, setupReadRefusal } from './setup-reads';
+import { closableLaneGround, holdsSessionGround, setupReadRefusal } from './setup-reads';
 import { allowlisted, type SandboxRuntime } from './srt-launch';
 import {
   createLaneTempDir,
@@ -505,8 +505,17 @@ function secretReadRules(path: string): string[] {
   return folder ? [rule, `Read(${ruleScope(path)}/**)`] : [rule];
 }
 
-/** How a session's setup is judged, from the project's access. */
-function setupJudge(home: string, access: ProjectAccess, worktreeRoot: string): SetupJudge {
+/**
+ * How a session's setup is judged, from the project's access. `moreNeeds` are paths the session reads
+ * beyond its checkout, worktree root, git common dir, stored Reads and toolchain: a lane-writable folder
+ * in a skill root that is, holds or lies in one is never denied whole.
+ */
+function setupJudge(
+  home: string,
+  access: ProjectAccess,
+  worktreeRoot: string,
+  moreNeeds: readonly string[] = [],
+): SetupJudge {
   const ctx = {
     home: realPathOr(home),
     protectedReads: access.protectedReads,
@@ -514,10 +523,19 @@ function setupJudge(home: string, access: ProjectAccess, worktreeRoot: string): 
     sandboxRoots: access.sandboxRoots,
     laneWritable: [...access.writableRoots, worktreeRoot, realPathOr(worktreeRoot)],
   };
+  const needs = [
+    access.checkout,
+    worktreeRoot,
+    ...access.gitReads,
+    ...access.readList,
+    ...access.toolchain.reads,
+    ...moreNeeds,
+  ].map(realPathOr);
   const secrets = access.checkoutSecrets.map(foldPathCase);
   return {
     refuse: (real) => setupReadRefusal(real, ctx),
     holdsSessionGround: (real) => holdsSessionGround(real, ctx),
+    closableGround: (real) => closableLaneGround(real, ctx, needs),
     // A copy is read before the sandbox lists the checkout's secrets: a `.env` link may lead to one.
     isCheckoutSecret: (source) => {
       const path = foldPathCase(join(access.checkout, source));
@@ -582,12 +600,19 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
       let setupDir: ReturnType<typeof createSetupDir> | null = null;
       let readsDir: string | null = null;
       try {
-        // Lane-writable ground, a protected read, a secret or a sandbox root never opens.
+        // Lane-writable ground, a protected read, a secret or a sandbox root never opens. An open-read
+        // chat reads every checkout, so none of them may be denied whole.
         if (input.setup !== undefined)
           setupDir = createSetupDir(
             filesRoot,
             input.setup,
-            setupJudge(deps.home, { ...access, sandboxRoots }, deps.worktreeRoot),
+            setupJudge(deps.home, { ...access, sandboxRoots }, deps.worktreeRoot, [
+              ...(input.openReads === undefined
+                ? []
+                : [...input.checkouts, input.project.repoPath]),
+              ...(input.planFiles === undefined ? [] : [input.planFiles]),
+              ...(input.taskFiles === undefined ? [] : [input.taskFiles]),
+            ]),
             deps.home,
           );
         const setup = setupDir?.setup ?? EMPTY_SETUP;
@@ -1127,10 +1152,14 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
       let mcp: McpSandboxes | null = null;
       let yours: ReturnType<typeof launchYourMcpServers> | null = null;
       try {
+        // A chat's terminal may read any of the project's checkouts: none is denied whole.
         setupDir = createSetupDir(
           input.filesRoot,
           input.setup,
-          setupJudge(deps.home, { ...access, sandboxRoots }, deps.worktreeRoot),
+          setupJudge(deps.home, { ...access, sandboxRoots }, deps.worktreeRoot, [
+            ...input.checkouts,
+            input.project.repoPath,
+          ]),
           deps.home,
         );
         mcp = sandboxMcpServers({
