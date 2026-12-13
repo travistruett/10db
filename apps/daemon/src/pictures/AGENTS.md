@@ -147,7 +147,12 @@
   in at the live pass's copy, under its own storage state. `laneSignIn` hands a QA lane the shared app's state,
   cut to the app's host cookies and origin (`cutToApp`); when none is kept it runs the dev login once per
   project, shared by every lane. Its problems are a closed set (`laneSignInProblem`), and the shared app's dev
-  logins (`signInOnce` with no copy site) run one at a time under a lock held only inside `signInOnce`. A shot at an origin `devUiOrigins`
+  logins (`signInOnce` with no copy site) run one at a time under a lock held only inside `signInOnce`.
+  `laneCopySignIn` signs a non-pass QA lane in to its held copy's app with the copy's saved dev login
+  (`copySignInCommand`), through `exchangeLogin`: it writes no storage state, records no run or outcome, and
+  touches no shared state; it refuses a copy no longer the task's (`COPY_GONE_PROBLEM`), and a project change
+  to that command aborts it, or discards its answer at settle. The dev login's transient 0600 output file is
+  still made under the browser folder and deleted when it ends. A shot at an origin `devUiOrigins`
   (`screens/dev-ui-origins.ts`) names, 10db's own UI in a pass copy included, is handed the daemon's connection
   and may read it; the daemon's CORS check and `/health` read the same set at each request, and a closed pass's
   or another project's copy is never in it.

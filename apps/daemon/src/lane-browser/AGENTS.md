@@ -69,9 +69,14 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   to <appUrl>; try again in a minute" and the run goes on. Once it settles the memo is cleared, so a relaunch
   reads the kept state fresh. The launch's `notes` say it signed in as the dev-login test user, or that it
   could not and why (a closed-set sentence, never a command's output); a project with no dev login launches
-  unsigned with no note. The state is never logged.
+  unsigned with no note. The state is never logged. A QA step outside a pass whose copy app the runtime holds
+  (`session.copySignIn`, set by the runner) asks `deps.copySignIn` (`Pictures.laneCopySignIn`) instead, under
+  the same memo, deadline and end signal: it runs the copy's saved dev login and keeps nothing, so every relaunch
+  runs it again. Signed in, the port owner is pinned to the copy app's port (`onlyPort`): every other port is
+  refused (`SIGNED_IN_PIN_REFUSAL`) before any reading, which covers redirect hops, subresources and sockets.
+  A copy with no saved dev login and a failed one launch unsigned and unpinned, each with its own fixed note.
 - **The driver** (`playwright-driver.ts`, `launchPlaywrightDriver`): one context per launched browser (its
-  cookie jar; seeded with the sign-in's `storageState` for a builder-app session), downloads refused, service workers blocked. Playwright's routing is the first check and the
+  cookie jar; seeded with the sign-in's `storageState` for a builder-app or copy sign-in session), downloads refused, service workers blocked. Playwright's routing is the first check and the
   proxy is what holds: an http(s) request passes when `laneUrlTarget` names a port; `data:` and `blob:`
   pass unless they are a main-frame navigation; every other scheme is aborted. WebSockets connect only to a
   loopback target. A main-frame navigation the route cannot see (to a scheme other than http(s)) is sent to

@@ -1408,10 +1408,16 @@ function runtimeAppSection(runtimeApp: NonNullable<PromptInput['qaRuntimeApp']>)
   const [running, ending] = runtimeApp.pass
     ? ["This pass's app is running", 'the pass runs it, and the builder watches it too']
     : ["10db has started this copy's app", '10db stops it when you finish'];
+  const copySignIn = runtimeApp.pass
+    ? []
+    : [
+        "Where the copy saves a dev login, 10db signs the browser in as the copy's test user before your first browser call, and that answer's notes say so; while signed in it reaches only this app. Never ask for or type credentials.",
+      ];
   return [
     head,
     `${running}, and it answers at ${runtimeApp.appUrl}. Your browser reaches that address, and only that address, besides servers this lane started. Don't start or restart the app: your shell cannot, and ${ending}.`,
-    `Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and ${NAME_EACH_FLOW}`,
+    ...copySignIn,
+    `Unless it came signed in, sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and ${NAME_EACH_FLOW}`,
     tail,
   ].join(' ');
 }
