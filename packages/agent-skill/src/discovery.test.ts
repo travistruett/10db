@@ -179,6 +179,188 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
     }
   });
 
+  // Value: protects=a harness reads one project's night without another's data; fails_when=a repeated
+  // date is silently resolved, a scoped read writes, or it prints another project's or machine-wide
+  // fields; why_new=escaped bug: report took the first of two --since dates and had no scoped read;
+  // no_claim=the daemon's figures are right.
+  it('reads one project of the night report as JSON, and refuses ambiguous flags first', async () => {
+    const other = 'other-secret';
+    const projectOf = (projectId: string, name: string) => ({
+      projectId,
+      name,
+      delivery: 'pr',
+      groups: [],
+      verifiedLandings: 0,
+      unverifiedLandings: 1,
+      lead: { median: null, p90: null },
+      loopFiledRuns: 0,
+      loopFiledRunsWithoutRoot: 0,
+      roots: [
+        {
+          taskId:
+            name === 'widgets'
+              ? 'tsk_01a00000-0000-7000-8000-000000000001'
+              : 'tsk_01a00000-0000-7000-8000-000000000002',
+          title: `${name} task`,
+          landing: 'unverified',
+          landedAt: '2026-12-13T03:00:00.000Z',
+          leadHours: null,
+          runs: 1,
+          followUpRuns: 0,
+          sessions: 1,
+          handoffs: 0,
+          checkMinutes: 0,
+          planSharePercent: 0,
+          codexTokens: 0,
+        },
+      ],
+      handoffCauses: [],
+      asksByKind: [{ name: `${name}-card`, count: 1 }],
+      otherCardsByKind: [],
+      falseSuccesses: 0,
+      stopped: [{ name: `failed: ${name}`, count: 1 }],
+      checkFailures: { total: 0, flaky: 0, ownOrBase: 0 },
+      heldHours: [],
+      lanes: {
+        laneCap: 2,
+        averageActiveLanes: 0,
+        blockedMinutes: 0,
+        idleLaneMinutesWithEligibleWork: 0,
+        minutesAtProjectCap: 0,
+        minutesMachineLanesFull: 0,
+        minutesNoQueuedWork: 60,
+        waitMinutesByKind: [{ name: 'dependency', count: 5 }],
+        oldestReadyMinutes: null,
+      },
+    });
+    const mine = 'prj_01a00000-0000-7000-8000-000000000001';
+    const theirs = 'prj_01a00000-0000-7000-8000-000000000002';
+    const idle = 'prj_01a00000-0000-7000-8000-000000000003';
+    const window = {
+      since: '2026-12-12T08:00:00.000Z',
+      until: '2026-12-13T08:00:00.000Z',
+      generatedAt: '2026-12-13T09:00:00.000Z',
+    };
+    const report = {
+      ...window,
+      projects: [projectOf(mine, 'widgets'), projectOf(theirs, other)],
+      assumptions: [{ project: other, question: other, assumed: null, outcome: '', fact: other }],
+      decisionsNeeded: [{ project: other, title: other }],
+      setupHealth: [],
+      skipped: [],
+      accounts: [],
+      reviewRounds: { tasks: 0, rows: [], raised: [] },
+      constraint: `${other} is at its cap`,
+      notes: [],
+      markdown: `# ${other}`,
+      path: null,
+    };
+    const projects = [
+      [mine, 'widgets'],
+      [theirs, other],
+      [idle, 'idle'],
+    ].map(([id, name]) => ({
+      id,
+      name,
+      repoPath: `/Users/someone/${String(name)}`,
+      areas: [],
+      hazards: [],
+      delivery: 'pr',
+      baseBranch: 'main',
+      landing: 'manual',
+      landingBranch: null,
+      accountId: null,
+      fallbackAccountId: null,
+      defaultRigor: null,
+      flakeQuarantineAfter: null,
+      gateCommand: null,
+      changedCheckCommand: null,
+      precheckCommand: null,
+      prTitlePrefix: null,
+      maxLanes: 2,
+      workspaceMode: null,
+      sandboxLoopback: null,
+      sandboxDocker: null,
+    }));
+    const calls: string[] = [];
+    let reportStatus = 200;
+    const server = createServer((request, response) => {
+      calls.push(`${request.method ?? ''} ${request.url ?? ''}`);
+      if (request.url === '/projects') response.end(JSON.stringify(projects));
+      else {
+        response.statusCode = reportStatus;
+        response.end(JSON.stringify(report));
+      }
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const address = z.object({ port: z.number() }).parse(server.address());
+    const appDir = appDirIn(home);
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(join(appDir, 'daemon.json'), JSON.stringify({ port: address.port }));
+    writeFileSync(join(appDir, AGENT_SKILL_TOKEN_FILE), 'fictional-token');
+    const refused = async (...args: string[]) => {
+      const ran = await cli('report', ...args);
+      expect({ args, code: ran.code, stdout: ran.stdout }).toEqual({ args, code: 1, stdout: '' });
+      return ran.stderr;
+    };
+    const scoped = ['--project', 'widgets', '--json'];
+    try {
+      const twice = ['--since', '2026-12-12', '--since', '2026-12-13', '--until', '2026-12-13'];
+      expect(await refused(...twice)).toContain('--since is given twice');
+      for (const args of [
+        [...twice, ...scoped],
+        ['--until', '2026-12-13', '--until', '2026-12-13'],
+        [...scoped, '--save'],
+        ['--project', 'widgets', '--save'],
+        ['--json'],
+        ['--project', 'widgets'],
+        ['--json', '--project'],
+        [...scoped, '--since'],
+        [...scoped, '--since', ''],
+        [...scoped, '--all'],
+        [...scoped, 'extra'],
+      ])
+        await refused(...args);
+      expect(calls).toEqual([]);
+
+      const byName = await ok('report', ...scoped, '--since', '2026-12-12');
+      expect(calls).toEqual(['GET /projects', 'GET /night-report?since=2026-12-12']);
+      expect(JSON.parse(byName)).toMatchObject({
+        format: 1,
+        ...window,
+        project: { id: mine, name: 'widgets' },
+        report: {
+          unverifiedLandings: 1,
+          lead: { median: null, p90: null },
+          falseSuccesses: 0,
+          roots: [{ taskId: 'tsk_01a00000-0000-7000-8000-000000000001', landing: 'unverified' }],
+          lanes: { waitMinutesByKind: [{ name: 'dependency', count: 5 }] },
+        },
+      });
+      for (const leak of [other, theirs, '/Users/', 'widgets-card', 'failed:'])
+        expect(byName).not.toContain(leak);
+      expect(JSON.parse(await ok('report', '--json', '--project', mine))).toEqual(
+        JSON.parse(byName),
+      );
+      expect(JSON.parse(await ok('report', '--json', '--project', 'idle'))).toMatchObject({
+        project: { id: idle },
+        report: null,
+      });
+      expect(await refused('--json', '--project', 'absent')).toContain('No project absent');
+
+      expect(await ok('report')).toBe(`# ${other}\n`);
+      calls.length = 0;
+      await ok('report', '--save', '--until', '2026-12-13');
+      expect(calls).toEqual(['GET /night-report?until=2026-12-13&save=true']);
+
+      reportStatus = 500;
+      expect(await refused(...scoped)).toContain('500');
+    } finally {
+      server.close();
+      rmSync(appDir, { recursive: true });
+    }
+  });
+
   // Value: protects=a name the CLI lacks fails loudly; fails_when=an Object property name such as
   // `constructor` runs and exits 0, or unknown help exits 0; why_new=escaped bug: the registry lookup
   // accepted inherited names; no_claim=a known command's own argument errors.
