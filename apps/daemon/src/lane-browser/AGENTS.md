@@ -83,8 +83,15 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   `browser_act` in flight said `dialog: "accept"`; each is reported in `dialogs`. A snapshot is
   `ariaSnapshot({ mode: 'ai' })` cut at `SNAPSHOT_MAX_CHARS`. A call stopped by its signal probes the current
   page; one that will not answer throws `BrowserStuckError`, so the browser closes.
-- **Live test**: `pictures/browser.live.test.ts` (`TENDB_LIVE_BROWSER=1`) runs a lane browser against two
-  loopback servers, one in the session's ledger.
+- **Uploads**: `browser_upload` with a `ref` alone puts the files into that file input. A page that hides its
+  input behind a button takes `{ ref: <the button>, paths, via: "chooser" }`: the driver clicks the button
+  once and gives the bytes to the chooser this page then opens. Nothing is clicked without `via`, and no
+  hidden input is searched for. The chooser listener is the call's own and goes when it ends or is stopped.
+  A click that no chooser followed may still open one late, so the page takes no further chooser upload
+  until it loads a new document (`browser_open` again).
+- **Live tests** (`TENDB_LIVE_BROWSER=1`, never in CI): `pictures/browser.live.test.ts` runs a lane browser
+  against two loopback servers, one in the session's ledger; `test/lane-browser-upload.live.test.ts` uploads
+  through the tool in the pinned browser.
 - **The tools** (`mcp/browser-tools.ts`, offered by `mcp/server.ts` `laneTools` when `McpDeps.laneBrowser` and
   `dataDir` are given): `browser_upload` reads each file itself in `mcp/browser-files.ts` (`O_NOFOLLOW`,
   a regular file, a fresh `readAccess` that must land in the copy, temp dir or setup reads, the same dev and
