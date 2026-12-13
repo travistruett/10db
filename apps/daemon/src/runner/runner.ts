@@ -704,7 +704,12 @@ import {
 } from './next-action';
 import { endedExit, neverStarted, START_WAITS_BEFORE_ASK, startWait } from './start-wait';
 import { readBackThread, type ReadBack } from './read-back';
-import { afterMayFollowChange, takesPictures, taskInPicturedCopy } from '../pictures';
+import {
+  afterMayFollowChange,
+  takesPictures,
+  taskInPicturedCopy,
+  type LaneCopySite,
+} from '../pictures';
 import { checkTaskAnchors, pinApprovedMockupImages, withPlacedPaths } from '../plan-record';
 import {
   buildThreadDigest,
@@ -1368,6 +1373,7 @@ function laneBrowserSession(
   projects: readonly ProjectDto[],
   builderApp: BuilderApp | null,
   runtimeApp: RuntimeApp | null,
+  copySignIn: LaneCopySite | null,
 ): LaneBrowserSession {
   return {
     sessionId,
@@ -1382,6 +1388,7 @@ function laneBrowserSession(
     docker: project.sandboxDocker,
     builderApp,
     runtimeApp,
+    copySignIn,
     members: () => laneSession.processMembers(),
   };
 }
@@ -5921,6 +5928,10 @@ export function createRunner(opts: RunnerOptions): Runner {
               listProjects(db),
               qaBuilderApp,
               qaApp?.kind === 'held' ? qaApp.app : null,
+              // Only a copy outside a pass signs its QA browser in; a pass's copy is shared by its pages.
+              qaApp?.kind === 'held' && pass === null
+                ? { taskId: task.id, appUrl: qaApp.lease.appUrl, copy: qaApp.lease.copy }
+                : null,
             ),
             readRequest: createReadRequest(
               { state: opts.state, inbox: opts.inbox },

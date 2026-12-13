@@ -22,10 +22,13 @@ import {
   PORT_CHECKS_PER_MINUTE,
   PORT_REFUSAL_CACHE_MS,
   portVerdict,
+  SIGNED_IN_APP_LOST,
+  SIGNED_IN_PIN_REFUSAL,
   type PortJudgement,
   type PortReadings,
   type PortSession,
   type PortVerdict,
+  type SignedInPin,
 } from './lane-reach';
 import { parseAcceptors } from './probe-holders';
 import type { LaneBrowserSession } from './session';
@@ -216,11 +219,26 @@ export interface PortOwner {
    * read again after. A port with no owned verdict in the last minute counts as a fresh check, at most
    * `PORT_CHECKS_PER_MINUTE` a minute (past it, refused).
    */
-  check(port: number): Promise<PortVerdict>;
+  /** `from` is the host a proxied request wrote and whether it asked for a tunnel; a pin judges both. */
+  check(
+    port: number,
+    from?: { readonly host: string; readonly tunnel: boolean },
+  ): Promise<PortVerdict>;
 }
 
 const MINUTE_MS = 60_000;
 
+/**
+ * `pin`, when set, is the one origin the browser may reach: it holds a sign-in to the app there, which no
+ * other server may see.
+ * - Another port or host, and a plain request to an https app, are refused before any reading. A tunnel
+ *   names no scheme, so it passes on host and port alone.
+ * - The pinned port is owned only by the runtime app rule (`PortSession.signedIn`).
+ * - A kept verdict holds only while the runtime's ledger names the same processes, so an app that stopped
+ *   or was replaced is read again at the next connection.
+ * - Once the pinned port is refused, every later check is refused too and `onLost` is called once: the
+ *   browser's session must not outlive the app it was for.
+ */
 export function createPortOwner(
   deps: {
     readonly clock: Clock;
@@ -232,8 +250,16 @@ export function createPortOwner(
     readonly laneMembers: () => ReadonlySet<string>;
   },
   session: LaneBrowserSession,
+  pin: SignedInPin | null = null,
+  onLost?: () => void,
 ): PortOwner {
-  const cache = new Map<number, { verdict: PortVerdict; until: number }>();
+  const cache = new Map<number, { verdict: PortVerdict; until: number; ledger: string | null }>();
+  let lost = false;
+  /** The runtime ledger's members as one string, for a pinned owner to see them change; null unpinned. */
+  const ledgerNow = (): string | null =>
+    pin === null || session.runtimeApp === null
+      ? null
+      : [...ledgerFileMemberKeys(session.runtimeApp.ledgerPath)].sort().join(' ');
   const inFlight = new Map<number, Promise<PortVerdict>>();
   const ownedAt = new Map<number, number>();
   let fresh: { port: number; at: number }[] = [];
@@ -253,6 +279,7 @@ export function createPortOwner(
         session.runtimeApp !== null && port === session.runtimeApp.port
           ? ledgerFileMemberKeys(session.runtimeApp.ledgerPath)
           : new Set<string>(),
+      signedIn: pin !== null,
     };
     const judge = (readings: PortReadings): PortJudgement =>
       portVerdict({
@@ -332,12 +359,23 @@ export function createPortOwner(
   };
 
   return {
-    async check(port) {
+    async check(port, from) {
       const fixed = fixedPortRefusal(port, deps.daemonPort(), deps.proxyPorts());
       if (fixed !== null) return { kind: 'refused', why: fixed };
+      if (pin !== null) {
+        const elsewhere =
+          port !== pin.port ||
+          (from !== undefined && (from.host !== pin.host || (pin.secure && !from.tunnel)));
+        if (elsewhere) return { kind: 'refused', why: SIGNED_IN_PIN_REFUSAL };
+        if (lost) return { kind: 'refused', why: SIGNED_IN_APP_LOST };
+      }
       const now = deps.clock.now().getTime();
+      // Read before the listeners are: a ledger that changes during the read fails the next comparison.
+      const ledger = ledgerNow();
       const cached = cache.get(port);
-      if (cached !== undefined && now < cached.until) return cached.verdict;
+      if (cached !== undefined && now < cached.until && cached.ledger === ledger) {
+        return cached.verdict;
+      }
       const pending = inFlight.get(port);
       if (pending !== undefined) return pending;
       fresh = fresh.filter((entry) => now - entry.at < MINUTE_MS);
@@ -363,7 +401,12 @@ export function createPortOwner(
         cache.set(port, {
           verdict,
           until: done + (verdict.kind === 'owned' ? PORT_CACHE_MS : PORT_REFUSAL_CACHE_MS),
+          ledger,
         });
+        if (pin !== null && verdict.kind === 'refused' && !lost) {
+          lost = true;
+          onLost?.();
+        }
         return verdict;
       });
       inFlight.set(port, reading);

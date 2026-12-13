@@ -111,6 +111,7 @@ it.skipIf(loadEnv(process.env).TENDB_LIVE_BROWSER !== '1')(
       docker: false,
       builderApp: null,
       runtimeApp: null,
+      copySignIn: null,
       members: () => [{ pid: own.pid, startedAt: own.startedAt, pgid: own.pgid }],
     };
     const store = createTestStore(() => new Date());
