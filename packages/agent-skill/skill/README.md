@@ -13,6 +13,7 @@ remove (while unstarted) and start tasks.
 
 - `SKILL.md`: what Claude follows.
 - `tendb.mjs`: the API client, built from `packages/agent-skill/src` (Node 22+, no dependencies). Commands are `context`, `project` (reads only), `areas`,
+  `pages` (reads only: which page a file or route is pictured on, and a dry run of one new page),
   `create [--dry-run]`, `edit [--dry-run]`, `remove`, `start`, `hazards [--dry-run]` (add-only) and
   more; SKILL.md lists them all.
 

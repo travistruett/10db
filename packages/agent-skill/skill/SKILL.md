@@ -16,6 +16,8 @@ node $T context                          # projects for this repo: areas, defaul
                                          #   (each with dependsOn, rigor, effectiveRigor and kinds)
 node $T project <projectId|name>         # one project's settings; reads only
 node $T areas <projectId> <path>...      # which areas repo-relative paths fall in
+node $T pages <projectId|name> [--file <path>]... [--route <route>]... [--propose <page.json>] [--expect <digest>]
+                                         # which page a change pictures; try a page mapping; reads only
 node $T create <projectId> <draft.json> [--attach <path>]... [--dry-run]
 node $T edit <taskId> [patch.json] [--attach <path>]... [--dry-run]   # title, description, acceptanceCriteria, rigor, kinds; attach files
 node $T remove <taskId> [--release-dependents]  # a task that has never started
@@ -219,6 +221,67 @@ click. Read first, write second, report after.
 a principle; `question`, `choice`, `rationale`, `scope`, `area` for a decision) and keeps the rest. Moving a
 `you` record into a project needs `projectId` too. It only works on the current record; a 409 names the one that
 is current. There is no command to withdraw or retire: that is the builder's, in the Knowledge view.
+
+## Check which page a change pictures
+
+10db pictures a change on the project's **page** areas. `pages` says what the saved settings make of the files
+you touch and the routes you would report, with the same rules `report_pages` uses, so you learn of a refusal
+before your run does. It reads only, and prints JSON:
+
+- `pages` and `shared`: each page's name, label, route, globs and whether its route loads as it stands, and the
+  shared areas. `appUrl` and `capture` (viewports, themes, ready selector) are the saved settings; null means the
+  project has not said.
+- `--file <path>` (repository-relative, repeatable): the `pages` and `shared` areas holding it. A shared area is
+  no page. `after` is `matched_page` (a page holding it has a route that loads), `named_pages_fallback` (the after
+  falls back to the pages the task names) or `none`.
+- `--route <route>` (repeatable): `eligible`, the address 10db `loads`, the `page` it belongs to, or the `reason`
+  it is refused. `beforeFromPageRoute` is false when the page's route has a parameter such as `[id]`: that route
+  alone gives no picture, so report it filled in. Eligible never means a picture was taken: see `notes`.
+
+**Inspect, propose, save, verify.** Say `demo` has the page `accounts` (`app/accounts/**`, route `/accounts`)
+and the shared area `ui` (`src/**`), and you edit `src/components/record.tsx`, shown at
+`/accounts/[id]?tab=documents`.
+
+1. Inspect:
+
+   ```
+   node $T pages demo --file src/components/record.tsx --route /accounts/42
+   ```
+
+   The file is in `ui` and in no page, and the route is refused: no page has it.
+
+2. Propose one page in a file, `record.json`. Its keys are `name`, `globs`, `role` (always `page`), `route` and,
+   if wanted, `label`; a page of the same name is replaced.
+
+   ```json
+   {
+     "name": "record",
+     "globs": ["src/components/record.tsx"],
+     "role": "page",
+     "route": "/accounts/[id]?tab=documents"
+   }
+   ```
+
+   ```
+   node $T pages demo --propose record.json --file src/components/record.tsx --route /accounts/42
+   ```
+
+   The file is now in the page `record`, and `/accounts/42` loads as `/accounts/42?tab=documents`. Its route has
+   a parameter, so report `/accounts/42` with `report_pages` to get it pictured. A page may sit inside a shared
+   area but never overlap another page: `app/accounts/[id]/**` is refused, as `accounts` already holds everything
+   under `app/accounts/`.
+
+3. Nothing was saved. Ask the builder to add it in the project's Settings › Areas (Add Area: Name, Paths, Kind
+   Page, Route, Label) and save. Never change it yourself.
+
+4. Verify with a fresh read, without `--propose`: `record` is now among `pages`.
+
+   ```
+   node $T pages demo --file src/components/record.tsx --route /accounts/42
+   ```
+
+Each answer carries a `settingsDigest`. Pass it as `--expect <digest>` before relying on an earlier answer: the
+command fails when the page settings have changed since.
 
 ## Verify a project's setup
 

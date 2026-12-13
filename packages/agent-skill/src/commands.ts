@@ -47,6 +47,8 @@ import {
   placeLabel,
   summaryOf,
 } from './knowledge-commands';
+import { pagesCommand } from './pages-command';
+import { readJson } from './read-json';
 import {
   batchesCommand,
   retryCommand,
@@ -186,16 +188,6 @@ function realOrSelf(deps: CommandDeps, path: string): string {
 }
 
 const within = (dir: string, root: string): boolean => dir === root || dir.startsWith(`${root}/`);
-
-function readJson(deps: CommandDeps, file: string): unknown {
-  try {
-    return JSON.parse(deps.readFile(file));
-  } catch (e) {
-    throw new TendbError(
-      `Couldn't read ${file} as JSON: ${e instanceof Error ? e.message : String(e)}`,
-    );
-  }
-}
 
 function taskId(id: string | undefined, usage: string): string {
   if (!id) throw new TendbError(`usage: ${usage}`);
@@ -825,6 +817,7 @@ const COMMANDS: Record<string, Command> = {
   context,
   project: projectSettings,
   areas,
+  pages: pagesCommand,
   create,
   goal,
   'plan-import': planImport,
