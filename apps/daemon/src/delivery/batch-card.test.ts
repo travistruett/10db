@@ -4,9 +4,11 @@ import {
   BuilderOwns,
   CARD_RESOLVES_WHEN,
   ConflictError,
+  HoldCause,
   InboxKind,
   mintId,
   WORKSTREAM_FAILED_TITLE_PREFIX,
+  WorkstreamState,
   type BatchId,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -22,6 +24,7 @@ import {
   listInbox,
   listToolOps,
   listWorkstreams,
+  patchWorkstream,
   recordPullRequestStatus,
   setTaskStatus,
   setWorkstreamNotice,
@@ -43,6 +46,7 @@ import {
   planForStart,
   retryWorkstream,
 } from '../team';
+import { raiseHeldCard } from '../runner';
 import { leftOutCards, shipCards } from './cards';
 import { raise } from './context';
 import {
@@ -64,7 +68,7 @@ function answering(): InboxService {
     onParkedAnswer: () => undefined,
     onFlagAnswer: createBatchCardAnswers({
       retry: (id, note) => {
-        retryWorkstream(h.state, id, note);
+        h.starter.retry(id, note);
       },
       shipper: h.shipper,
     }),
@@ -442,6 +446,120 @@ describe('the failed workstream card', () => {
 
       h.shipper.abandon(batchId);
       expect(getInboxItem(h.store.db, conflict.id).state).not.toBe('OPEN');
+    });
+
+    /** The open cards of a stopped Ship without it, as a fresh Inbox read finds them. */
+    const stoppedCards = () => h.cards().filter((c) => c.title.includes('not left out'));
+
+    // Value: protects=the Inbox asks about leaving out only runs that are still failed; fails_when=a
+    // Retry leaves the conflict card offering to ship around the running task, or a refused Retry,
+    // another failed run or a later conflict loses its card; why_new=escaped bug: a retried task kept
+    // its revert-conflict card; no_claim=a card whose revert is on the branch is untouched
+    it('retires the conflict card when Retry on the failed card runs the task again', async () => {
+      const { card, batchId, failed } = await failedInBatch('DONE', {
+        'src/api/shared.txt': 'alpha\n',
+      });
+      h.commit('src/api/shared.txt', 'alpha\nbeta\n');
+      // Left out by another route than the failed card, so that card stays open beside the conflict.
+      h.shipper.shipWithout(batchId, failed);
+      await h.jobs.idle();
+      const conflict = h.only(stoppedCards());
+
+      const task = getWorkstreamRow(h.store.db, failed).taskId;
+      h.state.write((w) => {
+        setTaskStatus(w, task, 'cancelled');
+      });
+      expect(() => inbox.answer(card.id, { choice: 'Retry' })).toThrow(ConflictError);
+      expect(h.only(stoppedCards())).toEqual(conflict);
+      h.state.write((w) => {
+        setTaskStatus(w, task, 'open');
+      });
+
+      inbox.answer(card.id, { choice: 'Retry' });
+      h.shipper.checkBatch(batchId);
+      await h.jobs.idle();
+      expect(stoppedCards()).toEqual([]);
+      expect(getInboxItem(h.store.db, conflict.id).state).toBe('CANCELLED');
+
+      // The run fails again and the revert still conflicts: that is a new decision.
+      h.settle(failed, 'FAILED');
+      h.shipper.shipWithout(batchId, failed);
+      await h.jobs.idle();
+      expect(h.only(stoppedCards()).id).not.toBe(conflict.id);
+    });
+
+    it('retires the conflict card about the retried run while another run keeps its own card', async () => {
+      const { batchId, alpha, beta } = await twoFailedInBatch();
+      // Gamma built on Alpha's file, so undoing Alpha's commit can't be done cleanly.
+      h.commit('src/api/alpha.txt', 'alpha\ngamma\n');
+      const alphaCard = failedCard(alpha, batchId);
+      const betaCard = failedCard(beta, batchId);
+      h.shipper.shipWithout(batchId, alpha);
+      await h.jobs.idle();
+      h.only(stoppedCards());
+
+      // The conflict was Alpha's: Beta's own card still offers its answers.
+      inbox.answer(alphaCard.id, { choice: 'Retry' });
+      expect(stoppedCards()).toEqual([]);
+      expect(getInboxItem(h.store.db, betaCard.id)).toMatchObject({ state: 'OPEN' });
+      expect(getInboxItem(h.store.db, betaCard.id).options).toEqual(betaCard.options);
+    });
+
+    it('retires the conflict card when the only other stopped run is held, not failed', async () => {
+      const { batchId, alpha, beta } = await twoFailedInBatch();
+      h.commit('src/api/alpha.txt', 'alpha\ngamma\n');
+      const alphaCard = failedCard(alpha, batchId);
+      h.settle(beta, 'RUNNING');
+      h.state.write((w) => {
+        const card = raiseHeldCard(w, getWorkstreamRow(w.tx, beta), 'its step needs a call');
+        patchWorkstream(w, beta, null, {
+          nextAction: {
+            kind: 'held',
+            cause: HoldCause.Blocked,
+            inboxId: card.id,
+            providerSessionId: null,
+          },
+        });
+      });
+      h.settle(beta, WorkstreamState.Held);
+      h.shipper.shipWithout(batchId, alpha);
+      await h.jobs.idle();
+      h.only(stoppedCards());
+
+      inbox.answer(alphaCard.id, { choice: 'Retry' });
+      expect(stoppedCards()).toEqual([]);
+      expect(getWorkstream(h.store.db, beta).nextAction).toMatchObject({ kind: 'held' });
+    });
+
+    it('raises no card to answer when the run is retried while its revert is running', async () => {
+      let meanwhile = (): void => undefined;
+      h.close();
+      h = createDeliveryHarness(
+        {},
+        {
+          wrapGit: (git) => ({
+            ...git,
+            revertCommits: async (input) => {
+              meanwhile();
+              return git.revertCommits(input);
+            },
+          }),
+        },
+      );
+      inbox = answering();
+      const { batchId, failed } = await failedInBatch('DONE', { 'src/api/shared.txt': 'alpha\n' });
+      h.commit('src/api/shared.txt', 'alpha\nbeta\n');
+      meanwhile = () => {
+        h.starter.retry(failed);
+      };
+
+      h.shipper.shipWithout(batchId, failed);
+      await h.jobs.idle();
+
+      expect(h.only(stoppedCards())).toMatchObject({
+        title: 'Alpha was not left out: Alpha is queued, not failed',
+        options: [],
+      });
     });
 
     it('ships nothing and says so when uncommitted changes are in a file the revert writes, then offers Ship without it again, which ships with no failed-task file', async () => {
