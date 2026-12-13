@@ -117,11 +117,6 @@
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`
   writes and the card closes) or, with none open, records the same verdict itself. A hash that is no longer current is
   a `ConflictError`.
-- `hook-approval.ts` is the repo hooks' card: one per project (`project-hooks:<projectId>`, `refresh: true`), raised by
-  `session-setup/project-hooks-for-session.ts` and never awaited. Every hook is shown whole, as JSON escaped through
-  `visible()`, in the body and the detail alike, and approving stores that same text as the Trust summary, so what
-  Settings › Trust lists is what the builder saw. `applyHookApproval` runs in the answer's write and approves only
-  hashes the card holds, so a stale pick approves nothing.
 - A question card whose lane went ahead on an option (`detail.assumedOption`) is resolved by `resolveFinishedAssumptionCards`
   (`delivery/stale-cards.ts`, at start and on `task.changed`) once its task is done (`Landed with "<option>"`) or closed;
   the builder then overrides by filing a task. An unassumed question holds a run and is never touched; the assumption
