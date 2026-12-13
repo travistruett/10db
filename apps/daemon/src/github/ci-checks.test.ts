@@ -230,13 +230,19 @@ const watchedHead = async (nodes: object[], state = 'OPEN') => {
       ],
     },
   };
-  const read = await answering({ data: { repository: { p1: pull } } }).watchPullRequests(
-    { repo: PR.repo, urls: [PR.url] },
-    CALL,
-  );
+  const calls: (readonly string[])[] = [];
+  const read = await createGh((args) => {
+    calls.push(args);
+    return Promise.resolve({
+      exitCode: 0,
+      stdout: JSON.stringify({ data: { repository: { p1: pull } } }),
+      stderr: '',
+    });
+  }).watchPullRequests({ repo: PR.repo, urls: [PR.url] }, CALL);
   const one = read.get(PR.url);
   if (one === undefined || 'error' in one || one.status === null) throw new Error('not read');
-  return { status: one.status, required: one.required };
+  // The calls are the shared budget's spend: one query, whatever it finds.
+  return { status: one.status, required: one.required, calls };
 };
 
 describe('a failed check that a later run of it passed', () => {
@@ -244,7 +250,9 @@ describe('a failed check that a later run of it passed', () => {
     for (const ordered of [nodes, nodes.toReversed()]) {
       const read = await watchedHead(ordered);
       expect(read.status.report).toEqual(report);
-      // Everything a decision reads is what it is when no run can be matched to another.
+      expect(read.calls).toHaveLength(1);
+      // Everything a decision reads, and every call made, is what it is when no run can be matched
+      // to another.
       const raw = await watchedHead(unidentified(ordered));
       expect(raw.status.report).toBeUndefined();
       expect({ ...read, status: { ...read.status, report: undefined } }).toEqual({

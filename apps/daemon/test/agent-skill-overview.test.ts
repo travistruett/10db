@@ -58,12 +58,20 @@ class SilentGh extends FakeGh {
 
 /** A GitHub whose shared query gives a recorded answer, read by the real reader. */
 class RecordedGh extends FakeGh {
+  /** The answer; null answers as gh does when GitHub fails the call. */
   answer: unknown = null;
+  /** The calls gh was asked to make. */
+  reads = 0;
 
   override watchPullRequests(input: { readonly repo: string; readonly urls: readonly string[] }) {
-    const reader = createGh(() =>
-      Promise.resolve({ exitCode: 0, stdout: JSON.stringify(this.answer), stderr: '' }),
-    );
+    const reader = createGh(() => {
+      this.reads += 1;
+      return Promise.resolve(
+        this.answer === null
+          ? { exitCode: 1, stdout: '', stderr: 'HTTP 502: Bad Gateway\n' }
+          : { exitCode: 0, stdout: JSON.stringify(this.answer), stderr: '' },
+      );
+    });
     return reader.watchPullRequests(input, { env: {}, timeoutMs: 1000 });
   }
 }
@@ -75,7 +83,7 @@ function actionsJob(
   name: string,
   run: string,
   job: string,
-  conclusion: 'SUCCESS' | 'FAILURE' | null,
+  conclusion: 'SUCCESS' | 'FAILURE' | 'CANCELLED' | null,
   [startedAt, completedAt]: readonly [string, string | null],
 ) {
   return {
@@ -458,6 +466,31 @@ describe('10db-task and the Inbox, over a check that a later run passed', () => 
     const [card] = await cards();
     expect(card?.body).toContain(jobLink('3'));
     expect(card?.body).not.toContain(jobLink('151014570681'));
+    const failing = async () =>
+      z
+        .object({ failing: z.array(z.string()) })
+        .parse((await lookup('alpha', id))['pr'])
+        .failing.toSorted();
+
+    // A read GitHub fails says nothing new: the failure and its card stand.
+    gh.answer = null;
+    const from = gh.reads;
+    await waitForAsync(() => Promise.resolve(gh.reads >= from + 3));
+    expect(await cards()).toHaveLength(1);
+    expect(await failing()).toEqual(['backend-static']);
+
+    // A newer run of the check that GitHub cancelled proves nothing: the old failure is named again.
+    const cancelled = actionsJob('test-budget', 'WR_6', '6', 'CANCELLED', ['35:10', '35:20']);
+    gh.answer = openWith(
+      oldJob,
+      newJob,
+      cancelled,
+      actionsJob('backend-static', 'WR_3', '3', 'FAILURE', ['33:10', '34:30']),
+    );
+    await waitForAsync(async () => (await failing()).length === 2);
+    expect(await failing()).toEqual(['backend-static', 'test-budget']);
+    const [again] = await cards();
+    expect(again?.body).toContain(jobLink('151014570681'));
 
     gh.answer = openWith(
       oldJob,
