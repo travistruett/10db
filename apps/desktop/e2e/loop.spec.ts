@@ -1149,19 +1149,18 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(accounts.getByRole('row', { name: /Claude plan/ }).getByText('Ready')).toBeVisible();
   await expectAccessible(page, 'settings, accounts, dark');
 
-  // A second subscription: its drawer names the config directory to sign in to.
+  // A second subscription: its drawer signs in from the app, with no Terminal path.
   await page.getByRole('button', { name: 'Add Account' }).click();
   const addAccount = page.getByRole('dialog', { name: 'Add Account' });
   await addAccount.getByRole('textbox', { name: 'Label' }).fill('Company A');
   await addAccount.getByRole('button', { name: 'Create' }).click();
   await expect(addAccount).toBeHidden();
   const drawer = page.getByRole('dialog', { name: 'Company A' });
-  await drawer.getByRole('button', { name: 'Sign In from Terminal Instead' }).click();
-  await expect(drawer.getByText(/CLAUDE_CONFIG_DIR=.* claude \/login/)).toBeVisible();
-  // The daemon says who signs this account in: its name, its word for the group and its sign-in's steps.
-  await expect(drawer.getByText(/Sign-in asks which workspace/)).toBeHidden();
+  await expect(drawer.getByRole('button', { name: 'Connect' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: /Terminal/ })).toHaveCount(0);
+  // The daemon says who signs this account in: its name and its word for the group.
   const claudeCheck = await holdIdentityCheck(page);
-  await drawer.getByRole('button', { name: 'Check sign-in' }).click();
+  await drawer.getByRole('button', { name: 'Check Sign-In' }).click();
   await expect(drawer.getByText('Starting Claude Code to read the account…')).toBeVisible();
   await claudeCheck.release();
   await expect(drawer.getByText('Organization: Acme')).toBeVisible();
@@ -1200,10 +1199,9 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await addAccount.getByRole('button', { name: 'Create' }).click();
   await expect(addAccount).toBeHidden();
   const chatGpt = page.getByRole('dialog', { name: /ChatGPT D/ });
-  await chatGpt.getByRole('button', { name: 'Sign In from Terminal Instead' }).click();
-  await expect(chatGpt.getByText(/Sign-in asks which workspace/)).toBeVisible();
+  await expect(chatGpt.getByRole('button', { name: /Terminal/ })).toHaveCount(0);
   const codexCheck = await holdIdentityCheck(page);
-  await chatGpt.getByRole('button', { name: 'Check sign-in' }).click();
+  await chatGpt.getByRole('button', { name: 'Check Sign-In' }).click();
   await expect(chatGpt.getByText('Starting Codex to read the account…')).toBeVisible();
   await codexCheck.release();
   await expect(chatGpt.getByText('Workspace: Acme')).toBeVisible();
