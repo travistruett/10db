@@ -160,6 +160,8 @@ export const WorkstreamStep = z.object({
   result: StepResult.nullable(),
   /** An implement step's latest report (see `StepReport`); absent on any other step and until a session of it has ended. */
   report: StepReport.optional(),
+  /** The reports that later sessions' reports replaced in `report`, oldest first. Absent until one was. */
+  earlierReports: z.array(StepReport).optional(),
   /** Results this step kept when it ran again (a rejection it was sent back for), oldest first. */
   earlier: z.array(StepResult).default([]),
   /** Times this step's rejection sent the work back since the attempts last started over; a retry sets it to 0. */
