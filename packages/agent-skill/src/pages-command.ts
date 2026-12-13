@@ -191,6 +191,13 @@ async function taskProjectOf(deps: CommandDeps, ref: string): Promise<PagesProje
   const [only, ...others] = projectsNamed(parsed.data, ref);
   if (!only) throw new TendbError('No project has that ID or name.');
   if (others.length > 0) throw new TendbError('More than one project has that name. Use the id.');
+  // The resolver takes the first row of an ID, and areas are chosen by name: a repeat of either leaves
+  // no one set of settings to predict from.
+  const idRepeats = parsed.data.filter((p) => p.id === only.id).length > 1;
+  if (idRepeats || new Set(only.areas.map((a) => a.name)).size !== only.areas.length)
+    throw new TendbError(
+      "The 10db app listed that project's ID or one of its area names twice, so there is no prediction.",
+    );
   return only;
 }
 

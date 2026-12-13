@@ -115,6 +115,40 @@ describe('pages --task', () => {
       expect(ran.error).not.toContain('gone');
     }
 
+    // A selected project the list contradicts has no settings to predict from, however it was asked for.
+    const page = demo.areas[0];
+    const contradictions = [
+      [demo, { ...demo, name: PRIVATE, areas: [{ ...page, route: `/${PRIVATE}` }] }],
+      [{ ...demo, areas: [page, { ...page, route: `/${PRIVATE}` }] }],
+    ];
+    for (const body of contradictions) {
+      for (const ref of ['demo', demo.id]) {
+        const ran = await pagesWith([ref, '--preview', '--task', TASK], { projects: { body } });
+        expect(ran).toMatchObject({ calls: ['GET /projects'], out: '' });
+        expect(ran.error).toContain('twice, so there is no prediction');
+        expect(ran.error).not.toContain(PRIVATE);
+        expect(ran.error).not.toContain('prj_');
+      }
+    }
+
+    // Another project's repeated ID says nothing about the one asked for.
+    const whole = {
+      ...demo,
+      areas: [
+        { name: 'home', globs: ['app/home/**'], role: 'page', route: '/' },
+        { name: 'ui', globs: ['app/ui/**'], role: 'shared' },
+        { name: 'backend', globs: ['server/**'] },
+      ],
+    };
+    const unique = await pagesWith(TASK_ARGS, {
+      projects: { body: [whole, twins[0], twins[0]] },
+      task: { body: { ...task, areas: ['home', 'ui', 'backend'] } },
+    });
+    expect(unique).toMatchObject({ calls: READS, error: '' });
+    expect(JSON.parse(unique.out)).toMatchObject({
+      preview: { before: [{ route: '/', page: 'home' }] },
+    });
+
     // A task that names no area is read as an empty --area list, with those two reads and no more.
     const bare = await pagesWith(TASK_ARGS, { task: { body: { ...task, areas: [] } } });
     expect(bare).toMatchObject({ calls: READS, error: '' });
