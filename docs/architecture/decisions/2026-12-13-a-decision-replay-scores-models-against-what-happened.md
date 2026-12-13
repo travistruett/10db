@@ -23,10 +23,11 @@ Decisions"), and Settings › Models plots each model's agreement against its co
   question as asked. The page names the number of days.
 - **It runs on the Decisions account only.** When that account isn't OpenRouter, the page says why nothing can be
   replayed and no other OpenRouter account is used.
-- **The builder picks the makers and sees the price first.** The page says who the task text and diffs go to before
-  a run. The estimate is each call's upper bound (a token per byte sent, at the listed price), a model with no listed
-  price is not asked, and the run never spends past the estimate. Where the cap binds, some models are sent fewer
-  calls, and their row says how many.
+- **The builder picks the makers and sees the price first.** Before a run the page names what that decision's calls
+  hold (Plan messages; a question and stakeholders' names; or a Slack conversation with its authors' names) and who
+  it goes to. The estimate is each call's upper bound (a token per byte sent, at the listed price), a model with no
+  listed price is not asked, and the run never spends past the estimate. Where the cap binds, some models are sent
+  fewer calls, and their row says how many.
 - `POST /judge/replay` is the builder's only: an agent can't start one.
 
 ## Why
@@ -37,8 +38,8 @@ work. 10db already holds the questions, and for these four it learns what happen
 - **Only the Decisions account:** a project's account is the builder's billing line, and 10db doesn't spend on one
   they didn't choose for this. Falling back to any other OpenRouter account was turned down by the builder. A builder
   whose decisions run on Anthropic, Bedrock or a plan login gets no replay yet, and the page says so.
-- **7 days, not the log's 30:** keeping task text and diffs longer to make a replay larger trades a privacy limit for
-  a sample size. Retention stays as it is.
+- **7 days, not the log's 30:** keeping what a call sent for longer, to make a replay larger, trades a privacy limit
+  for a sample size. Retention stays as it is.
 - **Calls without outcomes are not sent:** they would cost money and put text in front of a maker for nothing.
 - **Skip review** is not replayed: `review_size` is no longer asked, a task's rigor decides it
   (`decisions/2026-11-13-each-rigor-sets-its-review-rounds-and-fix.md`). The same holds for Shape's `shape_ready`.

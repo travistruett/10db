@@ -35,6 +35,18 @@ const KNOWN_ONCE: Readonly<Record<ReplayDecision, string>> = {
     'A reading is known once you or a stakeholder answer the question it was read for.',
 };
 
+const PLAN_MESSAGES = 'the Plan messages, yours and Claude’s, that each of these decisions read';
+
+/** What a replay puts in front of a maker: the text each decision's logged calls hold. */
+const SENDS: Readonly<Record<ReplayDecision, string>> = {
+  [JudgeDecision.ShapeRecord]: PLAN_MESSAGES,
+  [JudgeDecision.ShapeElsewhere]: PLAN_MESSAGES,
+  [JudgeDecision.QuestionRoute]:
+    'these questions’ text and options, their task and goal titles, and your stakeholders’ names',
+  [JudgeDecision.ThreadAnswer]:
+    'these questions and up to 50 Slack messages about each, with the names of the people who wrote them,',
+};
+
 const messageOf = (error: unknown): string =>
   error instanceof DaemonRequestError ? error.message : "Couldn't reach the daemon.";
 
@@ -57,7 +69,7 @@ function Score({ result }: { readonly result: JudgeReplayResultDto }) {
     return (
       <Text size="xs">
         {result.agreed} of {result.scored} agreed (
-        {Math.round((result.agreed / result.scored) * 100)}%)
+        {Math.round((result.agreed / result.scored) * 100)}%), {result.sent} sent
       </Text>
     );
   return (
@@ -193,7 +205,7 @@ function Replay({
         <Text size="xs">
           {picked.length === 0
             ? 'Tick a maker to ask its models. Nothing is sent until you run the replay.'
-            : `Running sends the task text and diffs in these decisions to ${picked.map((m) => m.name).join(', ')} through OpenRouter, billed to “${data.account ?? ''}”.`}
+            : `Running sends ${SENDS[decision]} to ${picked.map((m) => m.name).join(', ')} through OpenRouter, billed to “${data.account ?? ''}”.`}
         </Text>
         <Group gap="xs">
           <Button

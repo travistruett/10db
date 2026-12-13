@@ -5,7 +5,8 @@ Asks OpenRouter's decision models a decision's logged calls again and scores the
 `truths.ts` says what happened after a call, `score.ts` holds an answer against it.
 
 - A decision is replayable when `truths.ts` can say what happened: add it to `ReplayDecision`
-  (`@10db/contracts`) with its case there, and its caller must log `asked` and `subject` and record the outcome.
+  (`@10db/contracts`) with its case there. `judge.ts` stores the question as asked by itself; a truth read from an
+  Inbox item also needs its caller to pass `subject` and record the outcome.
 - A call is scorable only while `judge_calls.state` is kept, so a replay reaches back `JUDGE_INPUT_RETENTION_MS`.
 - The spend cap counts a call that failed or reported no cost at its bound, since it may have been billed. Keep it
   that way: the run must not spend past the estimate the builder saw.

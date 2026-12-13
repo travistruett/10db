@@ -40,7 +40,7 @@ const model = (id: string, maker: string): DecisionModelDto => ({
   id,
   name: id,
   maker,
-  latest: false,
+  latest: id.startsWith('~'),
   inputUsdPerMillion: 1,
   outputUsdPerMillion: 1,
   cantCall: null,
@@ -108,7 +108,12 @@ function replay() {
     models: {
       list: () =>
         Promise.resolve({
-          models: [model('typesafe/jev', 'TypeSafe'), model('other/one', 'Other')],
+          models: [
+            model('typesafe/jev', 'TypeSafe'),
+            model('~typesafe/jev-latest', 'TypeSafe'),
+            model('other/one', 'Other'),
+            model('~other/one-latest', 'Other'),
+          ],
           fetchedAt: new Date(0).toISOString(),
         }),
     },
@@ -177,6 +182,28 @@ it('asks only the ticked makers on the Decisions account, about calls with a kno
     expect(service.list().running).toBeNull();
   }, WAIT_MS);
   expect(sent).toHaveLength(1);
+
+  // A decision set to a maker's newest still replays it, and no other alias.
+  state.write((ctx) =>
+    patchJudgeConfig(ctx, {
+      decisions: { [ReplayDecision.QuestionRoute]: { model: '~typesafe/jev-latest' } },
+    }),
+  );
+  sent = [];
+  reportsCost = true;
+  const aliased = await service.preview(asked);
+  expect(aliased.models.map((m) => m.id)).toEqual([
+    'typesafe/jev',
+    '~typesafe/jev-latest',
+    'other/one',
+  ]);
+  await service.start({ ...asked, makers: ['TypeSafe'], maxUsd: 1 });
+  await vi.waitFor(() => {
+    expect(service.list().running).toBeNull();
+  }, WAIT_MS);
+  expect(new Set(sent.map((s) => s.model))).toEqual(
+    new Set(['typesafe/jev', '~typesafe/jev-latest']),
+  );
 });
 
 it('sends nothing when Decisions run on another kind of account, though an OpenRouter account exists, and says why', async () => {

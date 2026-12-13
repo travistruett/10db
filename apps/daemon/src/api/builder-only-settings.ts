@@ -36,7 +36,7 @@ export const BUILDER_ONLY_SETTINGS = {
   'POST /second-opinions/:id/cancel': 'a second opinion under way',
   'POST /second-opinions/:id/again': 'sending a chat to another model on another account',
   'POST /workstreams/:id/skips/run': 'calls an unattended run skipped because they crossed a limit',
-  'POST /judge/replay': 'sending logged task text and diffs to other decision models',
+  'POST /judge/replay': 'sending the text of logged decisions to other decision models',
 } as const satisfies Record<string, string>;
 
 /** What a builder-only setting says to any other caller. */

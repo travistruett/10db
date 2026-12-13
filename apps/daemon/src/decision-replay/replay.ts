@@ -132,12 +132,16 @@ export function createDecisionReplay(deps: DecisionReplayDeps): DecisionReplay {
     return { ok: true, id: account.id, label: account.label, key: credential.key };
   }
 
-  /** Every model a replay can ask: a `latest` alias would replay one of them twice. */
-  async function askable(): Promise<PricedModel[]> {
+  /**
+   * Every model a replay of a decision can ask. A `latest` alias would ask one of them twice, so only the one the
+   * decision is set to is asked, which the chart needs to show where it stands.
+   */
+  async function askable(decision: ReplayDecision): Promise<PricedModel[]> {
+    const { model: current } = getJudgeConfig(deps.state.db).decisions[decision];
     try {
       return (await deps.models.list()).models
         .filter(isPriced)
-        .filter((m) => m.cantCall === null && !m.latest);
+        .filter((m) => m.cantCall === null && (!m.latest || m.id === current));
     } catch (error) {
       throw new UpstreamError(
         error instanceof Error ? error.message : "OpenRouter's model list could not be read",
@@ -254,7 +258,7 @@ export function createDecisionReplay(deps: DecisionReplayDeps): DecisionReplay {
     async preview({ decision, limit }) {
       const on = await target();
       const { calls, ...counts } = sample(decision, limit);
-      const models = on.ok ? await askable() : [];
+      const models = on.ok ? await askable(decision) : [];
       return {
         decision,
         keptDays: JUDGE_INPUT_RETENTION_MS / DAY_MS,
@@ -282,7 +286,7 @@ export function createDecisionReplay(deps: DecisionReplayDeps): DecisionReplay {
         if (calls.length === 0)
           throw new ConflictError('No logged decision of this kind has a known outcome yet');
         const ticked = new Set(makers);
-        const models = (await askable()).filter((m) => ticked.has(m.maker));
+        const models = (await askable(decision)).filter((m) => ticked.has(m.maker));
         if (models.length === 0) throw new InvalidError('None of those makers has a model to ask');
         starting.models = models.length;
         const r: Run = {
