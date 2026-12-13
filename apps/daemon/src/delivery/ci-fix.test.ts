@@ -105,6 +105,21 @@ const rollup = (prUrl: string, conclusion: string | null): void => {
 };
 const checksCards = () => h.cards().filter((c) => c.title.startsWith('Pull request checks failed'));
 
+const linkIn = (runId: string, jobId: string, repo = 'acme/widgets'): string =>
+  `https://github.com/${repo}/actions/runs/${runId}/job/${jobId}`;
+
+/** One Actions job of the rollup: a conclusion once it is done, else its status. */
+const actionsJob = (name: string, link: string, state: string) => {
+  const done = state === 'FAILURE' || state === 'SUCCESS';
+  return {
+    __typename: 'CheckRun' as const,
+    name,
+    status: done ? 'COMPLETED' : state,
+    conclusion: done ? state : null,
+    detailsUrl: link,
+  };
+};
+
 describe('a required check that fails once on a head', () => {
   it('is run again once before a fix or the card, and fails again into a fix', async () => {
     const { batch: root } = await shipped(h);
@@ -747,7 +762,11 @@ describe('a failing check a fix of this head owns', () => {
 
   it('asks once when the fix stops on the same head, and not again after a restart', async () => {
     const { batch: root } = await shipped(h);
-    rollup(root.prUrl ?? '', 'FAILURE');
+    // The fixed check's own run still has a job going, which holds no ask once the fix stops.
+    h.gh.setChecks(root.prUrl ?? '', [
+      actionsJob('build', JOB_LINK, 'FAILURE'),
+      actionsJob('e2e', linkIn('1', '78'), 'IN_PROGRESS'),
+    ]);
     h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
     const w = watcher();
     await failsAfterRerun(w, root);
@@ -854,69 +873,29 @@ describe('a failing check a fix of this head owns', () => {
   });
 });
 
-const linkIn = (runId: string, jobId: string, repo = 'acme/widgets'): string =>
-  `https://github.com/${repo}/actions/runs/${runId}/job/${jobId}`;
-
-/** One Actions job of the rollup: a conclusion once it is done, else its status. */
-const actionsJob = (name: string, link: string, state: string) => {
-  const done = state === 'FAILURE' || state === 'SUCCESS';
-  return {
-    __typename: 'CheckRun' as const,
-    name,
-    status: done ? 'COMPLETED' : state,
-    conclusion: done ? state : null,
-    detailsUrl: link,
-  };
-};
-
 describe('a failed job whose own workflow run is still going', () => {
-  it('asks nothing until the run finishes, then once, for what no repair owns', async () => {
+  it('is asked about once that run finishes, job by job, and an ask already made stays', async () => {
     const { batch: root } = await shipped(h);
     const prUrl = root.prUrl ?? '';
-    const failed = linkIn('1', '11');
-    const other = actionsJob('docs', linkIn('2', '21'), 'IN_PROGRESS');
-    reads(prUrl, []);
-    h.gh.setChecks(prUrl, [
-      actionsJob('backend-static', failed, 'FAILURE'),
-      actionsJob('frontend', linkIn('1', '12'), 'IN_PROGRESS'),
+    const running = linkIn('1', '11');
+    const midRun = [
+      actionsJob('build', running, 'FAILURE'),
+      actionsJob('shard', linkIn('1', '12'), 'IN_PROGRESS'),
       actionsJob('e2e', linkIn('1', '13'), 'QUEUED'),
-      other,
-    ]);
+    ];
+    reads(prUrl, []);
+    h.gh.setChecks(prUrl, midRun);
     const first = watcher();
     await begin(first);
     expect(checksCards()).toEqual([]);
     expect(asks()).toEqual([]);
     expect(getBatch(h.store.db, root.id).pr).toMatchObject({
       checks: 'failing',
-      failingChecks: [{ name: 'backend-static', url: failed }],
+      failingChecks: [{ name: 'build', url: running }],
     });
     await first.stop();
-    const w = watcher();
-    await begin(w);
-    expect(checksCards()).toEqual([]);
 
-    // The run finishes: the aggregate appears, fails, and is run again.
-    h.gh.setChecks(prUrl, [
-      actionsJob('backend-static', failed, 'FAILURE'),
-      actionsJob('frontend', linkIn('1', '12'), 'SUCCESS'),
-      actionsJob('e2e', linkIn('1', '13'), 'SUCCESS'),
-      actionsJob('ci-ok', linkIn('1', '90'), 'FAILURE'),
-      other,
-    ]);
-    fails(prUrl, job('ci-ok', '90'));
-    await round(w);
-    expect(h.gh.reruns).toEqual(['1']);
-    expect(h.only(checksCards()).body).toContain(failed);
-    expect(h.only(checksCards()).body).not.toContain('- ci-ok');
-    await round(w);
-    expect(checksCards()).toHaveLength(1);
-    expect(asks()).toHaveLength(1);
-  });
-
-  it('asks at once about every failure without that evidence, and keeps what it asked', async () => {
-    const { batch: root } = await shipped(h);
-    const prUrl = root.prUrl ?? '';
-    const running = linkIn('1', '11');
+    // Without that evidence a failure is asked about at once, the same name in another run too.
     const asked = [
       linkIn('2', '21'), // the same name in a workflow that has finished
       linkIn('3', '31'), // only another workflow is going
@@ -925,9 +904,7 @@ describe('a failed job whose own workflow run is still going', () => {
       'https://ci.example.com/build/1',
     ];
     const [twin = '', alone = '', gated = '', elsewhere = '', external = ''] = asked;
-    const rollupNow = [
-      actionsJob('build', running, 'FAILURE'),
-      actionsJob('shard', linkIn('1', '12'), 'IN_PROGRESS'),
+    const others = [
       actionsJob('build', twin, 'FAILURE'),
       actionsJob('lint', alone, 'FAILURE'),
       actionsJob('unrelated', linkIn('4', '41'), 'IN_PROGRESS'),
@@ -937,35 +914,49 @@ describe('a failed job whose own workflow run is still going', () => {
       actionsJob('mirror-shard', linkIn('6', '62', 'acme/gadgets'), 'IN_PROGRESS'),
       actionsJob('scan', external, 'FAILURE'),
     ];
-    reads(prUrl, []);
-    h.gh.setChecks(prUrl, rollupNow);
+    h.gh.setChecks(prUrl, [...midRun, ...others]);
     const w = watcher();
     await begin(w);
     for (const link of asked) expect(h.only(checksCards()).body).toContain(link);
     expect(h.only(checksCards()).body).not.toContain(running);
 
-    // A check that starts later in a run already asked about takes nothing back.
-    h.gh.setChecks(prUrl, [...rollupNow, actionsJob('smoke', linkIn('3', '32'), 'IN_PROGRESS')]);
+    // The next read still waits, and a check starting in a run already asked about takes nothing back.
+    const smoke = actionsJob('smoke', linkIn('3', '32'), 'IN_PROGRESS');
+    h.gh.setChecks(prUrl, [...midRun, ...others, smoke]);
     await round(w);
     expect(h.only(checksCards()).body).toContain(alone);
+    expect(h.only(checksCards()).body).not.toContain(running);
     expect(asks()).toHaveLength(1);
-  });
-
-  it('is asked about at once when the fix made for it stops', async () => {
-    const { batch: root } = await shipped(h);
-    h.gh.setChecks(root.prUrl ?? '', [
-      actionsJob('build', JOB_LINK, 'FAILURE'),
-      actionsJob('e2e', linkIn('1', '78'), 'IN_PROGRESS'),
-    ]);
-    h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
-    const w = watcher();
-    await failsAfterRerun(w, root);
+    h.inbox.answer(h.only(checksCards()).id, { choice: 'dismiss' });
+    await round(w);
     expect(checksCards()).toEqual([]);
 
-    h.settle(fixRun(root), 'FAILED');
+    // The run finishes: the aggregate appears, fails, and is run again.
+    const finished = [
+      actionsJob('build', running, 'FAILURE'),
+      actionsJob('shard', linkIn('1', '12'), 'SUCCESS'),
+      actionsJob('e2e', linkIn('1', '13'), 'SUCCESS'),
+      actionsJob('ci-ok', linkIn('1', '90'), 'FAILURE'),
+      ...others,
+    ];
+    h.gh.setChecks(prUrl, finished);
+    fails(prUrl, job('ci-ok', '90'));
     await round(w);
-    expect(h.only(checksCards()).body).toContain(JOB_LINK);
-    expect(asks()).toHaveLength(1);
+    expect(h.gh.reruns).toEqual(['1']);
+    expect(h.only(checksCards()).body).toContain(running);
+    expect(h.only(checksCards()).body).not.toContain('- ci-ok');
+    expect(asks()).toHaveLength(2);
+
+    // With nothing waiting, a job that then fails mid-run stays off the card until its run finishes.
+    const late = linkIn('7', '71');
+    const types = actionsJob('types', late, 'FAILURE');
+    const sibling = actionsJob('types-shard', linkIn('7', '72'), 'IN_PROGRESS');
+    h.gh.setChecks(prUrl, [...finished, types, sibling]);
+    await rounds(w, 2);
+    expect(h.only(checksCards()).body).not.toContain(late);
+    h.gh.setChecks(prUrl, [...finished, types]);
+    await round(w);
+    expect(h.only(checksCards()).body).toContain(late);
   });
 });
 

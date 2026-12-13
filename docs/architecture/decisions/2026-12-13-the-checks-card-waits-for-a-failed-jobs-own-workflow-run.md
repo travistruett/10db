@@ -11,18 +11,21 @@ not count, since it can wait on a person's approval. The failed check and its li
 request's stored status, so Factory shows them throughout.
 
 The evidence is the head's own rollup (`failuresMidRun`, `github/gh.ts`): both jobs' links name the
-same run of the pull request's repository. No request is added. Each failure is judged alone, so a
-job of the same name in another run is asked about at once.
+same run of the pull request's repository. No request is added. Each job is judged alone, so a job of
+the same name in another run is asked about at once, and asking about it does not end the first's
+wait.
 
 A failure is asked about at once, run or no run, when:
 
 - its link names no run, or another repository's, or the head is unknown;
-- the builder has been asked about a check of its name in this failing spell;
-- a CI fix of this head was made for it, or the pull request waited on another's fix of it, and that
-  no longer corrects it.
+- the builder has been asked about that job, of that name in that run, in this failing spell;
+- a CI fix of this head was made for its name, or the pull request waited on another's fix of it, and
+  that no longer corrects it.
 
-When the run finishes, a failure no correction owns is asked about once. Ownership, reruns, fix
-budgets, merges and gates are unchanged.
+When the run finishes, a failure no correction owns is asked about once, even if its name was asked
+about for another run or the card was dismissed. Which jobs were asked about and which wait is stored
+per failing spell (`ci_checks_jobs.<batch>`), so a restart keeps it. A job is its name and run, since
+a re-run gives it a new job id. Ownership, reruns, fix budgets, merges and gates are unchanged.
 
 ## Why
 

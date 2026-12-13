@@ -37,16 +37,32 @@ import { findBatch } from './shared-ci-fix';
 // and anything that can't be shown to be at work owns nothing.
 
 const Names = z.array(z.string());
+/**
+ * The jobs of this failing spell (`jobKey`): `asked` the builder was asked about, `held` wait for
+ * their workflow run.
+ */
+const Jobs = z.object({ asked: Names, held: Names });
 
 const fixChecksKey = (fixId: BatchId): string => `ci_fix_checks.${fixId}`;
 /** Present while the card still has something to tell: the checks of this failing spell it has told. */
 const toldKey = (rootId: BatchId): string => `ci_checks_told.${rootId}`;
+const jobsKey = (rootId: BatchId): string => `ci_checks_jobs.${rootId}`;
 
 function readNames(db: DbReader, key: string): string[] | null {
   // Read from the database: parsed, as at every boundary.
   const stored = Names.safeParse(getAppSetting(db, key));
   return stored.success ? stored.data : null;
 }
+
+function readJobs(db: DbReader, rootId: BatchId): z.output<typeof Jobs> {
+  // Read from the database: parsed, as at every boundary.
+  const stored = Jobs.safeParse(getAppSetting(db, jobsKey(rootId)));
+  return stored.success ? stored.data : { asked: [], held: [] };
+}
+
+/** A job by its name and workflow run: a re-run gives it a new job id, which its link ends in. */
+const jobKey = (c: FailingCheckDto): string =>
+  JSON.stringify([c.name, c.url?.replace(/\/job\/\d+$/, '') ?? null]);
 
 /** Records the checks a CI fix batch was made for, in the write that makes it. */
 export function recordFixChecks(w: WriteContext, fixId: BatchId, names: readonly string[]): void {
@@ -161,11 +177,13 @@ function repairStarted(db: DbReader, root: BatchDto, head: string | null): Set<s
  */
 export function beginChecksSpell(w: WriteContext, rootId: BatchId): void {
   setAppSetting(w, toldKey(rootId), []);
+  deleteAppSetting(w, jobsKey(rootId));
 }
 
 /** Forgets the spell and takes its notice off; an ended pull request's fixes keep no record either. */
 export function endChecksSpell(w: WriteContext, root: BatchDto, ended: boolean): void {
   deleteAppSetting(w, toldKey(root.id));
+  deleteAppSetting(w, jobsKey(root.id));
   clearBatchNotice(w, root.id, NOTICE_KEY.checksBeingFixed);
   if (ended) for (const fix of ciFixesOf(w.tx, root)) deleteAppSetting(w, fixChecksKey(fix.id));
 }
@@ -175,7 +193,8 @@ export function endChecksSpell(w: WriteContext, root: BatchDto, ended: boolean):
  * caller's write: the card asks about the failing checks nothing is correcting, the root's tasks say
  * what corrects the rest, and a check is asked about once its correction stops. A check the builder
  * was asked about is not asked again while the spell lasts, so a dismissed card stays dismissed.
- * A check not asked about yet whose workflow run on this head is still going (`midRun`) waits for it.
+ * A job not asked about yet whose workflow run on this head is still going (`midRun`) waits for it,
+ * whatever was asked about another run's job of the same name.
  */
 export function followChecksCard(
   w: WriteContext,
@@ -204,23 +223,32 @@ export function followChecksCard(
   if (notice === null) clearBatchNotice(w, root.id, NOTICE_KEY.checksBeingFixed);
   else setBatchNotice(w, root.id, notice);
 
+  const jobs = readJobs(w.tx, root.id);
+  const before = new Set(jobs.asked);
+  const midRun = new Set(head === null ? [] : input.midRun.map((c) => c.url));
+  const started = repairStarted(w.tx, root, head);
+  const deferred = uncorrected.filter(
+    (c) => midRun.has(c.url) && !before.has(jobKey(c)) && !started.has(c.name),
+  );
+  const asked = uncorrected.filter((c) => !deferred.includes(c));
+  const waiting = deferred.length > 0;
   // With nothing stored the spell has asked about everything it had, whatever became of the card.
-  const told = new Set(stored ?? failing.map((c) => c.name));
+  const told = new Set(stored ?? failing.filter((c) => !deferred.includes(c)).map((c) => c.name));
   // What an open card stops naming, it has to ask about again.
   if (cardOpen) for (const c of corrected) told.delete(c.name);
-  const jobKey = (c: FailingCheckDto): string => JSON.stringify([c.name, c.url]);
-  const running = new Set(head === null ? [] : input.midRun.map(jobKey));
-  const started = repairStarted(w.tx, root, head);
-  const asked = uncorrected.filter(
-    (c) => told.has(c.name) || started.has(c.name) || !running.has(jobKey(c)),
-  );
-  const waiting = asked.length < uncorrected.length;
+  const held = new Set(jobs.held);
   if (asked.length > 0) {
     const card = prCards.checksFailed(root, asked);
-    if (asked.some((c) => !told.has(c.name))) raiseIn(w, root.projectId, card);
+    // A job that waited was never asked about, though another job of its name may have been.
+    if (asked.some((c) => !told.has(c.name) || held.has(jobKey(c))))
+      raiseIn(w, root.projectId, card);
     // An open card names the checks it asks about now and links their latest runs.
     rewriteIn(w, root.projectId, card);
-    for (const c of asked) told.add(c.name);
+    for (const c of asked) {
+      told.add(c.name);
+      before.add(jobKey(c));
+      held.delete(jobKey(c));
+    }
   } else if (cardOpen && corrected.length > 0) {
     withdrawIn(w, root.projectId, [key]);
     told.clear();
@@ -234,4 +262,9 @@ export function followChecksCard(
   else if (waiting || (corrected.length > 0 && (stored !== null || cardOpen)))
     setAppSetting(w, toldKey(root.id), [...told]);
   else deleteAppSetting(w, toldKey(root.id));
+
+  for (const c of deferred) held.add(jobKey(c));
+  if (heldBack) deleteAppSetting(w, jobsKey(root.id));
+  else if (before.size > 0 || held.size > 0)
+    setAppSetting(w, jobsKey(root.id), { asked: [...before], held: [...held] });
 }
