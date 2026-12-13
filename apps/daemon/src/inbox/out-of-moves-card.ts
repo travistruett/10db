@@ -43,6 +43,20 @@ export const OutOfMovesKind = {
 } as const;
 export type OutOfMovesKind = (typeof OutOfMovesKind)[keyof typeof OutOfMovesKind];
 
+/**
+ * Why a landed run's checks are still open: the fix tasks are spent, the fix task was cancelled or its row is
+ * gone, every open check is a measurement 10db timed at landing and found not met, or a measurement is open
+ * among other checks once the change has landed.
+ */
+export const UnprovenWhy = {
+  RoundsSpent: 'rounds_spent',
+  FixCancelled: 'fix_cancelled',
+  FixMissing: 'fix_missing',
+  Measured: 'measured',
+  OpenAtLanding: 'open_at_landing',
+} as const;
+export type UnprovenWhy = (typeof UnprovenWhy)[keyof typeof UnprovenWhy];
+
 /** `outside` is set on a gate card raised because the gate failed twice outside the batch. */
 export const OutOfMovesDetail = z.object({
   kind: z.enum(OutOfMovesKind),
@@ -110,9 +124,19 @@ function options(input: {
       ];
     case OutOfMovesKind.Unproven:
       return [
-        { label: OutOfMovesChoice.More, description: 'Files one more fix task' },
-        { label: OutOfMovesChoice.Change, description: 'Files one fix task with your note' },
-        { label: OutOfMovesChoice.Drop, description: 'Takes these checks off the task' },
+        {
+          label: OutOfMovesChoice.More,
+          description: 'Files one new fix task for the open checks; the landed change stays',
+        },
+        {
+          label: OutOfMovesChoice.Change,
+          description: 'Files one new fix task with your note; the landed change stays',
+        },
+        {
+          label: OutOfMovesChoice.Drop,
+          description:
+            'Removes these checks from this task and every task in its fix chain; the change stays landed',
+        },
       ];
     case OutOfMovesKind.Run:
     case OutOfMovesKind.Recovery:
@@ -140,37 +164,87 @@ function marked(option: InboxOption): InboxOption {
   return option;
 }
 
-const HAPPENED: Readonly<Record<OutOfMovesKind, string>> = {
-  [OutOfMovesKind.Gate]: "10db used up its fix tries on the batch's ship gate",
-  [OutOfMovesKind.Run]: '10db used up its retries on a run that kept failing',
-  [OutOfMovesKind.Recovery]: '10db could not recover a run after restarts',
-  [OutOfMovesKind.Ci]: "10db used up its fixes on a pull request's failing checks",
-  [OutOfMovesKind.Stall]: 'A run stalled again after its one restart',
-  [OutOfMovesKind.NothingBuilt]: 'A run ended with no changes at all',
-  [OutOfMovesKind.Unproven]: '10db could not prove some checks on a change that has landed',
+interface Words {
+  readonly happened: string;
+  readonly did: string;
+  readonly yours: string;
+  readonly ifLeft: string;
+}
+
+const SPEND_OR_DROP =
+  'More tries cost money and time, and giving up drops work, so only you can say which. 10db will not spend more on its own.';
+
+const WORDS: Readonly<Record<Exclude<OutOfMovesKind, 'unproven'>, Words>> = {
+  [OutOfMovesKind.Gate]: {
+    happened: "10db used up its fix tries on the batch's ship gate",
+    did: 'Filed fix tasks and ran the gate again after each one.',
+    yours: SPEND_OR_DROP,
+    ifLeft: 'Stays here. Nothing in this batch ships until you answer.',
+  },
+  [OutOfMovesKind.Run]: {
+    happened: '10db used up its retries on a run that kept failing',
+    did: 'Ran the task again as often as its limits allow.',
+    yours: SPEND_OR_DROP,
+    ifLeft: 'Stays here. The task goes no further until you answer.',
+  },
+  [OutOfMovesKind.Recovery]: {
+    happened: '10db could not recover a run after restarts',
+    did: 'Tried to bring the run back after each restart.',
+    yours: SPEND_OR_DROP,
+    ifLeft: 'Stays here. The task goes no further until you answer.',
+  },
+  [OutOfMovesKind.Ci]: {
+    happened: "10db used up its fixes on a pull request's failing checks",
+    did: 'Started fix sessions and reran the checks as often as its limits allow.',
+    yours: SPEND_OR_DROP,
+    ifLeft: 'Stays here. The pull request stays open and unmerged until you answer.',
+  },
+  [OutOfMovesKind.Stall]: {
+    happened: 'A run stalled again after its one restart',
+    did: 'Restarted the run once from its latest handoff.',
+    yours: SPEND_OR_DROP,
+    ifLeft: 'Closes itself if the run moves again; until then it waits on you.',
+  },
+  [OutOfMovesKind.NothingBuilt]: {
+    happened: 'A run ended with no changes at all',
+    did: 'Ran the task and found it changed nothing.',
+    yours: SPEND_OR_DROP,
+    ifLeft: 'Stays here. The task goes no further until you answer.',
+  },
 };
 
-const DID: Readonly<Record<OutOfMovesKind, string>> = {
-  [OutOfMovesKind.Gate]: 'Filed fix tasks and ran the gate again after each one.',
-  [OutOfMovesKind.Run]: 'Ran the task again as often as its limits allow.',
-  [OutOfMovesKind.Recovery]: 'Tried to bring the run back after each restart.',
-  [OutOfMovesKind.Ci]: 'Started fix sessions and reran the checks as often as its limits allow.',
-  [OutOfMovesKind.Stall]: 'Restarted the run once from its latest handoff.',
-  [OutOfMovesKind.NothingBuilt]: 'Ran the task and found it changed nothing.',
-  [OutOfMovesKind.Unproven]:
-    'Filed fix tasks for the checks it could not prove, and checked again after each landed.',
-};
-
-const IF_LEFT: Readonly<Record<OutOfMovesKind, string>> = {
-  [OutOfMovesKind.Gate]: 'Stays here. Nothing in this batch ships until you answer.',
-  [OutOfMovesKind.Run]: 'Stays here. The task goes no further until you answer.',
-  [OutOfMovesKind.Recovery]: 'Stays here. The task goes no further until you answer.',
-  [OutOfMovesKind.Ci]: 'Stays here. The pull request stays open and unmerged until you answer.',
-  [OutOfMovesKind.Stall]: 'Closes itself if the run moves again; until then it waits on you.',
-  [OutOfMovesKind.NothingBuilt]: 'Stays here. The task goes no further until you answer.',
-  [OutOfMovesKind.Unproven]:
-    'Stays here. The change stays landed, and these checks stay unproven until you answer.',
-};
+/** What a landed run's card says: only a spent budget names a count, since no other reason has one. */
+function unprovenWords(why: UnprovenWhy, attempts: number | null): Words {
+  const after = attempts === null ? '' : ` after ${count(attempts, 'attempt', 'attempts')}`;
+  const reason: Readonly<Record<UnprovenWhy, Pick<Words, 'happened' | 'did'>>> = {
+    [UnprovenWhy.RoundsSpent]: {
+      happened: `Landed, but still unproven${after}`,
+      did: `Filed fix tasks; the checks are still unproven${after}.`,
+    },
+    [UnprovenWhy.FixCancelled]: {
+      happened: 'Landed. The fix task for its unproven checks was cancelled',
+      did: 'Filed a fix task. It was cancelled.',
+    },
+    [UnprovenWhy.FixMissing]: {
+      happened: 'Landed. The fix task for its unproven checks no longer exists',
+      did: 'Filed a fix task, which is no longer on the board.',
+    },
+    [UnprovenWhy.Measured]: {
+      happened: 'Landed, but a measured check is not met',
+      did: 'Measured the change when it landed; filed no fix task.',
+    },
+    [UnprovenWhy.OpenAtLanding]: {
+      happened: 'Landed, but some checks are not proven',
+      did: 'Checked the change after it landed; filed no fix task.',
+    },
+  };
+  return {
+    ...reason[why],
+    yours:
+      'The change stays landed. Only you can say whether to file a fix task for these checks or drop them.',
+    ifLeft: 'The change stays landed and these checks stay unproven. No run waits on this card.',
+  };
+}
 
 /**
  * The card's options, the detail its answers read, and the brief it opens with. `subject` names the work it is
@@ -184,6 +258,8 @@ export function outOfMovesFields(input: {
   readonly workstreamId: WorkstreamId | null;
   readonly outside?: boolean;
   readonly subject?: string;
+  /** Why an unproven card's checks are open; `attempts` is the count of a spent budget. */
+  readonly unproven?: { readonly why: UnprovenWhy; readonly attempts: number | null };
 }): { options: InboxOption[]; detail: Record<string, Json>; brief: CardBrief } {
   const detail: Record<string, Json> = {
     kind: input.kind,
@@ -193,15 +269,21 @@ export function outOfMovesFields(input: {
     ...(input.outside === undefined ? {} : { outside: input.outside }),
   };
   const subject = input.subject === undefined ? '' : `: ${input.subject}`;
+  const words =
+    input.kind === OutOfMovesKind.Unproven
+      ? unprovenWords(
+          input.unproven?.why ?? UnprovenWhy.OpenAtLanding,
+          input.unproven?.attempts ?? null,
+        )
+      : WORDS[input.kind];
   return {
     options: options(input).map(marked),
     detail: { [OUT_OF_MOVES_DETAIL]: detail },
     brief: {
-      happened: clipText(`${HAPPENED[input.kind]}${subject}`, 200),
-      yours:
-        'More tries cost money and time, and giving up drops work, so only you can say which. 10db will not spend more on its own.',
-      did: [DID[input.kind]],
-      ifLeft: IF_LEFT[input.kind],
+      happened: clipText(`${words.happened}${subject}`, 200),
+      yours: words.yours,
+      did: [words.did],
+      ifLeft: words.ifLeft,
     },
   };
 }

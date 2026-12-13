@@ -38,6 +38,7 @@ import {
   findingBody,
   blockingFindings,
   atRoundLimit,
+  reviewRound,
   FixFresh,
   FixBy,
   FIX_ATTEMPT_LIMIT,
@@ -469,6 +470,7 @@ import {
   isMechanicalGateFailure,
   reviewWords,
   whyTryAgain,
+  failedYours,
   type FailureWords,
   postNotice,
   OutOfMovesChoice,
@@ -1401,6 +1403,10 @@ interface Failure {
   readonly words?: FailureWords;
   /** The run stopped with tries left because the judge chose to ask the builder; the card says so. */
   readonly askedByJudge?: true;
+  /** The gate ran out of time with no check failing: nothing says the task's work caused it. */
+  readonly timedOutOnly?: true;
+  /** The checks a failed gate's output named, which the card's cause line repeats. */
+  readonly failedChecks?: readonly string[];
 }
 
 /** Opens the record of a gate failure 10db sends back once more by itself, past the step's limit. */
@@ -2080,8 +2086,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     kind?: WorkstreamFailure,
     outOfMoves = false,
     told?: FailureWords,
-    askedByJudge = false,
+    stopped: Pick<Failure, 'askedByJudge' | 'timedOutOnly' | 'failedChecks'> = {},
   ): void {
+    const askedByJudge = stopped.askedByJudge === true;
+    const timedOutOnly = stopped.timedOutOnly === true;
+    const step = currentStep(row);
+    // A run out of moves with no kind of its own used up the fix limit on the builder's send-backs.
+    const stoppedBy = kind ?? (outOfMoves ? WorkstreamFailure.RetryLimit : undefined);
     // A step that looped on its hand-offs is explained by what the last one said stood in its way.
     const handoff = kind === WorkstreamFailure.HandoffLoop ? latestHandoffForStep(db, row) : null;
     const words =
@@ -2136,13 +2147,15 @@ export function createRunner(opts: RunnerOptions): Runner {
           }
         : // A judge that chose to ask is no ground to recommend another try.
           retries && kind !== undefined && !askedByJudge
-          ? { choice: tryAgain, why: whyTryAgain(kind) }
+          ? { choice: tryAgain, why: whyTryAgain(kind, timedOutOnly) }
           : null;
     const advised = advice?.why == null ? null : { choice: advice.choice, why: advice.why };
     // Where a lane run's work went is added to the card by its take-out, once it has moved it: only
     // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
-      const cause = failureCauseLine(kind ?? null, blocked?.setup === true);
+      const cause = timedOutOnly
+        ? null
+        : failureCauseLine(kind ?? null, blocked?.setup === true, stopped.failedChecks);
       const taskTitle = getTask(ctx.tx, row.taskId).title;
       const said = builtNothingKind
         ? `${blocker === null ? '' : `${blocker}\n\n`}"${taskTitle}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
@@ -2162,7 +2175,19 @@ export function createRunner(opts: RunnerOptions): Runner {
               yours:
                 'The judge read the failed check and chose to ask you before another try, so only you can say what happens next.',
             }
-          : {}),
+          : stoppedBy === undefined
+            ? {}
+            : {
+                yours: failedYours({
+                  kind: stoppedBy,
+                  role: step.role,
+                  fixLimit: opts.limits.maxFixAttempts,
+                  timedOutOnly,
+                  // `reviewRound` is one past the earlier rejections, which counts the current one.
+                  rejections: reviewRound(step),
+                  noFixRound: step.sentBack === 0,
+                }),
+              }),
         ...(advised === null ? {} : { recommendation: advised.choice }),
         ...(options ? { options } : {}),
         ...(batch || oom || lone || review || blocked?.skipped.length
@@ -2237,15 +2262,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     opts.state.write((ctx) => {
       failIn(ctx, id, fence, row, failure);
     });
-    flagFailed(
-      row,
-      failure.reason,
-      review,
-      failure.kind,
-      outOfMoves,
-      failure.words,
-      failure.askedByJudge,
-    );
+    flagFailed(row, failure.reason, review, failure.kind, outOfMoves, failure.words, failure);
   }
 
   /** A step entered now; its floor is the sessions this workstream has run so far. */
@@ -3629,7 +3646,11 @@ export function createRunner(opts: RunnerOptions): Runner {
                 }
               : {
                   kind: WorkstreamFailure.RejectedAtLimit,
-                  reason: `The ${step.role} step still has ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'} after ${String(rounds)} review round${rounds === 1 ? '' : 's'}`,
+                  // Counted by what was sent back, not by the rounds the rigor allows.
+                  reason:
+                    step.sentBack === 0
+                      ? `The ${step.role} step rejected the work with ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'}, and this task allows no fix round`
+                      : `The ${step.role} step still has ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'} after ${String(step.sentBack)} review round${step.sentBack === 1 ? '' : 's'}`,
                   ...(result
                     ? {
                         words: reviewWords({
@@ -8847,9 +8868,15 @@ export function createRunner(opts: RunnerOptions): Runner {
         lane === null || commitShas.length === 0 || !gateReadGitState(result.tail)
           ? ''
           : `. Its commits are on ${lane.lane}, not ${lane.base}, until it lands, so a gate that checks git's state saw them as uncommitted`;
+      // Only the clock failed it: no check names anything the task's work did.
+      const timedOutOnly = result.timedOut && checks.length === 0;
+      // No count: neither the attempt number nor the recorded gate runs counts only this task's own failures.
+      const ran = timedOutOnly
+        ? 'The gate ran past its time limit and was stopped'
+        : `The gate failed (exit ${String(result.exitCode)})`;
       const failed = askBuilder
-        ? `The gate failed (exit ${String(result.exitCode)}), and the judge chose to ask you rather than try again`
-        : `The gate failed ${String(attempt)} times (last exit ${String(result.exitCode)})`;
+        ? `${ran}, and the judge chose to ask you rather than try again`
+        : ran;
       fail(
         id,
         ctl.fence,
@@ -8861,8 +8888,11 @@ export function createRunner(opts: RunnerOptions): Runner {
             checks,
             line: firstWorryingLine(printed),
             quote: gateTailLines(printed),
+            timedOutOnly,
           }),
           ...(askBuilder ? { askedByJudge: true as const } : {}),
+          ...(timedOutOnly ? { timedOutOnly: true as const } : {}),
+          failedChecks: checks.map((c) => c.name),
         },
         undefined,
         true,
@@ -10114,7 +10144,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const target = row.steps[targetIndex];
       if (!target) throw new ConflictError(`Workstream ${id} has no plan step to run again`);
       if (attempt > opts.limits.maxFixAttempts) {
-        const reason = `The builder sent the plan back ${String(attempt)} times, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${note}`;
+        const reason = `The builder sent the plan back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${note}`;
         failIn(
           ctx,
           id,
@@ -10225,7 +10255,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       const attempt = row.attempt + 1;
       if (attempt > opts.limits.maxFixAttempts) {
         // The builder keeps sending the same run back with nothing changing: the failure card takes over.
-        const reason = `The builder sent the work back ${String(attempt)} times, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
+        // `attempt` counts gate and merge send-backs too, so no count is put to the builder's name.
+        const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
         failIn(ctx, id, null, row, { kind: WorkstreamFailure.RetryLimit, reason });
         return () => {
           flagFailed(row, reason, undefined, undefined, true);
@@ -10273,7 +10304,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // last step, which may be a read-only review.
       const targetIndex = row.steps.length > 0 ? sendBackTarget(row.steps, row.stepIndex) : null;
       if (attempt > opts.limits.maxFixAttempts) {
-        const reason = `The builder sent the work back ${String(attempt)} times, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${note}`;
+        const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${note}`;
         // The failure sits on the step the work was sent back to, so a retry restarts it with the note
         // on that step's own model and effort.
         const failedTarget = targetIndex === null ? undefined : row.steps[targetIndex];

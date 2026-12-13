@@ -124,6 +124,7 @@ import {
 } from './card-tier';
 import { applyDockerChoice } from './docker-card';
 import { delegableKindOf, delegationCovers, readDelegation } from './delegation';
+import { LATER_CHOICE, refuseLaterWhileWaitedOn } from './failed-card-choices';
 import { applyPassLocalhostChoice } from './pass-localhost-card';
 import { applyTrustChoice, isSensitiveStray } from './trusted-writes';
 import { postNotice, type NoticeInput } from './notice';
@@ -1230,6 +1231,8 @@ export function createInboxService(deps: {
           !current.options.some((option) => option.label === answer.choice)
         )
           throw new CardClosesItselfError();
+        // Before anything acts: a refused Later redelivers nothing.
+        if (answer.choice === LATER_CHOICE) refuseLaterWhileWaitedOn(deps.state.db, current);
         // Throwing keeps the flag open, as it does for any flag whose answer cannot be acted on.
         const stuck = current.detail?.[REDELIVER_KEY];
         if (typeof stuck === 'string') service.redeliver(stuck as InboxItemId);

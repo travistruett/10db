@@ -25,13 +25,14 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { CardTier, decidedByBuilder } from './card-tier';
-import { CAUSE_SYMPTOMS, causeSymptomsOf, withCauseOptions, withHoldingUp } from './cause-detail';
+import { CAUSE_SYMPTOMS, causeSymptomsOf, withHoldingUp } from './cause-detail';
+import {
+  FAILED_CARD_KEY_PREFIX,
+  failedCardChoices,
+  failedCardIfLeft,
+  failedCardKey,
+} from './failed-card-choices';
 import { flagCard, withdrawCard } from './service';
-
-/** The fold key prefix of every failure card. */
-export const FAILED_CARD_KEY_PREFIX = 'failed:';
-/** A task has one failed card: a later run's failure folds into it. */
-const failedCardKey = (taskId: TaskId): string => `${FAILED_CARD_KEY_PREFIX}${taskId}`;
 
 /** The task a failure card's fold key names, or null for any other card. */
 export function failedCardTaskId(foldKey: string | null): TaskId | null {
@@ -61,7 +62,7 @@ export interface FailedCardContent {
   readonly title?: string;
   /** The card's first line, saying what failed; the title stands there without it. */
   readonly happened?: string;
-  /** Why the move is the builder's, for a run that stopped with tries still left. */
+  /** Why the move is the builder's, and what has to change for the work to go on. */
   readonly yours?: string;
   /** The label of the answer the card recommends. */
   readonly recommendation?: string;
@@ -70,28 +71,25 @@ export interface FailedCardContent {
 }
 
 /**
- * What the failed card opens with. Unless `yours` says otherwise, the run used up what 10db may try by itself, so
- * the next move is the builder's call. Which moves there are differs by card, and the answers' own lines say what
- * each does.
+ * What the failed card opens with. Without `yours` it claims no used-up limit, only that the next move is the
+ * builder's call. Which moves there are differs by card, and the answers' own lines say what each does.
  */
 function failedBrief(input: {
   readonly happened: string;
   readonly yours: string | undefined;
   readonly runs: number;
-  readonly hasAnswers: boolean;
+  readonly ifLeft: string;
 }): CardBrief {
   return {
     happened: clipText(input.happened, 200),
     yours:
       input.yours ??
-      'The run used all the tries 10db may take by itself, so only you can say what happens to it next.',
+      "10db won't take this any further by itself, so what happens to it next is your call.",
     did:
       input.runs > 1
         ? [`Ran the task ${String(input.runs)} times, and each run failed.`]
         : ['Stopped the run and kept its work as it stood.'],
-    ifLeft: input.hasAnswers
-      ? 'Stays here, and the task goes no further, until you answer.'
-      : 'Stays here until you dismiss it; nothing more runs for the task meanwhile.',
+    ifLeft: input.ifLeft,
   };
 }
 
@@ -126,7 +124,7 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
       ? {}
       : { [CARD_RESOLVES_WHEN]: { event: 'batch_over', batchId: run.batchId } }),
   };
-  const options = withCauseOptions(content.options ?? [], detail);
+  const { options, detail: stored } = failedCardChoices(content.options ?? [], detail);
   const task = getTask(ctx.tx, run.taskId);
   const title =
     content.title ??
@@ -146,12 +144,12 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
       happened: content.happened ?? title,
       yours: content.yours,
       runs,
-      hasAnswers: options.length > 0,
+      ifLeft: failedCardIfLeft(attached !== null, options.length > 0),
     }),
-    body: withHoldingUp(content.body, detail),
+    body: withHoldingUp(content.body, stored),
     ...(content.recommendation === undefined ? {} : { recommendation: content.recommendation }),
     ...(options.length === 0 ? {} : { options }),
-    ...(Object.keys(detail).length === 0 ? {} : { detail }),
+    ...(Object.keys(stored).length === 0 ? {} : { detail: stored }),
     foldKey,
     refresh: true,
   });

@@ -26,7 +26,7 @@ import {
   withHoldingUp,
   type CauseSymptoms,
 } from './cause-detail';
-import { FAILED_CARD_KEY_PREFIX } from './failed-card';
+import { FAILED_CARD_KEY_PREFIX } from './failed-card-choices';
 import { flagCard, resolveCard } from './service';
 
 /** The fold key prefix of every ended-prerequisite card. */

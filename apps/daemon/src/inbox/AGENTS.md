@@ -181,7 +181,8 @@
   Drop Dependency and Cancel Waiting Tasks. `flagFailedRun` carries `causeSymptoms` across a refresh. One
   Activity notice per new symptom, none for the ended-prerequisite card. `pruneCause` drops lines whose task
   stopped waiting, and the block and answers with the last
-  (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`).
+  (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`). A failed card with waiters
+  takes no Later (`failed-card-choices.ts`; `decisions/2026-12-13-a-failed-card-others-wait-on-takes-no-later.md`).
 - **A project's gate-crash card** (`gate-crash-cause.ts`, `gate-crash-reports.ts`, `gate-crash-sweep.ts`,
   `gate-crash-answers.ts`; `decisions/2026-12-02-a-gate-that-keeps-crashing-is-one-card-per-project.md`) is keyed
   `cause:gate-infra:<projectId>`, one per project. The runner's and the shipper's timed crash hold call
@@ -276,6 +277,12 @@
   the onboarding service's `ended` and closed on commit, a new outcome or removal; Not Now closes it
   (`apps/daemon/src/onboarding/AGENTS.md`).
 
+- `failedYours` (`failure-words.ts`) writes the failed card's "why it is yours" line from the failure's kind and
+  recorded counts, never a reason's text; the judge's ask, recovery's card and a kindless failure write their own.
+  It names a used-up limit only for the gate and the retry limit, never counts off `attempt` (gate, merge and
+  builder send-backs share it), and a review's card counts its recorded rejections (`reviewRound`). A failed gate's
+  cause line (`failure-cause.ts`) names the failed checks and says the cause is not known: an exit code, a failing
+  test or a time limit is no proof the task caused it.
 - The nothing-built card is titled `Nothing was built: <task title>`; the review's blocker is the first line of its
   body, not the title. That card offers Change the Task and Drop It only: Park the task is answered for a live
   run's question (`park-answer.ts` skips an ended run), so a failed run's card does not carry it.

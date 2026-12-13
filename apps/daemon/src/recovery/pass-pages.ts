@@ -104,7 +104,7 @@ export async function recoverPage(
         reply: null,
         fence: null,
         providerSessionId: input.providerSessionId,
-        reason: `Recovery failed ${String(input.attempts)} times`,
+        reason: `Automatic recovery used up (limit ${String(deps.maxRecoveryAttempts)})`,
       });
       return true;
     }

@@ -510,7 +510,13 @@ describe('recoverOnStartup', () => {
       state: 'FAILED',
       failureKind: 'session_failed',
     });
-    expect(listInbox(state.db, { states: ['OPEN'] }).map((i) => i.kind)).toEqual(['flag']);
+    const usedUpCards = listInbox(state.db, { states: ['OPEN'] });
+    expect(usedUpCards.map((i) => i.kind)).toEqual(['flag']);
+    // The count behind the limit also grows on session crashes and stalls, so the card names only the last restart.
+    expect(usedUpCards[0]?.detail?.['brief']).toMatchObject({
+      yours:
+        'This run has no automatic recovery left (limit 3). Session failures, stalls and daemon restarts all count toward it, and the last was a daemon restart. What keeps interrupting the run has to be cleared before it can finish.',
+    });
   });
 
   it('holds a run found starting at two unclean restarts in a row, with one card naming it, unless a clean shutdown came between', async () => {
