@@ -1,7 +1,7 @@
 import { Provider, type ProjectId } from '@10db/contracts';
 import type { DbReader } from '@10db/db';
 import { requestHookApproval, type InboxService } from '../inbox';
-import { hookApprovals } from '../permissions';
+import { acknowledgedHooks, hookApprovals } from '../permissions';
 import { hooksSettings, readProjectHooks, type HookGroupSetting } from '../sessions';
 import type { LeftOut } from './left-out';
 
@@ -14,13 +14,16 @@ export interface ProjectHooksForSession {
 
 const WAITING = 'waiting for your approval in the chat or Inbox';
 const CODEX_LACKS = "Codex sessions don't run them yet";
+/** Where a hook runs and the start of it. `shown` is JSON already; the event and matcher are quoted to stay on one line. */
 const what = (event: string, matcher: string, shown: string): string =>
-  `the repo's ${JSON.stringify(event)}${matcher === '' ? '' : ` (${JSON.stringify(matcher)})`} hook ${JSON.stringify(shown.slice(0, 80))}`;
+  `the repo's ${JSON.stringify(event)}${matcher === '' ? '' : ` (${JSON.stringify(matcher)})`} hook ${shown.slice(0, 80)}`;
 
 /**
  * The repo hooks a sandboxed session starts with: the ones the builder approved by hash, read from the
- * session's own checkout. Any other hook raises or rewrites the project's hook card and is left out; the
- * session never waits on the card. A Codex session reads no Claude hooks and says so.
+ * session's own checkout. Every other hook is left out, and the session never waits. A hook that waits for
+ * approval raises or rewrites the project's hook card; so does one on an event 10db's guard owns, which no
+ * answer can run, until the builder has been told of that exact hook. A Codex session reads no Claude hooks
+ * and says so.
  */
 export function projectHooksForSession(args: {
   readonly db: DbReader;
@@ -48,7 +51,9 @@ export function projectHooksForSession(args: {
   const owned = read.hooks.filter((h) => h.review.owned);
   const approved = read.hooks.filter((h) => !h.review.owned && approvals.has(h.review.hash));
   const pending = read.hooks.filter((h) => !h.review.owned && !approvals.has(h.review.hash));
-  if (pending.length > 0)
+  const told = acknowledgedHooks(args.db, args.projectId, args.onInvalid);
+  // The card lists every hook that can't run, so one the builder hasn't seen raises it with nothing waiting.
+  if (pending.length > 0 || owned.some((h) => !told.has(h.review.hash)))
     requestHookApproval(
       args.inbox,
       args.projectId,
