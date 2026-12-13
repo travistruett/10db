@@ -12,6 +12,7 @@ const HELP = 'help [<command>] [--json]';
 const HELP_FLAG = '--help';
 const JSON_FLAG = '--json';
 const VERSION_FLAG = '--version';
+const DISCOVERY_WORDS: ReadonlySet<string> = new Set(['help', HELP_FLAG, VERSION_FLAG]);
 
 const versionText = ({ version, state }: SkillVersionRead): string =>
   version ?? `unknown (VERSION ${state})`;
@@ -77,10 +78,13 @@ function commandText(name: CommandName): string {
   ].join('\n');
 }
 
-/** `--help` among a command's arguments, unless it is one word of a longer free-text note. */
+/**
+ * `--help` among a command's arguments, unless it is one word of a longer free-text note. `--json` beside it
+ * says how to answer, so it is no word of a note.
+ */
 function asksForHelp(name: CommandName, args: readonly string[]): boolean {
   const from = SPECS[name].noteFrom ?? args.length;
-  const note = args.slice(from);
+  const note = args.slice(from).filter((arg) => arg !== JSON_FLAG);
   return args.slice(0, from).includes(HELP_FLAG) || (note.length === 1 && note[0] === HELP_FLAG);
 }
 
@@ -93,8 +97,11 @@ export function discover(argv: readonly string[], version: SkillVersionRead): st
   if (first === undefined) return null;
   if (first === VERSION_FLAG && rest.length === 0) return versionText(version);
   const json = rest.includes(JSON_FLAG);
-  if (first === 'help' || first === HELP_FLAG) {
-    const [name, ...extra] = rest.filter((arg) => arg !== JSON_FLAG && arg !== HELP_FLAG);
+  const aboutCli =
+    first === 'help' || first === HELP_FLAG || (first === VERSION_FLAG && rest.includes(HELP_FLAG));
+  if (aboutCli) {
+    // Help on the discovery words themselves is the index, which describes them.
+    const [name, ...extra] = rest.filter((arg) => arg !== JSON_FLAG && !DISCOVERY_WORDS.has(arg));
     if (name === undefined) return json ? listing(COMMAND_NAMES, version) : indexText(version);
     if (!isCommandName(name) || extra.length > 0) throw unknownCommand([name, ...extra].join(' '));
     return json ? listing([name], version) : commandText(name);

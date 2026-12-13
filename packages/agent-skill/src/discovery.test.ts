@@ -96,6 +96,8 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
 
     const index = await ok('help');
     expect(await ok('--help')).toBe(index);
+    expect(await ok('help', 'help')).toBe(index);
+    expect(await ok('--version', '--help')).toBe(index);
     for (const name of COMMAND_NAMES)
       expect(index).toMatch(new RegExp(`^${name} +(read|action|conditional) `, 'm'));
 
@@ -139,6 +141,8 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     const address = z.object({ port: z.number() }).parse(server.address());
+    // A well-formed id, so a retry that isn't taken for help gets as far as the app.
+    const run = 'ws_01a00000-0000-7000-8000-000000000001';
     const appDir = appDirIn(home);
     mkdirSync(appDir, { recursive: true });
     writeFileSync(join(appDir, 'daemon.json'), JSON.stringify({ port: address.port }));
@@ -149,12 +153,20 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
         ['create', 'prj_1', 'draft.json', '--help'],
         ['answer', 'inb_1', '--help'],
         ['answer', 'inb_1', 'Keep', '--help'],
-        ['retry', 'ws_1', '--help'],
+        ['retry', run, '--help'],
         ['help', 'ship'],
       ]) {
         expect(await ok(...args)).toContain('usage: node tendb.mjs ');
       }
+      // Where a note would start, `--json` asks for the same help as a program reads it: it is no note.
+      const asJson = [
+        await cli('answer', 'inb_1', 'Keep', '--help', '--json'),
+        await cli('retry', run, '--help', '--json'),
+      ];
       expect(calls).toEqual([]);
+      expect(
+        asJson.map((ran) => Listing.parse(JSON.parse(ran.stdout)).commands.map((c) => c.name)),
+      ).toEqual([['answer'], ['retry']]);
 
       await ok('answer', 'inb_1', 'Keep', 'see', '--help');
       expect(calls).toEqual([

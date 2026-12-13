@@ -74,7 +74,7 @@ Ask before you rely on a command: the installed skill may be older than what you
 - `help` (or `--help`) lists every command with `read`, `action` (changes something) or `conditional` (reads
   unless its help says when it writes).
 - `help <command>` or `<command> --help` gives the signature and options. In `answer` and `retry`, `--help` inside
-  a note of several words stays part of the note.
+  a note of several words stays part of the note; `--json` beside `--help` is not a word of one.
 - `help --json` (or `help <command> --json`) is for a program:
 
   ```json
@@ -92,6 +92,8 @@ Ask before you rely on a command: the installed skill may be older than what you
         "writesWhen": "--save is given",
         "summary": "the night report, as Markdown",
         "options": [
+          { "name": "--since <date>", "meaning": "the first day of the range" },
+          { "name": "--until <date>", "meaning": "the last day of the range, included" },
           { "name": "--save", "meaning": "also have the daemon write the report to a file" }
         ],
         "aliasOf": null,
