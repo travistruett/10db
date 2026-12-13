@@ -135,8 +135,9 @@
   an open task waiting on it (`ancestorsOf`); `needsBuilder` stops any `new_task`. The stop runs after `needsFiles`;
   a join to a task in the chain is skipped. `raiseChainQuestion` (`chain-question.ts`) raises one question folded by
   `prerequisite-chain:<laneTaskId>`, assumes nothing (`recordAssumption`), carries `lanePrerequisiteDetail` so
-  File It as a Task files it, resolves the proposal rejected with no proposal card (so Not Now matching never sees
-  it), and calls `away.block` after commit so the run holds on the card. `ask_human` runs the same check when its
+  File It as a Task files it (with no `waits-on` card: `../assumptions/AGENTS.md`), resolves the proposal rejected with
+  no proposal card (so Not Now matching never sees it), and calls `away.block` after commit so the run holds on the
+  card. `ask_human` runs the same check when its
   assumed option would file a new prerequisite, and then assumes nothing.
 - After the judge, every `new_task` asks `findTitleRepeat` (`title-repeat.ts`, no model call): the task's own waiting
   proposals and the open tasks filed for it match at 0.65 title overlap, other open tasks and other lanes' waiting

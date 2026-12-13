@@ -31,12 +31,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import {
-  createLanePrerequisite,
-  lanePrerequisiteOf,
-  raisePrerequisiteCard,
-  type LanePrerequisite,
-} from '../inbox';
+import { createLanePrerequisite, lanePrerequisiteOf, type LanePrerequisite } from '../inbox';
 import { quotedWords } from '../knowledge';
 
 // How an answer to a lane's question settles what the lane assumed: the assumed option kept, another
@@ -104,7 +99,8 @@ function filePrerequisite(ctx: WriteContext, row: AssumptionDto, spec: LanePrere
 
 /**
  * Does what an option that files a prerequisite says: files it and, while the asking task's run is open,
- * makes it a dependency, so the run the answer requeues waits for it. Returns the task.
+ * makes it a dependency, so the run the answer requeues waits for it. No waiting card is raised: the
+ * builder chose the wait, and the task itself shows it. Returns the task.
  */
 function takePrerequisite(
   ctx: WriteContext,
@@ -117,14 +113,7 @@ function takePrerequisite(
   const open = current !== undefined && !isTerminal(current.state);
   if (open) {
     try {
-      const { prerequisite, waits } = addPrerequisite(ctx, row.taskId, task.id);
-      if (waits)
-        raisePrerequisiteCard(ctx, {
-          projectId: row.projectId,
-          taskId: row.taskId,
-          prerequisiteId: prerequisite.id,
-          why: `you chose ${quotedWords(chosen, 300)}`,
-        });
+      addPrerequisite(ctx, row.taskId, task.id);
     } catch (error) {
       if (!(error instanceof InvalidError)) throw error;
       // The answer still stands: the task exists, and its thread says why nothing waits on it.
