@@ -20,7 +20,9 @@ remove (while unstarted) and start tasks.
   `pictures` (reads only: one task's recorded befores and afters, the verdict stored for its newest after, its QA
   answer and its capture outlook now, as counts and fixed categories in JSON),
   `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON;
-  `task <id> --progress` is only what the task waits on and its latest run's ID, to follow with `workstream`),
+  `task <id> --progress` is only what the task waits on and its latest run's ID, to follow with `workstream`;
+  `task <id> --board` is its attachment count, prerequisite depth, Linear marker, last recorded Linear hold and
+  blocked reason, as versioned JSON),
   `tasks <id|name> --title <text> [--all]` (read only: at most 20 tasks of one project whose title holds the text,
   and how many there are, as JSON; open tasks, or with `--all` finished ones too; removed (cancelled) tasks are
   never listed),
@@ -52,6 +54,7 @@ A project's task list holds its open tasks and its newest finished ones; a comma
 finished task names it (`?taskIds=` for a draft's `dependsOn`, `?goalId=` for a goal's tasks) or reads it
 by its ID (`GET /tasks/:id`, which `task` prints, with or without `--progress`, and `move` and `join` use to
 find a task's project).
+`task <id> --board` reads that too, for the project, then the list once with `?taskIds=<id>`.
 `linked` asks for the whole list (`?history=all`), once, after `GET /projects`.
 `tasks` asks for the list once, after `GET /projects`, with `?history=all` only when given `--all`.
 `inbox` reads `GET /inbox`, and prints named fields of a card, never its stored `detail`.

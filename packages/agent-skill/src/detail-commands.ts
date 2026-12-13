@@ -12,6 +12,7 @@ import { usageOf } from './command-specs';
 import { taskId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { onlyProjectByRef, projectWithId } from './project-ref';
+import { printTaskBoard } from './task-board';
 import { printTaskProgress } from './task-progress';
 
 const TASK_USAGE = usageOf('task');
@@ -36,15 +37,25 @@ const print = (deps: CommandDeps, value: unknown): void => {
   deps.out(JSON.stringify(value, null, 2));
 };
 
-/** Prints one task whole, or with `--progress` what it waits on and its latest run, as JSON. Reads only. */
+/** The one view of a task each flag prints in place of the whole task. */
+const TASK_VIEWS = new Map([
+  ['--progress', printTaskProgress],
+  ['--board', printTaskBoard],
+]);
+
+/**
+ * Prints one task whole as JSON; with `--progress` what it waits on and its latest run, or with `--board`
+ * what it carries and what holds its start. Reads only.
+ */
 export async function taskCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const [ref, flag, ...extra] = args;
-  const unsupported = flag !== undefined && flag !== '--progress';
-  if (ref === '--progress' || unsupported || extra.length > 0)
+  const view = flag === undefined ? undefined : TASK_VIEWS.get(flag);
+  const unsupported = flag !== undefined && view === undefined;
+  if (TASK_VIEWS.has(ref ?? '') || unsupported || extra.length > 0)
     throw new TendbError(`usage: ${TASK_USAGE}`);
   const id = taskId(ref, TASK_USAGE);
-  if (flag !== undefined) {
-    await printTaskProgress(id, deps);
+  if (view !== undefined) {
+    await view(id, deps);
     return;
   }
   try {

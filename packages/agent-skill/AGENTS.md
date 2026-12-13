@@ -106,6 +106,9 @@ API.
 - `task --progress` (`src/task-progress.ts`) has its own `format`: IDs, states and holds from one `GET /tasks/:id`,
   never a title or other text, and fixed words for every failure. It passes on the daemon's unmet dependencies and
   latest run; it never works out for itself whether a prerequisite has landed. Same on every provider.
+- `task --board` (`src/task-board.ts`) has its own `format`: `GET /tasks/:id` for the project, then that list with
+  `?taskIds=`. A settled row's counts and holds are null, never zero. Its text loses local paths and URLs. Same on
+  every provider.
 - `tasks` (`src/tasks-command.ts`) has its own `format`: one `GET /projects`, one task list (`?history=all` only
   with `--all`), rows parsed by contracts' `TaskRowDto`. `rowsOf` first reads what that shape drops: a row naming
   another project, or a settled row not done, refuses the list. The list never holds a cancelled task, so no help

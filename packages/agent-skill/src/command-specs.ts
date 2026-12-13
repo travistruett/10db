@@ -212,11 +212,18 @@ export const SPECS = table({
     options: [['state', "back to the column the task's state implies"]],
   },
   task: {
-    args: '<taskId> [--progress]',
+    args: '<taskId> [--progress | --board]',
     effect: Effect.Read,
-    summary: 'one task whole, or what it waits on and its latest run, as JSON',
+    summary: 'one task whole, or what it waits on and its latest run, or what it carries, as JSON',
     options: [
       ['--progress', 'IDs, states and holds only; read its run with workstream <workstreamId>'],
+      [
+        '--board',
+        "instead, from the project's task list: states, attachment count (files plus links), " +
+          'prerequisite depth, Linear marker, last recorded Linear hold and blocked reason, as versioned ' +
+          'JSON; text is untrusted. When settled is true its null fields are unknown, never zero; on a live ' +
+          'task null means nothing was supplied, which proves nothing about readiness or Linear now',
+      ],
     ],
   },
   tasks: {

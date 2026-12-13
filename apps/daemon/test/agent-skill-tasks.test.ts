@@ -1,10 +1,16 @@
 import { execFile } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { buildAgentSkill } from '@10db/agent-skill';
 import { LIST_SETTLED_WINDOW, ProjectDto, TaskDto, TaskStatus, type TaskId } from '@10db/contracts';
-import { latestEventSeq, listEventsAfter, setTaskStatus } from '@10db/db';
+import {
+  latestEventSeq,
+  listEventsAfter,
+  setAppSetting,
+  setTaskExternal,
+  setTaskStatus,
+} from '@10db/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -13,8 +19,8 @@ import { apiClient } from './api-client';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 import { createTempRepo, tempDir, type TempDir } from './fixtures';
 
-// The 10db-task skill's `tasks --title`: the bundled CLI, in a process of its own under a temp HOME, finds
-// tasks by title in a real daemon's task list with the skill's own token.
+// The 10db-task skill's `tasks --title` and `task --board`: the bundled CLI, in a process of its own under a
+// temp HOME, reads a real daemon's task list with the skill's own token.
 
 /** Planted in the text a match never prints. */
 const PRIVATE = 'PRIVATE-xyz';
@@ -82,13 +88,18 @@ async function createProject(name: string): Promise<ProjectDto> {
   });
 }
 
-function createTask(project: ProjectDto, title: string): Promise<TaskDto> {
+function createTask(
+  project: ProjectDto,
+  title: string,
+  dependsOn: readonly TaskId[] = [],
+): Promise<TaskDto> {
   return api.post(`/projects/${project.id}/tasks`, TaskDto, {
     title,
     why: PRIVATE,
     description: `${PRIVATE} importer`,
     acceptanceCriteria: [PRIVATE],
     areas: ['src'],
+    dependsOn,
   });
 }
 
@@ -167,6 +178,99 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
     // the projects' tasks count against the reads.
     expect(await api.get(history, z.unknown())).toEqual(before);
     const ids = new Set<string>([old.id, open.id, twin.id, removed.id]);
+    expect(listEventsAfter(daemon.state.db, seq, 1000).filter((e) => ids.has(e.entityId))).toEqual(
+      [],
+    );
+  });
+
+  // Value: protects=an agent reads one task's attachment count and recorded Linear hold through the skill's own
+  // token, a task past the recent history included; fails_when=the daemon's row doesn't parse, the reach misses
+  // the old task, a settled count reads as zero, a prerequisite reads as a Linear hold, or a file name, link path
+  // or other text is printed; why_new=permissions (agent-skill access) and the wiring to the real list;
+  // no_claim=blocked text and redaction, which task-board.test.ts covers.
+  it('task --board says what one task carries and holds, an old settled one included', async () => {
+    const gamma = await createProject('gamma');
+    // In the builder's home, which a linked file must be.
+    const file = join(home.path, `${PRIVATE}.md`);
+    writeFileSync(file, `# ${PRIVATE}\n`);
+    const attach = async (task: TaskDto) => {
+      expect(await cli('edit', task.id, '--attach', file)).toMatchObject({ code: 0 });
+    };
+
+    const old = await createTask(gamma, 'Old');
+    await attach(old);
+    setStatus(old.id, TaskStatus.Done);
+    for (let i = 0; i < LIST_SETTLED_WINDOW; i += 1)
+      setStatus((await createTask(gamma, `Newer ${String(i)}`)).id, TaskStatus.Done);
+    const carried = await createTask(gamma, 'Carries a file and a link');
+    await attach(carried);
+    await api.post(`/tasks/${carried.id}/links`, z.unknown(), { path: file });
+    const waiting = await createTask(gamma, 'Waits on a task', [carried.id]);
+    const held = await createTask(gamma, 'Held by Linear');
+    daemon.state.write((ctx) => {
+      setTaskExternal(ctx, held.id, {
+        kind: 'linear',
+        id: 'AMP-7',
+        issueId: 'issue-7',
+        url: `https://linear.app/x/issue/AMP-7/${PRIVATE}`,
+      });
+      setAppSetting(ctx, `linear-start.${held.id}`, {
+        checkedAt: new Date().toISOString(),
+        issue: 'AMP-7',
+        hold: { planFirst: true, blockedBy: ['AMP-3'] },
+      });
+    });
+
+    const recent = await api.get(
+      `/projects/${gamma.id}/tasks`,
+      z.array(z.object({ id: z.string() })),
+    );
+    expect(recent.map((row) => row.id)).not.toContain(old.id);
+    const history = `/projects/${gamma.id}/tasks?history=all`;
+    const before = await api.get(history, z.unknown());
+    const seq = latestEventSeq(daemon.state.db);
+
+    const board = async (task: TaskDto): Promise<unknown> => {
+      const ran = await cli('task', task.id, '--board');
+      expect(ran).toMatchObject({ code: 0, stderr: '' });
+      expect(ran.stdout).not.toContain(PRIVATE);
+      return JSON.parse(ran.stdout);
+    };
+    const open = (task: TaskDto) => ({
+      format: 1,
+      taskId: task.id,
+      projectId: gamma.id,
+      status: 'open',
+      boardStatus: task.boardStatus,
+      settled: false,
+      attachmentCount: 0,
+      prerequisiteDepth: null,
+      // One linked task makes the project one that works from Linear, so the daemon marks the others.
+      linearUnlinked: true,
+      lastRecordedLinearHold: null,
+      blocked: null,
+    });
+    expect(await board(carried)).toEqual({ ...open(carried), attachmentCount: 2 });
+    expect(await board(waiting)).toEqual(open(waiting));
+    expect(await board(held)).toEqual({
+      ...open(held),
+      linearUnlinked: false,
+      lastRecordedLinearHold: { planFirst: true, blockedBy: ['AMP-3'] },
+    });
+    expect(await board(old)).toEqual({
+      ...open(old),
+      status: 'done',
+      boardStatus: 'done',
+      settled: true,
+      attachmentCount: null,
+      linearUnlinked: null,
+    });
+    expect((await cli('help', 'task')).stdout).toContain(
+      'usage: node tendb.mjs task <taskId> [--progress | --board]\neffect: read\n',
+    );
+
+    expect(await api.get(history, z.unknown())).toEqual(before);
+    const ids = new Set<string>([old.id, carried.id, waiting.id, held.id]);
     expect(listEventsAfter(daemon.state.db, seq, 1000).filter((e) => ids.has(e.entityId))).toEqual(
       [],
     );

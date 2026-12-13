@@ -20,7 +20,7 @@ const Projects = z.array(z.looseObject({ id: ProjectId, name: z.string() }));
  * The task list of one project. A row's shape drops what it does not name, so what a row says of itself is read
  * first: another project, or a settled task that is not done, is not an answer to trust. A row need say neither.
  */
-function rowsOf(project: ProjectId) {
+export function rowsOf(project: ProjectId) {
   const ownProject = z.literal(project).optional();
   const said = z.union([
     z.looseObject({
@@ -94,7 +94,7 @@ function refusalOf(e: TendbError): TendbError {
 }
 
 /** A list read whole, with no ID on two of its rows. */
-async function readList<Row extends { id: string }>(
+export async function readList<Row extends { id: string }>(
   deps: CommandDeps,
   path: string,
   schema: z.ZodType<Row[]>,
