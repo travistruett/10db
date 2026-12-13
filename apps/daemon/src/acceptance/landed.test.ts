@@ -258,6 +258,16 @@ describe('the sweep of changes that landed', () => {
     expect(card?.title).toContain(LANE);
     // The card says what was found, not only the check's words.
     expect(card?.body).toContain(`- ${LANE}: not met`);
+    // Three runs landed unproven: the original and both fix tasks.
+    expect(card?.title).toContain('is unproven after 3 attempts');
+    expect(card?.detail?.['brief']).toMatchObject({
+      // The card is named for the run it swept, here the last fix task's.
+      happened:
+        'Landed, but still unproven after 3 attempts: Meet the acceptance criteria of Answer 404',
+      yours:
+        'The change stays landed. Only you can say whether to file a fix task for these checks or drop them.',
+      ifLeft: 'The change stays landed and these checks stay unproven. No run waits on this card.',
+    });
 
     // A run an older acceptance card already handled gets nothing.
     const old = base.write((ctx) =>
@@ -306,6 +316,13 @@ describe('the sweep of changes that landed', () => {
     expect(rest).toEqual([]);
     if (again === undefined) throw new Error('no new card');
     expect(again.detail?.['outOfMoves']).toMatchObject({ kind: OutOfMovesKind.Unproven });
+    // A cancelled fix is told as cancelled, never as attempts that ran and failed.
+    expect(again.title).toMatch(/^Landed: the fix task for ".+" on .+ was cancelled$/);
+    expect(again.detail?.['brief']).toMatchObject({
+      happened:
+        'Landed. The fix task for its unproven checks was cancelled: Meet the acceptance criteria of Answer 404',
+      did: ['Filed a fix task. It was cancelled.'],
+    });
 
     // An agent cannot drop the checks; the builder's drop takes them off every task of the chain.
     expect(() => inbox.answer(again.id, { choice: OutOfMovesChoice.Drop }, Answerer.Agent)).toThrow(
@@ -345,6 +362,10 @@ describe('the sweep of changes that landed', () => {
     expect(unprovenCards()).toHaveLength(1);
     expect(unprovenCards()[0]?.title).toContain('10db measured');
     expect(unprovenCards()[0]?.body).toContain('the full check took 20m 0s, limit 15m 0s');
+    expect(unprovenCards()[0]?.detail?.['brief']).toMatchObject({
+      happened: 'Landed, but a measured check is not met: Speed up the gate',
+      did: ['Measured the change when it landed; filed no fix task.'],
+    });
     expect(followUpChainOf(state.db, task.id)).toHaveLength(1);
 
     // The builder spends more attempts, then the fix is cancelled: its own card is raised, not lost behind the
@@ -382,6 +403,34 @@ describe('the sweep of changes that landed', () => {
     // Drop takes the untimed measurement off the task, so the run is not left unverified for good.
     inbox.answer(untimedCard.id, { choice: OutOfMovesChoice.Drop }, Answerer.Builder);
     expect(getTask(state.db, other.id).acceptanceCriteria).toEqual([]);
+  });
+
+  // Value: protects=a spent-budget card counts only the runs that landed; fails_when=a cancelled fix task is
+  // counted as an attempt; why_new=escaped bug found in review; no_claim=other follow-up paths' counts
+  it('counts a cancelled fix task as no attempt on the spent-budget card', () => {
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Answer 404',
+        acceptanceCriteria: [LANE],
+        areas: ['api'],
+      }),
+    ).value;
+    const first = landRun(task.id, LANE);
+    expect(sweep(first)).toEqual({ steps: 0, followUps: 1, cards: 0 });
+    const chain = () => followUpChainOf(state.db, task.id);
+    const cancelled = chain()[1];
+    if (cancelled === undefined) throw new Error('no fix task');
+    state.write((ctx) => cancelNeverStartedTask(ctx, cancelled));
+    expect(settleFixTaskSource({ state, log: { warn: noop } }, cancelled).cards).toBe(1);
+    const [card] = unprovenCards();
+    if (card === undefined) throw new Error('no card');
+    inbox.answer(card.id, { choice: OutOfMovesChoice.More }, Answerer.Builder);
+    const retry = chain()[2];
+    if (retry === undefined) throw new Error('no second fix task');
+    expect(sweep(landRun(retry, LANE))).toEqual({ steps: 0, followUps: 0, cards: 1 });
+    // Two runs landed: the original and the second fix task. The cancelled one never ran.
+    expect(unprovenCards()[0]?.title).toContain('is unproven after 2 attempts');
   });
 
   it('still files a fix for a landed run whose last acceptance read was a send-back', () => {

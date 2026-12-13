@@ -271,7 +271,7 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   // A landed run's checks that 10db could not prove after its fix tasks: the card names the attempts and offers
   // Keep Trying (Spend More Attempts), Change the Task and Give Up (Drop It). Only the builder answers it.
   const unproven =
-    '10db couldn\'t prove "The greeting names the user" on Greet by name after 3 attempts';
+    'Landed, but "The greeting names the user" on Greet by name is unproven after 3 attempts';
   execFileSync(
     'pnpm',
     [

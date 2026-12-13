@@ -36,6 +36,7 @@ import {
   OutOfMovesKind,
   outOfMovesFields,
   stampFile,
+  UnprovenWhy,
 } from '../src/inbox';
 
 /**
@@ -133,6 +134,7 @@ if (seed.repeated) {
     batchId: null,
     workstreamId: null,
     subject: seed.title,
+    unproven: { why: UnprovenWhy.RoundsSpent, attempts: unproven.attempts },
   });
   const attempts = String(unproven.attempts);
   store.write((ctx) =>
@@ -146,7 +148,7 @@ if (seed.repeated) {
       title: seed.title,
       brief,
       body: [
-        `10db filed fix tasks for these checks, and they are still unproven after ${attempts} attempts:`,
+        `The change is landed. 10db filed fix tasks for these checks, and they are still unproven after ${attempts} attempts:`,
         ...unproven.criteria.map((c) => `- ${c}`),
       ].join('\n'),
       options,

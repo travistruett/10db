@@ -20,12 +20,12 @@ import {
   CAUSE_SYMPTOMS,
   causeSymptomsOf,
   SymptomKind,
-  withCauseOptions,
   withHoldingUp,
   withOnlySymptoms,
   withSymptom,
 } from './cause-detail';
 import { openFailedCardFor } from './failed-card';
+import { failedCardChoices, LATER_CHOICE } from './failed-card-choices';
 import { attachToGateCrashCause, lookupCrash, openGateCrashCause } from './gate-crash-cause';
 import { postNotice } from './notice';
 
@@ -136,8 +136,7 @@ export function causeFor(
   const detail: Record<string, Json> = { ...card.detail, [CAUSE_SYMPTOMS]: symptoms };
   updateInboxItem(ctx, card.id, {
     body: withHoldingUp(card.body, detail),
-    options: plan.answers ? withCauseOptions(card.options, detail) : card.options,
-    detail,
+    ...(plan.answers ? failedCardChoices(card.options, detail) : { detail }),
   });
   if (plan.isNew)
     postNotice(ctx, {
@@ -172,14 +171,15 @@ export function pruneCause(
   const held = causeSymptomsOf(card.detail);
   if (held === null) return;
   const left = withOnlySymptoms(held, waitingKeys);
-  if (left !== null && left.keys.length === held.keys.length) return;
+  const same = left !== null && left.keys.length === held.keys.length;
+  // A stored card can still offer Later beside waiting tasks: it is settled even when nothing changed.
+  if (same && !(answers && card.options.some((o) => o.label === LATER_CHOICE))) return;
   const rest = Object.fromEntries(
     Object.entries(card.detail ?? {}).filter(([key]) => key !== CAUSE_SYMPTOMS),
   );
   const detail: Record<string, Json> = left === null ? rest : { ...rest, [CAUSE_SYMPTOMS]: left };
   updateInboxItem(ctx, card.id, {
     body: withHoldingUp(card.body, detail),
-    options: answers ? withCauseOptions(card.options, detail) : card.options,
-    detail,
+    ...(answers ? failedCardChoices(card.options, detail) : { detail }),
   });
 }

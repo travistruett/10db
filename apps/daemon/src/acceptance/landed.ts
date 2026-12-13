@@ -43,7 +43,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import type { OutOfMovesMoves } from '../inbox';
+import { UnprovenWhy, type OutOfMovesMoves } from '../inbox';
 import { acceptedCriteria } from './card';
 import { tryItStep } from './hands';
 import { unprovenResults } from './read';
@@ -232,8 +232,8 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       attempts: fixRoundOf(ctx.tx, task.id),
       why:
         untimed.length === 0 && everyResult.every((r) => owned(r.criterion))
-          ? 'measured'
-          : 'open_at_landing',
+          ? UnprovenWhy.Measured
+          : UnprovenWhy.OpenAtLanding,
       foldKey: key,
     });
     return { ...NOTHING, steps, cards: 1 };
@@ -256,7 +256,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       taskTitle: task.title,
       results,
       attempts: follow.round,
-      why: 'fix_cancelled',
+      why: follow.taskId === null ? UnprovenWhy.FixMissing : UnprovenWhy.FixCancelled,
     });
     return { ...NOTHING, steps, cards: 1 };
   }
@@ -281,10 +281,19 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     projectId: row.projectId,
     taskTitle: task.title,
     results,
-    attempts: round,
-    why: 'rounds_spent',
+    attempts: landedAttemptsOf(ctx.tx, task.id),
+    why: UnprovenWhy.RoundsSpent,
   });
   return { ...NOTHING, steps, cards: 1 };
+}
+
+/**
+ * The runs that tried the chain's checks: the task that started it and each fix task still on record. A cancelled
+ * fix's record is replaced by the one filed after it, so it never counts; the fix round, which keeps counting
+ * cancelled fixes for the budget, can say more.
+ */
+function landedAttemptsOf(db: DbReader, taskId: TaskId): number {
+  return 1 + followUpChainOf(db, taskId).filter((id) => sourceRunOfFixTask(db, id) !== null).length;
 }
 
 /**

@@ -58,7 +58,9 @@
     the count and never restarts it. The Out of moves card lists each check with what was found (`foundNote`).
   - At the limit, or when the fix task was cancelled or its row is gone, `raiseUnprovenOutOfMoves` raises one Out of
     moves card (`OutOfMovesKind.Unproven`, fold key `unproven:<run>:<round>`, counted over every state) so it is never
-    raised twice and never silent. Its answers (`createUnprovenMoves`): More and Change each file one fix task, with no
+    raised twice and never silent. Its words follow `UnprovenWhy` (`inbox/out-of-moves-card.ts`): each says the change
+    landed, only a spent budget names a count of attempts, and a cancelled or missing fix task is told as that, never
+    as attempts that ran and failed. Its answers (`createUnprovenMoves`): More and Change each file one fix task, with no
     limit, since only the builder's answer reaches them, and count it as the next round, so a second cancelled fix
     raises one new card; Drop takes the open criteria off every task of the chain (`followUpChainOf`).
 
