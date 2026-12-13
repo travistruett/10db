@@ -58,6 +58,7 @@
   storage state and fixed time; a start that is not `clean` ends it `NotLoaded`, an `elsewhere` one flagged so the service signs in
   again) and run by `runSteps` under 20 s for the steps and 5 s an action. Each step finds one element by role, label, text or
   test id (never CSS: none is `NoMatch`, several `ManyMatched`), acts, settles up to 3 s, must land on a `keptRoute` page area
+  (the wait for the element and the action share the step's 5 s: a dev server can draw the next page's control seconds late)
   (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
   paths on any page with links; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on
   first visit), not an action's 5 s, within the story's 20 s.
