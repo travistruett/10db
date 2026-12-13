@@ -751,6 +751,168 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     }
   });
 
+  // Value: protects=a paid eval bills the project the caller named by ID; fails_when=eval-run takes a name,
+  // a shared or ID-shaped name picks a project by listing order, or a refused preview or raised cap still
+  // starts; why_new=escaped bug: `eval-run same suite` started the first of two projects named same;
+  // no_claim=the daemon's own preview and cap checks.
+  it('starts a paid eval only for an exact project ID, and reads a name only one project has', async () => {
+    const idOf = (n: number) => `prj_01a00000-0000-7000-8000-00000000000${String(n)}`;
+    const first = idOf(1);
+    const second = idOf(2);
+    const solo = idOf(3);
+    const shadow = idOf(4);
+    const impostor = idOf(5);
+    const stale = idOf(9);
+    const rowOf = (id: string, name: string, folder: string) => ({
+      ...projectRow(id, name),
+      repoPath: `/Users/someone/${folder}`,
+      appUrl: null,
+    });
+    // `shadow` is named as solo's ID, and `impostor` as the ID of a project that is gone.
+    const projects = [
+      rowOf(first, 'same', 'one'),
+      rowOf(second, 'same', 'two'),
+      rowOf(shadow, solo, 'shadow'),
+      rowOf(solo, 'solo', 'solo'),
+      rowOf(impostor, stale, 'impostor'),
+    ];
+    let refusal: string | null = null;
+    const app = await fakeApp((call, response) => {
+      const projectId = /\/projects\/([^/]+)\//.exec(call)?.[1];
+      const answers: [RegExp, () => unknown][] = [
+        [/^GET \/projects$/, () => projects],
+        [
+          /\/suite\/live$/,
+          () => ({
+            suiteKey: 'suite',
+            suiteLabel: null,
+            command: 'true',
+            stopCommand: null,
+            docker: false,
+            hosts: [],
+            envFiles: [],
+            loopback: false,
+            loopbackAsked: false,
+            timeoutMinutes: 10,
+            models: null,
+            lastRunCostUsd: null,
+            previewHash: `hash-of-${projectId ?? ''}`,
+            refusal,
+            running: null,
+          }),
+        ],
+        [
+          /\/live\/billing$/,
+          () => ({
+            accounts: [],
+            provider: null,
+            keyEnv: null,
+            keyFile: null,
+            payKinds: [],
+            accountId: null,
+            estimateUsd: 1,
+            defaultCapUsd: 5,
+            keyLimitUsd: null,
+            keyLimitRemainingUsd: null,
+          }),
+        ],
+        [
+          /^POST .*\/live\/runs$/,
+          () => ({
+            id: 'elr_01a00000-0000-7000-8000-000000000001',
+            projectId,
+            suiteKey: 'suite',
+            state: 'running',
+            startedAt: '2026-12-13T00:00:00.000Z',
+            endedAt: null,
+            exitCode: null,
+            tail: '',
+            costShownUsd: null,
+            stopRan: false,
+            stopping: false,
+            accountId: null,
+            accountLabel: 'Fictional',
+            spend: 'live',
+            capUsd: 5,
+            spentUsd: null,
+          }),
+        ],
+        [/\/live\/runs$/, () => []],
+      ];
+      response.end(JSON.stringify(answers.find(([route]) => route.test(call))?.[1]() ?? []));
+    });
+    const sent = () => app.calls.map((c) => c.url);
+    const run = async (...args: string[]) => {
+      app.calls.length = 0;
+      return app.cli(...args);
+    };
+    /** Refused after the one listing, so nothing reached a project; what it said. */
+    const refused = async (...args: string[]) => {
+      const ran = await run(...args);
+      expect({ args, code: ran.code, stdout: ran.stdout, sent: sent() }).toEqual({
+        args,
+        code: 1,
+        stdout: '',
+        sent: ['GET /projects'],
+      });
+      return ran.stderr;
+    };
+    const live = `/projects/${second}/evals/suite/live`;
+    try {
+      // A shared name, a unique one and a stale ID that is now a name: none starts a paid run.
+      for (const listing of ['as listed', 'reversed']) {
+        for (const ref of ['same', 'solo', stale]) {
+          const said = await refused('eval-run', ref, 'suite');
+          expect({ listing, ref, named: said.includes(second) }).toMatchObject({ named: true });
+        }
+        projects.reverse();
+      }
+
+      expect((await run('eval-run', second, 'suite')).code).toBe(0);
+      expect(sent()).toEqual([
+        'GET /projects',
+        `GET ${live}`,
+        `GET ${live}/billing`,
+        `POST ${live}/runs`,
+      ]);
+      expect(app.calls.at(-1)?.body).toBe(JSON.stringify({ previewHash: `hash-of-${second}` }));
+
+      expect((await run('eval-run', second, 'suite', '--cap', '6')).code).toBe(1);
+      expect(sent()).toEqual(['GET /projects', `GET ${live}`, `GET ${live}/billing`]);
+      refusal = 'busy';
+      expect((await run('eval-run', second, 'suite')).code).toBe(1);
+      expect(sent()).toEqual(['GET /projects', `GET ${live}`]);
+
+      // Reads take names, but never pick between two, nor read an ID that is gone as a name.
+      for (const read of [
+        'eval-runs',
+        'batches',
+        'goals',
+        'project',
+        'overview',
+        'pages',
+        'inbox --project',
+        'workstreams --project',
+      ]) {
+        const words = read.split(' ');
+        const shared = await refused(...words, 'same');
+        expect(shared).toContain(first);
+        expect(shared).toContain(second);
+        expect(await refused(...words, stale)).toContain(`No project ${stale}`);
+      }
+      for (const [ref, id] of [
+        [solo, solo],
+        ['solo', solo],
+        [second, second],
+      ] as const) {
+        expect((await run('eval-runs', ref)).code).toBe(0);
+        expect(sent()).toEqual(['GET /projects', `GET /projects/${id}/evals/live/runs`]);
+      }
+    } finally {
+      app.close();
+    }
+  });
+
   // Value: protects=a name the CLI lacks fails loudly; fails_when=an Object property name such as
   // `constructor` runs and exits 0, or unknown help exits 0; why_new=escaped bug: the registry lookup
   // accepted inherited names; no_claim=a known command's own argument errors.

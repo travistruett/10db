@@ -5,7 +5,7 @@ import { workstreamId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { clean } from './local-paths';
 import { machineOf, readHolds } from './machine-status';
-import { projectByRef } from './project-ref';
+import { onlyProjectByRef } from './project-ref';
 import { REVIEW_LIMITS, reviewOf } from './run-review';
 
 const GB = 1024 ** 3;
@@ -54,7 +54,7 @@ export async function workstreamsCommand(
       i += 1;
     } else throw new TendbError(`usage: ${WORKSTREAMS_USAGE}`);
   }
-  const project = projectRef === undefined ? null : await projectByRef(deps, projectRef);
+  const project = projectRef === undefined ? null : await onlyProjectByRef(deps, projectRef);
   // Active runs by default; --all adds the run list's finished ones, in its own window.
   const runs = await call(
     deps,
@@ -150,7 +150,7 @@ export async function workstreamCommand(args: readonly string[], deps: CommandDe
 export async function batchesCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const [ref] = args;
   if (!ref) throw new TendbError(`usage: ${usageOf('batches')}`);
-  const project = await projectByRef(deps, ref);
+  const project = await onlyProjectByRef(deps, ref);
   const batches = await call(deps, 'GET', `/projects/${project.id}/batches`, z.array(BatchView));
   if (batches.length === 0) deps.out(`${project.name} has no batches in view.`);
   for (const b of batches) {
