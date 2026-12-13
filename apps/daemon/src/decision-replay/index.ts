@@ -1,1 +1,1 @@
-export { createDecisionReplay, type DecisionReplay, type DecisionReplayDeps } from './replay';
+export { createDecisionReplay, type DecisionReplay } from './replay';
