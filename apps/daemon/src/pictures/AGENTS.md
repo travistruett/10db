@@ -142,23 +142,21 @@
   `siteStands` all key on the request's `passId`, so a pass page never falls back to the shared app (`copyOfPass`:
   the copy `ready`, with its folder and `appUrl`); one whose copy is not ready takes none, and `siteStands`
   holds only while the copy stays ready at that address. A closing pass's afters are taken in its copy, which
-  stands until the close ends; the retire drops (`dropPass`) any such capture still
-  queued and aborts the one running, waiting for it at most 15 s, before it removes the copy. The Preview window's sign-in (`signInForPreview`) signs
+  stands until the close ends; the retire drops (`dropPass`) a queued one
+  and aborts a running one, waiting at most 15 s, before it removes the copy. The Preview window (`signInForPreview`) signs
   in at the live pass's copy, under its own storage state. `laneSignIn` hands a QA lane the shared app's state,
-  cut to the app's host cookies and origin (`cutToApp`); when none is kept it runs the dev login once per
-  project, shared by every lane. Its problems are a closed set (`laneSignInProblem`), and the shared app's dev
-  logins (`signInOnce` with no copy site) run one at a time under a lock held only inside `signInOnce`.
-  `laneCopySignIn` signs a non-pass QA lane in to its held copy's app with the copy's saved dev login
-  (`copySignInCommand`), through `exchangeLogin`: it writes no storage state, records no run or outcome, and
-  touches no shared state; it refuses a copy no longer the task's (`COPY_GONE_PROBLEM`), and a project change
-  to that command aborts it, or discards its answer at settle. The dev login's transient 0600 output file is
-  still made under the browser folder and deleted when it ends. A shot at an origin `devUiOrigins`
+  cut to the app's host cookies and origin (`cutToApp`), running the dev login once per project when none is
+  kept. Its problems are a closed set (`laneSignInProblem`); shared-app dev logins (`signInOnce`, no copy
+  site) run one at a time under a lock inside `signInOnce`.
+  `laneCopySignIn` (a non-pass QA lane's held copy, `lane-browser/AGENTS.md`) runs `copySignInCommand` through
+  `exchangeLogin`, writing and recording nothing; a gone copy is refused, and a changed command aborts it or
+  discards its answer. A shot at an origin `devUiOrigins`
   (`screens/dev-ui-origins.ts`) names, 10db's own UI in a pass copy included, is handed the daemon's connection
   and may read it; the daemon's CORS check and `/health` read the same set at each request, and a closed pass's
   or another project's copy is never in it.
 - A separate copy's own app (`decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`): a project whose
   copies serve an app turns on Copies Run Their Own App (`copiesRunApp`), and its `appStartCommand` then runs in
-  copies too (`copyStartCommand`, the one reader every copy path uses). `resolveSite` (`pictures.ts`) gives every picture of a
+  copies too (`copyStartCommand`, every copy path's one reader). `resolveSite` (`pictures.ts`) gives every picture of a
   task whose copy stands, a copy task's before included, (`copyOfTask`, `copy-task.ts`: local or pull-request, not landed or retired, with a
   worktree) the copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
   the copy's id, for at most 20 minutes (a start may rebuild a template; a timeout names its last line), its log kept as the dev login's is, and `copyAppAddress`
@@ -168,13 +166,13 @@
   `sandbox/command-env.ts`), so one command runs in both. The dev login
   runs in the copy's folder with `TENDB_PLACE`, `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; `sandbox/env-allowlist.ts` lets `TENDB_APP_URL` through), and its state is
   `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
-  since a localhost cookie is shared by every port, and a changed start command or copy switch forgets them too. A pass's copy also opens its tracked env files to the command (`runCopyApp`'s `app`); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
+  since every port shares a localhost cookie, and a changed start command or copy switch forgets them too. A pass's copy also opens its tracked env files to the command (`runCopyApp`'s `app`); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
-  a command that fails logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
+  a failing command logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
   pull-request copy never does (`holdCopy`;
   `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`). `SiteMiss` words every
   outward miss; a pull-request after short of memory waits once (`roomRetries`,
-  `decisions/2026-12-12-an-after-short-of-memory-waits-once-outside-the-capture-queue.md`). A copy task keeps one after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
+  `decisions/2026-12-12-an-after-short-of-memory-waits-once-outside-the-capture-queue.md`). A copy task keeps one after: a second capture does nothing. `shootNow` takes the task's id (`check_design` passes
   it), shoots a copy task in its copy's app, and holds no preview for it. Given
   `appUrl` (a worktree's own preview, from `check_design`), it shoots there with the project's shared sign-in and
   holds, starts and copies nothing; it refuses the daemon's own port.
