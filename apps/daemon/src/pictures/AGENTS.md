@@ -206,7 +206,9 @@
   could show (contracts' `page-routes.ts` `isUnshownFile`: not only tests, specs, Markdown or `.github`; the runner's
   forced QA reads the same rule) takes the page areas the task names, in the task's order, at most four; reported routes add
   to either. One after takes at most `AFTER_ROUTES_MAX` (8) routes, reported ones first, so a copy's app
-  answers them all inside its teardown's wait. With no changed file, or none git
+  answers them all inside its teardown's wait. The choice is contracts' `picture-selection.ts`
+  (`selectPictureRoutes`, and `keptReportedRoutes` for what was reported), which the skill's `pages --preview`
+  also calls: change the rule there, never in one of the two. With no changed file, or none git
   could list, only the reported routes are taken. So `askAfter` asks every task outside a pass that
   `afterMayFollowChange` (Your folder or a pictured copy, a project with a routed page area) and the capture
   decides; `outlook` answers `wait` for a queued after only when the task names a page, so nothing waits on a

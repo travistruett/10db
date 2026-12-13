@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isAbsolute, matchesGlob } from 'node:path';
+import { matchesGlob } from 'node:path';
 import {
   AppUrl,
   AreaDef,
@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
+import { loads, previewOf } from './pages-preview';
 import { readJson } from './read-json';
 
 const USAGE = usageOf('pages');
@@ -70,13 +71,26 @@ interface Request {
   readonly routes: readonly string[];
   readonly propose: string | null;
   readonly expect: string | null;
+  readonly preview: boolean;
+  /** The areas a previewed task names, in its order. */
+  readonly areas: readonly string[];
 }
 
-/** A file as the repository names it, which is how an area glob reads it. */
+/**
+ * A file as the repository names it, which is how an area glob reads it. Only its spelling is judged:
+ * a leading `./` is dropped, and anything git would never print is refused rather than normalised.
+ */
 function repoPath(given: string): string {
-  if (isAbsolute(given))
-    throw new TendbError(`--file takes a path relative to the repository, not ${given}`);
-  return given.replace(/^(\.\/)+/, '');
+  const path = given.replace(/^(\.\/)+/, '');
+  if (
+    /^[A-Za-z]:\//.test(path) ||
+    /[\\\p{Cc}]/u.test(path) ||
+    path.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')
+  )
+    throw new TendbError(
+      `--file takes a path inside the repository as git prints it (relative, parts joined by /, none empty, . or ..), not ${JSON.stringify(given)}`,
+    );
+  return path;
 }
 
 function requestOf(args: readonly string[]): Request {
@@ -86,6 +100,8 @@ function requestOf(args: readonly string[]): Request {
   const routes: string[] = [];
   let propose: string | null = null;
   let expect: string | null = null;
+  let preview = false;
+  const areas: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? '';
     if (!arg.startsWith('--')) {
@@ -93,17 +109,33 @@ function requestOf(args: readonly string[]): Request {
       ref = arg;
       continue;
     }
+    if (arg === '--preview') {
+      if (preview) throw usage;
+      preview = true;
+      continue;
+    }
     const value = args[i + 1];
     if (value === undefined || value.startsWith('--')) throw usage;
     i += 1;
     if (arg === '--file') files.push(repoPath(value));
     else if (arg === '--route') routes.push(value);
+    else if (arg === '--area') areas.push(areaName(value, areas));
     else if (arg === '--propose' && propose === null) propose = value;
     else if (arg === '--expect' && expect === null) expect = value;
     else throw usage;
   }
   if (!ref) throw usage;
-  return { ref, files, routes, propose, expect };
+  if (areas.length > 0 && !preview) throw new TendbError(`--area takes --preview: ${USAGE}`);
+  return { ref, files, routes, propose, expect, preview, areas };
+}
+
+function areaName(given: string, before: readonly string[]): string {
+  if (!AreaName.safeParse(given).success)
+    throw new TendbError(
+      `--area takes an area's name; ${JSON.stringify(given)} is not an area name`,
+    );
+  if (before.includes(given)) throw new TendbError(`--area ${given} is given twice`);
+  return given;
 }
 
 /** The one project with this id or, failing that, this name; names are not unique. */
@@ -157,8 +189,6 @@ function withProposal(deps: CommandDeps, file: string, areas: readonly AreaDef[]
   return { areas: merged, proposal: { page, replaces, saved: false, saveStep: SAVE_STEP } };
 }
 
-const loads = (area: AreaDef): boolean => area.route !== undefined && pageRouteLoads(area.route);
-
 function fileReport(appUrl: PagesProject['appUrl'], areas: readonly AreaDef[], path: string) {
   const covering = areas.filter((a) => a.globs.some((g) => covers(path, g)));
   const named = (role: AreaRole) => covering.filter((a) => a.role === role).map((a) => a.name);
@@ -209,6 +239,9 @@ export async function pagesCommand(args: readonly string[], deps: CommandDeps): 
   const proposed =
     request.propose === null ? null : withProposal(deps, request.propose, project.areas);
   const areas = proposed?.areas ?? project.areas;
+  const unknown = request.areas.find((name) => !areas.some((a) => a.name === name));
+  if (unknown !== undefined)
+    throw new TendbError(`No area ${unknown}. Areas: ${areas.map((a) => a.name).join(', ')}`);
   const out = {
     project: { id: project.id, name: project.name },
     settingsDigest: digest,
@@ -237,6 +270,18 @@ export async function pagesCommand(args: readonly string[], deps: CommandDeps): 
       ? { routes: request.routes.map((r) => routeReport(project.appUrl, areas, r)) }
       : {}),
     ...(proposed ? { proposal: proposed.proposal } : {}),
+    ...(request.preview
+      ? {
+          preview: previewOf({
+            appUrl: project.appUrl,
+            areas,
+            taskAreas: request.areas,
+            files: request.files,
+            routes: request.routes,
+            covers,
+          }),
+        }
+      : {}),
     notes: NOTES,
   };
   deps.out(JSON.stringify(out, null, 2));

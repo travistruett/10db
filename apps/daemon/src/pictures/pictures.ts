@@ -25,7 +25,7 @@ import {
   PictureFormat,
   PassState,
   PassTurnEnding,
-  REPORTED_ROUTES_MAX,
+  keptReportedRoutes,
   PassTurnId,
   ProjectId,
   RehearsalOutcome,
@@ -168,7 +168,7 @@ import {
   taskInPrCopy,
   type TaskCopy,
 } from './copy-task';
-import { keptRoute, pageAreaRoutes } from './kept-route';
+import { pageAreaRoutes } from './kept-route';
 import {
   afterMayFollowChange,
   pageRoute,
@@ -1617,8 +1617,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
               ? listTaskPageReports(db, { taskId: task.id, workstreamId: task.workstreamId })
               : [];
     const areaRoutes = pageAreaRoutes(getProject(db, task.projectId).areas);
-    const kept = rows.flatMap((r) => keptRoute(areaRoutes, r.route) ?? []);
-    return [...new Set(kept)].slice(0, REPORTED_ROUTES_MAX);
+    return keptReportedRoutes(
+      areaRoutes,
+      rows.map((r) => r.route),
+    );
   }
 
   function askAfter(task: TaskDto, passId: PassId | null): void {

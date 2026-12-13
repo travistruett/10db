@@ -149,7 +149,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     expect(named('pages')).toMatchObject({
       effect: 'read',
       usage:
-        'pages <projectId|name> [--file <path>]... [--route <route>]... [--propose <page.json>] [--expect <digest>]',
+        'pages <projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]',
     });
     expect(named('inbox')).toMatchObject({ effect: 'read', aliases: ['inbox-item'] });
     expect(named('inbox-item')).toMatchObject({ aliasOf: 'inbox', usage: 'inbox-item <inboxId>' });
@@ -170,7 +170,13 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     const pages = await ok('help', 'pages');
     expect(await ok('pages', '--help')).toBe(pages);
     expect(pages).toContain(`usage: node tendb.mjs ${named('pages')?.usage ?? ''}\n`);
-    for (const flag of ['--file <path>', '--route <route>', '--propose <page.json>'])
+    for (const flag of [
+      '--file <path>',
+      '--route <route>',
+      '--preview',
+      '--area <name>',
+      '--propose <page.json>',
+    ])
       expect(pages).toContain(flag);
     expect(await ok('help', 'inbox-item')).toContain('usage: node tendb.mjs inbox-item <inboxId>');
     expect(await ok('help', 'status')).toContain('usage: node tendb.mjs status [--json]\n');
