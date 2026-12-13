@@ -27,7 +27,8 @@ What the destinations post:
 
 - QA says nothing changed: no picture anywhere. The line says so, and names the routes where 10db's comparison
   differs.
-- QA says no story can show it, and none was replayed: the line says the replay was waived.
+- QA says no story can show it, and none was replayed: the line says QA waived the replay and that the QA step
+  summary says why. It does not repeat QA's reason or say the change cannot be shown.
 - A finished task's Slack post and Linear comment: a route with no before is pictured only by its replayed
   story's GIF. Without one it is "Not pictured, with no before and no verified replay", with why. This replaces
   the lone readiness-checked after of the 2026-12-12 before-and-after record.
