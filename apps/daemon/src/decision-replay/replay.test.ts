@@ -11,6 +11,7 @@ import {
   type DecisionModelDto,
 } from '@10db/contracts';
 import {
+  clearJudgeCallInputsBefore,
   createTestStore,
   insertAccount,
   insertInboxItem,
@@ -23,18 +24,21 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore, type StateStore } from '../events';
+import { inputKeptSince } from '../judge';
 import { silentLogger } from '../log';
 import { createDecisionReplay } from './replay';
 
 // Value: protects=a replay sends logged text only to ticked makers, only on the Decisions account, only for calls with a known outcome, and never past the shown estimate; fails_when=another account or an unticked maker receives task text, an unscorable call is sent, or the run outspends its cap; why_new=core: it sends task text out and bills the builder; no_claim=OpenRouter answers these requests
 
 const WAIT_MS = 20_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 let store: Store;
 let close: () => void;
 let state: StateStore;
 let sent: { readonly model: string; readonly state: string; readonly auth: string }[];
 let reportsCost: boolean;
+let onSend: () => void;
 
 const model = (id: string, maker: string): DecisionModelDto => ({
   id,
@@ -99,10 +103,10 @@ function routed(text: string, then: 'rerouted' | 'answered' | 'open'): void {
   });
 }
 
-function replay() {
+function replay(clock = new ManualClock()) {
   return createDecisionReplay({
     state,
-    clock: new ManualClock(),
+    clock,
     off: false,
     logger: silentLogger,
     models: {
@@ -126,6 +130,7 @@ function replay() {
       };
       const auth = new Headers(init?.headers).get('Authorization') ?? '';
       sent.push({ model: body.model, state: body.state, auth });
+      onSend();
       return Promise.resolve(
         Response.json({
           model: body.model,
@@ -142,6 +147,7 @@ beforeEach(() => {
   state = createStateStore(store, createEventBus());
   sent = [];
   reportsCost = true;
+  onSend = () => undefined;
 });
 afterEach(() => {
   close();
@@ -221,4 +227,52 @@ it('sends nothing when Decisions run on another kind of account, though an OpenR
     name: 'ConflictError',
   });
   expect(sent).toEqual([]);
+});
+
+it('previews, picks and sends only input from the last seven days at each read, whenever the log was last pruned', async () => {
+  close();
+  const clock = new ManualClock(new Date('2026-10-06T10:00:00.000Z'));
+  ({ store, close } = createTestStore(() => clock.now()));
+  state = createStateStore(store, createEventBus());
+  const decisions = account(AccountKind.OpenRouter, 'decisions');
+  state.write((ctx) => patchJudgeConfig(ctx, { accountId: decisions }));
+  routed('edge card', 'answered');
+  clock.advance(60_000);
+  routed('old card', 'answered');
+  clock.advance(6 * DAY_MS - 60_000);
+  routed('fresh card', 'answered');
+  const service = replay(clock);
+  const asked = { decision: ReplayDecision.QuestionRoute, limit: 50 } as const;
+
+  // The sweep clears what is older than seven days; a call made exactly seven days ago stays, on both sides.
+  clock.advance(DAY_MS);
+  state.write((ctx) => clearJudgeCallInputsBefore(ctx, inputKeptSince(clock.now()), 50));
+  expect(await service.preview(asked)).toMatchObject({ known: 3 });
+
+  // Past seven days but not yet pruned: not counted.
+  clock.advance(55_000);
+  expect(await service.preview(asked)).toMatchObject({ known: 2 });
+
+  // The old card is picked, then ages out while the first call is answered: no model is sent it.
+  let first = true;
+  onSend = () => {
+    if (first) clock.advance(10_000);
+    first = false;
+  };
+  await service.start({ ...asked, makers: ['TypeSafe', 'Other'], maxUsd: 1 });
+  await vi.waitFor(() => {
+    expect(service.list().running).toBeNull();
+  }, WAIT_MS);
+  expect(sent.map((s) => [s.model, s.state]).toSorted()).toEqual([
+    ['other/one', 'fresh card'],
+    ['typesafe/jev', 'fresh card'],
+  ]);
+  expect(service.list().results).toMatchObject([
+    { sent: 1, answered: 1 },
+    { sent: 1, answered: 1 },
+  ]);
+
+  // Half a day later the daily sweep hasn't run again, and the old card is still out.
+  clock.advance(12 * 60 * 60 * 1000 - 65_000);
+  expect(await service.preview(asked)).toMatchObject({ known: 1 });
 });

@@ -9,6 +9,7 @@ import {
   type InboxItemId,
 } from '@10db/contracts';
 import { getInboxItem, listReplayableCalls, type DbReader, type ReplayableCall } from '@10db/db';
+import { inputKeptSince } from '../judge';
 import { shadowTruths } from '../shape';
 import { OPTION_LETTERS, stakeholderOptions } from '../stakeholders';
 import type { Truth } from './score';
@@ -91,7 +92,7 @@ function truthsOf(
 }
 
 export function scorableCalls(db: DbReader, decision: ReplayDecision, now: Date): ScorableCalls {
-  const calls = listReplayableCalls(db, decision);
+  const calls = listReplayableCalls(db, decision, inputKeptSince(now));
   const truthOf = truthsOf(db, decision, calls, now);
   return {
     logged: calls.length,

@@ -54,6 +54,10 @@ import { untilAborted } from './until-aborted';
 export const JUDGE_LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 /** A call keeps its stored input this long; the rest of its row stays for `JUDGE_LOG_RETENTION_MS`. */
 export const JUDGE_INPUT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The oldest creation time whose input is still kept at `now`: retention clears what is older. */
+export const inputKeptSince = (now: Date): string =>
+  new Date(now.getTime() - JUDGE_INPUT_RETENTION_MS).toISOString();
 /** How long a question asked in a session on the project's own account may take: a CLI start is slow. */
 export const SESSION_JUDGE_TIMEOUT_MS = 60_000;
 /** How much later a session's own deadline is than the call's, so the call's timeout is the one logged. */

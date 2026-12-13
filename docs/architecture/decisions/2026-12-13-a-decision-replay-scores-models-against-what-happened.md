@@ -20,7 +20,8 @@ Decisions"), and Settings › Models plots each model's agreement against its co
   it repeats the overridden one, which is wrong; the override doesn't say which of the others was right.
 - **A replay reaches back as far as a call's input is kept**, 7 days
   (`decisions/2026-11-28-the-judge-call-log-keeps-each-calls-input-for-7-days.md`), and only to calls that stored the
-  question as asked. The page names the number of days.
+  question as asked. The page names the number of days. The 7 days are measured at each read and before each send,
+  not from the last prune, which runs only daily.
 - **It runs on the Decisions account only.** When that account isn't OpenRouter, the page says why nothing can be
   replayed and no other OpenRouter account is used.
 - **The builder picks the makers and sees the price first.** Before a run the page names what that decision's calls

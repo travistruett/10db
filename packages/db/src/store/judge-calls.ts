@@ -69,8 +69,24 @@ export interface ReplayableCall {
   readonly subject: InboxItemId | null;
 }
 
-/** The decision's calls that can be asked again, newest first. Input retention bounds how many there are. */
-export function listReplayableCalls(db: DbReader, decision: JudgeDecision): ReplayableCall[] {
+/**
+ * A call that still holds its question and input and was made at or after `keptSince` (an ISO time). The prune
+ * (`clearJudgeCallInputsBefore`) clears what is older than its cutoff, so a call made at that exact instant stays;
+ * it runs only daily, so the time is checked here too.
+ */
+const replayable = (keptSince: string): SQL | undefined =>
+  and(
+    isNotNull(schema.judgeCalls.asked),
+    ne(schema.judgeCalls.state, JUDGE_INPUT_CLEARED),
+    gte(schema.judgeCalls.createdAt, keptSince),
+  );
+
+/** The decision's calls made at or after `keptSince` that can be asked again, newest first. */
+export function listReplayableCalls(
+  db: DbReader,
+  decision: JudgeDecision,
+  keptSince: string,
+): ReplayableCall[] {
   return db
     .select({
       id: schema.judgeCalls.id,
@@ -81,16 +97,21 @@ export function listReplayableCalls(db: DbReader, decision: JudgeDecision): Repl
       subject: schema.judgeCalls.subject,
     })
     .from(schema.judgeCalls)
-    .where(
-      and(
-        eq(schema.judgeCalls.decision, decision),
-        isNotNull(schema.judgeCalls.asked),
-        ne(schema.judgeCalls.state, JUDGE_INPUT_CLEARED),
-      ),
-    )
+    .where(and(eq(schema.judgeCalls.decision, decision), replayable(keptSince)))
     .orderBy(desc(schema.judgeCalls.createdAt), desc(schema.judgeCalls.id))
     .all()
     .flatMap((row) => (row.asked === null ? [] : [{ ...row, asked: row.asked }]));
+}
+
+/** Whether the call can still be asked again: checked before each send, since time passes during a run. */
+export function isReplayable(db: DbReader, id: JudgeCallId, keptSince: string): boolean {
+  return (
+    db
+      .select({ id: schema.judgeCalls.id })
+      .from(schema.judgeCalls)
+      .where(and(eq(schema.judgeCalls.id, id), replayable(keptSince)))
+      .get() !== undefined
+  );
 }
 
 /** The builder chose other people than 10db routed this item's question to: that routing was wrong. */

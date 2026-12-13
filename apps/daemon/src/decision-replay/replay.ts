@@ -15,6 +15,7 @@ import {
 import {
   findAccountRow,
   getJudgeConfig,
+  isReplayable,
   listJudgeReplays,
   saveJudgeReplay,
   type JudgeReplayRow,
@@ -23,6 +24,7 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import {
   askModel,
+  inputKeptSince,
   JUDGE_INPUT_RETENTION_MS,
   ModelApi,
   type DecisionModelList,
@@ -200,6 +202,8 @@ export function createDecisionReplay(deps: DecisionReplayDeps): DecisionReplay {
     const found = { sent: 0, answered: 0, scored: 0, agreed: 0 };
     const measured = { costUsd: 0, costed: 0, latencyMs: 0 };
     for (const call of r.calls) {
+      // A later model may be asked long after the calls were picked, and the prune runs only daily.
+      if (!isReplayable(deps.state.db, call.id, inputKeptSince(deps.clock.now()))) continue;
       const bound = callBoundUsd(call, model);
       if (r.spent + r.reserved + bound > r.maxUsd * ROUNDING) break;
       // Moving Decisions to another account ends the run: the key held is no longer the one the builder chose.
@@ -284,7 +288,9 @@ export function createDecisionReplay(deps: DecisionReplayDeps): DecisionReplay {
         if (!on.ok) throw new ConflictError(on.why);
         const { calls } = sample(decision, limit);
         if (calls.length === 0)
-          throw new ConflictError('No logged decision of this kind has a known outcome yet');
+          throw new ConflictError(
+            `No logged decision of this kind from the last ${String(JUDGE_INPUT_RETENTION_MS / DAY_MS)} days has a known outcome`,
+          );
         const ticked = new Set(makers);
         const models = (await askable(decision)).filter((m) => ticked.has(m.maker));
         if (models.length === 0) throw new InvalidError('None of those makers has a model to ask');
