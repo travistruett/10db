@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -149,7 +149,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     expect(named('pages')).toMatchObject({
       effect: 'read',
       usage:
-        'pages <projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]',
+        'pages <projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]... | --preview --task <taskId>] [--propose <page.json>] [--expect <digest>]',
     });
     expect(named('inbox')).toMatchObject({ effect: 'read', aliases: ['inbox-item'] });
     expect(named('inbox-item')).toMatchObject({ aliasOf: 'inbox', usage: 'inbox-item <inboxId>' });
@@ -175,6 +175,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
       '--route <route>',
       '--preview',
       '--area <name>',
+      '--task <taskId>',
       '--propose <page.json>',
     ])
       expect(pages).toContain(flag);
@@ -743,17 +744,35 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
         ['--wait', run],
         ['ws_1', '--wait'],
         [run.toUpperCase(), '--wait'],
+        [run, '--implementations'],
+        [run, '--implementation', '--implementation'],
+        [run, '--implementation', '--wait'],
+        [run, '--review', '--implementation'],
+        [run, '--implementation', 'extra'],
+        ['--implementation'],
+        ['--implementation', run],
+        ['ws_1', '--implementation'],
+        [run, '--review-notes'],
+        [run, '--review-note', '--review-note'],
+        [run, '--review-note', '--review'],
+        [run, '--review', '--review-note'],
+        [run, '--review-note', 'extra'],
+        ['--review-note', run],
+        ['ws_1', '--review-note'],
       ]) {
         const ran = await cli('workstream', ...args);
         expect({ args, code: ran.code, stdout: ran.stdout }).toEqual({ args, code: 1, stdout: '' });
-        expect(ran.stderr).toContain('usage: workstream <workstreamId> [--review | --wait]');
+        expect(ran.stderr).toContain(
+          'usage: workstream <workstreamId> [--review | --wait | --implementation | --review-note]',
+        );
       }
       const help = await ok('help', 'workstream');
       expect(help).toContain(
-        'usage: node tendb.mjs workstream <workstreamId> [--review | --wait]\n',
+        'usage: node tendb.mjs workstream <workstreamId> [--review | --wait | --implementation | --review-note]\n',
       );
-      expect(help).toContain('--wait');
-      for (const flag of ['--review', '--wait'])
+      const flags = ['--review', '--wait', '--implementation', '--review-note'];
+      for (const flag of flags) expect(help).toContain(flag);
+      for (const flag of flags)
         expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain(
           `workstream <workstreamId> ${flag}`,
         );
@@ -920,6 +939,189 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
         expect((await run('eval-runs', ref)).code).toBe(0);
         expect(sent()).toEqual(['GET /projects', `GET /projects/${id}/evals/live/runs`]);
       }
+    } finally {
+      app.close();
+    }
+  });
+
+  // Value: protects=an unattended harness reads tasks only of the one project its folder is; fails_when=a
+  // strict context reads another project, picks between two or prints on a refusal, or a mistyped read line
+  // calls the app; why_new=permissions core and escaped bug: --cdw, a bare --cwd and extra words silently
+  // read every project; no_claim=the daemon's own answers.
+  it('reads only the one project a strict context matches, and refuses a mistyped read line', async () => {
+    const base = mkdtempSync(join(root, 'repos-'));
+    const env = { ...process.env, HOME: home };
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, env, stdio: 'ignore' });
+    const repoAt = (...parts: string[]): string => {
+      const path = join(base, ...parts);
+      mkdirSync(path, { recursive: true });
+      git(path, 'init', '-q', '-b', 'main');
+      for (const [key, value] of [
+        ['maintenance.auto', 'false'],
+        ['gc.auto', '0'],
+        ['user.name', 'Fictional'],
+        ['user.email', 'fictional@example.invalid'],
+      ] as const)
+        git(path, 'config', key, value);
+      git(path, 'commit', '-q', '--allow-empty', '-m', 'start');
+      return path;
+    };
+    const widgets = repoAt('widgets');
+    const gadgets = repoAt('gadgets');
+    const nested = repoAt('widgets', 'vendor', 'nested');
+    mkdirSync(join(widgets, 'src'));
+    writeFileSync(join(widgets, 'src', 'file.ts'), '');
+    symlinkSync(join(widgets, 'src'), join(base, 'link'));
+    git(widgets, 'worktree', 'add', '-q', '-b', 'side', join(base, 'worktree'));
+    mkdirSync(join(base, 'unmatched'));
+
+    const idOf = (n: number) => `prj_01a00000-0000-7000-8000-00000000000${String(n)}`;
+    const projectAt = (id: string, name: string, repoPath: string) => ({
+      ...projectRow(id, name),
+      repoPath,
+    });
+    const mine = projectAt(idOf(1), 'widgets', widgets);
+    const theirs = projectAt(idOf(2), 'gadgets', gadgets);
+    let projects: unknown = [mine, theirs];
+    const app = await fakeApp((call, response) => {
+      if (call === 'GET /projects') response.end(JSON.stringify(projects));
+      else if (call.endsWith('/goals')) response.end(JSON.stringify({ goals: [] }));
+      else if (call === 'GET /agent-skill') response.end('{"version":null,"appCommit":null}');
+      else response.end('[]');
+    });
+    const { cli, ok } = app;
+    const sent = () => app.calls.map((c) => c.url);
+    const Context = z.looseObject({
+      matched: z.number(),
+      projects: z.array(z.looseObject({ id: z.string() })),
+    });
+    const read = async (...args: string[]) => {
+      app.calls.length = 0;
+      const out = Context.parse(JSON.parse(await ok('context', ...args)));
+      return { matched: out.matched, ids: out.projects.map((p) => p.id), sent: sent() };
+    };
+    const only = (id: string) => ({
+      matched: 1,
+      ids: [id],
+      sent: [
+        'GET /projects',
+        'GET /kinds',
+        'GET /agent-skill',
+        `GET /projects/${id}/goals`,
+        `GET /projects/${id}/tasks`,
+      ],
+    });
+    /** A strict refusal: fixed words, no payload and nothing read but the project list. */
+    const refused = async (dir: string) => {
+      app.calls.length = 0;
+      const ran = await cli('context', '--require-match', '--cwd', dir);
+      expect({ dir, code: ran.code, stdout: ran.stdout, sent: sent() }).toEqual({
+        dir,
+        code: 1,
+        stdout: '',
+        sent: ['GET /projects'],
+      });
+      for (const leak of ['widgets', 'gadgets', 'nested', 'secret', 'prj_', base])
+        expect(ran.stderr).not.toContain(leak);
+      return ran.stderr;
+    };
+    try {
+      for (const dir of [
+        widgets,
+        join(widgets, 'src'),
+        join(base, 'link'),
+        join(base, 'worktree'),
+      ]) {
+        expect(await read('--cwd', dir, '--require-match')).toEqual(only(mine.id));
+        expect(await read('--require-match', '--cwd', dir)).toEqual(only(mine.id));
+      }
+
+      // The example the installed guide gives, run as it reads with a real folder.
+      const guide = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+      const example = /^node \$T (context --cwd <dir> --require-match)\b/m.exec(guide)?.[1];
+      expect(example).toBeDefined();
+      app.calls.length = 0;
+      await ok(...(example ?? '').split(' ').map((word) => (word === '<dir>' ? widgets : word)));
+      expect(sent()).toEqual(only(mine.id).sent);
+      expect(await ok('help', 'context')).toContain(
+        'usage: node tendb.mjs context [--cwd <dir>] [--require-match]\n',
+      );
+
+      const unmatched = join(base, 'unmatched');
+      for (const dir of [unmatched, join(widgets, 'absent'), join(widgets, 'src', 'file.ts')])
+        await refused(dir);
+      // A project inside another's folder: two match, and neither is chosen, whichever is listed first.
+      const inner = projectAt(idOf(3), 'nested', nested);
+      for (const [listed, dir] of [
+        [[mine, inner], nested],
+        [[inner, mine], nested],
+        [[mine, projectAt(idOf(4), 'secret', widgets)], widgets],
+      ] as const) {
+        projects = listed;
+        await refused(dir);
+      }
+      for (const listed of [
+        [{ ...mine, id: 'secret' }, theirs],
+        [{ ...mine, id: 7 }],
+        { secret: widgets },
+      ]) {
+        projects = listed;
+        await refused(widgets);
+      }
+
+      // Without the flag, discovery still lists every project for a folder that is none of them.
+      projects = [mine, theirs];
+      expect(await read('--cwd', unmatched)).toMatchObject({
+        matched: 0,
+        ids: [mine.id, theirs.id],
+      });
+      expect(await read('--cwd', widgets)).toEqual(only(mine.id));
+
+      app.calls.length = 0;
+      const wrong = [];
+      for (const args of [
+        ['context', '--cdw', widgets],
+        ['context', '--cwd'],
+        ['context', '--cwd', ''],
+        ['context', '--cwd', '--require-match'],
+        ['context', '--cwd', widgets, '--cwd', gadgets],
+        ['context', '--require-match', '--require-match'],
+        ['context', widgets],
+        ['context', '--require-match', 'extra'],
+        ['batches'],
+        ['batches', ''],
+        ['batches', '--json'],
+        ['batches', 'widgets', '--json'],
+        ['batches', 'widgets', 'extra'],
+        ['goals'],
+        ['goals', '--json'],
+        ['goals', 'widgets', ''],
+        ['goals', 'widgets', '--json'],
+        ['goals', 'widgets', 'goal_1', 'extra'],
+        ['workstreams', '--all', '--all'],
+        ['workstreams', '--project', 'widgets', '--project', 'gadgets'],
+        ['workstreams', '--project'],
+        ['workstreams', '--project', ''],
+        ['workstreams', '--project', '--all'],
+        ['workstreams', '--project', '-x'],
+        ['workstreams', 'extra'],
+      ]) {
+        const ran = await cli(...args);
+        const usage = `usage: ${args[0] ?? ''} `;
+        if (ran.code !== 1 || ran.stdout !== '' || !ran.stderr.startsWith(usage))
+          wrong.push({ args: args.join(' '), code: ran.code, stderr: ran.stderr });
+      }
+      expect(wrong).toEqual([]);
+      expect(sent()).toEqual([]);
+
+      for (const args of [
+        ['workstreams', '--all', '--project', 'widgets'],
+        ['workstreams', '--project', 'widgets', '--all'],
+        ['batches', 'widgets'],
+        ['goals', 'widgets'],
+      ])
+        await ok(...args);
     } finally {
       app.close();
     }

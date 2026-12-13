@@ -16,15 +16,18 @@ import {
   pagesShowing,
   PathPattern,
   ScreensMatrix,
+  TaskDto,
+  TaskId,
 } from '@10db/contracts';
 import { z } from 'zod';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
-import { TendbError } from './errors';
+import { AppUnreachableError, TendbError } from './errors';
 import { loads, previewOf } from './pages-preview';
 import { projectsNamed } from './project-ref';
 import { readJson } from './read-json';
 import { repoPath } from './repo-path';
+import { readOwnTask } from './task-progress';
 
 const USAGE = usageOf('pages');
 
@@ -58,6 +61,17 @@ const After = {
 } as const;
 type After = (typeof After)[keyof typeof After];
 
+/** All that `--task` reads of a task: nothing else in the answer gets past it. */
+const TaskAreas = TaskDto.pick({ id: true, projectId: true }).extend({
+  areas: z.array(AreaName).refine((names) => new Set(names).size === names.length),
+});
+
+const PREDICTION =
+  "A prediction from current settings and this task's named areas, with the --file and --route given here. It is no record of pictures, changed files, sign-in, whether the task can be pictured or a recorded story: pictures <taskId> shows what was recorded.";
+
+const UNREADABLE_PROJECTS =
+  'The 10db app answered its projects in a form this skill does not read.';
+
 const SAVE_STEP =
   "Nothing is saved. To save this page the builder adds it in the project's Settings › Areas (Add Area: Name, Paths, Kind Page, Route, Label) and saves; the save can still refuse it, for instance when it would remove an area a running task holds.";
 
@@ -76,6 +90,8 @@ interface Request {
   readonly preview: boolean;
   /** The areas a previewed task names, in its order. */
   readonly areas: readonly string[];
+  /** A task whose named areas the preview reads, in place of `areas`. */
+  readonly task: TaskId | null;
 }
 
 function requestOf(args: readonly string[]): Request {
@@ -87,6 +103,7 @@ function requestOf(args: readonly string[]): Request {
   let expect: string | null = null;
   let preview = false;
   const areas: string[] = [];
+  let task: TaskId | null = null;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? '';
     if (!arg.startsWith('--')) {
@@ -107,11 +124,21 @@ function requestOf(args: readonly string[]): Request {
     else if (arg === '--area') areas.push(areaName(value, areas));
     else if (arg === '--propose' && propose === null) propose = value;
     else if (arg === '--expect' && expect === null) expect = value;
+    else if (arg === '--task' && task === null) task = taskId(value);
     else throw usage;
   }
   if (!ref) throw usage;
   if (areas.length > 0 && !preview) throw new TendbError(`--area takes --preview: ${USAGE}`);
-  return { ref, files, routes, propose, expect, preview, areas };
+  if (task !== null && !preview) throw new TendbError(`--task takes --preview: ${USAGE}`);
+  if (task !== null && (areas.length > 0 || propose !== null))
+    throw new TendbError(`--task takes no --area or --propose: ${USAGE}`);
+  return { ref, files, routes, propose, expect, preview, areas, task };
+}
+
+function taskId(given: string): TaskId {
+  const parsed = TaskId.safeParse(given);
+  if (!parsed.success) throw new TendbError("--task takes a task's ID (tsk_…)");
+  return parsed.data;
 }
 
 function areaName(given: string, before: readonly string[]): string {
@@ -141,6 +168,48 @@ async function projectOf(deps: CommandDeps, ref: string): Promise<PagesProject> 
       `"${ref}" names ${String(named.length)} projects: ${listed(named)}. Use the id.`,
     );
   return only;
+}
+
+/**
+ * `projectOf` for `--task`, whose refusals are fixed words: no server's message and no project's name or
+ * ID reaches the output.
+ */
+async function taskProjectOf(deps: CommandDeps, ref: string): Promise<PagesProject> {
+  let raw: unknown;
+  try {
+    raw = await deps.api('GET', '/projects');
+  } catch (e) {
+    if (e instanceof AppUnreachableError || !(e instanceof TendbError)) throw e;
+    if (e.status === null) throw new TendbError(UNREADABLE_PROJECTS);
+    throw new TendbError(
+      `The 10db app could not answer the project read (${String(e.status)}).`,
+      e.status,
+    );
+  }
+  const parsed = z.array(PagesProject).safeParse(raw);
+  if (!parsed.success) throw new TendbError(UNREADABLE_PROJECTS);
+  const [only, ...others] = projectsNamed(parsed.data, ref);
+  if (!only) throw new TendbError('No project has that ID or name.');
+  if (others.length > 0) throw new TendbError('More than one project has that name. Use the id.');
+  // The resolver takes the first row of an ID, and areas are chosen by name: a repeat of either leaves
+  // no one set of settings to predict from.
+  const idRepeats = parsed.data.filter((p) => p.id === only.id).length > 1;
+  if (idRepeats || new Set(only.areas.map((a) => a.name)).size !== only.areas.length)
+    throw new TendbError(
+      "The 10db app listed that project's ID or one of its area names twice, so there is no prediction.",
+    );
+  return only;
+}
+
+/** The named areas of one task of this project, in its order, each one the settings still have. */
+async function taskOf(deps: CommandDeps, id: TaskId, project: PagesProject) {
+  const task = await readOwnTask(id, deps, TaskAreas);
+  if (task.projectId !== project.id) throw new TendbError(`Task ${id} is not in this project.`);
+  if (task.areas.some((name) => !project.areas.some((a) => a.name === name)))
+    throw new TendbError(
+      `Task ${id} names an area the project's current settings no longer have, so there is no prediction.`,
+    );
+  return { taskId: task.id, areas: task.areas };
 }
 
 /** Changes when anything this command judges by changes, so a later read can say the result is stale. */
@@ -209,11 +278,12 @@ function routeReport(appUrl: PagesProject['appUrl'], areas: readonly AreaDef[], 
 
 /**
  * Says what a project's page settings make of files and routes, and of one proposed page. It reads the
- * projects and judges with the daemon's own rules (`@10db/contracts`); it writes nothing.
+ * projects, and one task's areas with `--task`, and judges with the daemon's own rules
+ * (`@10db/contracts`); it writes nothing.
  */
 export async function pagesCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const request = requestOf(args);
-  const project = await projectOf(deps, request.ref);
+  const project = await (request.task === null ? projectOf : taskProjectOf)(deps, request.ref);
   const digest = digestOf(project);
   if (request.expect !== null && request.expect !== digest)
     throw new TendbError(
@@ -225,6 +295,7 @@ export async function pagesCommand(args: readonly string[], deps: CommandDeps): 
   const unknown = request.areas.find((name) => !areas.some((a) => a.name === name));
   if (unknown !== undefined)
     throw new TendbError(`No area ${unknown}. Areas: ${areas.map((a) => a.name).join(', ')}`);
+  const task = request.task === null ? null : await taskOf(deps, request.task, project);
   const out = {
     project: { id: project.id, name: project.name },
     settingsDigest: digest,
@@ -253,12 +324,13 @@ export async function pagesCommand(args: readonly string[], deps: CommandDeps): 
       ? { routes: request.routes.map((r) => routeReport(project.appUrl, areas, r)) }
       : {}),
     ...(proposed ? { proposal: proposed.proposal } : {}),
+    ...(task ? { prediction: { ...task, note: PREDICTION } } : {}),
     ...(request.preview
       ? {
           preview: previewOf({
             appUrl: project.appUrl,
             areas,
-            taskAreas: request.areas,
+            taskAreas: task?.areas ?? request.areas,
             files: request.files,
             routes: request.routes,
             covers,

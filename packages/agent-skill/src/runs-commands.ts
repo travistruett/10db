@@ -1,12 +1,21 @@
+import { implementationReportFor, planOf } from '@10db/contracts';
 import { z } from 'zod';
-import { BatchView, ReviewedRunView, WaitRunView, WorkstreamView } from './api-views';
+import {
+  BatchView,
+  ImplementationRunView,
+  ReviewedRunView,
+  ReviewNoteRunView,
+  WaitRunView,
+  WorkstreamView,
+} from './api-views';
+import { isOption } from './command-arguments';
 import { usageOf } from './command-specs';
 import { workstreamId, type CommandDeps } from './commands';
 import { AppUnreachableError, TendbError } from './errors';
 import { clean } from './local-paths';
 import { machineOf, readHolds } from './machine-status';
 import { onlyProjectByRef } from './project-ref';
-import { REVIEW_LIMITS, reviewOf } from './run-review';
+import { latestReview, REVIEW_LIMITS, reviewOf } from './run-review';
 
 const GB = 1024 ** 3;
 
@@ -48,9 +57,10 @@ export async function workstreamsCommand(
   let all = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
-    if (arg === '--all') all = true;
-    else if (arg === '--project' && args[i + 1] !== undefined && !args[i + 1]?.startsWith('--')) {
-      projectRef = args[i + 1];
+    const value = args[i + 1];
+    if (arg === '--all' && !all) all = true;
+    else if (arg === '--project' && projectRef === undefined && value && !isOption(value)) {
+      projectRef = value;
       i += 1;
     } else throw new TendbError(`usage: ${WORKSTREAMS_USAGE}`);
   }
@@ -110,8 +120,8 @@ function refuseOtherRun(run: { readonly id: string }, id: string): void {
     );
 }
 
-/** Fixed words for each way the app can turn the wait read down: a server's words are never shown. */
-function waitRefusal(e: TendbError): TendbError {
+/** Fixed words for each way the app can turn a run read down: a server's words are never shown. */
+function runRefusal(e: TendbError): TendbError {
   if (e instanceof AppUnreachableError) return e;
   switch (e.status) {
     case 401:
@@ -131,21 +141,33 @@ function waitRefusal(e: TendbError): TendbError {
 }
 
 /**
- * Prints what one run recorded it waits for, as versioned JSON: IDs, state, the queue's wait, the pause and
- * the notice, each as recorded and none worked out from another.
+ * The one read behind a view with its own format: the run asked for, parsed whole, or an error in fixed
+ * words that carries nothing of the reply.
  */
-async function printWait(deps: CommandDeps, id: string): Promise<void> {
+async function readRun<S extends z.ZodType<{ readonly id: string }>>(
+  deps: CommandDeps,
+  id: string,
+  view: S,
+): Promise<z.output<S>> {
   let raw: unknown;
   try {
     raw = await deps.api('GET', `/workstreams/${id}`);
   } catch (e) {
-    if (e instanceof TendbError) throw waitRefusal(e);
+    if (e instanceof TendbError) throw runRefusal(e);
     throw e;
   }
-  const parsed = WaitRunView.safeParse(raw);
+  const parsed = view.safeParse(raw);
   if (!parsed.success) throw new TendbError(UNREADABLE_RUN);
-  const run = parsed.data;
-  refuseOtherRun(run, id);
+  refuseOtherRun(parsed.data, id);
+  return parsed.data;
+}
+
+/**
+ * Prints what one run recorded it waits for, as versioned JSON: IDs, state, the queue's wait, the pause and
+ * the notice, each as recorded and none worked out from another.
+ */
+async function printWait(deps: CommandDeps, id: string): Promise<void> {
+  const run = await readRun(deps, id, WaitRunView);
   const { wait, notice } = run;
   deps.out(
     JSON.stringify(
@@ -167,18 +189,98 @@ async function printWait(deps: CommandDeps, id: string): Promise<void> {
 }
 
 /**
- * Prints one run: its state, step, last failure and what it waits for; with --review its latest review, or
- * with --wait its recorded wait. Reads only, refuses a line it would not read as typed before it calls the
+ * Prints a run's latest implementation report as versioned JSON, or null when it records none. Which report
+ * that is and whether it is current are contracts' `implementationReportFor`, what a run's own later steps
+ * are handed. A plan or a verdict is never read as a report: `hasPlan` only says contracts' `planOf` finds a
+ * plan, none of whose text is printed. The summary is a model's words: it is passed on with this machine's
+ * paths left out and never read for its meaning.
+ */
+async function printImplementation(deps: CommandDeps, id: string): Promise<void> {
+  const run = await readRun(deps, id, ImplementationRunView);
+  const report = implementationReportFor(run.steps, run.steps.length);
+  deps.out(
+    JSON.stringify(
+      {
+        format: 1,
+        workstreamId: run.id,
+        projectId: run.projectId,
+        taskId: run.taskId,
+        batchId: run.batchId,
+        state: run.state,
+        hasPlan: planOf(run.steps) !== null,
+        report:
+          report === null
+            ? null
+            : {
+                summary: clean(report.summary),
+                at: report.at,
+                attempt: report.attempt,
+                current: report.current,
+              },
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+/**
+ * Prints the summary of the review `--review` picks, with its step, standing, verdict, time and head, as
+ * versioned JSON, or null when the run records no verdict. It is the one view that prints a reviewer's words:
+ * they are passed on with this machine's paths left out and never read for their meaning.
+ */
+async function printReviewNote(deps: CommandDeps, id: string): Promise<void> {
+  const run = await readRun(deps, id, ReviewNoteRunView);
+  const review = latestReview(run);
+  deps.out(
+    JSON.stringify(
+      {
+        format: 1,
+        workstreamId: run.id,
+        projectId: run.projectId,
+        taskId: run.taskId,
+        batchId: run.batchId,
+        state: run.state,
+        review:
+          review === null
+            ? null
+            : {
+                step: review.step,
+                standing: review.standing,
+                verdict: review.result.verdict,
+                recordedAt: review.result.at,
+                head: review.result.head ?? null,
+                summary: clean(review.result.summary),
+              },
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+/** The flags of `workstream` that print a versioned form of their own, and what prints each. */
+const FORMATS: ReadonlyMap<string, (deps: CommandDeps, id: string) => Promise<void>> = new Map([
+  ['--wait', printWait],
+  ['--implementation', printImplementation],
+  ['--review-note', printReviewNote],
+]);
+
+/**
+ * Prints one run: its state, step, last failure and what it waits for; with --review its latest review,
+ * with --review-note that review's summary, with --wait its recorded wait, or with --implementation its
+ * latest implementation report. Reads only, refuses a line it would not read as typed before it calls the
  * app, and prints nothing of a reply about another run.
  */
 export async function workstreamCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const usage = usageOf('workstream');
   const [raw, flag, ...extra] = args;
-  if ((flag !== undefined && flag !== '--review' && flag !== '--wait') || extra.length > 0)
+  const print = flag === undefined ? undefined : FORMATS.get(flag);
+  if ((flag !== undefined && flag !== '--review' && print === undefined) || extra.length > 0)
     throw new TendbError(`usage: ${usage}`);
   const id = workstreamId(raw, usage);
-  if (flag === '--wait') {
-    await printWait(deps, id);
+  if (print) {
+    await print(deps, id);
     return;
   }
   const path = `/workstreams/${id}`;
@@ -222,8 +324,9 @@ export async function workstreamCommand(args: readonly string[], deps: CommandDe
 
 /** Prints a project's batches, one tab-separated line each, with their notices under them. Reads only. */
 export async function batchesCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
-  const [ref] = args;
-  if (!ref) throw new TendbError(`usage: ${usageOf('batches')}`);
+  const [ref, ...extra] = args;
+  if (!ref || isOption(ref) || extra.length > 0)
+    throw new TendbError(`usage: ${usageOf('batches')}`);
   const project = await onlyProjectByRef(deps, ref);
   const batches = await call(deps, 'GET', `/projects/${project.id}/batches`, z.array(BatchView));
   if (batches.length === 0) deps.out(`${project.name} has no batches in view.`);

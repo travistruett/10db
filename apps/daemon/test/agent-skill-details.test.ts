@@ -366,9 +366,11 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
       [waiting.id, '--progress', '--progress'],
       [waiting.id, unfinished.id],
     ])
-      expect(await refused('task', ...args)).toContain('usage: task <taskId> [--progress]');
+      expect(await refused('task', ...args)).toContain(
+        'usage: task <taskId> [--progress | --board]',
+      );
     expect((await cli('help', 'task')).stdout).toContain(
-      'usage: node tendb.mjs task <taskId> [--progress]\neffect: read\n',
+      'usage: node tendb.mjs task <taskId> [--progress | --board]\neffect: read\n',
     );
     expect(await api.get(`/projects/${alpha.id}/tasks?history=all`, z.unknown())).toEqual(before);
   });
