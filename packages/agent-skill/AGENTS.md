@@ -54,6 +54,12 @@ API.
   view naming only what it prints, so a project's commands and account can't reach its output, and it never writes.
   `--preview` (`src/pages-preview.ts`) chooses its routes with contracts' `selectPictureRoutes` and
   `keptReportedRoutes`, the daemon's own, and only explains what they chose. `--file` is judged by spelling alone.
+- `pictures` (`src/pictures-command.ts`) reads `GET /tasks/:taskId/picture-summary`, the only picture route the
+  skill's token reaches (`apps/daemon/src/api/agent-skill-access.ts`). It takes one exact `TaskId`, calls
+  `deps.api` itself rather than `call` (which echoes zod messages and server bodies), and prints only what the
+  strict `TaskPictureSummary` contract parses for the task asked about. Every refusal is fixed words by HTTP
+  status; only `AppUnreachableError`'s own words (what the skill read on this Mac) pass through.
+  `apps/daemon/test/agent-skill-pictures.test.ts` runs it against the real daemon.
 - A command that takes a project's name chooses with `projectsNamed` (`src/project-ref.ts`): the project with that
   ID, else those with that name, refusing more than one; an ID-shaped ref is never read as a name. `eval-run` spends
   money, so it takes the exact ID (`projectWithId`), and a new command that spends does the same.

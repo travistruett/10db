@@ -348,6 +348,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     stopPage: track('stopPage'),
     taskLinearPosts: () => ({ link: null, followUpOf: null, posts: [] }),
     taskScreens: track('taskScreens'),
+    taskPictureSummary: track('taskPictureSummary'),
     screenPicture: track('screenPicture'),
     taskDesignCheck: track('taskDesignCheck'),
     designCheckPicture: track('designCheckPicture'),

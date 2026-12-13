@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { buildAgentSkill } from '@10db/agent-skill';
 import {
   AGENT_SKILL_TOKEN_FILE,
+  EventType,
   mintId,
   PageAnswer,
   PICTURE_SUMMARY_LIMITATIONS,
@@ -14,6 +15,7 @@ import {
   StoryFailure,
   TaskDto,
   TaskPictureSummary,
+  WorkstreamState,
   WorkstreamStep,
   type RoutePictureVerdict,
   type ScreenTheme,
@@ -26,9 +28,10 @@ import {
   insertTaskScreen,
   insertWorkstream,
   latestEventSeq,
+  listEventsAfter,
   listTaskScreens,
-  patchWorkstream,
   savePictureVerdict,
+  transitionWorkstream,
 } from '@10db/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -99,9 +102,7 @@ async function createProject(name: string, appUrl: string | null): Promise<Proje
     workspaceMode: 'shared',
     areas: [{ name: 'src', globs: ['src/**'] }],
   });
-  return appUrl === null
-    ? created
-    : api.patch(`/projects/${created.id}`, ProjectDto, { appUrl });
+  return appUrl === null ? created : api.patch(`/projects/${created.id}`, ProjectDto, { appUrl });
 }
 
 function createTask(project: ProjectDto, title: string): Promise<TaskDto> {
@@ -198,7 +199,12 @@ function runWith(taskId: TaskId, answer: PageAnswer, routes: string[]): Workstre
         pageAnswer: answer,
       },
     });
-    patchWorkstream(ctx, run, null, { steps: [qa] });
+    // Ended at once, so no lane ever starts it while the reads are watched.
+    transitionWorkstream(ctx, run, {
+      to: WorkstreamState.Cancelled,
+      fence: null,
+      patch: { steps: [qa] },
+    });
     insertTaskPageReports(ctx, { taskId, workstreamId: run, turnId: null, routes });
     return run;
   });
@@ -302,7 +308,17 @@ describe('10db-task pictures, bundled, against the real daemon', () => {
     runWith(waived.id, PageAnswer.Waived, []);
 
     const seq = latestEventSeq(daemon.state.db);
-    const tasks = [fresh, beforeOnly, lone, replayed, pending, legacy, unchanged, waived, elsewhere];
+    const tasks = [
+      fresh,
+      beforeOnly,
+      lone,
+      replayed,
+      pending,
+      legacy,
+      unchanged,
+      waived,
+      elsewhere,
+    ];
     const kept = tasks.map((t) => listTaskScreens(daemon.state.db, t.id).length);
 
     const noPage = { state: 'none', cause: 'names_no_page', projectWide: false };
@@ -365,7 +381,16 @@ describe('10db-task pictures, bundled, against the real daemon', () => {
 
     // Reading changed nothing and asked the browser for nothing.
     expect(tasks.map((t) => listTaskScreens(daemon.state.db, t.id).length)).toEqual(kept);
-    expect(latestEventSeq(daemon.state.db)).toBe(seq);
+    // A project's onboarding runs on its own after it is made, so only events about these tasks or their pictures
+    // count against the reads.
+    const read = new Set<string>(tasks.map((t) => t.id));
+    const touched = listEventsAfter(daemon.state.db, seq, 1000).filter(
+      (e) =>
+        read.has(e.entityId) ||
+        e.type === EventType.TaskScreenAdded ||
+        Object.values(e.data).some((v) => typeof v === 'string' && read.has(v)),
+    );
+    expect(touched).toEqual([]);
     expect({ shots: cam.shots, stories: cam.stories, signIns: cam.signIns }).toEqual({
       shots: [],
       stories: [],
@@ -403,7 +428,13 @@ describe('10db-task pictures, bundled, against the real daemon', () => {
     });
 
     const usage = 'usage: pictures <taskId>';
-    for (const args of [[PRIVATE], [], [task.id, PRIVATE], [task.id, '--json'], [`${PRIVATE}-tsk`]]) {
+    for (const args of [
+      [PRIVATE],
+      [],
+      [task.id, PRIVATE],
+      [task.id, '--json'],
+      [`${PRIVATE}-tsk`],
+    ]) {
       const ran = await cli('pictures', ...args);
       expect(ran, args.join(' ')).toEqual({ code: 1, stdout: '', stderr: `${usage}\n` });
     }
@@ -412,7 +443,9 @@ describe('10db-task pictures, bundled, against the real daemon', () => {
       stdout: '',
       stderr: 'No task has that ID.\n',
     });
-    const help = await cli('help');
+    const help = await cli('help', 'pictures');
+    expect(help).toMatchObject({ code: 0, stderr: '' });
     expect(help.stdout).toContain('pictures <taskId>');
+    expect((await cli('help')).stdout).toContain("a task's recorded pictures");
   });
 });

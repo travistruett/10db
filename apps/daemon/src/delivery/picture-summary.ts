@@ -24,7 +24,8 @@ function routeOf(route: RoutePictureVerdict): PictureSummaryRoute {
   const { verdict, steps } = route;
   if (steps === undefined)
     return { verdict, story: RouteStoryState.NotRecorded, failure: null, failedStep: null };
-  if (steps === null) return { verdict, story: RouteStoryState.None, failure: null, failedStep: null };
+  if (steps === null)
+    return { verdict, story: RouteStoryState.None, failure: null, failedStep: null };
   return steps.shown
     ? { verdict, story: RouteStoryState.Shown, failure: null, failedStep: null }
     : { verdict, story: RouteStoryState.Failed, failure: steps.why, failedStep: steps.failedStep };

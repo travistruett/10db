@@ -16,6 +16,8 @@ remove (while unstarted) and start tasks.
   `areas` (reads only: the areas each file falls in; `--json` for programs),
   `pages` (reads only: which page a file or route is pictured on, a preview of a task's before and after
   routes, and a dry run of one new page),
+  `pictures` (reads only: one task's recorded befores and afters, the verdict stored for its newest after, its QA
+  answer and its capture outlook now, as counts and fixed categories in JSON),
   `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON),
   `linked` (read only: the task of one project linked to each Linear issue key, as JSON),
   `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON),

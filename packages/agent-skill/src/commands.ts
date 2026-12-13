@@ -53,6 +53,7 @@ import {
 import { linkedCommand } from './linked-command';
 import { batchCommand, overviewCommand } from './overview-commands';
 import { pagesCommand } from './pages-command';
+import { picturesCommand } from './pictures-command';
 import { onlyProjectByRef } from './project-ref';
 import { readJson } from './read-json';
 import {
@@ -792,6 +793,7 @@ const COMMANDS: Record<CommandName, Command> = {
   context,
   project: projectSettings,
   areas: areasCommand,
+  pictures: picturesCommand,
   pages: pagesCommand,
   create,
   goal,

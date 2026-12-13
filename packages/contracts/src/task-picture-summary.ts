@@ -45,7 +45,12 @@ export const OUTLOOK_CAUSE_PROJECT_WIDE: readonly OutlookCause[] = [
  * What the after can expect now: `none` (nothing is owed), `wait` (a capture or its verdict is under way),
  * `later` (a local copy's change has not landed) or `skipped` (no picture will be taken).
  */
-export const OutlookState = { None: 'none', Wait: 'wait', Later: 'later', Skipped: 'skipped' } as const;
+export const OutlookState = {
+  None: 'none',
+  Wait: 'wait',
+  Later: 'later',
+  Skipped: 'skipped',
+} as const;
 export type OutlookState = ValueOf<typeof OutlookState>;
 
 /**
