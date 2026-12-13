@@ -38,6 +38,7 @@ import {
   findingBody,
   blockingFindings,
   atRoundLimit,
+  reviewRound,
   FixFresh,
   FixBy,
   FIX_ATTEMPT_LIMIT,
@@ -1404,6 +1405,8 @@ interface Failure {
   readonly askedByJudge?: true;
   /** The gate ran out of time with no check failing: nothing says the task's work caused it. */
   readonly timedOutOnly?: true;
+  /** The checks a failed gate's output named, which the card's cause line repeats. */
+  readonly failedChecks?: readonly string[];
 }
 
 /** Opens the record of a gate failure 10db sends back once more by itself, past the step's limit. */
@@ -2083,7 +2086,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     kind?: WorkstreamFailure,
     outOfMoves = false,
     told?: FailureWords,
-    stopped: Pick<Failure, 'askedByJudge' | 'timedOutOnly'> = {},
+    stopped: Pick<Failure, 'askedByJudge' | 'timedOutOnly' | 'failedChecks'> = {},
   ): void {
     const askedByJudge = stopped.askedByJudge === true;
     const timedOutOnly = stopped.timedOutOnly === true;
@@ -2150,7 +2153,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     // Where a lane run's work went is added to the card by its take-out, once it has moved it: only
     // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
-      const cause = timedOutOnly ? null : failureCauseLine(kind ?? null, blocked?.setup === true);
+      const cause = timedOutOnly
+        ? null
+        : failureCauseLine(kind ?? null, blocked?.setup === true, stopped.failedChecks);
       const taskTitle = getTask(ctx.tx, row.taskId).title;
       const said = builtNothingKind
         ? `${blocker === null ? '' : `${blocker}\n\n`}"${taskTitle}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
@@ -2178,6 +2183,9 @@ export function createRunner(opts: RunnerOptions): Runner {
                   role: step.role,
                   fixLimit: opts.limits.maxFixAttempts,
                   timedOutOnly,
+                  // `reviewRound` is one past the earlier rejections, which counts the current one.
+                  rejections: reviewRound(step),
+                  noFixRound: step.sentBack === 0,
                 }),
               }),
         ...(advised === null ? {} : { recommendation: advised.choice }),
@@ -8884,6 +8892,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           }),
           ...(askBuilder ? { askedByJudge: true as const } : {}),
           ...(timedOutOnly ? { timedOutOnly: true as const } : {}),
+          failedChecks: checks.map((c) => c.name),
         },
         undefined,
         true,

@@ -984,6 +984,45 @@ describe('runner', () => {
         ),
       ).toEqual([]);
     });
+
+    // Value: protects=a failed check's card names the check and says its cause is not known;
+    // fails_when=an exit code, a named failing test or a timeout is read as the task's fault;
+    // why_new=escaped bug: a card blamed the task for a check's timed-out test; no_claim=what broke it.
+    it.each([
+      { how: 'exits', exitCode: 2, timedOut: false },
+      { how: 'times out', exitCode: 124, timedOut: true },
+    ])(
+      'names the failed check without blaming the task when the gate $how',
+      async ({ exitCode, timedOut }) => {
+        const check = failedRepoCheck(testLog);
+        engine = await createTestEngine(
+          { Alpha: [[turn]] },
+          { gateCommand: 'make check-changed' },
+          {
+            gate: {
+              run: () => Promise.resolve({ ...gateResult(exitCode, check.tail), timedOut }),
+            },
+          },
+        );
+        cpSync(join(check.checkout, '.gate'), join(engine.repoPath, '.gate'), { recursive: true });
+        const { workstream } = engine.addTask('Alpha');
+        engine.state.write((ctx) => {
+          patchWorkstream(ctx, workstream.id, null, {
+            attempt: DEFAULT_RUNNER_LIMITS.maxFixAttempts,
+          });
+        });
+        engine.launch(workstream.id);
+        await engine.runner.idle();
+
+        expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'gate_failed' });
+        expect(openCard()?.body).toContain(
+          `The gate failed (exit ${String(exitCode)})\n\nCause: not known. The test check failed, which does not show this task caused it.`,
+        );
+        expect(openCard()?.detail?.['brief']).toMatchObject({
+          happened: 'The test check failed in src/a.test.ts > suite > slow one',
+        });
+      },
+    );
   });
 
   it('fails as gate_failed once the gate fails past the retry limit, and a retry clears the kind', async () => {
@@ -1000,6 +1039,9 @@ describe('runner', () => {
     expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'gate_failed' });
     // One gate ran: the card counts what was recorded, never the attempt number.
     expect(ws(workstream.id).failureReason).toBe('The gate failed (exit 2)');
+    expect(openCard()?.body).toContain(
+      'Cause: not known. The gate failed, which does not show this task caused it.',
+    );
     expect(openCard()?.detail?.['brief']).toMatchObject({
       yours: `This run has no automatic fix attempt left (limit ${String(DEFAULT_RUNNER_LIMITS.maxFixAttempts)}). The failing check has to pass before the work can go on.`,
     });
@@ -3658,34 +3700,54 @@ describe('flows', () => {
     });
   });
 
-  // Value: protects=a single rejected review is told as one rejection, with or without commits;
-  // fails_when=its card says tries were used up, or counts review rounds that never ran;
+  // Value: protects=a card counts the rejections that happened, with or without commits;
+  // fails_when=it says tries were used up after one, or drops or invents a rejection;
   // why_new=escaped bug in the Inbox's explanation; no_claim=how the card is drawn.
   it.each([
     {
+      rounds: 0,
       commits: true,
       reason:
         'The review step rejected the work with 1 blocking finding, and this task allows no fix round',
       yours:
-        'The review step rejected the work, and no automatic fix round is left. The findings have to be fixed, or you decide what becomes of the work.',
+        'The review step found blockers once, and this task allows no fix round. Fix the findings before retrying.',
     },
     {
+      rounds: 0,
       commits: false,
       reason: null,
       yours:
-        'The review step rejected this run, and it made no commits. What blocked it has to change before another run can build anything.',
+        'The review step found blockers once, and this task allows no fix round. No code changed. Resolve the blocker before retrying.',
+    },
+    {
+      rounds: 1,
+      commits: true,
+      reason: 'The review step still has 1 blocking finding after 1 review round',
+      yours: 'The review step found blockers twice. Fix the findings before retrying.',
+    },
+    {
+      rounds: 1,
+      commits: false,
+      reason: null,
+      yours:
+        'The review step found blockers twice. No code changed. Resolve the blocker before retrying.',
     },
   ])(
-    'says one review rejected the run when no fix round is allowed (commits: $commits)',
-    async ({ commits, reason, yours }) => {
+    'says how often review rejected the run (fix rounds: $rounds, commits: $commits)',
+    async ({ rounds, commits, reason, yours }) => {
+      const sentBack = rounds === 0 ? [] : [[turn], [reject('op-flow-0503'), turn]];
       engine = await createTestEngine(
         {
-          Alpha: [commits ? implement('op-flow-0501') : [turn], [reject('op-flow-0502'), turn]],
+          Alpha: [
+            commits ? implement('op-flow-0501') : [turn],
+            [reject('op-flow-0502'), turn],
+            ...sentBack,
+          ],
         },
         { workspaceMode: 'worktree' },
       );
       engine.state.write((ctx) =>
-        setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 0 }] }),
+        setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: rounds }] }),
       );
       // A batch's run works in the batch's folder, so its commits can be counted when it made none.
       const worktrees = tempDir('runner-one-rejection');

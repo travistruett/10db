@@ -202,14 +202,25 @@ export function failedYours(input: {
   readonly fixLimit: number;
   /** A gate that ran out of time with no check of it failing. */
   readonly timedOutOnly: boolean;
+  /** The rejections the reviewing step has recorded in this run, the last one included. */
+  readonly rejections: number;
+  /** The rejection that ended the run was sent back for no fix, because the task allows none. */
+  readonly noFixRound: boolean;
 }): string {
   const step = `The ${input.role} step`;
   const noFix = `This run has no automatic fix attempt left (limit ${String(input.fixLimit)}).`;
+  const times =
+    input.rejections === 1
+      ? 'once'
+      : input.rejections === 2
+        ? 'twice'
+        : `${String(input.rejections)} times`;
+  const rejected = `${step} found blockers ${times}${input.noFixRound ? ', and this task allows no fix round' : ''}.`;
   switch (input.kind) {
     case WorkstreamFailure.RejectedAtLimit:
-      return `${step} rejected the work, and no automatic fix round is left. The findings have to be fixed, or you decide what becomes of the work.`;
+      return `${rejected} Fix the findings before retrying.`;
     case WorkstreamFailure.NothingBuilt:
-      return `${step} rejected this run, and it made no commits. What blocked it has to change before another run can build anything.`;
+      return `${rejected} No code changed. Resolve the blocker before retrying.`;
     case WorkstreamFailure.GateFailed:
       return input.timedOutOnly
         ? `${noFix} The check ran past its time limit and has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.`
