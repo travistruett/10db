@@ -220,6 +220,8 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
         hold: { planFirst: true, blockedBy: ['AMP-3'] },
       });
     });
+    const parked = await createTask(gamma, 'Parked, yet ready');
+    expect(await cli('move', parked.id, 'Icebox')).toMatchObject({ code: 0 });
 
     const recent = await api.get(
       `/projects/${gamma.id}/tasks`,
@@ -243,6 +245,7 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
       status: 'open',
       boardStatus: task.boardStatus,
       settled: false,
+      parked: false,
       attachmentCount: 0,
       prerequisiteDepth: null,
       // One linked task makes the project one that works from Linear, so the daemon marks the others.
@@ -252,6 +255,7 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
     });
     expect(await board(carried)).toEqual({ ...open(carried), attachmentCount: 2 });
     expect(await board(waiting)).toEqual(open(waiting));
+    expect(await board(parked)).toEqual({ ...open(parked), parked: true });
     expect(await board(held)).toEqual({
       ...open(held),
       linearUnlinked: false,
@@ -262,6 +266,7 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
       status: 'done',
       boardStatus: 'done',
       settled: true,
+      parked: null,
       attachmentCount: null,
       linearUnlinked: null,
     });
@@ -270,7 +275,7 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
     );
 
     expect(await api.get(history, z.unknown())).toEqual(before);
-    const ids = new Set<string>([old.id, carried.id, waiting.id, held.id]);
+    const ids = new Set<string>([old.id, carried.id, waiting.id, held.id, parked.id]);
     expect(listEventsAfter(daemon.state.db, seq, 1000).filter((e) => ids.has(e.entityId))).toEqual(
       [],
     );

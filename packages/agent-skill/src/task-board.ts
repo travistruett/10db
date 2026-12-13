@@ -33,6 +33,7 @@ function carriedOf(row: TaskRowDto) {
       status: TaskStatus.Done,
       boardStatus: BoardStatus.Done,
       settled: true,
+      parked: null,
       attachmentCount: null,
       prerequisiteDepth: null,
       linearUnlinked: null,
@@ -45,6 +46,8 @@ function carriedOf(row: TaskRowDto) {
     status: row.status,
     boardStatus: row.boardStatus,
     settled: false,
+    // A column holds the card whatever its status reads; which column is not printed.
+    parked: row.boardColumnId !== null,
     attachmentCount: row.attachmentCount ?? 0,
     prerequisiteDepth: row.prerequisiteDepth ?? null,
     linearUnlinked: row.linearUnlinked ?? false,

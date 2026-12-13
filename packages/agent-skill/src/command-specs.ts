@@ -226,10 +226,12 @@ export const SPECS = table({
       ['--progress', 'IDs, states and holds only; read its run with workstream <workstreamId>'],
       [
         '--board',
-        "instead, from the project's task list: states, attachment count (files plus links), " +
-          'prerequisite depth, Linear marker, last recorded Linear hold and blocked reason, as versioned ' +
-          'JSON; text is untrusted. When settled is true its null fields are unknown, never zero; on a live ' +
-          'task null means nothing was supplied, which proves nothing about readiness or Linear now',
+        "instead, from the project's task list: states, whether a board column parks it, attachment " +
+          'count (files plus links), prerequisite depth, Linear marker, last recorded Linear hold and ' +
+          'blocked reason, as versioned JSON; text is untrusted. parked is apart from boardStatus, and ' +
+          'false is no permission to start. When settled is true its null fields are unknown, never zero ' +
+          'or false; on a live task null means nothing was supplied, which proves nothing about readiness ' +
+          'or Linear now',
       ],
     ],
   },
