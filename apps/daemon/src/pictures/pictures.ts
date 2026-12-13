@@ -321,7 +321,7 @@ export interface PicturesDeps {
    */
   readonly appRuntime: Pick<
     AppRuntime,
-    'hold' | 'open' | 'expect' | 'appUrlOf' | 'quiesce' | 'resume' | 'waiting'
+    'hold' | 'untilRoom' | 'open' | 'expect' | 'appUrlOf' | 'quiesce' | 'resume' | 'waiting'
   >;
   readonly state: StateStore;
   readonly bus: EventBus;
@@ -350,8 +350,8 @@ export interface PicturesDeps {
    */
   readonly changedFiles?: (taskId: TaskId) => Promise<readonly string[] | null>;
   /**
-   * What the judge read the task needs in pictures; null when it gave no answer. A reported story's
-   * recording is made only for `pictures_and_gif` or no answer; the after always follows the change.
+   * What the judge read the task needs in pictures; null when it gave no answer. Only the before asks it:
+   * the after follows the change and a reported story always plays.
    */
   readonly picturesNeed: (taskId: TaskId) => PicturesNeed | null;
   /** Told when a load found nothing answering at a project 10db runs the preview of. */
@@ -511,6 +511,11 @@ export interface Pictures {
    * note for the task's lane (`takeStoryNotes`). Answers `not_rehearsed` with why when no run can be made.
    */
   rehearse(reportId: TaskPageReportId, waitMs: number): Promise<StoryAnswer>;
+  /**
+   * Waits for these reports' rehearsals that are queued or running: true once each has its result or was
+   * dropped, false when one is still pending after `waitMs`.
+   */
+  awaitRehearsals(reportIds: readonly TaskPageReportId[], waitMs: number): Promise<boolean>;
   /** Hands out, once each, the notes of the lane's carried rehearsals; empty when there are none. */
   takeStoryNotes(workstreamId: WorkstreamId): string[];
   /** The size of a kept picture's file by its hash; 0 when there is none. */
@@ -544,6 +549,35 @@ const DROP_WAIT_MS = 15_000;
 
 /** How long a shipped pull-request copy's teardown waits for its tasks' pictures. */
 const COPY_AFTER_WAIT_MS = 6 * 60_000;
+
+/**
+ * How long a pull-request copy's after refused for memory waits for room, inside the wait of its teardown and of
+ * the destinations that post it.
+ */
+const ROOM_WAIT_MS = 3 * 60_000;
+
+/** A task's one wait for room: waiting, its after asked again, or used up. */
+const RoomState = { Waiting: 'waiting', Asked: 'asked', Spent: 'spent' } as const;
+
+interface RoomRetry {
+  /** The task's latest run when the wait began: a later run gets a wait of its own. */
+  readonly run: WorkstreamId | null;
+  /** The copy and its batch's runs: another one means the copy no longer serves this task's change. */
+  readonly key: string;
+  readonly status: TaskStatus;
+  readonly stop: AbortController;
+  readonly timer: Timer;
+  state: (typeof RoomState)[keyof typeof RoomState];
+}
+
+/** Why a picture has nowhere to be taken, in the only words about it that are sent out. */
+const SiteMiss = {
+  Memory: "memory was too short to start the separate copy's own app",
+  Teardown: 'the separate copy was being removed',
+  NoApp: 'there is no app to shoot',
+  StartFailed: "the separate copy's own app did not start",
+} as const;
+type SiteMiss = (typeof SiteMiss)[keyof typeof SiteMiss];
 
 /** Waits for aborted work to end, at most `DROP_WAIT_MS`. */
 async function untilDropped(work: Promise<unknown>): Promise<void> {
@@ -600,6 +634,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
   /** How many times a task's after was taken again because the app was not ready, and the wait for the next. */
   const notReadyTries = new Map<TaskId, number>();
   const notReadyTimers = new Map<TaskId, Timer>();
+  /** Afters refused for memory and their one wait for room; not kept across a restart. */
+  const roomRetries = new Map<TaskId, RoomRetry>();
   /** When a task's after capture, or its first try when it was retried, started: its verdict judges what was shot since. */
   const afterWindow = new Map<TaskId, string>();
   /** Tasks whose skipped before has been logged, once. */
@@ -689,6 +725,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     carried: boolean;
     settled: boolean;
     timer: NodeJS.Timeout | undefined;
+    /** Resolved when the waiter is settled. */
+    readonly ended: PromiseWithResolvers<undefined>;
   }
   const storyWaiters = new Map<CaptureRequest, StoryWaiter>();
   /** One story of a verdict route, to replay in the route's look. */
@@ -807,6 +845,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     waiter.settled = true;
     clearTimeout(waiter.timer);
     storyWaiters.delete(request);
+    waiter.ended.resolve(undefined);
     if (!waiter.carried) {
       waiter.answer(answer);
       return;
@@ -1149,6 +1188,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         carried: false,
         settled: false,
         timer: undefined,
+        ended: Promise.withResolvers<undefined>(),
       };
       waiter.timer = setTimeout(() => {
         if (waiter.settled) return;
@@ -1163,6 +1203,25 @@ export function startPictures(deps: PicturesDeps): Pictures {
       storyWaiters.set(request, waiter);
       ask(request);
     });
+  }
+
+  async function awaitRehearsals(
+    reportIds: readonly TaskPageReportId[],
+    waitMs: number,
+  ): Promise<boolean> {
+    const pending = [...storyWaiters].flatMap(([request, waiter]) =>
+      request.reportId !== undefined && reportIds.includes(request.reportId)
+        ? [waiter.ended.promise]
+        : [],
+    );
+    if (pending.length === 0) return true;
+    const late = Promise.withResolvers<boolean>();
+    const timer = setTimeout(() => {
+      late.resolve(false);
+    }, waitMs);
+    const ended = await Promise.race([Promise.all(pending).then(() => true), late.promise]);
+    clearTimeout(timer);
+    return ended;
   }
 
   /** A waiting launch goes on once no before of its task waits or loads. */
@@ -1306,7 +1365,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
         if (!abort.signal.aborted) endStoryWaiter(request);
         apply({ kind: 'done' });
         if (request.kind === ScreenKind.After) {
-          const retrying = !abort.signal.aborted && afterRetries.has(request.taskId);
+          const retrying =
+            !abort.signal.aborted &&
+            (afterRetries.has(request.taskId) || awaitingRoom(request.taskId));
           if (abort.signal.aborted) {
             afterWindow.delete(request.taskId);
             afterRetries.delete(request.taskId);
@@ -1343,18 +1404,19 @@ export function startPictures(deps: PicturesDeps): Pictures {
         ) {
           // Announced once its composites are kept with the verdict: the next capture starts first.
           void (composing.get(request.taskId) ?? Promise.resolve()).then(() => {
-            try {
-              deps.onAfterCapture?.(request.taskId);
-            } catch (error) {
-              log.warn(
-                { taskId: request.taskId, err: errorText(error) },
-                'after capture not announced',
-              );
-            }
+            announceAfter(request.taskId);
           });
         }
         pump();
       });
+  }
+
+  function announceAfter(taskId: TaskId): void {
+    try {
+      deps.onAfterCapture?.(taskId);
+    } catch (error) {
+      log.warn({ taskId, err: errorText(error) }, 'after capture not announced');
+    }
   }
 
   /** The daemon's API port once it listens; null before. */
@@ -1778,9 +1840,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * Where a task's pictures are taken: a pass page's, its pass's copy; a copy task's, its own copy's app
    * when the project's copy app command prints its address, before included; else the shared app (a copy
    * task's before in a project whose copies run no app is the shared app's too: it shows the page before
-   * the change). Null when there is nowhere to shoot: no shared address; a copy whose app did not come up
-   * (a local copy's after comes once it lands, a pull-request copy gets none, a before is skipped); or a
-   * pull-request copy that is held for teardown or gone, whose work the shared app does not run.
+   * the change). A `miss` when there is nowhere to shoot: no shared address; a copy whose app did not come up
+   * (a local copy's after comes once it lands, a pull-request copy gets none but the one wait for memory, a
+   * before is skipped); or a pull-request copy that is held for teardown or gone, whose work the shared app does
+   * not run.
    */
   async function resolveSite(
     kind: ScreenKind,
@@ -1789,24 +1852,25 @@ export function startPictures(deps: PicturesDeps): Pictures {
     project: ProjectDto,
     port: number,
     signal: AbortSignal,
-  ): Promise<PictureSite | null> {
+  ): Promise<PictureSite | { readonly miss: SiteMiss }> {
+    const noApp = { miss: SiteMiss.NoApp } as const;
     // Every picture of a pass page, its before included, is of the pass's own copy, never the shared
     // app; a copy that is not ready has no app to shoot.
     if (passId !== null) {
       const copy = copyOfPass(db, passId);
-      return copy?.appUrl == null ? null : { appUrl: copy.appUrl, copy };
+      return copy?.appUrl == null ? noApp : { appUrl: copy.appUrl, copy };
     }
     const shared = shootableAddress(project.id, port);
-    const sharedSite = shared === null ? null : { appUrl: shared, copy: null };
+    const sharedSite = shared === null ? noApp : { appUrl: shared, copy: null };
     // A copy task's before is of its own copy's app, as its after is; the shared app only where copies run none.
     const copyTask = taskId !== null && inPicturedCopy(getTask(db, taskId));
     if (kind === ScreenKind.Before && !copyTask) return sharedSite;
     if (taskId === null || copyStartCommand(project) === null) return sharedSite;
-    if (heldForTeardown(taskId)) return null;
+    if (heldForTeardown(taskId)) return { miss: SiteMiss.Teardown };
     const copy = copyOfTask(db, taskId);
     if (copy === null)
       return (kind === ScreenKind.Before && copyTask) || taskInPrCopy(db, taskId)
-        ? null
+        ? noApp
         : sharedSite;
     // The lease is kept until the capture that asked ends (`releaseHolds`), so a stop for memory never takes the
     // app from under a picture; a retire waits for the capture (`holdCopy`).
@@ -1846,7 +1910,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
             ? "could not reach the copy's own app: a pull-request copy gets no picture without it"
             : "could not reach the copy's own app: its after is taken once the copy lands",
       );
-    return null;
+    // A teardown that began while the hold waited is why it failed.
+    if (heldForTeardown(taskId)) return { miss: SiteMiss.Teardown };
+    return { miss: held.noRoom ? SiteMiss.Memory : SiteMiss.StartFailed };
   }
 
   /** Whether the site is still where the project's pictures go, read again around each await. */
@@ -1882,8 +1948,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
         readonly site: PictureSite;
         readonly storageState: StorageState | null;
       }
-    /** `why` is null when the run was stopped; `warn` when the app would not start. */
-    | { readonly ok: false; readonly why: string | null; readonly warn: boolean };
+    /** `why` is null when the run was stopped; `warn` when the app would not start; `noRoom` when memory refused it. */
+    | {
+        readonly ok: false;
+        readonly why: string | null;
+        readonly warn: boolean;
+        readonly noRoom?: true;
+      };
 
   /**
    * Where a request's page is shot or played: its site, with the app up and the browser signed in as
@@ -1906,7 +1977,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
       return { ok: false, why: `Pictures blocked: ${verdictSentence(blocked)}`, warn: false };
     const site = await resolveSite(kind, task.id, passId, project, port, signal);
     if (aborted()) return stopped;
-    if (site === null) return { ok: false, why: 'there is no app to shoot', warn: false };
+    if ('miss' in site)
+      return {
+        ok: false,
+        why: site.miss,
+        warn: false,
+        ...(site.miss === SiteMiss.Memory ? { noRoom: true } : {}),
+      };
     const up = await appUp(project.id, signal, site);
     if (aborted()) return stopped;
     if (!up.up) return { ok: false, why: up.why, warn: true };
@@ -1949,6 +2026,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (request.kind === ScreenKind.After) afterFailedWhy.set(task.id, why);
       return skip(why);
     };
+    const retry = request.kind === ScreenKind.After ? roomRetries.get(task.id) : undefined;
+    if (retry?.state === RoomState.Asked) {
+      retry.state = RoomState.Spent;
+      const now = roomKeyOf(task.id);
+      // Another run has worked in the copy since: what it serves is no longer this task's change.
+      if (now.run === retry.run && now.key !== retry.key) return failedAfter(SiteMiss.Memory);
+    }
     const port = await awaitPort(signal);
     if (port === null || stopped()) return 0;
     // A pass page's picture needs only its copy's app, which resolveSite finds.
@@ -1982,6 +2066,15 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const opened = await openSite(request.kind, task, request.passId, project, port, signal);
     if (!opened.ok) {
       if (opened.why === null) return 0;
+      // A pull-request copy gets no picture without its own app, so memory that is short gets one wait.
+      if (
+        opened.noRoom &&
+        request.kind === ScreenKind.After &&
+        request.passId === null &&
+        taskInPrCopy(db, task.id) &&
+        waitForRoom(task)
+      )
+        return skip(opened.why);
       if (!opened.warn) return failedAfter(opened.why);
       if (request.kind === ScreenKind.After) afterFailedWhy.set(task.id, opened.why);
       log.warn(
@@ -2125,6 +2218,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
     ).length;
     if (request.kind === ScreenKind.After && kept > 0) {
       afterFailedWhy.delete(task.id);
+      // Kept while a wait for room still ran: nothing is left to wait for.
+      const waited = roomRetries.get(task.id);
+      if (waited !== undefined) dropRoomWait(waited);
       judgeAfter(task.id);
     }
     return kept;
@@ -2172,6 +2268,117 @@ export function startPictures(deps: PicturesDeps): Pictures {
     notReadyTimers.get(taskId)?.cancel();
     notReadyTimers.delete(taskId);
     notReadyTries.delete(taskId);
+  }
+
+  function roomKeyOf(taskId: TaskId): { run: WorkstreamId | null; key: string } {
+    const latest = latestWorkstreamOf(db, taskId);
+    const batchId = latest?.batchId ?? null;
+    const runs =
+      batchId === null
+        ? []
+        : listWorkstreams(db, { batchId })
+            .map((run) => run.id)
+            .sort();
+    return {
+      run: latest?.id ?? null,
+      key: [copyOfTask(db, taskId)?.copyId ?? '', ...runs].join(' '),
+    };
+  }
+
+  const awaitingRoom = (taskId: TaskId): boolean =>
+    roomRetries.get(taskId)?.state === RoomState.Waiting;
+
+  /** Ends a wait for room without a word: its timer goes and its own end is ignored. */
+  function dropRoomWait(retry: RoomRetry): void {
+    retry.state = RoomState.Spent;
+    retry.timer.cancel();
+    retry.stop.abort();
+  }
+
+  /**
+   * Waits once for room for a refused after, apart from the capture queue, so no other picture and no lane
+   * waits behind it. False when the run's one wait is used up.
+   */
+  function waitForRoom(task: TaskDto): boolean {
+    const now = roomKeyOf(task.id);
+    const held = roomRetries.get(task.id);
+    if (held !== undefined && held.run === now.run) return held.state === RoomState.Waiting;
+    if (held !== undefined) dropRoomWait(held);
+    const stop = new AbortController();
+    const retry: RoomRetry = {
+      ...now,
+      status: task.status,
+      stop,
+      timer: deps.clock.setTimeout(() => {
+        stop.abort();
+      }, ROOM_WAIT_MS),
+      state: RoomState.Waiting,
+    };
+    roomRetries.set(task.id, retry);
+    const failed = (error: unknown): false => {
+      log.warn({ taskId: task.id, err: errorText(error) }, 'the wait for room failed');
+      return false;
+    };
+    void deps.appRuntime
+      .untilRoom({ kind: AppTargetKind.Task, taskId: task.id }, now.run, stop.signal)
+      .catch(failed)
+      .then((room) => {
+        endRoomWait(task.id, retry, room);
+      })
+      .catch(failed);
+    return true;
+  }
+
+  /**
+   * Asks the after again when there is room and the task, its run and its copy are as they were; the hold that
+   * follows checks admission again. Otherwise says memory was short, or nothing for a task that moved on.
+   */
+  function endRoomWait(taskId: TaskId, retry: RoomRetry, room: boolean): void {
+    if (stopping || roomRetries.get(taskId) !== retry || retry.state !== RoomState.Waiting) return;
+    retry.timer.cancel();
+    const task = getTask(db, taskId);
+    const project = getProject(db, task.projectId);
+    const now = roomKeyOf(taskId);
+    // A task done while it waited is the same work landing.
+    const movedOn =
+      task.status === TaskStatus.Cancelled ||
+      (retry.status === TaskStatus.Done && task.status !== TaskStatus.Done) ||
+      now.run !== retry.run ||
+      !afterOwed(taskId);
+    if (movedOn) {
+      retry.state = RoomState.Spent;
+      endAfterWindow(taskId);
+    } else {
+      let asked = false;
+      if (
+        room &&
+        now.key === retry.key &&
+        !heldForTeardown(taskId) &&
+        project.appUrl !== null &&
+        copyStartCommand(project) !== null
+      ) {
+        retry.state = RoomState.Asked;
+        askAfter(task, null);
+        asked = afterQueued(taskId);
+      }
+      if (!asked) sayShortOfRoom(taskId, retry);
+    }
+    wakeCopyWaiters();
+  }
+
+  /** Ends the wait with its after not taken: every destination is told memory was short. */
+  function sayShortOfRoom(taskId: TaskId, retry: RoomRetry): void {
+    dropRoomWait(retry);
+    afterFailedWhy.set(taskId, SiteMiss.Memory);
+    endAfterWindow(taskId);
+    announceAfter(taskId);
+  }
+
+  /** Judges and closes what a waited-on after held open, when no capture of it is left to come. */
+  function endAfterWindow(taskId: TaskId): void {
+    if (afterQueued(taskId)) return;
+    if (verdictPending(taskId)) finalVerdict(taskId);
+    afterWindow.delete(taskId);
   }
 
   /**
@@ -2286,12 +2493,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
         },
       };
     });
-    const gifRoutes = new Set(replayed.filter((p) => p.gif !== null).map((p) => p.route));
     let replaced: string[];
     try {
-      for (const c of composed)
-        if (!gifRoutes.has(c.route))
-          files.push({ composite: c, ...writePicture(deps.dataDir, c.png) });
+      // A replayed route keeps its comparison beside its GIF: a destination picks what it posts.
+      for (const c of composed) files.push({ composite: c, ...writePicture(deps.dataDir, c.png) });
       for (const route of replayed)
         if (route.gif !== null)
           gifs.push({ route, ...writePicture(deps.dataDir, route.gif.bytes, PictureFormat.Gif) });
@@ -2398,9 +2603,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         if (!abort.signal.aborted)
           log.warn({ taskId, err: errorText(error) }, 'no composite was made');
       }
-      const need = deps.picturesNeed(taskId);
-      const recording = need === null || need === PicturesNeed.PicturesAndGif;
-      if (recording && stories.length > 0 && !abort.signal.aborted) {
+      // Every reported story plays: only its steps reach the state that changed.
+      if (stories.length > 0 && !abort.signal.aborted) {
         const end = await replayStories(getTask(db, taskId), stories, abort.signal);
         if (end === null) superseded = !abort.signal.aborted;
         else if (end.kind === 'played') replayed = [...end.routes];
@@ -2465,11 +2669,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (composing.has(taskId)) {
         // Started here, from start-up: nothing else announces it once its composites are kept.
         void composing.get(taskId)?.then(() => {
-          try {
-            if (!stopping && getTask(db, taskId).passId == null) deps.onAfterCapture?.(taskId);
-          } catch (error) {
-            log.warn({ taskId, err: errorText(error) }, 'after capture not announced');
-          }
+          if (!stopping && getTask(db, taskId).passId == null) announceAfter(taskId);
         });
         return;
       }
@@ -2908,7 +3108,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
               abort.signal,
             )
           : { appUrl: given, copy: null };
-      if (site === null) return none("the separate copy's own app did not come up");
+      if ('miss' in site)
+        return none(
+          site.miss === SiteMiss.Memory ? site.miss : "the separate copy's own app did not come up",
+        );
       const { appUrl } = site;
       // The preview 10db holds up serves the shared folder; a copy's app is the copy command's own.
       const holdApp = site.copy === null && given === undefined ? deps.holdApp : undefined;
@@ -3266,6 +3469,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       mine(queue.loading) ||
       composing.has(taskId) ||
       notReadyTimers.has(taskId) ||
+      awaitingRoom(taskId) ||
       copyPreview.openingOf(taskId) !== undefined
     );
   }
@@ -3305,6 +3509,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
       clearNotReadyRetry(taskId);
       if (current?.request.taskId === taskId) running.push(current.done);
       apply({ kind: 'copy_dropped', taskId });
+      // A wait for room, or the after it asked that never started, ends here: the copy is going.
+      const retry = roomRetries.get(taskId);
+      if (retry !== undefined && retry.state !== RoomState.Spent) sayShortOfRoom(taskId, retry);
     }
     // The runtime stops the copy's app, ends a start or an open under way and refuses new ones until the release.
     const copyId = getPullRequestCopy(db, batchId)?.copyId ?? null;
@@ -3610,6 +3817,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const project = getProject(db, task.projectId);
       if (project.appUrl === null)
         return { kind: 'none', why: 'The project has no app address to take pictures of' };
+      // An after waiting for room is still owed to every destination.
+      if (awaitingRoom(taskId)) return { kind: 'wait' };
       const reported = reportedFor(ScreenKind.After, task, null, task.passId != null);
       // A task that names no page may still get an after, of a page area its change fell in: nothing
       // waits on that capture, but its verdict and pictures are read like any other's.
@@ -3708,6 +3917,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       }
     },
     rehearse,
+    awaitRehearsals,
     takeStoryNotes(workstreamId) {
       const lines = storyNotes.get(workstreamId) ?? [];
       storyNotes.delete(workstreamId);
@@ -3723,6 +3933,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     async stop() {
       stopping = true;
       for (const taskId of [...notReadyTimers.keys()]) clearNotReadyRetry(taskId);
+      for (const retry of roomRetries.values()) dropRoomWait(retry);
       unsubscribe();
       schedule.stop();
       apply({ kind: 'shutdown' });

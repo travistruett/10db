@@ -32,6 +32,7 @@ import {
   getWorkstream,
   hasTaskScreen,
   insertLocalCopy,
+  insertTaskScreen,
   listInbox,
   listTasks,
   listWorkstreams,
@@ -45,13 +46,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { branchOf, commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { FakeCamera } from '../../test/fake-camera';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { fakeSlack } from '../../test/fake-slack';
+import { isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { noisePng } from '../../test/png';
 import { ManualClock } from '../clock';
 import { createGit, parseWorktreeList, type GitTrustError } from '../git';
 import { createInboxService, decidedByBuilder } from '../inbox';
 import { silentLogger } from '../log';
-import { createSignInReporter, startPictures, type Pictures } from '../pictures';
+import { createSignInReporter, startPictures, writePicture, type Pictures } from '../pictures';
 import { copyAppPort, recordedStacks, recordStacks } from '../sandbox';
+import { createSlackClient } from '../slack';
 import { retryWorkstream } from '../team';
 import { createGateRunner, type GateResult } from '../verify';
 import {
@@ -59,6 +63,7 @@ import {
   copyIdForBatch,
   createBaseUpdates,
   createBatchCardAnswers,
+  createSlackPicturePost,
   createWorktreeCardAnswers,
   ensureWorktreeWhole,
   qaAppCommandFor,
@@ -327,6 +332,236 @@ describe('shipping a worktree batch', () => {
     } finally {
       await pictures.stop();
     }
+  });
+
+  /**
+   * A pull-request task whose after is refused because the container engine is under its floor, shipped as far
+   * as the teardown that waits for its pictures: pictures, the copy app runtime and the Slack post wired as the
+   * daemon wires them, over one clock and a memory reading the test sets.
+   */
+  async function shippedShortOfMemory() {
+    const late: { pictures?: Pictures } = {};
+    h.close();
+    h = createDeliveryHarness(
+      { workspaceMode: 'worktree' },
+      {
+        trigger: false,
+        holdCopyCaptures: (batchId, signal) =>
+          late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
+      },
+    );
+    const ran = join(h.dataDir, 'copy-app-and-teardown');
+    h.state.write((c) =>
+      patchProject(c, h.project.id, {
+        appUrl: AppUrl.parse('http://127.0.0.1:8801'),
+        areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
+        appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
+        copiesRunApp: true,
+        copyTeardownCommand: `echo down >> '${ran}'`,
+      }),
+    );
+    const clock = new ManualClock();
+    const memory = { freeBytes: 1e9 };
+    const slack = fakeSlack();
+    const client = createSlackClient({
+      fetch: slack.fetch,
+      token: () => Promise.resolve('xoxb-test'),
+      clock: new ManualClock(),
+      timeoutMs: 5_000,
+    });
+    const post = createSlackPicturePost({
+      state: h.ctx.state,
+      inbox: h.ctx.inbox,
+      logger: silentLogger,
+      skipped: (taskId) => {
+        const outlook = late.pictures?.outlook(taskId);
+        return outlook?.kind === 'skipped' ? outlook.reason : null;
+      },
+      channelOf: () => ({ teamId: 'T1', channelId: 'C1', enabledAt: '2000-01-01T00:00:00.000Z' }),
+      clientFor: () => client,
+    });
+    const camera = new FakeCamera();
+    let afterCaptures = 0;
+    const pictures = startPictures({
+      appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
+        clock,
+        memory: () => ({
+          pressure: 1,
+          engineFreeBytes: memory.freeBytes,
+          engineTotalBytes: 8e9,
+          floorBytes: 2e9,
+        }),
+      }),
+      state: h.state,
+      bus: h.bus,
+      camera,
+      daemonPort: Promise.resolve(8800),
+      prepareBrowser: () => undefined,
+      git: h.git,
+      signIn: {
+        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
+        dataDir: h.dataDir,
+        now: () => Date.now(),
+        sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
+        rules: () => [],
+        checkouts: () => [],
+        answers: () => Promise.resolve(true),
+        stacks: {
+          containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
+          stackOnPort: () => Promise.resolve([]),
+        },
+        copyName: () => null,
+        statusAt: () => Promise.resolve(200),
+      },
+      signInReporter: createSignInReporter({ state: h.state }),
+      appPreviewHealth: (projectId) => readAppPreviewHealth(h.state.db, projectId),
+      dataDir: h.dataDir,
+      clock,
+      logger: silentLogger,
+      devUi: null,
+      picturesNeed: () => null,
+      onAfterCapture: (taskId) => {
+        afterCaptures += 1;
+        post.announceTask(taskId);
+      },
+    });
+    late.pictures = pictures;
+    const { batch, ws } = await opened(h);
+    // The page as it was, so the after has a comparison to post.
+    const viewport = h.project.screens.viewports[0];
+    const theme = h.project.screens.themes[0];
+    if (viewport === undefined || theme === undefined) throw new Error('the project has no screen');
+    const bytes = noisePng(64, 64);
+    const file = writePicture(h.dataDir, bytes);
+    h.state.write((c) =>
+      insertTaskScreen(c, {
+        taskId: ws.taskId,
+        turnId: null,
+        kind: ScreenKind.Before,
+        route: '/',
+        viewport,
+        theme,
+        sha256: file.sha256,
+        size: bytes.length,
+        width: 64,
+        height: 64,
+        storedPath: file.storedPath,
+        keptSha: null,
+        settled: true,
+        pageTime: '2000-01-01T00:00:00.000Z',
+      }),
+    );
+    await commitIn(h, batch, 'src/api/alpha.txt');
+    h.settle(ws.id, 'DONE');
+    h.shipper.checkBatch(batch.id);
+    await waitFor(() => afterCaptures > 0);
+    const copyId = getPullRequestCopy(h.store.db, batch.id)?.copyId;
+    if (copyId === undefined) throw new Error('the pull-request batch has no copy');
+    return {
+      batchId: batch.id,
+      taskId: ws.taskId,
+      pictures,
+      post,
+      camera,
+      clock,
+      memory,
+      slack,
+      port: String(copyAppPort(copyId)),
+      ran: () => (existsSync(ran) ? readFileSync(ran, 'utf8') : ''),
+    };
+  }
+
+  /** Moves the clock on by one reading of the app meter, and lets what that woke run. */
+  async function nextReading(clock: ManualClock): Promise<void> {
+    clock.advance(30_000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  it("takes a pull-request task's after once when its copy's memory frees up, holding the teardown for it", async () => {
+    const held = await shippedShortOfMemory();
+    try {
+      expect(held.pictures.outlook(held.taskId).kind).toBe('wait');
+      expect([held.camera.shots.length, held.slack.posts.length, held.ran()]).toEqual([0, 0, '']);
+
+      held.memory.freeBytes = 4e9;
+      await nextReading(held.clock);
+      await waitFor(() => held.slack.uploads.length > 0);
+      await h.jobs.idle();
+      await nextReading(held.clock);
+
+      expect(held.camera.shots.map((s) => s.appUrl)).toEqual([`http://127.0.0.1:${held.port}`]);
+      expect(held.slack.uploads).toHaveLength(1);
+      expect(held.slack.posts).toEqual([]);
+      expect(held.ran()).toBe(`up ${held.port}\ndown\n`);
+    } finally {
+      await held.pictures.stop();
+    }
+  });
+
+  it("says once that memory was too short when a pull-request copy's memory never frees up, then tears the copy down", async () => {
+    const held = await shippedShortOfMemory();
+    try {
+      for (let reading = 0; reading < 7; reading += 1) await nextReading(held.clock);
+      await h.jobs.idle();
+      await waitFor(() => held.slack.posts.length > 0);
+
+      expect(held.pictures.outlook(held.taskId).kind).toBe('skipped');
+      expect(held.ran()).toBe('down\n');
+
+      held.memory.freeBytes = 4e9;
+      await nextReading(held.clock);
+      held.post.announceTask(held.taskId);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(held.camera.shots).toEqual([]);
+      expect(held.slack.uploads).toEqual([]);
+      expect(held.slack.posts).toHaveLength(1);
+      expect(held.slack.posts[0]?.text).toContain(
+        "No before and after pictures: memory was too short to start the separate copy's own app.",
+      );
+      expect(held.slack.posts[0]?.text).not.toContain('no app to shoot');
+    } finally {
+      await held.pictures.stop();
+    }
+  });
+
+  it('ends a wait for room when the pull-request copy is retired under it: one memory post, no shot, and the teardown goes on', async () => {
+    const held = await shippedShortOfMemory();
+    try {
+      // A retire whose own wait was cut short, as Remove anyway does.
+      const release = await held.pictures.holdCopy(held.batchId, AbortSignal.abort());
+      release();
+      await waitFor(() => held.ran() === 'down\n' && held.slack.posts.length > 0);
+
+      held.memory.freeBytes = 4e9;
+      for (let reading = 0; reading < 7; reading += 1) await nextReading(held.clock);
+      held.post.announceTask(held.taskId);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(held.pictures.outlook(held.taskId).kind).toBe('skipped');
+      expect(held.camera.shots).toEqual([]);
+      expect(held.slack.uploads).toEqual([]);
+      expect(held.slack.posts.map((p) => p.text)).toEqual([
+        expect.stringContaining("memory was too short to start the separate copy's own app"),
+      ]);
+      expect(held.ran()).toBe('down\n');
+    } finally {
+      await held.pictures.stop();
+    }
+  });
+
+  it('drops a wait for room without a word when pictures stop, and nothing shoots or posts once memory frees', async () => {
+    const held = await shippedShortOfMemory();
+    await held.pictures.stop();
+    await waitFor(() => held.ran() === 'down\n');
+
+    held.memory.freeBytes = 4e9;
+    for (let reading = 0; reading < 7; reading += 1) await nextReading(held.clock);
+
+    expect(held.camera.shots).toEqual([]);
+    expect(held.slack.uploads).toEqual([]);
+    expect(held.slack.posts).toEqual([]);
+    expect(held.ran()).toBe('down\n');
   });
 
   it('removes a pull-request copy whose pinned teardown keeps failing when the builder answers Remove anyway, freeing its branch', async () => {

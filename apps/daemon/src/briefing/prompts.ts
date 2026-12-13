@@ -1336,7 +1336,7 @@ function measurementSection(
 
 /** What every driving QA step is told about the flows it names, and about naming none. */
 const NAME_EACH_FLOW =
-  "name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, ending on the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, its last page first; a flow that only looked around or could not reach the change is not named. A change only in shared code or the backend can still show on a page. When you name no flow, say why in complete_step's noPageStory.";
+  "name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, its steps reaching the screen that changed (the tab, dialog or editor, not only its page) and ending with a wait_for that names what shows the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, that last state first; a flow that only looked around or could not reach the change is not named. A change only in shared code or the backend can still show on a page; moved or renamed files alone change nothing on screen. When nothing on screen differs, say why in complete_step's nothingChanged; when it differs but no story can show it, say why in noPageStory.";
 
 /**
  * What a QA step does with the lane browser: start the app in its copy with the project's start command

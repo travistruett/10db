@@ -132,6 +132,11 @@ export function judgeStories(input: {
         break;
       }
     }
+    // What a story ends on is its proof: a click can leave any page resting, so the last step has to wait for
+    // the thing that shows the change, which the replay checks again as it draws the result.
+    if (why === null && story.steps.at(-1)?.action !== 'wait_for')
+      why =
+        'A story must end with a wait_for that names what shows the change: the control, tab panel or dialog it is in.';
     if (why !== null) refuse(why);
     else kept.push({ route, steps: story.steps });
   }

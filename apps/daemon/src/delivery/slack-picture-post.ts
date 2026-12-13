@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import {
   BuilderOwns,
   NotFoundError,
+  PageAnswer,
   ScreenKind,
   TaskId,
   TaskStatus,
@@ -38,14 +39,17 @@ import { signedOffTasks } from './pass-signed-off';
 import {
   appNotReadyIn,
   imagePath,
+  NOTHING_CHANGED_TEXT,
   noteLines,
   pageScreensOf,
   pictureNotes,
-  picturePlan,
-  postedImages,
+  routeCode,
+  showsAChange,
+  slackAfterOnly,
   slackNoteLines,
-  storyOrAfterPlan,
-  type PostedImage,
+  slackPlan,
+  type SlackImage,
+  type SlackRoute,
 } from './pr-pictures';
 import { passPostText, taskPostText } from './slack-picture-text';
 import { noFacts, postLinkOf, taskPostFacts, type TaskPostFacts } from './slack-task-facts';
@@ -57,9 +61,8 @@ import { noFacts, postLinkOf, taskPostFacts, type TaskPostFacts } from './slack-
 // Its words are `slack-picture-text.ts`'s (decisions/2026-11-26-a-slack-pictures-post-links-its-issue-and-says-how-it-went.md).
 
 /**
- * The most files one message carries; the rest are counted, and are in the pull request. Slack lays a
- * message's images out as at most three tiles and turns the third into "+N" from the fourth, so a fourth
- * would hide two.
+ * The most files one message carries; the rest are named in it. Slack lays a message's images out as at most
+ * three tiles and turns the third into "+N" from the fourth, so a fourth would hide two.
  */
 const MAX_SLACK_PICTURES = 3;
 
@@ -152,8 +155,36 @@ const SKIPPED_MARK = 'skipped';
 /** The suffix of the mark that says a task's post already told that the app was not ready. */
 const NOT_READY_MARK = ':not-ready';
 
-/** The message's cut: how many pictures did not fit in it. */
-const moreOf = (planned: number): number => planned - MAX_SLACK_PICTURES;
+/** The most left-out pictures a post names; the rest are counted. */
+const MAX_NAMED_LEFT_OUT = 5;
+
+/** The line naming the pictures that did not fit in the message, by what they are and their route. */
+function leftOutLines(
+  units: readonly {
+    readonly route: string;
+    readonly images: readonly SlackImage[];
+    readonly steps: boolean;
+  }[],
+): string[] {
+  const counts = new Map<string, number>();
+  for (const { route, images, steps } of units) {
+    const what = steps
+      ? 'the steps'
+      : images.length > 1
+        ? 'the before and after'
+        : (images[0]?.what ?? 'the after');
+    const key = `${what} of ${routeCode(route)}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const names = [...counts].map(([name, count]) =>
+    count === 1 ? name : `${String(count)} × ${name}`,
+  );
+  if (names.length === 0) return [];
+  const hidden = names.length - MAX_NAMED_LEFT_OUT;
+  return [
+    `Left out, a message carries ${String(MAX_SLACK_PICTURES)} pictures: ${names.slice(0, MAX_NAMED_LEFT_OUT).join(', ')}${hidden > 0 ? ` and ${String(hidden)} more` : ''}`,
+  ];
+}
 
 /** Joins a public channel the bot is not in; a private one it is not in can't be joined. Uploads the files. */
 async function uploadToChannel(
@@ -196,22 +227,58 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
   /** Tasks with a post under way. */
   const postingTasks = new Set<TaskId>();
 
-  /** The files of the first `MAX_SLACK_PICTURES` images, each with its title and alt text; one gone from the store is left out. */
-  async function readFiles(planned: readonly PostedImage[]): Promise<SlackUploadFile[]> {
-    const files: SlackUploadFile[] = [];
-    for (const picture of planned.slice(0, MAX_SLACK_PICTURES)) {
-      try {
-        files.push({
-          name: picture.name,
-          title: picture.title,
-          altText: picture.alt,
-          bytes: await readFile(imagePath(deps.state.db, picture)),
-        });
-      } catch {
-        // A picture gone from the store is left out of the message.
+  /**
+   * The files of one message and the lines about what is not in it. Every route's comparisons take a place before
+   * any GIF does, a before and after take two or none, and the files go in the plan's order.
+   */
+  async function readFiles(
+    plan: readonly SlackRoute[],
+  ): Promise<{ readonly files: SlackUploadFile[]; readonly lines: string[] }> {
+    const units = plan
+      .flatMap((r) => [
+        ...r.stills.map((images) => ({ route: r.route, images, steps: false })),
+        ...(r.steps === null ? [] : [{ route: r.route, images: [r.steps], steps: true }]),
+      ])
+      .map((unit, at) => ({ ...unit, at }));
+    const sent: { at: number; files: SlackUploadFile[] }[] = [];
+    const unread: string[] = [];
+    const leftOut: typeof units = [];
+    let room = MAX_SLACK_PICTURES;
+    for (const unit of [...units].sort((a, b) => Number(a.steps) - Number(b.steps))) {
+      if (unit.images.length > room) {
+        leftOut.push(unit);
+        continue;
       }
+      const files: SlackUploadFile[] = [];
+      const failed: SlackImage['what'][] = [];
+      for (const image of unit.images) {
+        try {
+          files.push({
+            name: image.name,
+            title: image.title,
+            altText: image.alt,
+            bytes: await readFile(imagePath(deps.state.db, image)),
+          });
+        } catch {
+          failed.push(image.what);
+        }
+      }
+      // A picture gone from the store is said, so what is left never reads as the whole; half of a before and
+      // after is not sent at all.
+      if (failed.length > 0 && unit.images.length > 1) {
+        unread.push(
+          `Left out the before and after of ${routeCode(unit.route)}: ${failed.join(' and ')} could not be read`,
+        );
+        continue;
+      }
+      unread.push(...failed.map((what) => `Could not read ${what} of ${routeCode(unit.route)}`));
+      room -= files.length;
+      sent.push({ at: unit.at, files });
     }
-    return files;
+    return {
+      files: sent.sort((a, b) => a.at - b.at).flatMap((unit) => unit.files),
+      lines: [...unread, ...leftOutLines(leftOut)],
+    };
   }
 
   async function post(passId: PassId, url: string): Promise<void> {
@@ -225,18 +292,15 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     const pages = tasks.map((task) => pageScreensOf(deps.state.db, task));
     // A page whose after has no verdict yet posts nothing; the next push to the pull request tries again.
     if (pages.some((page) => page.pending)) return;
-    const plan = picturePlan(pages);
-    const notes = noteLines(pictureNotes(pages));
-    const planned = postedImages(plan);
-    if (planned.length === 0 && notes.length === 0) return;
-    const files = await readFiles(planned);
+    const said = noteLines({ ...pictureNotes(pages), afterOnly: slackAfterOnly(pages) });
+    const { files, lines } = await readFiles(slackPlan(pages));
+    const notes = [...said, ...lines];
     if (files.length === 0 && notes.length === 0) return;
     const comment = passPostText({
       project: project.name,
       pass: pass.name,
       url,
       pages: tasks.map((task) => ({ title: task.title, link: postLinkOf(task) })),
-      more: moreOf(planned.length),
       notes,
     });
 
@@ -333,6 +397,8 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
         marksOf(deps.state.db, project.id)[taskId] === SKIPPED_MARK
       )
         return settle(project);
+      // QA's word that nothing changed outranks why no picture could be taken.
+      const unchanged = pageScreensOf(deps.state.db, task).answer === PageAnswer.Unchanged;
       const text = taskPostText(
         {
           project: project.name,
@@ -340,7 +406,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
           why: task.why,
           facts: factsOf(project, task),
         },
-        { skipped: reason },
+        unchanged ? { notes: [NOTHING_CHANGED_TEXT] } : { skipped: reason },
       );
       await client.post({
         channel: target.channelId,
@@ -372,9 +438,9 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     const marks = marksOf(deps.state.db, project.id);
     const notReadyMark = `${taskId}${NOT_READY_MARK}`;
     const notReady = appNotReadyIn(pages);
-    const planned = postedImages(storyOrAfterPlan(pages));
-    const notes = slackNoteLines(pages, marks[notReadyMark] === true);
-    const files = await readFiles(planned);
+    const said = slackNoteLines(pages, marks[notReadyMark] === true);
+    const { files, lines } = await readFiles(slackPlan(pages, showsAChange));
+    const notes = [...said, ...lines];
     // A task with nothing to show says so in words; one with nothing to say either posts nothing.
     if (files.length === 0 && notes.length === 0) return settle(project);
     const comment = taskPostText(
@@ -384,7 +450,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
         why: task.why,
         facts: factsOf(project, task),
       },
-      { more: moreOf(planned.length), notes },
+      { notes },
     );
 
     await sendToChannel(client, target.channelId, comment, files);

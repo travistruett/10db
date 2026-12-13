@@ -22,6 +22,7 @@ import {
   McpToolOutputs,
   MergeBaseResult,
   NotFoundError,
+  PageAnswer,
   PrincipleDraft,
   ProposalKind,
   QUESTION_CATEGORY_HINTS,
@@ -68,6 +69,8 @@ import {
   findOpenProposalCard,
   findToolOp,
   FollowUpOrigin,
+  getAppSetting,
+  setAppSetting,
   getProposal,
   proposalSourceTask,
   recordJudgeOutcome,
@@ -182,7 +185,7 @@ import { storedHarnessTraits } from '../environment';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
 import { keptRoute, pageAreaRoutes, taskInLocalCopy } from '../pictures';
-import { needsPageStory, picturesTaken } from './page-story';
+import { needsPageStory, picturesTaken, unprovenStories } from './page-story';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
   CLAIM_POLL_MS,
@@ -366,7 +369,7 @@ export interface McpDeps {
   /** Draws a mock-up and shoots the app for `check_design`; absent, a lane is not offered it. */
   readonly pictures?: Pick<
     Pictures,
-    'shootNow' | 'drawMockup' | 'bytesOf' | 'rehearse' | 'takeStoryNotes'
+    'shootNow' | 'drawMockup' | 'bytesOf' | 'rehearse' | 'awaitRehearsals' | 'takeStoryNotes'
   >;
   /** Serves a worktree lane's own app for one `check_design`; absent, such a lane compares by reading. */
   readonly serveWorktree?: DesignCheckDeps['serveWorktree'];
@@ -397,7 +400,22 @@ const PLAN_BEFORE_COMMIT = 'Record your plan with mcp__10db__complete_step first
 
 /** Why a QA step may not approve yet, and both ways on: the second always gets it through. */
 const PAGE_STORY_REFUSAL =
-  'This change can show on a page and this run has no page story. Call report_pages with a route and a story for the page that shows it (10db replays it, browser or not), then call complete_step again. If no story can show it, call complete_step again with noPageStory saying why.';
+  'This change can show on a page and this run has no page story. Call report_pages with a route and a story that ends on what shows the change (10db replays it, browser or not), then call complete_step again. If nothing on screen differs, say why in nothingChanged; if it differs but no story can show it, say why in noPageStory.';
+
+const BOTH_PAGE_ANSWERS =
+  'Send noPageStory (a change on screen that no story can show) or nothingChanged (nothing on screen differs), not both.';
+
+/** The setting that marks a run whose QA was asked once to correct a story that had not passed. */
+const storyAskedSetting = (workstreamId: WorkstreamId): string =>
+  `story-correction.${workstreamId}`;
+
+/** A QA approval asked while a rehearsal is pending: the one correction is kept for its result. */
+const stillRehearsing = (stories: readonly string[]): string =>
+  `A story's rehearsal is still running (${stories.join('; ')}). Call complete_step again to wait for its result.`;
+
+/** The one correction a QA approval is held for; calling again records the verdict. */
+const unprovenRefusal = (stories: readonly string[]): string =>
+  `Nothing yet proves the change shows: ${stories.join('; ')}. Correct it with report_pages, ending on a wait_for that names what shows the change, then call complete_step again. 10db asks this once: calling again records your verdict, and how the replay came out is said beside the task.`;
 
 /**
  * write_handoff's answer for a session 10db has not asked to hand off: what to do instead, by why it
@@ -522,7 +540,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     'Put files of a hazard back as they were last committed, undoing your own uncommitted change to them; no claim is needed. Use it when a hazard file you changed by mistake (a migration journal, a generated snapshot) blocks a claim or a commit. A file the last commit lacks is removed. It refuses, in the result, a file outside every hazard, one that held changes when your task started, one another task in your checkout holds, a secret file, and one git ignores; name each file, not a folder. Call again with a new opId after a refusal.',
   record_evidence: 'Attach verification output: a command you ran, its exit code and a summary.',
   report_pages:
-    "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it, except QA, which names the flows it drove that show the change. 10db only takes pictures for the builder; nothing is sent back to you. Optional stories: up to 12 steps a route (click, fill, select, press, wait_for, goto), each with a caption of at most 80 characters, targets by role and name, label, text or test id. 10db rehearses a story at once and answers each step's result; a story it could not finish in time is answered in your next tool call. When the task is done it is replayed into a GIF whose first frame, labeled the result, is the story's last page, so a story ends on what your change shows: when no steps can reach it (it needs a file upload, or data the dev login lacks), name the route with no story. The steps run as the app's dev login test user and must be safe to repeat: they run at least twice (a rehearsal and a replay), and again whenever another picture interrupts a run.",
+    "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it, except QA, which names the flows it drove that show the change. 10db only takes pictures for the builder; nothing is sent back to you. Optional stories: up to 12 steps a route (click, fill, select, press, wait_for, goto), each with a caption of at most 80 characters, targets by role and name, label, text or test id. 10db rehearses a story at once and answers each step's result; a story it could not finish in time is answered in your next tool call. A story reaches the screen that changed (a tab or dialog included) and ends with a wait_for naming what shows the change, or 10db refuses it. When the task is done it is replayed into a GIF whose first frame, labeled the result, is that state: 10db looks for the element again before drawing it, and a story that no longer shows it proves nothing. When no steps can reach the change (it needs a file upload, or data the dev login lacks), name the route with no story. The steps run as the app's dev login test user and must be safe to repeat: they run at least twice (a rehearsal and a replay), and again whenever another picture interrupts a run.",
   write_handoff:
     "Write the six-part handoff when 10db asks you to hand off (a 10db message about your context or account, or a tool's answer that says to write the handoff): name the work left under progress.notDone. 10db adds the git facts. End your turn after calling it. Never call it to finish a step, to checkpoint or to report progress: ending your turn finishes the step, and 10db may refuse a handoff it did not ask for and record nothing. When the step can't go on, call wait_on_prerequisite or report_blocked instead.",
   keep_context:
@@ -2316,15 +2334,39 @@ export function createToolHandlers(
       if (earlier?.sessionId === sessionId)
         return McpToolOutputs.complete_step.parse(earlier.result);
       const qaStep = currentStep(getWorkstreamRow(db, workstreamId)).role === StepRole.Qa;
+      if (qaStep && input.noPageStory !== undefined && input.nothingChanged !== undefined)
+        throw new InvalidError(BOTH_PAGE_ANSWERS);
       // Asked before the write, since git answers asynchronously. A rejection is not held: the fix
       // comes back through QA.
       if (
         qaStep &&
         input.verdict === Verdict.Approve &&
         input.noPageStory === undefined &&
-        (await needsPageStory({ db, git: deps.git }, { ...context(), workstreamId }))
-      )
-        throw new InvalidError(PAGE_STORY_REFUSAL);
+        input.nothingChanged === undefined
+      ) {
+        if (await needsPageStory({ db, git: deps.git }, { ...context(), workstreamId }))
+          throw new InvalidError(PAGE_STORY_REFUSAL);
+        const run = { task: context().task, workstreamId };
+        const asked = storyAskedSetting(workstreamId);
+        const pending = unprovenStories(db, run);
+        if (pending.length > 0 && getAppSetting(db, asked) === undefined) {
+          const reports = listTaskPageReports(db, { taskId: run.task.id, workstreamId });
+          const rehearsed = await (deps.pictures?.awaitRehearsals(
+            reports.map((r) => r.id),
+            deps.claimWaitSliceMs ?? CLAIM_WAIT_SLICE_MS,
+          ) ?? Promise.resolve(true));
+          if (!rehearsed) throw new InvalidError(stillRehearsing(pending));
+          // Read again: the rehearsal waited for may have passed, or failed at a step.
+          const unproven = unprovenStories(db, run);
+          if (unproven.length > 0) {
+            // Marked before the refusal, so the next call is never held again.
+            deps.state.write((ctx) => {
+              setAppSetting(ctx, asked, true);
+            });
+            throw new InvalidError(unprovenRefusal(unproven));
+          }
+        }
+      }
       const answered = deps.state.write((ctx) => {
         const row = getWorkstreamRow(ctx.tx, workstreamId);
         const step = currentStep(row);
@@ -2391,14 +2433,24 @@ export function createToolHandlers(
             `A step records at most ${String(MAX_STEP_FINDINGS)} findings; send the most important ones.`,
           );
         // The summary is what the task view shows, so the builder reads why nothing was pictured.
-        const summary =
-          step.role === StepRole.Qa && input.noPageStory !== undefined
-            ? `${input.summary}\n\nNo page story: ${input.noPageStory}`
-            : input.summary;
+        const said =
+          step.role !== StepRole.Qa
+            ? null
+            : input.nothingChanged !== undefined
+              ? {
+                  answer: PageAnswer.Unchanged,
+                  line: `Nothing changed on screen: ${input.nothingChanged}`,
+                }
+              : input.noPageStory !== undefined
+                ? { answer: PageAnswer.Waived, line: `No page story: ${input.noPageStory}` }
+                : null;
+        const summary = said === null ? input.summary : `${input.summary}\n\n${said.line}`;
         if (summary.length > MAX_STEP_SUMMARY)
           throw new InvalidError(
-            `With its noPageStory reason the summary is over ${String(MAX_STEP_SUMMARY)} characters; send a shorter summary.`,
+            `With its reason for no page story the summary is over ${String(MAX_STEP_SUMMARY)} characters; send a shorter summary.`,
           );
+        // A rejected step's answer proves nothing about the screen the fix will leave.
+        const pageAnswer = said !== null && verdict === Verdict.Approve ? said.answer : null;
         // Only a Review or QA step reads a diff, so only theirs checks watchpoint files; a plan review's are dropped.
         const watchpointNotes =
           (step.role === StepRole.Review || step.role === StepRole.Qa) &&
@@ -2418,6 +2470,7 @@ export function createToolHandlers(
           sessionId,
           at: ctx.now,
           ...(watchpointNotes === null ? {} : { watchpointNotes }),
+          ...(pageAnswer === null ? {} : { pageAnswer }),
           ...(builderCalls === null ? {} : { builderCalls }),
           ...(findings.length === 0 ? {} : { findings }),
         };

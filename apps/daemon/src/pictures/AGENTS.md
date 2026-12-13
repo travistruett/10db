@@ -61,7 +61,8 @@
   (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
   paths on any page with links; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on
   first visit), not an action's 5 s, within the story's 20 s.
-  A step's `why` is a `StoryFailure` key, never an error message, target or page text (the message is logged, masked).
+  A step's `why` is a `StoryFailure` key, never an error message, target or page text (message logged, masked).
+  `awaitedBox` rechecks the last `wait_for` (`decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`).
 - The sign-in check (`app-verify/` runs it; `sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
   Settings › App Preview's Check Sign-In): the dev login is a contract (it creates its fictional user, runs only against the dev database, is safe to repeat and prints one sign-in URL or path), so it is checked.
   A check holds the app up (`holdApp`, else `ensureApp`), runs the saved command, signs in and loads the first page
@@ -163,8 +164,10 @@
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
   a command that fails logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
   pull-request copy never does (`holdCopy`;
-  `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`). A copy task keeps one after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
-  it), shoots a copy task in its copy's app, and holds no preview for it. A copy task's before is shot in the shared app only where copies run no app. Given
+  `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`). `SiteMiss` words every
+  outward miss; a pull-request after short of memory waits once (`roomRetries`,
+  `decisions/2026-12-12-an-after-short-of-memory-waits-once-outside-the-capture-queue.md`). A copy task keeps one after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
+  it), shoots a copy task in its copy's app, and holds no preview for it. Given
   `appUrl` (a worktree's own preview, from `check_design`), it shoots there with the project's shared sign-in and
   holds, starts and copies nothing; it refuses the daemon's own port.
 - Try It (`copy-preview.ts`, `/tasks/:taskId/preview`; `POST` takes `{answer?, how?}`): the sign-in address it returns
@@ -250,11 +253,12 @@
   `prune.ts`'s task-done kinds, which would remove a crop 14 days after its task is done while its note is
   still open: the mailbox's retention write (`review-links/mailbox.ts`) marks the crops pruned when it deletes
   an ended link 30 days after it ended, and the picture sweep removes the files.
-- The composite (`decisions/2026-12-01-a-changed-page-is-posted-as-one-composite-drawn-by-the-pictures-browser.md`): a
+- The composite (`decisions/2026-12-01-a-changed-page-is-posted-as-one-composite-drawn-by-the-pictures-browser.md`,
+  amended by `decisions/2026-12-12-slack-shows-a-changed-pages-before-and-after-beside-its-story.md`): a
   before or after shot (`ShootInput.keepPage`) also keeps the whole page (`Shot.fullPng`, at most 8,000 px high) and
   its aria snapshot (`Shot.ariaText`) in `task_screens.full_sha256` and `aria_text`. When the verdict is made, a
   `changed` route is compared whole (`comparePages`, the shorter padded and the padding counted), `planCrop` picks the
-  part shown, `aria-caption.ts` words the first one or two text changes (scanned whole by the outbound scan, then cut
+  part shown (its `bands`), `aria-caption.ts` words the first one or two text changes (scanned whole by the outbound scan, then cut
   to 120 characters), and `composite.ts` draws it through `drawHtml` (`composite-html.ts`: `data:` images, no
   script). The draw starts only when no before waits (`untilNoBefore`, at most 15 s), and the verdict is stored with
   its composites (`task_picture_composites`) in one write, so a destination never sees one without the other;
@@ -266,11 +270,11 @@
   agent text drawn into a signed-in page, so it is escaped (`& < > " '`) and never part of an attribute; numbers go
   through `px`. The caller checks a GIF against `GIF_MAX_BYTES`.
 - The replay (`playReplay` in `pictures.ts`): once a task's verdicts are final, the newest story of each verdict
-  route is replayed, run as an after is, even when no route changed. A story played whole becomes a GIF, kept in
-  place of the route's PNG composites in the same write as the verdict; a story that failed or was dropped keeps the
-  composite and a failure key. A story route with no verdict route posts nothing, and a newer after's replay
-  supersedes the older. Every sentence and caption kept passes `scanOutbound` first.
-- `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` is what counts a story step as landed: the app's own
+  route is replayed, run as an after is, even when no route changed. A story played whole becomes a GIF, kept beside
+  its PNG composites in the verdict's write; a story that failed or was dropped keeps the composite and a failure
+  key. A story route with no verdict route posts nothing, and a newer after's replay supersedes the older. Every
+  sentence and caption kept passes `scanOutbound` first.
+- `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` counts a story step as landed: the app's own
   origin and a page area's route (`keptRoute`), else null. The player calls it after every step and for every `goto`.
 - A copy profile (`repoFile.copy`) starts a copy (`copy-stack-ready.ts`): the address is `http://127.0.0.1:<port>`, `webBinding` and each health path replace `answersInTime`, and `lastCommandRuns` reads either command's run.
 - `browserSignIn`: Open in Browser's one-use dev-login link, `next` = route; never logged.

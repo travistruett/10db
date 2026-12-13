@@ -35,7 +35,9 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass runs its own app,
   `copyBudgetBytes`, `expectedBytes` and `admitStart`. `hold` and `open` ask it before a start that is not already
   running; a fit reserves its expected bytes at once, so two holds never take the same room. A builder who does not
   fit gets `ask` back and answers with the next hold (`HoldOptions.answer`); work stops idle apps or skips. A wait
-  looks again on every stop, lease release and meter sample.
+  looks again on every stop, lease release and meter sample. A hold refused only because it does not fit carries
+  `noRoom`, and `untilRoom` waits for a work start to be let in without stopping, reserving or leasing anything
+  (pictures' one wait for room).
 - `app-meter.ts` samples every running app each 30 s (its process groups' resident memory through
   `load/culprits.ts`'s snapshot, its containers through the engine) and keeps the peak of a start's first two
   minutes as the project's `app-cost:` setting. `app-idle.ts` says when an app has gone unseen long enough and words

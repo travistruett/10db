@@ -940,6 +940,13 @@
                                     ]
                                   }
                                 },
+                                "pageAnswer": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unchanged",
+                                    "waived"
+                                  ]
+                                },
                                 "builderCalls": {
                                   "maxItems": 7,
                                   "type": "array",
@@ -1192,6 +1199,13 @@
                                     "note"
                                   ]
                                 }
+                              },
+                              "pageAnswer": {
+                                "type": "string",
+                                "enum": [
+                                  "unchanged",
+                                  "waived"
+                                ]
                               },
                               "builderCalls": {
                                 "maxItems": 7,
