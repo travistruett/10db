@@ -1,12 +1,11 @@
 # apps/daemon/src/inbox
 
 - Two routes list cards. `GET /inbox` (`?state=OPEN,ANSWERED`, comma-separated `InboxState`s) answers every
-  card in those states as an array, most urgent and then oldest first; notifications, Shape's waiting
-  permissions and the daemon's own tests read it, and the desktop always sends `state=OPEN`. It reads all the sends
-  together (`sendsForCards`), a fixed few statements however many cards are open (`inbox-list.test.ts`).
-  `GET /inbox/page` (`pageInbox` in `packages/db/src/store/inbox-page.ts`) answers one page, with filtering,
-  sorting and counting done in the query; the Inbox's lists, counts and badge and the chat tab's resolved cards
-  read it. A list that can grow without limit is read through the page route.
+  card in those states, most urgent then oldest first; notifications, Shape's waiting permissions and tests read
+  it (the desktop sends `state=OPEN`). It reads all sends in a fixed few statements (`sendsForCards`,
+  `inbox-list.test.ts`). `GET /inbox/page` (`pageInbox` in `packages/db/src/store/inbox-page.ts`) answers one
+  page, filtered, sorted and counted in the query; the Inbox's lists, counts, badge and the chat tab's resolved
+  cards read it, as does any list that can grow without limit.
 - `InboxPageQuery` (contracts) is strict and holds the keys and the combinations it refuses.
   - `open` is an `OPEN` card, answered grouped into rows (a pass's cards are one row), and `total` counts rows.
     `waiting` is an `OPEN` card whose live send is `sent` with no `returnedAt`, under every connection;
@@ -24,9 +23,8 @@
     own number in `page`.
 - `GET /inbox/:id/context` answers an `InboxCardContextDto`: the last three `message` and `agent_message`
   items, oldest first, of the card's conversation (`inboxCardContext` in
-  `packages/db/src/store/inbox-context.ts`). That is the conversation named by `detail.conversationId` when
-  it exists, else the task's conversation of the first target's workstream, else none (`{ messages: [] }`).
-  Tool calls and reasoning are left out. An unknown card is a 404.
+  `packages/db/src/store/inbox-context.ts`): `detail.conversationId`'s, else the first target's task's, else
+  `{ messages: [] }`. No tool calls or reasoning; an unknown card is a 404.
 - Open's rows are grouped in code (`openRowsPage`, `packages/db/src/store/inbox-open-rows.ts`) over the open
   cards' light columns, with `inboxRowKey` from contracts, not in SQL
   (`decisions/2026-11-17-the-daemon-groups-inbox-rows-in-its-code-and-the-browser-groups-nothing.md`).
@@ -197,11 +195,9 @@
 - A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }` (`flagFailedRun`, from the
   run's `batchId`), and `resolveOverBatchCards` (`delivery/stale-cards.ts`, at start and on every `batch.updated`)
   closes it, and the batch's `branch_ready` and `batch_shipped` cards, once the batch is over; a FAILED batch's not-shipped card stays.
-- A stopped Ship without it's card (`left-out:<batchId>`, `leftOutCards`) belongs to the batch, so closing a run's cards
-  misses it: `BatchStarter.retry` settles it once the Retry is taken (`settleRetriedLeftOutCard`). While the run its
-  answers act on is still failed or held, it stays; else it answers for another run of the batch that is, and with none it
-  is withdrawn. A refused Retry leaves it, and a later stop raises a new one. A leave-out job that stops after the Retry
-  offers no answers either. A card that holds a revert is never retired: it is the only record of it (`keptRevertOf`).
+- A stopped Ship without it's card (`left-out:<batchId>`) belongs to the batch. A taken Retry settles it
+  (`settleRetriedLeftOutCard`): kept while its run is failed or held, moved to another such run, else withdrawn; a
+  card holding a revert stays (`keptRevertOf`).
 - Three more cards close by themselves (`delivery/stale-cards.ts`). A review card (`Acceptance` or `Watchpoint`) goes to
   Resolved, with its reason, once its run's batch is `SHIPPED` for 24 hours (`SHIPPED_REVIEW_CARD_AGE_MS`, read from the
   batch's `updatedAt`) and its pull request merged or never existed, except a stored acceptance card that asks the builder to
