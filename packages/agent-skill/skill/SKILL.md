@@ -72,9 +72,20 @@ is never read as a name. `eval-run` costs money and takes the exact ID only.
 does: dot names count, the catch-all holds only what no other area holds, and a path with a `.git` part is in none.
 Give each path as git prints it (a leading `./` is dropped); name a file that starts with a dash `./-name`, since
 any other word starting with `-` is refused. The file need not exist. Each path prints as one line,
-`<path><tab><area>, <area>`, or `(no area)` after the tab. `--json` prints
-`{project: {id, name}, files: [{path, areas: []}]}`, `files` in your order and `areas` empty for none. A bad path,
-an unknown option or a name two projects share refuses the whole line and prints no answer.
+`<path><tab><area>, <area>`, or `(no area)` after the tab. A bad path, an unknown option or a name two projects
+share refuses the whole line and prints no answer. `--json` prints one object, `files` in your order and `areas`
+empty for a path in none:
+
+```
+$ node $T areas demo src/components/record.tsx .git/config --json
+{
+  "project": { "id": "prj_…", "name": "demo" },
+  "files": [
+    { "path": "src/components/record.tsx", "areas": ["web", "components"] },
+    { "path": ".git/config", "areas": [] }
+  ]
+}
+```
 
 **Finding a goal:** the builder names a goal by its title: run `context` (each project lists its open goals with ids), then `goals <project> <goalId>` to read it in full: objective, notes, criteria and tasks. `goals <project>` also lists done goals.
 
