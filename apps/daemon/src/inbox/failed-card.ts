@@ -61,7 +61,7 @@ export interface FailedCardContent {
   readonly title?: string;
   /** The card's first line, saying what failed; the title stands there without it. */
   readonly happened?: string;
-  /** Why the move is the builder's, for a run that stopped with tries still left. */
+  /** Why the move is the builder's, and what has to change for the work to go on. */
   readonly yours?: string;
   /** The label of the answer the card recommends. */
   readonly recommendation?: string;
@@ -70,9 +70,8 @@ export interface FailedCardContent {
 }
 
 /**
- * What the failed card opens with. Unless `yours` says otherwise, the run used up what 10db may try by itself, so
- * the next move is the builder's call. Which moves there are differs by card, and the answers' own lines say what
- * each does.
+ * What the failed card opens with. Without `yours` it claims no used-up limit, only that the next move is the
+ * builder's call. Which moves there are differs by card, and the answers' own lines say what each does.
  */
 function failedBrief(input: {
   readonly happened: string;
@@ -84,7 +83,7 @@ function failedBrief(input: {
     happened: clipText(input.happened, 200),
     yours:
       input.yours ??
-      'The run used all the tries 10db may take by itself, so only you can say what happens to it next.',
+      "10db won't take this any further by itself, so what happens to it next is your call.",
     did:
       input.runs > 1
         ? [`Ran the task ${String(input.runs)} times, and each run failed.`]

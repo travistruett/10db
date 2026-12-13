@@ -276,6 +276,10 @@
   the onboarding service's `ended` and closed on commit, a new outcome or removal; Not Now closes it
   (`apps/daemon/src/onboarding/AGENTS.md`).
 
+- A failed card's "why it is yours" line is `failedYours` (`failure-words.ts`): picked by the failure's kind and
+  recorded counts, never by reading a reason's text. It names a used-up limit only for the gate and the retry limit,
+  and never reads a count off `attempt`, which gate, merge and builder send-backs share. A gate that only ran out of
+  time (no failing check) states no cause and no failing check.
 - The nothing-built card is titled `Nothing was built: <task title>`; the review's blocker is the first line of its
   body, not the title. That card offers Change the Task and Drop It only: Park the task is answered for a live
   run's question (`park-answer.ts` skips an ended run), so a failed run's card does not carry it.

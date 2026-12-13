@@ -57,6 +57,8 @@ export function isMechanicalGateFailure(checks: readonly FailedCheck[]): boolean
 /** A word budget's failure names each file that is over as `<path>: <n> words`. */
 const OVER_BUDGET = /([\w./-]+\.md): (\d+) words/;
 
+const TIMED_OUT = 'The gate ran past its time limit and was stopped';
+
 export function gateWords(input: {
   readonly exitCode: number | null;
   readonly checks: readonly FailedCheck[];
@@ -64,7 +66,15 @@ export function gateWords(input: {
   readonly line: string | null;
   /** The lines of the output worth quoting. */
   readonly quote: string;
+  /** The gate ran out of time and no check of it had failed. */
+  readonly timedOutOnly?: boolean;
 }): FailureWords {
+  if (input.timedOutOnly === true)
+    return words(TIMED_OUT, [
+      `${TIMED_OUT}. That alone does not show what was slow.`,
+      'What it printed:',
+      input.quote,
+    ]);
   const [first] = input.checks;
   const over = input.checks.some((c) => c.tests.some((t) => WORD_BUDGET.test(t.name ?? '')))
     ? input.checks.map((c) => OVER_BUDGET.exec(c.log ?? '')).find((match) => match !== null)
@@ -181,11 +191,59 @@ export function baseWords(input: {
   return words(happened, [`${happened}.`, ...input.paths.slice(0, 20)]);
 }
 
+/**
+ * Why a failed run is the builder's to move, and what has to change for it to go on. It claims a count or
+ * a used-up limit only where the kind of failure and the recorded numbers say so.
+ */
+export function failedYours(input: {
+  readonly kind: WorkstreamFailure;
+  readonly role: string;
+  /** The rejections the reviewing step has recorded since its attempts last started over. */
+  readonly reviews: number;
+  /** The automatic fix attempts a run gets. */
+  readonly fixLimit: number;
+  /** A gate that ran out of time with no check of it failing. */
+  readonly timedOutOnly: boolean;
+}): string {
+  const step = `The ${input.role} step`;
+  const times = input.reviews === 1 ? 'once' : `${String(input.reviews)} times`;
+  const noFix = `This run has no automatic fix attempt left (limit ${String(input.fixLimit)}).`;
+  switch (input.kind) {
+    case WorkstreamFailure.RejectedAtLimit:
+      return `${step} rejected the work ${times}, and no automatic fix round is left. The findings have to be fixed, or you decide what becomes of the work.`;
+    case WorkstreamFailure.NothingBuilt:
+      return `${step} rejected this run ${times}, and it made no commits. What blocked it has to change before another run can build anything.`;
+    case WorkstreamFailure.GateFailed:
+      return input.timedOutOnly
+        ? 'The check ran past its time limit. It has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.'
+        : `${noFix} The failing check has to pass before the work can go on.`;
+    case WorkstreamFailure.RetryLimit:
+      return `${noFix} What stopped it has to be sorted before the work can go on.`;
+    case WorkstreamFailure.NoResult:
+      return `${step} ended without giving its result, so it did not finish. What kept it from finishing has to be sorted before another run.`;
+    case WorkstreamFailure.SessionFailed:
+      return `${step}'s session stopped with an error. Whatever caused the error has to be cleared before another run can finish.`;
+    case WorkstreamFailure.InstallBroken:
+    case WorkstreamFailure.NoPnpm:
+      return "The dependencies in this run's copy could not be set up. That has to work before a run can go on.";
+    case WorkstreamFailure.LandingRefused:
+      return 'The work is finished on its branch, but 10db could not land it. What stopped the landing has to be cleared first.';
+    case WorkstreamFailure.BaseNotMerged:
+      return 'The base could not be brought into this work. The files named have to stop clashing before the run can go on.';
+    case WorkstreamFailure.Blocked:
+      return `${step} reported that it is blocked. What it named has to be cleared, or the task changed, before another run.`;
+    case WorkstreamFailure.HandoffLoop:
+      return `${step} kept handing off with nothing changed. What stood in its way has to be cleared, or the task made smaller, before another run.`;
+  }
+}
+
 /** Why the card recommends trying again for this kind of failure, or null where it recommends nothing. */
-export function whyTryAgain(kind: WorkstreamFailure): string | null {
+export function whyTryAgain(kind: WorkstreamFailure, timedOutOnly = false): string | null {
   switch (kind) {
     case WorkstreamFailure.GateFailed:
-      return 'The failing check is specific, and the next try starts from it and its output.';
+      return timedOutOnly
+        ? 'A check that ran out of time can pass on another run.'
+        : 'The failing check is specific, and the next try starts from it and its output.';
     case WorkstreamFailure.RejectedAtLimit:
       return 'The findings name what to change, so another try has something to work from.';
     case WorkstreamFailure.HandoffLoop:

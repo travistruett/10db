@@ -171,6 +171,7 @@ export {
 } from './failed-card';
 export {
   baseWords,
+  failedYours,
   gateWords,
   handoffWords,
   isMechanicalGateFailure,

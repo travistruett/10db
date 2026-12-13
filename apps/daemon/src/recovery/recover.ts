@@ -555,6 +555,7 @@ export async function recoverOnStartup(opts: {
       opts.state.write((ctx) => {
         flagFailedRun(ctx, row, {
           body: `Recovery failed ${String(attempts)} times.`,
+          yours: `Restarts interrupted this run more times than the ${String(opts.maxRecoveryAttempts)} that 10db recovers. This Mac has to stay up long enough for it to finish.`,
           options: oom.options,
           detail: { ...batch?.detail, ...oom.detail },
         });

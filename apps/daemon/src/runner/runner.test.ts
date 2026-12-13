@@ -127,7 +127,7 @@ import {
   listJudgeCalls,
 } from '@10db/db';
 import { readSkillBody } from '@10db/harness';
-import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { startWait } from './start-wait';
 import { createBatchCardAnswers, fileFlakyTests } from '../delivery';
 import {
@@ -998,11 +998,52 @@ describe('runner', () => {
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'gate_failed' });
+    // One gate ran: the card counts what was recorded, never the attempt number.
+    expect(ws(workstream.id).failureReason).toBe('The gate failed (exit 2)');
+    expect(openCard()?.detail?.['brief']).toMatchObject({
+      yours: `This run has no automatic fix attempt left (limit ${String(DEFAULT_RUNNER_LIMITS.maxFixAttempts)}). The failing check has to pass before the work can go on.`,
+    });
     engine.retry(workstream.id);
     expect(ws(workstream.id)).toMatchObject({
       state: 'QUEUED',
       failureReason: null,
       failureKind: null,
+    });
+  });
+
+  // Value: protects=a gate that only ran out of time is not blamed on the task;
+  // fails_when=the card states a cause or a failing check from a timeout alone;
+  // why_new=recovery (core); no_claim=what made the gate slow.
+  it('says a gate that only timed out ran past its limit, and blames nothing for it', async () => {
+    const timedOut: GateResult = {
+      exitCode: 124,
+      durationMs: 1,
+      tail: '',
+      logPath: '/dev/null',
+      timedOut: true,
+      aborted: false,
+      blockedHosts: [],
+    };
+    engine = await createTestEngine(
+      { Alpha: [[turn]] },
+      { gateCommand: 'make gate' },
+      { gate: { run: () => Promise.resolve(timedOut) } },
+    );
+    const { workstream } = engine.addTask('Alpha');
+    engine.state.write((ctx) => {
+      patchWorkstream(ctx, workstream.id, null, { attempt: DEFAULT_RUNNER_LIMITS.maxFixAttempts });
+    });
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+
+    expect(ws(workstream.id).failureReason).toBe(
+      'The gate ran past its time limit and was stopped',
+    );
+    expect(openCard()?.body).not.toContain('Cause:');
+    expect(openCard()?.detail?.['brief']).toMatchObject({
+      happened: 'The gate ran past its time limit and was stopped',
+      yours:
+        'The check ran past its time limit. It has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.',
     });
   });
 
@@ -3616,6 +3657,75 @@ describe('flows', () => {
       expect(engine.adapter.prompts[3]?.prompt).toContain('Continue from the handoff below');
     });
   });
+
+  // Value: protects=a single rejected review is told as one rejection, with or without commits;
+  // fails_when=its card says tries were used up, or counts review rounds that never ran;
+  // why_new=escaped bug in the Inbox's explanation; no_claim=how the card is drawn.
+  it.each([
+    {
+      commits: true,
+      reason:
+        'The review step rejected the work with 1 blocking finding, and this task allows no fix round',
+      yours:
+        'The review step rejected the work once, and no automatic fix round is left. The findings have to be fixed, or you decide what becomes of the work.',
+    },
+    {
+      commits: false,
+      reason: null,
+      yours:
+        'The review step rejected this run once, and it made no commits. What blocked it has to change before another run can build anything.',
+    },
+  ])(
+    'says one review rejected the run when no fix round is allowed (commits: $commits)',
+    async ({ commits, reason, yours }) => {
+      engine = await createTestEngine(
+        {
+          Alpha: [commits ? implement('op-flow-0501') : [turn], [reject('op-flow-0502'), turn]],
+        },
+        { workspaceMode: 'worktree' },
+      );
+      engine.state.write((ctx) =>
+        setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 0 }] }),
+      );
+      // A batch's run works in the batch's folder, so its commits can be counted when it made none.
+      const worktrees = tempDir('runner-one-rejection');
+      onTestFinished(() => {
+        worktrees.cleanup();
+      });
+      const path = join(worktrees.path, 'wt');
+      execFileSync(
+        'git',
+        ['-C', engine.repoPath, 'worktree', 'add', '-q', '-b', 'batch/one', path],
+        {
+          env: isolatedGitEnv(),
+          stdio: 'pipe',
+        },
+      );
+      const batch = engine.state.write((ctx) => {
+        const inserted = insertBatch(ctx, {
+          projectId: engine.project.id,
+          title: 'One task',
+          baseBranch: 'main',
+          worktreePath: realpathSync(path),
+        });
+        return transitionBatch(ctx, inserted.id, {
+          to: 'OPEN',
+          patch: { branch: 'batch/one', baseSha: 'x' },
+        });
+      });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' }, batch.id);
+      await until(workstream.id, (s) => s === 'FAILED');
+
+      expect(ws(workstream.id)).toMatchObject({
+        failureKind: commits ? 'rejected_at_limit' : 'nothing_built',
+      });
+      if (reason !== null) expect(ws(workstream.id).failureReason).toBe(reason);
+      const card = listInbox(engine.store.db, { states: ['OPEN'] }).find((i) => i.kind === 'flag');
+      expect(card?.detail?.['brief']).toMatchObject({ yours });
+      // The finding itself stays readable on the card.
+      expect(JSON.stringify(card)).toContain('The empty state has no test.');
+    },
+  );
 
   describe('when the reviewer rejects an ordinary task at the retry limit', () => {
     const FINAL =
@@ -8596,7 +8706,7 @@ describe('without a gate command', () => {
       expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'retry_limit' });
       expect(ws(workstream.id).nextAction.kind).not.toBe('builder_review');
       expect(ws(workstream.id).failureReason).toContain(
-        String(DEFAULT_RUNNER_LIMITS.maxFixAttempts + 1),
+        `the retry limit (${String(DEFAULT_RUNNER_LIMITS.maxFixAttempts)}) is used up`,
       );
       expect(ws(workstream.id).failureReason).toContain(note);
       expect(checkCards().map((c) => c.state)).toEqual(['RESOLVED']);
