@@ -677,9 +677,42 @@ $ node $T task tsk_… --board
 
 A card has `id`, `projectId`, `kind`, `state`, `category`, `urgency`, `title`, `body`, `recommendation`,
 `recommendationReason`, `brief` (10db's `happened`, `yours`, `did` and `ifLeft` lines, or null), `options` (each
-`label`, `description` and, when set, `undo` and `needsNote`), `closesItself`, `dismissible` and `workstreamIds`.
-`answer` takes an option's `label` word for word. A card that `closesItself` needs nothing from you and is never
-`dismissible`. Being able to read a card is no permission to answer it: see Inbox cards below.
+`label`, `description` and, when set, `undo` and `needsNote`), `closesItself`, `dismissible`, `workstreamIds` and
+`outOfMoves`. `answer` takes an option's `label` word for word. A card that `closesItself` needs nothing from you
+and is never `dismissible`. Being able to read a card is no permission to answer it: see Inbox cards below.
+
+`outOfMoves` says why 10db stopped on an out-of-moves card, from the card's stored fields, never its words. It is
+null on every other card, and for a detail this skill doesn't know: null tells you nothing. Otherwise:
+
+- `stopped`: what ran out of moves when the card was raised: `gate` (a batch's ship gate), `run` (a run's
+  retries), `recovery` (bringing a run back after restarts), `ci` (a pull request's checks), `stall`,
+  `nothing_built` (a run that changed nothing) or `unproven` (checks on a landed change). It is history; `state`
+  says what holds now.
+- `changeLanded`: `true` for `unproven`; null means the card doesn't say.
+- `outstanding`: `"proof"` on an open `unproven` card: the change has landed, and what is left is proving it.
+  Otherwise null, which means not said.
+- `decider`: `"builder"` on an open `unproven` card. Only the builder answers it, whatever they delegated: put it
+  to them and don't run `answer`. `"unknown"` says nothing either way; it is never permission to answer.
+- `nextAllowance`: how many tries `Spend More Attempts` would allow next on an open card, or null. It is not a
+  count of tries already made.
+
+```
+$ node $T inbox inb_…                     # an open card for checks 10db couldn't prove, other fields left out
+{
+  "card": {
+    "kind": "flag",
+    "state": "OPEN",
+    "title": "The fix for \"Imports twice without a copy\" on Importer was cancelled",
+    "outOfMoves": {
+      "stopped": "unproven",
+      "changeLanded": true,
+      "outstanding": "proof",
+      "decider": "builder",
+      "nextAllowance": 1
+    }
+  }
+}
+```
 
 ```
 $ node $T inbox inb_…
@@ -703,7 +736,8 @@ $ node $T inbox inb_…
     ],
     "closesItself": false,
     "dismissible": false,
-    "workstreamIds": []
+    "workstreamIds": [],
+    "outOfMoves": null
   }
 }
 $ node $T answer inb_… "Keep the first"
@@ -823,7 +857,8 @@ open task waits on. No field says a task is ready, which branch it is on or that
 - **Inbox cards** (`inbox` lists them, `inbox <id>` reads one whole, `answer <id> <choice> [note]` answers one) you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
   criterion, accepting a Try it card and allowing a Read card are the builder's alone unless they turned on
   "Let an Agent Answer for You" in Settings › Lane Permissions for that kind; otherwise the daemon refuses, and
-  you leave the card to them. Never claim to be the builder.
+  you leave the card to them. A card whose `outOfMoves.decider` is `builder` is theirs even then. Never claim to
+  be the builder.
 
 ## Import a planning effort
 

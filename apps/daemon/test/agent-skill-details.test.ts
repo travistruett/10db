@@ -6,8 +6,11 @@ import { buildAgentSkill } from '@10db/agent-skill';
 import {
   AcceptanceChoice,
   BatchState,
+  DelegableCard,
   Effort,
+  InboxItemDto,
   InboxKind,
+  InboxState,
   LIST_SETTLED_WINDOW,
   mintId,
   ProjectDto,
@@ -25,11 +28,15 @@ import {
   setTaskStatus,
   transitionBatch,
   transitionWorkstream,
+  updateInboxItem,
   type NewInboxItem,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { raiseUnprovenOutOfMoves } from '../src/acceptance/unproven-card';
 import type { RunningDaemon } from '../src/daemon';
+import { OutOfMovesChoice, outOfMovesFields, OutOfMovesKind } from '../src/inbox';
+import { setDelegation } from '../src/inbox/delegation';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
@@ -240,6 +247,7 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
       closesItself: false,
       dismissible: false,
       workstreamIds: [],
+      outOfMoves: null,
     };
     const ofAlpha = { id: alpha.id, name: 'alpha' };
     expect(await json('inbox', question.id)).toEqual({ project: ofAlpha, card });
@@ -290,6 +298,120 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
     expect(
       Listed.parse(await json('inbox', '--project', 'alpha')).cards.map((c) => c.id),
     ).not.toContain(question.id);
+  });
+
+  it('says what an out-of-moves card stopped on, and when only the builder answers it', async () => {
+    const alpha = await createProject('alpha');
+    const task = await createTask(alpha, { title: 'Alpha importer' });
+    const run = endedRun(task.id);
+    daemon.state.write((ctx) => {
+      raiseUnprovenOutOfMoves(ctx, {
+        workstreamId: run,
+        projectId: alpha.id,
+        taskTitle: task.title,
+        results: [{ criterion: 'Imports twice without a copy', verdict: 'unclear', note: '' }],
+        attempts: 1,
+        why: 'fix_cancelled',
+      });
+    });
+    const [proof] = await api.get('/inbox?state=OPEN', z.array(InboxItemDto));
+    if (!proof) throw new Error('the producer raised no card');
+    expect(proof.title).toContain('was cancelled');
+
+    // Each kind as the daemon's own producer stores it, with more beside and inside it than may be printed.
+    const produced = Object.values(OutOfMovesKind).map((kind) => {
+      const { options, detail } = outOfMovesFields({
+        kind,
+        more: 3,
+        batchId: null,
+        workstreamId: run,
+      });
+      const stored = z.record(z.string(), z.json()).parse(detail['outOfMoves']);
+      const card = raise(alpha, {
+        kind: InboxKind.Flag,
+        title: `Stopped: ${kind}`,
+        options,
+        detail: {
+          outOfMoves: { ...stored, outside: true, command: UNNAMED_DETAIL },
+          logPath: UNNAMED_DETAIL,
+        },
+      });
+      const offersMore = options.some((option) => option.label === OutOfMovesChoice.More);
+      return { kind, id: card.id, nextAllowance: offersMore ? 3 : null };
+    });
+    // The same words without the detail, and detail that is not the producer's, say nothing.
+    const stored = z.record(z.string(), z.json()).parse(proof.detail?.['outOfMoves']);
+    const silent = [
+      { kind: InboxKind.Flag, detail: null },
+      { kind: InboxKind.Flag, detail: { outOfMoves: { ...stored, more: 0 } } },
+      { kind: InboxKind.Flag, detail: { outOfMoves: { ...stored, kind: UNNAMED_DETAIL } } },
+      { kind: InboxKind.Flag, detail: { outOfMoves: { kind: 'unproven' } } },
+      { kind: InboxKind.Question, detail: { outOfMoves: stored } },
+    ].map(
+      (card) => raise(alpha, { ...card, title: proof.title, body: proof.body, options: [] }).id,
+    );
+    const before = await api.get('/inbox', z.array(InboxItemDto));
+
+    const unproven = {
+      stopped: 'unproven',
+      changeLanded: true,
+      outstanding: 'proof',
+      decider: 'builder',
+      nextAllowance: 1,
+    };
+    for (const command of ['inbox', 'inbox-item'])
+      expect(await json(command, proof.id)).toMatchObject({ card: { outOfMoves: unproven } });
+    const listed = z
+      .object({ cards: z.array(z.object({ id: z.string(), outOfMoves: z.unknown() })) })
+      .parse(await json('inbox', '--project', 'alpha'));
+    const summaryOf = new Map(listed.cards.map((card) => [card.id, card.outOfMoves]));
+    expect(summaryOf.get(proof.id)).toEqual(unproven);
+    for (const { kind, id, nextAllowance } of produced)
+      expect(summaryOf.get(id)).toEqual(
+        kind === OutOfMovesKind.Unproven
+          ? { ...unproven, nextAllowance }
+          : {
+              stopped: kind,
+              changeLanded: null,
+              outstanding: null,
+              decider: 'unknown',
+              nextAllowance,
+            },
+      );
+    for (const id of silent) expect(summaryOf.get(id)).toBeNull();
+    expect((await cli('inbox')).stdout.split('\n')).toContain(
+      [
+        proof.id,
+        'flag',
+        proof.title.slice(0, 120),
+        'Spend More Attempts | Change the Task | Drop It',
+      ].join('\t'),
+    );
+    expect(await api.get('/inbox', z.array(InboxItemDto))).toEqual(before);
+
+    // What the summary says is the daemon's rule: no delegation lets an agent answer this card.
+    daemon.state.write((ctx) =>
+      setDelegation(ctx, { kinds: Object.values(DelegableCard), projectId: null, hours: null }),
+    );
+    expect(await refused('answer', proof.id, OutOfMovesChoice.More)).toContain(
+      'Only the builder answers this card',
+    );
+
+    // Closed, it still says what had stopped, and claims nothing about who answers now.
+    daemon.state.write((ctx) => {
+      updateInboxItem(ctx, proof.id, { state: InboxState.Resolved });
+    });
+    expect(await json('inbox', proof.id)).toMatchObject({
+      card: {
+        outOfMoves: {
+          stopped: 'unproven',
+          changeLanded: true,
+          outstanding: null,
+          decider: 'unknown',
+          nextAllowance: null,
+        },
+      },
+    });
   });
 
   it('says why a task waits and names its latest run, in IDs, holds and states alone', async () => {
