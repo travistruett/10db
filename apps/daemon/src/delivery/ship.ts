@@ -149,7 +149,12 @@ import {
 import { allCheckouts, projectAtCheckout } from './checkout';
 import { returnCheckout } from './checkout-return';
 import { tellRevertedRun } from './carried-run';
-import { keptRevertOf, settleLeftOutCards } from './left-out-settle';
+import {
+  keptRevertOf,
+  settleLeftOutCards,
+  settleRetriedLeftOutCard,
+  stillStopped,
+} from './left-out-settle';
 import { shipAnywayRefusal } from './second-review';
 import { resolveShipCards } from './stale-cards';
 import {
@@ -2847,13 +2852,36 @@ export function createShipper(deps: ShipperDeps): Shipper {
     const stopWith = (stop: Card): void => {
       // `abandon` does not wait for this job, and nothing closes a card raised after it: a card with
       // answers is rewritten here, so it can't offer one the abandoned batch refuses.
-      const card =
-        (stop.options?.length ?? 0) > 0 && stateNow() === BatchState.Abandoned
-          ? overtaken(BatchState.Abandoned)
-          : stop;
-      deps.logger.warn({ batchId, workstreamId, title: card.title }, 'ship without a run stopped');
+      const offers = (stop.options?.length ?? 0) > 0;
+      let card =
+        offers && stateNow() === BatchState.Abandoned ? overtaken(BatchState.Abandoned) : stop;
       try {
+        // Nor does a Retry wait for this job: with every run it meant to leave out running again, there
+        // is nothing to ask, and it says so as a job that began after the Retry would. A card naming a
+        // revert stays answerable, as the only record of it.
+        const run = getWorkstream(db, workstreamId);
+        if (
+          offers &&
+          kept() === null &&
+          !stillStopped(run) &&
+          !members(db, batchId).some((m) => stillStopped(m) && !leftOut(m))
+        ) {
+          if (silent) return;
+          card = leftOutCards.notStarted(
+            batch,
+            attempt,
+            `${run.taskTitle} is ${run.state.toLowerCase()}, not failed`,
+            false,
+          );
+        }
+        deps.logger.warn(
+          { batchId, workstreamId, title: card.title },
+          'ship without a run stopped',
+        );
         raise(deps.inbox, batch.projectId, card);
+        deps.state.write((w) => {
+          settleRetriedLeftOutCard(w, batch);
+        });
       } catch (error) {
         // A daemon that is stopping may have closed the database: the log is all that is left.
         deps.logger.error(
