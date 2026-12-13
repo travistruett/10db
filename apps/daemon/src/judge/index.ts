@@ -15,6 +15,8 @@ export {
   type JudgeService,
   JudgeTestKind,
 } from './judge';
+export { askModel } from './ask';
+export { ModelApi } from './openrouter';
 export { FLOOR_BACKOFF_MS } from './backoff';
 export { fenced } from './fenced-text';
 export type { NoulQuestion } from './noul-questions';

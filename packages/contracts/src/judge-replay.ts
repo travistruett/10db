@@ -46,8 +46,10 @@ export const JudgeReplayPreviewDto = z.object({
   known: z.int().min(0),
   /** The newest of the known ones, up to the limit asked for: what each model is sent. */
   calls: z.int().min(0),
-  /** The OpenRouter account a replay runs on and bills; null when there is none. */
+  /** The Decisions account, which a replay runs on and bills; null when it can't run one. */
   account: z.string().nullable(),
+  /** Why the Decisions account can't run a replay; null when it can. */
+  unavailable: z.string().nullable(),
   /** Every model a replay can ask, with the most one model could cost for these calls. */
   models: z.array(
     z.object({

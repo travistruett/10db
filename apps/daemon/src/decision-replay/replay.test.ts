@@ -1,0 +1,195 @@
+import {
+  AccountKind,
+  Answerer,
+  InboxKind,
+  InboxState,
+  JudgeOutcome,
+  QuestionCategory,
+  ReplayDecision,
+  Urgency,
+  type AccountId,
+  type DecisionModelDto,
+} from '@10db/contracts';
+import {
+  createTestStore,
+  insertAccount,
+  insertInboxItem,
+  insertJudgeCall,
+  patchJudgeConfig,
+  seedProject,
+  updateInboxItem,
+  type Store,
+} from '@10db/db';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ManualClock } from '../clock';
+import { createEventBus, createStateStore, type StateStore } from '../events';
+import { silentLogger } from '../log';
+import { createDecisionReplay } from './replay';
+
+// Value: protects=a replay sends logged text only to ticked makers, only on the Decisions account, only for calls with a known outcome, and never past the shown estimate; fails_when=another account or an unticked maker receives task text, an unscorable call is sent, or the run outspends its cap; why_new=core: it sends task text out and bills the builder; no_claim=OpenRouter answers these requests
+
+let store: Store;
+let close: () => void;
+let state: StateStore;
+let sent: { readonly model: string; readonly state: string; readonly auth: string }[];
+let reportsCost: boolean;
+
+const model = (id: string, maker: string): DecisionModelDto => ({
+  id,
+  name: id,
+  maker,
+  latest: false,
+  inputUsdPerMillion: 1,
+  outputUsdPerMillion: 1,
+  cantCall: null,
+  costPerMillionUsd: null,
+  secondsPerDecision: null,
+  costSource: null,
+  timeSource: null,
+});
+
+function account(
+  kind: typeof AccountKind.OpenRouter | typeof AccountKind.AnthropicApiKey,
+  label: string,
+): AccountId {
+  return state.write((ctx) =>
+    insertAccount(ctx, { kind, label }, { configDirFor: () => '/tmp/10db-test-account' }),
+  ).id;
+}
+
+/** A routing call about its own card: rerouted by the builder, answered by them, or still open. */
+function routed(text: string, then: 'rerouted' | 'answered' | 'open'): void {
+  const project = seedProject(store);
+  state.write((ctx) => {
+    const card = insertInboxItem(ctx, {
+      projectId: project.id,
+      kind: InboxKind.Question,
+      title: text,
+      body: '',
+      options: [{ label: 'A', description: '' }],
+      recommendation: null,
+      category: QuestionCategory.Product,
+      urgency: Urgency.Normal,
+      detail: null,
+      foldKey: null,
+      targets: [],
+    });
+    if (then === 'answered')
+      updateInboxItem(ctx, card.id, {
+        state: InboxState.Answered,
+        answer: { choice: 'A', answerer: Answerer.Builder },
+      });
+    insertJudgeCall(ctx, {
+      decision: ReplayDecision.QuestionRoute,
+      model: 'typesafe/jev',
+      state: text,
+      question: 'Which route?',
+      answer: 'nobody',
+      confidence: 0.9,
+      outcome: then === 'rerouted' ? JudgeOutcome.Overridden : JudgeOutcome.Acted,
+      latencyMs: 10,
+      costUsd: null,
+      workstreamId: null,
+      taskId: null,
+      asked: { question: 'Which route?', options: ['category:product', 'nobody'] },
+      subject: card.id,
+    });
+  });
+}
+
+function replay() {
+  return createDecisionReplay({
+    state,
+    clock: new ManualClock(),
+    off: false,
+    logger: silentLogger,
+    models: {
+      list: () =>
+        Promise.resolve({
+          models: [model('typesafe/jev', 'TypeSafe'), model('other/one', 'Other')],
+          fetchedAt: new Date(0).toISOString(),
+        }),
+    },
+    readCredential: (id) =>
+      Promise.resolve({ kind: AccountKind.OpenRouter, key: `key-of-${String(id)}` }),
+    fetch: (_url, init) => {
+      const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+        model: string;
+        state: string;
+      };
+      const auth = new Headers(init?.headers).get('Authorization') ?? '';
+      sent.push({ model: body.model, state: body.state, auth });
+      return Promise.resolve(
+        Response.json({
+          model: body.model,
+          answers: { decision: { type: 'choice', choice: 'nobody', confidence: 0.9 } },
+          ...(reportsCost ? { usage: { cost: 0.000001 } } : {}),
+        }),
+      );
+    },
+  });
+}
+
+beforeEach(() => {
+  ({ store, close } = createTestStore());
+  state = createStateStore(store, createEventBus());
+  sent = [];
+  reportsCost = true;
+});
+afterEach(() => {
+  close();
+});
+
+it('asks only the ticked makers on the Decisions account, about calls with a known outcome, within the estimate', async () => {
+  account(AccountKind.OpenRouter, 'spare');
+  const decisions = account(AccountKind.OpenRouter, 'decisions');
+  state.write((ctx) => patchJudgeConfig(ctx, { accountId: decisions }));
+  routed('rerouted card', 'rerouted');
+  routed('answered card', 'answered');
+  routed('open card', 'open');
+  const service = replay();
+  const asked = { decision: ReplayDecision.QuestionRoute, limit: 50 } as const;
+
+  const preview = await service.preview(asked);
+  expect(preview).toMatchObject({ logged: 3, known: 2, calls: 2, account: 'decisions' });
+  const maxUsd = preview.models.find((m) => m.maker === 'TypeSafe')?.maxUsd ?? 0;
+
+  await service.start({ ...asked, makers: ['TypeSafe'], maxUsd });
+  await vi.waitFor(() => {
+    expect(service.list().running).toBeNull();
+  });
+  expect(sent.map((s) => [s.model, s.state, s.auth])).toEqual([
+    ['typesafe/jev', 'answered card', `Bearer key-of-${decisions}`],
+    ['typesafe/jev', 'rerouted card', `Bearer key-of-${decisions}`],
+  ]);
+  // It repeats both logged answers: the one that stood and the one the builder overrode.
+  expect(service.list().results).toMatchObject([
+    { model: 'typesafe/jev', sent: 2, answered: 2, scored: 2, agreed: 1, costPerMillionUsd: 1 },
+  ]);
+
+  // A call that reports no cost counts its whole bound, so there is no room left for the second.
+  sent = [];
+  reportsCost = false;
+  await service.start({ ...asked, makers: ['TypeSafe'], maxUsd: maxUsd * 0.6 });
+  await vi.waitFor(() => {
+    expect(service.list().running).toBeNull();
+  });
+  expect(sent).toHaveLength(1);
+});
+
+it('sends nothing when Decisions run on another kind of account, though an OpenRouter account exists, and says why', async () => {
+  account(AccountKind.OpenRouter, 'spare');
+  const anthropic = account(AccountKind.AnthropicApiKey, 'my key');
+  state.write((ctx) => patchJudgeConfig(ctx, { accountId: anthropic }));
+  routed('answered card', 'answered');
+  const service = replay();
+  const asked = { decision: ReplayDecision.QuestionRoute, limit: 50 } as const;
+
+  const preview = await service.preview(asked);
+  expect(preview.account).toBeNull();
+  expect(preview.unavailable).toContain('my key');
+  await expect(service.start({ ...asked, makers: ['TypeSafe'], maxUsd: 1 })).rejects.toMatchObject({
+    name: 'ConflictError',
+  });
+  expect(sent).toEqual([]);
+});
