@@ -78,9 +78,13 @@ export const SPECS = table({
     summary: "one project's settings",
   },
   areas: {
-    args: '<projectId> <path>...',
+    args: '<projectId|name> <path>... [--json]',
     effect: Effect.Read,
     summary: 'which areas repository-relative paths fall in',
+    options: [
+      ['<path>', 'as git prints it; ./ before it for a file whose name starts with a dash'],
+      ['--json', '{project: {id, name}, files: [{path, areas}]}; areas is [] for none'],
+    ],
   },
   pages: {
     args: '<projectId|name> [--file <path>]... [--route <route>]... [--preview [--area <name>]...] [--propose <page.json>] [--expect <digest>]',
