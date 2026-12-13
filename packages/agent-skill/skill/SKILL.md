@@ -64,6 +64,10 @@ node $T principle <projectId> <principle.json> [--dry-run] # record a principle
 node $T supersede <dec_…|pri_…> <changes.json> [--dry-run] # replace a current decision or principle
 ```
 
+**Naming a project:** pass the ID `context` lists. Where a usage line reads `<projectId|name>`, a name also works
+while only one project has it; a shared name is refused with the IDs to choose from, and an ID that no project has
+is never read as a name. `eval-run` costs money and takes the exact ID only.
+
 **Finding a goal:** the builder names a goal by its title: run `context` (each project lists its open goals with ids), then `goals <project> <goalId>` to read it in full: objective, notes, criteria and tasks. `goals <project>` also lists done goals.
 
 **Landing:** related tasks go in one batch by default (start the first, `join` the rest), not one PR
@@ -686,6 +690,8 @@ replaces the one 10db recorded, and 10db's own scheduled assessment never replac
    results instead. A live run calls paid models on one of the builder's accounts, so it costs the builder money:
    - `eval-run <projectId> <suiteKey>` starts the suite's live arm through 10db, which hands the run an account's
      key (never ask the builder for one). Only a suite whose manifest entry has `live` (step 4) has one.
+   - Pass the exact project ID, as `context` lists it for your repo. A name, even a unique one, is refused before
+     anything is previewed or started.
    - 10db picks the account: the project's when it can pay for the key the suite takes, else the builder's default
      account, else the first that can (a plan or Bedrock account can't pay for a key). You can't pick it; the
      output names the account billed.

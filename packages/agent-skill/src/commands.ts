@@ -52,6 +52,7 @@ import {
 import { linkedCommand } from './linked-command';
 import { batchCommand, overviewCommand } from './overview-commands';
 import { pagesCommand } from './pages-command';
+import { onlyProjectByRef } from './project-ref';
 import { readJson } from './read-json';
 import {
   batchesCommand,
@@ -369,13 +370,7 @@ function landingLabel(p: ProjectView): string {
 /** A project's settings as the builder sees them in Settings, for verifying a setup. Reads only. */
 const projectSettings: Command = async ([ref], deps) => {
   if (!ref) throw new TendbError(`usage: ${usageOf('project')}`);
-  const projects = await projectsOf(deps);
-  const p = projects.find((x) => x.id === ref) ?? projects.find((x) => x.name === ref);
-  if (!p) {
-    throw new TendbError(
-      `No project ${ref}. Projects: ${projects.map((x) => `${x.name} (${x.id})`).join(', ')}`,
-    );
-  }
+  const p = await onlyProjectByRef(deps, ref);
   const accounts = await accountsOf(deps);
   const account = (id: string | null) => {
     if (id === null) return null;

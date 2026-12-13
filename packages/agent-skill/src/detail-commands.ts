@@ -11,7 +11,7 @@ import { InboxCardView, TaskDetailView } from './api-views';
 import { usageOf } from './command-specs';
 import { taskId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
-import { projectByRef } from './project-ref';
+import { onlyProjectByRef, projectWithId } from './project-ref';
 
 const TASK_USAGE = usageOf('task');
 const INBOX_USAGE = usageOf('inbox');
@@ -83,7 +83,7 @@ async function printCard(deps: CommandDeps, raw: string): Promise<void> {
     throw new TendbError(
       `No Inbox card ${raw} in any project 10db shows (an archived project's cards are left out). Run inbox to list the open ones.`,
     );
-  const { id, name } = await projectByRef(deps, card.projectId);
+  const { id, name } = await projectWithId(deps, card.projectId);
   print(deps, { project: { id, name }, card: cardOf(card) });
 }
 
@@ -108,7 +108,7 @@ export async function inboxCommand(args: readonly string[], deps: CommandDeps): 
   }
   if (first === '--project') {
     if (second === undefined || args.length > 2) throw new TendbError(`usage: ${INBOX_USAGE}`);
-    const { id, name } = await projectByRef(deps, second);
+    const { id, name } = await onlyProjectByRef(deps, second);
     const cards = (await openCards(deps)).filter((card) => card.projectId === id);
     print(deps, { project: { id, name }, cards: cards.map(cardOf) });
     return;

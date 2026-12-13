@@ -299,7 +299,10 @@ export const SPECS = table({
     effect: Effect.Action,
     summary: "start a suite's live eval, which costs money",
     accepts: { ...TWO, flags: { '--cap': FlagTakes.Value } },
-    options: [PROJECT_ID, ['--cap <usd>', "a lower cost cap than 10db's default"]],
+    options: [
+      ['<projectId>', 'the exact ID, prj_…, as context lists it; a name is refused'],
+      ['--cap <usd>', "a lower cost cap than 10db's default"],
+    ],
   },
   'eval-runs': {
     args: '<projectId> [suiteKey]',

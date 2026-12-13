@@ -50,6 +50,9 @@ API.
   view naming only what it prints, so a project's commands and account can't reach its output, and it never writes.
   `--preview` (`src/pages-preview.ts`) chooses its routes with contracts' `selectPictureRoutes` and
   `keptReportedRoutes`, the daemon's own, and only explains what they chose. `--file` is judged by spelling alone.
+- A command that takes a project's name chooses with `projectsNamed` (`src/project-ref.ts`): the project with that
+  ID, else those with that name, refusing more than one; an ID-shaped ref is never read as a name. `eval-run` spends
+  money, so it takes the exact ID (`projectWithId`), and a new command that spends does the same.
 - `eval-run` and `eval-runs` (`src/eval-run-command.ts`) start and read a suite's live eval: `eval-run` reads the
   preview (`GET .../evals/:suiteKey/live`) and billing (`.../live/billing`), then `POST .../live/runs` with the
   preview's hash and no account, so the daemon picks who pays (the project's account when it can pay for the suite's

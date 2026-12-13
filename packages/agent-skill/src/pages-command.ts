@@ -22,6 +22,7 @@ import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { loads, previewOf } from './pages-preview';
+import { projectsNamed } from './project-ref';
 import { readJson } from './read-json';
 
 const USAGE = usageOf('pages');
@@ -138,7 +139,7 @@ function areaName(given: string, before: readonly string[]): string {
   return given;
 }
 
-/** The one project with this id or, failing that, this name; names are not unique. */
+/** The one project this names, chosen as every read chooses it, from a parse that keeps the narrow view. */
 async function projectOf(deps: CommandDeps, ref: string): Promise<PagesProject> {
   const parsed = z.array(PagesProject).safeParse(await deps.api('GET', '/projects'));
   if (!parsed.success)
@@ -146,9 +147,7 @@ async function projectOf(deps: CommandDeps, ref: string): Promise<PagesProject> 
       `GET /projects answered something this skill doesn't understand: ${parsed.error.message}`,
     );
   const projects = parsed.data;
-  const byId = projects.find((p) => p.id === ref);
-  if (byId) return byId;
-  const named = projects.filter((p) => p.name === ref);
+  const named = projectsNamed(projects, ref);
   const listed = (found: readonly PagesProject[]) =>
     found.map((p) => `${p.name} (${p.id})`).join(', ');
   const [only, ...others] = named;

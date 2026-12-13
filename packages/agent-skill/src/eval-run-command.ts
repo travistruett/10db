@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
-import { projectByRef } from './project-ref';
+import { onlyProjectByRef, projectWithId } from './project-ref';
 
 const RUN_USAGE = `usage: ${usageOf('eval-run')}`;
 const RUNS_USAGE = `usage: ${usageOf('eval-runs')}`;
@@ -94,7 +94,8 @@ function safeJson(text: string): unknown {
  */
 export async function evalRunCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const parsedArgs = runArgs(args);
-  const project = await projectByRef(deps, parsedArgs.project);
+  // A paid run takes the ID only: a name can be shared, or be left behind by another project.
+  const project = await projectWithId(deps, parsedArgs.project);
   const suite = suiteKeyOf(parsedArgs.suite, RUN_USAGE);
   const base = `/projects/${project.id}/evals/${encodeURIComponent(suite)}/live`;
 
@@ -165,7 +166,7 @@ export async function evalRunsCommand(args: readonly string[], deps: CommandDeps
   const [ref, rawSuite, ...extra] = args;
   if (ref === undefined || extra.length > 0 || args.some((a) => a.startsWith('--')))
     throw new TendbError(RUNS_USAGE);
-  const project = await projectByRef(deps, ref);
+  const project = await onlyProjectByRef(deps, ref);
   const suite = rawSuite === undefined ? undefined : suiteKeyOf(rawSuite, RUNS_USAGE);
   const path = `/projects/${project.id}/evals/live/runs${suite === undefined ? '' : `?suite=${encodeURIComponent(suite)}`}`;
   const runs = parse(z.array(EvalLiveRunDto), await deps.api('GET', path), `GET ${path}`);
