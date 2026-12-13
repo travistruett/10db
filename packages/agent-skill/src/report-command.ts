@@ -28,6 +28,7 @@ const ScopedFigures = NightReportProject.pick({
   lead: true,
   loopFiledRuns: true,
   loopFiledRunsWithoutRoot: true,
+  falseSuccesses: true,
   checkFailures: true,
   lanes: true,
 }).extend({ roots: z.array(NightReportRoot.omit({ title: true })) });
@@ -36,8 +37,11 @@ const ScopedFigures = NightReportProject.pick({
 const LIMITS =
   'A verified landing is about checks on the landed change: it does not show the change works in ' +
   'production, that every Linear criterion was reviewed, or what GitHub says now, as nothing is polled ' +
-  'for this read. report is null when the night report has no run, root outcome or active lane for the ' +
-  'project in this window.';
+  'for this read. A merge with no recorded merge time is counted in no night. planSharePercent counts only ' +
+  'Claude sessions a plan meter measured, so a 0 or low figure does not show little use. ' +
+  'checkFailurePercent is 0 when no check ran. report is null when the night report has no run created in ' +
+  'this window, no root outcome and no active lane for the project, so an earlier run that only waited ' +
+  'is not shown.';
 
 /** Each flag's value, `''` for one that stands alone; refuses whatever could be read two ways. */
 function flagsOf(args: readonly string[]): ReadonlyMap<string, string> {

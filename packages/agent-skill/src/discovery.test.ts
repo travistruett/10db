@@ -332,6 +332,7 @@ describe('10db-task discovery, bundled, with no app, project or token', () => {
         report: {
           unverifiedLandings: 1,
           lead: { median: null, p90: null },
+          falseSuccesses: 0,
           roots: [{ taskId: 'tsk_01a00000-0000-7000-8000-000000000001', landing: 'unverified' }],
           lanes: { waitMinutesByKind: [{ name: 'dependency', count: 5 }] },
         },
