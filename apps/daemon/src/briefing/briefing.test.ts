@@ -1,10 +1,13 @@
 import { ContextPack, Provider, TaskStatus, type ProjectId, type TaskId } from '@10db/contracts';
 import {
+  activeClaims,
   createTestStore,
   getWorkstream,
   insertBatch,
   insertTask,
   insertWorkstream,
+  listEventsAfter,
+  listTasks,
   seedProject,
   setTaskDependencies,
   setTaskStatus,
@@ -104,13 +107,18 @@ function briefed(dependencies: (seed: Seed) => readonly TaskId[]) {
       setTaskDependencies(ctx, own, ids);
       return { workstreamId: run(own, batch.id).id, ids };
     });
+    // Everything a briefing could write to: task rows and states, the run, its claims and events.
+    const state = () => ({
+      tasks: listTasks(store.db, project.id),
+      run: getWorkstream(store.db, value.workstreamId),
+      claims: activeClaims(store.db, value.workstreamId),
+      events: listEventsAfter(store.db, 0, 1000),
+    });
+    const before = state();
     const pack = buildContextPack(store.db, getWorkstream(store.db, value.workstreamId));
-    return {
-      ids: value.ids,
-      pack,
-      first: buildSessionPrompt({ ...base, action: { kind: 'start' }, contextPack: pack }),
-      restored: compactionReinjection(pack),
-    };
+    const first = buildSessionPrompt({ ...base, action: { kind: 'start' }, contextPack: pack });
+    const restored = compactionReinjection(pack);
+    return { ids: value.ids, pack, first, restored, before, after: state() };
   } finally {
     close();
   }
@@ -125,11 +133,12 @@ interface Seed {
 
 describe('the prerequisites a lane is told of', () => {
   it('names each direct one by ID, quoted title and status, in the first and the rebuilt brief', () => {
-    const { ids, pack, first, restored } = briefed(({ add, done, foreign }) => [
+    const { ids, pack, first, restored, before, after } = briefed(({ add, done, foreign }) => [
       done('Add the store'),
       add('Add the route'),
       foreign('Another project’s secret'),
     ]);
+    expect(after).toEqual(before);
     const [finished, open] = ids;
     for (const brief of [first, restored]) {
       expect(brief).toContain(
