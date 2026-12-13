@@ -516,7 +516,7 @@ describe('shipping a worktree batch', () => {
       expect(held.slack.uploads).toEqual([]);
       expect(held.slack.posts).toHaveLength(1);
       expect(held.slack.posts[0]?.text).toContain(
-        "Memory was too short to start the separate copy's own app",
+        "No before and after pictures: memory was too short to start the separate copy's own app.",
       );
       expect(held.slack.posts[0]?.text).not.toContain('no app to shoot');
     } finally {

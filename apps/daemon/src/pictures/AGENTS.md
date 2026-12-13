@@ -164,8 +164,10 @@
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
   a command that fails logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
   pull-request copy never does (`holdCopy`;
-  `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`). A copy task keeps one after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
-  it), shoots a copy task in its copy's app, and holds no preview for it. A copy task's before is shot in the shared app only where copies run no app. Given
+  `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`). `SiteMiss` words every
+  outward miss; a pull-request after short of memory waits once (`roomRetries`,
+  `decisions/2026-12-12-an-after-short-of-memory-waits-once-outside-the-capture-queue.md`). A copy task keeps one after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
+  it), shoots a copy task in its copy's app, and holds no preview for it. Given
   `appUrl` (a worktree's own preview, from `check_design`), it shoots there with the project's shared sign-in and
   holds, starts and copies nothing; it refuses the daemon's own port.
 - Try It (`copy-preview.ts`, `/tasks/:taskId/preview`; `POST` takes `{answer?, how?}`): the sign-in address it returns
