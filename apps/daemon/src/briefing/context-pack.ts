@@ -12,6 +12,7 @@ import {
 } from '@10db/contracts';
 import {
   activeClaims,
+  directPrerequisites,
   findPersonByHandle,
   getHandoff,
   getInboxItem,
@@ -53,6 +54,19 @@ function rankedForTask(db: DbReader, projectId: ProjectId, query: string): Decis
   } catch {
     return [];
   }
+}
+
+/** The most prerequisites a pack lists, and the most of each title, to keep a brief's cost flat. */
+const PREREQUISITES_SHOWN = 10;
+const PREREQUISITE_TITLE_MAX = 120;
+
+function prerequisitesOf(db: DbReader, workstream: WorkstreamDto): ContextPack['prerequisites'] {
+  const { tasks, total } = directPrerequisites(db, workstream, PREREQUISITES_SHOWN);
+  if (total === 0) return null;
+  return {
+    tasks: tasks.map((t) => ({ ...t, title: t.title.slice(0, PREREQUISITE_TITLE_MAX) })),
+    omitted: total - tasks.length,
+  };
 }
 
 /**
@@ -120,6 +134,7 @@ export function buildContextPack(
     plan: buildPlanContext(db, workstream, opts.base === undefined ? {} : { base: opts.base }),
     mockups: approvedMockupsOf(db, task.id),
     implementationReport: implementationReportFor(workstream.steps, workstream.stepIndex),
+    prerequisites: prerequisitesOf(db, workstream),
   };
 }
 
