@@ -15,13 +15,20 @@ export function hookReview(item: InboxItemDto): HookApprovalDetail | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** The words for a hook card's stable choices: the three of a card that asks, and the one of a card that only tells. */
+/** The words for a hook card's stable choices: the four of a card that asks, and the one of a card that only tells. */
 export const HOOK_APPROVAL_LABELS: Readonly<Record<string, string>> = {
   [HookApprovalChoice.AllowAll]: 'Allow All',
   [HookApprovalChoice.AllowSelected]: 'Allow Selected',
   [HookApprovalChoice.NotNow]: 'Not Now',
+  [HookApprovalChoice.KeepOff]: 'Keep Off Until Changed',
   [HookApprovalChoice.Acknowledge]: 'Got It',
 };
+
+/** The answers that act on the ticked hooks alone, and send them as picks. */
+export const PICKS_CHOICES: ReadonlySet<string> = new Set([
+  HookApprovalChoice.AllowSelected,
+  HookApprovalChoice.KeepOff,
+]);
 
 // Every hook starts ticked, so the store keeps the ones the builder unticked, per card, for the window.
 const unticked = new Map<string, ReadonlySet<string>>();
@@ -56,6 +63,19 @@ export function hookPicks(item: InboxItemDto): string[] {
 }
 
 /**
+ * True while Keep Off Until Changed is chosen on a hook card with nothing ticked: it keeps only ticked hooks
+ * off, so the answer waits for one, and the daemon refuses it anyway.
+ */
+export function useNoHookPicked(item: InboxItemDto, choice: string | null): boolean {
+  useSyncExternalStore(hookSelection.subscribe, () => hookSelection.get(item.id));
+  return (
+    choice === HookApprovalChoice.KeepOff &&
+    hookReview(item) !== null &&
+    hookPicks(item).length === 0
+  );
+}
+
+/**
  * Each hook the card asks about, ticked by default, with what it runs on expand. The hooks on 10db's guarded
  * events are listed apart, with no tick: no answer runs them in a sandboxed session. A card that asks about
  * none lists only those, under the one thing its title and brief haven't said.
@@ -75,7 +95,9 @@ export function HookApprovalDetails({
       {asks ? (
         <Text size="xs" c="dimmed">
           An approved hook runs outside the sandbox, with the session’s environment. Any change to
-          it asks again.
+          it asks again. Keep Off Until Changed keeps the ticked hooks out of this project’s
+          sandboxed sessions and stops asking until one changes; it runs nothing. A Full access chat
+          loads the repo’s settings itself and runs its hooks.
         </Text>
       ) : null}
       {runnable.map((hook) => (

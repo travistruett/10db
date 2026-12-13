@@ -31,6 +31,7 @@ function serve(initialGrants: readonly TrustGrantDto[]) {
     connectorsOffInClaude: [],
     connectorsOffByRepo: false,
     approvedHooks: [],
+    keptOffHooks: [],
   };
   server.use(
     http.get(daemonUrl('/projects'), () => HttpResponse.json([project])),

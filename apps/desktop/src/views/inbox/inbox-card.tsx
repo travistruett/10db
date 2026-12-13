@@ -49,7 +49,7 @@ import { CheckCard } from './check-card';
 import { PlanCard } from './plan-card';
 import { isPrecedentCard, PrecedentCard } from './precedent-card';
 import { ReviewRejection, reviewRejection } from '../review/review-rejection';
-import { HookApprovalDetails, hookReview } from './hook-approval';
+import { HookApprovalDetails, hookReview, useNoHookPicked } from './hook-approval';
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
 import { CardActions, KeyHint } from './card-actions';
 import { CardBriefBlock, marks } from './card-brief';
@@ -259,6 +259,7 @@ export function InboxCard({
   const mode = stakeholderMode(item, people, slackTeam);
   const review = mcpReview(item);
   const hooks = hookReview(item);
+  const noHookPicked = useNoHookPicked(item, choice);
   const rejection = reviewRejection(item);
   const principle = usePrincipleOf(item, selected);
   const session = useSessionOfCard(item);
@@ -570,7 +571,7 @@ export function InboxCard({
             ? {
                 label: hasOptions ? 'Send Answer' : count > 1 ? 'Dismiss All' : 'Dismiss',
                 loading: pending,
-                disabled: noteMissing,
+                disabled: noteMissing || noHookPicked,
                 onClick: onSubmit,
                 ...(shortcuts ? { hint: KeyHint.Enter } : {}),
               }

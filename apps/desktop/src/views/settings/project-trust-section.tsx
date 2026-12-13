@@ -22,6 +22,7 @@ import { StandingApprovals } from './standing-approvals';
 import { TrustRowText } from './trust-section';
 import { GRANTS_DESCRIPTION, GRANTS_EMPTY, grantDescription, TRUST_ROWS } from './trust-rows';
 import { ApprovedHooks } from './trust/approved-hooks';
+import { KeptOffHooks } from './trust/kept-off-hooks';
 import { previewItems } from './trust/preview-items';
 import { ProductionSystems } from './trust/production-systems';
 import { RepoMcpServers } from './trust/repo-mcp-servers';
@@ -384,6 +385,7 @@ export function ProjectTrustSection({ project }: { readonly project: ProjectDto 
         />
         <RepoMcpServers projectId={project.id} />
         <ApprovedHooks projectId={project.id} hooks={trust.data?.approvedHooks ?? []} />
+        <KeptOffHooks projectId={project.id} hooks={trust.data?.keptOffHooks ?? []} />
         <ProductionSystems projectId={project.id} />
         <StandingApprovals projectId={project.id} />
         <AllowedInProject projectId={project.id} />
