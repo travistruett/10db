@@ -41,7 +41,7 @@ export {
   taskInLocalCopy,
   taskInPicturedCopy,
 } from './copy-task';
-export { afterMayFollowChange, pageRouteLoads, routedPages, takesPictures } from './picture-routes';
+export { afterMayFollowChange, routedPages, takesPictures } from './picture-routes';
 export { isUnshownFile } from '@10db/contracts';
 export { startPruning } from './prune';
 export { keepScreen, pngSize, removeUnnamed, writePicture } from './picture-files';
