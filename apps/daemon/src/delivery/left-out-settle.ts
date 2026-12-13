@@ -1,5 +1,12 @@
-import { BatchState, type BatchDto } from '@10db/contracts';
-import { findOpenByFoldKey, type DbReader, type WriteContext } from '@10db/db';
+import {
+  BatchState,
+  endedOnBranch,
+  WorkstreamState,
+  type BatchDto,
+  type WorkstreamDto,
+} from '@10db/contracts';
+import { findOpenByFoldKey, getWorkstream, type DbReader, type WriteContext } from '@10db/db';
+import { withdrawCard } from '../inbox';
 import { BATCH_CARD_DETAIL, BatchCardDetail, type KeptRevert } from './batch-card';
 import { raiseIn, withdrawIn } from './context';
 import {
@@ -28,6 +35,32 @@ export function keptRevertOf(
     return { revert: card.data.revert, covers: card.data.covers ?? [] };
   const kept = LeftOutKept.safeParse(open.detail?.[LEFT_OUT_KEPT_DETAIL]);
   return kept.success ? { revert: kept.data.revert, covers: kept.data.covers } : null;
+}
+
+/**
+ * Keeps the batch's open left-out card only while the run it was raised for is still stopped, after a
+ * Retry queued one of its runs again. Its words and answers are about that run, so once it runs again
+ * the card is withdrawn; any other failed run keeps its own failed card, whose Ship without it raises
+ * a new card if its revert conflicts too. A card that holds a revert is never touched: it is the only
+ * record of that revert (`keptRevertOf`).
+ */
+export function settleRetriedLeftOutCard(
+  write: WriteContext,
+  batch: Pick<BatchDto, 'id' | 'projectId'>,
+): void {
+  const open = findOpenByFoldKey(write.tx, batch.projectId, leftOutFoldKey(batch.id));
+  if (open === undefined) return;
+  // The detail is JSON read back from the database: a boundary, so parse it. A card with no answers
+  // has no `batchCard`, and there is no decision to retire.
+  const card = BatchCardDetail.safeParse(open.detail?.[BATCH_CARD_DETAIL]);
+  if (!card.success || card.data.revert !== undefined) return;
+  if (stillStopped(getWorkstream(write.tx, card.data.workstreamId))) return;
+  withdrawCard(write, open.id);
+}
+
+/** Whether the run is one Ship without it can still be answered on: failed, or held on its branch. */
+export function stillStopped(run: WorkstreamDto): boolean {
+  return run.state === WorkstreamState.Failed || endedOnBranch(run);
 }
 
 /**

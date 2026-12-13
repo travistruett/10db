@@ -92,7 +92,7 @@ import { groupByDependency } from './grouping';
 import { jobKey, JobQueue } from './jobs';
 import { landingHold, planLandings, shippedLandingNotice } from './landing-join';
 import { mergeBlockers, startsWaiting } from './merge-wait';
-import { keptRevertOf } from './left-out-settle';
+import { keptRevertOf, settleRetriedLeftOutCard } from './left-out-settle';
 import { NOTICE_KEY } from './notices';
 import { batchPlacement, placementWords, refuseCrossPlacementDependency } from './placement';
 import { forgetSecondReview } from './second-review';
@@ -1526,6 +1526,12 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           forgetSecondReview(w, id);
         });
       if (waitingBatch !== null) withdrawWaitCards(ctx, waitingBatch.projectId, waitingBatch.id);
+      // A stopped Ship without it's card belongs to the batch, so closing the run's cards misses it.
+      const { batchId } = retried;
+      if (batchId !== null)
+        ctx.state.write((w) => {
+          settleRetriedLeftOutCard(w, getBatch(w.tx, batchId));
+        });
       // The run's failed card, and any other card it left open, closes: the retried run raises its own.
       ctx.inbox.cancelForWorkstream(id);
       if (retried.batchId !== null) reopen(retried.batchId);
