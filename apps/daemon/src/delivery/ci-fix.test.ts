@@ -1,11 +1,20 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BatchDto, RequiredCheckJobDto, TaskId } from '@10db/contracts';
-import { getBatch, getTask, listBatches, listTasks, listWorkstreams } from '@10db/db';
+import {
+  acquireClaims,
+  getBatch,
+  getTask,
+  listBatches,
+  listTasks,
+  listWorkstreams,
+} from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { pathOf, shipped } from '../../test/delivery-worlds';
+import { opened, pathOf, shipped } from '../../test/delivery-worlds';
 import { ManualClock } from '../clock';
+import { silentLogger } from '../log';
+import { createScheduler } from '../scheduler';
 import { stagedCiLogsDir } from './ci-fix-logs';
 import { createPrWatch, type PrWatch } from './index';
 
@@ -26,7 +35,7 @@ afterEach(async () => {
 
 /** A watch that starts fixes, as the daemon's does; each call is a daemon "restart" on the same database. */
 function watcher(
-  extra: Pick<Parameters<typeof createPrWatch>[0], 'landing' | 'startTask'> = {},
+  extra: Pick<Parameters<typeof createPrWatch>[0], 'landing' | 'startTask' | 'queueStalled'> = {},
 ): PrWatch {
   const w = createPrWatch({
     ctx: h.ctx,
@@ -752,6 +761,60 @@ describe('a failing check a fix of this head owns', () => {
     await w.stop();
     await begin(watcher());
     expect(checksCards()).toHaveLength(1);
+    expect(asks()).toHaveLength(1);
+  });
+
+  it('asks once its queued run waits for a claim that no run at work holds', async () => {
+    h.close();
+    h = createDeliveryHarness(
+      {
+        workspaceMode: 'worktree',
+        hazards: [{ name: 'api', globs: ['src/api/**'], commands: [] }],
+      },
+      { trigger: false },
+    );
+    const { batch: root } = await shipped(h);
+    const { ws: holder } = await opened(h, { title: 'Holder' });
+    h.state.write((c) => {
+      acquireClaims(c, {
+        projectId: h.project.id,
+        workstreamId: holder.id,
+        requests: [{ kind: 'hazard', name: 'api' }],
+        leaseExpiresAt: '2099-01-01T00:00:00.000Z',
+      });
+    });
+    h.settle(holder.id, 'RUNNING');
+    rollup(root.prUrl ?? '', 'FAILURE');
+    h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
+    // As the daemon wires it, on a scheduler that launches nothing.
+    const scheduler = createScheduler({
+      state: h.state,
+      folderHold: h.ctx.folderHold,
+      runner: { launch: vi.fn(), isRunning: () => false, closeWarm: () => Promise.resolve() },
+      accounts: {
+        blocked: () => null,
+        isPaused: () => false,
+        pauseOf: () => null,
+        prepare: vi.fn(),
+      },
+      clock,
+      instanceId: 'daemon-1',
+      caps: { global: 1 },
+      leaseMs: 60_000,
+      tickMs: 2_000,
+      logger: silentLogger,
+      branches: { currentBranch: () => Promise.resolve(null) },
+      onWrongBranch: vi.fn(),
+      onWorktreeMissing: vi.fn(),
+      keptWork: { ready: () => true },
+    });
+    const w = watcher({ queueStalled: (run) => scheduler.waitsOnBuilder(run.id) });
+    await failsAfterRerun(w, root);
+    expect(checksCards()).toEqual([]);
+
+    h.settle(holder.id, 'FAILED');
+    await round(w);
+    expect(h.only(checksCards()).body).toContain(JOB_LINK);
     expect(asks()).toHaveLength(1);
   });
 

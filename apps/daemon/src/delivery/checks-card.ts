@@ -8,7 +8,6 @@ import {
   type BatchDto,
   type BatchId,
   type FailingCheckDto,
-  type ProjectId,
   type TaskId,
 } from '@10db/contracts';
 import {
@@ -54,13 +53,16 @@ export function recordFixChecks(w: WriteContext, fixId: BatchId, names: readonly
   setAppSetting(w, fixChecksKey(fixId), [...names]);
 }
 
-/** Whether a queued run of the project's own work can't start: its account is paused, or the day's ceiling is reached. */
-export type QueueStalled = (projectId: ProjectId) => boolean;
+/**
+ * Whether a queued run of the project's own work can't start: its account is paused, the day's ceiling
+ * is reached, or it waits for a claim that no run at work will free.
+ */
+export type QueueStalled = (run: Pick<WorkstreamPlace, 'id' | 'projectId'>) => boolean;
 
 function runWorking(db: DbReader, run: WorkstreamPlace, queueStalled: QueueStalled): boolean {
   switch (run.state) {
     case WorkstreamState.Queued:
-      return !queueStalled(run.projectId);
+      return !queueStalled(run);
     case WorkstreamState.Starting:
     case WorkstreamState.Running:
     case WorkstreamState.Verifying:

@@ -14,8 +14,11 @@ A failing check is being corrected while one of these holds:
 - 10db waits on its rerun.
 - A CI fix made for this very head names it (`ci_fix_checks.<fix batch>`), the fix batch is `CUTTING`,
   `OPEN` or `SHIPPING`, and the latest run of each of its tasks is at work: starting, running or
-  verifying; queued with its account not paused and the day's ceiling not reached; or done with no
-  card waiting on the builder.
+  verifying; done with no card waiting on the builder; or queued and able to start: its account not
+  paused, the day's ceiling not reached, and no claim it waits for held by a run that isn't at work.
+  A claim wait behind a running task, or behind 10db moving a finished run's work out of Your folder,
+  is ordinary; one behind a failed, finished, held, waiting or paused run is not
+  (`Scheduler.waitsOnBuilder`, followed through queued holders).
 - The pull request waits on another's fix of the same failure, and that fix is at work, or pushed with
   its checks pending, or merged and asked into this pull request.
 
