@@ -107,7 +107,9 @@ API.
   never a title or other text, and fixed words for every failure. It passes on the daemon's unmet dependencies and
   latest run; it never works out for itself whether a prerequisite has landed. Same on every provider.
 - `tasks` (`src/tasks-command.ts`) has its own `format`: one `GET /projects`, one task list (`?history=all` only
-  with `--all`), rows parsed by contracts' `TaskRowDto`. It matches the title alone, literally, and prints only the
+  with `--all`), rows parsed by contracts' `TaskRowDto`. `rowsOf` first reads what that shape drops: a row naming
+  another project, or a settled row not done, refuses the list. The list never holds a cancelled task, so no help
+  or guide may say `--all` shows one. It matches the title alone, literally, and prints only the
   fields `matchOf` names. It parses its own line before it calls the app, and every refusal is fixed words.
   `apps/daemon/test/agent-skill-tasks.test.ts` runs it against the real daemon. Same on every provider.
 - `linked` (`src/linked-command.ts`) prints JSON with its own `format`. A task's `external` kind and id are the

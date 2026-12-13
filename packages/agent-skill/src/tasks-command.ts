@@ -15,7 +15,29 @@ const UNREADABLE = 'The 10db app answered tasks in a form this skill does not re
 
 /** Enough of every project to choose one. */
 const Projects = z.array(z.looseObject({ id: ProjectId, name: z.string() }));
-const Rows = z.array(TaskRowDto);
+
+/**
+ * The task list of one project. A row's shape drops what it does not name, so what a row says of itself is read
+ * first: another project, or a settled task that is not done, is not an answer to trust. A row need say neither.
+ */
+function rowsOf(project: ProjectId) {
+  const ownProject = z.literal(project).optional();
+  const said = z.union([
+    z.looseObject({
+      projectId: ownProject,
+      settled: z.literal(true),
+      status: z.literal(TaskStatus.Done).optional(),
+      boardStatus: z.literal(BoardStatus.Done).optional(),
+    }),
+    z.looseObject({ projectId: ownProject, settled: z.literal(false).optional() }),
+  ]);
+  return z.array(
+    z
+      .unknown()
+      .refine((row) => said.safeParse(row).success)
+      .pipe(TaskRowDto),
+  );
+}
 
 interface Lookup {
   readonly ref: string;
@@ -108,7 +130,8 @@ function matchOf(row: TaskRowDto) {
 /**
  * The tasks of one project whose title holds the text, as JSON: open ones, or with `--all` the whole history.
  * The text is literal and its case is ignored; only the title is matched. One read of the project list and one
- * of the task list, and nothing is printed unless both read whole. Reads only.
+ * of the task list, and nothing is printed unless both read whole. The list never holds a removed task. Reads
+ * only.
  */
 export async function tasksCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const { ref, title, all } = lookupOf(args);
@@ -118,7 +141,7 @@ export async function tasksCommand(args: readonly string[], deps: CommandDeps): 
     throw new TendbError('More than one project has that name. Give the ID, as context lists it.');
   }
   const reach = listReachSearch({ history: all });
-  const rows = await readList(deps, `/projects/${project.id}/tasks${reach}`, Rows);
+  const rows = await readList(deps, `/projects/${project.id}/tasks${reach}`, rowsOf(project.id));
   const wanted = title.toLowerCase();
   const found = rows
     .filter((row) => row.title.toLowerCase().includes(wanted))

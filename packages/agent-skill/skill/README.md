@@ -22,7 +22,8 @@ remove (while unstarted) and start tasks.
   `task`, `inbox` and `inbox-item` (read only: one task, a project's open cards or one card, as JSON;
   `task <id> --progress` is only what the task waits on and its latest run's ID, to follow with `workstream`),
   `tasks <id|name> --title <text> [--all]` (read only: at most 20 tasks of one project whose title holds the text,
-  and how many there are, as JSON; open tasks, or with `--all` every state),
+  and how many there are, as JSON; open tasks, or with `--all` finished ones too; removed (cancelled) tasks are
+  never listed),
   `linked` (read only: the task of one project linked to each Linear issue key, as JSON),
   `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON;
   `batch <project> <batchId> --runs` adds every run of that batch, ended ones included),

@@ -51,7 +51,7 @@ node $T ship <batchId>                   # ship an open batch, as its Ship does
 node $T abandon <batchId>                # abandon a batch, as its Abandon does
 node $T task <taskId>                    # one task whole, as JSON: status, why, description, criteria; reads only
 node $T task <taskId> --progress         # why a task waits and its latest run's ID, as JSON; reads only
-node $T tasks <projectId|name> --title <literal> [--all]  # open tasks (--all: every state) by title text, as JSON; reads only
+node $T tasks <projectId|name> --title <literal> [--all]  # open tasks (--all: finished too, never removed) by title, as JSON; reads only
 node $T linked <projectId|name> <issue-key>...  # the task linked to each Linear issue, finished ones too; reads only
 node $T inbox                            # open Inbox cards: id, kind, title, choices
 node $T inbox --project <projectId|name> # one project's open cards whole, as JSON; reads only
@@ -703,11 +703,12 @@ $ node $T tasks demo --title "odd files"
 ```
 
 The text is matched as typed, whatever its case, anywhere in the title: never as a pattern, and never against a
-description or a link. `scope` is `open`, or `all` with `--all`, which reads the whole history, so closed and
-finished tasks show too (`status` `done` or `cancelled`). `matches` holds at most 20, oldest first, and `total`
-counts them all: `truncated: true` means some are left out, so give more of the title. `total: 0` means no title
-in that scope holds the text, not that no task covers the work. Tasks may share a title: each has its own id, so
-pick by what else you know, or ask. `workstreamId` is the latest run (null before the first).
+description or a link. `scope` is `open`, or `all` with `--all`, which reads the whole history, so finished
+tasks show too (`status` `done`). **A removed (cancelled) task is never listed, even with `--all`.** `matches`
+holds at most 20, oldest first, and `total` counts them all: `truncated: true` means some are left out, so give
+more of the title. `total: 0` means no listed title in that scope holds the text, not that no task covers the
+work, or that none was ever filed and then removed. Tasks may share a title: each has its own id, so pick by
+what else you know, or ask. `workstreamId` is the latest run (null before the first).
 
 Three different things to know about a task:
 

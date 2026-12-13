@@ -231,8 +231,8 @@ export const SPECS = table({
       ],
       [
         '--all',
-        'every state, over the whole history; a match is still only a title: ' +
-          'read it whole with task <taskId>, and match a Linear issue with linked',
+        'the whole history, finished tasks included; removed (cancelled) tasks are never listed. ' +
+          'A match is still only a title: read it whole with task <taskId>, and match a Linear issue with linked',
       ],
     ],
   },

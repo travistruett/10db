@@ -103,9 +103,19 @@ describe('tasks --title', () => {
   // agent-skill-tasks.test.ts.
   it('prints the tasks whose title holds the text, from one read of one project', async () => {
     const ws = mintId('Workstream');
-    const first = row('Fix a.b*(c) in the Importer', { workstreamId: ws });
+    // A row may name its own project, and carry fields this skill does not know.
+    const first = row('Fix a.b*(c) in the Importer', {
+      workstreamId: ws,
+      projectId: DEMO,
+      addedLater: PRIVATE,
+    });
     const twin = row('Fix a.b*(c) in the Importer', { boardStatus: 'blocked' });
-    const merged = settled('fix A.B*(C) in the importer, once');
+    const merged = {
+      ...settled('fix A.B*(C) in the importer, once'),
+      projectId: DEMO,
+      status: 'done',
+      boardStatus: 'done',
+    };
     const dropped = row('Fix a.b*(c) in the importer, dropped', {
       status: 'cancelled',
       boardStatus: 'done',
@@ -231,6 +241,10 @@ describe('tasks --title', () => {
       { tasks: [good, row('unrelated', { workstreamId: PRIVATE })] },
       { tasks: [good, { ...settled('unrelated'), title: 7 }] },
       { tasks: [good, { ...row('unrelated'), id: good.id }] },
+      // Said in fields the row's shape drops, or reads past: another project, or a settled task not done.
+      { tasks: [good, row('unrelated', { projectId: TWIN_A })] },
+      { tasks: [good, { ...settled('unrelated'), status: 'open' }] },
+      { tasks: [good, { ...settled('unrelated'), boardStatus: 'backlog' }] },
       { failure: { status: 200, body: `${PRIVATE} not JSON` } },
     ];
     for (const answers of lists) {
