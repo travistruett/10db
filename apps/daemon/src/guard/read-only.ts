@@ -1,5 +1,6 @@
 import { abbreviates, gitVerdict } from './git-rules';
 import { plainCommandWords } from './plain-command';
+import { sedOnlyPrints } from './sed-print';
 
 /** Commands a read-only step may run: they read or print, and change nothing. */
 export const READ_COMMANDS: ReadonlySet<string> = new Set([
@@ -101,15 +102,20 @@ function psShowsEnvironment(args: readonly string[]): boolean {
 }
 
 const REFUSAL =
-  'This step is read-only: the shell accepts only plain words, simple quoting and read-only commands (read-only git, cat, grep, ls, find and similar), with no redirection other than 2>&1, >/dev/null and 2>/dev/null. Describe the change in mcp__10db__complete_step.';
+  'This step is read-only: the shell accepts only plain words, simple quoting and read-only commands (read-only git, cat, grep, ls, find, sed -n and similar), with no redirection other than 2>&1, >/dev/null and 2>/dev/null. Describe the change in mcp__10db__complete_step.';
+
+const SED_REASON =
+  "sed runs here only as `sed -n SCRIPT [FILE...]`, where the script's commands are p or = after line numbers, $ or /pattern/ addresses (`sed -n 10,40p a.ts`, `sed -n '/^export/p' a.ts`).";
 
 /** What a lane may run besides `READ_COMMANDS` without a card: `ps` prints the process table. */
 const LANE_EXTRA_COMMANDS: ReadonlySet<string> = new Set(['ps']);
 
 /**
  * The segments' words when every one is a read-only command, else why not: `reason` is a specific
- * message when a read-only git call has an option that writes or runs a program, otherwise null
- * (the generic refusal applies).
+ * message when a read-only git call has an option that writes or runs a program, or a sed call does
+ * more than print (`sedOnlyPrints`), otherwise null (the generic refusal applies). sed is judged by
+ * its arguments and never joins `READ_COMMANDS`, whose entries become `Bash(<command>:*)` allow
+ * rules for read-only steps that would let `sed -i` through.
  */
 function readOnlyJudgement(
   command: string,
@@ -125,6 +131,8 @@ function readOnlyJudgement(
       if (!READ_GIT.has(args[0] ?? '')) return { reason: null };
       const reason = gitRunsOrWritesReason(args);
       if (reason !== null) return { reason };
+    } else if (cmd === 'sed') {
+      if (!sedOnlyPrints(args)) return { reason: SED_REASON };
     } else if (!commands.has(cmd)) {
       return { reason: null };
     }
@@ -138,7 +146,8 @@ function readOnlyJudgement(
 /**
  * Why a read-only step may not run this command, or null when every segment only reads. A read-only
  * git call refused for an option says which option and what it does (`git grep -O` also says how to
- * rephrase; `--output`, `--ext-diff` and `--textconv` do not); any other refusal is the generic one.
+ * rephrase; `--output`, `--ext-diff` and `--textconv` do not), and a sed call that does more than
+ * print says which sed form runs; any other refusal is the generic one.
  */
 export function readOnlyShellRefusal(command: string): string | null {
   const judgement = readOnlyJudgement(command, READ_COMMANDS, false);
@@ -148,8 +157,8 @@ export function readOnlyShellRefusal(command: string): string | null {
 
 /**
  * The words of each segment of a lane's command line when every part (across `;`, `&&`, `||` and
- * pipes) is a read-only command, judged as a read-only step's is, with `ps` added and a glob allowed
- * in an option's value (`--include=*.ts`). Null when anything else is in it: a redirection to a
+ * pipes) is a read-only command (a print-only `sed -n` among them), judged as a read-only step's
+ * is, with `ps` added and a glob allowed in an option's value (`--include=*.ts`). Null when anything else is in it: a redirection to a
  * file, a substitution, a variable, a background job, a writing option, another program.
  */
 export function laneReadOnlyWords(command: string): string[][] | null {

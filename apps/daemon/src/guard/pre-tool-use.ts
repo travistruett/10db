@@ -11,6 +11,7 @@ import { foldPathCase, realPathOf, resolveInRepoReadings } from './paths';
 import { laneReadOnlyWords } from './read-only';
 import { splitCommand, stripCommandPrefixes } from './shell-words';
 import { CLAUDE_TOOLS_REVIEWED } from './reviewed-tools';
+import { fileWordsOf } from './sed-print';
 import { stringField } from './tool-input';
 import { firstUnread } from './unread-commands';
 import { AskKind } from './unattended';
@@ -350,7 +351,7 @@ export function readsEndlessFile(segments: readonly (readonly string[])[], cwd: 
       at = resolve(at, to);
       continue;
     }
-    for (const word of args) {
+    for (const word of fileWordsOf(cmd, args)) {
       const paths = pathsOf(word);
       if (paths === null) return true;
       if (paths.some((path) => path !== '' && isEndlessFile(path, at))) return true;
@@ -363,8 +364,9 @@ export function readsEndlessFile(segments: readonly (readonly string[])[], cwd: 
  * Whether a sandboxed lane's Bash command is made only of read-only commands and names no path a
  * lane may never read. It has no `cd` (a relative path would then mean another directory; one from
  * an earlier call is already in the hook's `cwd`, which every relative word is judged from) and
- * every word is judged as a path the way the file tools' reads are, so a secret file, a protected
- * directory and a search over one stay with today's judgement. A path outside the paths a lane may
+ * every word that may name a file (`fileWordsOf`: all but a sed script) is judged as a path the
+ * way the file tools' reads are, so a secret file, a protected directory and a search over one stay
+ * with today's judgement. A path outside the paths a lane may
  * read without asking is not judged here: the sandbox's read policy confines Bash to the paths it
  * lists, so a read outside them fails inside the sandbox whatever the classifier thinks.
  */
@@ -382,7 +384,7 @@ function onlyReads(input: GuardInput): boolean {
   try {
     for (const [cmd = '', ...args] of segments) {
       if (cmd === 'cd') return false;
-      for (const word of args) {
+      for (const word of fileWordsOf(cmd, args)) {
         if (word === '') continue;
         const paths = pathsOf(word);
         if (paths === null) return false;

@@ -422,3 +422,96 @@ describe('a lane Bash call made only of read-only commands', () => {
     expect(verdict.decision).toBe('deny');
   });
 });
+
+describe('print-only sed', () => {
+  it('reads sed -n with line or pattern addresses and p or =, for both', () => {
+    const rows: [string, string][] = [
+      ['line range', 'sed -n 1,5p a.ts'],
+      ['one line', 'sed -n 10p a.ts'],
+      ['to the end', "sed -n '10,$p' a.ts"],
+      ['every line', 'sed -n p a.ts'],
+      ['pattern', 'sed -n /re/p a.ts'],
+      ['anchored pattern', "sed -n '/^export/p' a.ts"],
+      ['pattern range', 'sed -n /a/,/b/p a.ts'],
+      ['line and pattern', 'sed -n 3,/b/p a.ts'],
+      ['line numbers of a pattern', 'sed -n /x/= a.ts'],
+      ['line numbers of a range', 'sed -n 1,3= a.ts'],
+      ['two commands', "sed -n '1p;5p' a.ts"],
+      ['two commands with blanks', "sed -n ' 1p ; /x/= ' a.ts"],
+      ['escaped slash', String.raw`sed -n '/a\/b/p' a.ts`],
+      ['a regex holding command letters', "sed -n '/w out/p' a.ts"],
+      ['empty regex', "sed -n '//p' a.ts"],
+      ['several files', 'sed -n 1,5p a.ts b.ts'],
+      ['stdin in a pipe', 'cat a | sed -n 2p'],
+      ['in an allowed compound', 'grep -n x a.ts && sed -n 1,5p a.ts'],
+    ];
+    for (const [name, command] of rows) {
+      expect.soft(laneReadOnlyWords(command), `lane: ${name}`).not.toBeNull();
+      expect.soft(readOnlyShellRefusal(command), `read-only step: ${name}`).toBeNull();
+    }
+  });
+
+  it('refuses every other sed form, for both', () => {
+    const rows: [string, string][] = [
+      ['in place', 'sed -i s/a/b/ a.ts'],
+      ['in place after -n', 'sed -n -i 1p a.ts'],
+      ['in place with a suffix', 'sed -i.bak -n 1p a.ts'],
+      ['--in-place', 'sed --in-place -n 1p a.ts'],
+      ['--in-place with a suffix', 'sed -n --in-place=.bak 1p a.ts'],
+      ['a script file', 'sed -n -f s.sed a.ts'],
+      ['-e', 'sed -n -e 1p a.ts'],
+      ['no -n', 'sed 1p a.ts'],
+      ['--quiet', 'sed --quiet 1p a.ts'],
+      ['bundled -nE', 'sed -nE 1p a.ts'],
+      ['-s', 'sed -n -s 1p a.ts'],
+      ['a trailing -i, which GNU getopt permutes', 'sed -n 1p a.ts -i'],
+      ['--', 'sed -n 1p -- a.ts'],
+      ['the w command', "sed -n '1w out' a.ts"],
+      ['the w command run together', 'sed -n 1wout a.ts'],
+      ['the W command', "sed -n '1W out' a.ts"],
+      ['the e command', "sed -n '1e date' a.ts"],
+      ['the r command', "sed -n '1r f' a.ts"],
+      ['the R command', "sed -n '1R f' a.ts"],
+      ['a write after a print', "sed -n '1p;2w out' a.ts"],
+      ['s with a w flag', "sed -n 's/a/b/w out' a.ts"],
+      ['s with an e flag', "sed -n 's/a/b/e' a.ts"],
+      ['s', "sed -n 's/a/b/' a.ts"],
+      ['y', "sed -n 'y/a/b/' a.ts"],
+      ['negation', "sed -n '1,5!p' a.ts"],
+      ['a block', "sed -n '1{p}' a.ts"],
+      ['a regex flag', "sed -n '/x/Ip' a.ts"],
+      ['first~step', "sed -n '0~2p' a.ts"],
+      ['a letter after p', 'sed -n 1pw a.ts'],
+      ['a bracket that a bracket-aware sed reads on', "sed -n '/[/]w x/p' a.ts"],
+      ['an unclosed regex', "sed -n '/x' a.ts"],
+      ['an address with no command', 'sed -n 1,5 a.ts'],
+      ['unquoted $', 'sed -n 10,$p a.ts'],
+      ['= alone', 'sed -n = a.ts'],
+      ['no script', 'sed -n'],
+      ['an empty script', "sed -n '' a.ts"],
+      ['a newline in the script', "sed -n '1p\n2w out' a.ts"],
+      ['a sed named by a path', '/usr/bin/sed -n 1p a.ts'],
+    ];
+    for (const [name, command] of rows) {
+      expect.soft(laneReadOnlyWords(command), `lane: ${name}`).toBeNull();
+      expect.soft(readOnlyShellRefusal(command), `read-only step: ${name}`).not.toBeNull();
+    }
+  });
+
+  it('tells a read-only step what sed may run', () => {
+    expect(readOnlyShellRefusal('sed -n 1w out a')).toContain('sed -n');
+  });
+
+  it('settles a print-only sed in a lane, judging only its files as paths', () => {
+    expect(pre('sed -n 1,5p a.ts')).toEqual({
+      decision: 'allow',
+      settled: expect.any(String) as string,
+    });
+    expect(pre("sed -n '/^export/p' a.ts", access(['/^export']))).toEqual({
+      decision: 'allow',
+      settled: expect.any(String) as string,
+    });
+    expect('settled' in pre('sed -n 1p secrets/.env', access(['secrets/.env']))).toBe(false);
+    expect('settled' in pre('sed -i s/a/b/ a.ts')).toBe(false);
+  });
+});
