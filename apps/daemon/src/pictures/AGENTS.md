@@ -116,19 +116,9 @@
   its after: `none` (with a `why`: no app address, no page named, no capture recorded), `wait` (an After capture of it, verdict included, is queued or running), `later` (a local copy not yet shipped) or
   `skipped` with the reason (a separate copy, the recorded sign-in failure, a refused browser); the Linear `ended` and
   landing comments and the Slack post read it, and the Linear reporter waits on `wait`.
-<<<<<<< 8bbf9af9d021e656e18ad9f031ee9cb82dcd62d0
-  Each answer also carries a `cause` from contracts' closed `OutlookCause`, one per branch of `outlook`, set where
-  the branch answers and never read from the reason's words; `not_known` is the last branch, where nothing still
-  held says why (a failed capture's cause lives in memory and is lost on restart). A new branch adds a cause.
-||||||| f47b5e4e8
-  Each answer also carries a `cause` from contracts' closed `OutlookCause`, one per branch of `outlook`, set where
-  the branch answers and never read from the reason's words; `not_known` is the last branch, where nothing still
-  held says why (a failed capture's cause is in memory and gone after a restart). A new branch adds its own cause.
-=======
   Each answer carries a `cause` from contracts' closed `OutlookCause`, one per branch of `outlook`, set where
   the branch answers, never read from the reason's words; `not_known` is the last branch, where nothing held
   says why (a failed capture's cause is in memory, gone after a restart). A new branch adds its own cause.
->>>>>>> cbbb1cb838291c16132900a3754354220cb5f5cd
   A failed capture is `memory_refused` on typed evidence (`noRoom`, an ended wait for room), else `capture_failed`.
   The 10db-task skill's `pictures` read (`delivery/picture-summary.ts`) sends the cause and never the reason.
 - The broken preview (Workbench spec §8.2, §8.4,
