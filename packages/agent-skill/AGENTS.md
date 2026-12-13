@@ -45,6 +45,10 @@ API.
   project in the CLI, and never sends `save`. It prints only the fields `ScopedFigures` names: a report field that
   can carry another project, a title, a card or free text stays out. It refuses a repeated or unknown flag before
   it calls the app. It behaves the same on every provider.
+- `areas` (`src/areas-command.ts`) repeats the daemon's `classifyPath` (`apps/daemon/src/guard/paths.ts`): glob
+  matching is contracts' `areaGlobCovers`, but the catch-all rule and this host's case folding are written twice.
+  A change to either rule changes both; `apps/daemon/test/agent-skill-areas.test.ts` compares them. It takes its
+  paths by `repoPath` (`src/repo-path.ts`), as `pages --file` does.
 - `pages` (`src/pages-command.ts`) judges files, routes and a proposed page with the daemon's own functions from
   `@10db/contracts` (`page-routes.ts`, `areaRolesProblem`), never a copy of them. It parses `GET /projects` with a
   view naming only what it prints, so a project's commands and account can't reach its output, and it never writes.

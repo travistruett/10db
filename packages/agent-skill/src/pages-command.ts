@@ -24,6 +24,7 @@ import { TendbError } from './errors';
 import { loads, previewOf } from './pages-preview';
 import { projectsNamed } from './project-ref';
 import { readJson } from './read-json';
+import { repoPath } from './repo-path';
 
 const USAGE = usageOf('pages');
 
@@ -77,23 +78,6 @@ interface Request {
   readonly areas: readonly string[];
 }
 
-/**
- * A file as the repository names it, which is how an area glob reads it. Only its spelling is judged:
- * a leading `./` is dropped, and anything git would never print is refused rather than normalised.
- */
-function repoPath(given: string): string {
-  const path = given.replace(/^(\.\/)+/, '');
-  if (
-    /^[A-Za-z]:\//.test(path) ||
-    /[\\\p{Cc}]/u.test(path) ||
-    path.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')
-  )
-    throw new TendbError(
-      `--file takes a path inside the repository as git prints it (relative, parts joined by /, none empty, . or ..), not ${JSON.stringify(given)}`,
-    );
-  return path;
-}
-
 function requestOf(args: readonly string[]): Request {
   const usage = new TendbError(`usage: ${USAGE}`);
   let ref: string | undefined;
@@ -118,7 +102,7 @@ function requestOf(args: readonly string[]): Request {
     const value = args[i + 1];
     if (value === undefined || value.startsWith('--')) throw usage;
     i += 1;
-    if (arg === '--file') files.push(repoPath(value));
+    if (arg === '--file') files.push(repoPath(value, '--file'));
     else if (arg === '--route') routes.push(value);
     else if (arg === '--area') areas.push(areaName(value, areas));
     else if (arg === '--propose' && propose === null) propose = value;
