@@ -2,8 +2,10 @@
 
 These rules bind every contributor: people, Claude Code and Codex. Each app and package has its own
 `AGENTS.md` with local rules, and a module or view keeps its notes in an `AGENTS.md` beside its code; read the
-root file and the ones for every directory you touch, and write a note in the nearest one
-(`docs/architecture/decisions/2026-11-13-module-notes-live-beside-the-module.md`).
+root file and the ones for every directory you touch. Write a note, in the nearest one, only for a rule,
+reason or trap that neither the code nor an existing module doc says; a change those already explain needs none
+(`docs/architecture/decisions/2026-11-13-module-notes-live-beside-the-module.md`,
+`docs/architecture/decisions/2026-12-13-a-note-is-written-only-for-what-nothing-else-says.md`).
 `CLAUDE.md` files are not used here, and a test fails if one appears.
 
 ## What 10db is
@@ -103,9 +105,10 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   minutes on the shared Mac against 7-13 in CI's shards), and several sessions running it at once hold every
   10db lane behind the load guard. Run one only to prove a macOS-only check CI lacks
   (`docs/architecture/decisions/2026-11-13-ci-is-the-gate-before-a-merge.md` names them). Docs are part of
-  done. An agent in a 10db lane leaves the gate to 10db, which runs it after each implement step: it runs only
-  the checks for what it changed (the changed packages' tests, `vp check`, or the failing step's
-  command) and never the full gate.
+  done: a change that makes a doc wrong fixes it, and a new note is written only for what neither the code
+  nor a module doc says. An agent in a 10db lane leaves the gate to 10db, which runs it after each implement
+  step: it runs only the checks for what it changed (the changed packages' tests, `vp check`, or the failing
+  step's command) and never the full gate.
 
 ## Git
 
