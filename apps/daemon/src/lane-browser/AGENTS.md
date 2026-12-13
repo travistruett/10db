@@ -72,9 +72,23 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   unsigned with no note. The state is never logged. A QA step outside a pass whose copy app the runtime holds
   (`session.copySignIn`, set by the runner) asks `deps.copySignIn` (`Pictures.laneCopySignIn`) instead, under
   the same memo, deadline and end signal: it runs the copy's saved dev login and keeps nothing, so every relaunch
-  runs it again. Signed in, the port owner is pinned to the copy app's port (`onlyPort`): every other port is
-  refused (`SIGNED_IN_PIN_REFUSAL`) before any reading, which covers redirect hops, subresources and sockets.
-  A copy with no saved dev login and a failed one launch unsigned and unpinned, each with its own fixed note.
+  runs it again. The login runs only on proof that the runtime's own launch serves the leased address: the
+  address must give a pin (`signedInPin`) on `runtimeApp.port`, and `held` (a fresh pinned port owner each
+  time, so no kept verdict stands in for a reading) must say owned before the command runs and again before
+  its state is answered; otherwise the browser launches unsigned with "10db no longer holds the copy's app".
+  Signed in, the browser is pinned to the leased origin (`SignedInPin`: host as written, port and scheme):
+  - The driver's route guard, its WebSocket guard and `open` judge every URL with `pinnedUrlTarget`, and the
+    proxy passes the written host and whether it is a tunnel to the port owner. Anything else is refused
+    (`SIGNED_IN_PIN_REFUSAL`) before any reading: another port, `localhost` for `127.0.0.1`, https for http,
+    so redirect hops, subresources and sockets too. A tunnel names no scheme, so for an http app the proxy
+    passes one to the pinned host and port (a WebSocket needs it); the driver holds the scheme.
+  - The pinned port is owned by the runtime app rule alone (`PortSession.signedIn`): the lane's own ledger,
+    a builder's app and a compose stack never own it, so a server the lane starts there once the app stops
+    gets no cookie.
+  - A kept verdict holds only while the runtime ledger names the same processes, read at every check. Once
+    the pinned port is refused the owner refuses every later check (`SIGNED_IN_APP_LOST`) and the browser is
+    closed with a note that its cookies were cleared; the next call relaunches and the proof decides.
+    A copy with no saved dev login and a failed one launch unsigned and unpinned, each with its own fixed note.
 - **The driver** (`playwright-driver.ts`, `launchPlaywrightDriver`): one context per launched browser (its
   cookie jar; seeded with the sign-in's `storageState` for a builder-app or copy sign-in session), downloads refused, service workers blocked. Playwright's routing is the first check and the
   proxy is what holds: an http(s) request passes when `laneUrlTarget` names a port; `data:` and `blob:`

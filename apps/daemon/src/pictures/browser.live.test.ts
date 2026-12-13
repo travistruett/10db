@@ -1,10 +1,10 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createSocket, type Socket as UdpSocket } from 'node:dgram';
-import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { mintId, StoryFailure, type AppUrl, type StoryStep } from '@10db/contracts';
+import { AppUrl, CopyId, mintId, StoryFailure, type StoryStep } from '@10db/contracts';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
@@ -23,6 +23,8 @@ import { ShotOutcome, type PageCamera } from './camera';
 import { launchChromium } from './playwright';
 import { createPlaywrightCamera } from './playwright-camera';
 import { compositeHtml } from './composite-html';
+import { APP_NOT_HELD_PROBLEM } from './sign-in-output';
+import type { StorageState } from './storage-state';
 import { GIF_MAX_BYTES, stepGif } from './story-frames';
 import { PNG } from 'pngjs';
 
@@ -389,15 +391,34 @@ async function serverChild(env: Record<string, string>): Promise<{
   const code = `
     const http = require('node:http');
     let hits = 0;
+    let cookies = 0;
+    const other = 'http://127.0.0.1:' + process.env.OTHER_PORT;
     const server = http.createServer((req, res) => {
       if (req.url === '/count') { res.end(String(hits)); return; }
+      if (req.url === '/cookies') { res.end(String(cookies)); return; }
       hits += 1;
+      if (req.headers.cookie !== undefined) cookies += 1;
+      if (req.url === '/redirect') {
+        res.writeHead(302, { location: other + '/x' });
+        res.end();
+        return;
+      }
       res.setHeader('content-type', 'text/html');
+      if (req.url === '/leaks') {
+        res.end('<title>leaking</title><img src="' + other + '/img"><script>const ws = new Promise((done) => { const s = new WebSocket("ws://127.0.0.1:' + process.env.OTHER_PORT + '/ws"); s.onopen = done; s.onerror = done; s.onclose = done; }); const got = fetch("' + other + '/x", { credentials: "include" }).catch(() => undefined); Promise.all([ws, got]).then(() => { document.title = "settled"; });</script>');
+        return;
+      }
       if (req.url === '/fetch-other') {
         res.end('<title>fetcher</title><script>fetch("http://127.0.0.1:' + process.env.OTHER_PORT + '/x").then(() => { document.title = "reached"; }, () => { document.title = "blocked"; });</script>');
         return;
       }
       res.end('<title>' + process.env.TITLE + '</title><h1>ok</h1>');
+    });
+    // A socket's handshake is a hit too.
+    server.on('upgrade', (req, socket) => {
+      hits += 1;
+      if (req.headers.cookie !== undefined) cookies += 1;
+      socket.destroy();
     });
     server.listen(0, '127.0.0.1', () => console.log(server.address().port));
   `;
@@ -1051,6 +1072,143 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       const spoof = await titleOf(`http://127.0.0.2:${String(own.port)}/`);
       expect(spoof.refused.join('\n')).toContain('127.0.0.2');
       expect(spoof.page?.url).not.toContain('127.0.0.2');
+    } finally {
+      await browsers.close();
+      own.child.kill();
+      other.child.kill();
+    }
+  }, 120_000);
+
+  it("keeps a copy's sign-in from every server but the copy's app", async () => {
+    const other = await serverChild({ TITLE: 'B page' });
+    const own = await serverChild({ TITLE: 'A page', OTHER_PORT: String(other.port) });
+    const table = await systemProcessTable();
+    const rowOf = (pid: number) => {
+      const row = table.find((r) => r.pid === pid);
+      if (row === undefined) throw new Error('the server child is not in the process table');
+      return row;
+    };
+    const ownRow = rowOf(own.pid);
+    const otherRow = rowOf(other.pid);
+    const copy = join(dir.path, 'copy-lane');
+    const tempDirOfLane = join(dir.path, 'copy-lane-temp');
+    const runtimeDir = join(dir.path, 'copy-runtime');
+    for (const made of [copy, tempDirOfLane, runtimeDir]) mkdirSync(made);
+    // The runtime's ledger names the copy app's process; the lane's own names the other server, which
+    // the lane could reach were its browser not signed in.
+    const ledgerPath = join(runtimeDir, `10db-proc-${String(process.pid)}-${'c'.repeat(12)}.json`);
+    writeFileSync(
+      ledgerPath,
+      JSON.stringify({
+        version: 1,
+        kind: 'preview',
+        daemonGroup: null,
+        members: [{ pid: own.pid, startedAt: ownRow.startedAt, pgid: ownRow.pgid }],
+      }),
+      { mode: 0o600 },
+    );
+    const state: StorageState = {
+      cookies: [
+        {
+          name: 'copy-session',
+          value: COOKIE_MARKER,
+          // No port: the browser itself would send this cookie to any port of the host.
+          domain: '127.0.0.1',
+          path: '/',
+          expires: -1,
+          httpOnly: true,
+          secure: false,
+          sameSite: 'Lax',
+        },
+      ],
+      origins: [],
+    };
+    const browsers = createLaneBrowsers({
+      dataDir: join(dir.path, 'copy-lane-data'),
+      ledgers: { sweep, root: join(dir.path, 'files') },
+      processes: { table: systemProcessTable },
+      launches: createBrowserLaunches(),
+      build: { ready: () => Promise.resolve(exe), fetching: () => false },
+      launch: launchPlaywrightDriver,
+      copySignIn: async (_projectId, _site, held) =>
+        (await held())
+          ? { kind: 'signed-in', state }
+          : { kind: 'failed', problem: APP_NOT_HELD_PROBLEM },
+      readers: systemPortReaders(
+        process.env['HOME'] ?? '',
+        process.env,
+        systemProcessTable,
+        systemClock,
+      ),
+      daemonPort: () => daemon.port,
+      clock: systemClock,
+      logger: recordingLogger([]),
+    });
+    const taskId = mintId('Task');
+    const session = {
+      sessionId: mintId('Session'),
+      projectId: mintId('Project'),
+      taskId,
+      workstreamId: mintId('Workstream'),
+      copy,
+      tempDir: tempDirOfLane,
+      fileAccess: {
+        checkout: copy,
+        home: process.env['HOME'] ?? '',
+        protectedReads: [],
+        readList: [],
+        configDir: copy,
+        providerSessionId: null,
+        sandboxTemp: { roots: [], own: tempDirOfLane },
+      },
+      registeredCheckouts: [],
+      loopback: true,
+      docker: false,
+      builderApp: null,
+      runtimeApp: { port: own.port, ledgerPath },
+      copySignIn: {
+        taskId,
+        appUrl: AppUrl.parse(`http://127.0.0.1:${String(own.port)}`),
+        copy: { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: copy, appUrl: null },
+      },
+      members: () => [{ pid: other.pid, startedAt: otherRow.startedAt, pgid: otherRow.pgid }],
+    };
+    const call = <T>(fn: Parameters<typeof browsers.use<T>>[2]) =>
+      browsers.use(session, AbortSignal.timeout(55_000), fn);
+    const open = (url: string) =>
+      call((driver, _proxy, notes) =>
+        driver
+          .open(url, undefined, new AbortController().signal)
+          .then((answer) => ({ ...answer, notes: [...notes, ...answer.notes] })),
+      );
+    const sawCookie = async (port: number) =>
+      Number(await (await fetch(`http://127.0.0.1:${String(port)}/cookies`)).text());
+    const ownUrl = `http://127.0.0.1:${String(own.port)}`;
+    try {
+      // Signed in: the copy's app is sent the session.
+      const first = await open(`${ownUrl}/`);
+      expect(first.page?.title).toBe('A page');
+      expect(first.notes.join('\n')).toContain("as the copy's dev-login test user");
+      // The page, and a favicon when the browser asks for one.
+      expect(await sawCookie(own.port)).toBeGreaterThan(0);
+      // A page of the other server, which this lane's own ledger names.
+      const direct = await open(`http://127.0.0.1:${String(other.port)}/`);
+      expect(direct.page?.title).not.toBe('B page');
+      // A redirect hop to it.
+      const hop = await open(`${ownUrl}/redirect`);
+      expect(hop.page?.title).not.toBe('B page');
+      // An image, a credentialed fetch and a WebSocket to it from the app's own page.
+      await open(`${ownUrl}/leaks`);
+      await waitForAsync(
+        async () =>
+          (await call((driver) => driver.snapshot(new AbortController().signal))).page?.title ===
+          'settled',
+      );
+      // The app's port under another name of the same machine.
+      const renamed = await open(`http://localhost:${String(own.port)}/`);
+      expect(renamed.page?.title).not.toBe('A page');
+      expect(await hits(other.port)).toBe(0);
+      expect(await sawCookie(other.port)).toBe(0);
     } finally {
       await browsers.close();
       own.child.kill();

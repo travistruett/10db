@@ -150,7 +150,10 @@
   site) run one at a time under a lock inside `signInOnce`.
   `laneCopySignIn` (a non-pass QA lane's held copy, `lane-browser/AGENTS.md`) runs `copySignInCommand` through
   `exchangeLogin`, writing and recording nothing; a gone copy is refused, and a changed command aborts it or
-  discards its answer. A shot at an origin `devUiOrigins`
+  discards its answer. Its caller's `held` proof (the runtime's own launch serves the leased address) is asked
+  before the command runs and again before the state is answered; false answers `APP_NOT_HELD_PROBLEM`, so
+  proof of the copy alone never runs a login. The login's output file under the browser folder is the only
+  thing written, 0600 and deleted when the command ends. A shot at an origin `devUiOrigins`
   (`screens/dev-ui-origins.ts`) names, 10db's own UI in a pass copy included, is handed the daemon's connection
   and may read it; the daemon's CORS check and `/health` read the same set at each request, and a closed pass's
   or another project's copy is never in it.
