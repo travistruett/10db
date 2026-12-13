@@ -20,7 +20,6 @@ import {
   BoardColumnView,
   HeldView,
   Imported,
-  InboxItemView,
   JoinedBatches,
   KindView,
   ProjectView,
@@ -32,6 +31,7 @@ import {
   TaskView,
 } from './api-views';
 import { FileBody, type Api } from './connection';
+import { inboxCommand, inboxItemCommand, taskCommand } from './detail-commands';
 import { TendbError, UnknownCommandError } from './errors';
 import { evalRunCommand, evalRunsCommand } from './eval-run-command';
 import { evalsCommand } from './evals-command';
@@ -189,7 +189,7 @@ function realOrSelf(deps: CommandDeps, path: string): string {
 
 const within = (dir: string, root: string): boolean => dir === root || dir.startsWith(`${root}/`);
 
-function taskId(id: string | undefined, usage: string): string {
+export function taskId(id: string | undefined, usage: string): string {
   if (!id) throw new TendbError(`usage: ${usage}`);
   if (!TaskId.safeParse(id).success) {
     throw new TendbError(`${id} isn't a task id (tsk_…). Run context to list open tasks.`);
@@ -563,19 +563,6 @@ const move: Command = async ([raw, column], deps) => {
   );
 };
 
-const inbox: Command = async (_args, deps) => {
-  for (const i of await get(deps, '/inbox?state=OPEN', z.array(InboxItemView))) {
-    deps.out(
-      [
-        i.id,
-        i.kind,
-        i.title.slice(0, 120),
-        i.options.map((o) => o.label).join(' | ') || '(dismiss)',
-      ].join('\t'),
-    );
-  }
-};
-
 const answer: Command = async ([id, choice, ...note], deps) => {
   if (!id || !choice) throw new TendbError('usage: answer <inboxId> <choice> [note]');
   const body = note.length > 0 ? { choice, note: note.join(' ') } : { choice };
@@ -829,7 +816,9 @@ const COMMANDS: Record<string, Command> = {
   remove,
   start,
   move,
-  inbox,
+  task: taskCommand,
+  inbox: inboxCommand,
+  'inbox-item': inboxItemCommand,
   answer,
   ship,
   abandon,

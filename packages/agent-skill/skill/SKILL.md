@@ -37,7 +37,11 @@ node $T move <taskId> <column name|state>  # move a card to a column; `state` re
 node $T close <taskId> [--release-dependents]   # close a failed task, or one a pass left behind
 node $T ship <batchId>                   # ship an open batch, as its Ship does
 node $T abandon <batchId>                # abandon a batch, as its Abandon does
+node $T task <taskId>                    # one task whole, as JSON: status, why, description, criteria; reads only
 node $T inbox                            # open Inbox cards: id, kind, title, choices
+node $T inbox --project <projectId|name> # one project's open cards whole, as JSON; reads only
+node $T inbox <inboxId>                  # one card whole, open or closed, as JSON; reads only
+node $T inbox-item <inboxId>             # the same as inbox <inboxId>
 node $T answer <inboxId> <choice> [note] # answer an Inbox card with one of its choices
 node $T goal <projectId> <brief.md> [--dry-run]  # adopt a goal brief (goals spec §11)
 node $T goals <projectId|name> [goalId]  # list a project's goals (id, status, title, open and done tasks), or read one in full
