@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { JudgeKind } from './agent-capabilities';
 import { AccountId } from './ids';
-import { ApprovedHookDto } from './project-hooks';
+import { ApprovedHookDto, KeptOffHookDto } from './project-hooks';
 import { YourMcpServerDto, YourMcpServerKey } from './your-mcp';
 
 // What comes along into each lane, pass and Plan session (Settings › Trust): one switch per kind of
@@ -191,5 +191,10 @@ export const ProjectTrustDto = z.object({
    * repo has since changed or dropped stays listed until it is revoked.
    */
   approvedHooks: z.array(ApprovedHookDto).default([]),
+  /**
+   * The hooks the builder chose to keep off in the project until they change, in the order kept off. Ask
+   * Again clears one; it never approves it.
+   */
+  keptOffHooks: z.array(KeptOffHookDto).default([]),
 });
 export type ProjectTrustDto = z.infer<typeof ProjectTrustDto>;
