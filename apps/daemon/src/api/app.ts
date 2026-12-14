@@ -65,6 +65,8 @@ import {
   AgentSkillInput,
   KeepAwakeInput,
   OffsiteBackupInput,
+  AgentOsApply,
+  AgentOsInput,
   ExportInput,
   RepoPathInput,
   RestoreInput,
@@ -3911,6 +3913,17 @@ export function createApp(deps: ApiDeps) {
       '/settings/offsite-backup',
       validator('json', (value): OffsiteBackupInput => OffsiteBackupInput.parse(value)),
       (c) => c.json(deps.services.setOffsiteBackup(c.req.valid('json').folder)),
+    )
+    .get('/settings/agent-os', (c) => c.json(deps.services.agentOs()))
+    .put(
+      '/settings/agent-os',
+      validator('json', (value): AgentOsInput => AgentOsInput.parse(value)),
+      (c) => c.json(deps.services.setAgentOsFolder(c.req.valid('json').folder)),
+    )
+    .post(
+      '/agent-os/apply',
+      validator('json', (value): AgentOsApply => AgentOsApply.parse(value)),
+      (c) => c.json(deps.services.applyAgentOs(c.req.valid('json'))),
     )
     .post(
       '/settings/export',
