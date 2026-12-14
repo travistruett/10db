@@ -60,13 +60,15 @@ export function createAgentOsSync(deps: {
   readonly clock: Clock;
   readonly logger: Logger;
   readonly builderHome: string;
+  /** Read until Settings names a folder; absent, `Projects/agent-os` in the builder's home. */
+  readonly defaultFolder?: string;
 }): AgentOsSync {
   let timer: Timer | null = null;
   let started = false;
 
   function folder(): string {
     const stored = z.string().safeParse(getAppSetting(deps.state.db, FOLDER_KEY)).data;
-    return stored ?? join(deps.builderHome, 'Projects', 'agent-os');
+    return stored ?? deps.defaultFolder ?? join(deps.builderHome, 'Projects', 'agent-os');
   }
 
   const read = (): AgentOsRead => readPrinciplesFile(folder());
