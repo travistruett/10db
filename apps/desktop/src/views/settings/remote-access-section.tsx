@@ -395,7 +395,8 @@ function ReadyView({ status }: { readonly status: SharingStatusDto }) {
 
 /**
  * Settings › Remote Access: Tailscale's steps read live, then Share, and Stop Sharing in the header while it is on;
- * below them the Always-On Host list, Open at Login, Stay Reachable and what the Mac does after a restart.
+ * below them, in every state, the Always-On Host list, Open at Login, Stay Reachable and what the Mac does after
+ * a restart.
  * Whether it is shared is the frame's sharing icon's to say, so the page draws no state of its own. A window
  * showing another Mac gets one line instead: Stop Sharing there would cut the window off, and Open at Login and
  * Stay Reachable are that Mac's own.
@@ -445,8 +446,8 @@ function RemoteAccessHere() {
       ) : (
         <Checklist key={status.port} status={status} />
       )}
-      {/* Set before Share too: every state but no Tailscale. */}
-      {status === undefined || missing ? null : (
+      {/* Set before Share too, even before Tailscale is installed, so the host lists everything it lacks. */}
+      {status === undefined ? null : (
         <>
           <AlwaysOnHostCard status={status} />
           <StayOnCard status={status} />

@@ -56,7 +56,7 @@ Decision Models (`decision-models-view.tsx`, Settings › Models › Decision Mo
   there: it is set on the host.
 - `remote-access-section.tsx` draws `GET /sharing`: no steps means no Tailscale CLI (an `EmptyState` with Get
   Tailscale and the guide, `remote-access-guide.tsx`); else the checklist, or once Ready the address. It polls every 10 s and follows `sharing.changed`.
-- `host-power-cards.tsx`, in every state but no Tailscale: Open at Login (installed app only,
+- `host-power-cards.tsx`, in every state, no Tailscale included: Open at Login (installed app only,
   `openAtLoginAvailable()`), Stay Reachable, and After a Restart or a Power Cut (`GET /sharing/power`). Keep-Awake
   names Stay Reachable when `reachable`. `always-on-host-card.tsx`, above them, has seven rows read from other
   queries: an unread row counts as left, a null restart passes unless `restartUnreadable`, and FileVault is a line, not a row. The
