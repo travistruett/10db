@@ -21,6 +21,8 @@ If the old Mac still runs, move with an export instead: it is current, and 10db 
    where it is now. Its tasks wait until you do. Commits you never pushed, and uncommitted changes, stay on the
    old Mac.
 4. **Sign in again,** as in steps 7 and 8 of [Restore on a new Mac](#restore-on-a-new-mac).
+5. **Pick your Google Drive folder again** in Settings › Backups. An export brings no backup folder, even on the
+   same Mac, so nothing is copied off the new Mac until you pick one.
 
 The export lists what it leaves out beside the button. It does not carry your notes: copy `~/Agents/notes`
 yourself.

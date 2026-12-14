@@ -10,6 +10,7 @@ export const EXPORT_LEAVES_OUT = [
   'Attached files, pictures and project icons',
   'Agent conversation transcripts',
   'Review link addresses, phone notification sign-ups and env values in harness settings',
+  'The Google Drive backup folder and how the last copy went',
 ] as const;
 
 export const ExportInput = z.object({

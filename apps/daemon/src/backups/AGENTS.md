@@ -19,6 +19,9 @@
   app setting that names a path, an inode, a process or a provider conversation on this Mac is stripped in
   `export.ts` or rewritten in `restore.ts`. `10db-pre-restore-*` copies are the only record of what a restore
   replaced, so nothing prunes that label.
+- The off-Mac folder, last result, failure count and failing-copy card are cleared in both `export.ts` and
+  `restore.ts`, because an export from an earlier build still carries them. The nightly off-Mac copy keeps them
+  (`docs/architecture/decisions/2026-12-14-a-moved-database-brings-no-off-mac-backup-folder.md`).
 - The nightly run, after the copy and the old-copy cleanup, prunes session events (`session.context` and
   `session.activity` of tasks done or cancelled more than 14 days ago) in batches, so a failed copy deletes nothing.
   A copy keeps the freed pages (SQLite's backup copies every page), so the copies stop growing but do not shrink.
