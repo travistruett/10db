@@ -253,7 +253,7 @@ export function CapacitySection() {
         </SettingRow>
         <SettingRow
           label={GATES_LABEL}
-          description={`Gates run at once across all projects. Default ${String(DEFAULT_CAPACITY_SETTINGS.gateSlots)}; a change applies now, and a running gate always finishes.`}
+          description={`The most at once, across all projects. A project runs one at a time, a slow or untimed gate runs alone, and a busy Mac starts no second one. Default ${String(DEFAULT_CAPACITY_SETTINGS.gateSlots)}; a change applies now, and a running gate always finishes.`}
           {...(suggested
             ? {
                 below: (

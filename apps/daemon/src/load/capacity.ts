@@ -38,7 +38,11 @@ export function readCapacitySetting(stored: Json | undefined): CapacitySettingsD
   if (!floor.success) unreadable.push(CapacityField.DiskFloorGb);
   const memory = shape.memoryFloorGb.safeParse(stored[CapacityField.MemoryFloorGb]);
   if (!memory.success) unreadable.push(CapacityField.MemoryFloorGb);
-  const gates = shape.gateSlots.safeParse(stored[CapacityField.GateSlots]);
+  // A missing limit is this daemon's default; the shape's own is what an older host's answer reads as.
+  const storedGates = stored[CapacityField.GateSlots];
+  const gates = shape.gateSlots.safeParse(
+    storedGates === undefined ? DEFAULT_CAPACITY_SETTINGS.gateSlots : storedGates,
+  );
   if (!gates.success) unreadable.push(CapacityField.GateSlots);
   return {
     machineLaneCap: lane.success ? lane.data : DEFAULT_CAPACITY_SETTINGS.machineLaneCap,
@@ -54,8 +58,8 @@ export function capacitySettings(db: DbReader): CapacitySettingsDto {
 }
 
 /**
- * The gate limit the builder saved, or undefined when none was: then `TENDB_GATE_SLOTS`, else 1,
- * sets it. The stored default of 1 can't tell the two apart.
+ * The gate limit the builder saved, or undefined when none was: then `TENDB_GATE_SLOTS`, else the
+ * default, sets it. `readCapacitySetting`'s default can't tell saved from never saved.
  */
 export function savedGateSlots(db: DbReader): number | undefined {
   const parsed = SavedGateSlots.safeParse(getAppSetting(db, KEY));

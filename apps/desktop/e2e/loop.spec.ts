@@ -1353,6 +1353,10 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(page.getByText(/^Looked .+ · \d+ folders? still in use$/)).toBeVisible();
   const gatesAtOnce = page.getByRole('textbox', { name: 'Gates at Once' });
   await expect(gatesAtOnce).toHaveValue('2');
+  // The text says the number is a ceiling, and names the default the daemon really runs.
+  await expect(
+    page.getByText(/^The most at once, across all projects\..* Default 2;/),
+  ).toBeVisible();
   const savedGates = async (): Promise<number> =>
     Capacity.parse(
       await (await request.get(`${daemonUrl}/settings/capacity`, { headers: authHeader })).json(),
