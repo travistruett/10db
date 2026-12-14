@@ -100,7 +100,7 @@ export function recordSkip(ctx: WriteContext, input: SkipInput): SkippedActionId
       type: EventType.TaskChanged,
       entityType: 'task',
       entityId: run.taskId,
-      data: { skipped: id },
+      data: { skipped: id, workstreamId: input.workstreamId },
     });
   return id;
 }

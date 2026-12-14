@@ -5999,8 +5999,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       judge: JudgeKind,
     ): GuardVerdict => {
       // The hook's input is the model's own JSON: read as a record here, where it is keyed.
-      const input = ToolInputRecord.safeParse(req.input).data ?? {};
-      const key = callKey(req.toolName, input, checkout);
+      const record = ToolInputRecord.safeParse(req.input).data;
+      const input = record ?? {};
+      // An input that isn't a record is keyed on itself, so two such calls never share an approval, and a
+      // missing one as null, which JSON keeps where it drops undefined, so it never keys as an empty record.
+      // No SDK path sends one today; the key stays exact if one ever does.
+      const key = callKey(req.toolName, record ?? { '\0raw': req.input ?? null }, checkout);
       // Areas and hazards as they are now: an area narrowed or split while the session runs is judged as
       // it is, so a claim taken later never covers the files the area held at the session's start.
       const live = getProject(db, row.projectId);

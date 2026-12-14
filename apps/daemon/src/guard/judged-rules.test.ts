@@ -332,7 +332,8 @@ const WEB_ON = { webOn: true };
 const access: FileAccessJudge = {
   read: () => 'ok',
   write: () => 'ok',
-  readAsk: (_tool, input) => (JSON.stringify(input).includes('outside') ? 'outside' : null),
+  readAsk: (_tool, input) =>
+    JSON.stringify(input).includes('outside') ? { reason: 'outside' } : null,
   writeAsk: (path) => (path.includes('.claude/settings.json') ? 'a Claude Code config path' : null),
 };
 

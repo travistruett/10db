@@ -271,6 +271,7 @@ export {
   closeFinishedSkippedCards,
   raiseSkippedCard,
   runSkippedCalls,
+  skipCardRunOf,
   SKIPPED_DETAIL,
   SkippedChoice,
   skippedBody,
