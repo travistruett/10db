@@ -9,10 +9,13 @@ import {
   SKILL_VERSION_HEADER,
 } from '@10db/contracts';
 import { AppUnreachableError, TendbError } from './errors';
+import { MailboxNotWritableError, sendThroughMailbox, type MailboxCall } from './mailbox-fetch';
 
 export interface Connection {
   base: string;
   token: string;
+  /** The daemon's file mailbox, tried when the port can't be reached; null when the daemon names none. */
+  mailbox?: string | null;
 }
 
 export type Api = (method: string, path: string, body?: unknown) => Promise<unknown>;
@@ -26,16 +29,27 @@ export class FileBody {
   }
 }
 
-/** The request's body and the headers that say what it is. */
-function requestBody(body: unknown): { headers: Record<string, string>; init: RequestInit } {
-  if (body === undefined) return { headers: {}, init: {} };
+/** The headers that say what the request's body is. */
+function bodyHeaders(body: unknown): Record<string, string> {
+  if (body === undefined) return {};
+  if (body instanceof FileBody) return { 'content-type': 'application/octet-stream' };
+  return { 'content-type': 'application/json' };
+}
+
+/** The request's body for fetch. */
+function fetchBody(body: unknown): RequestInit {
+  if (body === undefined) return {};
+  // A stream body goes out as it is read; fetch needs `duplex` to send one.
   if (body instanceof FileBody)
-    return {
-      headers: { 'content-type': 'application/octet-stream' },
-      // A stream body goes out as it is read; fetch needs `duplex` to send one.
-      init: { body: Readable.toWeb(createReadStream(body.path)), duplex: 'half' },
-    };
-  return { headers: { 'content-type': 'application/json' }, init: { body: JSON.stringify(body) } };
+    return { body: Readable.toWeb(createReadStream(body.path)), duplex: 'half' };
+  return { body: JSON.stringify(body) };
+}
+
+/** The request's body for the mailbox: a file is copied in by the mailbox, never named to the daemon. */
+function mailboxBody(body: unknown): MailboxCall['body'] {
+  if (body === undefined) return null;
+  if (body instanceof FileBody) return { file: body.path };
+  return { text: JSON.stringify(body) };
 }
 
 /** The app's data directory on macOS, where its daemon writes `daemon.json` and the skill's own token. */
@@ -43,7 +57,7 @@ export const MACOS_APP_DIR_SEGMENTS = ['Library', 'Application Support', '10db']
 
 export const appDirIn = (home: string): string => join(home, ...MACOS_APP_DIR_SEGMENTS);
 
-const DaemonFile = z.object({ port: z.int() });
+const DaemonFile = z.object({ port: z.int(), mailbox: z.string().nullish() });
 // The header value must survive HTTP: no whitespace or control characters anywhere.
 const Token = z
   .string()
@@ -71,7 +85,36 @@ export function connectionFrom(appDir: string, readFile: (path: string) => strin
   const file = DaemonFile.safeParse(raw);
   if (!file.success)
     throw new AppUnreachableError('daemon.json has no port. Restart the 10db app.');
-  return { base: `http://127.0.0.1:${String(file.data.port)}`, token: token.data };
+  return {
+    base: `http://127.0.0.1:${String(file.data.port)}`,
+    token: token.data,
+    mailbox: file.data.mailbox ?? null,
+  };
+}
+
+/**
+ * The port failed; the mailbox is the way in from a sandbox that blocks it but lets the session write its temp
+ * dir, as Codex's workspace-write mode does. Each failure says what the skill tried, in words.
+ */
+async function throughMailbox(conn: Connection, call: MailboxCall): Promise<Response> {
+  const mailbox = conn.mailbox ?? null;
+  if (mailbox === null)
+    throw new AppUnreachableError(
+      `Couldn't reach 10db at ${conn.base}. Is the app open? daemon.json may be stale.`,
+    );
+  try {
+    return await sendThroughMailbox(mailbox, call);
+  } catch (error) {
+    if (error instanceof MailboxNotWritableError)
+      throw new AppUnreachableError(
+        `Couldn't reach 10db at ${conn.base}, and this session's sandbox can't write 10db's mailbox folder at ` +
+          `${mailbox}. A sandbox in read-only mode allows neither; run the session in workspace-write mode or wider.`,
+      );
+    throw new AppUnreachableError(
+      `Couldn't reach 10db at ${conn.base} or through its mailbox at ${mailbox}. Is the app open? ` +
+        'daemon.json may be stale.',
+    );
+  }
 }
 
 const SkillVersionRefusal = z.object({ error: z.literal('skill_version'), message: z.string() });
@@ -87,24 +130,17 @@ export function httpApi(
 ): Api {
   return async (method, path, body) => {
     let res: Response;
-    const sent = requestBody(body);
+    const headers = {
+      authorization: `Bearer ${conn.token}`,
+      // The skill acts for an agent, never the builder; the daemon holds its token as an agent's too.
+      [ANSWERER_HEADER]: Answerer.Agent,
+      ...(skillVersion === null ? {} : { [SKILL_VERSION_HEADER]: skillVersion }),
+      ...bodyHeaders(body),
+    };
     try {
-      res = await fetchImpl(conn.base + path, {
-        method,
-        headers: {
-          authorization: `Bearer ${conn.token}`,
-          // The skill acts for an agent, never the builder; the daemon holds its token as an agent's too.
-          [ANSWERER_HEADER]: Answerer.Agent,
-          ...(skillVersion === null ? {} : { [SKILL_VERSION_HEADER]: skillVersion }),
-          ...sent.headers,
-        },
-        ...sent.init,
-      });
+      res = await fetchImpl(conn.base + path, { method, headers, ...fetchBody(body) });
     } catch {
-      throw new AppUnreachableError(
-        `Couldn't reach 10db at ${conn.base}. Is the app open? daemon.json may be stale. ` +
-          'In Codex, the sandbox may block localhost: allow network access for this session.',
-      );
+      res = await throughMailbox(conn, { method, path, headers, body: mailboxBody(body) });
     }
     const text = await res.text();
     if (res.status === 401) {

@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { connectionFrom, runCommand, httpApi, type CommandDeps } from '@10db/agent-skill';
 import { mintId, ProjectDto, TaskAttachmentDto } from '@10db/contracts';
@@ -9,7 +17,7 @@ import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { taskListOf } from './task-list';
-import { createTempRepo, isolatedGitEnv, tempDir, type TempDir } from './fixtures';
+import { createTempRepo, isolatedGitEnv, tempDir, waitFor, type TempDir } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
 const VERSION = '0123456789ab';
@@ -57,15 +65,28 @@ afterEach(async () => {
   for (const dir of [data, home, shipped, repo, scratch]) dir.cleanup();
 });
 
+/** The mailbox the daemon names in its daemon.json. */
+function mailboxDir(): string {
+  const named = z
+    .object({ mailbox: z.string() })
+    .parse(JSON.parse(readFileSync(join(data.path, 'daemon.json'), 'utf8')));
+  return named.mailbox;
+}
+
+/**
+ * The connection the CLI reads: the daemon's own daemon.json and agent-skill-token, never the window's token.
+ * `portBlocked` points it at a port nothing answers, as a sandbox that blocks loopback leaves the skill.
+ */
+function connection(portBlocked: boolean) {
+  const conn = connectionFrom(data.path, (path) => readFileSync(path, 'utf8'));
+  return portBlocked ? { ...conn, base: 'http://127.0.0.1:1' } : conn;
+}
+
 /** The skill's commands over the daemon's real HTTP, with the repo as the working directory. */
-function skill(version: string = VERSION) {
+function skill(version: string = VERSION, opts: { portBlocked?: boolean } = {}) {
   const lines: string[] = [];
   const deps: CommandDeps = {
-    // The connection the CLI reads: the daemon's own daemon.json and agent-skill-token, never the window's token.
-    api: httpApi(
-      connectionFrom(data.path, (path) => readFileSync(path, 'utf8')),
-      version,
-    ),
+    api: httpApi(connection(opts.portBlocked ?? false), version),
     out: (line) => lines.push(line),
     cwd: repo.path,
     git: (args, cwd) => {
@@ -182,5 +203,51 @@ describe('the 10db-task skill against the real daemon', () => {
     await skill().run('knowledge', project.id);
     await skill().run('goals', project.id);
     await skill().run('evals', project.id);
+  });
+});
+
+// Codex's workspace-write sandbox blocks every connect, loopback included, but lets the session write its temp
+// dir: the skill falls back to the daemon's file mailbox, which runs the same API, guards and token.
+describe('the 10db-task skill through the mailbox when the port is blocked', () => {
+  it('context and an attaching edit reach the daemon', async () => {
+    const { first } = await createTwoTasks();
+    const s = skill(VERSION, { portBlocked: true });
+    await s.run('context');
+    expect(JSON.parse(s.lines.join('\n'))).toMatchObject({ matched: 1, skillVersion: VERSION });
+
+    const spec = join(scratch.path, 'spec.md');
+    writeFileSync(spec, '# Client spec\n');
+    await skill(VERSION, { portBlocked: true }).run('edit', first.id, '--attach', spec);
+    expect(
+      await api.get(`/tasks/${first.id}/attachments`, z.array(TaskAttachmentDto)),
+    ).toMatchObject([{ name: 'spec.md', size: 14, description: 'Client spec' }]);
+  });
+
+  it('refuses a request without the skill token, as the port does', async () => {
+    const conn = { ...connection(true), token: 'not-the-token' };
+    await expect(httpApi(conn, VERSION)('GET', '/projects')).rejects.toMatchObject({
+      status: 401,
+    });
+  });
+
+  it('never follows a link at a request name, and goes away with the daemon', async () => {
+    const dir = mailboxDir();
+    const target = join(scratch.path, 'elsewhere.json');
+    const request = JSON.stringify({
+      method: 'GET',
+      path: '/projects',
+      headers: {},
+      hasBody: false,
+    });
+    mkdirSync(scratch.path, { recursive: true });
+    writeFileSync(target, request);
+    const id = 'linkedrequest0001';
+    symlinkSync(target, join(dir, `${id}.req.json`));
+    await waitFor(() => !existsSync(join(dir, `${id}.req.json`)));
+    expect(existsSync(join(dir, `${id}.res.json`))).toBe(false);
+    expect(readFileSync(target, 'utf8')).toBe(request);
+
+    await daemon.stop();
+    expect(existsSync(dir)).toBe(false);
   });
 });

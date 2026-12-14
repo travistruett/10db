@@ -48,7 +48,7 @@ describe('connectionFrom', () => {
         [TOKEN_PATH]: 'tok\n',
       }),
     );
-    expect(conn).toEqual({ base: 'http://127.0.0.1:4321', token: 'tok' });
+    expect(conn).toEqual({ base: 'http://127.0.0.1:4321', token: 'tok', mailbox: null });
   });
 });
 
@@ -105,16 +105,13 @@ describe('httpApi', () => {
     expect(error).toMatchObject({ status: 404, message: 'GET /x failed with 404: gone' });
   });
 
-  it('says 10db may be closed, and the Codex sandbox hint, when the fetch fails', async () => {
+  it('says 10db may be closed when the fetch fails and there is no mailbox', async () => {
     const impl: typeof fetch = () => Promise.reject(new TypeError('fetch failed'));
     const error = await httpApi(conn, null, impl)('GET', '/x').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TendbError);
-    const message = error instanceof Error ? error.message : '';
-    expect(message).toContain(
-      "Couldn't reach 10db at http://127.0.0.1:1. Is the app open? daemon.json may be stale.",
-    );
-    expect(message).toContain(
-      'In Codex, the sandbox may block localhost: allow network access for this session.',
-    );
+    expect(error).toMatchObject({
+      message:
+        "Couldn't reach 10db at http://127.0.0.1:1. Is the app open? daemon.json may be stale.",
+    });
   });
 });

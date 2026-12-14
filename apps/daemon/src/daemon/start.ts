@@ -475,7 +475,12 @@ import {
 import { repairKnowledgeIndex } from '../knowledge';
 import { backfillAttachmentRevisions } from '../plan-record';
 import { guessPendingPageLabels, seedPendingPageLabels } from './page-label-guess';
-import { createAgentSkill, type AgentSkillPlacement } from '../agent-skill';
+import {
+  createAgentSkill,
+  openSkillMailbox,
+  type AgentSkillPlacement,
+  type SkillMailbox,
+} from '../agent-skill';
 import {
   addTaskAttachment,
   addTaskLink,
@@ -5881,6 +5886,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const url = `http://127.0.0.1:${String(port)}`;
   mcpUrl = `${url}/mcp`;
   bootSteps.reached('Opening the API');
+  // The skill's way in from a sandbox that blocks the port; the API is reached without it, so a failure only logs.
+  let skillMailbox: SkillMailbox | null = null;
+  try {
+    skillMailbox = openSkillMailbox({
+      tmpRoot: tmpdir(),
+      handle: async (req) => app.fetch(req, { listener: Listener.Main }),
+      logger: logger.child({ component: 'skill-mailbox' }),
+    });
+  } catch (error) {
+    logger.warn({ err: error }, 'skill mailbox could not be opened');
+  }
   writeRuntimeFiles(
     opts.dataDir,
     {
@@ -5888,7 +5904,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       port,
       protocolVersion: PROTOCOL_VERSION,
       startedAt: startedAt.toISOString(),
-      mailbox: null,
+      mailbox: skillMailbox?.dir ?? null,
     },
     token,
     agentSkillToken,
@@ -6191,6 +6207,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           resolve();
         });
       });
+      await skillMailbox?.close();
       removeRuntimeFiles(opts.dataDir);
       claimedRoots?.release();
       db.$client.close();
