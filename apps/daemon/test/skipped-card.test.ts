@@ -91,6 +91,26 @@ describe('Skipped while you were away', () => {
     expect(item?.options.map((o) => o.label)).toEqual(['Run these now', 'Dismiss']);
   });
 
+  it('a run that wrote config and skipped nothing is not headed as skipped', async () => {
+    const id = await ended([
+      write('.mcp.json'),
+      commit('op-skipped-004', ['.mcp.json']),
+      ...finish('op-skipped-005'),
+    ]);
+    await raiseSkippedCard(deps(), id);
+    const [item] = items();
+    expect(item?.title).toBe('Settings changed in Alpha');
+    expect(item?.body).toBe(
+      [
+        'Dismiss only acknowledges this notice. It leaves the files and permissions as they are.',
+        '',
+        'Settings files this task changed, which run programs on your machine once they are in place:',
+        '- .mcp.json',
+      ].join('\n'),
+    );
+    expect(item?.options.map((o) => o.label)).toEqual(['Dismiss']);
+  });
+
   it('a finished run with skips but no config raises none', async () => {
     const id = await ended([bash('curl -s https://a.example'), ...finish('op-skipped-002')]);
     await raiseSkippedCard(deps(), id);
