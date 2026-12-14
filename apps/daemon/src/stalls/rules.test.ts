@@ -44,6 +44,7 @@ describe('findStalls', () => {
     const dep: TaskId = mintId('Task');
     const cases: [string, Parameters<typeof queuedRun>[0], boolean][] = [
       ['a lane past the threshold', { kind: QueueWaitKind.Lane, since: ago(60) }, false],
+      ['the daily limit until tomorrow', { kind: QueueWaitKind.Ceiling, since: ago(60) }, false],
       ['a folder at 14 minutes', { kind: QueueWaitKind.Folder, since: ago(14) }, false],
       ['a folder at 16 minutes', { kind: QueueWaitKind.Folder, since: ago(16) }, true],
       [
