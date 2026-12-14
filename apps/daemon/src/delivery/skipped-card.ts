@@ -86,6 +86,9 @@ const CONFIG_DETAIL = 'listsConfig';
 const CONFIG_HEADING =
   'Settings files this task changed, which run programs on your machine once they are in place:';
 const EARLIER_CONFIG_HEADING = 'Config this task wrote, which runs only after you approve it:';
+/** What opens a card that lists settings and no skipped call. It leads, so a folded long list can't hide it. */
+const SETTINGS_ONLY_LEAD =
+  'Dismiss only acknowledges this notice. It leaves the files and permissions as they are.';
 
 const SkippedDetail = z.object({
   [SKIPPED_DETAIL]: WorkstreamId,
@@ -387,12 +390,21 @@ export async function raiseSkippedCard(
     // A listing with no call to run and no config to approve offers only Dismiss, which does no work: it is
     // a status that shows in Activity and the night report, not an ask.
     const tells = skipIds.length === 0 && !listsConfig;
+    // Any skip, runnable or not, keeps the skipped heading.
+    const settingsOnly = skips.length === 0 && listsConfig;
+    const listing = skippedBody(skips, written);
     const card = {
       projectId: row.projectId,
       workstreamId: null,
       urgency: Urgency.Normal,
-      title: `Skipped while you were away: ${task.title}`,
-      body: withEvals(ctx.tx, workstreamId, skippedBody(skips, written)),
+      title: settingsOnly
+        ? `Settings changed in ${task.title}`
+        : `Skipped while you were away: ${task.title}`,
+      body: withEvals(
+        ctx.tx,
+        workstreamId,
+        settingsOnly ? `${SETTINGS_ONLY_LEAD}\n\n${listing}` : listing,
+      ),
       recommendation: null,
       detail: {
         [SKIPPED_DETAIL]: workstreamId,
