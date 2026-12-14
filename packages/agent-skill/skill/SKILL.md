@@ -397,7 +397,7 @@ instead of guessing.
   (`gh pr checks <prUrl>`).
 
 - **Read the night report** with `report`: the last night (19:00 to 08:00 local; before 08:00, the night still running, up to now) by default, or any range (`--since 2026-11-28 --until 2026-12-05`; a date is local midnight, and `--until` includes its day). It prints Markdown: per project, verified landings per root outcome (loop-filed follow-ups are cost, not output), lead time, sessions, hand-offs by cause, check minutes, plan use, idle minutes with a free lane and eligible work and the binding constraint. `--until` alone reads the day before it. `--save` has the daemon write the file under its data directory (`night-reports/`); it also writes one each morning at 08:00, and on start when the last night's is missing.
-- **Read one project's night with `report --project <projectId|name> --json`**, instead of scraping the Markdown, which covers every project on the Mac. Use it when the user asks what landed or waited overnight in one project. In Claude Code or in Codex, run it as a shell command (Codex needs network access to localhost):
+- **Read one project's night with `report --project <projectId|name> --json`**, instead of scraping the Markdown, which covers every project on the Mac. Use it when the user asks what landed or waited overnight in one project. In Claude Code or in Codex, run it as a shell command:
 
   ```
   node ~/.10db/skills/10db-task/tendb.mjs report --project widgets --json
@@ -1190,4 +1190,4 @@ the live command or any paid model call.
 | doesn't fit 10db's Knowledge rules               | Fix the listed fields from the daemon's own schema; the file names a field it doesn't have    |
 | isn't the one this 10db ships                    | The app updated. Restart 10db; if it persists, Settings › Agent skill shows the install error |
 | answered something this skill doesn't understand | The action may have happened: run `context` to check before retrying                          |
-| In Codex, the sandbox may block localhost        | Allow network access for the Codex session, then rerun                                        |
+| can't write 10db's mailbox folder                | The session's sandbox is read-only; ask the user to run it in workspace-write mode or wider   |
