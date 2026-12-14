@@ -1,6 +1,10 @@
-import { AGENT_SKILL_TOKEN_FILE } from '@10db/contracts';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AGENT_SKILL_TOKEN_FILE, SkillMailboxFile } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { connectionFrom, httpApi, TendbError } from './index';
+import { sendThroughMailbox } from './mailbox-fetch';
 
 const TOKEN_PATH = `/app/${AGENT_SKILL_TOKEN_FILE}`;
 
@@ -124,5 +128,44 @@ describe('httpApi', () => {
     await expect(httpApi(withMailbox, null, impl)('POST', '/x', {})).rejects.toThrow(
       'The call may have run',
     );
+  });
+});
+
+describe('sendThroughMailbox', () => {
+  // Other processes of this user can read the mailbox, so the token must never be written into it.
+  it('writes a signed request that holds no token', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mailbox-'));
+    try {
+      const written: string[] = [];
+      // The daemon's part, played when the skill first waits: read what lies there, then answer.
+      const clock = {
+        now: () => 1_000,
+        wait: () => {
+          for (const name of readdirSync(dir)) {
+            written.push(readFileSync(join(dir, name), 'utf8'));
+            if (!name.endsWith(SkillMailboxFile.Request)) continue;
+            const id = name.slice(0, -SkillMailboxFile.Request.length);
+            writeFileSync(
+              join(dir, `${id}${SkillMailboxFile.Response}`),
+              JSON.stringify({ status: 200, body: Buffer.from('{"ok":true}').toString('base64') }),
+            );
+          }
+          return Promise.resolve();
+        },
+      };
+      const response = await sendThroughMailbox(
+        dir,
+        'the-skill-token',
+        { method: 'POST', path: '/x', headers: { 'x-a': 'b' }, body: { text: '{"a":1}' } },
+        clock,
+      );
+      expect(await response.json()).toEqual({ ok: true });
+      const request = written.find((text) => text.includes('"signature"'));
+      expect(request).toMatch(/"signature":"[0-9a-f]{64}"/);
+      expect(written.join('\n')).not.toContain('the-skill-token');
+      expect(written.join('\n').toLowerCase()).not.toContain('authorization');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -27,6 +27,10 @@ API.
   (`docs/architecture/decisions/2026-12-14-the-skill-reaches-10db-through-a-file-mailbox-when-the-port-is-blocked.md`).
   A body goes in as a copy, never as the agent's path. The request lands by rename; a request the daemon hasn't
   read within seconds counts as no daemon. Neither way in may ask the user to open network access.
+- A fetch that failed with no connect error code (`neverConnected`) may have run, so it is reported and never
+  sent again through the mailbox: a resend could run a POST twice.
+- The token is never written to the mailbox, which other processes of this user can read. It keys the request's
+  signature (`skillMailboxSigningText` in contracts), and the `authorization` header stays out of the request file.
 - `httpApi` sends `x-10db-answerer: agent` with the skill's version on every call. The daemon holds the skill's token
   as the `agent_skill` principal, an agent's whatever headers it sends (`apps/daemon/src/api/answerer.ts`,
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
