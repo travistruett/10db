@@ -39,8 +39,8 @@ Any other client that starts stdio servers (Claude Desktop, say) takes the same 
 
 Start a new session in the client; the tools are `list_projects`, `list_kinds`, `list_tasks`, `list_goals`,
 `get_goal`, `create_task`, `edit_task`, `remove_task`, `start_task`, `move_task`, `run_next`, `list_inbox`, `start_shape`, `search_knowledge`,
-`save_decision`, `save_principle`, `supersede_knowledge`, `retire_knowledge`, `withdraw_knowledge` and
-`list_proposals`.
+`save_decision`, `save_principle`, `supersede_knowledge`, `retire_knowledge`, `withdraw_knowledge`,
+`list_proposals`, `import_plan`, `tendb_read` and `tendb_run`.
 
 The goal tools read the goal list's own digest, never the digest route, so reading a goal does not mark it as
 viewed in the app.
@@ -77,7 +77,7 @@ The bridge reads no other 10db variable.
 | `start_task`    | Starts a **Ready** task, resumes a held one, or with `fresh` starts a failed one over; any other is refused (see below).                                         |
 | `move_task`     | Moves a task to a board column (parking it), or with `to: null` back to Planned.                                                                                 |
 | `run_next`      | Puts a started task that is waiting for a lane first in line for the next free lane (see below).                                                                 |
-| `list_inbox`    | Open Inbox cards: id, kind, project, title, time. Answer them in the app.                                                                                        |
+| `list_inbox`    | Open Inbox cards: id, kind, project, title, time. Answer them in the app, or with the `answer` command.                                                          |
 | `start_shape`   | Moves a brainstorm into Shape: a conversation whose first message is your summary, with inline text files (256 KB in all, never paths).                          |
 
 The knowledge tools are in [Decisions and principles](#decisions-and-principles).
@@ -112,8 +112,22 @@ work, and its branch is kept. The daemon runs its start checks (dependencies, la
 anything, and a refusal leaves the old batch as it was. On a task that never ran, `fresh` changes nothing. The tool
 cannot continue a failed run in its batch; that stays the failure card's Retry.
 
-Not available here, on purpose: answering a card, shipping or abandoning a batch, changing a project, accepting or
-rejecting a proposal. They stay in the app.
+### The command tools
+
+`tendb_read` and `tendb_run` run the [`10db-task` skill's](#the-10db-task-skill) commands, so what the tools above
+don't cover (a project's settings and hazards, plan import, goals, Inbox answers, runs, batches) is done with them.
+Each takes `command`, `args` (one string per argument or flag) and `cwd`, an absolute folder that relative file
+arguments are read from and that `context` matches. `tendb_read` is marked read-only and refuses a command that can
+change something. The command `help` lists them all.
+
+They are the CLI's own code, run with the skill's token: the same checks and refusals, and an agent's authority,
+never yours. So `answer` reaches only the cards an agent may answer. They run in the bridge, outside your client's
+shell sandbox, so a file a command names (`--attach`, a brief, the folder for `export`) is read or written with your
+access: your client's approval of the call is what stands before it.
+
+Not available here, on purpose: changing a project beyond adding hazards, accepting or rejecting a proposal,
+stopping an eval and the choices only you make. They stay in the app. Which channel carries what is
+[decided here](architecture/decisions/2026-12-14-the-builder-mcp-is-the-one-channel.md).
 
 ## Decisions and principles
 
@@ -164,19 +178,10 @@ the conversation.
 
 ## The `10db-task` skill
 
-10db also ships the `10db-task` agent skill (`packages/agent-skill`), installed into `~/.10db/skills/10db-task` and linked for Claude Code and Codex: a command line over the same local API, as a separate channel from these tools.
-
-### Retire an older hand-copied skill
-
-The drafting guidance that lived in `~/.claude/skills/10db-task/` (the title as the outcome, criteria you can see
-or measure, areas from `list_projects`, no confirmation step) is now in the server's instructions and the
-`create_task` and `edit_task` descriptions, so every client gets it. Once a new session lists the tools:
-
-1. Open `~/.claude/skills/10db-task/SKILL.md` and compare it with the instructions in
-   `packages/contracts/src/builder-mcp-tools.ts` (`BUILDER_INSTRUCTIONS` and the tool descriptions). The wording
-   there was drafted without being able to read the skill, so anything the skill says that the tools don't is
-   worth adding there.
-2. Delete `~/.claude/skills/10db-task/`.
+10db also ships the `10db-task` agent skill (`packages/agent-skill`), installed into `~/.10db/skills/10db-task` and
+linked for Claude Code and Codex: a command line over the same local API. `tendb_read` and `tendb_run` run the same
+commands, so a client needs one or the other, and the skill stays for scripts and unattended use. 10db writes and
+links it itself, so leave `~/.claude/skills/10db-task` as it is.
 
 ## When it fails
 

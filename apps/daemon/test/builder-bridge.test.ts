@@ -1,6 +1,7 @@
+import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { BuilderToolName, ProjectDto } from '@10db/contracts';
+import { AGENT_SKILL_TOKEN_FILE, BuilderToolName, ProjectDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { startDaemon, type RunningDaemon } from '../src/daemon';
@@ -80,7 +81,7 @@ describe('the builder bridge over stdio, against a real daemon', () => {
     expect(list.message.id).toBe(list.id);
     expect(
       z.object({ tools: z.array(z.object({ name: z.string() })) }).parse(list.message.result).tools,
-    ).toHaveLength(Object.values(BuilderToolName).length);
+    ).toHaveLength(Object.values(BuilderToolName).length + 2);
 
     const project = await seedProject();
     const created = await callTool('create_task', {
@@ -95,6 +96,45 @@ describe('the builder bridge over stdio, against a real daemon', () => {
     const listed = await callTool('list_tasks', { projectId: project.id });
     expect(listed.message.id).toBe(listed.id);
     expect(Text.parse(listed.message.result).content[0]?.text).toContain(task.id);
+    expect(rpc.strayStdout).toEqual([]);
+  });
+
+  it('runs the skill commands as an agent, and only reads through the read tool', async () => {
+    await initialize(rpc);
+    const project = await seedProject();
+    const draft = { title: 'From a command', acceptanceCriteria: ['It exists'], areas: ['src'] };
+    const draftFile = join(repo.path, 'draft.json');
+    const create = {
+      command: 'create',
+      args: [project.id, 'draft.json'],
+      cwd: repo.path,
+    };
+    const run = async (tool: string, input: Record<string, unknown>) => {
+      const called = await callTool(tool, input);
+      const result = Text.extend({ isError: z.boolean().optional() }).parse(called.message.result);
+      return { text: result.content[0]?.text ?? '', isError: result.isError === true };
+    };
+
+    writeFileSync(draftFile, JSON.stringify(draft));
+    const refused = await run('tendb_run', create);
+    expect(refused).toMatchObject({ isError: true });
+    expect(refused.text).toContain('why: say in one sentence');
+
+    writeFileSync(draftFile, JSON.stringify({ ...draft, why: 'It proves the channel' }));
+    const readOnly = await run('tendb_read', create);
+    expect(readOnly).toMatchObject({ isError: true });
+    expect(readOnly.text).toContain('tendb_run');
+
+    const created = await run('tendb_run', create);
+    expect(created).toMatchObject({ isError: false });
+    expect(created.text).toContain('Created tsk_');
+
+    // The commands carry the skill's own token, never the UI's.
+    rmSync(join(data.path, AGENT_SKILL_TOKEN_FILE));
+    const tokenless = await run('tendb_read', { command: 'status' });
+    expect(tokenless).toMatchObject({ isError: true });
+    expect(tokenless.text).toContain(AGENT_SKILL_TOKEN_FILE);
+    expect((await run('list_kinds', {})).isError).toBe(false);
     expect(rpc.strayStdout).toEqual([]);
   });
 

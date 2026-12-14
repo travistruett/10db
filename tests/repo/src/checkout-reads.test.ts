@@ -72,6 +72,7 @@ const BY_PATH: Record<string, string> = {
     'reads request files in the mailbox folder it made in its temp folder, never a checkout file; a session may write there, so each is opened with O_NOFOLLOW, must be a regular file with one link within a size cap, and is only ever parsed as a request that the API guards then check',
   'api/app-static.ts': BUNDLE,
   'attachments/receive.ts': DATA_DIR,
+  'builder-bridge/bridge.ts': `${DATA_DIR}: daemon.json and the skill's token`,
   'attachments/thumbnail.ts': DATA_DIR,
   'backups/index.ts': BUNDLE,
   'catalogue/snapshot.ts': BUNDLE,
