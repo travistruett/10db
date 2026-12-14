@@ -1158,7 +1158,12 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           (byProject.get(project.id) ?? 0) >= project.maxLanes
         ) {
           // A copy still in line has no checkout to run in, so its holders say more than the lanes.
-          found(ws.id, copyInLine(batch) ? copyWait(reads, batch) : queueWait.lane());
+          found(
+            ws.id,
+            copyInLine(batch)
+              ? copyWait(reads, batch)
+              : queueWait.projectLanes(byProject.get(project.id) ?? 0, project.maxLanes),
+          );
           continue;
         }
         // A warm session closes only for work that could start once it has: after every check.
