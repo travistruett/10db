@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { JudgeKind } from '@10db/contracts';
-import { judgeToolUse, type FileAccessJudge } from '../guard';
+import { answerUnattended, judgeToolUse, type FileAccessJudge } from '../guard';
 import {
   fileAccessJudge,
   protectedReads,
@@ -1066,10 +1066,12 @@ describe('fileAccessJudge in the guard', () => {
     const tasks = (id: string) =>
       join(root, 't', '10db-ownabc', `claude-${String(process.getuid?.())}`, slug, id, 'tasks');
     expect(judge.readAsk('Read', { file_path: join(tasks('own-id'), 'b1.output') })).toBeNull();
-    expect(judge.readAsk('Read', { file_path: join(tasks('other-id'), 'b1.output') })).toContain(
-      'outside the paths a lane may read without asking',
+    expect(
+      judge.readAsk('Read', { file_path: join(tasks('other-id'), 'b1.output') })?.reason,
+    ).toContain('outside the paths a lane may read without asking');
+    expect(judge.readAsk('Read', { file_path: join(sibling, 'secret') })?.reason).toContain(
+      'outside',
     );
-    expect(judge.readAsk('Read', { file_path: join(sibling, 'secret') })).toContain('outside');
   });
 
   it("asks the builder before a pass's Read of the checkout's .env, and refuses it in a lane", () => {
@@ -1077,12 +1079,24 @@ describe('fileAccessJudge in the guard', () => {
     const secrets = { secretFiles: [join(checkout, '.env')] };
     const pass = fileAccessJudge(context({ ...secrets, secretsOnCard: [join(checkout, '.env')] }));
     expect(guard(pass, 'Read', { file_path: '.env' })).toEqual({ decision: 'allow' });
-    expect(pass.readAsk('Read', { file_path: '.env' })).toBe(
-      ".env holds the project's secrets, so the builder is asked before it is read.",
-    );
+    expect(pass.readAsk('Read', { file_path: '.env' })).toEqual({
+      reason: ".env holds the project's secrets, so the builder is asked before it is read.",
+      secret: true,
+    });
     expect(guard(pass, 'Grep', { path: '.env', pattern: 'KEY' }).decision).toBe('deny');
     const lane = fileAccessJudge(context(secrets));
-    expect(guard(lane, 'Read', { file_path: '.env' }).decision).toBe('deny');
+    const refused = guard(lane, 'Read', { file_path: '.env' });
+    expect(refused).toMatchObject({ decision: 'deny', rule: 'secret_read' });
+    // A lane nobody watches lists the refusal under the limit it would cross.
+    const answer = answerUnattended({
+      verdict: refused,
+      judge: JudgeKind.Rules,
+      callKey: 'k',
+      approvedKeys: [],
+      path: '.env',
+      toolName: 'Read',
+    });
+    expect(answer.skip).toMatchObject({ kind: 'secret_read', limit: 'reads_secrets' });
   });
 
   describe('after an earlier Bash call changed directory', () => {
@@ -1189,7 +1203,9 @@ describe('fileAccessJudge in the guard', () => {
     it('asks about, and resolves for the broker, a relative path from the directory the hook gave', () => {
       const judge = fileAccessJudge(context());
       expect(judge.readAsk('Grep', { pattern: 'x', path: 'secret' })).toBeNull();
-      expect(judge.readAsk('Grep', { pattern: 'x', path: 'secret' }, sibling)).toContain('outside');
+      expect(judge.readAsk('Grep', { pattern: 'x', path: 'secret' }, sibling)?.reason).toContain(
+        'outside',
+      );
       const ctx = context({ secretFiles: [secret()] });
       expect(readAccess('.env.example', ctx, true).access).toBe('inside');
       expect(readAccess('.env.example', ctx, true, join(checkout, 'apps', 'daemon')).access).toBe(

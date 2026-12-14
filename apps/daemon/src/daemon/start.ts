@@ -359,6 +359,7 @@ import {
   createBaseRedResume,
   networkCall,
   raiseSkippedCard,
+  skipCardRunOf,
   skipFollowUpStarter,
   sweepOrphanStacks,
   sweepUnlistedRuns,
@@ -3638,17 +3639,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }
   });
   const unsubscribeSkipped = bus.subscribe((event) => {
-    if (event.type !== EventType.WorkstreamChanged) return;
-    const to = event.data['to'];
-    if (to !== WorkstreamState.Done && to !== WorkstreamState.Failed) return;
-    const id = WorkstreamId.safeParse(event.entityId);
-    if (!id.success) return;
-    const raised = raiseSkippedCard(skippedDeps, id.data)
+    const id = skipCardRunOf(event);
+    if (id === null) return;
+    const raised = raiseSkippedCard(skippedDeps, id)
       .catch((error: unknown) => {
-        logger.warn(
-          { err: error, workstreamId: id.data },
-          'could not raise the skipped item of a run',
-        );
+        logger.warn({ err: error, workstreamId: id }, 'could not raise the skipped item of a run');
       })
       .finally(() => {
         skippedRaises.delete(raised);

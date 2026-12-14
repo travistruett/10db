@@ -3,7 +3,9 @@ import {
   CARD_RESOLUTION,
   type BatchDto,
   type CardResolution,
+  type DaemonEvent,
   BuilderOwns,
+  EventType,
   ConflictError,
   InboxKind,
   InboxState,
@@ -126,7 +128,7 @@ function clearedBy(kind: SkipKind): string {
     case SkipKind.DockerOff:
       return 'turn Docker on in Settings › Sandbox';
     case SkipKind.SecretRead:
-      return 'turn on Agents may read .env files';
+      return 'a lane never reads a secret file, so do that part yourself';
     case SkipKind.UnreadHazard:
     case SkipKind.HazardCard:
       return 'write it plainly or claim it';
@@ -279,6 +281,22 @@ async function changedPaths(
 }
 
 /**
+ * The run an event may have given a skipped item to: a run that just ended, or the run of a skip just
+ * recorded, which may have ended before its late report arrived. A skip during a live run costs
+ * `raiseSkippedCard` one row read.
+ */
+export function skipCardRunOf(event: DaemonEvent): WorkstreamId | null {
+  if (event.type === EventType.WorkstreamChanged) {
+    const to = event.data['to'];
+    if (to !== WorkstreamState.Done && to !== WorkstreamState.Failed) return null;
+    return WorkstreamId.safeParse(event.entityId).data ?? null;
+  }
+  if (event.type === EventType.TaskChanged && event.data['skipped'] !== undefined)
+    return WorkstreamId.safeParse(event.data['workstreamId']).data ?? null;
+  return null;
+}
+
+/**
  * Raises the item for an ended unattended run with something no earlier item of it listed, and marks
  * the run checked either way. A cancelled, running or pass run raises none.
  */
@@ -312,12 +330,12 @@ export async function raiseSkippedCard(
       : writtenConfig(config.paths).filter((path) => !holdOpen || guardrailOf(path) === null);
   const configHead = config?.head ?? null;
   const through = skips.at(-1)?.id ?? last ?? null;
-  deps.state.write((ctx: WriteContext) => {
+  const listed = deps.state.write((ctx: WriteContext): boolean => {
     // Another check of the run got here first while the paths were read.
-    if (lastListed(ctx.tx, workstreamId) !== last) return;
+    if (lastListed(ctx.tx, workstreamId) !== last) return false;
     if (skips.length === 0 && (written === null || written.length === 0)) {
       markListed(ctx, workstreamId, through, null, configHead);
-      return;
+      return true;
     }
     const task = getTask(ctx.tx, row.taskId);
     // Config git couldn't list is unknown, not written: such a card still closes with its task.
@@ -331,7 +349,7 @@ export async function raiseSkippedCard(
       !asksForDoubt(ctx.tx, workstreamId, skipIds)
     ) {
       markListed(ctx, workstreamId, through, null, configHead);
-      return;
+      return true;
     }
     // A failed run already shows its builder a card: the skipped calls go on that one.
     const failed =
@@ -364,7 +382,7 @@ export async function raiseSkippedCard(
         },
       );
       markListed(ctx, workstreamId, through, failed.id, configHead);
-      return;
+      return true;
     }
     // A listing with no call to run and no config to approve offers only Dismiss, which does no work: it is
     // a status that shows in Activity and the night report, not an ask.
@@ -410,7 +428,12 @@ export async function raiseSkippedCard(
                 ],
         });
     markListed(ctx, workstreamId, through, item.id, configHead);
+    return true;
   });
+  // The check that got here first may have read before a skip recorded while this one read git (a late
+  // report after the run ended): read again from what it listed. Each pass follows another check's write,
+  // so this ends.
+  if (!listed) await raiseSkippedCard(deps, workstreamId);
 }
 
 /** Raises the item of every ended run a crash or a restart left unchecked; runs after recovery. */

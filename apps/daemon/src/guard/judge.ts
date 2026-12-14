@@ -135,16 +135,30 @@ export interface GuardInput {
   readonly linearRead?: boolean;
 }
 
+/** Why a read tool's call needs a person, from `FileAccessJudge.readAsk`. */
+export interface ReadAsk {
+  readonly reason: string;
+  readonly secret?: true;
+}
+
 /**
  * Judges the real paths a file tool names. The guard takes it as a function so it need not import
  * the module that knows the sandbox's read policy.
  */
 export interface FileAccessJudge {
   /** `cwd` is the directory a relative path is read from (the hook's); absent, the lane's copy. */
-  read(toolName: string, input: unknown, cwd?: string): 'ok' | { refuse: string };
+  /** `secret` is set when the refused path is a secret, which an unattended lane lists as a skip. */
+  read(
+    toolName: string,
+    input: unknown,
+    cwd?: string,
+  ): 'ok' | { readonly refuse: string; readonly secret?: true };
   write(path: string): 'ok' | { refuse: string };
-  /** Why a read of these paths needs a person (outside what lanes may read), or null. */
-  readAsk(toolName: string, input: unknown, cwd?: string): string | null;
+  /**
+   * Why a read of these paths needs a person (outside what lanes may read), or null; `secret` when it
+   * reaches the checkout's secret, whose card is the secret's own.
+   */
+  readAsk(toolName: string, input: unknown, cwd?: string): ReadAsk | null;
   /** Why a write to this path needs a person (a Claude Code config path), or null. */
   writeAsk(path: string): string | null;
 }
@@ -869,7 +883,10 @@ export function judgeToolUse(input: GuardInput): GuardVerdict {
   }
   if (input.fileAccess && PATH_READ_TOOLS.has(input.toolName)) {
     const verdict = input.fileAccess.read(input.toolName, input.toolInput, from);
-    if (verdict !== 'ok') return deny(verdict.refuse);
+    if (verdict !== 'ok')
+      return verdict.secret === true
+        ? { decision: 'deny', reason: verdict.refuse, rule: 'secret_read' }
+        : deny(verdict.refuse);
   }
   if (isEditTool(input.toolName)) {
     if (input.readOnly) return deny(READ_ONLY_REFUSAL);

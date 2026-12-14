@@ -207,7 +207,11 @@ function brokerAsk(input: GuardInput, onlyReads: boolean): BrokerAsk | null {
   if (input.fileAccess !== undefined) {
     if (READ_FAMILY.has(input.toolName)) {
       const asked = input.fileAccess.readAsk(input.toolName, input.toolInput, input.cwd);
-      return asked === null ? null : { kind: AskKind.ReadOutside, reason: asked };
+      if (asked === null) return null;
+      return {
+        kind: asked.secret === true ? AskKind.SecretRead : AskKind.ReadOutside,
+        reason: asked.reason,
+      };
     }
     if (isEditTool(input.toolName)) {
       const path = editPathOf(input.toolName, input.toolInput);
