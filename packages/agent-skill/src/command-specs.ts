@@ -223,7 +223,10 @@ export const SPECS = table({
     effect: Effect.Read,
     summary: 'one task whole, or what it waits on and its latest run, or what it carries, as JSON',
     options: [
-      ['--progress', 'IDs, states and holds only; read its run with workstream <workstreamId>'],
+      [
+        '--progress',
+        'IDs, states, holds and whether a board column parks it; read its run with workstream <workstreamId>',
+      ],
       [
         '--board',
         "instead, from the project's task list: states, whether a board column parks it, attachment " +
