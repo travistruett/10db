@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   BatchDto,
@@ -7,6 +7,7 @@ import {
   EXPORT_LEAVES_OUT,
   ExportResultDto,
   MissingRepoDto,
+  OffsiteBackupStatus,
   ProjectDto,
   RestoreOutcome,
   RestoreResultDto,
@@ -14,10 +15,12 @@ import {
   WorkstreamState,
   WorkstreamSummaryDto,
 } from '@10db/contracts';
-import { openDatabase } from '@10db/db';
+import { createStore, openDatabase, setAppSetting } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
+import { createEventBus, createStateStore } from '../src/events';
+import { createInboxService, createOffsiteBackupCard } from '../src/inbox';
 import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
 import { apiClient } from './api-client';
 import { FakeGh } from './fake-gh';
@@ -73,11 +76,15 @@ function worktreeBase(dataDir: string): string {
 }
 
 /** A daemon on `dataDir`, as one Mac runs it: its worktree folder, and a count of restart asks. */
-async function mac(dataDir: string, extra: { gh?: FakeGh; gitConfig?: string } = {}) {
+async function mac(
+  dataDir: string,
+  extra: { gh?: FakeGh; gitConfig?: string; builderHome?: string } = {},
+) {
   const restarts: number[] = [];
   const daemon = await startDaemonWithProfiles({
     sandbox: null,
     dataDir,
+    builderHome: extra.builderHome ?? kept(tempDir('export-home')).path,
     port: 0,
     adapter: new FakeAdapter(BOOK),
     logLevel: 'warn',
@@ -157,6 +164,40 @@ function read(file: string, sql: string): unknown[] {
     db.$client.close();
   }
 }
+
+/** Writes into `file` what a Mac records once its off-Mac copy to `folder` has failed twice. */
+function recordFailingOffsiteCopy(file: string, folder: string) {
+  const db = openDatabase(file);
+  try {
+    const state = createStateStore(createStore(db), createEventBus());
+    state.write((ctx) => {
+      setAppSetting(ctx, 'backups.offsite_folder', folder);
+      setAppSetting(ctx, 'backups.offsite_last', {
+        at: '2026-11-01T03:00:00.000Z',
+        ok: false,
+        message: 'Drive is offline',
+        database: null,
+      });
+      setAppSetting(ctx, 'backups.offsite_failures', 2);
+    });
+    const inbox = createInboxService({ state, onParkedAnswer: () => undefined });
+    createOffsiteBackupCard({ state, inbox }).raise(2, 'Drive is offline');
+  } finally {
+    db.$client.close();
+  }
+}
+
+/** The off-Mac copy's settings in `file`, and how many of its cards still ask the builder. */
+const offsiteIn = (file: string) => ({
+  settings: read(
+    file,
+    "SELECT key FROM app_settings WHERE key LIKE 'backups.offsite%' ORDER BY key",
+  ),
+  openCards: read(
+    file,
+    "SELECT id FROM inbox_items WHERE fold_key = 'offsite-backup-failing' AND state = 'OPEN'",
+  ).length,
+});
 
 describe('export and restore', () => {
   it('brings the board to a new Mac and waits for the builder to point at the moved repository', async () => {
@@ -244,15 +285,34 @@ describe('export and restore', () => {
     expect(await moved.api.get('/settings/missing-repos', z.array(MissingRepoDto))).toEqual([]);
   }, 120_000);
 
-  it('asks before replacing data, keeps a backup of it and refuses a file it cannot read', async () => {
-    const source = await mac(kept(tempDir('export-source')).path);
+  it('asks before replacing data, keeps a backup of it, refuses a file it cannot read and brings no off-Mac folder', async () => {
+    // Both Macs share a home, so the Drive folder has the same path on each.
+    const builderHome = kept(tempDir('export-drive-home')).path;
+    const drive = join(builderHome, 'Library', 'CloudStorage', 'GoogleDrive-sam', 'My Drive');
+    mkdirSync(drive, { recursive: true });
+    const chooseDrive = (api: Mac['api']) =>
+      api.put('/settings/offsite-backup', OffsiteBackupStatus, { folder: drive });
+    const sourceDir = kept(tempDir('export-source')).path;
+    const source = await mac(sourceDir, { builderHome });
     await project(source.api, 'moved', kept(createTempRepo()).path);
+    await chooseDrive(source.api);
+    const sourceFile = join(sourceDir, '10db.sqlite');
+    recordFailingOffsiteCopy(sourceFile, drive);
+    const onSource = offsiteIn(sourceFile);
+    expect(onSource.openCards).toBe(1);
     const exported = await exportFrom(source.api);
     await source.stop();
+    expect(offsiteIn(exported.file)).toEqual({ settings: [], openCards: 0 });
+    expect(offsiteIn(sourceFile)).toEqual(onSource);
+    // A file an earlier 10db wrote still carries the folder, so restoring drops it too.
+    const older = join(exported.dir, 'older.sqlite');
+    copyFileSync(exported.file, older);
+    recordFailingOffsiteCopy(older, drive);
 
     const dataDir = kept(tempDir('export-kept')).path;
-    const target = await mac(dataDir);
+    const target = await mac(dataDir, { builderHome });
     await project(target.api, 'kept', kept(createTempRepo()).path);
+    await chooseDrive(target.api);
 
     const newer = join(exported.dir, 'newer.sqlite');
     copyFileSync(exported.file, newer);
@@ -274,13 +334,20 @@ describe('export and restore', () => {
     ).toEqual({ outcome: RestoreOutcome.NeedsConfirmation });
     expect(target.restarts).toEqual([]);
 
-    const restored = await restoreAndRestart(target, dataDir, {
-      file: exported.file,
-      replace: true,
-    });
+    const restored = await restoreAndRestart(
+      target,
+      dataDir,
+      { file: older, replace: true },
+      { builderHome },
+    );
     expect(await restored.api.get('/projects', z.array(ProjectDto))).toMatchObject([
       { name: 'moved' },
     ]);
+    expect(await restored.api.get('/settings/offsite-backup', OffsiteBackupStatus)).toMatchObject({
+      folder: null,
+      last: null,
+    });
+    expect(offsiteIn(join(dataDir, '10db.sqlite'))).toEqual({ settings: [], openCards: 0 });
     const backups = join(dataDir, 'backups');
     const [backup, ...others] = readdirSync(backups).filter((name) =>
       /^10db-pre-restore-.*\.sqlite$/.test(name),
@@ -289,5 +356,11 @@ describe('export and restore', () => {
     expect(read(join(backups, backup ?? ''), 'SELECT name FROM projects')).toEqual([
       { name: 'kept' },
     ]);
+    expect(
+      read(
+        join(backups, backup ?? ''),
+        "SELECT value FROM app_settings WHERE key = 'backups.offsite_folder'",
+      ),
+    ).toEqual([{ value: JSON.stringify(drive) }]);
   }, 60_000);
 });
