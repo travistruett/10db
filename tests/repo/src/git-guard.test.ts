@@ -103,6 +103,13 @@ const bash = (command: string, cwd: string, extra: Record<string, unknown> = {})
     ...extra,
   });
 
+/**
+ * Puts each path where `text` names its placeholder, in one pass: a temp directory's random name
+ * can spell another placeholder, which a second replacement would rewrite inside the path.
+ */
+const withPaths = (text: string, paths: Record<string, string>): string =>
+  text.replace(new RegExp(Object.keys(paths).join('|'), 'g'), (name) => paths[name] ?? name);
+
 /** Judges every row's command from `cwd`; a failure names the row and its command. */
 function expectOutcomes(rows: readonly Row[], cwd: string): void {
   for (const [name, command, expected] of rows) {
@@ -1157,15 +1164,8 @@ describe('git guard judging a push in the directory the command runs in', TABLE,
 
   // WT, MAIN and SUB stand for the feature worktree, the main checkout and a directory in it.
   const run = (command: string, cwd: string): Outcome =>
-    runHook(
-      bash(
-        command
-          .replaceAll('WT', worktree)
-          .replaceAll('MAIN', checkout.dir)
-          .replaceAll('SUB', onMainSub),
-        cwd,
-      ),
-    ).outcome;
+    runHook(bash(withPaths(command, { WT: worktree, MAIN: checkout.dir, SUB: onMainSub }), cwd))
+      .outcome;
 
   /** Each command must ask both from the main checkout and from the feature worktree. */
   const expectAskFromEither = (rows: readonly (readonly [string, string])[]): void => {
@@ -1399,10 +1399,7 @@ describe('git guard in a command that runs in another repository', TABLE, () => 
   // OTHER, MAIN and WT stand for the other repository, this checkout and its worktree.
   const expectIn = (rows: readonly (readonly [string, string, string, Outcome])[]): void => {
     const place = (text: string): string =>
-      text
-        .replaceAll('OTHER', other.dir)
-        .replaceAll('MAIN', checkout.dir)
-        .replaceAll('WT', worktree);
+      withPaths(text, { OTHER: other.dir, MAIN: checkout.dir, WT: worktree });
     for (const [name, command, from, expected] of rows) {
       const { outcome } = runHook(bash(place(command), place(from)), {
         CLAUDE_PROJECT_DIR: checkout.dir,
@@ -1529,8 +1526,13 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
     number: 1,
   });
 
+  // A total budget no loaded machine spends, so lookups don't run each other out of time. The cap
+  // test's cut-off row sets its own.
+  const patient = { TENDB_GIT_GUARD_GH_BUDGET_MS: '600000' };
+
   const outcome = (command: string, prs?: unknown[], cwd = repo.dir): Outcome =>
     runHook(bash(command, cwd), {
+      ...patient,
       PATH: `${bin}:${process.env['PATH'] ?? ''}`,
       ...(prs === undefined ? {} : { FAKE_GH_OUT: JSON.stringify(prs) }),
     }).outcome;
@@ -1637,6 +1639,7 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
     const ghCalls = (command: string): string[] => {
       rmSync(calls, { force: true });
       runHook(bash(command, repo.dir), {
+        ...patient,
         PATH: `${recorder}:${process.env['PATH'] ?? ''}`,
         FAKE_GH_OUT: JSON.stringify([pr('merged', tip)]),
       });
@@ -1658,22 +1661,26 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
   });
 
   it('caps the total time spent waiting on gh', () => {
+    const command = 'git branch -D merged other-merged';
+    const merged = [pr('merged', tip), pr('other-merged', tip)];
     const slow = mkdtempSync(join(tmpdir(), '10db-guard-gh-slow-'));
     try {
       // Each call answers after a second, with both pull requests merged.
       writeFileSync(join(slow, 'gh'), '#!/bin/sh\nsleep 1\nprintf "%s" "$FAKE_GH_OUT"\n', {
         mode: 0o755,
       });
-      const slowOutcome = (budget: string) =>
-        runHook(bash('git branch -D merged other-merged', repo.dir), {
-          PATH: `${slow}:${process.env['PATH'] ?? ''}`,
-          FAKE_GH_OUT: JSON.stringify([pr('merged', tip), pr('other-merged', tip)]),
-          TENDB_GIT_GUARD_GH_BUDGET_MS: budget,
-        }).outcome;
-      // A budget far past the 2 s the lookups need, so a loaded machine cannot spend it.
-      expect.soft(slowOutcome('600000'), 'every branch confirmed inside the budget').toBe('allow');
+      // gh answers at once here: a delayed answer would only bring a loaded machine nearer the
+      // guard's limit on a single lookup, which no budget lifts.
+      expect
+        .soft(outcome(command, merged), 'every branch confirmed inside the budget')
+        .toBe('allow');
       // The first lookup takes 1 s and confirms; the second gets the 0.5 s left, is cut off and asks.
-      expect.soft(slowOutcome('1500'), 'a branch not yet confirmed is unconfirmed').toBe('ask');
+      const cut = runHook(bash(command, repo.dir), {
+        PATH: `${slow}:${process.env['PATH'] ?? ''}`,
+        FAKE_GH_OUT: JSON.stringify(merged),
+        TENDB_GIT_GUARD_GH_BUDGET_MS: '1500',
+      });
+      expect.soft(cut.outcome, 'a branch not yet confirmed is unconfirmed').toBe('ask');
     } finally {
       rmSync(slow, { recursive: true, force: true });
     }
