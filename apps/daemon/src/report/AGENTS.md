@@ -12,8 +12,8 @@ refused to the 10db-task skill and to screens.
   read the changes" line beside it. A risky hit, and a hit no rule table classed (`change` absent or `unknown`), is listed; an additive one is
   folded to a count with one line each.
 - The sections are the night report's, not a copy: `night-report/morning-sections.ts` over `readMorningInputs`
-  (decisions needed and setup health are the asks open now, assumptions and skipped lines the window's, plan use per
-  account: a Claude plan's share of its limit, tokens and dollars on a key or Bedrock, Codex tokens).
+  (decisions needed and setup health are the asks open now; assumptions, skipped lines and settings-only notices the
+  window's; plan use per account: a Claude plan's share of its limit, tokens and dollars on a key or Bedrock, Codex tokens).
 - Leaving the Report marks it read (`POST /report/read`; the app sends it as the builder goes back to the Inbox or opens a
   card from it, `decisions/2026-12-06-leaving-the-report-marks-it-read.md`). It sends the `until` of the since-read
   window last shown (capped at now, never before an earlier read), so work that landed while the Report was open stays
@@ -21,5 +21,5 @@ refused to the 10db-task skill and to screens.
   window starts there, or a day back before the first read. A read resets what the window holds; the open asks stay,
   since they still wait.
 - `counts` are the Report's three tiles: decisions (open asks and setup health), worth knowing (listed hits,
-  assumptions, skipped lines) and routine (folded additive hits). The Inbox's pinned row shows only decisions as a
+  assumptions, skipped lines, settings-only notices) and routine (folded additive hits). The Inbox's pinned row shows only decisions as a
   number; for the rest it names the projects the news came from.

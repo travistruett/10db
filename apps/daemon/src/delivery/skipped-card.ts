@@ -14,6 +14,7 @@ import {
   PrecedentScope,
   PrecedentState,
   isJudgeDoubt,
+  SETTINGS_ONLY_TITLE_PREFIX,
   SkipKind,
   SkippedActionId,
   TaskStatus,
@@ -398,7 +399,7 @@ export async function raiseSkippedCard(
       workstreamId: null,
       urgency: Urgency.Normal,
       title: settingsOnly
-        ? `Settings changed in ${task.title}`
+        ? `${SETTINGS_ONLY_TITLE_PREFIX}${task.title}`
         : `Skipped while you were away: ${task.title}`,
       body: withEvals(
         ctx.tx,

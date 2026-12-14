@@ -122,6 +122,9 @@ export const NightReportCardLine = z.object({
 });
 export type NightReportCardLine = z.infer<typeof NightReportCardLine>;
 
+/** How the title of a card that lists changed settings files, and no skipped call, begins. */
+export const SETTINGS_ONLY_TITLE_PREFIX = 'Settings changed in ';
+
 /** What a lane assumed when it asked, and how it stands. */
 export const NightReportAssumption = z.object({
   project: z.string(),
@@ -201,6 +204,8 @@ export const NightReportDto = z.object({
   setupHealth: z.array(NightReportCardLine),
   /** Statuses that listed what a run skipped while the builder was away, raised in the window. */
   skipped: z.array(NightReportCardLine),
+  /** Cards raised in the window that list changed settings files and no skipped call; never also in `skipped`. */
+  settingsChanged: z.array(NightReportCardLine),
   /** Use per account in the window. */
   accounts: z.array(NightReportAccountUse),
   reviewRounds: NightReportReviewRounds,

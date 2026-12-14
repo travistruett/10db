@@ -31,7 +31,8 @@ before 08:00 never saves a partial night; the 08:00 job allows its timer to fire
   names the last wait, not every blocker.
 - **The morning sections** (`morning-sections.ts`, pure over `NightReportInputs`): decisions needed and setup health are
   the asks open now (a card whose stored tier is `ask` and decider the builder; setup health is the ones that own
-  `your_hands`), assumptions are the window's `assumptions` rows, skipped lines are the window's `skipped:` cards, and
+  `your_hands`), assumptions are the window's `assumptions` rows, skipped lines are the window's `skipped:` cards except
+  those titled with `SETTINGS_ONLY_TITLE_PREFIX` (changed settings and no skipped call: `settingsChanged`), and
   plan use per account sums the window's sessions by account. A Claude plan shows its share of the plan's limit; a
   keyed or Bedrock account shows tokens and dollars marked "no plan limit"; a Codex plan shows Codex tokens.
   Asks are counted apart from statuses and rule cards in `asksByKind` and `otherCardsByKind`.
