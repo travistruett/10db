@@ -54,8 +54,9 @@ export function readPrinciplesFile(folder: string): AgentOsRead {
   let text: string;
   try {
     text = readFileSync(join(folder, 'principles.md'), 'utf8');
-  } catch {
-    return { state: AgentOsState.NotFound };
+  } catch (err) {
+    const missing = err instanceof Error && 'code' in err && err.code === 'ENOENT';
+    return { state: missing ? AgentOsState.NotFound : AgentOsState.Unreadable };
   }
   const parsed = parsePrinciples(text);
   if (parsed === null) return { state: AgentOsState.Unreadable };

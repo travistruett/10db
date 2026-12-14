@@ -9,7 +9,14 @@ import {
   InboxState,
   KnowledgeScope,
 } from '@10db/contracts';
-import { createTestStore, currentPrincipleFor, listInbox, seedProject, type Store } from '@10db/db';
+import {
+  archiveProject,
+  createTestStore,
+  currentPrincipleFor,
+  listInbox,
+  seedProject,
+  type Store,
+} from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
@@ -117,5 +124,25 @@ describe('agent-os and Knowledge', () => {
     rmSync(folder, { recursive: true });
     sync.check();
     expect(open()).toEqual([]);
+  });
+
+  it('carries the card on a project the Inbox shows', () => {
+    const { sync, write, open } = setup();
+    const alpha = seedProject(store, { name: 'alpha' });
+    store.write((ctx) => {
+      archiveProject(ctx, alpha.id);
+    });
+    const zeta = seedProject(store, { name: 'zeta' });
+    write(['a.one', 'One.']);
+    sync.check();
+    const first = open()[0];
+    expect(first?.projectId).not.toBe(alpha.id);
+    if (first === undefined) throw new Error('no card was raised');
+
+    store.write((ctx) => {
+      archiveProject(ctx, first.projectId);
+    });
+    sync.check();
+    expect(open().map((card) => card.projectId)).toEqual([zeta.id]);
   });
 });

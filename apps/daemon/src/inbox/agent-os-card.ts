@@ -9,6 +9,7 @@ import {
   deleteAppSetting,
   findOpenByFoldKey,
   getAppSetting,
+  listActiveProjects,
   listProjects,
   setAppSetting,
   type DbReader,
@@ -70,16 +71,24 @@ export function settleAgentOsCard(
     if (getAppSetting(ctx.tx, LISTED_KEY) !== undefined) deleteAppSetting(ctx, LISTED_KEY);
     return;
   }
-  const open = cards[0];
   const projects = listProjects(ctx.tx);
+  const active = listActiveProjects(ctx.tx);
+  // The Inbox hides an archived project's cards, so a card left on one is closed and raised again.
+  const hidden = cards.filter((card) => !active.some((p) => p.id === card.projectId));
+  const open = cards.find((card) => !hidden.includes(card));
   const listed = Listed.safeParse(getAppSetting(ctx.tx, LISTED_KEY)).data;
-  if (open === undefined) {
+  if (open === undefined && hidden.length === 0) {
     const seen = projects.some((p) => p.id === listed?.projectId) ? listed?.rows : undefined;
     if (seen !== undefined && rows.every((row) => seen.includes(signature(row)))) return;
-  } else if (JSON.stringify(open.detail?.[AGENT_OS_DETAIL]) === JSON.stringify({ rows })) return;
-  // The card is the builder's, not a project's: the first project carries it.
-  const projectId = open?.projectId ?? projects[0]?.id;
+  } else if (
+    open !== undefined &&
+    JSON.stringify(open.detail?.[AGENT_OS_DETAIL]) === JSON.stringify({ rows })
+  )
+    return;
+  // The card is the builder's, not a project's: the first project the Inbox shows carries it.
+  const projectId = open?.projectId ?? active[0]?.id;
   if (projectId === undefined) return;
+  close(ctx, hidden, 'its project was archived; the card moved to one the Inbox shows');
   const count = rows.length === 1 ? '1 principle' : `${String(rows.length)} principles`;
   flagCard(ctx, {
     projectId,
