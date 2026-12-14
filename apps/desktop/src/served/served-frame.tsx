@@ -19,6 +19,7 @@ import { UnsavedGuardProvider } from '../shell/unsaved-guard';
 import { useOpenInboxCount } from '../views/inbox/inbox-count';
 import { takeDirectCard } from './deep-link';
 import { resyncPush } from './push-subscription';
+import { useNotificationCleanup } from './notification-cleanup';
 import { z } from 'zod';
 import classes from './served-frame.module.css';
 
@@ -65,6 +66,7 @@ function Places() {
 export function ServedFrame() {
   useReloadWhenStuck();
   useEventStream();
+  useNotificationCleanup();
   const { client } = useDaemon();
   // The Mac may have lost this phone's subscription while the app was closed.
   useEffect(() => {

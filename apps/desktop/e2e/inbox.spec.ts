@@ -1308,12 +1308,73 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await page.getByRole('button', { name: 'Remote access: on' }).click();
     await expect(remoteCard.getByLabel('Paired devices')).toBeVisible();
     await page.keyboard.press('Escape');
+    const openCards = OpenCards.parse(
+      await (
+        await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth, maxRetries: 2 })
+      ).json(),
+    );
+    const answeredId = z.string().parse(openCards.find((card) => card.title === title)?.id);
+    const currentId = z.string().parse(openCards.find((card) => card.title === stays)?.id);
+    const installNotificationStandIn = ({
+      answered,
+      current,
+    }: {
+      answered: string;
+      current: string;
+    }): void => {
+      const closed: string[] = [];
+      const notifications = [answered, current].map((id) => ({
+        tag: id,
+        data: { id },
+        close: () => closed.push(id),
+      }));
+      const getNotifications = () =>
+        Promise.resolve(notifications.filter((entry) => !closed.includes(entry.tag)));
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: {
+          getRegistration: () => Promise.resolve({ getNotifications }),
+          register: () => Promise.resolve({ getNotifications }),
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        },
+      });
+      Object.defineProperty(window, '__tendbNotificationTest', {
+        configurable: true,
+        value: { closed },
+      });
+    };
+    const notificationIds = { answered: answeredId, current: currentId };
+    await phone.addInitScript(installNotificationStandIn, notificationIds);
+    await mobile.evaluate(installNotificationStandIn, notificationIds);
     await mobile.getByRole('link', { name: 'Open Inbox' }).click();
     // The row in the list sheet, not the card's own title, which may already be drawn under the sheet.
     await mobile.getByRole('listbox', { name: 'Inbox' }).getByText(title).click();
     await mobile.getByRole('radio', { name: /Yes/ }).click();
     await mobile.getByRole('button', { name: /^Send Answer/ }).click();
     await expect(mobile.getByText(title)).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          z.object({ closed: z.array(z.string()) }).parse(
+            JSON.parse(
+              await mobile.evaluate(() => {
+                const value: unknown = Reflect.get(window, '__tendbNotificationTest');
+                return JSON.stringify(value);
+              }),
+            ),
+          ).closed,
+      )
+      .toEqual([answeredId]);
+    // An old tap should explain the answer, even with a different question still open.
+    const cardUrl = (id: string) => new URL(`/app/inbox/${id}`, mobile.url()).href;
+    await mobile.goto(cardUrl(answeredId));
+    await expect(mobile.getByText('Already resolved')).toBeVisible();
+    await expect(mobile.getByText(title).first()).toBeVisible();
+    await expect(mobile.getByRole('button', { name: /^Send Answer/ })).toHaveCount(0);
+    await mobile.goto(cardUrl(currentId));
+    await expect(mobile.getByText(stays).first()).toBeVisible();
+    await expect(mobile.getByRole('button', { name: /^Send Answer/ })).toBeVisible();
     // The Mac sees the same: once its list has loaded (the card left open is in it), the answered card is not.
     await page.goto(inboxUrl('&kind=question'));
     await expect(page.getByText(stays).first()).toBeVisible();

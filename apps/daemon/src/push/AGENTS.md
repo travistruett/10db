@@ -11,11 +11,15 @@ Web Push to paired phones when a card needs the builder.
   `api/app.ts`, which the desktop typechecks, so the interface lives there and this module implements it). One
   subscription per endpoint (`upsertPushSubscription`); revoking a device deletes its own (`packages/db`).
 - `push-sender.ts` listens on the daemon's own bus for `inbox.opened` and a triage that left the card with the
-  builder, builds the payload with `pushPayloadOf` (`@10db/contracts`, the rule the desktop's notification shares:
-  `shouldNotifyOpened`, not a Workbench page-ready card) and sends it to every subscription. A 404 or 410 from the
-  push service deletes the subscription; any other failure is logged by status only (never the endpoint) and the next
-  card tries again. `send` is injected; the default is `web-push`.
-- A question that comes back from the people it was sent to (`markReturned`, or a first `markAsked`) also pushes: the
+  builder. Permission prompts go at once; every other ordinary card waits four minutes, so a decision made quickly
+  never buzzes the phone. The pending record is one validated app setting per Inbox id and holds its event kind,
+  original due time and subscription/device identities. Restart keeps that deadline. At delivery the sender re-reads
+  the card and subscriptions after Keychain access, excludes subscriptions added later or since revoked, consumes
+  the record immediately before dispatch, and gives web-push a one-minute TTL. Stop cancels clocks and invalidates every async
+  continuation, including subscription cleanup after a failed send. A 404 or 410 from the push service deletes the
+  subscription; any other failure is logged by status only (never the endpoint) and the next card tries again. `send`
+  is injected; the default is `web-push`.
+- A question that comes back from the people it was sent to (`markReturned`, or a first `markAsked`) pushes at once: the
   `stakeholder_send.changed` event carries `returned: true` only on the write that sets `returnedAt`, so a return
   pushes once, a question asked on an already returned send adds none, and Keep Waiting followed by another return
   pushes again. `pushPayloadOfReturned` makes it: the same strict payload, with a headline that names who did not

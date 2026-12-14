@@ -53,7 +53,12 @@ share listener. It reaches only what a paired device may (`api/auth-matrix.ts`).
   `pushManager.subscribe`, `PUT /devices/me/push`; off deletes both. It needs the worker (`getRegistration`), so it
   reads "can't show notifications" in a dev page, which registers none.
 - `sw.js` keeps the page and `assets/` for no signal and never caches a daemon answer. A push shows the card's kind
-  and headline only; a tap opens `/app/inbox/<id>`, which the router turns into the Inbox with that card selected
-  (`deep-link.ts` keeps the list sheet from covering it).
+  and headline only. A tap on `/app/inbox/<id>` opens the matching Open row, including grouped or later rows
+  (`deep-link.ts` keeps the list sheet from covering it). For a stale tap show its own read-only resolution
+  or explain why the card is unavailable. Never substitute another card.
+- `notification-cleanup.ts` snapshots this worker's tagged notifications before a complete current open-Inbox read.
+  A fresh request after the snapshot checks which cards still qualify for builder or returned pushes.
+  It closes only entries whose verified id no longer qualifies. Failed reads and notifications shown during the
+  read stay visible. Launch, foreground, reconnect, Inbox changes and a worker message after a push ask again.
 - A failed pairing says why in words (`pairingFailureText`), never a status number: 401 the code didn't work, 429
   too many tries, anything else the phone can't reach the Mac.

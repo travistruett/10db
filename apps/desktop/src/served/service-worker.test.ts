@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { reconcileNotifications } from './notification-cleanup';
+import { InboxItemId } from '@10db/contracts';
+import { inboxItemDto } from '../test/fixtures';
 
 const WORKER_SOURCE = readFileSync(
   resolve(import.meta.dirname, '../../served-public/sw.js'),
@@ -23,10 +26,14 @@ function response(label: string): FakeResponse {
   return made;
 }
 
-type FetchHandler = (event: {
-  request: unknown;
-  respondWith: (answer: Promise<FakeResponse>) => void;
-}) => void;
+interface WorkerEvent {
+  readonly request?: unknown;
+  readonly data?: { json(): unknown };
+  readonly respondWith?: (answer: Promise<FakeResponse>) => void;
+  readonly waitUntil?: (work: Promise<unknown>) => void;
+}
+
+type WorkerHandler = (event: WorkerEvent) => void;
 
 /** Runs the worker's source against a fake scope: the kept shell, the network, and the fetch listener. */
 function loadWorker(
@@ -34,7 +41,9 @@ function loadWorker(
   keeping: () => Promise<void> = () => Promise.resolve(),
 ) {
   const kept = new Map<string, FakeResponse>();
-  const handlers = new Map<string, FetchHandler>();
+  const handlers = new Map<string, WorkerHandler>();
+  const messages: unknown[] = [];
+  const shown: unknown[] = [];
   const cache = {
     // Storing a page finishes once `keeping` does, as it does only after the whole body is read.
     put: async (key: string, value: FakeResponse) => {
@@ -46,7 +55,17 @@ function loadWorker(
   };
   const scope = {
     location: { origin: ORIGIN },
-    addEventListener: (type: string, handler: FetchHandler) => {
+    registration: {
+      showNotification: (_title: string, options: unknown) => {
+        shown.push(options);
+        return Promise.resolve();
+      },
+    },
+    clients: {
+      matchAll: () =>
+        Promise.resolve([{ postMessage: (message: unknown) => messages.push(message) }]),
+    },
+    addEventListener: (type: string, handler: WorkerHandler) => {
       handlers.set(type, handler);
     },
   };
@@ -80,6 +99,21 @@ function loadWorker(
       if (!answer) throw new Error('the worker did not answer the page load');
       return answer;
     },
+    async push(payload: unknown): Promise<void> {
+      let work: Promise<unknown> | undefined;
+      const pushHandler = handlers.get('push');
+      if (!pushHandler) throw new Error('the worker listens for no push');
+      pushHandler({
+        data: { json: () => payload },
+        waitUntil: (given) => {
+          work = given;
+        },
+      });
+      if (!work) throw new Error('the worker did not keep the push');
+      await work;
+    },
+    messages,
+    shown,
   };
 }
 
@@ -155,5 +189,55 @@ describe('the phone app worker opening the page', () => {
     worker.kept.set(SHELL_URL, response('kept shell'));
 
     expect((await worker.open()).label).toBe('new build');
+  });
+});
+
+describe('the phone app notification cleanup', () => {
+  it('closes only this worker’s notifications proven stale by a successful current Inbox read', async () => {
+    const stale = 'inb_019b1e00-0000-7000-8000-000000000001';
+    const current = 'inb_019b1e00-0000-7000-8000-000000000002';
+    const foreign = 'inb_019b1e00-0000-7000-8000-000000000003';
+    const fresh = 'inb_019b1e00-0000-7000-8000-000000000004';
+    const closed: string[] = [];
+    const quiet = inboxItemDto({ detail: { noPush: true } });
+    const notices = [
+      { tag: stale, data: { id: stale }, close: () => closed.push('stale') },
+      { tag: current, data: { id: current }, close: () => closed.push('current') },
+      { tag: quiet.id, data: { id: quiet.id }, close: () => closed.push('quiet') },
+      { tag: 'other-tag', data: { id: foreign }, close: () => closed.push('foreign') },
+    ];
+    const registration = { getNotifications: () => Promise.resolve(notices) };
+
+    await reconcileNotifications(registration, () => {
+      // A push shown while the read is in flight is outside the snapshot and must stay usable.
+      notices.push({ tag: fresh, data: { id: fresh }, close: () => closed.push('new') });
+      return Promise.resolve([
+        inboxItemDto({ id: InboxItemId.parse(current) }),
+        quiet,
+        inboxItemDto({ id: InboxItemId.parse(fresh) }),
+      ]);
+    });
+
+    expect(closed).toEqual(['stale', 'quiet']);
+
+    await expect(
+      reconcileNotifications(registration, () => Promise.reject(new Error('Mac unavailable'))),
+    ).rejects.toThrow('Mac unavailable');
+    expect(closed).toEqual(['stale', 'quiet']);
+  });
+});
+
+describe('the phone app worker receiving a notification', () => {
+  it('tells an active page only after the notification is visible', async () => {
+    const worker = loadWorker(() => Promise.resolve(response('page')));
+
+    await worker.push({
+      kind: 'question',
+      headline: 'Choose one',
+      inboxItemId: 'inb_019b1e00-0000-7000-8000-000000000001',
+    });
+
+    expect(worker.shown).toHaveLength(1);
+    expect(worker.messages).toEqual([{ type: 'notification-shown' }]);
   });
 });

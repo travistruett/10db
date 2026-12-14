@@ -99,6 +99,7 @@ describe('a question that comes back from a stakeholder', () => {
     const stop = startPushSender({
       bus,
       state,
+      clock,
       keys: {
         read: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
         ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
