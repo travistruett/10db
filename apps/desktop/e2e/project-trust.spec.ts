@@ -560,7 +560,7 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
     },
   });
   expect(moved.ok()).toBe(true);
-  await page.reload();
+  await page.goto('/settings/project-trust');
   await expect(
     main.getByText(
       'None on an Anthropic API key: claude.ai connectors belong to a claude.ai login',
