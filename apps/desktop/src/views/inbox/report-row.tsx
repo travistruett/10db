@@ -13,6 +13,7 @@ function newsProjects(report: ReportDto): string[] {
     ...report.watchpoints.flatMap((g) => [...g.listed, ...g.additive].map((r) => r.project)),
     ...report.assumptions.map((a) => a.project),
     ...report.skipped.map((s) => s.project),
+    ...report.settingsChanged.map((s) => s.project),
   ];
   return [...new Set(names)];
 }

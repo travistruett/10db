@@ -69,7 +69,11 @@ export function createReportService(deps: ReportDeps): ReportService {
         lastReadAt,
         counts: {
           decisions: sections.decisionsNeeded.length + sections.setupHealth.length,
-          worthKnowing: listed + sections.assumptions.length + sections.skipped.length,
+          worthKnowing:
+            listed +
+            sections.assumptions.length +
+            sections.skipped.length +
+            sections.settingsChanged.length,
           routine,
         },
         decisions: sections.decisionsNeeded,
@@ -77,6 +81,7 @@ export function createReportService(deps: ReportDeps): ReportService {
         watchpoints,
         assumptions: sections.assumptions,
         skipped: sections.skipped,
+        settingsChanged: sections.settingsChanged,
         accounts: sections.accounts,
       };
     },
