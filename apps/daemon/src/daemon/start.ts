@@ -230,6 +230,7 @@ import { createTrustServices } from './trust-services';
 import { createProjectTrustServices } from './project-trust-services';
 import {
   backupBeforeMigrating,
+  applyPendingRestore,
   backupDatabase,
   createOffsiteBackup,
   hasPendingMigrations,
@@ -321,6 +322,8 @@ import {
   readNodePin,
   resolveNode,
   recoverBatches,
+  remakeRestoredCopies,
+  waitingForThisMac,
   keptRoot,
   closeFinishedSkippedCards,
   resolveCoveredFindingCards,
@@ -821,6 +824,7 @@ import {
   watchStacks,
   type Onboarding,
 } from '../onboarding';
+import { createDataTransfer } from './data-transfer';
 import { createServices } from './services';
 import {
   allSandboxRootsOf,
@@ -1160,12 +1164,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
 
   bootSteps.reached('Opening the database');
+  const backupsDir = join(opts.dataDir, 'backups');
+  // A restore asked for before this start replaces the database now, while nothing has it open.
+  const restored = applyPendingRestore({
+    dataDir: opts.dataDir,
+    backupsDir,
+    now: startedAt,
+    ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
+  });
+  if (restored) logger.info({ kept: restored.kept }, 'restored from an export');
   const db = openDatabase(
     join(opts.dataDir, '10db.sqlite'),
     opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {},
   );
   const migrationsDir = opts.migrationsDir ?? DB_MIGRATIONS_DIR;
-  const backupsDir = join(opts.dataDir, 'backups');
   if (hasPendingMigrations(db, migrationsDir)) {
     bootSteps.reached('Backing up and updating the database');
     const { removed, failed } = await backupBeforeMigrating(
@@ -3375,6 +3387,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     leaseMs: opts.leaseMs ?? DEFAULTS.leaseMs,
     tickMs: opts.tickMs ?? DEFAULTS.tickMs,
     branches: git,
+    waitingForThisMac: (repoPath, batchId) => waitingForThisMac(state.db, repoPath, batchId),
     onWrongBranch: (batch, current, checkout) => {
       flagWrongBranch(inbox, batch, current, checkout);
     },
@@ -4002,6 +4015,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'delivery' }),
     worktrees: { ctx: delivery, root: worktreeRoot },
   });
+  // What a restore brought here without its worktree is made again, where the repository is here.
+  remakeRestoredCopies({ ctx: delivery, starter, shipper });
   // A batch whose last run settled just before the daemon stopped has had no event since: its due
   // second reviews start, and it ships without a run a review stopped, now.
   for (const id of listBatchIds(state.db, [BatchState.Open])) reviewRejectedAgain(id);
@@ -4836,8 +4851,29 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger.warn({ err: error }, 'onboarding could not recover its runs');
     });
   const projectApp = createProjectApp({ db, runtime: copyAppRuntime });
+  const pinCheckout = (repoPath: string): void => {
+    // A checkout git can't read yet is recorded at the first git call that succeeds there.
+    git.gitDirs(repoPath).catch(() => undefined);
+  };
+  const dataTransfer = createDataTransfer({
+    db,
+    state,
+    dataDir: opts.dataDir,
+    backupsDir,
+    worktreeRoot,
+    migrationsDir,
+    ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
+    clock,
+    ...(opts.onRestartRequested ? { onRestartRequested: opts.onRestartRequested } : {}),
+    pinCheckout,
+    onRepoPointed: (projectId) => {
+      remakeRestoredCopies({ ctx: delivery, starter, shipper }, projectId);
+      createdScheduler.requestTick();
+    },
+  });
   const services = createServices({
     state,
+    dataTransfer,
     onboarding,
     watchpointCoverage,
     slackConnections,
@@ -5084,10 +5120,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     evalLive: evalLiveRuns,
     evalSweeps,
     evalCandidates,
-    pinCheckout: (repoPath) => {
-      // A checkout git can't read yet is recorded at the first git call that succeeds there.
-      git.gitDirs(repoPath).catch(() => undefined);
-    },
+    pinCheckout,
   });
   // A follow-up starts once its source lets it: looked at on every batch and run change, and now.
   const followUpDeps: SkipFollowUpDeps = {

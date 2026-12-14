@@ -185,6 +185,10 @@ import type {
   WatchpointCostDto,
   YourWatchpoints,
   KeepAwakeStatus,
+  ExportResultDto,
+  MissingRepoDto,
+  RestoreInput,
+  RestoreResultDto,
   OffsiteBackupStatus,
   LanePermissionsDto,
   InboxDelegationDto,
@@ -1195,6 +1199,14 @@ export interface ApiServices extends PlanRecordServices {
   codexFeatures(): Promise<CodexFeaturesDto>;
   keepAwake(): KeepAwakeStatus;
   setKeepAwake(mode: KeepAwakeMode): KeepAwakeStatus;
+  /** Export data: writes one export file into the folder `dir`. */
+  exportData(dir: string): Promise<ExportResultDto>;
+  /** Restore From Export: stages the file and restarts into it; asks first where there are projects. */
+  restoreData(input: RestoreInput): RestoreResultDto;
+  /** The active projects whose repository is not at the path 10db has for it. */
+  missingRepos(): MissingRepoDto[];
+  /** Points a project whose repository has gone at where it is now. */
+  setRepoPath(projectId: ProjectId, repoPath: string): ProjectDto;
   /** Settings › Backups: the folder the nightly backup is copied to, the folders offered, and the last copy. */
   offsiteBackup(): OffsiteBackupStatus;
   /** Null turns the copy off; a folder 10db did not offer is refused with OffsiteFolderRefused. */

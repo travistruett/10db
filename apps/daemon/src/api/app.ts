@@ -65,6 +65,9 @@ import {
   AgentSkillInput,
   KeepAwakeInput,
   OffsiteBackupInput,
+  ExportInput,
+  RepoPathInput,
+  RestoreInput,
   ProjectWatchpoints,
   YourWatchpoints,
   SKILL_VERSION_HEADER,
@@ -3908,6 +3911,28 @@ export function createApp(deps: ApiDeps) {
       '/settings/offsite-backup',
       validator('json', (value): OffsiteBackupInput => OffsiteBackupInput.parse(value)),
       (c) => c.json(deps.services.setOffsiteBackup(c.req.valid('json').folder)),
+    )
+    .post(
+      '/settings/export',
+      validator('json', (value): ExportInput => ExportInput.parse(value)),
+      async (c) => c.json(await deps.services.exportData(c.req.valid('json').dir)),
+    )
+    .post(
+      '/settings/restore',
+      validator('json', (value): RestoreInput => RestoreInput.parse(value)),
+      (c) => c.json(deps.services.restoreData(c.req.valid('json'))),
+    )
+    .get('/settings/missing-repos', (c) => c.json(deps.services.missingRepos()))
+    .put(
+      '/projects/:projectId/repo-path',
+      validator('json', (value): RepoPathInput => RepoPathInput.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.setRepoPath(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json').repoPath,
+          ),
+        ),
     )
     .get('/settings/watchpoints', (c) => c.json(deps.services.yourWatchpoints()))
     .get('/settings/watchpoints/cost', (c) => c.json(deps.services.watchpointCost(null)))
