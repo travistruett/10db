@@ -283,13 +283,8 @@ export {
   skippedBody,
   sweepUnlistedRuns,
 } from './skipped-card';
-export {
-  skipFollowUpStarter,
-  sourceStateOf,
-  type FollowUpStarts,
-  type SkipFollowUpDeps,
-} from './skip-follow-up';
-export { followUpStart } from './follow-up-start';
+export { skipFollowUpStarter, type FollowUpStarts, type SkipFollowUpDeps } from './skip-follow-up';
+export { changeTaskStart, heldFollowUps } from './follow-up-held';
 export {
   askShipTogether,
   recordShipTogether,

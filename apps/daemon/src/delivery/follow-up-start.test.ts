@@ -44,6 +44,12 @@ describe('followUpStart', () => {
     ],
     ['shipped and merged', { pullRequest: 'merged' }, base()],
     ['shipped, its pull request open', { pullRequest: 'open' }, ON_PULL_REQUEST],
+    ['shipped, its pull request not read yet', { pullRequest: 'unread' }, WAIT],
+    [
+      'its ship failed, the pull request never read',
+      { batch: 'FAILED', pullRequest: 'unread' },
+      base(NEVER_PUSHED),
+    ],
     ['shipped, its pull request unread', { pullRequest: 'unknown' }, base(UNREAD)],
     ['shipped, its pull request closed unmerged', { pullRequest: 'closed' }, base(UNMERGED)],
     ['shipped locally', { delivery: 'local', pullRequest: null }, base()],

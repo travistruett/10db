@@ -3,23 +3,34 @@ import {
   AssumptionOutcome,
   InboxState,
   mintId,
+  PullRequestChecks,
+  PullRequestState,
   QuestionCategory,
   Urgency,
   WorkstreamState,
   type RecordedAnswer,
+  type TaskId,
 } from '@10db/contracts';
 import {
   assumptionOfCard,
   createTestStore,
+  insertBatch,
+  insertWorkstream,
   listTasks,
+  recordPullRequestStatus,
+  schema,
   transitionWorkstream,
   updateInboxItem,
 } from '@10db/db';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { seedWorkstream } from '../../test/fixtures';
+import { heldFollowUps } from '../delivery';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createInboxService } from '../inbox';
+import { silentLogger } from '../log';
 import { fileEndedOverrides, fileUnheldAnswers, settleClosedAssumptions } from './answer';
+import { startPendingChangeTasks } from './change-start';
 import { markOverridesTold, pendingOverrideNotes } from './override-notes';
 import { recordAssumption } from './record';
 
@@ -224,6 +235,78 @@ describe('an override on a run that has not landed', () => {
     });
     expect(state.write((ctx) => fileEndedOverrides(ctx))).toBe(true);
     expect(listTasks(state.db, ws.project.id)).toHaveLength(before + 1);
+  });
+});
+
+// Value: protects=an answer's change task sees the work it changes; fails_when=it starts from the
+// old base before the source's pull request is first read, or twice after the merge; why_new=escaped
+// bug: an answered change task started seven seconds after the pull request opened; no_claim=the run.
+describe('a change task for a source whose pull request is not yet read', () => {
+  it('waits, and starts once when the watcher records the merge', () => {
+    const { ws, card } = answeredCard('SQLite', { choice: 'Postgres', answerer: Answerer.Builder });
+    endRun(ws.workstream.id);
+    const batchId = state.write((ctx) => {
+      ctx.tx
+        .update(schema.projects)
+        .set({ delivery: 'pull_request' })
+        .where(eq(schema.projects.id, ws.project.id))
+        .run();
+      const batch = insertBatch(ctx, { projectId: ws.project.id, title: 'A', baseBranch: 'main' });
+      ctx.tx
+        .update(schema.batches)
+        .set({ state: 'SHIPPED', prUrl: 'https://github.com/o/r/pull/1' })
+        .where(eq(schema.batches.id, batch.id))
+        .run();
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ batchId: batch.id })
+        .where(eq(schema.workstreams.id, ws.workstream.id))
+        .run();
+      settleClosedAssumptions(ctx);
+      return batch.id;
+    });
+    const changeTaskId = assumptionOfCard(state.db, card.id)?.changeTaskId;
+    if (!changeTaskId) throw new Error('no change task was filed');
+    expect(heldFollowUps(state.db)).toContain(changeTaskId);
+    const started: TaskId[] = [];
+    const deps = {
+      state,
+      starts: {
+        join: () => {
+          throw new Error('a shipped source has no batch to join');
+        },
+        base: (taskId: TaskId) => {
+          started.push(taskId);
+          // The real start makes the run, which takes the task off the unstarted list.
+          state.write((ctx) => {
+            insertWorkstream(ctx, taskId, { first: { model: 'm', effort: 'medium' } });
+          });
+        },
+      },
+      log: silentLogger,
+    };
+    const watched = (prState: PullRequestState) => {
+      state.write((ctx) => {
+        recordPullRequestStatus(ctx, batchId, {
+          state: prState,
+          checks: PullRequestChecks.Passing,
+          failingChecks: [],
+          checkedAt: '2026-11-14T09:00:00.000Z',
+          unknownReason: null,
+        });
+      });
+    };
+
+    startPendingChangeTasks(deps);
+    startPendingChangeTasks(deps);
+    expect(started).toEqual([]);
+    watched(PullRequestState.Open);
+    startPendingChangeTasks(deps);
+    expect(started).toEqual([]);
+    watched(PullRequestState.Merged);
+    startPendingChangeTasks(deps);
+    startPendingChangeTasks(deps);
+    expect(started).toEqual([changeTaskId]);
   });
 });
 

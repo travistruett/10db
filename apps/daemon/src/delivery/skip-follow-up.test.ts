@@ -6,6 +6,7 @@ import {
   insertSkipFollowUp,
   insertTask,
   listTaskThread,
+  recordPullRequestStatus,
   schema,
   type Store,
 } from '@10db/db';
@@ -24,8 +25,22 @@ afterEach(() => {
   close();
 });
 
-/** A source run whose shipped batch's pull request is `prState`, and a follow-up of it not yet started. */
-function shippedSource(prState: 'open' | 'unknown') {
+const ON_PULL_REQUEST =
+  "Waiting for the source's pull request to merge or close: a second batch never ships on a branch another batch owns.";
+
+const read = (state: 'open' | 'unknown' | 'merged') => ({
+  state,
+  checks: 'none' as const,
+  failingChecks: [],
+  checkedAt: '2026-11-14T09:00:00.000Z',
+  unknownReason: null,
+});
+
+/**
+ * A source run whose shipped batch has a pull request reading `prState`, null before the watcher's
+ * first read, and a follow-up of it not yet started.
+ */
+function shippedSource(prState: 'open' | 'unknown' | null) {
   const test = createTestStore();
   close = test.close;
   const store: Store = test.store;
@@ -40,14 +55,10 @@ function shippedSource(prState: 'open' | 'unknown') {
     const batch = insertBatch(ctx, { projectId: project.id, title: 'Alpha', baseBranch: 'main' });
     ctx.tx
       .update(schema.batches)
-      .set({
-        state: 'SHIPPED',
-        prState,
-        prChecks: 'none',
-        prCheckedAt: '2026-11-14T09:00:00.000Z',
-      })
+      .set({ state: 'SHIPPED', prUrl: 'https://github.com/o/r/pull/1' })
       .where(eq(schema.batches.id, batch.id))
       .run();
+    if (prState !== null) recordPullRequestStatus(ctx, batch.id, read(prState));
     ctx.tx
       .update(schema.workstreams)
       .set({ batchId: batch.id })
@@ -63,7 +74,7 @@ function shippedSource(prState: 'open' | 'unknown') {
       sourceWorkstreamId: workstream.id,
       sourceBatchId: batch.id,
     });
-    return task;
+    return { task, batchId: batch.id };
   }).value;
   const started: TaskId[] = [];
   const deps = {
@@ -80,11 +91,20 @@ function shippedSource(prState: 'open' | 'unknown') {
   };
   return {
     store,
-    follow,
+    follow: follow.task,
     started,
     run: () => {
       startPendingSkipFollowUps(deps);
     },
+    watched: (state: 'open' | 'merged') => {
+      store.write((ctx) => {
+        recordPullRequestStatus(ctx, follow.batchId, read(state));
+      });
+    },
+    notices: () =>
+      listTaskThread(store.db, follow.task.id)
+        .filter((m) => m.kind === 'notice')
+        .map((m) => m.body),
   };
 }
 
@@ -94,13 +114,30 @@ describe('startPendingSkipFollowUps', () => {
     s.run();
     s.run();
     expect(s.started).toEqual([]);
-    expect(
-      listTaskThread(s.store.db, s.follow.id)
-        .filter((m) => m.kind === 'notice')
-        .map((m) => m.body),
-    ).toEqual([
-      "Waiting for the source's pull request to merge or close: a second batch never ships on a branch another batch owns.",
-    ]);
+    expect(s.notices()).toEqual([ON_PULL_REQUEST]);
+  });
+
+  // Value: protects=a follow-up sees the code it is about; fails_when=a pull request not yet read
+  // counts as none and the follow-up starts from the old base; why_new=escaped bug: a change task
+  // started seven seconds after its source's pull request opened; no_claim=the watcher's timing.
+  it('waits quietly for the first read of the pull request, then starts once it merges', () => {
+    const s = shippedSource(null);
+    // Each pass reads the store afresh, so the second is what a restart sees.
+    s.run();
+    s.run();
+    expect(s.started).toEqual([]);
+    expect(s.notices()).toEqual([]);
+    s.watched('open');
+    s.run();
+    s.watched('open');
+    s.run();
+    expect(s.started).toEqual([]);
+    expect(s.notices()).toEqual([ON_PULL_REQUEST]);
+    s.watched('merged');
+    s.run();
+    s.run();
+    expect(s.started).toEqual([s.follow.id]);
+    expect(getTask(s.store.db, s.follow.id).description).toBe('');
   });
 
   it("starts from the base when the pull request can't be read, saying so in its description", () => {

@@ -39,7 +39,7 @@ export function sourceStateOf(db: DbReader, sourceWorkstreamId: WorkstreamId): S
     batch: batch.state,
     readiness: shipReadiness(members.map((m) => m.state)),
     delivery: project.delivery,
-    pullRequest: batch.pr?.state ?? null,
+    pullRequest: batch.pr?.state ?? (batch.prUrl === null ? null : 'unread'),
   };
 }
 

@@ -3,8 +3,10 @@ import { BatchState, Delivery, PullRequestState, ShipReadiness } from '@10db/con
 // Where a follow-up of Run these now starts, read from the source as it stands when the follow-up
 // starts, not when the button was pressed. A source whose pull request is still open is waited for:
 // a second batch never ships on a branch another batch owns, so the follow-up starts from the base
-// once the source has landed or its pull request was closed. A pull request that can't be read
-// blocks nothing: the follow-up starts from the base and says the source's work may not be on it.
+// once the source has landed or its pull request was closed. A shipped source's pull request that
+// has a URL and no reading yet is waited for too: the watcher always records one, open, ended or
+// unknown. A reading of unknown blocks nothing: the follow-up starts from the base and says the
+// source's work may not be on it.
 
 /** The source run's batch and pull request, as the follow-up's start reads them. */
 export interface SourceState {
@@ -13,8 +15,8 @@ export interface SourceState {
   /** `shipReadiness` over the batch's members. */
   readonly readiness: ShipReadiness;
   readonly delivery: Delivery;
-  /** The batch's pull request as last read; null when it has none. */
-  readonly pullRequest: PullRequestState | null;
+  /** The batch's pull request as last read, `unread` before its first reading; null when it has none. */
+  readonly pullRequest: PullRequestState | 'unread' | null;
 }
 
 export type FollowUpStart =
@@ -51,7 +53,11 @@ export function followUpStart(source: SourceState): FollowUpStart {
       if (source.delivery === Delivery.Local) return base();
       return landed(source.pullRequest, base());
     case BatchState.Failed:
-      return landed(source.pullRequest, base(`The source's work was never pushed, ${NOT_ON_BASE}`));
+      // The watcher never reads a failed batch's pull request outside a pass, so it isn't waited for.
+      return landed(
+        source.pullRequest === 'unread' ? null : source.pullRequest,
+        base(`The source's work was never pushed, ${NOT_ON_BASE}`),
+      );
     default: {
       const unreachable: never = source.batch;
       return unreachable;
@@ -59,11 +65,13 @@ export function followUpStart(source: SourceState): FollowUpStart {
   }
 }
 
-/** A shipped source by its pull request: merged starts from the base, open waits for it, unread doesn't. */
-function landed(pullRequest: PullRequestState | null, none: FollowUpStart): FollowUpStart {
+/** A shipped source by its pull request: merged starts from the base; open or unread is waited for. */
+function landed(pullRequest: SourceState['pullRequest'], none: FollowUpStart): FollowUpStart {
   switch (pullRequest) {
     case null:
       return none;
+    case 'unread':
+      return WAIT;
     case PullRequestState.Merged:
       return base();
     case PullRequestState.Closed:
