@@ -439,7 +439,7 @@ describe('starting a fix when a required check fails', () => {
     });
     expect(fixBatches(root)).toHaveLength(1);
     const task = h.only(fixTasks());
-    expect(task.title).toBe('Fix CI: build on Alpha');
+    expect(task.title).toBe('Fix CI: e2e (build) on Alpha');
     expect(task.acceptanceCriteria).toEqual(['build passes on the pull request']);
     expect(task.areas).toEqual(['api']);
     expect(task.description).toContain('build');

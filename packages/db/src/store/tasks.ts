@@ -1501,6 +1501,24 @@ interface LatestRunFacts {
   readonly batchPassId: PassId | null;
 }
 
+const ciRootBatches = alias(schema.batches, 'ci_root_batches');
+
+/**
+ * A shipped repair uses its root's current stop only while both rows describe the same project's
+ * pull request. The repair keeps every other batch fact of its own.
+ */
+const effectiveCiStopped = sql<CiStopped | null>`CASE
+  WHEN ${ciRootBatches.id} IS NULL THEN ${schema.batches.ciStopped}
+  ELSE ${ciRootBatches.ciStopped}
+END`;
+
+const ciRootJoin = and(
+  eq(ciRootBatches.id, schema.batches.ciFixOf),
+  eq(ciRootBatches.projectId, schema.batches.projectId),
+  eq(ciRootBatches.prUrl, schema.batches.prUrl),
+  eq(schema.batches.state, BatchState.Shipped),
+);
+
 /** What a task's DTO reads besides its own row: its dependencies, its latest run and its pass. */
 interface TaskFacts {
   readonly dependsOn: readonly TaskId[];
@@ -1521,7 +1539,7 @@ const latestRunColumns = {
   batchState: schema.batches.state,
   prUrl: schema.batches.prUrl,
   prState: schema.batches.prState,
-  ciStopped: schema.batches.ciStopped,
+  ciStopped: effectiveCiStopped,
   nextAction: schema.workstreams.nextAction,
   pausedUntil: schema.workstreams.pausedUntil,
   failureKind: schema.workstreams.failureKind,
@@ -1572,6 +1590,7 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
     .leftJoin(schema.batches, batchOfRun)
+    .leftJoin(ciRootBatches, ciRootJoin)
     .where(eq(schema.workstreams.taskId, row.id))
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
     .limit(1)
@@ -1882,6 +1901,7 @@ function projectLatestRuns(db: DbReader, projectId: ProjectId) {
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
     .leftJoin(schema.batches, batchOfRun)
+    .leftJoin(ciRootBatches, ciRootJoin)
     .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
     .where(
       and(

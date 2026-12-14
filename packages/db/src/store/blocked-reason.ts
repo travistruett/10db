@@ -85,6 +85,18 @@ const CI_STOPPED: Readonly<Record<CiStopped, string>> = {
 
 const CLOSE = 'Close Task (also if the work landed another way)';
 
+/** A GitHub pull request's short identity, else the generic name for an unreadable provider URL. */
+function pullRequestName(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const match = /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/.exec(parsed.pathname);
+    if (parsed.hostname === 'github.com' && match?.[1]) return `PR #${match[1]}`;
+  } catch {
+    // The stored URL still identifies the pull request to its watcher; the action stays useful without a number.
+  }
+  return 'the pull request';
+}
+
 /** The reason a shipped pull request blocks its task; null when the pull request is not why. */
 function pullRequestReason(input: BlockedInput, batch: Batch): BlockedReason | null {
   if (batch.state !== BatchState.Shipped || !batch.prUrl) return null;
@@ -99,7 +111,7 @@ function pullRequestReason(input: BlockedInput, batch: Batch): BlockedReason | n
   if (batch.ciStopped === null || batch.prState === PullRequestState.Merged) return null;
   return {
     why: CI_STOPPED[batch.ciStopped],
-    next: 'Fix the pull request or answer its card in the Inbox; it moves once it merges',
+    next: `Fix the failing checks on ${pullRequestName(batch.prUrl)}. This task moves to Done on merge`,
   };
 }
 

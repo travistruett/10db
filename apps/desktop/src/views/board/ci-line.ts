@@ -5,6 +5,7 @@ import {
   RequiredChecksState,
   type BatchDto,
   type BatchId,
+  CiStopped,
   type RequiredCheckJobDto,
   type WorkstreamSummaryDto,
 } from '@10db/contracts';
@@ -88,6 +89,44 @@ function jobLink(jobs: readonly RequiredCheckJobDto[], prUrl: string): CiLink | 
   return url ? { url, label: 'CI Job' } : checksLink(prUrl);
 }
 
+/** The root only supplies CI facts to a repair of the same project and actual pull request. */
+function ciRoot(batch: BatchDto, batches: readonly BatchDto[]): BatchDto {
+  if (batch.ciFixOf === null) return batch;
+  return (
+    batches.find(
+      (candidate) =>
+        candidate.id === batch.ciFixOf &&
+        candidate.projectId === batch.projectId &&
+        candidate.prUrl !== null &&
+        candidate.prUrl === batch.prUrl,
+    ) ?? batch
+  );
+}
+
+/** Why CI stopped for this batch's pull request, including a shipped repair's root-owned stop. */
+export function ciStoppedFor(
+  batch: BatchDto | undefined,
+  batches: readonly BatchDto[],
+): CiStopped | null {
+  if (batch === undefined || batch.state !== BatchState.Shipped) return null;
+  return ciRoot(batch, batches).ciStopped;
+}
+
+const STOP_REASON: Record<CiStopped, string> = {
+  [CiStopped.Limit]: 'fix limit reached',
+  [CiStopped.NoChange]: 'last fix made no change',
+  [CiStopped.NoLog]: 'no failure log available',
+  [CiStopped.NoCut]: 'could not start a fix',
+};
+
+/** A short GitHub pull request number, else the ordinary label. */
+function pullRequestIdentity(url: string): string {
+  const parsed = githubUrl(url);
+  if (parsed === null) return 'Pull request';
+  const match = /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/.exec(new URL(parsed).pathname);
+  return match?.[1] ? `PR #${match[1]}` : 'Pull request';
+}
+
 /** The states of a pass's batch whose pull request can be open before it ships. */
 const PASS_UNSHIPPED: ReadonlySet<BatchState> = new Set([
   BatchState.Open,
@@ -116,8 +155,7 @@ export function ciResult(
   if (line === null || batch === undefined) return null;
   if (line.color === 'green') return 'passed';
   if (line.color !== 'red') return null;
-  const root =
-    batch.ciFixOf === null ? batch : (batches.find((b) => b.id === batch.ciFixOf) ?? batch);
+  const root = ciRoot(batch, batches);
   // Red is also a conflict or a base that moved on, which is no CI result.
   return root.prMergeBlocked === null && root.prRequired?.state === RequiredChecksState.Failing
     ? 'failed'
@@ -134,8 +172,7 @@ export function ciResult(
  */
 export function ciLine(batch: BatchDto | undefined, batches: readonly BatchDto[]): CiLine | null {
   if (!batch?.prUrl || (batch.state !== BatchState.Shipped && !passUnshipped(batch))) return null;
-  const root =
-    batch.ciFixOf === null ? batch : (batches.find((b) => b.id === batch.ciFixOf) ?? batch);
+  const root = ciRoot(batch, batches);
   const required = root.prRequired;
   const checks = checksLink(batch.prUrl);
   // In the merge queue the pull request waits its turn, whatever its checks say: the queue's own
@@ -191,18 +228,48 @@ export function ciLine(batch: BatchDto | undefined, batches: readonly BatchDto[]
     case RequiredChecksState.Passing:
       return { line: 'Pull request open · CI passed', color: 'green', link: checks };
     case RequiredChecksState.Failing: {
-      const failed = required.failing[0];
-      const named = failed ? `: ${failed.name}` : '';
-      const fixes = batches.filter((b) => b.ciFixOf === root.id);
+      const names = [...new Set(required.failing.map((failed) => failed.name))];
+      const named = names.length > 0 ? `: ${names.join(', ')}` : '';
+      const jobs = [
+        ...new Set(
+          (root.pr?.failingChecks ?? [])
+            .map((failed) => failed.name)
+            .filter((name) => !names.includes(name)),
+        ),
+      ];
+      const jobNames = jobs.length > 0 ? ` · ${jobs.join(', ')} failed` : '';
+      const fixes = batches.filter(
+        (candidate) =>
+          candidate.ciFixOf === root.id &&
+          candidate.projectId === root.projectId &&
+          // The repair gets the root's URL only when it ships.
+          (candidate.prUrl === root.prUrl ||
+            (candidate.prUrl === null && FIX_RUNNING.has(candidate.state))),
+      );
       const running = fixes.find((b) => FIX_RUNNING.has(b.state));
+      const submitted = fixes.filter((b) => b.state === BatchState.Shipped);
       let tail = '';
       if (running) tail = ` · fixing in "${running.title}"`;
-      else if (root.ciStopped !== null)
-        tail = ` · stopped after ${String(fixes.length)} ${fixes.length === 1 ? 'fix' : 'fixes'}`;
+      else if (root.ciStopped !== null) {
+        const count = submitted.length;
+        const after = count ? ` after ${String(count)} ${count === 1 ? 'fix' : 'fixes'}` : '';
+        tail = ` · ${STOP_REASON[root.ciStopped]}${after}`;
+      } else if (submitted.length > 0) {
+        tail = ` · ${String(submitted.length)} ${submitted.length === 1 ? 'fix' : 'fixes'} submitted · waiting for CI to update`;
+      }
+      const identity =
+        fixes.length > 0 || root.ciStopped !== null
+          ? pullRequestIdentity(batch.prUrl)
+          : 'Pull request open';
+      const failure =
+        jobs.length > 0 ? `${jobNames} (${names.join(', ') || 'CI'})` : ` · CI failed${named}`;
       return {
-        line: `Pull request open · CI failed${named}${tail}`,
+        line: `${identity}${failure}${tail}`,
         color: 'red',
-        link: jobLink(required.failing, batch.prUrl),
+        link:
+          fixes.length > 0 && githubUrl(batch.prUrl)
+            ? { url: batch.prUrl, label: pullRequestIdentity(batch.prUrl) }
+            : jobLink(required.failing, batch.prUrl),
       };
     }
   }
