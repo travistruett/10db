@@ -23,7 +23,7 @@ import type { StateStore } from '../events';
 import { settleAgentOsCard, withdrawAgentOsCard } from '../inbox';
 import { createPrinciple, supersedePrincipleRecord } from '../knowledge';
 import type { Logger } from '../log';
-import { parsePrinciples, readPrinciplesFile, type AgentOsRead } from './principles-file';
+import { readPrinciplesFile, type AgentOsRead } from './principles-file';
 
 const FOLDER_KEY = 'agent_os.folder';
 const SOURCE = { via: 'agent_os' } as const;
@@ -60,9 +60,7 @@ export function createAgentOsSync(deps: {
   readonly clock: Clock;
   readonly logger: Logger;
   readonly builderHome: string;
-  readonly parse?: typeof parsePrinciples;
 }): AgentOsSync {
-  const parse = deps.parse ?? parsePrinciples;
   let timer: Timer | null = null;
   let started = false;
 
@@ -71,7 +69,7 @@ export function createAgentOsSync(deps: {
     return stored ?? join(deps.builderHome, 'Projects', 'agent-os');
   }
 
-  const read = (): AgentOsRead => readPrinciplesFile(folder(), parse);
+  const read = (): AgentOsRead => readPrinciplesFile(folder());
 
   function check(): void {
     const found = read();

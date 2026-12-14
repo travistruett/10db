@@ -8,7 +8,6 @@ import {
   ConflictError,
   InboxState,
   KnowledgeScope,
-  type AgentOsPrinciple,
 } from '@10db/contracts';
 import { createTestStore, currentPrincipleFor, listInbox, seedProject, type Store } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -30,15 +29,11 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-// One principle a line, `key|words`: the file's real layout is the parser's own business.
-const parse = (text: string): AgentOsPrinciple[] =>
-  text
-    .split('\n')
-    .filter((line) => line !== '')
-    .map((line) => {
-      const [topicKey = '', statement = ''] = line.split('|');
-      return { topicKey, title: topicKey, statement };
-    });
+/** A `principles.md` of one principle for each `[key, words]`, its opening sentence in bold. */
+const principles = (...entries: [key: string, words: string][]): string =>
+  entries
+    .map(([key, words], n) => `${String(n + 1)}. **${words}** *Knowledge:* \`${key}\`.`)
+    .join('\n');
 
 function setup() {
   seedProject(store);
@@ -49,12 +44,11 @@ function setup() {
     clock: new ManualClock(new Date()),
     logger: silentLogger,
     builderHome: home,
-    parse,
   });
   const folder = join(home, 'Projects', 'agent-os');
-  const write = (...lines: string[]) => {
+  const write = (...entries: [key: string, words: string][]) => {
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, 'principles.md'), lines.join('\n'));
+    writeFileSync(join(folder, 'principles.md'), principles(...entries));
   };
   const open = () => listInbox(store.db, { states: [InboxState.Open] });
   const rows = () => AgentOsDetail.parse(open()[0]?.detail?.[AGENT_OS_DETAIL]).rows;
@@ -66,30 +60,30 @@ function setup() {
 describe('agent-os and Knowledge', () => {
   it('lists what differs on one card and takes only the words the card showed', () => {
     const { sync, write, open, rows, recorded } = setup();
-    write('rules.ship|Ship it with a check.');
+    write(['rules.ship', 'Ship it with a check.']);
     sync.check();
     sync.apply({ topicKey: 'rules.ship', statement: 'Ship it with a check.' });
     expect(open()).toEqual([]);
 
-    write('rules.ship|Ship it  with a **hook**.', 'work.clean|Remove what you made.');
+    write(['rules.ship', 'Ship it  with a hook.'], ['work.clean', 'Remove what you made.']);
     sync.check();
     expect(open()).toHaveLength(1);
     expect(rows()).toEqual([
       {
         topicKey: 'rules.ship',
-        title: 'rules.ship',
+        title: 'Ship it  with a hook.',
         statement: 'Ship it with a hook.',
         recorded: 'Ship it with a check.',
       },
       {
         topicKey: 'work.clean',
-        title: 'work.clean',
+        title: 'Remove what you made.',
         statement: 'Remove what you made.',
         recorded: null,
       },
     ]);
 
-    write('rules.ship|Ship it with a cap.', 'work.clean|Remove what you made.');
+    write(['rules.ship', 'Ship it with a cap.'], ['work.clean', 'Remove what you made.']);
     expect(() => {
       sync.apply({ topicKey: 'rules.ship', statement: 'Ship it with a hook.' });
     }).toThrow(ConflictError);
@@ -108,7 +102,7 @@ describe('agent-os and Knowledge', () => {
     expect(open()).toEqual([]);
     expect(sync.status()).toEqual({ folder, state: AgentOsState.NotFound, principles: 0 });
 
-    write('a.one|One.');
+    write(['a.one', 'One.']);
     sync.check();
     const card = open()[0];
     if (card === undefined) throw new Error('no card was raised');
@@ -116,7 +110,7 @@ describe('agent-os and Knowledge', () => {
     sync.check();
     expect(open()).toEqual([]);
 
-    write('a.one|One.', 'a.two|Two.');
+    write(['a.one', 'One.'], ['a.two', 'Two.']);
     sync.check();
     expect(rows().map((row) => row.topicKey)).toEqual(['a.one', 'a.two']);
 
