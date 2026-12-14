@@ -17,6 +17,7 @@
     "review:claude-tools": "tsx scripts/claude-tools-review.ts"
   },
   "dependencies": {
+    "@10db/agent-skill": "workspace:*",
     "@10db/contracts": "workspace:*",
     "@10db/db": "workspace:*",
     "@10db/harness": "workspace:*",
@@ -47,7 +48,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@10db/agent-skill": "workspace:*",
     "@anthropic-ai/sdk": "0.137.0",
     "@types/better-sqlite3": "9.6.0",
     "@types/pngjs": "6.0.5",

@@ -56,8 +56,8 @@ await build({
   // whole below and loaded from there, only when a picture is taken.
   external: ['playwright-core'],
 });
-// The builder's MCP bridge, which a client runs with the app's node. It needs no database: it only
-// forwards calls to the running daemon.
+// The builder's MCP bridge, which a client runs with the app's node. It needs no database: it
+// forwards calls to the running daemon, or runs the skill's commands against its API.
 await build({
   ...bundle,
   entryPoints: [resolve(root, 'src/builder-mcp.ts')],
