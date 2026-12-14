@@ -21,8 +21,9 @@ between two 10db installs: each Mac keeps its own database, and the laptop then 
    [Restoring 10db from a backup](restoring-10db-from-a-backup.md). That replaces the data on the new Mac rather
    than adding one project to it.
 6. **Know what a power cut does.** With FileVault on, after a restart the new Mac waits at the macOS login
-   screen, and 10db stays down until someone signs in. FileVault on keeps the disk encrypted and needs a sign-in
-   after every restart: at the Mac, or over Screen Sharing once it is at the login window. FileVault off allows
+   screen, and 10db stays down until someone signs in. FileVault on keeps the disk encrypted and needs your
+   password after every restart: at the Mac, or over SSH if Remote Login is on (macOS 26 or later). Screen
+   Sharing works only once the disk is unlocked; sign in with it then to start 10db. FileVault off allows
    automatic login and leaves the disk readable to whoever holds the Mac. Remote Access shows which this Mac has,
    and whether it restarts by itself when the power comes back; turning that on is one command it shows, run once
    in Terminal.

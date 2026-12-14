@@ -158,8 +158,9 @@ function FileVaultRow({ facts }: { readonly facts: PowerFactsDto | undefined }) 
         on === undefined || on === null ? undefined : (
           <Stack gap={4}>
             <Text size="xs" c="dimmed">
-              FileVault on keeps the disk encrypted and needs a sign-in after every restart: at the
-              Mac, or over Screen Sharing once it is at the login window.
+              FileVault on keeps the disk encrypted and needs your password after every restart: at
+              the Mac, or over SSH if Remote Login is on (macOS 26 or later). Screen Sharing works
+              only once the disk is unlocked; sign in with it then to start 10db.
             </Text>
             <Text size="xs" c="dimmed">
               FileVault off allows automatic login and leaves the disk readable to whoever holds the
