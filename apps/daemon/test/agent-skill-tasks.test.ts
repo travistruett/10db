@@ -3,7 +3,14 @@ import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { buildAgentSkill } from '@10db/agent-skill';
-import { LIST_SETTLED_WINDOW, ProjectDto, TaskDto, TaskStatus, type TaskId } from '@10db/contracts';
+import {
+  GoalDto,
+  LIST_SETTLED_WINDOW,
+  ProjectDto,
+  TaskDto,
+  TaskStatus,
+  type TaskId,
+} from '@10db/contracts';
 import {
   latestEventSeq,
   listEventsAfter,
@@ -354,5 +361,36 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
     expect(await read('tasks', delta.id, '--title', 'finished', '--all')).toMatchObject({
       matches: [{ id: done.id, parked: null }],
     });
+
+    // Goal detail is text: a parked card's line gains a last field, and no other line changes.
+    const goal = await api.post(`/projects/${delta.id}/goals/adopt`, GoalDto, {
+      text: [
+        '---',
+        'title: Parked in a goal',
+        'objective: See what is parked.',
+        'criteria:',
+        '  - text: It shows',
+        '    check: accept',
+        'tasks:',
+        '  - { key: held, title: Held, areas: [src], criteria: [It holds] }',
+        '  - { key: free, title: Free, areas: [src], criteria: [It holds] }',
+        '  - { key: past, title: Past, areas: [src], criteria: [It holds] }',
+        '---',
+      ].join('\n'),
+    });
+    const [held, free, past] = goal.taskIds;
+    if (!held || !free || !past) throw new Error('no goal tasks');
+    for (const id of [held, past])
+      expect(await cli('move', id, 'Ready soon')).toMatchObject({ code: 0 });
+    // Finished while still carrying its column: history, which says nothing of being parked.
+    setStatus(past, TaskStatus.Done);
+    const detail = await cli('goals', delta.id, goal.id);
+    expect(detail).toMatchObject({ code: 0, stderr: '' });
+    expect(detail.stdout).not.toContain(column.id);
+    expect(detail.stdout.trimEnd().split('Tasks:\n')[1]?.split('\n')).toEqual([
+      `  ${held}\tready\tHeld\tparked`,
+      `  ${free}\tready\tFree`,
+      expect.not.stringContaining('parked'),
+    ]);
   });
 });

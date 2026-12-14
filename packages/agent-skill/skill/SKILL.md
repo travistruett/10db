@@ -619,7 +619,8 @@ instead of guessing.
 cards of every project, and `workstreams` each run's task.
 
 **Check `parked` before you `start` a task.** `context` (each of `openTasks`), `task`, `task --progress`,
-`task --board`, `tasks` and `linked` all say it:
+`task --board`, `tasks` and `linked` all say it. `goals <project> <goalId>`, which prints text, ends the line
+of a task that is `true` with a tab and `parked`; a line without it says `false` or `null`.
 
 - `true`: the card sits in a board column of its own, such as Icebox, whatever its name, and 10db won't start it
   until it is moved to Backlog or Ready, even while `boardStatus` still reads `ready`. Don't move or start it on
