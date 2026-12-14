@@ -126,6 +126,7 @@ describe('agent-os and Knowledge', () => {
     expect(open()).toEqual([]);
   });
 
+  // The Inbox hides an archived project's cards, so a card left on one is never seen.
   it('carries the card on a project the Inbox shows', () => {
     const { sync, write, open } = setup();
     const alpha = seedProject(store, { name: 'alpha' });
