@@ -531,6 +531,55 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   await card.getByRole('button', { name: 'Send Answer' }).click();
   await expect(card).toHaveCount(0);
 
+  // A keyed account has no claude.ai login, and the connectors card says why it has none.
+  const made = await request.post(`${daemonUrl}/accounts`, {
+    headers: auth,
+    data: { kind: 'anthropic_api_key', label: 'Trust Key' },
+  });
+  expect(made.ok()).toBe(true);
+  const keyed = z
+    .object({ account: z.object({ id: z.string() }) })
+    .parse(await made.json()).account;
+  const projects = z
+    .array(
+      z.looseObject({
+        id: z.string(),
+        accountId: z.string(),
+        fallbackAccountId: z.string().nullable(),
+      }),
+    )
+    .parse(await (await request.get(`${daemonUrl}/projects`, { headers: auth })).json());
+  const own = projects.find((project) => project.id === projectId);
+  if (own === undefined) throw new Error('the hook-card project is not listed');
+  const moved = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+    headers: auth,
+    data: {
+      accountId: keyed.id,
+      expectedAccountId: own.accountId,
+      expectedFallbackAccountId: own.fallbackAccountId,
+    },
+  });
+  expect(moved.ok()).toBe(true);
+  await page.goto('/settings/project-trust');
+  await expect(
+    main.getByText(
+      'None on an Anthropic API key: claude.ai connectors belong to a claude.ai login',
+    ),
+  ).toBeVisible();
+  // Later specs count the accounts and their projects, so this one is moved back and the key archived.
+  const back = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+    headers: auth,
+    data: {
+      accountId: own.accountId,
+      expectedAccountId: keyed.id,
+      expectedFallbackAccountId: own.fallbackAccountId,
+    },
+  });
+  expect(back.ok()).toBe(true);
+  expect(
+    (await request.post(`${daemonUrl}/accounts/${keyed.id}/archive`, { headers: auth })).ok(),
+  ).toBe(true);
+
   // Later specs open Sessions on its first session, so the chat this one made is archived.
   expect((await request.post(`${daemonUrl}/chats/${chatId}/archive`, { headers: auth })).ok()).toBe(
     true,
