@@ -12,6 +12,7 @@ import { usageOf } from './command-specs';
 import { taskId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { outOfMovesOf } from './out-of-moves-summary';
+import { parkedOf } from './parked';
 import { onlyProjectByRef, projectWithId } from './project-ref';
 import { printTaskBoard } from './task-board';
 import { printTaskProgress } from './task-progress';
@@ -38,6 +39,13 @@ const print = (deps: CommandDeps, value: unknown): void => {
   deps.out(JSON.stringify(value, null, 2));
 };
 
+/** The whole task as it is printed: whether it is parked, never the column's ID. */
+function wholeTaskOf(task: z.output<typeof TaskDetailView>) {
+  const { id, projectId, status, boardStatus, boardColumnId, ...text } = task;
+  const parked = parkedOf({ status, boardStatus, boardColumnId });
+  return { id, projectId, status, boardStatus, parked, ...text };
+}
+
 /** The one view of a task each flag prints in place of the whole task. */
 const TASK_VIEWS = new Map([
   ['--progress', printTaskProgress],
@@ -60,7 +68,7 @@ export async function taskCommand(args: readonly string[], deps: CommandDeps): P
     return;
   }
   try {
-    print(deps, await read(deps, `/tasks/${id}`, TaskDetailView));
+    print(deps, wholeTaskOf(await read(deps, `/tasks/${id}`, TaskDetailView)));
   } catch (e) {
     if (e instanceof TendbError && e.status === 404)
       throw new TendbError(`No task ${id}. Run context to list the open ones.`);

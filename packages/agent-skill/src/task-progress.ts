@@ -2,6 +2,7 @@ import { TaskDto } from '@10db/contracts';
 import type { z } from 'zod';
 import type { CommandDeps } from './commands';
 import { AppUnreachableError, TendbError } from './errors';
+import { parkedOf } from './parked';
 
 const UNREADABLE = 'The 10db app answered this task in a form this skill does not read.';
 
@@ -14,7 +15,8 @@ const ProgressView = TaskDto.pick({
   workstreamId: true,
   dependsOn: true,
   unmetDependencies: true,
-});
+  // An answer may name no column, which reads as unknown rather than as none.
+}).extend({ boardColumnId: TaskDto.shape.boardColumnId.optional() });
 
 /** Fixed words for each way the read can fail: a server's body or message is never shown. */
 function refusalOf(e: TendbError, id: string): TendbError {
@@ -70,6 +72,7 @@ export async function printTaskProgress(id: string, deps: CommandDeps): Promise<
         workstreamId,
         status,
         boardStatus,
+        parked: parkedOf(task),
         dependsOn,
         unmetDependencies: (unmetDependencies ?? []).map(({ taskId, hold }) => ({ taskId, hold })),
       },
