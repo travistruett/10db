@@ -2,6 +2,7 @@ import type { ProjectDto } from '@10db/contracts';
 import { Text } from '@mantine/core';
 import { hostsAvailable } from '../../hosts/host-store';
 import { AccountsSection } from './accounts/accounts-section';
+import { AgentOsSection } from './agent-os-section';
 import { AgentSkillSection } from './agent-skill-section';
 import { AllWatchpointsSection } from './all-watchpoints-section';
 import { AgentCopiesSection } from './agent-copies-section';
@@ -215,6 +216,7 @@ export function SectionBody({
         <>
           {heading}
           <AgentSkillSection />
+          <AgentOsSection />
         </>
       );
     case SettingsSectionKey.Updates:

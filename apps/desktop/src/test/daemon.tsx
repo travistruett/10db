@@ -1,6 +1,7 @@
 import {
   AccountId,
   AdmissionDto,
+  AgentOsStatus,
   ConversationId,
   EventsHead,
   KeepAwakeStatus,
@@ -291,6 +292,15 @@ export function baseHandlers(
           found: [],
           notesFolder: '/Users/builder/Agents/notes',
           last: null,
+        }),
+      ),
+    ),
+    http.get(daemonUrl('/settings/agent-os', base), () =>
+      HttpResponse.json(
+        AgentOsStatus.parse({
+          folder: '/Users/builder/Projects/agent-os',
+          state: 'not_found',
+          principles: 0,
         }),
       ),
     ),
