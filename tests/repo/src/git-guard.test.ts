@@ -1509,7 +1509,7 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
     bin = mkdtempSync(join(tmpdir(), '10db-guard-gh-'));
     writeFileSync(
       join(bin, 'gh'),
-      '#!/bin/sh\n[ -n "$FAKE_GH_OUT" ] || exit 1\nprintf "%s" "$FAKE_GH_OUT"\n',
+      '#!/bin/sh\n[ -n"$FAKE_GH_OUT" ] || exit 1\nprintf "%s" "$FAKE_GH_OUT"\n',
       { mode: 0o755 },
     );
   });
@@ -1526,8 +1526,13 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
     number: 1,
   });
 
+  // A budget no loaded machine spends, so only gh's answer decides the outcome. The cap test sets
+  // its own.
+  const patient = { TENDB_GIT_GUARD_GH_BUDGET_MS: '600000' };
+
   const outcome = (command: string, prs?: unknown[], cwd = repo.dir): Outcome =>
     runHook(bash(command, cwd), {
+      ...patient,
       PATH: `${bin}:${process.env['PATH'] ?? ''}`,
       ...(prs === undefined ? {} : { FAKE_GH_OUT: JSON.stringify(prs) }),
     }).outcome;
@@ -1634,6 +1639,7 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
     const ghCalls = (command: string): string[] => {
       rmSync(calls, { force: true });
       runHook(bash(command, repo.dir), {
+        ...patient,
         PATH: `${recorder}:${process.env['PATH'] ?? ''}`,
         FAKE_GH_OUT: JSON.stringify([pr('merged', tip)]),
       });
