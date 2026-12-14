@@ -103,6 +103,13 @@ const bash = (command: string, cwd: string, extra: Record<string, unknown> = {})
     ...extra,
   });
 
+/**
+ * Puts each path where `text` names its placeholder, in one pass: a temp directory's random name
+ * can spell another placeholder, which a second replacement would rewrite inside the path.
+ */
+const withPaths = (text: string, paths: Record<string, string>): string =>
+  text.replace(new RegExp(Object.keys(paths).join('|'), 'g'), (name) => paths[name] ?? name);
+
 /** Judges every row's command from `cwd`; a failure names the row and its command. */
 function expectOutcomes(rows: readonly Row[], cwd: string): void {
   for (const [name, command, expected] of rows) {
@@ -1157,15 +1164,8 @@ describe('git guard judging a push in the directory the command runs in', TABLE,
 
   // WT, MAIN and SUB stand for the feature worktree, the main checkout and a directory in it.
   const run = (command: string, cwd: string): Outcome =>
-    runHook(
-      bash(
-        command
-          .replaceAll('WT', worktree)
-          .replaceAll('MAIN', checkout.dir)
-          .replaceAll('SUB', onMainSub),
-        cwd,
-      ),
-    ).outcome;
+    runHook(bash(withPaths(command, { WT: worktree, MAIN: checkout.dir, SUB: onMainSub }), cwd))
+      .outcome;
 
   /** Each command must ask both from the main checkout and from the feature worktree. */
   const expectAskFromEither = (rows: readonly (readonly [string, string])[]): void => {
@@ -1399,10 +1399,7 @@ describe('git guard in a command that runs in another repository', TABLE, () => 
   // OTHER, MAIN and WT stand for the other repository, this checkout and its worktree.
   const expectIn = (rows: readonly (readonly [string, string, string, Outcome])[]): void => {
     const place = (text: string): string =>
-      text
-        .replaceAll('OTHER', other.dir)
-        .replaceAll('MAIN', checkout.dir)
-        .replaceAll('WT', worktree);
+      withPaths(text, { OTHER: other.dir, MAIN: checkout.dir, WT: worktree });
     for (const [name, command, from, expected] of rows) {
       const { outcome } = runHook(bash(place(command), place(from)), {
         CLAUDE_PROJECT_DIR: checkout.dir,
