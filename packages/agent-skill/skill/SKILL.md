@@ -10,6 +10,9 @@ reads its token, checks a draft against the New Task form's rules and posts it. 
 through it: never `cat`, echo or interpolate `agent-skill-token` or `ui-token` (not even in `$(...)`), and never
 print them.
 
+Where a session has the `10db-builder` MCP server, its `tendb_read` and `tendb_run` tools run these same commands:
+pass the command's name, its arguments and your folder as `cwd`. Either way is fine.
+
 ```
 T=~/.10db/skills/10db-task/tendb.mjs
 node $T help [command] [--json]          # what this CLI supports; offline (also --help, and <command> --help)

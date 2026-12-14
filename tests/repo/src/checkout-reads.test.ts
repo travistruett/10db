@@ -70,6 +70,7 @@ const BY_PATH: Record<string, string> = {
   'agent-skill/install.ts': "reads the VERSION of 10db's skill installed in the builder's home",
   'api/app-static.ts': BUNDLE,
   'attachments/receive.ts': DATA_DIR,
+  'builder-bridge/bridge.ts': `${DATA_DIR}: daemon.json and the skill's token`,
   'attachments/thumbnail.ts': DATA_DIR,
   'backups/index.ts': BUNDLE,
   'catalogue/snapshot.ts': BUNDLE,

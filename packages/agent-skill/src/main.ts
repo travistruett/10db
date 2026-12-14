@@ -1,12 +1,12 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { appDirIn, connectionFrom, httpApi } from './connection';
 import { runCommand } from './commands';
 import { discover } from './discovery';
+import { failureText, UnknownCommandError } from './errors';
+import { nodeDeps } from './node-deps';
 import { skillVersionIn } from './skill-version';
-import { TendbError, UnknownCommandError } from './errors';
 
 try {
   const argv = process.argv.slice(2);
@@ -22,33 +22,9 @@ try {
       out: (line) => {
         console.log(line);
       },
-      cwd: process.cwd(),
-      git: (args, cwd) => {
-        try {
-          return execFileSync('git', [...args], {
-            cwd,
-            encoding: 'utf8',
-            maxBuffer: 256 * 1024 * 1024,
-            stdio: ['ignore', 'pipe', 'ignore'],
-          });
-        } catch {
-          return null;
-        }
-      },
-      readFile: (path) => readFileSync(path, 'utf8'),
-      realpath: (path) => realpathSync(path),
-      fileSize: (path) => {
-        const found = statSync(path, { throwIfNoEntry: false });
-        if (found === undefined) throw new TendbError('no such file');
-        if (!found.isFile()) throw new TendbError('not a file');
-        return found.size;
-      },
+      ...nodeDeps(process.cwd()),
     });
 } catch (e) {
-  console.error(
-    e instanceof TendbError
-      ? e.message
-      : `Unexpected error: ${e instanceof Error ? e.message : String(e)}`,
-  );
+  console.error(failureText(e));
   process.exit(e instanceof UnknownCommandError ? 2 : 1);
 }

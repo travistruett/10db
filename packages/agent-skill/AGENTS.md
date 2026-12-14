@@ -12,7 +12,11 @@ API.
   why the task matters.
 - Keep each command's output lines stable: the skill's instructions and builders' habits read them.
 - `src/build.ts` bundles `main.ts` with esbuild into `tendb.mjs` beside the two skill files and a `VERSION`
-  (a digest of all three). The daemon's build script calls it; the daemon's runtime never imports this package.
+  (a digest of all three). The daemon's build script calls it; the daemon itself never imports this package.
+- The builder's MCP bridge does: `src/mcp-tools.ts` runs a command as the `tendb_read` or `tendb_run` tool, in a
+  process whose stdout is the protocol and whose folder is not the caller's. So a command prints and reaches files
+  only through `CommandDeps` (no `console`, `process.cwd()` or `fs`), and a relative path resolves against
+  `deps.cwd`. `package.json` says `sideEffects: false` so the bridge's bundle leaves out `build.ts` and esbuild.
 - The bundle runs on the builder's own `node` (22+), so its esbuild target is `node22`, not the daemon's.
 - `goals` reads goals from the list route (`GET /projects/:id/goals`), never `/goals/:id/digest`: opening the
   digest marks the goal as viewed and moves its Δ window, and a read-only command must not.
