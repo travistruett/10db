@@ -6,6 +6,7 @@ import {
   LEFT_OUT_NOTICE_KEY,
   MIGRATIONS_RENUMBERED_NOTICE_KEY,
   MIGRATIONS_UNCARRIED_NOTICE_KEY,
+  NOTICE_LINE_MAX,
   type BatchDto,
   type FailingCheckDto,
   type Notice,
@@ -1206,9 +1207,36 @@ export type Repair =
   | { readonly kind: 'shared'; readonly prUrl: string };
 
 /**
+ * The line of a notice with checks that wait for tomorrow: the state first, then each waiting check
+ * with its link while a whole one still fits. The rest are counted and left to the pull request, so
+ * the line's length limit never cuts a link.
+ */
+function waitingLine(
+  prUrl: string,
+  head: string,
+  waiting: readonly { readonly name: string; readonly link: string }[],
+  working: number,
+): string {
+  const rest = (left: number, shown: number): string =>
+    left === 0 ? '' : `; ${String(left)} ${shown === 0 ? 'listed' : 'more'} on ${prUrl}`;
+  const others =
+    working === 0 ? '' : `; 10db is fixing ${String(working)} other${working === 1 ? '' : 's'}`;
+  let line = `${waiting.length === 1 ? 'Check' : 'Checks'} failing on ${head.slice(0, 7)}, the fix is waiting for tomorrow`;
+  let shown = 0;
+  for (const check of waiting) {
+    const next = `${line}${shown === 0 ? ': ' : ', '}"${check.name}" ${check.link}`;
+    const after = `${rest(waiting.length - shown - 1, shown + 1)}${others}`;
+    if (next.length + after.length > NOTICE_LINE_MAX) break;
+    line = next;
+    shown += 1;
+  }
+  return `${line}${rest(waiting.length - shown, shown)}${others}`;
+}
+
+/**
  * The failing checks of the head that a CI fix is correcting, each with its link and its fix. Null
  * when there are none: a rerun says so in its own notice. A fix that waits for tomorrow puts its
- * checks' links in the line too, which is all the CLI prints.
+ * checks' links in the line too (`waitingLine`), which is all the CLI prints.
  */
 export function repairNotice(
   batch: BatchDto,
@@ -1230,19 +1258,21 @@ export function repairNotice(
     return [{ name: check.name, link, waits, line: `- ${check.name}: ${link}\n  ${by}` }];
   });
   if (head === null || listed.length === 0) return null;
-  const quoted = (checks: typeof listed) => checks.map((check) => `"${check.name}"`).join(', ');
-  const names = quoted(listed);
+  const names = listed.map((check) => `"${check.name}"`).join(', ');
   const one = listed.length === 1;
   const waiting = listed.filter((check) => check.waits);
-  const working = listed.filter((check) => !check.waits);
-  const state =
-    waiting.length === 0
-      ? `10db is fixing ${one ? 'it' : 'them'}`
-      : `${working.length === 0 ? 'the fix' : `10db is fixing ${quoted(working)}; the fix of ${quoted(waiting)}`} is waiting for tomorrow (${waiting.map((check) => check.link).join(' ')})`;
   return {
     key: NOTICE_KEY.checksBeingFixed,
     tone: 'info',
-    line: `${one ? 'Check' : 'Checks'} ${names} failing on ${head.slice(0, 7)}: ${state}`,
+    line:
+      waiting.length === 0
+        ? `${one ? 'Check' : 'Checks'} ${names} failing on ${head.slice(0, 7)}: 10db is fixing ${one ? 'it' : 'them'}`
+        : waitingLine(
+            batch.prUrl ?? 'the pull request',
+            head,
+            waiting,
+            listed.length - waiting.length,
+          ),
     body: `Failing on the head ${head} of ${batch.prUrl ?? '(no pull request)'}:\n${listed.map((check) => check.line).join('\n')}\n\nYou have nothing to do for ${one ? 'it' : 'them'}. 10db asks you if the fix stops before ${one ? 'the check passes' : 'the checks pass'}.`,
   };
 }

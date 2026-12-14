@@ -12,7 +12,8 @@ about those checks. Every other failing check is asked about as before.
 
 The `checks-being-fixed` notice then says the fix is waiting for tomorrow, never that 10db is fixing it,
 and carries the checks' links in its line as well as its body, because the CLI prints only the line. The
-watch recomputes it each round: it says the fix is running once the run can start (a new day, or Carry On
+line takes only whole links: those that don't fit its length limit are counted and left to the pull
+request. The body lists every one. The watch recomputes it each round: it says the fix is running once the run can start (a new day, or Carry On
 Today), and the card asks once the fix stops.
 
 This is for the direct fix of the pull request's own head. A wait on another pull request's fix treats a
