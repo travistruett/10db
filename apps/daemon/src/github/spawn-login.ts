@@ -2,11 +2,31 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ghEnvironment, type GhTools } from './gh';
+import { ghEnvironment, GhError, GhFailure, type GhExec, type GhTools } from './gh';
 import type { GhLoginChild, GhLoginSpawn } from './login';
 
 /** The page opens in the app, so gh's own browser launch runs a command that does nothing. */
 const NO_BROWSER = '/usr/bin/true';
+/** `gh auth setup-git` only writes git config, so it gets little time. */
+const SETUP_GIT_TIMEOUT_MS = 10_000;
+
+/**
+ * Runs `gh auth setup-git` for github.com, which writes gh as git's credential helper for that host in
+ * the builder's global git config, as gh's interactive login does. Rejects when gh fails.
+ */
+export function setupGitWithGh(
+  exec: GhExec,
+  env: () => Readonly<Record<string, string>>,
+): () => Promise<void> {
+  return async () => {
+    const out = await exec(['auth', 'setup-git', '--hostname', 'github.com'], {
+      env: env(),
+      timeoutMs: SETUP_GIT_TIMEOUT_MS,
+    });
+    if (out.exitCode !== 0)
+      throw new GhError(GhFailure.Failed, `gh auth setup-git failed: ${out.stderr.trim()}`);
+  };
+}
 
 /**
  * Runs the real `gh auth login --web` for a Sign In: stdin closed (nobody can answer a prompt), in an

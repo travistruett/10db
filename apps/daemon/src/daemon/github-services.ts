@@ -37,6 +37,8 @@ export function createGithubServices(deps: {
   readonly resolveGh: () => string | null;
   /** gh's login: null when signed out; throws a GhError when it can't tell. */
   readonly readLogin: () => Promise<string | null>;
+  /** Points git's github.com credential helper at gh once a sign-in succeeds. */
+  readonly setupGit: () => Promise<void>;
   readonly env: () => Readonly<Record<string, string>>;
   readonly emit: (data: GithubLoginEndedData) => void;
 }): GithubServices {
@@ -91,6 +93,7 @@ export function createGithubServices(deps: {
     spawn: deps.spawn,
     resolveGh: deps.resolveGh,
     env: deps.env,
+    setupGit: deps.setupGit,
     // The new login is cached before the end is announced, so the screen that refetches on the event
     // reads it.
     readLogin: async () => (await probeAfterRunning()).login,
