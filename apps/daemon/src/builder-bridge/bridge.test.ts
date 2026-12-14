@@ -65,7 +65,7 @@ async function daemonAnswering(
   const port = (server.address() as AddressInfo).port;
   writeRuntimeFiles(
     dir.path,
-    { pid, port, protocolVersion: 1, startedAt: '2026-10-29T10:00:00.000Z' },
+    { pid, port, protocolVersion: 1, startedAt: '2026-10-29T10:00:00.000Z', mailbox: null },
     'the-ui-token',
     'the-agent-skill-token',
   );

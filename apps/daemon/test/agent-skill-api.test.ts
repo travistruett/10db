@@ -1,15 +1,29 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { connectionFrom, runCommand, httpApi, type CommandDeps } from '@10db/agent-skill';
-import { mintId, ProjectDto, TaskAttachmentDto } from '@10db/contracts';
+import { mintId, ProjectDto, skillMailboxSigningText, TaskAttachmentDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { openSkillMailbox } from '../src/agent-skill';
 import type { RunningDaemon } from '../src/daemon';
+import { silentLogger } from '../src/log';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { taskListOf } from './task-list';
-import { createTempRepo, isolatedGitEnv, tempDir, type TempDir } from './fixtures';
+import { createTempRepo, isolatedGitEnv, tempDir, waitFor, type TempDir } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
 const VERSION = '0123456789ab';
@@ -22,6 +36,23 @@ let scratch: TempDir;
 let daemon: RunningDaemon;
 let api: ReturnType<typeof apiClient>;
 let project: ProjectDto;
+let closedPort: number;
+
+/** A loopback port that refuses a connect: one the system just gave out and got back. */
+async function portNothingListensOn(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  await new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  return address.port;
+}
 
 // A temp builderHome and a placement that installs nothing keep the daemon off the real home, while the
 // shipped version still turns the skill's version check on.
@@ -43,6 +74,7 @@ beforeEach(async () => {
     builderHome: home.path,
     agentSkill: { kind: 'not_installable', reason: 'other_data_dir', shippedDir: shipped.path },
   });
+  closedPort = await portNothingListensOn();
   api = apiClient(daemon.url, daemon.token);
   project = await api.post('/projects', ProjectDto, {
     name: 'demo',
@@ -57,15 +89,28 @@ afterEach(async () => {
   for (const dir of [data, home, shipped, repo, scratch]) dir.cleanup();
 });
 
+/** The mailbox the daemon names in its daemon.json. */
+function mailboxDir(): string {
+  const named = z
+    .object({ mailbox: z.string() })
+    .parse(JSON.parse(readFileSync(join(data.path, 'daemon.json'), 'utf8')));
+  return named.mailbox;
+}
+
+/**
+ * The connection the CLI reads: the daemon's own daemon.json and agent-skill-token, never the window's token.
+ * `portBlocked` points it at a port nothing answers, as a sandbox that blocks loopback leaves the skill.
+ */
+function connection(portBlocked: boolean) {
+  const conn = connectionFrom(data.path, (path) => readFileSync(path, 'utf8'));
+  return portBlocked ? { ...conn, base: `http://127.0.0.1:${String(closedPort)}` } : conn;
+}
+
 /** The skill's commands over the daemon's real HTTP, with the repo as the working directory. */
-function skill(version: string = VERSION) {
+function skill(version: string = VERSION, opts: { portBlocked?: boolean } = {}) {
   const lines: string[] = [];
   const deps: CommandDeps = {
-    // The connection the CLI reads: the daemon's own daemon.json and agent-skill-token, never the window's token.
-    api: httpApi(
-      connectionFrom(data.path, (path) => readFileSync(path, 'utf8')),
-      version,
-    ),
+    api: httpApi(connection(opts.portBlocked ?? false), version),
     out: (line) => lines.push(line),
     cwd: repo.path,
     git: (args, cwd) => {
@@ -182,5 +227,120 @@ describe('the 10db-task skill against the real daemon', () => {
     await skill().run('knowledge', project.id);
     await skill().run('goals', project.id);
     await skill().run('evals', project.id);
+  });
+});
+
+// Codex's workspace-write sandbox blocks every connect, loopback included, but lets the session write its temp
+// dir: the skill falls back to the daemon's file mailbox, which runs the same API, guards and token.
+describe('the 10db-task skill through the mailbox when the port is blocked', () => {
+  it('context and an attaching edit reach the daemon', async () => {
+    const { first } = await createTwoTasks();
+    const s = skill(VERSION, { portBlocked: true });
+    await s.run('context');
+    expect(JSON.parse(s.lines.join('\n'))).toMatchObject({ matched: 1, skillVersion: VERSION });
+
+    const spec = join(scratch.path, 'spec.md');
+    writeFileSync(spec, '# Client spec\n');
+    await skill(VERSION, { portBlocked: true }).run('edit', first.id, '--attach', spec);
+    expect(
+      await api.get(`/tasks/${first.id}/attachments`, z.array(TaskAttachmentDto)),
+    ).toMatchObject([{ name: 'spec.md', size: 14, description: 'Client spec' }]);
+  });
+
+  it('refuses a request without the skill token, as the port does', async () => {
+    const conn = { ...connection(true), token: 'not-the-token' };
+    await expect(httpApi(conn, VERSION)('GET', '/projects')).rejects.toMatchObject({
+      status: 401,
+    });
+  });
+
+  /** Puts a request in the mailbox as the skill does, by rename, and returns the status the daemon answers. */
+  async function send(id: string, request: Record<string, unknown>): Promise<number> {
+    const dir = mailboxDir();
+    const answer = join(dir, `${id}.res.json`);
+    rmSync(answer, { force: true });
+    writeFileSync(join(dir, `${id}.staged`), JSON.stringify(request));
+    renameSync(join(dir, `${id}.staged`), join(dir, `${id}.req.json`));
+    await waitFor(() => existsSync(answer));
+    return z.object({ status: z.number() }).parse(JSON.parse(readFileSync(answer, 'utf8'))).status;
+  }
+
+  // The folder is readable by this user's other processes, so what lies in it must not be a way in: a request
+  // read there and written again is refused, and so is one that carries the token itself.
+  it('takes a signature once, and never a token written into the request', async () => {
+    const { token } = connection(false);
+    const id = 'signedrequest0001';
+    const sentAt = Date.now();
+    const call = { method: 'GET', path: '/projects', headers: {} };
+    const signed = {
+      ...call,
+      hasBody: false,
+      sentAt,
+      signature: createHmac('sha256', token)
+        .update(skillMailboxSigningText({ id, sentAt, ...call, bodySha256: '' }))
+        .digest('hex'),
+    };
+    expect(await send(id, signed)).toBe(200);
+    expect(await send(id, signed)).toBe(401);
+    expect(
+      await send('tokenrequest00001', {
+        ...signed,
+        headers: { authorization: `Bearer ${token}` },
+        signature: '0'.repeat(64),
+      }),
+    ).toBe(401);
+  });
+
+  it('never follows a link or reads a folder at a request name, and goes away with the daemon', async () => {
+    const dir = mailboxDir();
+    const target = join(scratch.path, 'elsewhere.json');
+    const request = JSON.stringify({
+      method: 'GET',
+      path: '/projects',
+      headers: {},
+      hasBody: false,
+      sentAt: Date.now(),
+      signature: '0'.repeat(64),
+    });
+    mkdirSync(scratch.path, { recursive: true });
+    writeFileSync(target, request);
+    const linked = 'linkedrequest0001';
+    const folder = 'folderrequest0001';
+    symlinkSync(target, join(dir, `${linked}.req.json`));
+    mkdirSync(join(dir, `${folder}.req.json`));
+    // A request sent after them is answered only once the daemon has looked at both.
+    await skill(VERSION, { portBlocked: true }).run('context');
+    // The folder is removed off the main thread.
+    await waitFor(() => !existsSync(join(dir, `${folder}.req.json`)));
+    for (const id of [linked, folder]) {
+      expect(existsSync(join(dir, `${id}.req.json`))).toBe(false);
+      expect(existsSync(join(dir, `${id}.res.json`))).toBe(false);
+    }
+    expect(readFileSync(target, 'utf8')).toBe(request);
+
+    await daemon.stop();
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  // The sweep runs in the watcher's callback, where a throw would end the daemon.
+  it('sweeps a stale folder an agent left there, and keeps answering', async () => {
+    let time = Date.now();
+    mkdirSync(scratch.path, { recursive: true });
+    const box = openSkillMailbox({
+      tmpRoot: scratch.path,
+      token: 'tok',
+      handle: () => Promise.resolve(new Response('{}')),
+      logger: silentLogger,
+      now: () => time,
+    });
+    try {
+      mkdirSync(join(box.dir, 'stray'));
+      writeFileSync(join(box.dir, 'stray', 'file'), 'x');
+      time += 6 * 60_000;
+      writeFileSync(join(box.dir, 'nudge'), '');
+      await waitFor(() => !existsSync(join(box.dir, 'stray')));
+    } finally {
+      await box.close();
+    }
   });
 });
