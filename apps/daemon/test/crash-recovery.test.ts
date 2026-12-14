@@ -78,6 +78,8 @@ function launchDaemon(): ChildProcess {
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       TENDB_DATA_DIR: data.path,
+      // Never the builder's own principles, whose card would sit in this Inbox.
+      TENDB_AGENT_OS_FOLDER: join(data.path, 'agent-os'),
       TENDB_PORT: '0',
       TENDB_LOG_LEVEL: 'warn',
       // A throwaway daemon never fetches models.dev.

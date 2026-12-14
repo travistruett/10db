@@ -75,6 +75,9 @@ const DaemonEnv = z.object({
   // The Tailscale CLI to run, in place of the search for the installed app's and Homebrew's. For a CLI in an
   // unusual place, and for the e2e's fake one. `TENDB_TAILSCALE=off` still wins.
   TENDB_TAILSCALE_CLI: z.string().startsWith('/').optional(),
+  // The folder to read the builder's principles from until Settings names one, in place of
+  // `~/Projects/agent-os`. A throwaway daemon names a folder of its own, so it never reads the builder's.
+  TENDB_AGENT_OS_FOLDER: z.string().startsWith('/').optional(),
   // Dev only: the Slack Web API's address, in place of https://slack.com/api, for the fake Slack that
   // `TENDB_FAKE_SLACK=on pnpm dev:window` starts (scripts/fake-slack.mjs).
   TENDB_SLACK_API: z.url().optional(),
