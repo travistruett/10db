@@ -291,6 +291,11 @@ export const queueWait = {
     endless: false,
     on: null,
   }),
+  /** The run's own project has `inUse` of its `limit` lanes busy, whatever room the Mac has. */
+  projectLanes: (inUse: number, limit: number): FoundWait => ({
+    ...queueWait.lane(),
+    line: `for a free lane in this project: ${String(inUse)} of ${String(limit)} ${limit === 1 ? 'lane' : 'lanes'} in use`,
+  }),
   machine: (): FoundWait => ({
     kind: QueueWaitKind.Machine,
     line: 'for the Mac to be less busy',

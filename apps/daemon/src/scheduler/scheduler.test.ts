@@ -569,6 +569,32 @@ describe('scheduler', () => {
     ).toHaveLength(1);
   });
 
+  // Value: protects=a queued run saying its own project is full; fails_when=it reads as a wait for any lane
+  // while the Mac has room; why_new=escaped bug; no_claim=how the Board or the CLI lays the line out
+  it('says a project’s own lanes are full while the Mac has room, and starts the run once one frees', async () => {
+    const two = seedProject(store, { name: 'two', maxLanes: 2 });
+    const one = seedProject(store, { name: 'one', maxLanes: 1 });
+    const busy = add(two, ['api']);
+    for (const run of [busy, add(two, ['ui']), add(one, ['api'])])
+      moveWorkstream(run.workstream.id, 'STARTING');
+    const third = add(two, ['api']);
+    const second = add(one, ['ui']);
+    const waits = createQueueWaits({ state, clock });
+    const s = scheduler({ global: 4 }, new Set(), undefined, waits);
+    expect(await s.tick()).toBe(0);
+    expect(waits.get(third.workstream.id)).toMatchObject({
+      kind: 'lane',
+      line: 'for a free lane in this project: 2 of 2 lanes in use',
+    });
+    expect(waits.get(second.workstream.id)).toMatchObject({
+      kind: 'lane',
+      line: 'for a free lane in this project: 1 of 1 lane in use',
+    });
+    moveWorkstream(busy.workstream.id, 'FAILED');
+    expect(await s.tick()).toBe(1);
+    expect(launched.map((l) => l.id)).toEqual([third.workstream.id]);
+  });
+
   it('leaves PAUSED_LIMIT work alone while its account is paused', async () => {
     const a = queue();
     const s = scheduler();

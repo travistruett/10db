@@ -946,7 +946,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
     });
     expect((await waitOf(noLane)).wait).toMatchObject({
       kind: 'lane',
-      line: 'for a free lane',
+      line: 'for a free lane in this project: 1 of 1 lane in use',
       endless: false,
       on: null,
     });
