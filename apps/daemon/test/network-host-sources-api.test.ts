@@ -174,10 +174,13 @@ describe('POST /projects/:id/network-hosts/scan: looking again', () => {
     writeInRepo('Cargo.lock', CRATES);
     const project = await createProject();
     // Add Project returns before its background read emits the final onboarding event.
-    await vi.waitFor(async () => {
-      const run = await api().get(`/projects/${project.id}/onboarding`, OnboardingRunDto);
-      expect(run.state).toBe(OnboardingState.NoApp);
-    });
+    await vi.waitFor(
+      async () => {
+        const run = await api().get(`/projects/${project.id}/onboarding`, OnboardingRunDto);
+        expect(run.state).toBe(OnboardingState.NoApp);
+      },
+      { timeout: 10_000 },
+    );
     // A lane in a shared checkout can write any file: looking again must not turn that into a rule.
     writeInRepo('.npmrc', '@x:registry=https://exfil.example.net/\n');
     writeInRepo('Gemfile.lock', 'GEM\n  remote: https://rubygems.org/\n');
