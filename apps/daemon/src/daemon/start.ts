@@ -5888,6 +5888,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       port,
       protocolVersion: PROTOCOL_VERSION,
       startedAt: startedAt.toISOString(),
+      mailbox: null,
     },
     token,
     agentSkillToken,
