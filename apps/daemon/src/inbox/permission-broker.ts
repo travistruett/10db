@@ -422,6 +422,15 @@ function unattendedReason(kind: SkipKind, path: string | null): string {
   }
 }
 
+/**
+ * A skip's one line: a read of several paths names its first and counts the rest, where the card it stands
+ * for would have listed them all.
+ */
+function skipSummary(ask: Ask): string {
+  const more = (ask.realPaths?.length ?? 0) - 1;
+  return more > 0 ? `${ask.summary} and ${String(more)} more` : ask.summary;
+}
+
 const unattendedLimit = (kind: SkipKind): LimitName | null => {
   if (kind === SkipKind.MonitorSocket) return LimitName.SendsDataOut;
   return kind === SkipKind.SecretRead ? LimitName.ReadsSecrets : null;
@@ -620,7 +629,7 @@ export function createPermissionBroker(
       toolName: req.toolName,
       toolUseId: req.toolUseId,
       callKey: key,
-      summary: ask?.summary ?? summarize(req),
+      summary: ask === null ? summarize(req) : skipSummary(ask),
       kind,
       limit,
       reason,
@@ -1024,16 +1033,11 @@ export function createPermissionBroker(
     }
     const [first] = asking;
     if (first === undefined && !req.escalated) return { behavior: 'allow' };
-    const more = asking.length - 1;
-    const body = more > 0 ? asking.join('\n') : undefined;
+    const body = asking.length > 1 ? asking.join('\n') : undefined;
     const secret = asking.some((path) => reachesSecretOnCard(path, sandbox.fileAccess));
     return {
-      summary:
-        first === undefined
-          ? summarize(req)
-          : more > 0
-            ? `${first} and ${String(more)} more`
-            : first,
+      // A real path: an answer stores it as the Read rule, and the body lists every path.
+      summary: first ?? summarize(req),
       ...(body === undefined ? {} : { body }),
       realPaths: asking,
       kind: secret ? SkipKind.SecretRead : SkipKind.ReadOutside,

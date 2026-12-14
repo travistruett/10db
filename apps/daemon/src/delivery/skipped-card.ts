@@ -128,7 +128,7 @@ function clearedBy(kind: SkipKind): string {
     case SkipKind.DockerOff:
       return 'turn Docker on in Settings › Sandbox';
     case SkipKind.SecretRead:
-      return 'turn on Agents may read .env files';
+      return 'a lane never reads a secret file, so do that part yourself';
     case SkipKind.UnreadHazard:
     case SkipKind.HazardCard:
       return 'write it plainly or claim it';

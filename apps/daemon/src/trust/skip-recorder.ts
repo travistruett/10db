@@ -1,10 +1,10 @@
-import type { SkipSource } from '@10db/contracts';
 import {
   Approval,
   approvalOf,
   SKIP_SUMMARY_MAX,
   isJudgeDoubt,
   SkipKind,
+  SkipSource,
   type LimitName,
   type SessionId,
   type WorkstreamId,
@@ -38,6 +38,21 @@ export interface SkipRecorder {
   /** What the turn skipped since the last `nextTurn`. */
   inTurn(): TurnSkips;
   nextTurn(): void;
+}
+
+/** Whether a source refuses a call while it is being made, rather than reporting it afterwards. */
+function refusesAsMade(source: SkipSource): boolean {
+  switch (source) {
+    case SkipSource.Guard:
+    case SkipSource.Broker:
+    case SkipSource.TendbJudge:
+    case SkipSource.Question:
+      return true;
+    case SkipSource.AutoMode:
+    case SkipSource.SafetyCheck:
+    case SkipSource.HostJudge:
+      return false;
+  }
 }
 
 const CANT_RUN_REASON =
@@ -106,10 +121,11 @@ export function createSkipRecorder(
       }
       // A question was answered, not skipped: it never stops a turn.
       if (skip.kind === SkipKind.Question) return;
-      // A skip no call id names (a proxy's refusal, a late report) counts, but is never a call of the
-      // turn: the call it came from returned, so it never makes the turn's last call skipped and never
-      // resumes a turn whose calls all came back.
       const id = skip.toolUseId ?? `\0unnamed-${String((unnamed += 1))}`;
+      // A skip no call id names is the call being made when its source refuses calls as they are made
+      // (a Codex hook may send no id). A proxy's refusal or a late report counts, but its call already
+      // returned, so it never makes the turn's last call skipped.
+      if (skip.toolUseId === null && refusesAsMade(skip.source)) order.push(id);
       skipped.set(id, { limit: skip.limit, reason: skip.reason });
     },
     seen(toolUseId) {
