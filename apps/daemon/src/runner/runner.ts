@@ -1,6 +1,6 @@
 import { fileUnheldAnswers, markOverridesTold, pendingOverrideNotes } from '../assumptions';
 import { z } from 'zod';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { projectScopedHazards } from '../copy-setup';
@@ -5190,10 +5190,14 @@ export function createRunner(opts: RunnerOptions): Runner {
     const attachmentRows = listTaskAttachments(db, task.id);
     let attachments: AttachmentsBrief | undefined;
     if (attachmentRows.length > 0) {
+      // A restore brings a file's row but not the file, so what is gone is named and the rest is placed.
+      const held = attachmentRows.filter((row) => existsSync(row.storedPath));
+      const missing = attachmentRows.filter((row) => !held.includes(row)).map((row) => row.name);
       try {
         attachments = {
-          placed: await placeAttachments(checkout, attachmentRows),
+          placed: await placeAttachments(checkout, held),
           failed: null,
+          missing,
           links: linked.links,
         };
       } catch (err) {
@@ -5201,9 +5205,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         attachments = {
           placed: [],
           failed: {
-            count: attachmentRows.length,
+            count: held.length,
             reason: err instanceof Error ? err.message : String(err),
           },
+          missing,
           links: linked.links,
         };
       }
