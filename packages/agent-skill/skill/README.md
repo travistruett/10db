@@ -23,7 +23,8 @@ remove (while unstarted) and start tasks.
   `task <id> --progress` is only what the task waits on and its latest run's ID, to follow with `workstream`;
   `task <id> --board` is whether a board column parks it, its attachment count, prerequisite depth, Linear
   marker, last recorded Linear hold and blocked reason, as versioned JSON; `context`, `task`, `--progress`,
-  `tasks` and `linked` say the same `parked` for a task, null when unknown),
+  `tasks` and `linked` say the same `parked` for a task, null when unknown; `goals <project> <goalId>`
+  ends a parked task's line with `parked`),
   `tasks <id|name> --title <text> [--all]` (read only: at most 20 tasks of one project whose title holds the text,
   and how many there are, as JSON; open tasks, or with `--all` finished ones too; removed (cancelled) tasks are
   never listed),
