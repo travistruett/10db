@@ -36,6 +36,7 @@ import { CodeSpans } from '../../shell/code-spans';
 import { ShowAllFold } from '../../shell/show-all-fold';
 import { ExternalLink } from '../board/pull-request-link';
 import { TaskAttachments } from '../board/task-attachments';
+import { agentOsRows, AgentOsRows } from './agent-os-rows';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
 import { CardReasonRows, hasReasonRows } from './card-reason';
@@ -367,6 +368,8 @@ export function InboxCard({
   }
 
   const hasOptions = item.options.length > 0;
+  // Its rows are what the card is for, so they stay open rather than folding under Details.
+  const principleRows = agentOsRows(item);
   const brief = briefOf(item);
   // The chosen answer asks for the builder's note: the field says so, and Send Answer waits for it.
   const noteRequired = item.options.find((option) => option.label === choice)?.needsNote === true;
@@ -397,7 +400,9 @@ export function InboxCard({
           </>,
         )}
         {brief === null ? null : <CardBriefBlock item={item} />}
-        {review ? (
+        {principleRows !== null ? (
+          <AgentOsRows rows={principleRows} />
+        ) : review ? (
           <McpApprovalDetails review={review} body={item.body} />
         ) : hooks ? (
           <HookApprovalDetails item={item} review={hooks} />
