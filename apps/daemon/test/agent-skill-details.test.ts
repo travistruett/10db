@@ -35,7 +35,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { raiseUnprovenOutOfMoves } from '../src/acceptance/unproven-card';
 import type { RunningDaemon } from '../src/daemon';
-import { OutOfMovesChoice, outOfMovesFields, OutOfMovesKind } from '../src/inbox';
+import {
+  OutOfMovesChoice,
+  outOfMovesFields,
+  OutOfMovesKind,
+  settleAgentOsCard,
+} from '../src/inbox';
 import { setDelegation } from '../src/inbox/delegation';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
@@ -249,6 +254,7 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
       dismissible: false,
       workstreamIds: [],
       outOfMoves: null,
+      principleDifferences: null,
     };
     const ofAlpha = { id: alpha.id, name: 'alpha' };
     expect(await json('inbox', question.id)).toEqual({ project: ofAlpha, card });
@@ -412,6 +418,77 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
           nextAllowance: null,
         },
       },
+    });
+  });
+
+  it('says which principle actions the app holds, and invents none for any other card', async () => {
+    const alpha = await createProject('alpha');
+    const long = 'Always say why. '.repeat(40);
+    const rows = [
+      { topicKey: 'demo.add', title: 'Add', statement: 'Name the path.', recorded: null },
+      { topicKey: 'demo.change', title: 'Change', statement: 'Test first.', recorded: 'Test.' },
+      { topicKey: 'demo.long', title: 'Long', statement: long, recorded: null },
+    ];
+    daemon.state.write((ctx) => {
+      settleAgentOsCard(ctx, home.path, rows);
+    });
+    const [open] = await api.get('/inbox?state=OPEN', z.array(InboxItemDto));
+    if (!open) throw new Error('the producer raised no card');
+    const stored = z.record(z.string(), z.json()).parse(open.detail);
+    const tooLong = raise(alpha, {
+      kind: InboxKind.Flag,
+      title: 'Only words that are too long',
+      detail: { agentOs: { rows: [{ ...rows[2], logPath: UNNAMED_DETAIL }] } },
+    });
+    // Detail that is not the producer's, on any kind of card, says nothing.
+    const silent = [
+      { kind: InboxKind.Flag, detail: null },
+      { kind: InboxKind.Flag, detail: { agentOs: { rows: [] } } },
+      { kind: InboxKind.Flag, detail: { agentOs: { rows: [{ topicKey: 'demo.add' }] } } },
+      { kind: InboxKind.Flag, detail: { agentOs: UNNAMED_DETAIL } },
+      { kind: InboxKind.Question, detail: stored },
+    ].map((card) => raise(alpha, { ...card, title: 'Something else' }).id);
+    const before = await api.get('/inbox', z.array(InboxItemDto));
+
+    const differences = [
+      { topicKey: 'demo.add', recordMissing: true, appAction: 'Add', cannotApply: null },
+      { topicKey: 'demo.change', recordMissing: false, appAction: 'Supersede', cannotApply: null },
+      { topicKey: 'demo.long', recordMissing: true, appAction: null, cannotApply: 'text_too_long' },
+    ];
+    for (const command of ['inbox', 'inbox-item'])
+      expect(await json(command, open.id)).toMatchObject({
+        card: { options: [], dismissible: true, principleDifferences: differences },
+      });
+    const listed = z
+      .object({ cards: z.array(z.object({ id: z.string(), principleDifferences: z.unknown() })) })
+      .parse(await json('inbox', '--project', 'alpha'));
+    const summaryOf = new Map(listed.cards.map((card) => [card.id, card.principleDifferences]));
+    expect(summaryOf.get(open.id)).toEqual(differences);
+    for (const id of silent) expect(summaryOf.get(id)).toBeNull();
+
+    const lines = (await cli('inbox')).stdout.split('\n');
+    expect(lines).toContain(
+      [open.id, 'flag', open.title, '(dismiss) (principle actions in the app)'].join('\t'),
+    );
+    expect(lines).toContain(
+      [
+        tooLong.id,
+        'flag',
+        'Only words that are too long',
+        '(dismiss) (principles too long to apply)',
+      ].join('\t'),
+    );
+    for (const id of silent)
+      expect(lines.find((l) => l.startsWith(id))).toMatch(/\t\((dismiss|no choices)\)$/);
+    expect(await api.get('/inbox', z.array(InboxItemDto))).toEqual(before);
+
+    // A closed card keeps what differed, and recommends no action.
+    daemon.state.write((ctx) => {
+      updateInboxItem(ctx, open.id, { state: InboxState.Resolved });
+    });
+    const closed = differences.map((d) => ({ ...d, appAction: null, cannotApply: null }));
+    expect(await json('inbox', open.id)).toMatchObject({
+      card: { state: 'RESOLVED', dismissible: false, principleDifferences: closed },
     });
   });
 
