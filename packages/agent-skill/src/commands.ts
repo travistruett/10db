@@ -42,6 +42,7 @@ import { evalRunCommand, evalRunsCommand } from './eval-run-command';
 import { evalsCommand } from './evals-command';
 import { goalsCommand, openGoalsOf } from './goals-command';
 import { mergeHazards } from './hazards';
+import { parkedOf } from './parked';
 import {
   KnowledgeItemView,
   KnowledgeListView,
@@ -340,6 +341,7 @@ const context: Command = async (args, deps) => {
             id: t.id,
             title: t.title,
             boardStatus: t.boardStatus,
+            parked: parkedOf(t),
             dependsOn: t.dependsOn,
             rigor: t.rigor,
             effectiveRigor: t.effectiveRigor,

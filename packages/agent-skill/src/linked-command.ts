@@ -5,6 +5,7 @@ import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { read } from './detail-commands';
 import { TendbError } from './errors';
+import { parkedOf } from './parked';
 import { onlyProjectByRef } from './project-ref';
 
 const LINKED_USAGE = usageOf('linked');
@@ -33,7 +34,7 @@ function checkKeys(keys: readonly string[]): void {
 }
 
 function linkedTask(row: LinkedTaskView) {
-  const { id, title, external, workstreamId, dependsOn, unmetDependencies } = row;
+  const { id, title, external, workstreamId, dependsOn, unmetDependencies, boardColumnId } = row;
   // A settled row is a task done and merged, which is what both states say.
   const states =
     row.settled === true
@@ -43,6 +44,7 @@ function linkedTask(row: LinkedTaskView) {
     id,
     title,
     ...states,
+    parked: parkedOf({ ...states, boardColumnId }),
     external,
     workstreamId: workstreamId ?? null,
     dependsOn,

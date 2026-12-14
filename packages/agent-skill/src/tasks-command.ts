@@ -5,6 +5,7 @@ import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { AppUnreachableError, TendbError } from './errors';
 import { clean } from './local-paths';
+import { parkedOf } from './parked';
 import { projectsNamed } from './project-ref';
 
 /** The shape `tasks` prints; it goes up when a field is renamed or removed. */
@@ -119,10 +120,12 @@ function matchOf(row: TaskRowDto) {
     row.settled === true
       ? { status: TaskStatus.Done, boardStatus: BoardStatus.Done }
       : { status: row.status, boardStatus: row.boardStatus };
+  const boardColumnId = row.settled === true ? undefined : row.boardColumnId;
   return {
     id: row.id,
     title: clean(row.title),
     ...states,
+    parked: parkedOf({ ...states, boardColumnId }),
     workstreamId: row.workstreamId ?? null,
   };
 }
