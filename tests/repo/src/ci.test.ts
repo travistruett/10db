@@ -207,6 +207,12 @@ describe('CI workflow', () => {
     expect(workflowCheckNames(CI).filter((name) => name.startsWith('gate-test'))).toEqual(
       shards.map((shard) => `gate-test-${String(shard)}`),
     );
+    // e2e splits by file group, one job per group. A count shard on top would drop half of each.
+    const e2e = readWorkflow(CI).jobs['gate-e2e'];
+    expect(e2e?.strategy?.matrix?.shard).toEqual([1, 2]);
+    expect(e2e?.strategy?.['fail-fast']).toBe(false);
+    expect(e2e?.env?.['E2E_FILE_GROUP']).toBe("${{ matrix.shard == 1 && 'first' || 'rest' }}");
+    expect(e2e?.env?.['GATE_E2E_ARGS']).toBeUndefined();
   });
 
   it('runs e2e in the Playwright image of the locked Playwright version, pinned by digest', () => {

@@ -54,12 +54,12 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 
 - `workbench.spec.ts` runs after `window-csp.spec.ts`, and ends by discarding its pass, because later specs read
   Factory across projects.
-- The session flows are four files, split by flow so no one file sets a shard's floor (one file took about six
+- The session flows are four files, split by flow so no one file sets a CI job's floor (one file took about six
   minutes on CI): `sessions-branch.spec.ts`, `sessions-plan.spec.ts`, `sessions-radar.spec.ts` (the Radar flow, from
-  a Check question to a report, its findings and a topic on a rhythm) and `sessions.spec.ts` run after
-  `see-screen.spec.ts` and before `stakeholder-questions.spec.ts`. Each adds its own projects and stands alone. They
-  share `scan-themes.ts` (`scan`, `scanModal`), `escape-menu.ts`, `session-rows.ts` and `session-fixtures.ts`; a new
-  session test goes in the file of its flow, and a file that nears three minutes is split again.
+  a Check question to a report, its findings and a topic on a rhythm) and `sessions.spec.ts`. Each adds its own
+  projects and stands alone. They share `scan-themes.ts` (`scan`, `scanModal`), `escape-menu.ts`, `session-rows.ts`
+  and `session-fixtures.ts`; a new session test goes in the file of its flow, and a file that nears three minutes is
+  split again.
 - `sessions.spec.ts` ends by cancelling the task it started, because later specs read Factory across projects. Its
   File as Tasks step is typed words, not a menu item. A script book names a task by title with `$task:<title>`.
 - `sessions-plan.spec.ts` cancels the runs it started (`POST /workstreams/:id/cancel`) before it archives, and
@@ -80,15 +80,17 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   API only to reach a state a lane would reach, never to stand in for the step under test.
 - **No new axe checks.** Accessibility isn't work unless the builder asks (`DESIGN.md`); an existing
   `expectAccessible` call that blocks a change may be removed.
-- **Two workers, each with its own daemon and UI server, one UI build.** A shard runs `E2E_WORKERS` (2) Playwright workers; `playwright.config.ts`
+- **Two workers, each with its own daemon and UI server, one UI build.** A run has `E2E_WORKERS` (2) Playwright workers; `playwright.config.ts`
   starts a daemon and a UI server per worker (`vite preview` of the one UI build `prepare.ts` makes, with the page headers `window-csp.spec.ts` checks; the build holds no address or token, and the page asks its preview server for its worker's daemon through `scripts/e2e-preview-connection.ts`) (ports `E2E_DAEMON_PORT[_n]` and `E2E_UI_PORT[_n]`, data dir,
   worktree root and fake-Tailscale state under `worker-<n>/` of the run's folder), and `paths.ts` and `daemon-url.ts`
   read `TEST_PARALLEL_INDEX` so `E2E_REPO`, `E2E_DATA` and `daemonUrl` name the worker's own. `prepare.ts` makes a
   repo per worker. Files, not tests, go to workers in name order (`fullyParallel` is off), so a spec never shares a
   daemon with a spec running at the same time, and no spec may read what another file left. `E2E_WORKERS=1` runs one
   daemon when debugging; `--workers` must not exceed it.
-- **Run time stays about where it was.** CI runs two shards (`GATE_E2E_ARGS: --shard=n/2`). A flow that adds minutes folds into one that exists. No workflow runs the
-  specs on a macOS runner (`docs/architecture/decisions/2026-12-07-webkit-e2e-no-longer-runs-on-macos-runners.md`):
+- **Run time stays about where it was.** CI runs two jobs, each a file group (`E2E_FILE_GROUP`, `first` or `rest`).
+  `file-groups.ts` lists the first group; every other spec, a new one included, runs in the second, so rebalance
+  there, and never add `--shard` on top of a group. A flow that adds minutes folds into one that exists. No workflow
+  runs the specs on a macOS runner (`docs/architecture/decisions/2026-12-07-webkit-e2e-no-longer-runs-on-macos-runners.md`):
   macOS's WebKit is checked by running the e2e step on a Mac (`GATE_STEPS=e2e bash scripts/gate.sh`).
 - **The e2e daemon never reads the whole machine.** `playwright.config.ts` starts it with `TENDB_MONITORS=off`: with
   the real load average, a 3-core macOS runner (or a Mac running other lanes) counts as overloaded five minutes in,
@@ -107,8 +109,8 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   doesn't set its own: a request can reuse a keep-alive socket the daemon closed after its 5 s timeout, and Playwright
   retries only ECONNRESET. A reset on a stale socket means the daemon never read the request, so a write is safe to
   resend too. `route.fetch` has no fixture and passes `maxRetries: 2` itself. `request-retries.test.ts` checks both.
-- **Specs on a worker share its daemon.** `first-run.spec.ts` is the first file of shard 1, so it is one of the
-  first files the workers take and meets a daemon with no project: the first run shows only while the daemon has none. The Board shows the first project by name, so the project it makes,
+- **Specs on a worker share its daemon.** `first-run.spec.ts` is the first spec by name, in a full run and in the
+  first file group, so it is one of the first files the workers take and meets a daemon with no project: the first run shows only while the daemon has none. The Board shows the first project by name, so the project it makes,
   `e2e-first-run`, sorts after `e2e`, which `loop.spec.ts` (through `POST /projects`, before it opens the page) and
   the specs after it open. Every spec adds its own project, and ends with nothing open that a later spec would read:
   Factory lists every project.

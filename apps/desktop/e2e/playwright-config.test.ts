@@ -8,6 +8,8 @@ const WebServer = z.object({
   env: z.record(z.string(), z.string()),
 });
 const LoadedConfig = z.object({
+  testMatch: z.union([z.string(), z.instanceof(RegExp)]),
+  testIgnore: z.union([z.instanceof(RegExp), z.array(z.never())]),
   use: z.object({ baseURL: z.string() }),
   webServer: z.array(WebServer).length(4),
 });
@@ -57,6 +59,7 @@ function portsOf(config: LoadedConfig): { daemon: number; ui: number } {
 
 const held: Server[] = [];
 beforeEach(() => {
+  vi.stubEnv('E2E_FILE_GROUP', undefined);
   vi.stubEnv('E2E_DAEMON_PORT', undefined);
   vi.stubEnv('E2E_UI_PORT', undefined);
   for (const index of [1]) {
@@ -122,5 +125,24 @@ describe('the E2E Playwright config', () => {
   it('rejects a port override that is not a port', async () => {
     vi.stubEnv('E2E_UI_PORT', 'not-a-port');
     await expect(loadConfig()).rejects.toThrow('E2E_UI_PORT');
+  });
+
+  it('runs every spec unless a file group is named, and the two groups are complements', async () => {
+    const all = await loadConfig();
+    expect(all.testMatch).toBe('*.spec.ts');
+    expect(all.testIgnore).toEqual([]);
+    vi.stubEnv('E2E_FILE_GROUP', 'first');
+    const first = await loadConfig();
+    expect(first.testMatch).toBeInstanceOf(RegExp);
+    expect(first.testIgnore).toEqual([]);
+    vi.stubEnv('E2E_FILE_GROUP', 'rest');
+    const rest = await loadConfig();
+    expect(rest.testMatch).toBe('*.spec.ts');
+    expect(rest.testIgnore).toEqual(first.testMatch);
+  });
+
+  it('rejects a file group that is not one', async () => {
+    vi.stubEnv('E2E_FILE_GROUP', 'third');
+    await expect(loadConfig()).rejects.toThrow('E2E_FILE_GROUP');
   });
 });

@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { e2eFileSelection } from './file-groups';
 import {
   DEFAULT_BOOK,
   DESKTOP_DIR,
@@ -19,7 +20,7 @@ const book = process.env['E2E_BOOK'] ?? DEFAULT_BOOK;
 
 export default defineConfig({
   testDir: '.',
-  testMatch: '*.spec.ts',
+  ...e2eFileSelection(process.env),
   fullyParallel: false,
   workers: E2E_WORKERS,
   retries: 0,
