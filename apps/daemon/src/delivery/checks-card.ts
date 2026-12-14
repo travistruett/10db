@@ -8,6 +8,7 @@ import {
   type BatchDto,
   type BatchId,
   type FailingCheckDto,
+  type ProjectId,
   type TaskId,
 } from '@10db/contracts';
 import {
@@ -16,6 +17,7 @@ import {
   findOpenByFoldKey,
   getAppSetting,
   getBatch,
+  getWorkstreamRow,
   listWorkstreamPlaces,
   openItemsForWorkstream,
   setAppSetting,
@@ -25,6 +27,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
+import { isChecked } from '../accounts';
 import { checksOfRuns } from '../github';
 import { BATCH_CARD_DETAIL } from './batch-card';
 import { prCardKey, prCards } from './cards';
@@ -71,74 +74,102 @@ export function recordFixChecks(w: WriteContext, fixId: BatchId, names: readonly
 }
 
 /**
- * Whether a queued run of the project's own work can't start: its account is paused, the day's ceiling
- * is reached, or it waits for a claim that no run at work will free.
+ * Whether a queued run of the project's own work can't start for a reason that lasts: its account is
+ * paused, or it waits for a claim that no run at work will free. The daily ceiling is `AtCeiling`.
  */
 export type QueueStalled = (run: Pick<WorkstreamPlace, 'id' | 'projectId'>) => boolean;
 
-function runWorking(db: DbReader, run: WorkstreamPlace, queueStalled: QueueStalled): boolean {
+/** Whether the project is at today's ceiling, which holds the queued runs 10db started itself. */
+export type AtCeiling = (projectId: ProjectId) => boolean;
+
+/** What holds a queued run back, as the daemon's scheduler and accounts say. */
+export interface QueueHolds {
+  readonly queueStalled: QueueStalled;
+  readonly atCeiling: AtCeiling;
+}
+
+/** Whether a fix, or one run of it, is getting on, waits only for the day's ceiling, or has stopped. */
+const Progress = { Working: 'working', Tomorrow: 'tomorrow', Stopped: 'stopped' } as const;
+type Progress = (typeof Progress)[keyof typeof Progress];
+
+function runProgress(db: DbReader, run: WorkstreamPlace, holds: QueueHolds): Progress {
   switch (run.state) {
     case WorkstreamState.Queued:
-      return !queueStalled(run);
+      if (holds.queueStalled(run)) return Progress.Stopped;
+      if (!holds.atCeiling(run.projectId)) return Progress.Working;
+      return isChecked(getWorkstreamRow(db, run.id)) ? Progress.Tomorrow : Progress.Stopped;
     case WorkstreamState.Starting:
     case WorkstreamState.Running:
     case WorkstreamState.Verifying:
-      return true;
+      return Progress.Working;
     case WorkstreamState.Done:
       // A finished run whose work waits on the builder's answer ships nothing until then.
-      return !openItemsForWorkstream(db, run.id).some(
+      return openItemsForWorkstream(db, run.id).some(
         (item) =>
           item.state === InboxState.Open &&
           (item.kind === InboxKind.Review ||
             item.kind === InboxKind.Check ||
             item.kind === InboxKind.Acceptance ||
             item.detail?.[BATCH_CARD_DETAIL] !== undefined),
-      );
+      )
+        ? Progress.Stopped
+        : Progress.Working;
     case WorkstreamState.Held:
     case WorkstreamState.WaitingHuman:
     case WorkstreamState.PausedLimit:
     case WorkstreamState.Failed:
     case WorkstreamState.Cancelled:
-      return false;
+      return Progress.Stopped;
   }
 }
 
-/** Whether the fix batch is still getting its work onto the pull request. */
-function fixWorking(db: DbReader, fix: BatchDto, queueStalled: QueueStalled): boolean {
+/** How far the fix batch is from getting its work onto the pull request. */
+function fixProgress(db: DbReader, fix: BatchDto, holds: QueueHolds): Progress {
   if (
     fix.state !== BatchState.Cutting &&
     fix.state !== BatchState.Open &&
     fix.state !== BatchState.Shipping
   )
-    return false;
+    return Progress.Stopped;
   // A task's latest run says where its work stands; runs come oldest first.
   const latest = new Map<TaskId, WorkstreamPlace>(
     listWorkstreamPlaces(db, { batchId: fix.id }).map((run) => [run.taskId, run]),
   );
-  return latest.size > 0 && [...latest.values()].every((run) => runWorking(db, run, queueStalled));
+  const runs = [...latest.values()].map((run) => runProgress(db, run, holds));
+  if (runs.length === 0 || runs.includes(Progress.Stopped)) return Progress.Stopped;
+  return runs.includes(Progress.Tomorrow) ? Progress.Tomorrow : Progress.Working;
 }
 
 /**
- * The checks of the root's pull request on `head` that 10db is correcting now, each with what owns
- * it: a rerun it waits on (`rerun`), a CI fix of this very head, or another pull request's fix of the
- * same failure that this one waits to take from the base.
+ * The checks of the root's pull request on `head` that 10db is correcting, each with what owns it: a
+ * rerun it waits on (`rerun`), a CI fix of this very head, at work or waiting only for the day's
+ * ceiling, or another pull request's fix of the same failure that this one waits to take from the
+ * base, which the ceiling stops.
  */
-export function repairsOf(input: {
-  readonly db: DbReader;
-  readonly root: BatchDto;
-  readonly head: string | null;
-  readonly rerun: ReadonlySet<string>;
-  readonly queueStalled: QueueStalled;
-  /** The landing line holds the pull request for its turn, which brings the base in. */
-  readonly heldForTurn: boolean;
-}): Map<string, Repair> {
-  const { db, root, head, queueStalled } = input;
+export function repairsOf(
+  input: QueueHolds & {
+    readonly db: DbReader;
+    readonly root: BatchDto;
+    readonly head: string | null;
+    readonly rerun: ReadonlySet<string>;
+    /** The landing line holds the pull request for its turn, which brings the base in. */
+    readonly heldForTurn: boolean;
+  },
+): Map<string, Repair> {
+  const { db, root, head } = input;
   const owned = new Map<string, Repair>();
   for (const name of input.rerun) owned.set(name, { kind: 'rerun' });
   for (const fix of ciFixesOf(db, root)) {
-    if (head === null || fix.ciFixHead !== head || !fixWorking(db, fix, queueStalled)) continue;
-    for (const name of readNames(db, fixChecksKey(fix.id)) ?? [])
-      owned.set(name, { kind: 'fix', title: fix.title });
+    if (head === null || fix.ciFixHead !== head) continue;
+    const progress = fixProgress(db, fix, input);
+    if (progress === Progress.Stopped) continue;
+    const waitsForTomorrow = progress === Progress.Tomorrow;
+    for (const name of readNames(db, fixChecksKey(fix.id)) ?? []) {
+      // A fix at work says more than one of the same check that waits.
+      const other = owned.get(name);
+      if (waitsForTomorrow && other?.kind === 'fix' && !other.waitsForTomorrow) continue;
+      owned.set(name, { kind: 'fix', title: fix.title, waitsForTomorrow });
+    }
   }
   for (const wait of waitingOnFixRecord(getBatch(db, root.id).notices).waits) {
     const lead = findBatch(db, wait.lead);
@@ -151,7 +182,7 @@ export function repairsOf(input: {
           ciFixesOf(db, lead).some(
             (fix) =>
               (readNames(db, fixChecksKey(fix.id)) ?? []).includes(wait.check) &&
-              (fixWorking(db, fix, queueStalled) ||
+              (fixProgress(db, fix, input) === Progress.Working ||
                 // Pushed, and the lead's checks are running with it.
                 (fix.state === BatchState.Shipped &&
                   lead.pr?.checks === PullRequestChecks.Pending)),

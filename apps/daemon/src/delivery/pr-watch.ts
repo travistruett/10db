@@ -57,6 +57,7 @@ import {
   endChecksSpell,
   followChecksCard,
   repairsOf,
+  type AtCeiling,
   type QueueStalled,
 } from './checks-card';
 import { startCiFix } from './ci-fix';
@@ -368,6 +369,11 @@ export function createPrWatch(input: {
    */
   readonly queueStalled?: QueueStalled;
   /**
+   * Whether the project is at today's ceiling: a fix 10db started itself then waits for tomorrow, and
+   * the builder is not asked. Without it no project is.
+   */
+  readonly atCeiling?: AtCeiling;
+  /**
    * How long after its last check a clean pull request with auto-merge on and every required check
    * passed may stay open before 10db merges it itself. Defaults to ten minutes.
    */
@@ -376,6 +382,7 @@ export function createPrWatch(input: {
   const { ctx, clock, budget, afterRound, ciFix, startTask, endFixes, landing, landingLine } =
     input;
   const queueStalled: QueueStalled = input.queueStalled ?? (() => false);
+  const atCeiling: AtCeiling = input.atCeiling ?? (() => false);
   /**
    * Counts the work the watch has started that takes long enough for the shipper to push meanwhile (a
    * merge, a rerun, a job log download, a copy given up). A pull request read before such work is read
@@ -2147,6 +2154,7 @@ export function createPrWatch(input: {
             // By run once GitHub took the rerun, so another run's job of the same name is asked.
             rerun: held.runs === null ? held.names : new Set(),
             queueStalled,
+            atCeiling,
             heldForTurn: heldForTurn(root, read.headSha ?? ''),
           }),
         });
