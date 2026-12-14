@@ -5,6 +5,7 @@ import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { GoalListView, TaskView } from './api-views';
+import { parkedOf } from './parked';
 import { onlyProjectByRef } from './project-ref';
 
 async function read<S extends z.ZodType>(
@@ -72,8 +73,10 @@ function goalText(goal: GoalDto, status: string, tasks: Map<string, TaskView>): 
   for (const id of goal.taskIds) {
     const t = tasks.get(id);
     const deps = t && t.dependsOn.length > 0 ? `  depends on: ${t.dependsOn.join(', ')}` : '';
+    // A last field of its own, so a parked card's ID, status, title and dependencies read as any other's.
+    const parked = t && parkedOf(t) === true ? '\tparked' : '';
     lines.push(
-      `  ${id}\t${t?.boardStatus ?? t?.status ?? 'unknown'}\t${t?.title ?? '(not listed)'}${deps}`,
+      `  ${id}\t${t?.boardStatus ?? t?.status ?? 'unknown'}\t${t?.title ?? '(not listed)'}${deps}${parked}`,
     );
   }
   return lines.join('\n');
