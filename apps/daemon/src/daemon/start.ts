@@ -2163,7 +2163,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
     },
   );
-  // A limit saved in Settings › Capacity wins over `TENDB_GATE_SLOTS`, which wins over one at a time.
+  // A limit saved in Settings › Capacity wins over `TENDB_GATE_SLOTS`, which wins over the default.
   // A second gate starts only beside a light one, with cores to spare and the load under the guard's.
   const gateSlots = createGateSlots(
     savedGateSlots(state.db) ?? limits.gateSlots,
