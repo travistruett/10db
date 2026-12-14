@@ -59,7 +59,8 @@ API.
 - `workstream <id> --wait` has its own `format`: IDs, state, the queue's `wait`, `pausedUntil` and the notice's
   tone and line, from the one single-run read. `WaitRunView` takes no default, so a missing or malformed field
   fails rather than reading as no wait, and every refusal is fixed words. A wait's target is `wait.on` alone,
-  never worked out from a line, a notice or a step. Same on every provider.
+  never worked out from a line, a notice or a step, and its reservation is `wait.claim` alone, which an app that
+  doesn't report it leaves out. Same on every provider.
 - `workstream <id> --implementation` has its own `format`: IDs, state, `hasPlan` and the report's summary, time,
   attempt and `current`, or `report: null`, from the same read and with the same fixed-word refusals as `--wait`.
   Which report is the latest and whether it is current are contracts' `implementationReportFor`, and `hasPlan` is

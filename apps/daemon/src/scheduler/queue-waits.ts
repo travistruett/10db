@@ -1,5 +1,6 @@
 import {
   BatchState,
+  ClaimKind,
   EventType,
   INSTALL_NOW_ENDS_WAIT,
   isTerminal,
@@ -8,6 +9,7 @@ import {
   WorkstreamState,
   type BatchDto,
   type QueueWait,
+  type QueueWaitClaim,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -46,7 +48,7 @@ export type FoundWait = Omit<QueueWait, 'since'>;
 /**
  * What each queued run waits for, as the scheduler's last tick found it. Held in memory: a restart
  * forgets it, and the first tick after finds it again. A wait keeps its `since` while its kind, what it
- * waits on and whether it can end stay the same.
+ * waits on, the claim it names and whether it can end stay the same.
  */
 export interface QueueWaits {
   record(id: WorkstreamId, wait: FoundWait): void;
@@ -114,7 +116,8 @@ export function createQueueWaits(deps: {
       before?.kind === wait.kind &&
       before.endless === wait.endless &&
       before.on?.taskId === wait.on?.taskId &&
-      before.on?.workstreamId === wait.on?.workstreamId;
+      before.on?.workstreamId === wait.on?.workstreamId &&
+      sameClaim(before.claim, wait.claim);
     const since = same ? before.since : deps.clock.now().toISOString();
     return { wait: { ...wait, since }, changed: !same || before.line !== wait.line };
   }
@@ -206,6 +209,12 @@ export function createQueueWaits(deps: {
       });
     },
   };
+}
+
+function sameClaim(a: QueueWaitClaim | undefined, b: QueueWaitClaim | undefined): boolean {
+  const name = (claim: QueueWaitClaim | undefined) =>
+    claim === undefined || claim.kind === ClaimKind.Folder ? undefined : claim.name;
+  return a?.kind === b?.kind && name(a) === name(b);
 }
 
 function fit(line: string): string {
@@ -424,9 +433,9 @@ export const queueWait = {
    * which can end; a finished holder, or a failed one with no card, never frees it by itself.
    */
   claim: (input: {
+    readonly kind: ClaimKind;
+    /** The claim's name; the folder's is never shown. */
     readonly name: string;
-    /** The claim is the project's folder, which has no name to show. */
-    readonly folder?: boolean;
     readonly holderTitle: string;
     readonly holder: { readonly taskId: TaskId; readonly workstreamId: WorkstreamId };
     readonly holderState: WorkstreamState;
@@ -437,34 +446,40 @@ export const queueWait = {
     /** The finished holder is still to be parked: its claims go once its work is out of Your folder. */
     readonly parkOwed?: boolean;
   }): FoundWait => {
+    const folder = input.kind === ClaimKind.Folder;
+    const on = {
+      kind: QueueWaitKind.Claim,
+      on: input.holder,
+      claim:
+        input.kind === ClaimKind.Folder
+          ? { kind: input.kind }
+          : { kind: input.kind, name: input.name },
+    };
     if (input.parkHeld !== undefined && input.parkHeld !== null)
       return {
-        kind: QueueWaitKind.Claim,
+        ...on,
         line: `for ${input.holderTitle}, whose work can't leave Your folder: ${input.parkHeld}`,
         endless: false,
-        on: input.holder,
       };
     const onCard = input.holderState === WorkstreamState.Failed && input.card !== null;
-    const name = input.folder === true ? 'Your Folder' : input.name;
+    const name = folder ? 'Your Folder' : input.name;
     if (input.parkOwed === true && !onCard)
       return {
-        kind: QueueWaitKind.Claim,
+        ...on,
         line: `for ${name}, still held by ${input.holderTitle}, whose work 10db is moving out of Your Folder`,
         endless: false,
-        on: input.holder,
       };
     const ended = isTerminal(input.holderState) && !onCard;
     return {
-      kind: QueueWaitKind.Claim,
+      ...on,
       line: onCard
         ? `for ${name}, still held by ${failedHolderWords(input.holderTitle, input.card)}`
         : ended
           ? `for ${name}, still held by ${input.holderTitle}, which has finished`
-          : input.folder === true
+          : folder
             ? `for ${input.holderTitle} in Your Folder`
             : `for ${input.holderTitle} to finish with ${input.name}`,
       endless: ended,
-      on: input.holder,
     };
   },
   /** 10db reached its daily limit in the project; this run it started itself starts tomorrow or on Carry On Today. */

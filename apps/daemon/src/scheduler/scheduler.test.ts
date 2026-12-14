@@ -8,6 +8,7 @@ import {
   ConversationState,
   DecisionRule,
   mintId,
+  QUEUE_WAIT_LINE_MAX,
   type AccountId,
   type BatchId,
   type BatchState,
@@ -59,6 +60,10 @@ import {
   holdForMerge,
   transitionBatch,
   transitionWorkstream,
+  type ClaimRequest,
+  FOLDER_CLAIM,
+  listEventsAfter,
+  patchTask,
   type Store,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
@@ -593,6 +598,78 @@ describe('scheduler', () => {
     moveWorkstream(busy.workstream.id, 'FAILED');
     expect(await s.tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([third.workstream.id]);
+  });
+
+  // Value: protects=a claim wait names the exact reservation, and its time is that reservation's;
+  // fails_when=the claim is dropped, or one holder's switch to another claim keeps the old time;
+  // why_new=claims (core): an agent waits on what this says; no_claim=other waits keep their times.
+  it('names the claim a run waits on, and times each claim of one holder on its own', async () => {
+    // Names that differ only past a wait line's end, so the line can't tell them apart.
+    const long = (end: string) => `${'x'.repeat(QUEUE_WAIT_LINE_MAX)}-${end}`;
+    const [areaName, hazardName] = [long('api'), long('migrations')];
+    const project = seedProject(store, {
+      maxLanes: 4,
+      areas: [
+        { name: areaName, globs: ['src/api/**'] },
+        { name: 'ui', globs: ['src/ui/**'] },
+      ],
+      hazards: [{ name: hazardName, globs: ['db/**'], commands: [], scope: 'project' }],
+    });
+    const holder = add(project, ['ui']);
+    moveWorkstream(holder.workstream.id, 'STARTING');
+    const retitle = (title: string) =>
+      state.write((ctx) => patchTask(ctx, holder.task.id, { title }));
+    const hold = (request: ClaimRequest) => {
+      state.write((ctx) => {
+        releaseClaims(ctx, holder.workstream.id);
+        acquireClaims(ctx, {
+          projectId: project.id,
+          workstreamId: holder.workstream.id,
+          requests: [request],
+          leaseExpiresAt: new Date(clock.now().getTime() + 3_600_000).toISOString(),
+        });
+      });
+    };
+    const waiting = add(project, [areaName, hazardName]).workstream.id;
+    const waits = createQueueWaits({ state, clock });
+    const s = scheduler({ global: 4 }, new Set(), undefined, waits);
+    const found = async () => {
+      clock.advance(60_000);
+      await s.tick();
+      return waits.get(waiting);
+    };
+
+    retitle('Schema');
+    hold({ kind: 'area', name: areaName });
+    const area = await found();
+    expect(area).toMatchObject({
+      kind: 'claim',
+      claim: { kind: 'area', name: areaName },
+      on: { workstreamId: holder.workstream.id },
+    });
+
+    retitle('Tables');
+    const retitled = await found();
+    expect(retitled?.line).not.toBe(area?.line);
+    expect(retitled?.since).toBe(area?.since);
+
+    hold({ kind: 'hazard', name: hazardName });
+    const hazard = await found();
+    expect(hazard?.claim).toEqual({ kind: 'hazard', name: hazardName });
+    expect(hazard?.line).toBe(retitled?.line);
+    expect(hazard?.since).toBe(clock.now().toISOString());
+    const sent = listEventsAfter(store.db, 0, 1000).filter(
+      (event) => event.type === 'workstream.wait_changed' && event.entityId === waiting,
+    );
+    expect(sent.at(-1)?.data['wait']).toEqual(hazard);
+
+    // The folder has no name of the project's to show.
+    hold(FOLDER_CLAIM);
+    expect((await found())?.claim).toEqual({ kind: 'folder' });
+
+    state.write((ctx) => releaseClaims(ctx, holder.workstream.id));
+    expect(await found()).toBeUndefined();
+    expect(launched.map((l) => l.id)).toEqual([waiting]);
   });
 
   it('leaves PAUSED_LIMIT work alone while its account is paused', async () => {

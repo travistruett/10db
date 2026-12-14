@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TaskId, WorkstreamId } from './ids';
+import { ClaimKind } from './states';
 
 const Timestamp = z.iso.datetime();
 
@@ -47,10 +48,21 @@ export type QueueWaitKind = (typeof QueueWaitKind)[keyof typeof QueueWaitKind];
 export const QUEUE_WAIT_LINE_MAX = 300;
 
 /**
+ * The reservation a `claim` wait is on: an area or hazard by the name the project gives it, or the
+ * project's folder, which has no name to show.
+ */
+export const QueueWaitClaim = z.discriminatedUnion('kind', [
+  z.object({ kind: z.enum([ClaimKind.Area, ClaimKind.Hazard]), name: z.string().min(1) }),
+  z.object({ kind: z.literal(ClaimKind.Folder) }),
+]);
+export type QueueWaitClaim = z.infer<typeof QueueWaitClaim>;
+
+/**
  * What a queued run waits for, in plain words, as the scheduler last found it. `endless` says the wait
  * can never end by itself (a dependency that failed or was cancelled, a copy waiting for its own
  * member, a claim held by a finished run, a batch that is over). `on` names the run or task it waits
- * on, when there is one. `since` is when the scheduler first found this same wait.
+ * on, when there is one. `claim` is absent on any other wait, and from a daemon that does not report
+ * it. `since` is when the scheduler first found this same wait.
  */
 export const QueueWait = z.object({
   kind: z.enum(QueueWaitKind),
@@ -58,5 +70,6 @@ export const QueueWait = z.object({
   endless: z.boolean(),
   since: Timestamp,
   on: z.object({ taskId: TaskId, workstreamId: WorkstreamId.nullable() }).nullable(),
+  claim: QueueWaitClaim.exactOptional(),
 });
 export type QueueWait = z.infer<typeof QueueWait>;

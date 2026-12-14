@@ -702,8 +702,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   ): FoundWait {
     const holder = reads.holder(conflict.heldBy);
     return queueWait.claim({
+      kind: conflict.kind,
       name: conflict.name,
-      folder: conflict.kind === ClaimKind.Folder,
       holderTitle: holder.title,
       holder: { taskId: holder.taskId, workstreamId: holder.workstreamId },
       holderState: holder.state,
