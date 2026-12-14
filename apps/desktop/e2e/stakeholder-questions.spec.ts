@@ -124,6 +124,15 @@ test('routes a question to someone outside Slack from its card, and the table sh
   await expect(page.getByRole('switch', { name: 'Open at Login' })).toHaveCount(0);
   // The heading, not the FileVault line under it, which says "after a restart" on a Mac with FileVault on.
   await expect(page.getByRole('heading', { name: 'After a Restart or a Power Cut' })).toBeVisible();
+  // Always-On Host lists what is left: the fake Tailscale is not shared, and a browser can't read Open at Login,
+  // so it is never Ready here. Its GitHub and disk rows follow the runner, so they are not checked.
+  const host = page.getByRole('group', { name: 'Always-On Host' });
+  await expect(host.getByText(/things? left/)).toBeVisible();
+  await expect(host.getByText('Ready to host all day')).toHaveCount(0);
+  await expect(host.locator('[data-check]', { hasText: 'Shared on your tailnet' })).toHaveAttribute(
+    'data-check',
+    'fail',
+  );
   // Mantine draws the switch's track over its input, so the click goes to the switch's own box, which holds
   // both. A forced click on the input skips the wait for it to stop moving, and the cards above are still
   // filling in, so it can land where the switch no longer is.
