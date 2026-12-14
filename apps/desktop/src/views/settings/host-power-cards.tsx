@@ -160,7 +160,9 @@ function FileVaultRow({ facts }: { readonly facts: PowerFactsDto | undefined }) 
             <Text size="xs" c="dimmed">
               FileVault on keeps the disk encrypted and needs your password after every restart: at
               the Mac, or over SSH if Remote Login is on (macOS 26 or later). Screen Sharing works
-              only once the disk is unlocked; sign in with it then to start 10db.
+              only once the disk is unlocked; sign in with it then to start 10db. Until someone has
+              signed in to macOS, the Tailscale app isn&apos;t connected, so SSH and Screen Sharing
+              work only from the same local network.
             </Text>
             <Text size="xs" c="dimmed">
               FileVault off allows automatic login and leaves the disk readable to whoever holds the

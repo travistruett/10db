@@ -23,7 +23,8 @@ between two 10db installs: each Mac keeps its own database, and the laptop then 
 6. **Know what a power cut does.** With FileVault on, after a restart the new Mac waits at the macOS login
    screen, and 10db stays down until someone signs in. FileVault on keeps the disk encrypted and needs your
    password after every restart: at the Mac, or over SSH if Remote Login is on (macOS 26 or later). Screen
-   Sharing works only once the disk is unlocked; sign in with it then to start 10db. FileVault off allows
-   automatic login and leaves the disk readable to whoever holds the Mac. Remote Access shows which this Mac has,
-   and whether it restarts by itself when the power comes back; turning that on is one command it shows, run once
-   in Terminal.
+   Sharing works only once the disk is unlocked; sign in with it then to start 10db. Until someone has signed
+   in to macOS, the Tailscale app isn't connected, so SSH and Screen Sharing work only from the same local
+   network. FileVault off allows automatic login and leaves the disk readable to whoever holds the Mac. Remote
+   Access shows which this Mac has, and whether it restarts by itself when the power comes back; turning that on
+   is one command it shows, run once in Terminal.
