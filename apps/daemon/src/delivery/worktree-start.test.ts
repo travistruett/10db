@@ -131,11 +131,12 @@ describe('starting in worktree mode', () => {
     expect(h.cards()).toEqual([]);
   });
 
-  it('a second start of a task whose cut is in flight is refused as already running', async () => {
+  it('a second start during the cut names the existing queued run', async () => {
     const alpha = h.addTask('Alpha');
-    h.starter.startTask(alpha.id);
+    const batch = h.starter.startTask(alpha.id);
+    const run = h.only(listWorkstreams(h.store.db, { batchId: batch.id }));
     expect(() => h.starter.startTask(alpha.id)).toThrow(ConflictError);
-    expect(() => h.starter.startTask(alpha.id)).toThrow(/already running/);
+    expect(() => h.starter.startTask(alpha.id)).toThrow(`already queued (run ${run.id})`);
     await h.jobs.idle();
     expect(listBatches(h.store.db)).toHaveLength(1);
   });

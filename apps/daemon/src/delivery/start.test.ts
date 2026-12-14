@@ -531,7 +531,7 @@ describe('dependencies', () => {
 });
 
 describe('refusals in the request', () => {
-  it("refuses a local project, a parked task before it cuts a branch, a task already running, a batchId of another project's batch and a task of another project", async () => {
+  it("refuses a local project, a parked task before it cuts a branch, a queued task, a batchId of another project's batch and a task of another project", async () => {
     const local = seedProject(h.store, { repoPath: `${h.repo}-local` });
     expect(() =>
       h.starter.startBatch(local.id, { title: 'x', taskIds: [h.addTask('Local').id] }),
@@ -549,7 +549,7 @@ describe('refusals in the request', () => {
 
     const alpha = h.addTask('Alpha');
     await started('Greetings', alpha);
-    expect(() => h.starter.startTask(alpha.id)).toThrow(/already running/);
+    expect(() => h.starter.startTask(alpha.id)).toThrow(/already queued/);
 
     const elsewhere = seedProject(h.store, {
       repoPath: `${h.repo}-other`,

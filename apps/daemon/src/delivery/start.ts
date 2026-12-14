@@ -1186,8 +1186,15 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       latest &&
       ACTIVE_STATES.includes(latest.state) &&
       !(latest.id === carrying && latest.state === WorkstreamState.Held)
-    )
-      throw new ConflictError(`Task ${task.title} is already running`);
+    ) {
+      const state =
+        latest.state === WorkstreamState.WaitingHuman
+          ? 'waiting for an answer'
+          : latest.state === WorkstreamState.PausedLimit
+            ? 'paused at a limit'
+            : latest.state.toLowerCase();
+      throw new ConflictError(`Task ${task.title} is already ${state} (run ${latest.id}).`);
+    }
     // Checked here too, before the cut, so a pass task never leaves a fresh branch checked out.
     const pass = passHoldingTask(db, task);
     if (pass)
