@@ -69,6 +69,7 @@ export const ReportDto = z.object({
   watchpoints: z.array(ReportWatchpointGroup),
   assumptions: z.array(NightReportAssumption),
   skipped: z.array(NightReportCardLine),
+  settingsChanged: z.array(NightReportCardLine),
   accounts: z.array(NightReportAccountUse),
 });
 export type ReportDto = z.infer<typeof ReportDto>;

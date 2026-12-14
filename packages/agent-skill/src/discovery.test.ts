@@ -464,6 +464,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
       decisionsNeeded: [{ project: other, title: other }],
       setupHealth: [],
       skipped: [],
+      settingsChanged: [],
       accounts: [],
       reviewRounds: { tasks: 0, rows: [], raised: [] },
       constraint: `${other} is at its cap`,
