@@ -61,7 +61,18 @@ function kept<T extends { cleanup(): void }>(made: T): T {
   return made;
 }
 
-/** A daemon on `dataDir`, as one Mac runs it: its own worktree folder, and a count of restart asks. */
+/** A Mac keeps one worktree folder across its restarts, so each data dir has one. */
+const worktreeBases = new Map<string, string>();
+
+function worktreeBase(dataDir: string): string {
+  const known = worktreeBases.get(dataDir);
+  if (known !== undefined) return known;
+  const made = kept(tempDir('export-worktrees')).path;
+  worktreeBases.set(dataDir, made);
+  return made;
+}
+
+/** A daemon on `dataDir`, as one Mac runs it: its worktree folder, and a count of restart asks. */
 async function mac(dataDir: string, extra: { gh?: FakeGh; gitConfig?: string } = {}) {
   const restarts: number[] = [];
   const daemon = await startDaemonWithProfiles({
@@ -72,7 +83,7 @@ async function mac(dataDir: string, extra: { gh?: FakeGh; gitConfig?: string } =
     logLevel: 'warn',
     caffeinate: () => null,
     watch: false,
-    worktreeRoot: kept(tempDir('export-worktrees')).path,
+    worktreeRoot: worktreeBase(dataDir),
     onRestartRequested: () => {
       restarts.push(1);
     },

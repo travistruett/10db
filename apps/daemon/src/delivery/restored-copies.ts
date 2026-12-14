@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   BatchState,
   WorkstreamState,
@@ -142,8 +142,6 @@ async function remake(deps: RemakeDeps, batchId: BatchId, signal: AbortSignal): 
     const batch = getBatch(ctx.state.db, batchId);
     await remakeBranch(ctx, batch, getProject(ctx.state.db, batch.projectId).repoPath);
     if (batch.state === BatchState.Failed || batch.worktreePath === null) return;
-    // This Mac may never have made a copy: the folders one goes in are made before it is looked for.
-    mkdirSync(dirname(batch.worktreePath), { recursive: true, mode: 0o700 });
     const whole = await ensureWorktreeWhole(ctx, getBatch(ctx.state.db, batchId), signal);
     if (whole !== 'refused' && batch.state === BatchState.Shipping) deps.shipper.resume(batchId);
   } finally {
