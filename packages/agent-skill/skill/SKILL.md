@@ -445,7 +445,11 @@ instead of guessing.
   `wait` is what 10db's queue last recorded, and `wait.on` is the only thing that names what it waits on: run
   `workstream <on.workstreamId> --wait`, or, when `on.workstreamId` is null, `task <on.taskId> --progress` (its
   `workstreamId` is that task's latest run, and null before the first). `on: null` names no target, as when the
-  run waits for a free lane: don't pick one from `line`. `wait: null` means none is recorded, not that the run
+  run waits for a free lane: don't pick one from `line`. A `claim` wait also has `wait.claim`, the reservation
+  held: `{ "kind": "area", "name": "…" }` or `{ "kind": "hazard", "name": "…" }`, by the project's own name for
+  it, or `{ "kind": "folder" }` with no name. An area and a hazard can share a name, so go by `kind` too.
+  Without `wait.claim`, the claim is unknown: don't pick one from `line` or the project's commands.
+  `wait: null` means none is recorded, not that the run
   can start or is moving. `endless: true` means the wait can't end by itself: tell the user. `notice` is a
   separate message with a `tone` (`info` or `warning`), never a wait. A `QUEUED` run may still have a step marked
   running, so go by `state`. A read is a snapshot: it is never a reason to retry, cancel or grant a permission.
