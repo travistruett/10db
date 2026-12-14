@@ -9,6 +9,7 @@ import { useDesktopSync } from '../desktop/sync';
 import { useRenderMode } from '../screens/render-context';
 import { RenderLayout } from '../screens/render-layout';
 import { ScreenRenderHost } from '../screens/screen-render-host';
+import { useReloadAfterRestore } from '../views/data-transfer/reload-after-restore';
 import { FirstRun } from '../views/first-run/first-run';
 import { usePreviewPicks } from '../views/workbench/use-preview-picks';
 import { AppFrame } from './app-frame';
@@ -25,6 +26,7 @@ function FullLayout() {
   useNewSessionKey();
   usePreviewPicks();
   usePreviewBeat();
+  useReloadAfterRestore();
   const status = useDaemonStatus();
   const { projects, select } = useSelectedProject();
   const navigate = useNavigate();

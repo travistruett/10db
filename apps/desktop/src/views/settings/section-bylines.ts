@@ -46,7 +46,7 @@ export const SECTION_BYLINES: Readonly<Partial<Record<SettingsSectionKey, string
     'The Mac this window shows: this one, or another 10db you paired with.',
   [SettingsSectionKey.Radar]:
     'How topics run on their schedule, what a run may spend, and the web each account has.',
-  [SettingsSectionKey.Backups]: "A copy of 10db's nightly backup and your notes, off this Mac.",
+  [SettingsSectionKey.Backups]: "Copies of 10db's data off this Mac, and an export to move it.",
   [SettingsSectionKey.Capacity]: 'How much this Mac runs at once, and the disk it keeps free.',
   [SettingsSectionKey.Updates]: 'How 10db and the agents it runs stay up to date.',
   [SettingsSectionKey.AgentSkill]:
