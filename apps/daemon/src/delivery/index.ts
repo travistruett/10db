@@ -64,7 +64,6 @@ export {
 } from './context';
 export { createDeliveryJobs, jobKey, JobQueue, type DeliveryJobs } from './jobs';
 export {
-  copiesToRemake,
   noteCopiesToRemake,
   remakeRestoredCopies,
   repoThere,

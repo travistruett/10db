@@ -43,7 +43,7 @@ const LIVE: readonly BatchState[] = [
 ];
 
 /** The batches still waiting for a worktree; a value 10db can't read names none. */
-export function copiesToRemake(db: DbReader): ReadonlySet<string> {
+function copiesToRemake(db: DbReader): ReadonlySet<string> {
   const stored = CopiesToRemake.safeParse(getAppSetting(db, COPIES_TO_REMAKE_KEY));
   return new Set(stored.success ? stored.data.batchIds : []);
 }
