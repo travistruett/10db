@@ -113,6 +113,7 @@ describe('task --board', () => {
       status: 'open',
       boardStatus: 'blocked',
       settled: false,
+      parked: false,
       attachmentCount: 3,
       prerequisiteDepth: 2,
       linearUnlinked: true,
@@ -123,22 +124,30 @@ describe('task --board', () => {
         until: AT,
       },
     });
-    expect(await view([live()])).toEqual({
+    const ready = {
       ...head,
       status: 'open',
       boardStatus: 'ready',
       settled: false,
+      parked: false,
       attachmentCount: 0,
       prerequisiteDepth: null,
       linearUnlinked: false,
       lastRecordedLinearHold: null,
       blocked: null,
+    };
+    expect(await view([live()])).toEqual(ready);
+    // The same ready task in a column: only `parked` differs, and the column's ID is not printed.
+    expect(await view([live({ boardColumnId: mintId('BoardColumn') })])).toEqual({
+      ...ready,
+      parked: true,
     });
     expect(await view([settled])).toEqual({
       ...head,
       status: 'done',
       boardStatus: 'done',
       settled: true,
+      parked: null,
       attachmentCount: null,
       prerequisiteDepth: null,
       linearUnlinked: null,
@@ -176,6 +185,8 @@ describe('task --board', () => {
       { rows: [{ ...settled, status: 'open' }] },
       { rows: [live({ boardStatus: PRIVATE })] },
       { rows: [live({ attachmentCount: 0 })] },
+      // A live row that names no column at all does not read as not parked.
+      { rows: [live({ boardColumnId: undefined })] },
       { rows: { [PRIVATE]: true } },
       { failure: { path: 'task', status: 404, body: PRIVATE } },
       { failure: { path: 'task', status: 200, body: PRIVATE } },

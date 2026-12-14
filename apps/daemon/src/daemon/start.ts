@@ -438,6 +438,7 @@ import {
   applyPrecedentConflictAnswer,
   applyRuleAsksAnswer,
   applySignInSetupChoice,
+  addKeepOffToOpenHookCards,
   cannotSignInCard,
   clearPictureSignInCard,
   createAutoCeilingAnswers,
@@ -4078,6 +4079,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   appStart = appStartNow;
   // The card an earlier build raised for a failed picture sign-in has a fold key nothing closes now.
   for (const old of listOpenByFoldKeyPrefix(state.db, 'pictures-sign-in:')) inbox.withdraw(old.id);
+  // A hook card stores its answers, so an open one raised without Keep Off gains it here.
+  addKeepOffToOpenHookCards(state, (projectId, error) => {
+    logger.warn({ projectId, err: error }, 'could not add Keep Off to the open hook card');
+  });
   pictures = startPictures({
     appRuntime: copyAppRuntime,
     changedFiles: (taskId) => taskChangedFiles({ db: state.db, git }, taskId),

@@ -866,6 +866,22 @@ function repositoryOf(link: string): string {
 }
 
 /**
+ * The checks whose link is of one of these Actions runs in the pull request's repository. A link to
+ * anywhere else, or one that names no run, is of none of them.
+ */
+export function checksOfRuns(
+  checks: readonly FailingCheckDto[],
+  prUrl: string,
+  runs: ReadonlySet<string>,
+): FailingCheckDto[] {
+  const repository = repositoryOf(prUrl);
+  return checks.filter(({ url }) => {
+    const { runId } = jobIdsOfLink(url);
+    return url !== null && runId !== null && runs.has(runId) && repositoryOf(url) === repository;
+  });
+}
+
+/**
  * The failed Actions jobs of a head whose own workflow run still has a job at work, so the run has
  * not given its result. Only a link into the pull request's repository says which run a job is of.
  */

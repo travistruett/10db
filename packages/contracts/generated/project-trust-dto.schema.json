@@ -331,6 +331,38 @@
           "summary"
         ]
       }
+    },
+    "keptOffHooks": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "event": {
+            "type": "string"
+          },
+          "matcher": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "approved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hash",
+          "event",
+          "matcher",
+          "summary",
+          "approved"
+        ]
+      }
     }
   },
   "required": [

@@ -10,7 +10,7 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox, useInbox } from '../daemon/queries';
 import { cardAnswer, recommended } from '../views/inbox/card-answer';
-import { hookReview } from '../views/inbox/hook-approval';
+import { hookReview, KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from '../views/inbox/hook-approval';
 import { InboxCard } from '../views/inbox/inbox-card';
 import { AskCard } from './ask-card';
 import { defaultRecording } from '../views/inbox/record-decision';
@@ -79,6 +79,11 @@ function Request({
     if (answer.isPending) return;
     if (choice === null || !item.options.some((o) => o.label === choice)) {
       patch({ error: 'Choose an option first.' });
+      return;
+    }
+    // ⌘↩ reaches here past the disabled Send Answer.
+    if (keepOffNeedsPick(item, choice)) {
+      patch({ error: KEEP_OFF_NEEDS_PICK });
       return;
     }
     answer.mutate(

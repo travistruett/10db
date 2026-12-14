@@ -166,6 +166,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     projectTrust: none,
     setProjectTrust: none,
     revokeProjectHook: none,
+    askAgainHook: none,
     liveSystems: none,
     setLiveSystems: none,
     liveSystemProposals: none,

@@ -32,7 +32,10 @@ import type { Judge } from '../judge';
 import {
   approveMcpServer,
   appTrustSwitches,
+  askAgainHook,
+  AskAgainOutcome,
   hookApprovals,
+  keptOffHooks,
   mcpApprovals,
   projectTrustOverrides,
   revokeHook,
@@ -74,6 +77,7 @@ export type TrustServices = Pick<
   | 'projectTrust'
   | 'setProjectTrust'
   | 'revokeProjectHook'
+  | 'askAgainHook'
   | 'liveSystems'
   | 'setLiveSystems'
   | 'trustGrants'
@@ -394,6 +398,18 @@ export function createTrustServices(deps: {
     const { repoPath } = getProject(db, projectId);
     const connectors = connectorNames(projectId);
     const effective = trustSwitchesFor(db, projectId, onInvalid);
+    const approved = hookApprovals(db, projectId, (stored) => {
+      deps.log.warn(
+        { projectId, stored },
+        'the stored hook approvals are not a shape 10db reads, so none holds',
+      );
+    });
+    const keptOff = keptOffHooks(db, projectId, (stored) => {
+      deps.log.warn(
+        { projectId, stored },
+        'the stored kept-off hooks are not a shape 10db reads, so their sessions ask again',
+      );
+    });
     return {
       overrides: projectTrustOverrides(db, projectId, onInvalid),
       effective,
@@ -402,14 +418,12 @@ export function createTrustServices(deps: {
       connectors,
       connectorsOffInClaude: offInClaude(projectId, connectors ?? []),
       connectorsOffByRepo: connectorAccount(projectId) !== null && repoTurnsConnectorsOff(repoPath),
-      approvedHooks: [
-        ...hookApprovals(db, projectId, (stored) => {
-          deps.log.warn(
-            { projectId, stored },
-            'the stored hook approvals are not a shape 10db reads, so none holds',
-          );
-        }),
-      ].map(([hash, hook]) => ({ hash, ...hook })),
+      approvedHooks: [...approved].map(([hash, hook]) => ({ hash, ...hook })),
+      keptOffHooks: [...keptOff].map(([hash, hook]) => ({
+        hash,
+        ...hook,
+        approved: approved.has(hash),
+      })),
     };
   };
 
@@ -484,6 +498,20 @@ export function createTrustServices(deps: {
       const revoked = deps.state.write((ctx) => revokeHook(ctx, projectId, hash));
       if (!revoked) throw new NotFoundError('approved hook', hash);
       return projectTrust(projectId);
+    },
+    async askAgainHook(projectId, hash) {
+      getProject(db, projectId);
+      const outcome = deps.state.write((ctx) => askAgainHook(ctx, projectId, hash));
+      switch (outcome) {
+        case AskAgainOutcome.Missing:
+          throw new NotFoundError('kept-off hook', hash);
+        case AskAgainOutcome.Approved:
+          throw new ConflictError(
+            "This hook is approved too. Remove the hook's approval first, then Ask Again.",
+          );
+        case AskAgainOutcome.Removed:
+          return projectTrust(projectId);
+      }
     },
     liveSystems,
     setLiveSystems(projectId, input) {

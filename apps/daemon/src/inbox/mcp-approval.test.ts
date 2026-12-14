@@ -1,20 +1,34 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
+  Answerer,
   BuilderOwns,
   HOOK_APPROVAL_DETAIL,
   HookApprovalChoice,
   HookApprovalDetail,
   type HookReview,
+  InboxAnswerRefused,
+  InboxState,
   InvalidError,
   MCP_APPROVAL_DETAIL,
   type McpServerReview,
   type ProjectId,
 } from '@10db/contracts';
-import { createTestStore, getMcpApproval, seedProject, type Store } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  createTestStore,
+  getInboxItem,
+  getMcpApproval,
+  seedProject,
+  type Store,
+  updateInboxItem,
+} from '@10db/db';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { createEventBus, createStateStore } from '../events';
-import { acknowledgedHooks, hookApprovals } from '../permissions';
+import { acknowledgedHooks, hookApprovals, keepHooksOff, keptOffHooks } from '../permissions';
+import { readProjectHooks } from '../sessions';
 import { decidedByBuilder } from './card-tier';
-import { requestHookApproval } from './hook-approval';
+import { addKeepOffToOpenHookCards, requestHookApproval } from './hook-approval';
 import { requestMcpApproval } from './mcp-approval';
 import { createInboxService, type InboxService } from './service';
 
@@ -494,5 +508,109 @@ describe('the hook approval card', () => {
     inbox.answer(again.id, { choice: HookApprovalChoice.AllowSelected, picks: [] });
     expect(told(mixed.id)).toEqual([formatter.hash]);
     expect(approvedHashes(mixed.id)).toEqual([]);
+  });
+
+  it("keeps off only hooks the card asks about now, is the builder's alone, and is never approved", () => {
+    const keptOff = (projectId: ProjectId): string[] => [
+      ...keptOffHooks(store.db, projectId).keys(),
+    ];
+    const project = seedProject(store);
+    const owned = hook(9, { event: 'PreToolUse', owned: true });
+    const card = requestHookApproval(inbox, project.id, [hook(1), hook(2)], [owned]);
+    const keepOff = (picks: string[], answerer?: Answerer) =>
+      inbox.answer(card.id, { choice: HookApprovalChoice.KeepOff, picks }, answerer);
+    expect(() => keepOff([])).toThrow(InvalidError);
+    expect(() => keepOff([hook(5).hash])).toThrow(InvalidError);
+    expect(() => keepOff([owned.hash])).toThrow(InvalidError);
+    expect(() => keepOff([hook(1).hash, hook(1).hash])).toThrow(InvalidError);
+    expect(() => keepOff([hook(1).hash], Answerer.Agent)).toThrow(InboxAnswerRefused);
+    // The card is rewritten in place once hook 1 changes into hook 3: a pick made before names neither.
+    requestHookApproval(inbox, project.id, [hook(3), hook(2)], [owned]);
+    expect(() => keepOff([hook(1).hash])).toThrow(InvalidError);
+    expect(keptOff(project.id)).toEqual([]);
+    expect(getInboxItem(store.db, card.id).state).toBe(InboxState.Open);
+
+    keepOff([hook(3).hash]);
+    expect(keptOff(project.id)).toEqual([hook(3).hash]);
+    expect(keptOffHooks(store.db, project.id).get(hook(3).hash)?.summary).toBe('echo 3');
+    expect(approvedHashes(project.id)).toEqual([]);
+    // Keeping a hook off tells nothing of the ones the guard owns.
+    expect([...acknowledgedHooks(store.db, project.id)]).toEqual([]);
+
+    // A card that still lists the kept-off hook can't approve it.
+    const later = requestHookApproval(inbox, project.id, [hook(3), hook(2)], []);
+    inbox.answer(later.id, { choice: HookApprovalChoice.AllowAll });
+    expect(approvedHashes(project.id)).toEqual([hook(2).hash]);
+    expect(keptOff(project.id)).toEqual([hook(3).hash]);
+  });
+
+  it('adds Keep Off in place to an open card from before it, and only while the card still matches', () => {
+    const root = mkdtempSync(join(tmpdir(), 'hook-card-'));
+    onTestFinished(() => {
+      rmSync(root, { recursive: true, force: true });
+    });
+    let made = 0;
+    const settings = (checkout: string, command: string): void => {
+      const run = (text: string) => [{ hooks: [{ type: 'command', command: text }] }];
+      const hooks = { Stop: run(command), PreToolUse: run('echo guard') };
+      writeFileSync(join(checkout, '.claude', 'settings.json'), JSON.stringify({ hooks }));
+    };
+    /** A project with a real checkout, and its card as stored with three answers. */
+    const legacyCard = () => {
+      const checkout = join(root, String((made += 1)));
+      mkdirSync(join(checkout, '.claude'), { recursive: true });
+      settings(checkout, 'echo 1');
+      const project = seedProject(store, { repoPath: checkout });
+      const [runnable, guard] = readProjectHooks(checkout).hooks.map((h) => h.review);
+      if (runnable === undefined || guard === undefined) throw new Error('two hooks expected');
+      const card = requestHookApproval(inbox, project.id, [runnable], [guard]);
+      store.write((ctx) => updateInboxItem(ctx, card.id, { options: card.options.slice(0, 3) }));
+      const before = getInboxItem(store.db, card.id);
+      return { checkout, project, card: before, hash: runnable.hash };
+    };
+    const eligible = legacyCard();
+    const changed = legacyCard();
+    settings(changed.checkout, 'echo 2');
+    const unreadable = legacyCard();
+    writeFileSync(join(unreadable.checkout, '.claude', 'settings.json'), '{');
+    const gone = legacyCard();
+    rmSync(gone.checkout, { recursive: true });
+    const decided = legacyCard();
+    store.write((ctx) => {
+      keepHooksOff(ctx, decided.project.id, [hook(1, { hash: decided.hash })]);
+    });
+    const closed = legacyCard();
+    inbox.answer(closed.card.id, { choice: HookApprovalChoice.NotNow });
+    const untouched = [changed, unreadable, gone, decided, closed].map(({ card }) =>
+      getInboxItem(store.db, card.id),
+    );
+
+    const state = createStateStore(store, createEventBus());
+    addKeepOffToOpenHookCards(state);
+    const upgraded = getInboxItem(store.db, eligible.card.id);
+    expect(upgraded.options.map((o) => o.label)).toEqual([
+      HookApprovalChoice.AllowAll,
+      HookApprovalChoice.AllowSelected,
+      HookApprovalChoice.NotNow,
+      HookApprovalChoice.KeepOff,
+    ]);
+    expect(upgraded).toEqual({
+      ...eligible.card,
+      options: upgraded.options,
+      updatedAt: upgraded.updatedAt,
+    });
+    expect(untouched.map(({ id }) => getInboxItem(store.db, id))).toEqual(untouched);
+    addKeepOffToOpenHookCards(state);
+    expect(getInboxItem(store.db, eligible.card.id)).toEqual(upgraded);
+    expect(approvedHashes(eligible.project.id)).toEqual([]);
+
+    const keepOff = { choice: HookApprovalChoice.KeepOff, picks: [eligible.hash] };
+    expect(() => inbox.answer(eligible.card.id, keepOff, Answerer.Agent)).toThrow(
+      InboxAnswerRefused,
+    );
+    inbox.answer(eligible.card.id, keepOff);
+    expect([...keptOffHooks(store.db, eligible.project.id).keys()]).toEqual([eligible.hash]);
+    expect(approvedHashes(eligible.project.id)).toEqual([]);
+    expect([...acknowledgedHooks(store.db, eligible.project.id)]).toEqual([]);
   });
 });

@@ -1,5 +1,4 @@
 import {
-  HookApprovalChoice,
   InboxKind,
   isParkChoice,
   RETRY_NOTE_DETAIL,
@@ -8,7 +7,7 @@ import {
   type InboxAnswer,
   type InboxItemDto,
 } from '@10db/contracts';
-import { hookPicks, hookReview } from './hook-approval';
+import { hookPicks, hookReview, PICKS_CHOICES } from './hook-approval';
 
 /** A recommendation preselects only when it names one of the options. */
 export function recommended(item: InboxItemDto): string | null {
@@ -37,9 +36,10 @@ export function cardAnswer(
 ): InboxAnswer {
   const trimmed = note.trim();
   const noted: InboxAnswer = trimmed === '' ? { choice } : { choice, note: trimmed };
-  // Allow Selected on a hook card sends the hooks left ticked; the daemon approves only those it asked about.
+  // Allow Selected and Keep Off on a hook card send the hooks left ticked; the daemon acts only on those it
+  // asks about, and refuses a Keep Off naming any other.
   const base: InboxAnswer =
-    choice === HookApprovalChoice.AllowSelected && hookReview(item) !== null
+    PICKS_CHOICES.has(choice) && hookReview(item) !== null
       ? { ...noted, picks: hookPicks(item) }
       : noted;
   return item.kind === InboxKind.Question && !isParkChoice(choice)
