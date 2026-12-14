@@ -5,6 +5,8 @@ import {
   acquireClaims,
   getBatch,
   getTask,
+  getWorkstream,
+  insertSession,
   listBatches,
   listTasks,
   listWorkstreams,
@@ -12,6 +14,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { opened, pathOf, shipped } from '../../test/delivery-worlds';
+import { createAutoCeiling } from '../accounts';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
 import { createScheduler } from '../scheduler';
@@ -35,7 +38,10 @@ afterEach(async () => {
 
 /** A watch that starts fixes, as the daemon's does; each call is a daemon "restart" on the same database. */
 function watcher(
-  extra: Pick<Parameters<typeof createPrWatch>[0], 'landing' | 'startTask' | 'queueStalled'> = {},
+  extra: Pick<
+    Parameters<typeof createPrWatch>[0],
+    'landing' | 'startTask' | 'queueStalled' | 'atCeiling'
+  > = {},
 ): PrWatch {
   const w = createPrWatch({
     ctx: h.ctx,
@@ -783,6 +789,30 @@ const asks = () => h.notices().filter((n) => n.body.includes('fix it on the bran
 const fixRun = (root: BatchDto) =>
   h.only(listWorkstreams(h.store.db, { batchId: h.only(fixBatches(root)).id })).id;
 
+/** The queue's own answer, as the daemon wires it, from a scheduler that launches nothing. */
+const idleScheduler = () =>
+  createScheduler({
+    state: h.state,
+    folderHold: h.ctx.folderHold,
+    runner: { launch: vi.fn(), isRunning: () => false, closeWarm: () => Promise.resolve() },
+    accounts: {
+      blocked: () => null,
+      isPaused: () => false,
+      pauseOf: () => null,
+      prepare: vi.fn(),
+    },
+    clock,
+    instanceId: 'daemon-1',
+    caps: { global: 1 },
+    leaseMs: 60_000,
+    tickMs: 2_000,
+    logger: silentLogger,
+    branches: { currentBranch: () => Promise.resolve(null) },
+    onWrongBranch: vi.fn(),
+    onWorktreeMissing: vi.fn(),
+    keptWork: { ready: () => true },
+  });
+
 describe('a failing check a fix of this head owns', () => {
   it('asks nothing while the fix is live, across a restart, and clears when it passes', async () => {
     const { batch: root, head } = await shipped(h);
@@ -855,28 +885,7 @@ describe('a failing check a fix of this head owns', () => {
     h.settle(holder.id, 'RUNNING');
     rollup(root.prUrl ?? '', 'FAILURE');
     h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
-    // As the daemon wires it, on a scheduler that launches nothing.
-    const scheduler = createScheduler({
-      state: h.state,
-      folderHold: h.ctx.folderHold,
-      runner: { launch: vi.fn(), isRunning: () => false, closeWarm: () => Promise.resolve() },
-      accounts: {
-        blocked: () => null,
-        isPaused: () => false,
-        pauseOf: () => null,
-        prepare: vi.fn(),
-      },
-      clock,
-      instanceId: 'daemon-1',
-      caps: { global: 1 },
-      leaseMs: 60_000,
-      tickMs: 2_000,
-      logger: silentLogger,
-      branches: { currentBranch: () => Promise.resolve(null) },
-      onWrongBranch: vi.fn(),
-      onWorktreeMissing: vi.fn(),
-      keptWork: { ready: () => true },
-    });
+    const scheduler = idleScheduler();
     const w = watcher({ queueStalled: (run) => scheduler.waitsOnBuilder(run.id) });
     await failsAfterRerun(w, root);
     expect(checksCards()).toEqual([]);
@@ -885,6 +894,76 @@ describe('a failing check a fix of this head owns', () => {
     await round(w);
     expect(h.only(checksCards()).body).toContain(JOB_LINK);
     expect(asks()).toHaveLength(1);
+  });
+
+  it('waits for tomorrow at the daily ceiling, asking only about what it does not own', async () => {
+    h.close();
+    h = createDeliveryHarness(
+      { workspaceMode: 'worktree', autoCeilingSessions: 1 },
+      { trigger: false, clock },
+    );
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    // A session 10db started by itself takes the project to today's ceiling.
+    h.state.write((c) => {
+      insertSession(c, {
+        workstreamId: h.only(listWorkstreams(c.tx, { batchId: root.id })).id,
+        provider: 'claude',
+        model: 'sonnet',
+        effort: 'medium',
+        mode: 'managed',
+        mcpTokenHash: 'spent',
+        selfStarted: true,
+      });
+    });
+    // `build` only reports how `shard` ended, so the fix records both.
+    const sibling = linkIn('1', '78');
+    h.gh.setChecks(prUrl, [
+      actionsJob('build', JOB_LINK, 'FAILURE'),
+      actionsJob('shard', sibling, 'FAILURE'),
+      actionsJob('ci/status', 'https://ci.example.com/build/1', 'FAILURE'),
+    ]);
+    h.gh.runJobs.set('1', [job('shard', '78')]);
+    h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
+    h.gh.setJobLog('78', { kind: 'ready', log: 'boom\n' });
+    const autoCeiling = createAutoCeiling({ state: h.state, clock });
+    const scheduler = idleScheduler();
+    // As the daemon wires it.
+    const wired = (): PrWatch =>
+      watcher({
+        queueStalled: (run) => scheduler.waitsOnBuilder(run.id),
+        atCeiling: (projectId) => autoCeiling.reached(projectId) !== null,
+      });
+    const external = job('ci/status', null);
+    const first = wired();
+    fails(prUrl, job('build', '76'), external);
+    await begin(first);
+    fails(prUrl, job('build'), external);
+    await round(first);
+    await first.stop();
+    const w = wired();
+    await begin(w);
+    await round(w);
+
+    expect(getWorkstream(h.store.db, fixRun(root)).state).toBe('QUEUED');
+    expect(h.only(checksCards()).title).toContain(': ci/status');
+    expect(h.only(checksCards()).body).not.toMatch(/- (build|shard)/);
+    expect(asks()).toHaveLength(1);
+    expect(repairNotice(root)?.line).toContain('waiting for tomorrow');
+    expect(repairNotice(root)?.line).not.toContain('is fixing');
+    expect(repairNotice(root)?.body).toContain(JOB_LINK);
+    expect(repairNotice(root)?.body).toContain(sibling);
+
+    h.settle(fixRun(root), 'RUNNING');
+    await round(w);
+    expect(repairNotice(root)?.line).toContain('10db is fixing');
+    expect(repairNotice(root)?.line).not.toContain('tomorrow');
+
+    h.settle(fixRun(root), 'FAILED');
+    await round(w);
+    expect(repairNotice(root)).toBeUndefined();
+    expect(h.only(checksCards()).body).toContain(sibling);
+    expect(h.only(checksCards()).body).toContain('- build');
   });
 
   it('still asks for a check the fix does not own, and for its own check on a new head', async () => {

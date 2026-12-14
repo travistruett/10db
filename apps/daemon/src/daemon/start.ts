@@ -4364,8 +4364,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     landingLine: landingProtections,
     queueStalled: (run) =>
       accounts.isPaused(getProject(state.db, run.projectId).accountId) ||
-      autoCeiling.reached(run.projectId) !== null ||
       createdScheduler.waitsOnBuilder(run.id),
+    atCeiling: (projectId) => autoCeiling.reached(projectId) !== null,
     // A pull request that merges or closes ends the fix session still working on it.
     endFixes: {
       cancel: (id) => createdRunner.cancel(id),

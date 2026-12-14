@@ -1202,12 +1202,13 @@ export const failedRerunNotices = {
 /** What is correcting a failing check: a rerun 10db waits on, its CI fix, or another pull request's. */
 export type Repair =
   | { readonly kind: 'rerun' }
-  | { readonly kind: 'fix'; readonly title: string }
+  | { readonly kind: 'fix'; readonly title: string; readonly waitsForTomorrow: boolean }
   | { readonly kind: 'shared'; readonly prUrl: string };
 
 /**
  * The failing checks of the head that a CI fix is correcting, each with its link and its fix. Null
- * when there are none: a rerun says so in its own notice.
+ * when there are none: a rerun says so in its own notice. A fix that waits for tomorrow puts its
+ * checks' links in the line too, which is all the CLI prints.
  */
 export function repairNotice(
   batch: BatchDto,
@@ -1218,19 +1219,30 @@ export function repairNotice(
   const listed = failing.flatMap((check) => {
     const repair = repairs.get(check.name);
     if (repair === undefined || repair.kind === 'rerun') return [];
+    const waits = repair.kind === 'fix' && repair.waitsForTomorrow;
     const by =
-      repair.kind === 'fix'
-        ? `10db's task "${repair.title}" is fixing it`
-        : `it takes the fix from ${repair.prUrl}`;
-    return [{ name: check.name, line: `- ${check.name}: ${check.url ?? '(no link)'}\n  ${by}` }];
+      repair.kind === 'shared'
+        ? `it takes the fix from ${repair.prUrl}`
+        : waits
+          ? `10db's task "${repair.title}" is waiting for tomorrow to fix it: the project is at its daily limit`
+          : `10db's task "${repair.title}" is fixing it`;
+    const link = check.url ?? '(no link)';
+    return [{ name: check.name, link, waits, line: `- ${check.name}: ${link}\n  ${by}` }];
   });
   if (head === null || listed.length === 0) return null;
-  const names = listed.map((check) => `"${check.name}"`).join(', ');
+  const quoted = (checks: typeof listed) => checks.map((check) => `"${check.name}"`).join(', ');
+  const names = quoted(listed);
   const one = listed.length === 1;
+  const waiting = listed.filter((check) => check.waits);
+  const working = listed.filter((check) => !check.waits);
+  const state =
+    waiting.length === 0
+      ? `10db is fixing ${one ? 'it' : 'them'}`
+      : `${working.length === 0 ? 'the fix' : `10db is fixing ${quoted(working)}; the fix of ${quoted(waiting)}`} is waiting for tomorrow (${waiting.map((check) => check.link).join(' ')})`;
   return {
     key: NOTICE_KEY.checksBeingFixed,
     tone: 'info',
-    line: `${one ? 'Check' : 'Checks'} ${names} failing on ${head.slice(0, 7)}: 10db is fixing ${one ? 'it' : 'them'}`,
+    line: `${one ? 'Check' : 'Checks'} ${names} failing on ${head.slice(0, 7)}: ${state}`,
     body: `Failing on the head ${head} of ${batch.prUrl ?? '(no pull request)'}:\n${listed.map((check) => check.line).join('\n')}\n\nYou have nothing to do for ${one ? 'it' : 'them'}. 10db asks you if the fix stops before ${one ? 'the check passes' : 'the checks pass'}.`,
   };
 }
