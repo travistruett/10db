@@ -1509,7 +1509,7 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
     bin = mkdtempSync(join(tmpdir(), '10db-guard-gh-'));
     writeFileSync(
       join(bin, 'gh'),
-      '#!/bin/sh\n[ -n"$FAKE_GH_OUT" ] || exit 1\nprintf "%s" "$FAKE_GH_OUT"\n',
+      '#!/bin/sh\n[ -n "$FAKE_GH_OUT" ] || exit 1\nprintf "%s" "$FAKE_GH_OUT"\n',
       { mode: 0o755 },
     );
   });
@@ -1526,8 +1526,8 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
     number: 1,
   });
 
-  // A budget no loaded machine spends, so only gh's answer decides the outcome. The cap test sets
-  // its own.
+  // A total budget no loaded machine spends, so lookups don't run each other out of time. The cap
+  // test's cut-off row sets its own.
   const patient = { TENDB_GIT_GUARD_GH_BUDGET_MS: '600000' };
 
   const outcome = (command: string, prs?: unknown[], cwd = repo.dir): Outcome =>
@@ -1661,22 +1661,26 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
   });
 
   it('caps the total time spent waiting on gh', () => {
+    const command = 'git branch -D merged other-merged';
+    const merged = [pr('merged', tip), pr('other-merged', tip)];
     const slow = mkdtempSync(join(tmpdir(), '10db-guard-gh-slow-'));
     try {
       // Each call answers after a second, with both pull requests merged.
       writeFileSync(join(slow, 'gh'), '#!/bin/sh\nsleep 1\nprintf "%s" "$FAKE_GH_OUT"\n', {
         mode: 0o755,
       });
-      const slowOutcome = (budget: string) =>
-        runHook(bash('git branch -D merged other-merged', repo.dir), {
-          PATH: `${slow}:${process.env['PATH'] ?? ''}`,
-          FAKE_GH_OUT: JSON.stringify([pr('merged', tip), pr('other-merged', tip)]),
-          TENDB_GIT_GUARD_GH_BUDGET_MS: budget,
-        }).outcome;
-      // A budget far past the 2 s the lookups need, so a loaded machine cannot spend it.
-      expect.soft(slowOutcome('600000'), 'every branch confirmed inside the budget').toBe('allow');
+      // gh answers at once here: a delayed answer would only bring a loaded machine nearer the
+      // guard's limit on a single lookup, which no budget lifts.
+      expect
+        .soft(outcome(command, merged), 'every branch confirmed inside the budget')
+        .toBe('allow');
       // The first lookup takes 1 s and confirms; the second gets the 0.5 s left, is cut off and asks.
-      expect.soft(slowOutcome('1500'), 'a branch not yet confirmed is unconfirmed').toBe('ask');
+      const cut = runHook(bash(command, repo.dir), {
+        PATH: `${slow}:${process.env['PATH'] ?? ''}`,
+        FAKE_GH_OUT: JSON.stringify(merged),
+        TENDB_GIT_GUARD_GH_BUDGET_MS: '1500',
+      });
+      expect.soft(cut.outcome, 'a branch not yet confirmed is unconfirmed').toBe('ask');
     } finally {
       rmSync(slow, { recursive: true, force: true });
     }

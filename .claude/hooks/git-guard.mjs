@@ -915,11 +915,11 @@ const BRANCH_DELETE_OPTIONS = [
 // A branch name made of characters git allows and no revision syntax: no `~`, `^`, `@{`, `:`, `..`
 // or glob. A name that doesn't fit is asked about, never resolved.
 const PLAIN_BRANCH_NAME = /^[A-Za-z0-9_][A-Za-z0-9_./+-]*$/;
-// All the `gh pr list` lookups for one command together wait at most GH_BUDGET_MS, and each may use
-// whatever is left of it: a shorter cap per lookup would only turn a slow answer into a prompt.
-// Claude Code cancels a hook that outlasts its timeout (60 s by default) and then runs the command
-// unjudged, so the budget stays well below that. TENDB_GIT_GUARD_GH_BUDGET_MS overrides it, for
-// tests.
+// One `gh pr list` may wait this long, and all the lookups for one command together wait at most
+// GH_BUDGET_MS. Claude Code cancels a hook that outlasts its timeout (60 s by default) and then
+// runs the command unjudged, so the total stays well below that. TENDB_GIT_GUARD_GH_BUDGET_MS
+// overrides the total, for tests.
+const GH_LOOKUP_TIMEOUT_MS = 15000;
 const GH_BUDGET_MS = 20000;
 
 function ghBudgetMs() {
@@ -973,7 +973,7 @@ function deletesOnlyMergedBranches(args, cwd) {
             cwd,
             encoding: 'utf8',
             stdio: ['ignore', 'pipe', 'ignore'],
-            timeout: left,
+            timeout: Math.min(GH_LOOKUP_TIMEOUT_MS, left),
           },
         ),
       ),
