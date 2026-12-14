@@ -9,6 +9,7 @@ export const EXPORT_LEAVES_OUT = [
   'Your repositories',
   'Attached files, pictures and project icons',
   'Agent conversation transcripts',
+  'Review link addresses, phone notification sign-ups and env values in harness settings',
 ] as const;
 
 export const ExportInput = z.object({
