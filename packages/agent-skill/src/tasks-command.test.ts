@@ -128,6 +128,7 @@ describe('tasks --title', () => {
       title: 'Fix a.b*(c) in the Importer',
       status,
       boardStatus,
+      parked: false,
       workstreamId: null,
     });
     const project = { id: DEMO, name: 'demo' };
@@ -154,8 +155,8 @@ describe('tasks --title', () => {
       matches: [
         { id: first.id },
         { id: twin.id },
-        { id: merged.id, status: 'done', boardStatus: 'done', workstreamId: null },
-        { id: dropped.id, status: 'cancelled', boardStatus: 'done' },
+        { id: merged.id, status: 'done', boardStatus: 'done', parked: null, workstreamId: null },
+        { id: dropped.id, status: 'cancelled', boardStatus: 'done', parked: null },
       ],
     });
 
@@ -180,6 +181,7 @@ describe('tasks --title', () => {
         title: `Wanted <local path> ${String(i)}`,
         status: 'open',
         boardStatus: 'ready',
+        parked: false,
         workstreamId: null,
       })),
     );

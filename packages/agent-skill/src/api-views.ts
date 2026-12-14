@@ -63,6 +63,7 @@ export const TaskView = z.looseObject({
   title: z.string(),
   status: z.string().optional(),
   boardStatus: z.string().optional(),
+  boardColumnId: z.string().nullable().optional(),
   // The project's task list leaves out what a task has none of (no dependencies) and, for a task done and
   // merged, its rigor and kinds; only open tasks are shown, and those carry them.
   dependsOn: z.array(z.string()).default([]),
@@ -83,6 +84,7 @@ const LinkedRow = z.object({
   unmetDependencies: z
     .array(z.object({ taskId: z.string(), title: z.string(), hold: z.string() }))
     .default([]),
+  boardColumnId: z.string().nullable().optional(),
 });
 
 /**
@@ -145,12 +147,13 @@ export const AttachedView = z.looseObject({
   description: z.string(),
 });
 
-/** All `task` reads of a task, and so all it can print. */
+/** All `task` reads of a task. It prints each but the column, which it only says is one of its own or not. */
 export const TaskDetailView = z.object({
   id: z.string(),
   projectId: z.string(),
   status: z.string(),
   boardStatus: z.string(),
+  boardColumnId: z.string().nullable().optional(),
   title: z.string(),
   why: z.string(),
   description: z.string(),
