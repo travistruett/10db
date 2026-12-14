@@ -2,6 +2,7 @@ import {
   AccountKind,
   AssumptionOutcome,
   BuilderOwns,
+  SETTINGS_ONLY_TITLE_PREFIX,
   type NightReportAccountUse,
   type NightReportAssumption,
   type NightReportCardLine,
@@ -10,9 +11,10 @@ import type { MorningInputs } from '@10db/db';
 import { quotedWords } from '../knowledge';
 
 // The sections of the report that answer "what do I need to do this morning": what the lanes assumed, what is
-// waiting on the builder, what only their hands can fix, what was skipped, and what each account paid for.
+// waiting on the builder, what only their hands can fix, what was skipped, which settings files changed, and
+// what each account paid for.
 
-/** The fold key head of the status that lists what a run skipped while the builder was away. */
+/** The fold key head of the card that lists what a run skipped, or the settings files it changed. */
 const SKIPPED_FOLD_PREFIX = 'skipped:';
 
 export interface MorningSections {
@@ -20,6 +22,7 @@ export interface MorningSections {
   readonly decisionsNeeded: NightReportCardLine[];
   readonly setupHealth: NightReportCardLine[];
   readonly skipped: NightReportCardLine[];
+  readonly settingsChanged: NightReportCardLine[];
   readonly accounts: NightReportAccountUse[];
 }
 
@@ -72,6 +75,11 @@ export function morningSections(inputs: MorningInputs): MorningSections {
   const names = new Map<string, string>();
   for (const p of inputs.projects) names.set(p.id, p.name);
   const nameOf = (id: string): string => names.get(id) ?? id;
+  const skipCards = inputs.cards.filter((c) => c.foldKey?.startsWith(SKIPPED_FOLD_PREFIX) === true);
+  const skipLines = (settingsOnly: boolean): NightReportCardLine[] =>
+    skipCards
+      .filter((c) => c.title.startsWith(SETTINGS_ONLY_TITLE_PREFIX) === settingsOnly)
+      .map((c) => ({ project: nameOf(c.projectId), title: c.title }));
   return {
     assumptions: inputs.assumptions.map((a) => ({
       project: nameOf(a.projectId),
@@ -87,9 +95,8 @@ export function morningSections(inputs: MorningInputs): MorningSections {
     setupHealth: inputs.openAsks
       .filter((a) => a.owns === BuilderOwns.YourHands)
       .map((a) => ({ project: nameOf(a.projectId), title: a.title, inboxItemId: a.id })),
-    skipped: inputs.cards
-      .filter((c) => c.foldKey?.startsWith(SKIPPED_FOLD_PREFIX) === true)
-      .map((c) => ({ project: nameOf(c.projectId), title: c.title })),
+    skipped: skipLines(false),
+    settingsChanged: skipLines(true),
     accounts: inputs.accountUse.map((a) => {
       const noPlanLimit = NO_PLAN_LIMIT_KINDS.has(a.kind);
       return {

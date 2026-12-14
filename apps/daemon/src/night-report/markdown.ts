@@ -166,6 +166,7 @@ type Report = Pick<
   | 'decisionsNeeded'
   | 'setupHealth'
   | 'skipped'
+  | 'settingsChanged'
   | 'accounts'
   | 'reviewRounds'
 >;
@@ -235,6 +236,10 @@ function morningLines(report: Report): string[] {
       'Nothing was skipped with no one to answer.',
       report.skipped.map(card),
     ),
+    // Left out when empty, so the heading is never read as a claim that no settings changed.
+    ...(report.settingsChanged.length === 0
+      ? []
+      : lineList('Settings changed while you were away', '', report.settingsChanged.map(card))),
     ...lineList('Setup health', 'Nothing needs your hands.', report.setupHealth.map(card)),
     ...lineList(
       'Plan use per account',

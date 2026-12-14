@@ -74,6 +74,7 @@ export function createNightReportService(deps: NightReportDeps): NightReportServ
       decisionsNeeded: computed.decisionsNeeded,
       setupHealth: computed.setupHealth,
       skipped: computed.skipped,
+      settingsChanged: computed.settingsChanged,
       accounts: computed.accounts,
       reviewRounds,
       constraint: computed.constraint,
