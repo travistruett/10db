@@ -18,6 +18,7 @@ import {
   getTask,
   insertBatch,
   insertPass,
+  insertSkipFollowUp,
   insertTask,
   insertWorkstream,
   listInbox,
@@ -453,6 +454,68 @@ describe('the lane pull', () => {
     );
     await tick();
     expect(tried).toEqual(['Other', 'Dependent']);
+  });
+
+  // Value: protects=ordinary pickup never starts a follow-up its source holds; fails_when=a free
+  // lane takes a follow-up from the old base before the pull request is read or merged;
+  // why_new=recovery and delivery core, escaped bug; no_claim=the change task's own starter.
+  it('leaves a follow-up of an unmerged source and pulls other work past it', async () => {
+    const { tried, file, tick, turn, runs } = await pulling({}, { delivery: Delivery.PullRequest });
+    const source = file('Source');
+    const follow = file('Follow-up');
+    const batchId = engine.state.write((ctx) => {
+      const batch = insertBatch(ctx, {
+        projectId: engine.project.id,
+        title: 'Source',
+        baseBranch: 'main',
+      });
+      ctx.tx
+        .update(schema.batches)
+        .set({ state: 'SHIPPED', repo: 'o/r', prUrl: 'https://github.com/o/r/pull/1' })
+        .where(eq(schema.batches.id, batch.id))
+        .run();
+      const run = insertWorkstream(ctx, source.id, {
+        batchId: batch.id,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'DONE' })
+        .where(eq(schema.workstreams.id, run.id))
+        .run();
+      setTaskStatus(ctx, source.id, TaskStatus.Done);
+      insertSkipFollowUp(ctx, {
+        taskId: follow.id,
+        sourceWorkstreamId: run.id,
+        sourceBatchId: batch.id,
+      });
+      return batch.id;
+    });
+    file('Other');
+    turn(true, 10);
+    await tick();
+    expect(tried).toEqual(['Other']);
+    // Other ends and the first read finds the pull request open: the follow-up is still not pulled.
+    const other = runs().find((r) => r.taskTitle === 'Other');
+    if (!other) throw new Error('Other was not started');
+    engine.state.write((ctx) =>
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'DONE' })
+        .where(eq(schema.workstreams.id, other.id))
+        .run(),
+    );
+    engine.state.write((ctx) =>
+      recordPullRequestStatus(ctx, batchId, {
+        state: PullRequestState.Open,
+        checks: PullRequestChecks.Passing,
+        failingChecks: [],
+        checkedAt: engine.clock.now().toISOString(),
+        unknownReason: null,
+      }),
+    );
+    await tick();
+    expect(tried).toEqual(['Other']);
   });
 
   it('waits for a linked task’s Linear check, then passes over one its issue holds', async () => {
