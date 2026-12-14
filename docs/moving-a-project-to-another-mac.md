@@ -3,14 +3,21 @@
 A project moves to another Mac, such as a Mac that hosts all day, by setting it up there again. Nothing syncs
 between two 10db installs: each Mac keeps its own database, and the laptop then drives the new Mac as a window.
 
-1. **On the new Mac, install and sign in.** Install 10db, Tailscale and GitHub's `gh`, and sign in to each. In
-   10db open Settings › Remote Access: finish the checklist and Share, then turn on Open at Login and Stay
-   Reachable. The Always-On Host card on that page lists what is still left.
-2. **Sign in to accounts on the new Mac.** A keyed account (an Anthropic API key, Bedrock, OpenRouter) is typed
-   into Settings › Accounts, from that Mac or from the laptop's window. A ChatGPT or Claude plan signs in on the new
-   Mac itself: its sign-in finishes in a browser or terminal there.
+1. **On the new Mac, install and sign in.** Install 10db, Tailscale and GitHub's `gh` (Settings › Integrations ›
+   GitHub says where 10db looks for it), then sign in to GitHub from that card. In 10db open Settings › Remote
+   Access: finish the checklist and Share, then turn on Open at Login and Stay Reachable. The Always-On Host card
+   on that page lists each thing still left, Tailscale included, with the setting that fixes it.
+2. **Sign in to accounts on the new Mac.** Every kind of account works there. A Claude plan or a ChatGPT/Codex
+   plan signs in on the new Mac itself, from Settings › Accounts, and its sign-in finishes on that Mac. A keyed
+   account (an Anthropic API key, Bedrock, OpenRouter) is typed into Settings › Accounts, from that Mac or from
+   the laptop's window.
 3. **Clone the repository on the new Mac,** then choose New Project and give it that Mac's path (Choose Folder,
-   or type the path).
+   or type the path). Tasks there open and merge pull requests as the new Mac's own GitHub sign-in; nothing is
+   carried over from the laptop. That sign-in doesn't change git's settings, so git needs its own way to push
+   from the new Mac, the same way your laptop pushes: an SSH address needs an SSH key on the new Mac added to
+   your GitHub account, and an HTTPS address needs a git credential helper for github.com on that Mac, such as
+   Git Credential Manager. A push that git can't make stops the task with a card that
+   says so.
 4. **Point your devices at it.** On the laptop, Add Host with the new Mac's tailnet name and the code from its
    Settings › Devices › Pair a Device. On the phone, pair again with a code from the new Mac and install its web
    app; the old Mac's web app stays until you remove it.
