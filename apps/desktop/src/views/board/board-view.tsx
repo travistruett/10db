@@ -40,6 +40,7 @@ import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
 import { FormModal } from '../../shell/form-modal';
 import { useSelectedProject } from '../../shell/selected-project';
+import { MissingRepoNotice } from '../data-transfer/missing-repo-notice';
 import { SplitButton } from '../../shell/split-button';
 import { SettingsSectionKey } from '../settings/sections';
 import { abandonNote } from './batch/abandon-note';
@@ -786,6 +787,7 @@ export function BoardView() {
         />
       ) : null}
 
+      {project ? <MissingRepoNotice key={project.id} projectId={project.id} /> : null}
       {projects.isError ? (
         <Alert color="red" title="Couldn't load the projects">
           {projects.error.message}

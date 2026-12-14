@@ -8,6 +8,7 @@ import { AddAccountModal } from '../settings/accounts/add-account-modal';
 import { useOnboardingActions } from '../../daemon/onboarding-queries';
 import { WorkItOut } from '../onboarding/work-it-out';
 import { useProjectSetup } from '../project-setup/project-setup';
+import { RestoreButton, RestoreReport, useRestoreFlow } from '../data-transfer/restore-from-export';
 import { useGithubLoginEnd } from '../../daemon/github-queries';
 import { useRecheckSystem } from '../../daemon/queries';
 import { useRemoteHost } from '../../hosts/remote-host';
@@ -39,12 +40,20 @@ function GhSignIn() {
 }
 
 function Welcome() {
+  const restore = useRestoreFlow();
   return (
     <>
       <Title order={2}>Welcome to 10db</Title>
       <Text c="dimmed" size="lg">
         Run Claude Code on your repositories, from task to pull request. Setup takes about a minute.
       </Text>
+      <Stack gap="xs" align="flex-start" mt="xl">
+        <Text size="sm" c="dimmed">
+          Moving from another Mac? Restore From Export brings your projects, boards and tasks.
+        </Text>
+        <RestoreButton flow={restore} />
+        <RestoreReport flow={restore} />
+      </Stack>
     </>
   );
 }

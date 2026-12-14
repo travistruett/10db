@@ -60,6 +60,8 @@ export const NOTICE_KEY = {
   landingShipped: 'landing-shipped',
   /** A copy was cut without the ignored directories a seed clones, and 10db could not make them. */
   seedSkipped: 'seed-skipped',
+  /** A restore brought the batch here without its branch, which was made again. */
+  restoreRemade: 'restore-remade',
   /** A copy's install skipped the install scripts of packages the project allows to build. */
   scriptsSkipped: 'install-scripts-skipped',
   /** The pull request's head has no run of the checks GitHub requires, and 10db could not start them. */

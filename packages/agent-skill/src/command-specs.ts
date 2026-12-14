@@ -451,6 +451,13 @@ export const SPECS = table({
       ['--json', 'the same as named fields: bytes, lane counts, load as a multiple of the limit'],
     ],
   },
+  export: {
+    args: '<dir>',
+    effect: Effect.Action,
+    summary: "write 10db's data to one file, and say what it leaves out",
+    accepts: ONE,
+    options: [['<dir>', 'an existing folder; the file is new and nothing is overwritten']],
+  },
   report: {
     args: '[--since <date>] [--until <date>] [--save | --project <projectId|name> --json]',
     effect: Effect.Conditional,

@@ -265,6 +265,24 @@ export function setProjectFile(
   ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
 }
 
+/** Points a project at where its repository is now. A path another project has is refused. */
+export function setProjectRepoPath(ctx: WriteContext, id: ProjectId, repoPath: string): void {
+  getProject(ctx.tx, id);
+  const taken = ctx.tx
+    .select({ id: schema.projects.id, name: schema.projects.name })
+    .from(schema.projects)
+    .where(eq(schema.projects.repoPath, repoPath))
+    .get();
+  if (taken && taken.id !== id)
+    throw new ConflictError(`Project "${taken.name}" already uses ${repoPath}`);
+  ctx.tx
+    .update(schema.projects)
+    .set({ repoPath, updatedAt: ctx.now })
+    .where(eq(schema.projects.id, id))
+    .run();
+  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
+}
+
 /** Sets or clears the project's icon; the caller has already kept its bytes under the sha. */
 export function setProjectIcon(
   ctx: WriteContext,
