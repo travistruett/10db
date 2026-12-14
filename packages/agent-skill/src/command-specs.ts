@@ -270,7 +270,7 @@ export const SPECS = table({
     options: [
       [
         '<inboxId>',
-        'one card, open or closed, as JSON; `outOfMoves` says why 10db stopped, and whether only the builder answers',
+        'one card, open or closed, as JSON; `outOfMoves` says why 10db stopped, and whether only the builder answers; `principleDifferences` names the builder’s buttons in the app',
       ],
       ['--project <projectId|name>', "one project's open cards whole, as JSON"],
     ],
