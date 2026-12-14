@@ -283,6 +283,7 @@ export function baseHandlers(
     http.get(daemonUrl('/settings/keep-awake', base), () =>
       HttpResponse.json(KeepAwakeStatus.parse({ mode: 'while_running', active: false })),
     ),
+    http.get(daemonUrl('/settings/missing-repos', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/settings/offsite-backup', base), () =>
       HttpResponse.json(
         OffsiteBackupStatus.parse({

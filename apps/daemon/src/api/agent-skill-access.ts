@@ -34,6 +34,8 @@ export const AGENT_SKILL_ALLOWED = {
   'GET /admission': 'status, overview',
   'GET /night-report': 'report',
 
+  // Writes a file holding no secrets into a folder that is already there, and never over another.
+  'POST /settings/export': 'export',
   'POST /projects/:projectId/tasks': 'create',
   'POST /projects/:projectId/batches': 'join',
   'POST /projects/:projectId/decisions': 'decision',

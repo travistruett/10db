@@ -12,6 +12,8 @@ export interface AttachmentsBrief {
   }[];
   /** How many files the task holds, and why none could be placed; null when they were. */
   readonly failed: { readonly count: number; readonly reason: string } | null;
+  /** The names of attached files 10db no longer holds, as after a restore onto another Mac. */
+  readonly missing?: readonly string[];
   /** The task's linked files and folders, each by its absolute path and what is there as the session starts. */
   readonly links?: readonly { readonly path: string; readonly kind: 'file' | 'folder' | 'gone' }[];
 }
@@ -36,6 +38,14 @@ function attachedLines(brief: AttachmentsBrief): string[] {
     '',
     `Attached files: the builder handed this task these files. Read them where they are, read-only; they are not part of the repository, so never commit, move or copy them into it.`,
     ...brief.placed.map((file) => `- ${file.path} (${sizeText(file.size)}): ${file.description}`),
+  ];
+}
+
+function missingLines(missing: readonly string[]): string[] {
+  if (missing.length === 0) return [];
+  return [
+    '',
+    `Attached but not on this Mac: ${missing.join(', ')}. 10db no longer holds these files. Go on without them, and say in your handoff which you needed.`,
   ];
 }
 
@@ -64,5 +74,9 @@ function linkedLines(links: NonNullable<AttachmentsBrief['links']>): string[] {
 /** The brief's lines for the task's attached and linked files; none when it has neither. */
 export function attachmentsSection(brief: AttachmentsBrief | undefined): string[] {
   if (brief === undefined) return [];
-  return [...attachedLines(brief), ...linkedLines(brief.links ?? [])];
+  return [
+    ...attachedLines(brief),
+    ...missingLines(brief.missing ?? []),
+    ...linkedLines(brief.links ?? []),
+  ];
 }

@@ -71,6 +71,7 @@ node $T knowledge <projectId> [--q <text>] [--kind ...] [--scope ...] [--shelf c
 node $T decision <projectId> <decision.json> [--dry-run]   # record a decision
 node $T principle <projectId> <principle.json> [--dry-run] # record a principle
 node $T supersede <dec_…|pri_…> <changes.json> [--dry-run] # replace a current decision or principle
+node $T export <dir>                     # write 10db's data to one file in <dir>, and say what it leaves out
 ```
 
 **Naming a project:** pass the ID `context` lists. Where a usage line reads `<projectId|name>`, a name also works
@@ -1047,6 +1048,12 @@ When the builder asks you to check a project, or after one is added or changed, 
 
 Report each value with what you expected and say which differ. Never change a setting from here: hazards, and `quarantine` when the builder
 asks, are the only things this skill changes, and the builder changes the rest in Settings.
+
+## Export 10db's data
+
+`export <dir>` writes one new file into an existing folder while 10db runs, for moving to another Mac. It prints
+the file's path and what the file does not carry: pass that list on to the builder. It never overwrites a file.
+Restoring is the builder's, in the app (Settings > Backups, or the first screen of a new install).
 
 ## Assess a project's hazards
 

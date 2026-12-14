@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { EXPORT_LEAVES_OUT } from '@10db/contracts';
 import { expect } from '@playwright/test';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
@@ -38,6 +40,8 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await page.goto('/');
 
   await expect(page.getByRole('heading', { name: 'Welcome to 10db' })).toBeVisible();
+  // A Mac with nothing on it can start from another Mac's export.
+  await expect(page.getByRole('button', { name: 'Restore From Export' })).toBeVisible();
   await expectAccessible(page, 'welcome');
 
   await page.getByRole('button', { name: 'Get Started' }).click();
@@ -244,4 +248,41 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(page.getByRole('button', { name: `Restore ${ARCHIVED}` })).toHaveCount(0);
   await openSwitcher();
   await expect(archivedOption).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Export Data writes one file into the folder picked while 10db runs, beside what the file leaves out.
+  const exportDir = join(E2E_DIR, 'export');
+  mkdirSync(exportDir, { recursive: true });
+  await page.goto('/settings/backups');
+  for (const leftOut of EXPORT_LEAVES_OUT)
+    await expect(page.getByRole('listitem').filter({ hasText: leftOut })).toBeVisible();
+  await page.getByRole('button', { name: 'Export Data' }).click();
+  await page.getByRole('textbox', { name: 'Folder' }).fill(exportDir);
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const written = page.getByRole('status').filter({ hasText: 'Exported to ' });
+  await expect(written).toBeVisible();
+  const file = (await written.innerText()).replace('Exported to ', '');
+  expect(existsSync(file)).toBe(true);
+
+  // Restoring it here, where there is data, asks first; Cancel changes nothing.
+  await page.getByRole('button', { name: 'Restore From Export' }).click();
+  await page.getByRole('textbox', { name: 'Export file' }).fill(file);
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Replace Everything in 10db?' });
+  await expect(confirm).toContainText("10db's backups folder");
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toBeHidden();
+
+  // A repository that moved is said on its project's Board, which takes the new folder.
+  const moved = `${REPO}-moved`;
+  renameSync(REPO, moved);
+  await page.goto('/board');
+  await openSwitcher();
+  await page.getByRole('option', { name: new RegExp(`^${PROJECT} `) }).click();
+  const gone = page.getByRole('alert').filter({ hasText: "repository isn't here" });
+  await expect(gone).toContainText(REPO);
+  await gone.getByRole('button', { name: 'Choose New Folder' }).click();
+  await page.getByRole('textbox', { name: 'Folder' }).fill(moved);
+  await page.getByRole('button', { name: 'Use This Folder' }).click();
+  await expect(gone).toHaveCount(0);
 });

@@ -14,6 +14,11 @@
   folder is `OffsiteFolderRefused`, an invalid `DomainError`, so `PUT /settings/offsite-backup` answers 400 with
   its message. Why: `docs/architecture/decisions/2026-11-29-the-nightly-backup-is-copied-to-a-folder-the-builder-picks.md`;
   restoring from the copy: `docs/restoring-10db-from-a-backup.md`.
+- An export and Restore From Export carry the database alone
+  (`docs/architecture/decisions/2026-12-14-an-export-carries-the-database-and-no-machine-state.md`). A new column or
+  app setting that names a path, an inode, a process or a provider conversation on this Mac is stripped in
+  `export.ts` or rewritten in `restore.ts`. `10db-pre-restore-*` copies are the only record of what a restore
+  replaced, so nothing prunes that label.
 - The nightly run, after the copy and the old-copy cleanup, prunes session events (`session.context` and
   `session.activity` of tasks done or cancelled more than 14 days ago) in batches, so a failed copy deletes nothing.
   A copy keeps the freed pages (SQLite's backup copies every page), so the copies stop growing but do not shrink.

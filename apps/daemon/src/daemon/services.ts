@@ -363,6 +363,7 @@ import type { ListenerReader } from './listening-ports';
 import type { AddressProbe } from './loopback-probe';
 import { suggestSettings } from './suggest-settings';
 import { checkoutConflictsWithRoot } from './worktree-root';
+import type { DataTransfer } from './data-transfer';
 
 /**
  * What the run list reads: the runs `windowRunIds` keeps of the tasks each live project's task list sends
@@ -487,6 +488,8 @@ export function createServices(deps: {
   /** How each base lands pull requests, as stored; the board and the settings show it. */
   readonly landingProtections: Pick<LandingProtections, 'withBatch' | 'withProject'>;
   readonly offsite: Pick<OffsiteBackup, 'status' | 'setFolder'>;
+  /** Export, restore and pointing a restored project at its repository. */
+  readonly dataTransfer: DataTransfer;
   readonly agentSkill: AgentSkill;
   /** The one gate in front of new lanes, for Factory's note. */
   readonly admission: Pick<Admission, 'status'>;
@@ -1522,6 +1525,10 @@ export function createServices(deps: {
     },
     keepAwake: () => deps.keepAwake.status(),
     setKeepAwake: (mode) => deps.keepAwake.setMode(mode),
+    exportData: (dir) => deps.dataTransfer.exportData(dir),
+    restoreData: (input) => deps.dataTransfer.restoreData(input),
+    missingRepos: () => deps.dataTransfer.missingRepos(),
+    setRepoPath: (projectId, repoPath) => deps.dataTransfer.setRepoPath(projectId, repoPath),
     offsiteBackup: () => deps.offsite.status(),
     setOffsiteBackup: (folder) => deps.offsite.setFolder(folder),
     agentSkill: () => deps.agentSkill.status(),
