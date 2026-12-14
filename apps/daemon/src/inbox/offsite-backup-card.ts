@@ -1,12 +1,24 @@
 import { BuilderOwns, CARD_OPENS, Urgency } from '@10db/contracts';
-import { findOpenByFoldKey, listProjects } from '@10db/db';
+import { findOpenByFoldKey, listProjects, type DbReader, type WriteContext } from '@10db/db';
 import type { OffsiteAlert } from '../backups';
 import type { StateStore } from '../events';
-import type { InboxService } from './service';
+import { resolveCard, type InboxService } from './service';
 import { CardTier, decidedByBuilder } from './card-tier';
 
 const FOLD_KEY = 'offsite-backup-failing';
 const RESOLVED = 'The off-Mac backup copy worked again, or was turned off';
+const LEFT_BEHIND = 'The backup folder was left behind when this database was moved';
+
+const openCards = (db: DbReader) =>
+  listProjects(db).flatMap((p) => {
+    const card = findOpenByFoldKey(db, p.id, FOLD_KEY);
+    return card === undefined ? [] : [card];
+  });
+
+/** Closes the failing-copy card in a database that no longer names a backup folder, inside its write. */
+export function resolveMovedOffsiteBackupCard(ctx: WriteContext): void {
+  for (const card of openCards(ctx.tx)) resolveCard(ctx, card.id, LEFT_BEHIND);
+}
 
 /**
  * Tells the builder the nightly off-Mac backup copy keeps failing, so they needn't open Settings to find out.
@@ -18,14 +30,9 @@ export function createOffsiteBackupCard(deps: {
   readonly state: StateStore;
   readonly inbox: InboxService;
 }): OffsiteAlert {
-  const openCards = () =>
-    listProjects(deps.state.db).flatMap((p) => {
-      const card = findOpenByFoldKey(deps.state.db, p.id, FOLD_KEY);
-      return card === undefined ? [] : [card];
-    });
   return {
     raise(failures, message) {
-      if (openCards().length > 0) return;
+      if (openCards(deps.state.db).length > 0) return;
       // The card is the builder's, not a project's: the first project carries it.
       const projectId = listProjects(deps.state.db)[0]?.id;
       if (projectId === undefined) return;
@@ -56,7 +63,7 @@ export function createOffsiteBackupCard(deps: {
       });
     },
     clear() {
-      for (const card of openCards()) deps.inbox.resolve(card.id, RESOLVED);
+      for (const card of openCards(deps.state.db)) deps.inbox.resolve(card.id, RESOLVED);
     },
   };
 }

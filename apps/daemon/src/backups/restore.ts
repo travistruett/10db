@@ -14,7 +14,9 @@ import { eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { makePrivate } from '../accounts';
 import { noteCopiesToRemake } from '../delivery';
+import { resolveMovedOffsiteBackupCard } from '../inbox';
 import { backupFileName } from './backup-files';
+import { forgetOffsiteCopy } from './offsite';
 
 /** A checked and rewritten export, waiting for the next start to swap it in. */
 const PENDING_FILE = 'restore.pending.sqlite';
@@ -136,6 +138,9 @@ function moveToThisMac(db: TendbDatabase, deps: StageDeps): void {
       .set({ workPlace: null, worktreePath: null, branch: null, baseHead: null })
       .where(isNotNull(schema.chats.worktreePath))
       .run();
+    // An export made before the export left these out still names a folder.
+    forgetOffsiteCopy(ctx);
+    resolveMovedOffsiteBackupCard(ctx);
   });
 }
 

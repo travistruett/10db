@@ -14,10 +14,12 @@ import {
   setAppSetting,
   type TendbDatabase,
 } from '@10db/db';
+import { resolveMovedOffsiteBackupCard } from '../inbox';
 import { CLEAN_SHUTDOWN_KEY } from '../recovery';
 import { nextActionOnAnotherAccount, outstandingFixEvidence } from '../runner';
 import { backupFileName } from './backup-files';
 import { backupDatabase } from './database-copy';
+import { forgetOffsiteCopy } from './offsite';
 
 /** The prefix of the app settings that record what a project's checkout was on this Mac. */
 const CHECKOUT_PIN_PREFIX = 'checkout_pin.';
@@ -32,8 +34,8 @@ interface ExportDeps {
 
 /**
  * Removes from a copy what is only true on this Mac. A checkout pin names git folders by inode, a
- * conversation id names a transcript that stays behind, and the next start must not read the copy, taken
- * while runs were live, as a crash.
+ * conversation id names a transcript that stays behind, the off-Mac backup folder was chosen for this Mac,
+ * and the next start must not read the copy, taken while runs were live, as a crash.
  */
 function makePortable(file: string, deps: ExportDeps): void {
   const db = openDatabase(
@@ -45,6 +47,8 @@ function makePortable(file: string, deps: ExportDeps): void {
       for (const { key } of listAppSettings(ctx.tx, CHECKOUT_PIN_PREFIX)) {
         deleteAppSetting(ctx, key);
       }
+      forgetOffsiteCopy(ctx);
+      resolveMovedOffsiteBackupCard(ctx);
       ctx.tx.update(schema.sessions).set({ providerSessionId: null }).run();
       ctx.tx.update(schema.conversations).set({ providerSessionId: null }).run();
       for (const row of listWorkstreamRows(ctx.tx, { states: Object.values(WorkstreamState) })) {
