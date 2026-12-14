@@ -274,6 +274,14 @@ try {
     ...(agents ? { agents, agentTrialAdapter: adapterOn } : {}),
     networkEnv: () => buildNetworkEnv(login.vars),
     ...(sqliteBinding ? { sqliteBinding } : {}),
+    // Restore restarts 10db by stopping it, which only the shell's supervisor answers with a new start.
+    ...(env.TENDB_PARENT_STDIN === '1'
+      ? {
+          onRestartRequested: () => {
+            shutdown();
+          },
+        }
+      : {}),
   });
   console.log(`10db daemon listening on ${daemon.url} (data: ${dataDir})`);
   // Started once the daemon is up, so start-up's own long work (migrations) is never taken for a stall.

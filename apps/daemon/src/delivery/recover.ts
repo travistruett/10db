@@ -50,6 +50,7 @@ import {
   type ShipFailure,
 } from './cards';
 import { copyLandingCards, migrateAfterLanding } from './copy-landing-cards';
+import { waitingForThisMac } from './restored-copies';
 import { finishCopyRetirement, retireCopy, tearsDown } from './copy-retire';
 import { parkFailedCopy } from './copy-stack-park';
 import { cuttingTasks, forgetCuttingTasks } from './cutting-tasks';
@@ -184,6 +185,11 @@ export async function recoverBatches(deps: {
     }
   }
 
+  // A restored batch whose repository or worktree isn't on this Mac yet is left as it is: failing or
+  // deleting it would lose the work the restore brought (`remakeRestoredCopies`).
+  const notHereYet = (batch: BatchDto): boolean =>
+    waitingForThisMac(db, getProject(db, batch.projectId).repoPath, batch.id) !== null;
+
   // 1. CUTTING rows (a pass's excepted): what git lists at the worktree path goes; an unlisted directory only when empty.
   // A row the restart interrupted is then cut again, as it is, so its tasks keep their place in line.
   // One that can't be (something is left that only a person can settle, or an earlier daemon's row
@@ -193,7 +199,7 @@ export async function recoverBatches(deps: {
   const waiting = new Set([...queuedCopyBatchIds(db), ...mergeWaitBatchIds(db)]);
   for (const batch of listBatches(db, { states: [BatchState.Cutting] })) {
     // A pass's batch is cut by the pass's own recovery (`resumePassWork`), which makes its copy again.
-    if (waiting.has(batch.id) || batch.passId != null) continue;
+    if (waiting.has(batch.id) || batch.passId != null || notHereYet(batch)) continue;
     const left = deps.worktrees ? await removeCutWorktree(deps.worktrees.root, batch) : null;
     if (left === null && (await cuttableAgain(batch))) {
       deps.starter.recut(batch.id);
@@ -248,7 +254,7 @@ export async function recoverBatches(deps: {
   // offers Retry, which makes a worktree whole again. A pass's batch is its pass's to recover: the
   // folder may be off its branch by the builder's own switch, and its ship is the pass's close.
   for (const batch of listBatches(db, { states: [BatchState.Open, BatchState.Shipping] })) {
-    if (batch.passId != null) continue;
+    if (batch.passId != null || notHereYet(batch)) continue;
     const checkout = batchCheckout(db, batch);
     let card: Card | null = null;
     if (batch.worktreePath !== null && !existsAsEntry(batch.worktreePath)) {

@@ -67,8 +67,8 @@ function WaitsDot() {
 
 /**
  * The Report's body in the order the builder acts: the three counts, then what needs them (decisions and setup
- * health), then what is worth knowing (the watchpoints' risky and unrecognised changes, assumptions, skipped work),
- * then what is routine (changes that only add, folded, and plan use).
+ * health), then what is worth knowing (the watchpoints' risky and unrecognised changes, assumptions, skipped work,
+ * changed settings files), then what is routine (changes that only add, folded, and plan use).
  */
 export function ReportBody({
   report,
@@ -86,7 +86,12 @@ export function ReportBody({
     g.additive.map((reading) => ({ reading, watchpoint: g.label })),
   );
   const needsYou = report.decisions.length + report.setupHealth.length > 0;
-  const worthKnowing = listed.length + report.assumptions.length + report.skipped.length > 0;
+  const worthKnowing =
+    listed.length +
+      report.assumptions.length +
+      report.skipped.length +
+      report.settingsChanged.length >
+    0;
   const routine = additive.length + report.accounts.length > 0;
   return (
     <Container size={ContentWidth.Page} px={0} pb="xl">
@@ -214,6 +219,21 @@ export function ReportBody({
                   one="skipped run"
                   many="skipped runs"
                   lines={report.skipped.map((line, i) => (
+                    <Line
+                      key={`${line.title}${String(i)}`}
+                      title={line.title}
+                      project={line.project}
+                    />
+                  ))}
+                />
+              </Panel>
+            )}
+            {report.settingsChanged.length === 0 ? null : (
+              <Panel title="Settings changed" count={report.settingsChanged.length}>
+                <FirstLines
+                  one="task"
+                  many="tasks"
+                  lines={report.settingsChanged.map((line, i) => (
                     <Line
                       key={`${line.title}${String(i)}`}
                       title={line.title}

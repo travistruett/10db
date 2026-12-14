@@ -3,7 +3,14 @@ import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { buildAgentSkill } from '@10db/agent-skill';
-import { LIST_SETTLED_WINDOW, ProjectDto, TaskDto, TaskStatus, type TaskId } from '@10db/contracts';
+import {
+  GoalDto,
+  LIST_SETTLED_WINDOW,
+  ProjectDto,
+  TaskDto,
+  TaskStatus,
+  type TaskId,
+} from '@10db/contracts';
 import {
   latestEventSeq,
   listEventsAfter,
@@ -139,6 +146,7 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
       title: task.title,
       status: 'open',
       boardStatus: task.boardStatus,
+      parked: false,
       workstreamId: null,
     });
     const twins = [open, twin].sort((a, b) => a.id.localeCompare(b.id)).map(match);
@@ -279,5 +287,110 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
     expect(listEventsAfter(daemon.state.db, seq, 1000).filter((e) => ids.has(e.entityId))).toEqual(
       [],
     );
+  });
+
+  // Value: protects=an agent sees in every read that shows readiness that a column of the builder's own holds a
+  // ready task, so it doesn't try to start it; fails_when=a read says false or nothing for a parked card, goes by
+  // the column's label, keeps true after the card returns, or invents a value for a finished or cancelled task;
+  // why_new=escaped bug: task, --progress and tasks showed a parked task as ready and only start refused it;
+  // no_claim=what is printed when an answer names no column.
+  it('says a ready task in a column of any name is parked, in every read, until it returns', async () => {
+    const delta = await createProject('delta');
+    const column = await api.post(
+      `/projects/${delta.id}/board-columns`,
+      z.object({ id: z.string() }),
+      // A name that sounds like a state: the column holds the card whatever it is called.
+      { name: 'Ready soon' },
+    );
+    const task = await createTask(delta, 'Waits in its own column');
+    const done = await createTask(delta, 'Finished');
+    setStatus(done.id, TaskStatus.Done);
+    const dropped = await createTask(delta, 'Dropped');
+    await api.post(`/tasks/${dropped.id}/remove`, z.unknown());
+    expect(await cli('move', task.id, 'Ready soon')).toMatchObject({ code: 0 });
+
+    const read = async (...args: string[]): Promise<unknown> => {
+      const ran = await cli(...args);
+      expect(ran).toMatchObject({ code: 0, stderr: '' });
+      expect(ran.stdout).not.toContain(column.id);
+      return JSON.parse(ran.stdout);
+    };
+    const reads = async () => ({
+      task: await read('task', task.id),
+      progress: await read('task', task.id, '--progress'),
+      board: await read('task', task.id, '--board'),
+      tasks: await read('tasks', delta.id, '--title', 'own column'),
+      context: await read('context'),
+    });
+    const saying = (parked: boolean) => {
+      const card = { id: task.id, boardStatus: 'ready', parked };
+      return {
+        task: { status: 'open', boardStatus: 'ready', parked },
+        progress: { status: 'open', boardStatus: 'ready', parked },
+        board: { status: 'open', boardStatus: 'ready', parked },
+        tasks: { matches: [card] },
+        // The temp HOME is no project's folder, so context lists every project.
+        context: {
+          projects: expect.arrayContaining([
+            expect.objectContaining({
+              id: delta.id,
+              openTasks: [expect.objectContaining(card)],
+            }),
+          ]) as unknown,
+        },
+      };
+    };
+
+    const seq = latestEventSeq(daemon.state.db);
+    expect(await reads()).toMatchObject(saying(true));
+    expect(
+      listEventsAfter(daemon.state.db, seq, 1000).filter((e) => e.entityId === task.id),
+    ).toEqual([]);
+    expect(await cli('start', task.id)).toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining('is parked in Ready soon') as unknown,
+    });
+
+    expect(await cli('move', task.id, 'state')).toMatchObject({ code: 0 });
+    expect(await reads()).toMatchObject(saying(false));
+
+    for (const settled of [done, dropped]) {
+      expect(await read('task', settled.id)).toMatchObject({ parked: null });
+      expect(await read('task', settled.id, '--progress')).toMatchObject({ parked: null });
+    }
+    expect(await read('tasks', delta.id, '--title', 'finished', '--all')).toMatchObject({
+      matches: [{ id: done.id, parked: null }],
+    });
+
+    // Goal detail is text: a parked card's line gains a last field, and no other line changes.
+    const goal = await api.post(`/projects/${delta.id}/goals/adopt`, GoalDto, {
+      text: [
+        '---',
+        'title: Parked in a goal',
+        'objective: See what is parked.',
+        'criteria:',
+        '  - text: It shows',
+        '    check: accept',
+        'tasks:',
+        '  - { key: held, title: Held, areas: [src], criteria: [It holds] }',
+        '  - { key: free, title: Free, areas: [src], criteria: [It holds] }',
+        '  - { key: past, title: Past, areas: [src], criteria: [It holds] }',
+        '---',
+      ].join('\n'),
+    });
+    const [held, free, past] = goal.taskIds;
+    if (!held || !free || !past) throw new Error('no goal tasks');
+    for (const id of [held, past])
+      expect(await cli('move', id, 'Ready soon')).toMatchObject({ code: 0 });
+    // Finished while still carrying its column: history, which says nothing of being parked.
+    setStatus(past, TaskStatus.Done);
+    const detail = await cli('goals', delta.id, goal.id);
+    expect(detail).toMatchObject({ code: 0, stderr: '' });
+    expect(detail.stdout).not.toContain(column.id);
+    expect(detail.stdout.trimEnd().split('Tasks:\n')[1]?.split('\n')).toEqual([
+      `  ${held}\tready\tHeld\tparked`,
+      `  ${free}\tready\tFree`,
+      expect.not.stringContaining('parked'),
+    ]);
   });
 });

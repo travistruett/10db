@@ -1,6 +1,7 @@
 import {
   AccountId,
   AdmissionDto,
+  AgentOsStatus,
   ConversationId,
   EventsHead,
   KeepAwakeStatus,
@@ -283,6 +284,7 @@ export function baseHandlers(
     http.get(daemonUrl('/settings/keep-awake', base), () =>
       HttpResponse.json(KeepAwakeStatus.parse({ mode: 'while_running', active: false })),
     ),
+    http.get(daemonUrl('/settings/missing-repos', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/settings/offsite-backup', base), () =>
       HttpResponse.json(
         OffsiteBackupStatus.parse({
@@ -290,6 +292,15 @@ export function baseHandlers(
           found: [],
           notesFolder: '/Users/builder/Agents/notes',
           last: null,
+        }),
+      ),
+    ),
+    http.get(daemonUrl('/settings/agent-os', base), () =>
+      HttpResponse.json(
+        AgentOsStatus.parse({
+          folder: '/Users/builder/Projects/agent-os',
+          state: 'not_found',
+          principles: 0,
         }),
       ),
     ),

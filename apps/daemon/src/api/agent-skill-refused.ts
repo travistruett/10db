@@ -18,6 +18,10 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /principles/:id/withdraw',
   'POST /proposals/:id/accept',
   'POST /proposals/:id/reject',
+  // Where the builder's own principles are read from, and taking their words into Knowledge.
+  'GET /settings/agent-os',
+  'PUT /settings/agent-os',
+  'POST /agent-os/apply',
 
   // Credentials, and who can reach this Mac.
   // This Mac's sharing state and address; turning sharing on or off; whether it stays awake.
@@ -305,6 +309,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /settings/capacity/machine',
   'GET /settings/codex-features',
   'GET /settings/keep-awake',
+  'GET /settings/missing-repos',
   'GET /settings/offsite-backup',
   'GET /settings/radar',
   'GET /settings/self-update',
@@ -474,6 +479,8 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'PUT /settings/capacity',
   'PUT /settings/keep-awake',
   'PUT /settings/offsite-backup',
+  'POST /settings/restore',
+  'PUT /projects/:projectId/repo-path',
   'PUT /settings/radar',
   'PUT /settings/sessions',
   'PUT /shapes/:shapeId/model',

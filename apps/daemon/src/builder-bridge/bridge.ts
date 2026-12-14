@@ -1,3 +1,14 @@
+import { readFileSync } from 'node:fs';
+import {
+  callSkillTool,
+  connectionFrom,
+  httpApi,
+  isSkillTool,
+  skillToolList,
+  SkillVersionState,
+  type SkillTool,
+  type SkillToolContext,
+} from '@10db/agent-skill';
 import { BUILDER_INSTRUCTIONS, builderToolList } from '@10db/contracts';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
@@ -46,20 +57,58 @@ function refusedConnection(error: unknown): boolean {
 const MAY_HAVE_COMPLETED =
   'The connection to 10db failed, and the call may have completed: check with a list tool before trying again';
 
+/** What only a client of this bridge is told: the daemon's endpoint has no command tools. */
+const COMMAND_INSTRUCTIONS = [
+  "10db's commands (tendb_read, tendb_run): they cover what the tools above don't, such as project settings, hazards, plan import, goals, Inbox answers, runs and batches.",
+  '- Where the 10db-task skill says `node $T <command>`, call one of these tools with that command instead.',
+  '- Use start, retry, eval-run, ship, abandon, remove, close and answer only when the builder asks.',
+].join('\n');
+
+/** The bridge is no installed skill, so it sends no skill version for the daemon to judge. */
+const NO_SKILL: SkillToolContext['version'] = { version: null, state: SkillVersionState.Missing };
+
+/**
+ * One command tool, run here as `node tendb.mjs` runs it: with the skill's own token, so the daemon
+ * holds it to an agent's routes and answers, never the builder's.
+ */
+async function runCommandTool(
+  dataDir: string,
+  tool: SkillTool,
+  input: unknown,
+): Promise<CallToolResult> {
+  if (runningDaemon(dataDir) === null) throw failure(NOT_RUNNING);
+  // The token is read at the first call of the API, so help needs none.
+  const api: SkillToolContext['api'] = (method, path, body) =>
+    httpApi(
+      connectionFrom(dataDir, (file) => readFileSync(file, 'utf8')),
+      NO_SKILL.version,
+      outboundFetch,
+    )(method, path, body);
+  const { text, isError } = await callSkillTool(tool, input, { api, version: NO_SKILL });
+  return { content: [{ type: 'text', text }], isError };
+}
+
 /**
  * The stdio side of the builder's MCP endpoint. A client starts it once per session, so it
- * answers initialize and the tool list itself, from the same definitions the daemon serves, and
- * works before 10db is open. Only a tool call reaches the daemon: one stateless POST that carries
- * the UI token, read from the data dir for that call alone. Every failure is an McpError, which
- * the SDK sends back with the request's id.
+ * answers initialize and the tool list itself, and works before 10db is open. Only a tool call
+ * reaches the daemon. An endpoint tool, defined as the daemon serves it, is one stateless POST
+ * that carries the UI token, read from the data dir for that call alone; a failure of it is an
+ * McpError, which the SDK sends back with the request's id. A command tool runs the skill's code.
  */
 export function createBuilderBridge(options: BuilderBridgeOptions): McpServer {
   const mcp = new McpServer(
     { name: '10db-builder', version: '0.1.0' },
-    { capabilities: { tools: {} }, instructions: BUILDER_INSTRUCTIONS },
+    {
+      capabilities: { tools: {} },
+      instructions: `${BUILDER_INSTRUCTIONS}\n\n${COMMAND_INSTRUCTIONS}`,
+    },
   );
-  mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: builderToolList() }));
+  mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: [...builderToolList(), ...skillToolList()],
+  }));
   mcp.server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {
+    const { name, arguments: input } = request.params;
+    if (isSkillTool(name)) return runCommandTool(options.dataDir, name, input);
     const daemon = runningDaemon(options.dataDir);
     if (daemon === null) throw failure(NOT_RUNNING);
     let response: Response;

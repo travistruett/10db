@@ -182,7 +182,8 @@ describe('the guard’s asks, answered for a lane nobody watches', () => {
   const access: FileAccessJudge = {
     read: () => 'ok',
     write: () => 'ok',
-    readAsk: (_tool, input) => (JSON.stringify(input).includes(homedir()) ? 'outside' : null),
+    readAsk: (_tool, input) =>
+      JSON.stringify(input).includes(homedir()) ? { reason: 'outside' } : null,
     writeAsk: (path) =>
       /\.claude\/|\.vscode\/|\.zshrc$/.test(path) ? 'a Claude Code config path' : null,
   };

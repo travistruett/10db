@@ -213,6 +213,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     queryKeys.keepAwake,
     queryKeys.offsiteBackup,
     queryKeys.agentSkill,
+    queryKeys.agentOs,
     queryKeys.cleanupReport,
     watchpointKeys.all,
     capacityKey,

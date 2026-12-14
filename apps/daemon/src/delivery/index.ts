@@ -63,6 +63,12 @@ export {
   type DeliveryLimits,
 } from './context';
 export { createDeliveryJobs, jobKey, JobQueue, type DeliveryJobs } from './jobs';
+export {
+  noteCopiesToRemake,
+  remakeRestoredCopies,
+  repoThere,
+  waitingForThisMac,
+} from './restored-copies';
 export { createBatchStarter, type BatchStarter } from './start';
 export { keptRevertOf } from './left-out-settle';
 export { leftOut } from './batch-members';
@@ -271,18 +277,14 @@ export {
   closeFinishedSkippedCards,
   raiseSkippedCard,
   runSkippedCalls,
+  skipCardRunOf,
   SKIPPED_DETAIL,
   SkippedChoice,
   skippedBody,
   sweepUnlistedRuns,
 } from './skipped-card';
-export {
-  skipFollowUpStarter,
-  sourceStateOf,
-  type FollowUpStarts,
-  type SkipFollowUpDeps,
-} from './skip-follow-up';
-export { followUpStart } from './follow-up-start';
+export { skipFollowUpStarter, type FollowUpStarts, type SkipFollowUpDeps } from './skip-follow-up';
+export { changeTaskStart, heldFollowUps } from './follow-up-held';
 export {
   askShipTogether,
   recordShipTogether,

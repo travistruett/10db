@@ -83,6 +83,23 @@ describe('the skip recorder', () => {
     expect(skips.inTurn().lastCallSkipped).toBe(false);
   });
 
+  it('a skip no call id names is the turn’s last call only when refused as it was made', () => {
+    const { skips } = recorder();
+    skips.seen('a');
+    skips.record({ ...skip('a'), toolUseId: null, source: 'auto_mode', kind: 'classifier' });
+    expect(skips.inTurn(), 'a late report counts, never as the last call').toEqual({
+      lastCallSkipped: false,
+      last: { limit: 'sends_data_out', reason: 'the web' },
+      skips: 1,
+    });
+    skips.seen(null);
+    skips.record({ ...skip('a'), toolUseId: null, source: 'guard' });
+    expect(skips.inTurn(), 'the guard refuses the call being made').toMatchObject({
+      lastCallSkipped: true,
+      skips: 2,
+    });
+  });
+
   it('a question doesn’t count', () => {
     const { skips, listed } = recorder();
     skips.seen('q');

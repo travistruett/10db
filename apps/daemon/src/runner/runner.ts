@@ -1,6 +1,6 @@
 import { fileUnheldAnswers, markOverridesTold, pendingOverrideNotes } from '../assumptions';
 import { z } from 'zod';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { projectScopedHazards } from '../copy-setup';
@@ -101,6 +101,7 @@ import {
   ReviewerVerdict,
   WatchpointReadVerdict,
   TakeOutStep,
+  DEFAULT_CAPACITY_SETTINGS,
   type CopyId,
   type PassId,
   type TaskId,
@@ -778,7 +779,7 @@ export const DEFAULT_RUNNER_LIMITS: RunnerLimits = {
   gateTimeoutMs: 30 * 60_000,
   backgroundMs: 15 * 60_000,
   // A ceiling, not a count: a second gate starts only when admission says it fits (`verify/gate-admission.ts`).
-  gateSlots: 2,
+  gateSlots: DEFAULT_CAPACITY_SETTINGS.gateSlots,
   warmIdleMs: 10 * 60_000,
 };
 
@@ -5190,10 +5191,14 @@ export function createRunner(opts: RunnerOptions): Runner {
     const attachmentRows = listTaskAttachments(db, task.id);
     let attachments: AttachmentsBrief | undefined;
     if (attachmentRows.length > 0) {
+      // A restore brings a file's row but not the file, so what is gone is named and the rest is placed.
+      const held = attachmentRows.filter((row) => existsSync(row.storedPath));
+      const missing = attachmentRows.filter((row) => !held.includes(row)).map((row) => row.name);
       try {
         attachments = {
-          placed: await placeAttachments(checkout, attachmentRows),
+          placed: await placeAttachments(checkout, held),
           failed: null,
+          missing,
           links: linked.links,
         };
       } catch (err) {
@@ -5201,9 +5206,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         attachments = {
           placed: [],
           failed: {
-            count: attachmentRows.length,
+            count: held.length,
             reason: err instanceof Error ? err.message : String(err),
           },
+          missing,
           links: linked.links,
         };
       }
@@ -5999,8 +6005,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       judge: JudgeKind,
     ): GuardVerdict => {
       // The hook's input is the model's own JSON: read as a record here, where it is keyed.
-      const input = ToolInputRecord.safeParse(req.input).data ?? {};
-      const key = callKey(req.toolName, input, checkout);
+      const record = ToolInputRecord.safeParse(req.input).data;
+      const input = record ?? {};
+      // An input that isn't a record is keyed on itself, so two such calls never share an approval, and a
+      // missing one as null, which JSON keeps where it drops undefined, so it never keys as an empty record.
+      // No SDK path sends one today; the key stays exact if one ever does.
+      const key = callKey(req.toolName, record ?? { '\0raw': req.input ?? null }, checkout);
       // Areas and hazards as they are now: an area narrowed or split while the session runs is judged as
       // it is, so a claim taken later never covers the files the area held at the session's start.
       const live = getProject(db, row.projectId);

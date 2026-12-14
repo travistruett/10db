@@ -2,7 +2,8 @@
 
 - Every `continue` in `launchQueued` that passes over a queued run records why in `opts.waits`
   (`queue-waits.ts`), with the words in `queueWait`. A new reason to pass over a run records a wait too, and a
-  wait that can never end sets `endless`. An endless wait wins over whichever check passed the run over first:
+  wait that can never end sets `endless`. What a reader must act on goes in a field (`on`, `claim`), never only
+  in the line, which is cut at its limit; and `next` compares it, so a change of it starts its own `since`. An endless wait wins over whichever check passed the run over first:
   `found` asks `endlessWait` (an ended or self-waiting dependency, one waiting for a batch to ship or land that waits for this task, `waitsForThis`, an ended batch, a claim a finished run holds)
   before it records a wait that can end, so full lanes or a busy Mac never hide it. A new endless reason is
   added to `endlessWait` too. An ended dependency with an open card (`TickReads.carded`: its failure card or its

@@ -1213,6 +1213,89 @@ function seedQuestion(title: string): void {
 
 const DeviceIds = z.array(z.looseObject({ id: z.string() }));
 
+const Records = z.looseObject({
+  items: z.array(z.looseObject({ id: z.string(), topicKey: z.string(), statement: z.string() })),
+});
+
+test('principles that differ from agent-os are taken from their one card, which then closes', async ({
+  page,
+  request,
+}) => {
+  // A folder like the builder's agent-os, with made-up principles; 10db only reads it.
+  const folder = join(E2E_DIR, 'agent-os-inbox');
+  const differs = 'e2e.name-the-evidence';
+  const missing = 'e2e.like-with-like';
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    join(folder, 'principles.md'),
+    [
+      '# Principles',
+      '',
+      `1. **Name the evidence.** Keep its date. *Knowledge:* \`${differs}\`.`,
+      `2. **Compare like with like.** *Knowledge:* \`${missing}\`.`,
+      '',
+    ].join('\n'),
+  );
+  const recorded = await request.post(`${daemonUrl}/projects/${projectId}/principles`, {
+    headers: auth,
+    data: { scope: 'you', topicKey: differs, statement: 'Name the evidence.', kind: 'policy' },
+  });
+  expect(recorded.ok()).toBe(true);
+  const records = async () => {
+    const listed = await request.get(
+      `${daemonUrl}/projects/${projectId}/knowledge?kind=principle&scope=you&pageSize=100`,
+      { headers: auth, maxRetries: 2 },
+    );
+    return Records.parse(await listed.json()).items.filter((r) =>
+      [differs, missing].includes(r.topicKey),
+    );
+  };
+
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/settings/agent-skill');
+    const field = page.getByRole('textbox', { name: 'Agent OS Folder' });
+    await field.fill(join(E2E_DIR, 'no-agent-os'));
+    await field.press('Enter');
+    await expect(page.getByText("agent-os wasn't found")).toBeVisible();
+    await field.fill(folder);
+    await field.press('Enter');
+    await expect(page.getByText('Found 2 principles')).toBeVisible();
+
+    const title = 'agent-os and Knowledge differ on 2 principles';
+    const open = await request.get(`${daemonUrl}/inbox?state=OPEN`, {
+      headers: auth,
+      maxRetries: 2,
+    });
+    // The card is the builder's, so whichever project carries it is where it is read.
+    const card = OpenCards.parse(await open.json()).find((c) => c.title === title);
+    expect(card).toBeDefined();
+    await page.goto(`/inbox?project=${card?.projectId ?? ''}`);
+    await rowsOf(page).filter({ hasText: title }).click();
+    const first = page.getByRole('group', { name: differs });
+    await expect(first).toContainText('Name the evidence. Keep its date.');
+    await expect(page.getByRole('group', { name: missing })).toContainText('Missing');
+
+    await page.getByRole('button', { name: `Supersede ${differs}` }).click();
+    await expect(first).toHaveCount(0);
+    await page.getByRole('button', { name: `Add ${missing}` }).click();
+    await expect(rowsOf(page).filter({ hasText: 'agent-os and Knowledge differ' })).toHaveCount(0);
+    expect((await records()).map((r) => r.statement).sort()).toEqual([
+      'Compare like with like.',
+      'Name the evidence. Keep its date.',
+    ]);
+  } finally {
+    // Back to the run's empty folder, and no All Projects rule left for a later spec.
+    await request.put(`${daemonUrl}/settings/agent-os`, { headers: auth, data: { folder: null } });
+    for (const record of await records()) {
+      await request.post(`${daemonUrl}/principles/${record.id}/retire`, {
+        headers: auth,
+        data: { reason: 'The e2e flow is over.' },
+      });
+    }
+  }
+});
+
 /**
  * Turns sharing off and revokes every device. It runs in afterAll whatever the phone test did, so a failure
  * halfway never leaves the share listener on for the specs after it; it tolerates a reply that isn't what it

@@ -1,5 +1,33 @@
+import { BatchDto, fitNotice } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { migrationNotices, uncarriedIn } from './notices';
+import { migrationNotices, repairNotice, uncarriedIn, type Repair } from './notices';
+
+describe('the line of a fix waiting for tomorrow', () => {
+  it('keeps only whole job links when they overflow it, and says where the rest are', () => {
+    const prUrl = 'https://github.com/acme/widgets/pull/12';
+    const checks = Array.from({ length: 12 }, (_, i) => ({
+      name: `e2e (shard ${String(i + 1)})`,
+      url: `https://github.com/acme/widgets/actions/runs/15234567890/job/${String(42345678901 + i)}`,
+    }));
+    const repairs = new Map<string, Repair>(
+      checks.map((c) => [c.name, { kind: 'fix', title: 'Fix CI', waitsForTomorrow: true }]),
+    );
+    // Only the pull request's link is read from the batch.
+    const batch = BatchDto.pick({ prUrl: true }).parse({ prUrl }) as BatchDto;
+
+    const notice = repairNotice(batch, 'a'.repeat(40), checks, repairs);
+    if (notice === null) throw new Error('no notice');
+    const { line } = fitNotice(notice);
+
+    expect(line).toContain('waiting for tomorrow');
+    const links: string[] = line.match(/https:[^\s,;]+/g) ?? [];
+    const jobLinks = links.filter((link) => link !== prUrl);
+    expect(jobLinks.length).toBeGreaterThan(0);
+    for (const link of jobLinks) expect(checks.map((c) => c.url)).toContain(link);
+    expect(line).toContain(`${String(checks.length - jobLinks.length)} more on ${prUrl}`);
+    for (const check of checks) expect(notice.body).toContain(check.url);
+  });
+});
 
 describe('the renumbered migrations notice', () => {
   const lines = (notice: { readonly record?: string | undefined }): unknown =>

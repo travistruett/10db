@@ -77,6 +77,22 @@ describe('workstream', () => {
     },
   );
 
+  // Value: protects=a claim wait from an app that names no claim still reads, with none made up;
+  // fails_when=the skill requires `claim` or works one out of the sentence; why_new=core pure rule over
+  // what an agent follows a wait by, across app versions; no_claim=a current app omits nothing.
+  it('--wait reads a claim wait that names no claim, and adds none', async () => {
+    const older = {
+      ...wait,
+      kind: QueueWaitKind.Claim,
+      line: 'for Alpha to finish with migrations',
+    };
+    const { error, out } = await workstreamWith(JSON.stringify({ ...run, wait: older }), [
+      '--wait',
+    ]);
+    expect(error).toBeNull();
+    expect(JSON.parse(out)).toHaveProperty('wait', older);
+  });
+
   // Value: protects=a run is never reported as not waiting on a reply that doesn't say so;
   // fails_when=a missing or malformed wait, pause or notice reads as none, or a server's words are shown;
   // why_new=core pure rule over what an agent follows a wait by; no_claim=the daemon's own wait is right.

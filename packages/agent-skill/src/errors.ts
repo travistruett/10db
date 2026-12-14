@@ -18,3 +18,9 @@ export class AppUnreachableError extends TendbError {
 export class UnknownCommandError extends TendbError {
   override readonly name = 'UnknownCommandError';
 }
+
+/** What whoever ran a command reads when it failed. */
+export const failureText = (error: unknown): string =>
+  error instanceof TendbError
+    ? error.message
+    : `Unexpected error: ${error instanceof Error ? error.message : String(error)}`;

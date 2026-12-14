@@ -223,7 +223,10 @@ export const SPECS = table({
     effect: Effect.Read,
     summary: 'one task whole, or what it waits on and its latest run, or what it carries, as JSON',
     options: [
-      ['--progress', 'IDs, states and holds only; read its run with workstream <workstreamId>'],
+      [
+        '--progress',
+        'IDs, states, holds and whether a board column parks it; read its run with workstream <workstreamId>',
+      ],
       [
         '--board',
         "instead, from the project's task list: states, whether a board column parks it, attachment " +
@@ -267,7 +270,7 @@ export const SPECS = table({
     options: [
       [
         '<inboxId>',
-        'one card, open or closed, as JSON; `outOfMoves` says why 10db stopped, and whether only the builder answers',
+        'one card, open or closed, as JSON; `outOfMoves` says why 10db stopped, and whether only the builder answers; `principleDifferences` names the builder’s buttons in the app',
       ],
       ['--project <projectId|name>', "one project's open cards whole, as JSON"],
     ],
@@ -450,6 +453,13 @@ export const SPECS = table({
     options: [
       ['--json', 'the same as named fields: bytes, lane counts, load as a multiple of the limit'],
     ],
+  },
+  export: {
+    args: '<dir>',
+    effect: Effect.Action,
+    summary: "write 10db's data to one file, and say what it leaves out",
+    accepts: ONE,
+    options: [['<dir>', 'an existing folder; the file is new and nothing is overwritten']],
   },
   report: {
     args: '[--since <date>] [--until <date>] [--save | --project <projectId|name> --json]',

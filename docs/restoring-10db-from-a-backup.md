@@ -7,6 +7,26 @@ their remotes. Sign-ins don't come back: the copy holds no accounts, tokens or K
 again on the new Mac. Review links and paired devices are made again too. Nothing here needs 10db's help:
 it is copying files and signing in.
 
+If the old Mac still runs, move with an export instead: it is current, and 10db does the restore itself.
+
+## Move with an export
+
+1. **On the old Mac,** open Settings › Backups, choose Export Data and pick a folder. 10db keeps running while it
+   writes one `10db-export-<date>.sqlite` file there. Then quit 10db on the old Mac, or both will work the same
+   tasks.
+2. **Carry the file to the new Mac,** install 10db and open it. On the Welcome step choose Restore From Export
+   and pick the file. On a Mac whose 10db already has projects, use Settings › Backups; it asks before it replaces
+   them and keeps a copy of what was there in `~/Library/Application Support/10db/backups`.
+3. **Clone your repositories.** A project whose repository is not at its old path says so on its Board: choose
+   where it is now. Its tasks wait until you do. Commits you never pushed, and uncommitted changes, stay on the
+   old Mac.
+4. **Sign in again,** as in steps 7 and 8 of [Restore on a new Mac](#restore-on-a-new-mac).
+5. **Pick your Google Drive folder again** in Settings › Backups. An export brings no backup folder, even on the
+   same Mac, so nothing is copied off the new Mac until you pick one.
+
+The export lists what it leaves out beside the button. It does not carry your notes: copy `~/Agents/notes`
+yourself.
+
 ## What the copy holds
 
 - `10db Backup/database/10db-offsite-<date>.sqlite`: the newest few nightly database backups. Before each
@@ -30,7 +50,7 @@ Keychain, and your repositories.
    `10db.sqlite-shm` beside it if they exist; they belong to the empty database you replaced.
 4. **Put your notes back.** Copy `10db Backup/notes` to `~/Agents/notes`.
 5. **Clone your repositories to the same paths** they had on the old Mac, so each project finds its
-   checkout. A project whose path differs shows as missing until you clone it there.
+   checkout. A project whose path differs says so on its Board, where you choose the new folder.
 6. **Start 10db.** It opens on your projects, tasks and history.
 7. **Sign in again.** In Settings › Accounts, sign in to each plan and type each key again. Sign in to `gh`
    and reconnect Slack in Settings › Integrations.

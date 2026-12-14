@@ -2,6 +2,7 @@ export * from './accounts';
 export * from './harnesses';
 export * from './acceptance';
 export * from './activity';
+export * from './agent-os';
 export * from './allowed-commands';
 export * from './app-commands';
 export * from './app-verdict';
@@ -67,6 +68,7 @@ export { DevUiConnectionDto, HealthPublicResponse, HealthResponse } from './heal
 export * from './devices';
 export * from './sharing';
 export * from './offsite-backup';
+export * from './export-restore';
 export * from './cleanup';
 export * from './radar-tools';
 export * from './research';

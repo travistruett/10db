@@ -2,10 +2,12 @@ import type { ProjectDto } from '@10db/contracts';
 import { Text } from '@mantine/core';
 import { hostsAvailable } from '../../hosts/host-store';
 import { AccountsSection } from './accounts/accounts-section';
+import { AgentOsSection } from './agent-os-section';
 import { AgentSkillSection } from './agent-skill-section';
 import { AllWatchpointsSection } from './all-watchpoints-section';
 import { AgentCopiesSection } from './agent-copies-section';
 import { BackupsSection } from './backups-section';
+import { ExportRestoreCard } from './export-restore-card';
 import { RadarSection } from './radar-section';
 import { BoardColumnsSection } from './board-columns-section';
 import { CapacitySection } from './capacity-section';
@@ -198,6 +200,7 @@ export function SectionBody({
         <>
           {heading}
           <BackupsSection />
+          <ExportRestoreCard />
         </>
       );
     case SettingsSectionKey.Capacity:
@@ -213,6 +216,7 @@ export function SectionBody({
         <>
           {heading}
           <AgentSkillSection />
+          <AgentOsSection />
         </>
       );
     case SettingsSectionKey.Updates:

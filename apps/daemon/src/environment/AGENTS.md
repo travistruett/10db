@@ -9,7 +9,7 @@
 - `Launcher.takeover` is the environment of the builder's own terminal on an account: what to set, which names and
   prefixes to unset from the builder's shell (`BILLING_SWITCH_VARS`, `NESTED_SESSION_VARS`, the kind's dropped login
   variables, minus what the account sets), and where a key is read. It checks a keyed account's secret and holds no
-  value: an API key or gateway key is read by the agent's `apiKeyHelper` from `apiKeyHelperAccount`, a Bedrock key
+  value: an API key is read by the agent's `apiKeyHelper` from `apiKeyHelperAccount`, a Bedrock key
   by the script (`keychain`) with `scrub` set so the agent keeps it from the commands it runs.
 - Keychain service: `keychain-service.ts` alone names `KeychainService.Release` (`10db`, the builder's real secrets)
   and picks it only for a bundled daemon (build-info.json) on the default data dir; every other daemon, test and

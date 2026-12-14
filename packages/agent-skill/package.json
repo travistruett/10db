@@ -2,6 +2,7 @@
   "name": "@10db/agent-skill",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts"
   },

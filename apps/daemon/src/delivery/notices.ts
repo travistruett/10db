@@ -6,6 +6,7 @@ import {
   LEFT_OUT_NOTICE_KEY,
   MIGRATIONS_RENUMBERED_NOTICE_KEY,
   MIGRATIONS_UNCARRIED_NOTICE_KEY,
+  NOTICE_LINE_MAX,
   type BatchDto,
   type FailingCheckDto,
   type Notice,
@@ -60,6 +61,8 @@ export const NOTICE_KEY = {
   landingShipped: 'landing-shipped',
   /** A copy was cut without the ignored directories a seed clones, and 10db could not make them. */
   seedSkipped: 'seed-skipped',
+  /** A restore brought the batch here without its branch, which was made again. */
+  restoreRemade: 'restore-remade',
   /** A copy's install skipped the install scripts of packages the project allows to build. */
   scriptsSkipped: 'install-scripts-skipped',
   /** The pull request's head has no run of the checks GitHub requires, and 10db could not start them. */
@@ -1200,12 +1203,40 @@ export const failedRerunNotices = {
 /** What is correcting a failing check: a rerun 10db waits on, its CI fix, or another pull request's. */
 export type Repair =
   | { readonly kind: 'rerun' }
-  | { readonly kind: 'fix'; readonly title: string }
+  | { readonly kind: 'fix'; readonly title: string; readonly waitsForTomorrow: boolean }
   | { readonly kind: 'shared'; readonly prUrl: string };
 
 /**
+ * The line of a notice with checks that wait for tomorrow: the state first, then each waiting check
+ * with its link while a whole one still fits. The rest are counted and left to the pull request, so
+ * the line's length limit never cuts a link.
+ */
+function waitingLine(
+  prUrl: string,
+  head: string,
+  waiting: readonly { readonly name: string; readonly link: string }[],
+  working: number,
+): string {
+  const rest = (left: number, shown: number): string =>
+    left === 0 ? '' : `; ${String(left)} ${shown === 0 ? 'listed' : 'more'} on ${prUrl}`;
+  const others =
+    working === 0 ? '' : `; 10db is fixing ${String(working)} other${working === 1 ? '' : 's'}`;
+  let line = `${waiting.length === 1 ? 'Check' : 'Checks'} failing on ${head.slice(0, 7)}, the fix is waiting for tomorrow`;
+  let shown = 0;
+  for (const check of waiting) {
+    const next = `${line}${shown === 0 ? ': ' : ', '}"${check.name}" ${check.link}`;
+    const after = `${rest(waiting.length - shown - 1, shown + 1)}${others}`;
+    if (next.length + after.length > NOTICE_LINE_MAX) break;
+    line = next;
+    shown += 1;
+  }
+  return `${line}${rest(waiting.length - shown, shown)}${others}`;
+}
+
+/**
  * The failing checks of the head that a CI fix is correcting, each with its link and its fix. Null
- * when there are none: a rerun says so in its own notice.
+ * when there are none: a rerun says so in its own notice. A fix that waits for tomorrow puts its
+ * checks' links in the line too (`waitingLine`), which is all the CLI prints.
  */
 export function repairNotice(
   batch: BatchDto,
@@ -1216,19 +1247,32 @@ export function repairNotice(
   const listed = failing.flatMap((check) => {
     const repair = repairs.get(check.name);
     if (repair === undefined || repair.kind === 'rerun') return [];
+    const waits = repair.kind === 'fix' && repair.waitsForTomorrow;
     const by =
-      repair.kind === 'fix'
-        ? `10db's task "${repair.title}" is fixing it`
-        : `it takes the fix from ${repair.prUrl}`;
-    return [{ name: check.name, line: `- ${check.name}: ${check.url ?? '(no link)'}\n  ${by}` }];
+      repair.kind === 'shared'
+        ? `it takes the fix from ${repair.prUrl}`
+        : waits
+          ? `10db's task "${repair.title}" is waiting for tomorrow to fix it: the project is at its daily limit`
+          : `10db's task "${repair.title}" is fixing it`;
+    const link = check.url ?? '(no link)';
+    return [{ name: check.name, link, waits, line: `- ${check.name}: ${link}\n  ${by}` }];
   });
   if (head === null || listed.length === 0) return null;
   const names = listed.map((check) => `"${check.name}"`).join(', ');
   const one = listed.length === 1;
+  const waiting = listed.filter((check) => check.waits);
   return {
     key: NOTICE_KEY.checksBeingFixed,
     tone: 'info',
-    line: `${one ? 'Check' : 'Checks'} ${names} failing on ${head.slice(0, 7)}: 10db is fixing ${one ? 'it' : 'them'}`,
+    line:
+      waiting.length === 0
+        ? `${one ? 'Check' : 'Checks'} ${names} failing on ${head.slice(0, 7)}: 10db is fixing ${one ? 'it' : 'them'}`
+        : waitingLine(
+            batch.prUrl ?? 'the pull request',
+            head,
+            waiting,
+            listed.length - waiting.length,
+          ),
     body: `Failing on the head ${head} of ${batch.prUrl ?? '(no pull request)'}:\n${listed.map((check) => check.line).join('\n')}\n\nYou have nothing to do for ${one ? 'it' : 'them'}. 10db asks you if the fix stops before ${one ? 'the check passes' : 'the checks pass'}.`,
   };
 }

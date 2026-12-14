@@ -8,7 +8,8 @@ export { answerFromRecord } from './answered-from-record';
 export { createCreditsCard } from './credits-card';
 export { readDelegation, setDelegation } from './delegation';
 export { createJudgeOutageCard } from './judge-outage-card';
-export { createOffsiteBackupCard } from './offsite-backup-card';
+export { createOffsiteBackupCard, resolveMovedOffsiteBackupCard } from './offsite-backup-card';
+export { settleAgentOsCard, withdrawAgentOsCard } from './agent-os-card';
 export {
   AutoCeilingChoice,
   createAutoCeilingAnswers,

@@ -30,6 +30,10 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
+  acquireClaims,
+  FOLDER_CLAIM,
+  releaseClaims,
+  type ClaimRequest,
   insertBatch,
   insertInboxItem,
   insertWorkstream,
@@ -841,6 +845,7 @@ const Wait = z.strictObject({
       endless: z.boolean(),
       since: z.iso.datetime(),
       on: z.strictObject({ taskId: z.string(), workstreamId: z.string().nullable() }).nullable(),
+      claim: z.strictObject({ kind: z.string(), name: z.string().optional() }).optional(),
     })
     .nullable(),
   pausedUntil: z.string().nullable(),
@@ -946,7 +951,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
     });
     expect((await waitOf(noLane)).wait).toMatchObject({
       kind: 'lane',
-      line: 'for a free lane',
+      line: 'for a free lane in this project: 1 of 1 lane in use',
       endless: false,
       on: null,
     });
@@ -966,6 +971,34 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
     expect(await refused('workstream', mintId('Workstream'), '--wait')).toBe(
       'No run has that ID.\n',
     );
+
+    // A claim another run holds is named as data: an area by its name, the folder by its kind only.
+    const gamma = await createProject('gamma');
+    const holder = insert(await task('holder', [], gamma), null);
+    move(holder, WorkstreamState.Starting, WorkstreamState.Running);
+    const hold = (request: ClaimRequest) => {
+      daemon.state.write((ctx) => {
+        releaseClaims(ctx, holder);
+        acquireClaims(ctx, {
+          projectId: gamma.id,
+          workstreamId: holder,
+          requests: [request],
+          leaseExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      });
+    };
+    hold({ kind: 'area', name: 'src' });
+    const claimant = insert(await task('claimant', [], gamma), null);
+    const claimOf = async () => (await waitOf(claimant)).wait?.claim;
+    await waitForAsync(async () => (await claimOf()) !== undefined);
+    expect((await waitOf(claimant)).wait).toMatchObject({
+      kind: 'claim',
+      claim: { kind: 'area', name: 'src' },
+      on: { workstreamId: holder },
+    });
+    hold(FOLDER_CLAIM);
+    await waitForAsync(async () => (await claimOf())?.kind === 'folder');
+    expect(await claimOf()).toStrictEqual({ kind: 'folder' });
 
     // A failed run whose build left an account of its work, read as a driver would after `workstream <id>`.
     const built = currentStep({ steps: [], stepIndex: 0, model: 'sonnet', effort: Effort.Medium });

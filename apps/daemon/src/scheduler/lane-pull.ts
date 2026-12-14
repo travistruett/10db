@@ -36,6 +36,7 @@ import {
   askShipTogether,
   awaitsMergedDependency,
   folderLanding,
+  heldFollowUps,
   recordShipTogether,
   shipPartners,
   START_REFUSED_OF_THESE_TASKS,
@@ -300,12 +301,13 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     mayTake: (task: TaskDto) => boolean,
   ): TaskDto | typeof StartGateAnswer.Checking | null {
     const owed = new Set(listOwedTasks(db).map((t) => t.id));
+    const held = heldFollowUps(db);
     const { candidates } = proposeCandidates(db, project.id, 0);
     // Set from inside the callback, so held in an object the type checker does not narrow.
     const read = { checking: false };
     const next = nextToPull(candidates, (id) => {
       if (read.checking) return true;
-      if (owed.has(id) || tried.get(project.id)?.has(id)) return true;
+      if (owed.has(id) || held.has(id) || tried.get(project.id)?.has(id)) return true;
       if (deps.joiningProblem(id) !== null) return true;
       const task = getTask(db, id);
       if (!mayTake(task)) return true;

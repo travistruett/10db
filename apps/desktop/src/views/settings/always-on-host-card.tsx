@@ -139,7 +139,11 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
       : {
           title: 'Shared on your tailnet',
           check: Check.Fail,
-          line: 'Finish the checklist above.',
+          // No steps means no Tailscale CLI.
+          line:
+            status.steps.length === 0
+              ? "Tailscale isn't installed on this Mac; get it above."
+              : 'Finish the checklist above.',
         };
 
   const openAtLogin: HostRow = !openAtLoginAvailable()
@@ -237,20 +241,22 @@ export function AlwaysOnHostCard({ status }: { readonly status: SharingStatusDto
   const rows = useHostRows(status);
   const left = rows.filter((row) => row.check !== Check.Pass).length;
   return (
-    <SettingsCard
-      title="Always-On Host"
-      description={
-        left === 0
-          ? 'Ready to host all day'
-          : left === 1
-            ? '1 thing left'
-            : `${String(left)} things left`
-      }
-    >
-      {rows.map((row) => (
-        <Row key={row.title} row={row} />
-      ))}
-      <FileVaultLine />
-    </SettingsCard>
+    <Box role="group" aria-label="Always-On Host">
+      <SettingsCard
+        title="Always-On Host"
+        description={
+          left === 0
+            ? 'Ready to host all day'
+            : left === 1
+              ? '1 thing left'
+              : `${String(left)} things left`
+        }
+      >
+        {rows.map((row) => (
+          <Row key={row.title} row={row} />
+        ))}
+        <FileVaultLine />
+      </SettingsCard>
+    </Box>
   );
 }

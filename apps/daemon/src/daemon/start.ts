@@ -146,6 +146,7 @@ import {
 } from '../accounts';
 import { createPushService, createVapidKeyStore, startPushSender } from '../push';
 import { createApp, type SelfUpdateServices } from '../api';
+import { createAgentOsSync } from '../agent-os';
 import { IDLE_SOCKETS_STAY_OPEN, Listener } from '../listeners';
 import {
   createBenchmarkSync,
@@ -230,6 +231,7 @@ import { createTrustServices } from './trust-services';
 import { createProjectTrustServices } from './project-trust-services';
 import {
   backupBeforeMigrating,
+  applyPendingRestore,
   backupDatabase,
   createOffsiteBackup,
   hasPendingMigrations,
@@ -321,6 +323,8 @@ import {
   readNodePin,
   resolveNode,
   recoverBatches,
+  remakeRestoredCopies,
+  waitingForThisMac,
   keptRoot,
   closeFinishedSkippedCards,
   resolveCoveredFindingCards,
@@ -356,6 +360,7 @@ import {
   createBaseRedResume,
   networkCall,
   raiseSkippedCard,
+  skipCardRunOf,
   skipFollowUpStarter,
   sweepOrphanStacks,
   sweepUnlistedRuns,
@@ -474,7 +479,12 @@ import {
 import { repairKnowledgeIndex } from '../knowledge';
 import { backfillAttachmentRevisions } from '../plan-record';
 import { guessPendingPageLabels, seedPendingPageLabels } from './page-label-guess';
-import { createAgentSkill, type AgentSkillPlacement } from '../agent-skill';
+import {
+  createAgentSkill,
+  openSkillMailbox,
+  type AgentSkillPlacement,
+  type SkillMailbox,
+} from '../agent-skill';
 import {
   addTaskAttachment,
   addTaskLink,
@@ -608,7 +618,12 @@ import {
   type Preview,
 } from '../preview';
 import { createProjectIcons } from '../projects';
-import { recoverOnStartup, systemProcesses, type ProcessTerminator } from '../recovery';
+import {
+  CLEAN_SHUTDOWN_KEY,
+  recoverOnStartup,
+  systemProcesses,
+  type ProcessTerminator,
+} from '../recovery';
 import { offeredModels } from '../routing';
 import {
   createScreenBroker,
@@ -816,6 +831,7 @@ import {
   watchStacks,
   type Onboarding,
 } from '../onboarding';
+import { createDataTransfer } from './data-transfer';
 import { createServices } from './services';
 import {
   allSandboxRootsOf,
@@ -874,6 +890,8 @@ export interface DaemonOptions {
    * (Settings › Trust). Defaults to the user's home; tests give a temp one.
    */
   readonly builderHome?: string;
+  /** Read for the builder's principles until Settings names a folder (`TENDB_AGENT_OS_FOLDER`). */
+  readonly agentOsFolder?: string;
   /**
    * Whether this daemon installs the shipped `10db-task` skill into the builder's home, and where the
    * shipped copy is. Absent: from source, nothing is installed.
@@ -881,6 +899,11 @@ export interface DaemonOptions {
   readonly agentSkill?: AgentSkillPlacement;
   /** better_sqlite3.node for bundled runs; source runs leave it unset. */
   readonly sqliteBinding?: string;
+  /**
+   * Stops the daemon so that whatever supervises it starts it again, which applies a staged restore.
+   * Absent, nothing here can restart it.
+   */
+  readonly onRestartRequested?: () => void;
   readonly clock?: Clock;
   /**
    * The browser for pictures of the builder's app (Workbench spec §10): the pinned Chromium (the entry
@@ -1069,9 +1092,6 @@ export interface RunningDaemon {
 
 /** The Tauri webview's origins. A browser origin, such as a Vite dev UI, is opted in by `devUiOrigin`. */
 const UI_ORIGINS = ['tauri://localhost', 'http://tauri.localhost'] as const;
-/** Written by stop() after every runner has stopped; its absence at start means the last run crashed. */
-const CLEAN_SHUTDOWN_KEY = 'daemon.clean_shutdown';
-
 /** The session env when none is wired (tests): enough PATH for a gate to find git and test. */
 const DEFAULT_SESSION_PATH = '/usr/bin:/bin';
 
@@ -1153,12 +1173,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
 
   bootSteps.reached('Opening the database');
+  const backupsDir = join(opts.dataDir, 'backups');
+  // A restore asked for before this start replaces the database now, while nothing has it open.
+  const restored = applyPendingRestore({
+    dataDir: opts.dataDir,
+    backupsDir,
+    now: startedAt,
+    ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
+  });
+  if (restored) logger.info({ kept: restored.kept }, 'restored from an export');
   const db = openDatabase(
     join(opts.dataDir, '10db.sqlite'),
     opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {},
   );
   const migrationsDir = opts.migrationsDir ?? DB_MIGRATIONS_DIR;
-  const backupsDir = join(opts.dataDir, 'backups');
   if (hasPendingMigrations(db, migrationsDir)) {
     bootSteps.reached('Backing up and updating the database');
     const { removed, failed } = await backupBeforeMigrating(
@@ -2135,7 +2163,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
     },
   );
-  // A limit saved in Settings › Capacity wins over `TENDB_GATE_SLOTS`, which wins over one at a time.
+  // A limit saved in Settings › Capacity wins over `TENDB_GATE_SLOTS`, which wins over the default.
   // A second gate starts only beside a light one, with cores to spare and the load under the guard's.
   const gateSlots = createGateSlots(
     savedGateSlots(state.db) ?? limits.gateSlots,
@@ -2595,6 +2623,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keep: DEFAULTS.offsiteBackupsKept,
     alert: createOffsiteBackupCard({ state, inbox }),
     ...(opts.sqliteBinding ? { sqliteBinding: opts.sqliteBinding } : {}),
+  });
+  const agentOs = createAgentOsSync({
+    state,
+    clock,
+    logger: logger.child({ component: 'agent-os' }),
+    builderHome,
+    ...(opts.agentOsFolder === undefined ? {} : { defaultFolder: opts.agentOsFolder }),
   });
   const accountPauses = createAccountPauses({
     state,
@@ -3368,6 +3403,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     leaseMs: opts.leaseMs ?? DEFAULTS.leaseMs,
     tickMs: opts.tickMs ?? DEFAULTS.tickMs,
     branches: git,
+    waitingForThisMac: (repoPath, batchId) => waitingForThisMac(state.db, repoPath, batchId),
     onWrongBranch: (batch, current, checkout) => {
       flagWrongBranch(inbox, batch, current, checkout);
     },
@@ -3618,17 +3654,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }
   });
   const unsubscribeSkipped = bus.subscribe((event) => {
-    if (event.type !== EventType.WorkstreamChanged) return;
-    const to = event.data['to'];
-    if (to !== WorkstreamState.Done && to !== WorkstreamState.Failed) return;
-    const id = WorkstreamId.safeParse(event.entityId);
-    if (!id.success) return;
-    const raised = raiseSkippedCard(skippedDeps, id.data)
+    const id = skipCardRunOf(event);
+    if (id === null) return;
+    const raised = raiseSkippedCard(skippedDeps, id)
       .catch((error: unknown) => {
-        logger.warn(
-          { err: error, workstreamId: id.data },
-          'could not raise the skipped item of a run',
-        );
+        logger.warn({ err: error, workstreamId: id }, 'could not raise the skipped item of a run');
       })
       .finally(() => {
         skippedRaises.delete(raised);
@@ -3995,6 +4025,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'delivery' }),
     worktrees: { ctx: delivery, root: worktreeRoot },
   });
+  // What a restore brought here without its worktree is made again, where the repository is here.
+  remakeRestoredCopies({ ctx: delivery, starter, shipper });
   // A batch whose last run settled just before the daemon stopped has had no event since: its due
   // second reviews start, and it ships without a run a review stopped, now.
   for (const id of listBatchIds(state.db, [BatchState.Open])) reviewRejectedAgain(id);
@@ -4332,8 +4364,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     landingLine: landingProtections,
     queueStalled: (run) =>
       accounts.isPaused(getProject(state.db, run.projectId).accountId) ||
-      autoCeiling.reached(run.projectId) !== null ||
       createdScheduler.waitsOnBuilder(run.id),
+    atCeiling: (projectId) => autoCeiling.reached(projectId) !== null,
     // A pull request that merges or closes ends the fix session still working on it.
     endFixes: {
       cancel: (id) => createdRunner.cancel(id),
@@ -4367,6 +4399,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       copyAppRuntime.lanesChanged();
     }
     if (event.type === EventType.SharingChanged) keepAwake.refresh();
+  });
+  // A record saved by anyone may settle, or open, a difference with agent-os at once.
+  const unsubscribeAgentOs = bus.subscribe((event) => {
+    if (event.type !== EventType.PrincipleSaved) return;
+    try {
+      agentOs.check();
+    } catch (error) {
+      logger.warn({ err: error }, 'could not compare agent-os with Knowledge');
+    }
   });
   // A task waiting for a chat's turn, and a put-back that waited for it, start once the folder frees.
   const unsubscribeFolderHold = bus.subscribe((event) => {
@@ -4829,8 +4870,29 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger.warn({ err: error }, 'onboarding could not recover its runs');
     });
   const projectApp = createProjectApp({ db, runtime: copyAppRuntime });
+  const pinCheckout = (repoPath: string): void => {
+    // A checkout git can't read yet is recorded at the first git call that succeeds there.
+    git.gitDirs(repoPath).catch(() => undefined);
+  };
+  const dataTransfer = createDataTransfer({
+    db,
+    state,
+    dataDir: opts.dataDir,
+    backupsDir,
+    worktreeRoot,
+    migrationsDir,
+    ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
+    clock,
+    ...(opts.onRestartRequested ? { onRestartRequested: opts.onRestartRequested } : {}),
+    pinCheckout,
+    onRepoPointed: (projectId) => {
+      remakeRestoredCopies({ ctx: delivery, starter, shipper }, projectId);
+      createdScheduler.requestTick();
+    },
+  });
   const services = createServices({
     state,
+    dataTransfer,
     onboarding,
     watchpointCoverage,
     slackConnections,
@@ -4856,6 +4918,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     inbox,
     keepAwake,
     offsite,
+    agentOs,
     agentSkill,
     admission,
     gateSlots,
@@ -5077,10 +5140,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     evalLive: evalLiveRuns,
     evalSweeps,
     evalCandidates,
-    pinCheckout: (repoPath) => {
-      // A checkout git can't read yet is recorded at the first git call that succeeds there.
-      git.gitDirs(repoPath).catch(() => undefined);
-    },
+    pinCheckout,
   });
   // A follow-up starts once its source lets it: looked at on every batch and run change, and now.
   const followUpDeps: SkipFollowUpDeps = {
@@ -5887,6 +5947,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const url = `http://127.0.0.1:${String(port)}`;
   mcpUrl = `${url}/mcp`;
   bootSteps.reached('Opening the API');
+  // The skill's way in from a sandbox that blocks the port; the API is reached without it, so a failure only logs.
+  let skillMailbox: SkillMailbox | null = null;
+  try {
+    skillMailbox = openSkillMailbox({
+      tmpRoot: tmpdir(),
+      token: agentSkillToken,
+      handle: async (req) => app.fetch(req, { listener: Listener.Main }),
+      logger: logger.child({ component: 'skill-mailbox' }),
+    });
+  } catch (error) {
+    logger.warn({ err: error }, 'skill mailbox could not be opened');
+  }
   writeRuntimeFiles(
     opts.dataDir,
     {
@@ -5894,6 +5966,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       port,
       protocolVersion: PROTOCOL_VERSION,
       startedAt: startedAt.toISOString(),
+      mailbox: skillMailbox?.dir ?? null,
     },
     token,
     agentSkillToken,
@@ -5987,6 +6060,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   stallSweep.start();
   statusSweep.start();
   gateCrashSweep.start();
+  agentOs.start();
   createdScheduler.requestTick();
   // A guard never started holds nothing. A test that gives its own reads wants it sampling.
   if (opts.monitors === true || opts.load !== undefined) loadGuard.start();
@@ -6045,6 +6119,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       stallSweep.stop();
       statusSweep.stop();
       gateCrashSweep.stop();
+      unsubscribeAgentOs();
+      agentOs.stop();
       precedents.stop();
       // A move under way leaves its worktree and its row for the next start to finish.
       chatMovesAbort.abort();
@@ -6196,6 +6272,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           resolve();
         });
       });
+      await skillMailbox?.close();
       removeRuntimeFiles(opts.dataDir);
       claimedRoots?.release();
       db.$client.close();

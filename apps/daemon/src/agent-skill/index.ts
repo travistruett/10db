@@ -12,6 +12,7 @@ import {
 } from './install';
 
 export { installedSkillDir } from './install';
+export { openSkillMailbox, type SkillMailbox } from './mailbox';
 
 export const AGENT_SKILL_SETTING = 'agent_skill_enabled';
 

@@ -1,4 +1,4 @@
-import { TaskMessageKind, WorkstreamState, type TaskId } from '@10db/contracts';
+import { TaskMessageKind, type TaskId } from '@10db/contracts';
 import {
   getTask,
   getWorkstreamRow,
@@ -7,12 +7,7 @@ import {
   patchTask,
   unstartedChangeTasks,
 } from '@10db/db';
-import {
-  followUpStart,
-  sourceStateOf,
-  type FollowUpStarts,
-  type SkipFollowUpDeps,
-} from '../delivery';
+import { changeTaskStart, type FollowUpStarts, type SkipFollowUpDeps } from '../delivery';
 import { fileEndedOverrides } from './answer';
 
 // A change task an overriding answer filed starts where its source lets it, as a follow-up of Run
@@ -27,15 +22,7 @@ export function startPendingChangeTasks(deps: SkipFollowUpDeps): void {
     const taskId = change.changeTaskId;
     if (taskId === null) continue;
     try {
-      const source = getWorkstreamRow(db, change.workstreamId);
-      // A failed source's batch is not joined: the task depends on the source and starts from the base.
-      // Nor is the batch of a source that depends on the task, a prerequisite the answer filed: joining it,
-      // or waiting for the source to land, would wait for ever.
-      const start =
-        source.state === WorkstreamState.Failed ||
-        getTask(db, change.taskId).dependsOn.includes(taskId)
-          ? ({ kind: 'base', note: null } as const)
-          : followUpStart(sourceStateOf(db, change.workstreamId));
+      const start = changeTaskStart(db, change, taskId);
       if (start.kind === 'wait') {
         if (start.reason !== null) sayWhyItWaits(deps, taskId, start.reason);
         continue;
@@ -48,7 +35,8 @@ export function startPendingChangeTasks(deps: SkipFollowUpDeps): void {
           patchTask(ctx, task.id, { description: `${task.description}\n\n${note}` }),
         );
       try {
-        startFrom(deps.starts, task.projectId, task.id, start.kind, source.batchId);
+        const { batchId } = getWorkstreamRow(db, change.workstreamId);
+        startFrom(deps.starts, task.projectId, task.id, start.kind, batchId);
       } catch (error) {
         if (note !== null)
           deps.state.write((ctx) => patchTask(ctx, task.id, { description: task.description }));

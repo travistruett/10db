@@ -28,6 +28,14 @@ export const OffsiteSetting = {
   Failures: 'backups.offsite_failures',
 } as const;
 
+/**
+ * Drops the chosen folder and how the copies to it went, so nothing is copied off the Mac until a folder is
+ * picked again. For a database on its way to being another Mac's, where the same path may exist.
+ */
+export function forgetOffsiteCopy(ctx: WriteContext): void {
+  for (const key of Object.values(OffsiteSetting)) deleteAppSetting(ctx, key);
+}
+
 /** Failed copies in a row before the builder is told outside Settings. */
 export const OFFSITE_FAILURES_BEFORE_ALERT = 2;
 

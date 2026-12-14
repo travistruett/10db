@@ -39,7 +39,7 @@ export function sourceStateOf(db: DbReader, sourceWorkstreamId: WorkstreamId): S
     batch: batch.state,
     readiness: shipReadiness(members.map((m) => m.state)),
     delivery: project.delivery,
-    pullRequest: batch.pr?.state ?? null,
+    pullRequest: batch.pr?.state ?? (batch.prUrl === null ? null : 'unread'),
   };
 }
 
@@ -75,7 +75,8 @@ export function startPendingSkipFollowUps(deps: SkipFollowUpDeps): void {
       // A start a crash cut off before its stamp already made the run: it is only stamped.
       if (task.workstreamId === null) {
         const note = start.kind === 'base' ? start.note : null;
-        if (note !== null)
+        // A start that threw after writing its note is tried again on the next pass: the note goes once.
+        if (note !== null && !task.description.endsWith(note))
           deps.state.write((ctx) =>
             patchTask(ctx, task.id, { description: `${task.description}\n\n${note}` }),
           );

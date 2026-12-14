@@ -152,6 +152,11 @@ export interface SchedulerOptions {
   readonly logger: Logger;
   /** Reads a checkout's branch; asked once per tick for each checkout with queued pull-request work. */
   readonly branches: { currentBranch(repo: string): Promise<string | null> };
+  /**
+   * Why a run's repository or worktree isn't on this Mac yet, as the queued run says it, else null.
+   * Its work waits, and nothing of it is read from disk.
+   */
+  readonly waitingForThisMac?: (repoPath: string, batchId: BatchId | null) => string | null;
   /** An open batch's work waits because its checkout (its worktree, when it has one) is on another branch. */
   readonly onWrongBranch: (batch: BatchDto, current: string | null, checkout: string) => void;
   /**
@@ -697,8 +702,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   ): FoundWait {
     const holder = reads.holder(conflict.heldBy);
     return queueWait.claim({
+      kind: conflict.kind,
       name: conflict.name,
-      folder: conflict.kind === ClaimKind.Folder,
       holderTitle: holder.title,
       holder: { taskId: holder.taskId, workstreamId: holder.workstreamId },
       holderState: holder.state,
@@ -1033,6 +1038,11 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       if (opts.runner.isRunning(ws.id)) continue;
       const task = reads.task(ws.taskId);
       const project = reads.project(ws.projectId);
+      const elsewhere = opts.waitingForThisMac?.(project.repoPath, ws.batchId);
+      if (elsewhere != null) {
+        found(ws.id, queueWait.checkout(elsewhere));
+        continue;
+      }
       // A pass task runs a turn only when its pass's rows say so (Workbench spec §5.5), while the
       // pass holds it.
       const inPass = reads.passOf(task) ?? null;
@@ -1148,7 +1158,12 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           (byProject.get(project.id) ?? 0) >= project.maxLanes
         ) {
           // A copy still in line has no checkout to run in, so its holders say more than the lanes.
-          found(ws.id, copyInLine(batch) ? copyWait(reads, batch) : queueWait.lane());
+          found(
+            ws.id,
+            copyInLine(batch)
+              ? copyWait(reads, batch)
+              : queueWait.projectLanes(byProject.get(project.id) ?? 0, project.maxLanes),
+          );
           continue;
         }
         // A warm session closes only for work that could start once it has: after every check.
@@ -1376,6 +1391,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         if (copy !== null) checkouts.add(copy);
         continue;
       }
+      // Nothing to read for work whose repository or worktree isn't here: no folder card for it.
+      if (opts.waitingForThisMac?.(project.repoPath, ws.batchId) != null) continue;
       const batch = reads.batch(ws.batchId);
       if (project.delivery !== Delivery.PullRequest && batch?.worktreePath == null) continue;
       if (batch?.worktreePath == null) {
@@ -1396,7 +1413,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     }
     const offBranch: CheckoutSnapshot['offBranch'][number][] = [];
     for (const batch of opts.onBranchRestored ? listBatchesFailedOffBranch(db) : []) {
-      const checkout = batch.worktreePath ?? reads.project(batch.projectId).repoPath;
+      const { repoPath } = reads.project(batch.projectId);
+      if (opts.waitingForThisMac?.(repoPath, batch.id) != null) continue;
+      const checkout = batch.worktreePath ?? repoPath;
       if (batch.worktreePath !== null && !existsAsEntry(checkout)) continue;
       offBranch.push({ batch, checkout });
       checkouts.add(checkout);

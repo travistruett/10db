@@ -12,6 +12,8 @@ import { usageOf } from './command-specs';
 import { taskId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { outOfMovesOf } from './out-of-moves-summary';
+import { parkedOf } from './parked';
+import { principleDifferencesOf } from './principle-differences';
 import { onlyProjectByRef, projectWithId } from './project-ref';
 import { printTaskBoard } from './task-board';
 import { printTaskProgress } from './task-progress';
@@ -38,6 +40,13 @@ const print = (deps: CommandDeps, value: unknown): void => {
   deps.out(JSON.stringify(value, null, 2));
 };
 
+/** The whole task as it is printed: whether it is parked, never the column's ID. */
+function wholeTaskOf(task: z.output<typeof TaskDetailView>) {
+  const { id, projectId, status, boardStatus, boardColumnId, ...text } = task;
+  const parked = parkedOf({ status, boardStatus, boardColumnId });
+  return { id, projectId, status, boardStatus, parked, ...text };
+}
+
 /** The one view of a task each flag prints in place of the whole task. */
 const TASK_VIEWS = new Map([
   ['--progress', printTaskProgress],
@@ -60,7 +69,7 @@ export async function taskCommand(args: readonly string[], deps: CommandDeps): P
     return;
   }
   try {
-    print(deps, await read(deps, `/tasks/${id}`, TaskDetailView));
+    print(deps, wholeTaskOf(await read(deps, `/tasks/${id}`, TaskDetailView)));
   } catch (e) {
     if (e instanceof TendbError && e.status === 404)
       throw new TendbError(`No task ${id}. Run context to list the open ones.`);
@@ -73,8 +82,17 @@ export const openCards = (deps: CommandDeps) =>
 
 /** What a card with no options takes, as the short list's last column says it. */
 function withoutOptions(card: InboxCardView): string {
-  if (isDismissable(card)) return '(dismiss)';
-  return card.detail?.[CARD_CLOSES_ITSELF] === true ? '(closes itself)' : '(no choices)';
+  const takes = isDismissable(card)
+    ? '(dismiss)'
+    : card.detail?.[CARD_CLOSES_ITSELF] === true
+      ? '(closes itself)'
+      : '(no choices)';
+  const differences = principleDifferencesOf(card);
+  if (differences === null) return takes;
+  // Dismissing applies nothing, so what the app holds is said beside it.
+  return differences.some((d) => d.appAction !== null)
+    ? `${takes} (principle actions in the app)`
+    : `${takes} (principles too long to apply)`;
 }
 
 /** A card as the detail reads print it: named fields only, never its `detail`. */
@@ -89,6 +107,7 @@ function cardOf(card: InboxCardView) {
     dismissible: card.state === InboxState.Open && isDismissable(card),
     workstreamIds: [...new Set(targets.map((t) => t.workstreamId))],
     outOfMoves: outOfMovesOf(card),
+    principleDifferences: principleDifferencesOf(card),
   };
 }
 
