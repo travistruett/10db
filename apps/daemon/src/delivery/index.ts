@@ -63,6 +63,7 @@ export {
   type DeliveryLimits,
 } from './context';
 export { createDeliveryJobs, jobKey, JobQueue, type DeliveryJobs } from './jobs';
+export { copiesToRemake, noteCopiesToRemake } from './restored-copies';
 export { createBatchStarter, type BatchStarter } from './start';
 export { keptRevertOf } from './left-out-settle';
 export { leftOut } from './batch-members';

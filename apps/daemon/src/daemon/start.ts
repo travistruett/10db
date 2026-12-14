@@ -608,7 +608,12 @@ import {
   type Preview,
 } from '../preview';
 import { createProjectIcons } from '../projects';
-import { recoverOnStartup, systemProcesses, type ProcessTerminator } from '../recovery';
+import {
+  CLEAN_SHUTDOWN_KEY,
+  recoverOnStartup,
+  systemProcesses,
+  type ProcessTerminator,
+} from '../recovery';
 import { offeredModels } from '../routing';
 import {
   createScreenBroker,
@@ -881,6 +886,11 @@ export interface DaemonOptions {
   readonly agentSkill?: AgentSkillPlacement;
   /** better_sqlite3.node for bundled runs; source runs leave it unset. */
   readonly sqliteBinding?: string;
+  /**
+   * Stops the daemon so that whatever supervises it starts it again, which applies a staged restore.
+   * Absent, nothing here can restart it.
+   */
+  readonly onRestartRequested?: () => void;
   readonly clock?: Clock;
   /**
    * The browser for pictures of the builder's app (Workbench spec §10): the pinned Chromium (the entry
@@ -1069,9 +1079,6 @@ export interface RunningDaemon {
 
 /** The Tauri webview's origins. A browser origin, such as a Vite dev UI, is opted in by `devUiOrigin`. */
 const UI_ORIGINS = ['tauri://localhost', 'http://tauri.localhost'] as const;
-/** Written by stop() after every runner has stopped; its absence at start means the last run crashed. */
-const CLEAN_SHUTDOWN_KEY = 'daemon.clean_shutdown';
-
 /** The session env when none is wired (tests): enough PATH for a gate to find git and test. */
 const DEFAULT_SESSION_PATH = '/usr/bin:/bin';
 

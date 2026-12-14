@@ -97,6 +97,8 @@ export interface RecoveryReport {
  * 10db down on every start stops instead of looping: a starting run is never charged an attempt.
  */
 const STARTING_AT_RESTART_KEY = 'recovery.starting_at_unclean_restart';
+/** Written by stop() after every runner has stopped; its absence at start means the last run crashed. */
+export const CLEAN_SHUTDOWN_KEY = 'daemon.clean_shutdown';
 const StartingAtRestart = z.object({ workstreamIds: z.array(WorkstreamId) });
 
 /** The runs the setting names; a value 10db can't read names none. */

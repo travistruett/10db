@@ -1,0 +1,282 @@
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  BatchDto,
+  BatchStartResult,
+  EXPORT_LEAVES_OUT,
+  ExportResultDto,
+  MissingRepoDto,
+  ProjectDto,
+  RestoreOutcome,
+  RestoreResultDto,
+  TaskDto,
+  WorkstreamState,
+  WorkstreamSummaryDto,
+} from '@10db/contracts';
+import { openDatabase } from '@10db/db';
+import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import type { RunningDaemon } from '../src/daemon';
+import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
+import { apiClient } from './api-client';
+import { FakeGh } from './fake-gh';
+import {
+  createTempClone,
+  createTempRepo,
+  createTempRepoWithOrigin,
+  githubOrigin,
+  isolatedGitEnv,
+  NETWORK_ENV,
+  tempDir,
+  waitForAsync,
+} from './fixtures';
+import { startDaemonWithProfiles } from './daemon-with-profiles';
+
+const commit = (path: string, opId: string) => [
+  { do: 'tool' as const, toolName: 'Write', input: { file_path: path, content: `${path}\n` } },
+  { do: 'mcp' as const, tool: 'commit', args: { opId, paths: [path], message: `Add ${path}` } },
+];
+
+/** Alpha's first session commits and is still running at the export; its second is the new Mac's. */
+const BOOK: FakeScriptBook = {
+  Alpha: [
+    [...commit('src/a/one.txt', 'op-export-one'), { do: 'await_signal', name: 'never' }],
+    [...commit('src/a/two.txt', 'op-export-two'), { do: 'turn_complete' }],
+  ],
+};
+
+const cleanups: (() => void)[] = [];
+const daemons = new Set<RunningDaemon>();
+afterEach(async () => {
+  for (const daemon of daemons) await daemon.stop();
+  daemons.clear();
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
+
+function kept<T extends { cleanup(): void }>(made: T): T {
+  cleanups.push(() => {
+    made.cleanup();
+  });
+  return made;
+}
+
+/** A daemon on `dataDir`, as one Mac runs it: its own worktree folder, and a count of restart asks. */
+async function mac(dataDir: string, extra: { gh?: FakeGh; gitConfig?: string } = {}) {
+  const restarts: number[] = [];
+  const daemon = await startDaemonWithProfiles({
+    sandbox: null,
+    dataDir,
+    port: 0,
+    adapter: new FakeAdapter(BOOK),
+    logLevel: 'warn',
+    caffeinate: () => null,
+    watch: false,
+    worktreeRoot: kept(tempDir('export-worktrees')).path,
+    onRestartRequested: () => {
+      restarts.push(1);
+    },
+    ...(extra.gh ? { gh: extra.gh } : {}),
+    ...(extra.gitConfig
+      ? { networkEnv: () => ({ ...NETWORK_ENV, GIT_CONFIG_GLOBAL: extra.gitConfig ?? '' }) }
+      : {}),
+  });
+  daemons.add(daemon);
+  const stop = async () => {
+    daemons.delete(daemon);
+    await daemon.stop();
+  };
+  return { daemon, api: apiClient(daemon.url, daemon.token), restarts, stop };
+}
+
+type Mac = Awaited<ReturnType<typeof mac>>;
+
+const project = (api: Mac['api'], name: string, repoPath: string, extra = {}) =>
+  api.post('/projects', ProjectDto, {
+    name,
+    repoPath,
+    defaultRigor: 'light',
+    areas: [{ name: 'a', globs: ['src/a/**'] }],
+    ...extra,
+  });
+
+/** What the Board shows of a project: its tasks, their columns and what each depends on. */
+async function board(api: Mac['api'], projectId: string) {
+  const rows = await api.get(`/projects/${projectId}/tasks`, z.array(z.object({ id: z.string() })));
+  const tasks = await Promise.all(rows.map((row) => api.get(`/tasks/${row.id}`, TaskDto)));
+  return tasks
+    .map((t) => ({
+      id: t.id,
+      title: t.title,
+      column: t.boardColumnId,
+      dependsOn: t.dependsOn,
+      acceptanceCriteria: t.acceptanceCriteria,
+    }))
+    .sort((a, b) => a.title.localeCompare(b.title));
+}
+
+async function exportFrom(api: Mac['api']) {
+  const dir = kept(tempDir('export-target')).path;
+  const result = await api.post('/settings/export', ExportResultDto, { dir });
+  return { ...result, dir };
+}
+
+/** Restores `file` and starts 10db again, as the app's supervisor does. */
+async function restoreAndRestart(
+  target: Mac,
+  dataDir: string,
+  body: { file: string; replace?: boolean },
+  extra: Parameters<typeof mac>[1] = {},
+) {
+  const { outcome } = await target.api.post('/settings/restore', RestoreResultDto, body);
+  expect(outcome).toBe(RestoreOutcome.Restarting);
+  await waitForAsync(() => Promise.resolve(target.restarts.length > 0 || undefined));
+  await target.stop();
+  return mac(dataDir, extra);
+}
+
+const git = (dir: string, ...args: string[]) =>
+  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv() }).toString();
+
+function read(file: string, sql: string): unknown[] {
+  const db = openDatabase(file);
+  try {
+    return db.$client.prepare(sql).all();
+  } finally {
+    db.$client.close();
+  }
+}
+
+describe('export and restore', () => {
+  it('brings the board to a new Mac and waits for the builder to point at the moved repository', async () => {
+    const remote = kept(createTempRepoWithOrigin());
+    const oldNetwork = kept(githubOrigin(remote.repo.path, remote.origin.path));
+    const gh = new FakeGh();
+    const source = await mac(kept(tempDir('export-source')).path, {
+      gh,
+      gitConfig: oldNetwork.global,
+    });
+    const shop = await project(source.api, 'shop', remote.repo.path, {
+      gateCommand: 'true',
+      delivery: 'pull_request',
+      workspaceMode: 'worktree',
+    });
+    const task = (title: string, dependsOn: string[] = []) =>
+      source.api.post(`/projects/${shop.id}/tasks`, TaskDto, {
+        title,
+        acceptanceCriteria: ['it exists'],
+        areas: ['a'],
+        dependsOn,
+      });
+    const alpha = await task('Alpha');
+    await task('Beta', [alpha.id]);
+    await source.api.post(`/projects/${shop.id}/batches`, BatchStartResult, {
+      title: 'Alpha',
+      taskIds: [alpha.id],
+    });
+    const cut = await waitForAsync(async () => {
+      const [batch] = await source.api.get(`/projects/${shop.id}/batches`, z.array(BatchDto));
+      if (!batch?.worktreePath || batch.state !== 'OPEN') return undefined;
+      return git(batch.worktreePath, 'log', '--format=%s').includes('Add src/a/one.txt')
+        ? batch
+        : undefined;
+    }, 30_000);
+    const before = await board(source.api, shop.id);
+
+    const exported = await exportFrom(source.api);
+    expect(exported.leftOut).toEqual([...EXPORT_LEAVES_OUT]);
+    expect(readdirSync(exported.dir)).toEqual([exported.file.slice(exported.dir.length + 1)]);
+    // Nothing of this Mac goes along: no record of its git folders, no conversation it keeps.
+    expect(
+      read(exported.file, "SELECT key FROM app_settings WHERE key LIKE 'checkout_pin.%'"),
+    ).toEqual([]);
+    expect(
+      read(exported.file, 'SELECT id FROM sessions WHERE provider_session_id IS NOT NULL'),
+    ).toEqual([]);
+    await source.stop();
+    // The new Mac: the repository is cloned somewhere else, and the unpushed commit stayed behind.
+    rmSync(remote.repo.path, { recursive: true, force: true });
+    const clone = kept(createTempClone(remote.origin.path));
+    const network = kept(githubOrigin(clone.path, remote.origin.path));
+    const dataDir = join(kept(tempDir('export-new-mac')).path, 'data');
+    const extra = { gh, gitConfig: network.global };
+    const moved = await restoreAndRestart(
+      await mac(dataDir, extra),
+      dataDir,
+      { file: exported.file },
+      extra,
+    );
+
+    expect(await moved.api.get('/projects', z.array(ProjectDto))).toMatchObject([
+      { id: shop.id, name: 'shop', repoPath: shop.repoPath },
+    ]);
+    expect(await board(moved.api, shop.id)).toEqual(before);
+    expect(await moved.api.get('/settings/missing-repos', z.array(MissingRepoDto))).toEqual([
+      { projectId: shop.id, name: 'shop', repoPath: shop.repoPath },
+    ]);
+    const runs = () => moved.api.get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
+    const held = await waitForAsync(async () => {
+      const [run] = await runs();
+      return run?.wait ? run : undefined;
+    });
+    expect(held.state).toBe(WorkstreamState.Queued);
+    expect(held.wait?.line).toContain(shop.repoPath);
+
+    await moved.api.put(`/projects/${shop.id}/repo-path`, ProjectDto, { repoPath: clone.path });
+    await waitForAsync(async () => {
+      const [batch] = await moved.api.get(`/projects/${shop.id}/batches`, z.array(BatchDto));
+      return batch?.state === 'SHIPPED';
+    }, 45_000);
+    expect(git(remote.origin.path, 'log', '--format=%s', cut.branch ?? '')).toContain(
+      'Add src/a/two.txt',
+    );
+    expect(await moved.api.get('/settings/missing-repos', z.array(MissingRepoDto))).toEqual([]);
+  }, 120_000);
+
+  it('asks before replacing data, keeps a backup of it and refuses a file it cannot read', async () => {
+    const source = await mac(kept(tempDir('export-source')).path);
+    await project(source.api, 'moved', kept(createTempRepo()).path);
+    const exported = await exportFrom(source.api);
+    await source.stop();
+
+    const dataDir = kept(tempDir('export-kept')).path;
+    const target = await mac(dataDir);
+    await project(target.api, 'kept', kept(createTempRepo()).path);
+
+    const newer = join(exported.dir, 'newer.sqlite');
+    copyFileSync(exported.file, newer);
+    const db = openDatabase(newer);
+    db.$client
+      .prepare("INSERT INTO __drizzle_migrations (hash, created_at) VALUES ('from-later', 1)")
+      .run();
+    db.$client.close();
+    const notADatabase = join(exported.dir, 'notes.sqlite');
+    writeFileSync(notADatabase, 'not a database\n');
+    await expect(
+      target.api.post('/settings/restore', RestoreResultDto, { file: newer, replace: true }),
+    ).rejects.toThrow(/newer version of 10db/);
+    await expect(
+      target.api.post('/settings/restore', RestoreResultDto, { file: notADatabase, replace: true }),
+    ).rejects.toThrow(/not a 10db export/);
+    expect(
+      await target.api.post('/settings/restore', RestoreResultDto, { file: exported.file }),
+    ).toEqual({ outcome: RestoreOutcome.NeedsConfirmation });
+    expect(target.restarts).toEqual([]);
+
+    const restored = await restoreAndRestart(target, dataDir, {
+      file: exported.file,
+      replace: true,
+    });
+    expect(await restored.api.get('/projects', z.array(ProjectDto))).toMatchObject([
+      { name: 'moved' },
+    ]);
+    const backups = join(dataDir, 'backups');
+    const [backup, ...others] = readdirSync(backups).filter((name) =>
+      /^10db-pre-restore-.*\.sqlite$/.test(name),
+    );
+    expect(others).toEqual([]);
+    expect(read(join(backups, backup ?? ''), 'SELECT name FROM projects')).toEqual([
+      { name: 'kept' },
+    ]);
+  }, 60_000);
+});
