@@ -101,6 +101,7 @@ import {
   ReviewerVerdict,
   WatchpointReadVerdict,
   TakeOutStep,
+  DEFAULT_CAPACITY_SETTINGS,
   type CopyId,
   type PassId,
   type TaskId,
@@ -778,7 +779,7 @@ export const DEFAULT_RUNNER_LIMITS: RunnerLimits = {
   gateTimeoutMs: 30 * 60_000,
   backgroundMs: 15 * 60_000,
   // A ceiling, not a count: a second gate starts only when admission says it fits (`verify/gate-admission.ts`).
-  gateSlots: 2,
+  gateSlots: DEFAULT_CAPACITY_SETTINGS.gateSlots,
   warmIdleMs: 10 * 60_000,
 };
 

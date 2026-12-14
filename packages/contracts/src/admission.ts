@@ -78,8 +78,8 @@ export type CapacitySettingsDto = z.infer<typeof CapacitySettingsDto>;
 
 /**
  * `PUT /settings/capacity`'s body. An app older than Gates at Once sends no `gateSlots`, and the
- * limit in effect stays, rather than reading as the default of 1 and cutting the host's gates; an app
- * older than the memory floor sends no `memoryFloorGb`, and the saved floor stays.
+ * limit in effect stays, rather than reading as the answer's fallback of 1 and cutting the host's
+ * gates; an app older than the memory floor sends no `memoryFloorGb`, and the saved floor stays.
  */
 export const CapacitySettingsInput = CapacitySettingsDto.omit({ unreadable: true }).extend({
   gateSlots: z.number().int().min(1).max(GATE_SLOTS_MAX).optional(),
@@ -87,12 +87,12 @@ export const CapacitySettingsInput = CapacitySettingsDto.omit({ unreadable: true
 });
 export type CapacitySettingsInput = z.infer<typeof CapacitySettingsInput>;
 
-/** What the Capacity settings read as until the builder changes them: four lanes, a 20 GB disk floor, a 2 GB memory floor, one gate. */
+/** What the Capacity settings read as until the builder changes them: four lanes, a 20 GB disk floor, a 2 GB memory floor, two gates. */
 export const DEFAULT_CAPACITY_SETTINGS: CapacitySettingsDto = {
   machineLaneCap: 4,
   diskFloorGb: 20,
   memoryFloorGb: 2,
-  gateSlots: 1,
+  gateSlots: 2,
   unreadable: [],
 };
 
