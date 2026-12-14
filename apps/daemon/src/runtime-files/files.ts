@@ -8,6 +8,8 @@ const RuntimeInfo = z.object({
   port: z.int(),
   protocolVersion: z.int(),
   startedAt: z.iso.datetime(),
+  /** The skill's file mailbox (`SkillMailboxFile`), by real path; null when it could not be made. */
+  mailbox: z.string().nullable().default(null),
 });
 export type RuntimeInfo = z.infer<typeof RuntimeInfo>;
 

@@ -1,6 +1,10 @@
-import { AGENT_SKILL_TOKEN_FILE } from '@10db/contracts';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AGENT_SKILL_TOKEN_FILE, SkillMailboxFile } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { connectionFrom, httpApi, TendbError } from './index';
+import { sendThroughMailbox } from './mailbox-fetch';
 
 const TOKEN_PATH = `/app/${AGENT_SKILL_TOKEN_FILE}`;
 
@@ -48,7 +52,7 @@ describe('connectionFrom', () => {
         [TOKEN_PATH]: 'tok\n',
       }),
     );
-    expect(conn).toEqual({ base: 'http://127.0.0.1:4321', token: 'tok' });
+    expect(conn).toEqual({ base: 'http://127.0.0.1:4321', token: 'tok', mailbox: null });
   });
 });
 
@@ -105,16 +109,63 @@ describe('httpApi', () => {
     expect(error).toMatchObject({ status: 404, message: 'GET /x failed with 404: gone' });
   });
 
-  it('says 10db may be closed, and the Codex sandbox hint, when the fetch fails', async () => {
-    const impl: typeof fetch = () => Promise.reject(new TypeError('fetch failed'));
+  it('says 10db may be closed when the connect fails and there is no mailbox', async () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    const impl: typeof fetch = () =>
+      Promise.reject(new TypeError('fetch failed', { cause: refused }));
     const error = await httpApi(conn, null, impl)('GET', '/x').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TendbError);
-    const message = error instanceof Error ? error.message : '';
-    expect(message).toContain(
-      "Couldn't reach 10db at http://127.0.0.1:1. Is the app open? daemon.json may be stale.",
+    expect(error).toMatchObject({
+      message:
+        "Couldn't reach 10db at http://127.0.0.1:1. Is the app open? daemon.json may be stale.",
+    });
+  });
+
+  // A call that failed after the connect may have run, so it is never sent again through the mailbox.
+  it('does not send a call again when the fetch failed after connecting', async () => {
+    const impl: typeof fetch = () => Promise.reject(new TypeError('fetch failed'));
+    const withMailbox = { ...conn, mailbox: '/nowhere/mailbox' };
+    await expect(httpApi(withMailbox, null, impl)('POST', '/x', {})).rejects.toThrow(
+      'The call may have run',
     );
-    expect(message).toContain(
-      'In Codex, the sandbox may block localhost: allow network access for this session.',
-    );
+  });
+});
+
+describe('sendThroughMailbox', () => {
+  // Other processes of this user can read the mailbox, so the token must never be written into it.
+  it('writes a signed request that holds no token', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mailbox-'));
+    try {
+      const written: string[] = [];
+      // The daemon's part, played when the skill first waits: read what lies there, then answer.
+      const clock = {
+        now: () => 1_000,
+        wait: () => {
+          for (const name of readdirSync(dir)) {
+            written.push(readFileSync(join(dir, name), 'utf8'));
+            if (!name.endsWith(SkillMailboxFile.Request)) continue;
+            const id = name.slice(0, -SkillMailboxFile.Request.length);
+            writeFileSync(
+              join(dir, `${id}${SkillMailboxFile.Response}`),
+              JSON.stringify({ status: 200, body: Buffer.from('{"ok":true}').toString('base64') }),
+            );
+          }
+          return Promise.resolve();
+        },
+      };
+      const response = await sendThroughMailbox(
+        dir,
+        'the-skill-token',
+        { method: 'POST', path: '/x', headers: { 'x-a': 'b' }, body: { text: '{"a":1}' } },
+        clock,
+      );
+      expect(await response.json()).toEqual({ ok: true });
+      const request = written.find((text) => text.includes('"signature"'));
+      expect(request).toMatch(/"signature":"[0-9a-f]{64}"/);
+      expect(written.join('\n')).not.toContain('the-skill-token');
+      expect(written.join('\n').toLowerCase()).not.toContain('authorization');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

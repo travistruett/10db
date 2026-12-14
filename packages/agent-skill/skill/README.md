@@ -45,9 +45,12 @@ remove (while unstarted) and start tasks.
 
 ## How it reaches the app
 
-The app writes `~/Library/Application Support/10db/daemon.json` (port) and `agent-skill-token` (the
+The app writes `~/Library/Application Support/10db/daemon.json` (port and mailbox) and `agent-skill-token` (the
 skill's own bearer token, not the window's) when its daemon starts. `tendb.mjs` reads both, uses the
-token only in the `Authorization` header and never prints it. The daemon holds a call with that token
+token only in the `Authorization` header or to sign a mailbox request, and never prints it or writes it anywhere.
+It calls the port first; when a sandbox blocks the port, as Codex's default workspace-write mode does, it sends
+the same call through the mailbox, a private folder in the daemon's temp dir, so no network access has to be
+allowed. The daemon holds a call with that token
 as an agent's, never the builder's. It calls `GET /projects`, `GET /kinds`, `GET /accounts`, `GET /projects/:id/tasks`,
 `POST /projects/:id/tasks`, `PATCH /tasks/:id`, `POST /tasks/:id/remove` and `POST /tasks/:id/start`.
 A project's task list holds its open tasks and its newest finished ones; a command that needs an older

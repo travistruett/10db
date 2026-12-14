@@ -22,6 +22,15 @@ API.
   `apps/daemon/src/api/agent-skill-access.ts`, naming the command, in the same pull request: the daemon refuses the
   skill's token every route not named there
   (`docs/architecture/decisions/2026-12-01-the-agent-skill-reaches-only-the-routes-it-names.md`).
+- `httpApi` calls the port, and only when that connect fails sends the call through the daemon's file mailbox
+  (`src/mailbox-fetch.ts`, named by `daemon.json`'s `mailbox`)
+  (`docs/architecture/decisions/2026-12-14-the-skill-reaches-10db-through-a-file-mailbox-when-the-port-is-blocked.md`).
+  A body goes in as a copy, never as the agent's path. The request lands by rename; a request the daemon hasn't
+  read within seconds counts as no daemon. Neither way in may ask the user to open network access.
+- A fetch that failed with no connect error code (`neverConnected`) may have run, so it is reported and never
+  sent again through the mailbox: a resend could run a POST twice.
+- The token is never written to the mailbox, which other processes of this user can read. It keys the request's
+  signature (`skillMailboxSigningText` in contracts), and the `authorization` header stays out of the request file.
 - `httpApi` sends `x-10db-answerer: agent` with the skill's version on every call. The daemon holds the skill's token
   as the `agent_skill` principal, an agent's whatever headers it sends (`apps/daemon/src/api/answerer.ts`,
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
