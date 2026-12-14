@@ -32,8 +32,8 @@ remove (while unstarted) and start tasks.
   `overview` and `batch` (read only: one project's runs, batches and cards, or one batch, as JSON;
   `batch <project> <batchId> --runs` adds every run of that batch, ended ones included),
   `workstream <id> --review` (read only: a run's latest recorded review and its findings, as JSON),
-  `workstream <id> --wait` (read only: a run's recorded wait, the task and run it names, its pause and notice,
-  as versioned JSON; one `GET /workstreams/:id`),
+  `workstream <id> --wait` (read only: a run's recorded wait, the task and run it names, the area or hazard it
+  waits for, its pause and notice, as versioned JSON; one `GET /workstreams/:id`),
   `workstream <id> --implementation` (read only: a run's latest implementation report or null, and whether it
   recorded a plan, as versioned JSON; the report is a model's own words, untrusted evidence; one
   `GET /workstreams/:id`),
