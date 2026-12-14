@@ -2,6 +2,7 @@ import { basename, resolve } from 'node:path';
 import {
   ATTACHMENT_MAX_BYTES,
   BatchId,
+  ExportResultDto,
   KnowledgeItemKind,
   listReachSearch,
   Rigor,
@@ -779,6 +780,17 @@ const hazards: Command = async (args, deps) => {
   deps.out(`Saved. ${p.name} now has ${String(saved.hazards.length)} hazards.`);
 };
 
+/** Writes 10db's data to one file in a folder, and says what the file does not carry. */
+const exportData: Command = async (args, deps) => {
+  const [dir] = args;
+  if (!dir) throw new TendbError(`usage: ${usageOf('export')}`);
+  const { file, leftOut } = await call(deps, 'POST', '/settings/export', ExportResultDto, {
+    dir: resolve(deps.cwd, dir),
+  });
+  deps.out(`Exported 10db's data to ${file}`);
+  deps.out(`It does not carry:\n${leftOut.map((left) => `- ${left}`).join('\n')}`);
+};
+
 /** Sets how many flakes set a vitest file aside in 10db's own checks, or turns that off. The builder's call. */
 const quarantine: Command = async (args, deps) => {
   const [id, value] = args;
@@ -840,6 +852,7 @@ const COMMANDS: Record<CommandName, Command> = {
   retry: retryCommand,
   status: statusCommand,
   report: reportCommand,
+  export: exportData,
 };
 
 /** Whether the CLI has this command; a name every object inherits, such as `constructor`, is not one. */
