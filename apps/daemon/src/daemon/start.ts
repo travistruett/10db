@@ -5931,6 +5931,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   try {
     skillMailbox = openSkillMailbox({
       tmpRoot: tmpdir(),
+      token: agentSkillToken,
       handle: async (req) => app.fetch(req, { listener: Listener.Main }),
       logger: logger.child({ component: 'skill-mailbox' }),
     });

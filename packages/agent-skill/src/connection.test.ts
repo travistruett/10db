@@ -105,13 +105,24 @@ describe('httpApi', () => {
     expect(error).toMatchObject({ status: 404, message: 'GET /x failed with 404: gone' });
   });
 
-  it('says 10db may be closed when the fetch fails and there is no mailbox', async () => {
-    const impl: typeof fetch = () => Promise.reject(new TypeError('fetch failed'));
+  it('says 10db may be closed when the connect fails and there is no mailbox', async () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    const impl: typeof fetch = () =>
+      Promise.reject(new TypeError('fetch failed', { cause: refused }));
     const error = await httpApi(conn, null, impl)('GET', '/x').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TendbError);
     expect(error).toMatchObject({
       message:
         "Couldn't reach 10db at http://127.0.0.1:1. Is the app open? daemon.json may be stale.",
     });
+  });
+
+  // A call that failed after the connect may have run, so it is never sent again through the mailbox.
+  it('does not send a call again when the fetch failed after connecting', async () => {
+    const impl: typeof fetch = () => Promise.reject(new TypeError('fetch failed'));
+    const withMailbox = { ...conn, mailbox: '/nowhere/mailbox' };
+    await expect(httpApi(withMailbox, null, impl)('POST', '/x', {})).rejects.toThrow(
+      'The call may have run',
+    );
   });
 });

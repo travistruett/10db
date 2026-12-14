@@ -1,7 +1,12 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SkillMailboxFile, SkillMailboxResponse, type SkillMailboxRequest } from '@10db/contracts';
+import {
+  SkillMailboxFile,
+  SkillMailboxResponse,
+  skillMailboxSigningText,
+  type SkillMailboxRequest,
+} from '@10db/contracts';
 
 /** How long a request may sit unread before the daemon counts as gone; it reads each one as it lands. */
 const PICKUP_MS = 5_000;
@@ -23,6 +28,7 @@ export class MailboxNoAnswerError extends Error {
 export interface MailboxCall {
   readonly method: string;
   readonly path: string;
+  /** Every header but `authorization`: the token signs the request and is never written to the folder. */
   readonly headers: Record<string, string>;
   /** The body: a file on disk, copied into the mailbox, or text. */
   readonly body: { readonly file: string } | { readonly text: string } | null;
@@ -52,29 +58,52 @@ function codeOf(error: unknown): string | null {
 /**
  * One call through the daemon's file mailbox, for a sandbox that blocks its port but lets the session write its
  * temp dir. The body is copied in, never named by path, so the daemon reads only what is in its own folder.
+ *
+ * Other processes of this user can read that folder, so `token` is never written there: it keys a signature over
+ * this one request and its id, which the daemon takes once.
  */
 export async function sendThroughMailbox(
   dir: string,
+  token: string,
   call: MailboxCall,
   clock: MailboxClock = realClock,
 ): Promise<Response> {
   const id = randomBytes(16).toString('hex');
   const at = (suffix: string): string => join(dir, `${id}${suffix}`);
   const requestPath = at(SkillMailboxFile.Request);
-  const request: SkillMailboxRequest = {
-    method: call.method,
-    path: call.path,
-    headers: call.headers,
-    hasBody: call.body !== null,
-  };
   const cleanUp = (): void => {
     for (const suffix of Object.values(SkillMailboxFile)) rmSync(at(suffix), { force: true });
   };
   try {
+    let bodySha256 = '';
     if (call.body !== null) {
       if ('file' in call.body) copyFileSync(call.body.file, at(SkillMailboxFile.Body));
       else writeFileSync(at(SkillMailboxFile.Body), call.body.text, { mode: 0o600 });
+      // Hashed from the copy, which is what the daemon reads.
+      bodySha256 = createHash('sha256')
+        .update(readFileSync(at(SkillMailboxFile.Body)))
+        .digest('hex');
     }
+    const sentAt = clock.now();
+    const request: SkillMailboxRequest = {
+      method: call.method,
+      path: call.path,
+      headers: call.headers,
+      hasBody: call.body !== null,
+      sentAt,
+      signature: createHmac('sha256', token)
+        .update(
+          skillMailboxSigningText({
+            id,
+            sentAt,
+            method: call.method,
+            path: call.path,
+            headers: call.headers,
+            bodySha256,
+          }),
+        )
+        .digest('hex'),
+    };
     // The daemon answers a name that ends in the request suffix, so the file appears there whole.
     const staged = `${requestPath}.tmp`;
     writeFileSync(staged, JSON.stringify(request), { mode: 0o600 });

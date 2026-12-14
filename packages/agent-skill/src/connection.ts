@@ -103,7 +103,7 @@ async function throughMailbox(conn: Connection, call: MailboxCall): Promise<Resp
       `Couldn't reach 10db at ${conn.base}. Is the app open? daemon.json may be stale.`,
     );
   try {
-    return await sendThroughMailbox(mailbox, call);
+    return await sendThroughMailbox(mailbox, conn.token, call);
   } catch (error) {
     if (error instanceof MailboxNotWritableError)
       throw new AppUnreachableError(
@@ -117,11 +117,42 @@ async function throughMailbox(conn: Connection, call: MailboxCall): Promise<Resp
   }
 }
 
+/** The codes of a connect that never reached the daemon: nothing listens, or a sandbox refused the connect. */
+const CONNECT_FAILURES = new Set([
+  'ECONNREFUSED',
+  'EPERM',
+  'EACCES',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ENETDOWN',
+  'EADDRNOTAVAIL',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+const FailedFetch = z.object({
+  cause: z.object({
+    code: z.string().optional(),
+    errors: z.array(z.object({ code: z.string().optional() })).optional(),
+  }),
+});
+
+/**
+ * Whether a fetch failed before the daemon could have read the request. Only then is the call sent again, through
+ * the mailbox: one that failed later may have run, and sending it twice would run it twice.
+ */
+function neverConnected(error: unknown): boolean {
+  const failed = FailedFetch.safeParse(error);
+  if (!failed.success) return false;
+  const { code, errors } = failed.data.cause;
+  const codes = [code, ...(errors ?? []).map((each) => each.code)];
+  return codes.some((each) => each !== undefined && CONNECT_FAILURES.has(each));
+}
+
 const SkillVersionRefusal = z.object({ error: z.literal('skill_version'), message: z.string() });
 
 /**
- * The API over HTTP. The token goes only in the Authorization header. A refusal because the skill is not
- * the version the app ships carries its own message, which is shown as it is.
+ * The API over HTTP. The token goes only in the Authorization header, or signs a mailbox request. A refusal
+ * because the skill is not the version the app ships carries its own message, which is shown as it is.
  */
 export function httpApi(
   conn: Connection,
@@ -131,15 +162,23 @@ export function httpApi(
   return async (method, path, body) => {
     let res: Response;
     const headers = {
-      authorization: `Bearer ${conn.token}`,
       // The skill acts for an agent, never the builder; the daemon holds its token as an agent's too.
       [ANSWERER_HEADER]: Answerer.Agent,
       ...(skillVersion === null ? {} : { [SKILL_VERSION_HEADER]: skillVersion }),
       ...bodyHeaders(body),
     };
     try {
-      res = await fetchImpl(conn.base + path, { method, headers, ...fetchBody(body) });
-    } catch {
+      res = await fetchImpl(conn.base + path, {
+        method,
+        headers: { authorization: `Bearer ${conn.token}`, ...headers },
+        ...fetchBody(body),
+      });
+    } catch (error) {
+      if (!neverConnected(error))
+        throw new TendbError(
+          `The connection to 10db at ${conn.base} failed during ${method} ${path}. The call may have run: ` +
+            'run `context` to check before retrying.',
+        );
       res = await throughMailbox(conn, { method, path, headers, body: mailboxBody(body) });
     }
     const text = await res.text();
