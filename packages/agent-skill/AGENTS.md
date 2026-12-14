@@ -60,7 +60,8 @@ API.
 - `overview` and `batch` (`src/overview-commands.ts`) print JSON from named fields only (`BatchStateView`). They read
   each list once, never per task or run, and print only after every read answers. A check result comes from the
   stored pull request and required checks, never from a notice or a batch's state. Machine paths in the daemon's
-  free text are replaced. A name two projects share is refused. Both behave the same on every provider.
+  free text are replaced. On a repair, `requiredChecks.prChecks` comes from the root pull request alongside the
+  reported required jobs. The overall check can still be pending when those jobs pass. A name two projects share is refused. Both behave the same on every provider.
   `batch --runs` asks `GET /workstreams?batchId=` only after the project is known to have the batch, and prints
   nothing unless every batch record read is that project's, and every run reads whole, is of that batch and
   project and has an ID no other row has. A task may have several runs.

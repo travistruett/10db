@@ -1,5 +1,6 @@
 import {
   BatchState,
+  PullRequestChecks,
   PullRequestMergeBlocked,
   PullRequestState,
   RequiredChecksState,
@@ -226,6 +227,11 @@ export function ciLine(batch: BatchDto | undefined, batches: readonly BatchDto[]
       };
     }
     case RequiredChecksState.Passing:
+      // GitHub can report only the fast required jobs before a final dependent job exists.
+      if (root.pr?.state !== PullRequestState.Open) return null;
+      if (root.pr.checks === PullRequestChecks.Pending)
+        return { line: 'Pull request open · CI running', color: 'blue', link: checks };
+      if (root.pr.checks !== PullRequestChecks.Passing) return null;
       return { line: 'Pull request open · CI passed', color: 'green', link: checks };
     case RequiredChecksState.Failing: {
       const names = [...new Set(required.failing.map((failed) => failed.name))];

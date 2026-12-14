@@ -2,7 +2,7 @@ import { AreaRole, CiStopped, mintId, type AreaDef } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { batchDto, taskDto, workstreamDto } from '../../test/fixtures';
 import { cardSummary } from './task-card';
-import { ciLine } from './ci-line';
+import { ciLine, ciResult } from './ci-line';
 
 const AREAS: AreaDef[] = [
   { name: 'shape', globs: ['src/shape/**'], role: AreaRole.Page, label: 'Plan' },
@@ -126,5 +126,20 @@ describe('cardSummary', () => {
         [waiting, repair],
       ),
     ).toContain('1 fix submitted · waiting for CI to update');
+
+    // Required jobs can report success before the workflow has even created its final check.
+    const checking = batchDto({
+      ...waiting,
+      pr: {
+        state: 'open',
+        checks: 'pending',
+        failingChecks: [],
+        checkedAt: '2026-12-13T12:01:00.000Z',
+        unknownReason: null,
+      },
+      prRequired: { state: 'passing', failing: [], pending: [], cancelled: [] },
+    });
+    expect(ciLine(repair, [checking, repair])?.line).toBe('Pull request open · CI running');
+    expect(ciResult(checking, [checking, repair])).toBeNull();
   });
 });
