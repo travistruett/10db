@@ -31,11 +31,6 @@ export interface GithubLoginDeps {
   readonly resolveGh: () => string | null;
   /** The login environment gh runs in. */
   readonly env: () => Readonly<Record<string, string>>;
-  /**
-   * Points git's github.com credential helper at gh, as gh's own interactive login does; gh skips it with
-   * stdin closed. A failure never fails the sign-in: a push that can't authenticate says so on its own card.
-   */
-  readonly setupGit: () => Promise<void>;
   /** Re-reads gh's login and records it, so a status read after the end already shows it. */
   readonly readLogin: () => Promise<string | null>;
   /** Announces how a sign-in ended; never called for a daemon stop or a start that never showed a code. */
@@ -171,7 +166,6 @@ export function createGithubLogin(deps: GithubLoginDeps): GithubLogin {
     const pending = r.answer;
     r.answer = null;
     if (code === 0) {
-      await deps.setupGit().catch(() => undefined);
       const login = await deps.readLogin().catch(() => null);
       if (pending) {
         release(r);

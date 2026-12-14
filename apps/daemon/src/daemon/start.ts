@@ -432,7 +432,6 @@ import {
   createGithubBudget,
   createSystemGhExec,
   resolveGh,
-  setupGitWithGh,
   spawnGhLogin,
   type Gh,
   type GhLoginSpawn,
@@ -4547,7 +4546,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const github = createGithubServices({
     clock,
     spawn: opts.githubLoginSpawn ?? spawnGhLogin({ git: gitBin }),
-    setupGit: setupGitWithGh(createSystemGhExec(ghTools), () => delivery.networkEnv()),
     resolveGh: () => {
       ghBin = resolveGh();
       return ghBin;
