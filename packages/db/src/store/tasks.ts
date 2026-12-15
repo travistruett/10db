@@ -1776,19 +1776,18 @@ export function listOpenTaskTitles(
  * However many tasks there are, it reads in the same few queries: the tasks, the project and kinds, the
  * dependency edges, every task's latest run with its batch, and the project's passes.
  */
+const listedTask = and(
+  ne(schema.tasks.status, TaskStatus.Cancelled),
+  isNull(schema.tasks.copySetupPassId),
+  isNull(schema.tasks.onboardingProjectId),
+);
+
 export function listTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
   const inputs = rigorInputs(db, projectId);
   const rows = db
     .select()
     .from(schema.tasks)
-    .where(
-      and(
-        eq(schema.tasks.projectId, projectId),
-        ne(schema.tasks.status, TaskStatus.Cancelled),
-        isNull(schema.tasks.copySetupPassId),
-        isNull(schema.tasks.onboardingProjectId),
-      ),
-    )
+    .where(and(eq(schema.tasks.projectId, projectId), listedTask))
     .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
     .all();
   const facts = projectTaskFacts(db, projectId);
@@ -1953,9 +1952,7 @@ export function listTaskWindowPlaces(db: DbReader, projectId: ProjectId): TaskWi
       updatedAt: schema.tasks.updatedAt,
     })
     .from(schema.tasks)
-    .where(
-      and(eq(schema.tasks.projectId, projectId), ne(schema.tasks.status, TaskStatus.Cancelled)),
-    )
+    .where(and(eq(schema.tasks.projectId, projectId), listedTask))
     .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
     .all();
   const dependsOnOf = projectDependencies(db, projectId);
