@@ -12,7 +12,9 @@ import {
 import { createTestStore } from '@10db/db';
 import { upgradeWebSocket } from '@hono/node-server';
 import { defineWebSocketHelper } from 'hono/ws';
-import { WebSocket } from 'ws';
+import { createServer as createHttpServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { WebSocket, WebSocketServer } from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { stubServices } from '../../test/api-stub';
 import { ManualClock } from '../clock';
@@ -31,6 +33,7 @@ import { createScreenBroker, renderMayRead } from '../screens';
 import { createSharingService, startShareListener } from '../sharing';
 import { createApp } from './app';
 import { Listener, type ListenerAllowlists } from '../listeners';
+import { proxyUpgrade } from '../preview-proxy';
 
 const UI = 'ui-token-for-tests';
 const DEV_UI = 'dev-ui-token-for-tests';
@@ -682,6 +685,63 @@ describe('the request path through both listeners', () => {
       expect(await closed).toBe(4401);
     } finally {
       await started.listener.close();
+    }
+  }, 10_000);
+
+  it('closes a proxied preview socket with 4401 when its device is revoked, and the app sees it end', async () => {
+    const dev = createHttpServer();
+    const devSockets = new WebSocketServer({ server: dev });
+    const appSocketClosed = new Promise<void>((resolve) => {
+      devSockets.on('connection', (peer) => {
+        peer.on('message', (data, isBinary) => {
+          peer.send(data, { binary: isBinary });
+        });
+        peer.on('close', () => {
+          resolve();
+        });
+      });
+    });
+    await new Promise<void>((resolve) => dev.listen(0, '127.0.0.1', resolve));
+    const proxy = createHttpServer();
+    const device = await pair();
+    proxy.on('upgrade', (req, socket, head) => {
+      proxyUpgrade(req, socket, head, {
+        appUrl: `http://127.0.0.1:${String((dev.address() as AddressInfo).port)}`,
+        owner: { scope: TicketScope.Full, deviceId: device.deviceId, listener: Listener.Share },
+        sockets,
+      });
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    try {
+      const socket = new WebSocket(
+        `ws://127.0.0.1:${String((proxy.address() as AddressInfo).port)}/@vite/hmr`,
+      );
+      const echoed = new Promise<unknown>((resolve, reject) => {
+        socket.once('message', (data) => {
+          resolve(data);
+        });
+        socket.once('error', reject);
+      });
+      socket.once('open', () => {
+        socket.send('ping');
+      });
+      expect(await echoed).toEqual(Buffer.from('ping'));
+      const closed = new Promise<number>((resolve) => {
+        socket.once('close', (code) => {
+          resolve(code);
+        });
+      });
+      sockets.closeDevice(device.deviceId);
+      expect(await closed).toBe(4401);
+      await appSocketClosed;
+    } finally {
+      devSockets.close();
+      proxy.closeAllConnections();
+      dev.closeAllConnections();
+      await Promise.all([
+        new Promise((resolve) => proxy.close(resolve)),
+        new Promise((resolve) => dev.close(resolve)),
+      ]);
     }
   }, 10_000);
 });

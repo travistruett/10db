@@ -8,3 +8,7 @@ export {
   relativeLocation,
 } from './rewrite-headers';
 export type { AppTarget, HeaderMap } from './rewrite-headers';
+export { proxyHttp } from './proxy-http';
+export type { PreviewHttpInput } from './proxy-http';
+export { proxyUpgrade } from './proxy-upgrade';
+export type { PreviewUpgradeInput } from './proxy-upgrade';
