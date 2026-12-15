@@ -63,35 +63,51 @@ function cut(line: string): string {
  * is size-capped. Null when git will not read the repository or it holds no file.
  */
 export async function readRepoText(
-  git: Pick<Git, 'survey' | 'commitAt' | 'fileAt'>,
+  git: Pick<Git, 'survey' | 'commitAt' | 'fileAt' | 'operation'>,
   repoPath: string,
 ): Promise<RepoText | null> {
-  const survey = await git.survey(repoPath, 0);
-  if ('refused' in survey || survey.files.length === 0) return null;
-  const commit = await git.commitAt(repoPath, 'HEAD');
-  const tracked = survey.files.slice(0, MAX_TRACKED);
-  const wanted = tracked
-    .flatMap((path) => {
-      const order = rank(path);
-      return order === null ? [] : [{ path, order }];
-    })
-    .sort((a, b) => a.order - b.order || a.path.localeCompare(b.path));
-  const files: { path: string; lines: string[] }[] = [];
-  let skipped = Math.max(0, wanted.length - MAX_FILES);
-  let chars = 0;
-  for (const { path } of wanted.slice(0, MAX_FILES)) {
-    const found = await git.fileAt(repoPath, commit, path, MAX_FILE_BYTES);
-    if (found.kind !== 'file' || chars >= MAX_TOTAL_CHARS) {
-      skipped += 1;
-      continue;
+  return git.operation(async () => {
+    const survey = await git.survey(repoPath, 0);
+    if ('refused' in survey || survey.files.length === 0) return null;
+    const commit = await git.commitAt(repoPath, 'HEAD');
+    const tracked = survey.files.slice(0, MAX_TRACKED);
+    const wanted = tracked
+      .flatMap((path) => {
+        const order = rank(path);
+        return order === null ? [] : [{ path, order }];
+      })
+      .sort((a, b) => a.order - b.order || a.path.localeCompare(b.path));
+    const limited = wanted.slice(0, MAX_FILES);
+    const files: { path: string; lines: string[] }[] = [];
+    let skipped = Math.max(0, wanted.length - MAX_FILES);
+    let chars = 0;
+    for (const [index, { path }] of limited.entries()) {
+      if (chars >= MAX_TOTAL_CHARS) {
+        skipped += limited.length - index;
+        break;
+      }
+      const found = await git.fileAt(repoPath, commit, path, MAX_FILE_BYTES);
+      if (found.kind !== 'file') {
+        skipped += 1;
+        continue;
+      }
+      const all = found.text.split('\n');
+      // The newline that ends the last line starts no line of its own.
+      if (all.at(-1) === '') all.pop();
+      const available = all.slice(0, MAX_LINES).map(cut);
+      const lines: string[] = [];
+      for (const line of available) {
+        if (chars + line.length + 1 > MAX_TOTAL_CHARS) break;
+        lines.push(line);
+        chars += line.length + 1;
+      }
+      if (lines.length > 0) files.push({ path, lines });
+      if (lines.length < available.length) {
+        skipped += limited.length - index - 1;
+        break;
+      }
     }
-    const all = found.text.split('\n');
-    // The newline that ends the last line starts no line of its own.
-    if (all.at(-1) === '') all.pop();
-    const lines = all.slice(0, MAX_LINES).map(cut);
-    chars += lines.reduce((n, l) => n + l.length + 1, 0);
-    files.push({ path, lines });
-  }
-  const scripts = tracked.filter(isScript).sort().slice(0, MAX_SCRIPTS);
-  return { commit, tracked, files, scripts, skipped };
+    const scripts = tracked.filter(isScript).sort().slice(0, MAX_SCRIPTS);
+    return { commit, tracked, files, scripts, skipped };
+  });
 }

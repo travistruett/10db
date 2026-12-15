@@ -45,7 +45,7 @@ export interface HazardAssessor {
 
 export interface AssessorDeps {
   readonly state: StateStore;
-  readonly git: Pick<Git, 'survey' | 'commitAt' | 'fileAt'>;
+  readonly git: Pick<Git, 'survey' | 'commitAt' | 'fileAt' | 'operation'>;
   /** The model question the areas use: it gets text and no tool. Null when there is no model. */
   readonly asker: AreaNamer | null;
   readonly logger: Logger;
