@@ -76,6 +76,7 @@ const BY_PATH: Record<string, string> = {
   'builder-bridge/bridge.ts': `${DATA_DIR}: daemon.json and the skill's token`,
   'attachments/thumbnail.ts': DATA_DIR,
   'backups/index.ts': BUNDLE,
+  'backups/restore.ts': `${DATA_DIR} for restore progress and directory sync, ${BUILDER_PICKED} for the export`,
   'catalogue/snapshot.ts': BUNDLE,
   'chat/checkout-branch.ts': GIT_DIR,
   'conversation/delivery-rules.ts': DATA_DIR,
