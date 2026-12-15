@@ -64,6 +64,15 @@ describe('preview listener tickets', () => {
     const opened = await request(`/__10db/open?ticket=${first}`);
     expect(opened.status).toBe(200);
     expect(opened.headers.get('clear-site-data')).toContain('cookies');
+    // Under `no-referrer` a browser posts the form with `Origin: null`, which the Origin guard refuses.
+    expect(opened.headers.get('referrer-policy')).toBe('same-origin');
+    const nullOrigin = await request('/__10db/enter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'null' },
+      body: new URLSearchParams({ ticket: first }).toString(),
+    });
+    expect(nullOrigin.status).toBe(403);
+    expect(sessions.peek(first)).not.toBeNull();
 
     const entered = await enter(first);
     expect(entered.status).toBe(303);

@@ -47,6 +47,15 @@ function sessionCookie(header: string | undefined): string | undefined {
   return undefined;
 }
 
+/** A route as a header value: percent-encoded, since a header holds no character past Latin-1. */
+function locationOf(route: string): string {
+  try {
+    return encodeURI(route);
+  } catch {
+    return '/';
+  }
+}
+
 const TICKET_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
 const ENTER_BODY_LIMIT_BYTES = 4096;
 
@@ -103,7 +112,8 @@ export function createPreviewApp(deps: PreviewAppDeps): Hono<PreviewEnv> {
     const nonce = randomBytes(16).toString('base64');
     c.header('Clear-Site-Data', CLEAR_SITE_DATA);
     c.header('Cache-Control', 'no-store');
-    c.header('Referrer-Policy', 'no-referrer');
+    // Not `no-referrer`: a browser sends `Origin: null` on a form post under it, which the Origin guard refuses.
+    c.header('Referrer-Policy', 'same-origin');
     c.header(
       'Content-Security-Policy',
       `default-src 'none'; script-src 'nonce-${nonce}'; form-action 'self'`,
@@ -136,7 +146,7 @@ export function createPreviewApp(deps: PreviewAppDeps): Hono<PreviewEnv> {
       const entered = TICKET_SHAPE.test(ticket) ? deps.sessions.enter(ticket) : null;
       if (entered === null) return c.json({ error: 'unauthorized' }, 401);
       const headers = new Headers({
-        Location: entered.route,
+        Location: locationOf(entered.route),
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
       });
