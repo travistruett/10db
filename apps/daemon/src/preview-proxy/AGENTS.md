@@ -27,6 +27,9 @@ route it adds is classified in `screens/render-access.ts` and `dev-ui-access.ts`
 - `inject-picker.ts`: the picker's script tag as the first child of `<head>` for a web session (a shell session's
   page is passed through untouched), with the page's nonce from its CSP header or its first nonced script.
 
+`index.ts` is a knip entry in `knip.json` while the preview listener does not yet import it; drop that entry
+once the listener does.
+
 ## By hand (not yet done)
 
 A real Vite app with a linked workspace package and a real Next app load through `tailscale serve` and the proxy
