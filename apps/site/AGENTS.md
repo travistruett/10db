@@ -14,8 +14,9 @@ The 10db.app website: static pages served by a Cloudflare Worker with static ass
   (stack presets, the confidence bar, the context turns, the MCP plug-in, the section rail), and
   their controls hide until it runs (`html.js`). Numbers in them are illustrative and say so.
 - **`public/approach.html` is `/approach`**, Travis's own account of why 10db exists and what product
-  engineering means, in the first person. The home page's h1 links its "modern product engineering"
-  here. It repeats the same tokens, header and footer, and adds Instrument Serif for the product half
+  engineering means, in the first person. Keep it available by direct URL only. Leave it out of the
+  navigation and keep the home page headline plain text. It repeats the same tokens, header and footer,
+  and adds Instrument Serif for the product half
   of its split. `travis.webp` is the hedcut portrait on it, recoloured to the site's ink and paper.
 - **Headers** are in `public/_headers`. The CSP allows inline style and script (the page has both) and
   Google Fonts for Geist, plus Cloudflare Web Analytics, which the zone injects on its own (its

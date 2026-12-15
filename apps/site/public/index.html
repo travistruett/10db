@@ -286,21 +286,6 @@
       .headline {
         position: relative;
       }
-      /* The defined term links to /approach: a faint dotted rule at rest, the brand's teal on hover. */
-      .term {
-        color: inherit;
-        text-decoration: underline dotted var(--bg2);
-        text-decoration-thickness: 0.06em;
-        text-underline-offset: 0.12em;
-        transition:
-          color 0.15s,
-          text-decoration-color 0.15s;
-      }
-      .term:hover,
-      .term:focus-visible {
-        color: var(--cyan);
-        text-decoration-color: currentColor;
-      }
       .byline {
         margin: 0 0 34px;
         font-size: 1.24rem;
@@ -2086,7 +2071,6 @@
           <a class="opt" href="#what">What It Does</a>
           <a class="opt" href="#install">Install</a>
           <a class="opt" href="/guide">Field Guide</a>
-          <a class="opt" href="/approach">Approach</a>
           <a class="gh" href="https://github.com/travistruett/10db">GitHub</a>
         </nav>
       </div>
@@ -2098,10 +2082,7 @@
           <div class="hero-copy">
             <span class="kicker"><b>Open Source</b>Free, on Your Mac</span>
             <div class="headline">
-              <h1>
-                The control plane for
-                <a class="term" href="/approach">modern product engineering</a>.
-              </h1>
+              <h1>The control plane for modern product engineering.</h1>
             </div>
             <p class="byline">
               10db runs your coding agents with the right process, saved decisions, and evals.
