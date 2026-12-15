@@ -167,11 +167,14 @@ export function createGateSlots(initialLimit: number, admission?: GateAdmission)
         };
         const onAbort = (): void => {
           const at = queue.indexOf(waiter);
-          if (at >= 0) queue.splice(at, 1);
-          resolve(null);
+          if (at < 0) return;
+          queue.splice(at, 1);
+          waiter.refuse();
+          grantWaiters();
         };
         queue.splice(insertAt, 0, waiter);
         signal?.addEventListener('abort', onAbort, { once: true });
+        grantWaiters();
       });
     },
   };
