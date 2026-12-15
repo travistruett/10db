@@ -75,6 +75,7 @@ it('stops the supervisor on a split restore and leaves the data folder available
   expect(code).toBe(EXIT_REFUSED_CONFIG);
   expect(stderr.trim().split('\n')).toHaveLength(1);
   expect(stderr).toContain(backup);
+  expect(stderr).toContain(resolve(DAEMON_DIR, '../../docs/restoring-10db-from-a-backup.md'));
   expect(existsSync(join(data.path, 'daemon.lock'))).toBe(false);
   expect(existsSync(join(data.path, 'restore.pending.sqlite'))).toBe(true);
 });

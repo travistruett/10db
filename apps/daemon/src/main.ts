@@ -42,6 +42,7 @@ import {
   resolveDataDir,
   resolveHarnessDir,
   resolveMigrationsDir,
+  resolveRestoreGuide,
   resolveServedAppDir,
   resolveSqliteBinding,
 } from './paths';
@@ -99,7 +100,11 @@ process.on('uncaughtException', (error) => {
 const EXIT_REFUSED_CONFIG = 4;
 
 function refuse(error: EnvError | WorktreeRootError | RestoreRefused): never {
-  console.error(error.message);
+  const help =
+    error instanceof RestoreRefused
+      ? ` Quit 10db and see “An interrupted restore” in ${resolveRestoreGuide()}.`
+      : '';
+  console.error(error.message + help);
   process.exit(EXIT_REFUSED_CONFIG);
 }
 

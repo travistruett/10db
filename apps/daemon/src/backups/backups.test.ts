@@ -31,6 +31,7 @@ import {
   backupBeforeMigrating,
   backupDatabase,
   applyPendingRestore,
+  RestoreRefused,
   createOffsiteBackup,
   hasPendingMigrations,
 } from './index';
@@ -82,9 +83,20 @@ describe('backups', () => {
     copy.$client.close();
   });
 
-  it('resumes every interrupted pre-restore move into one complete rollback copy', () => {
+  it('resumes recorded pre-restore moves and preserves an unrecorded split for recovery', () => {
     const moveOrder = ['-journal', '-shm', '-wal', ''] as const;
-    for (let interruptedAfter = 0; interruptedAfter <= 3; interruptedAfter += 1) {
+    const expectOriginal = (path: string) => {
+      const db = openDatabase(path);
+      try {
+        expect(db.$client.pragma('integrity_check', { simple: true })).toBe('ok');
+        expect(
+          db.$client.prepare('SELECT value FROM kept_rows ORDER BY rowid').pluck().all(),
+        ).toEqual(['main', 'wal']);
+      } finally {
+        db.$client.close();
+      }
+    };
+    for (const interruptedAfter of [0, 1, 2, 3, 'unrecorded'] as const) {
       const dataDir = join(dir.path, `restore-${String(interruptedAfter)}`);
       const backupsDir = join(dataDir, 'backups');
       mkdirSync(backupsDir, { recursive: true });
@@ -111,18 +123,44 @@ describe('backups', () => {
       const progress = join(dataDir, 'restore.progress.json');
       const resume = () =>
         applyPendingRestore({ dataDir, backupsDir, now: new Date('2026-12-15T01:02:03.000Z') });
-      for (const suffix of suffixes.slice(0, interruptedAfter)) {
+      const unrecorded = interruptedAfter === 'unrecorded';
+      if (!unrecorded) writeFileSync(progress, JSON.stringify({ kept: keptName, suffixes }));
+      for (const suffix of suffixes.slice(0, unrecorded ? 2 : interruptedAfter)) {
         renameSync(`${current}${suffix}`, `${kept}${suffix}`);
       }
-      if (interruptedAfter === 2) {
+      if (unrecorded) {
         // A start that moved the WAL without recording where it went.
         expect(resume).toThrow(`${keptName}-wal`);
         expect(readFileSync(current)).toEqual(readFileSync(`${current}.copy`));
         expect(readFileSync(`${kept}-wal`)).toEqual(readFileSync(`${current}-wal.copy`));
         expect(existsSync(pending)).toBe(true);
         expect(existsSync(progress)).toBe(false);
+
+        // The log's origin is known here. Read only a working copy and set the loose files aside.
+        const working = join(dataDir, 'working.sqlite');
+        copyFileSync(current, working);
+        copyFileSync(`${kept}-wal`, `${working}-wal`);
+        expectOriginal(working);
+        const saved = join(dataDir, 'preserved');
+        mkdirSync(saved);
+        copyFileSync(current, join(saved, '10db.sqlite'));
+        for (const name of readdirSync(backupsDir)) {
+          renameSync(join(backupsDir, name), join(saved, name));
+        }
+        expect(resume()).toEqual({
+          kept: join(backupsDir, '10db-pre-restore-20261215T010203.sqlite'),
+        });
+        expect(readFileSync(join(saved, `${keptName}-wal`))).toEqual(
+          readFileSync(`${current}-wal.copy`),
+        );
+        expect(readFileSync(join(saved, '10db.sqlite'))).toEqual(readFileSync(`${current}.copy`));
+        const installed = openDatabase(current);
+        expect(installed.$client.prepare('SELECT * FROM restored').all()).toEqual([]);
+        installed.$client.close();
+        expect(existsSync(pending)).toBe(false);
+        expect(existsSync(progress)).toBe(false);
+        continue;
       }
-      writeFileSync(progress, JSON.stringify({ kept: keptName, suffixes }));
       if (interruptedAfter === 0) {
         // The last destination conflicts. Even the first move must wait.
         writeFileSync(kept, 'unrelated');
@@ -138,11 +176,7 @@ describe('backups', () => {
         renameSync(`${pending}.held`, pending);
       }
       expect(resume()).toEqual({ kept });
-      const rollback = openDatabase(kept);
-      expect(
-        rollback.$client.prepare('SELECT value FROM kept_rows ORDER BY rowid').pluck().all(),
-      ).toEqual(['main', 'wal']);
-      rollback.$client.close();
+      expectOriginal(kept);
       expect(existsSync(progress)).toBe(false);
     }
 
@@ -175,27 +209,23 @@ describe('backups', () => {
     const emptyPending = openDatabase(join(emptyData, 'restore.pending.sqlite'));
     emptyPending.$client.exec('CREATE TABLE replacement (value TEXT NOT NULL)');
     emptyPending.$client.close();
-    expect(
+    const restoreEmpty = () =>
       applyPendingRestore({
         dataDir: emptyData,
         backupsDir: emptyBackups,
         now: new Date('2026-12-15T01:02:03.000Z'),
-      }),
-    ).toEqual({ kept: null });
+      });
+    expect(restoreEmpty()).toEqual({ kept: null });
     expect(existsSync(join(emptyData, '10db.sqlite-wal'))).toBe(false);
 
     writeFileSync(
       join(emptyData, 'restore.progress.json'),
       JSON.stringify({ kept: null, suffixes: [] }),
     );
-    expect(
-      applyPendingRestore({
-        dataDir: emptyData,
-        backupsDir: emptyBackups,
-        now: new Date('2026-12-15T01:02:03.000Z'),
-      }),
-    ).toBeNull();
+    expect(restoreEmpty()).toBeNull();
     expect(existsSync(join(emptyData, 'restore.progress.json'))).toBe(false);
+    mkdirSync(join(emptyData, 'restore.progress.json'));
+    expect(restoreEmpty).toThrow(RestoreRefused);
 
     const damagedData = join(dir.path, 'restore-damaged');
     const damagedBackups = join(damagedData, 'backups');

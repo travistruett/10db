@@ -7,7 +7,8 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 - `src/env.ts` is the only module that parses or validates environment variables; `src/main.ts`
   hands it `process.env`. Every variable is in `.env.example` with a comment. Errors name variables
   and problems, never values. `main.ts` exits 4 with one line on `EnvError`, `WorktreeRootError` or `RestoreRefused`,
-  and the desktop supervisor stops instead of restarting into the same refusal.
+  and the desktop supervisor stops instead of restarting into the same refusal. A restore refusal gives
+  the absolute path to the offline guide that `scripts/build.ts` copies beside `daemon.mjs`.
 - Anything that launches a throwaway daemon sets `TENDB_BENCHMARKS=off`, `TENDB_CATALOGUE=off` with
   `TENDB_CATALOGUE_SNAPSHOT` naming `test/fixtures/catalogue.json`, `TENDB_JUDGE=off` and `TENDB_SLACK=off`: only the
   installed app's daemon spends the builder's keys and messages people. `scripts/dev.sh` alone leaves the catalogue

@@ -71,10 +71,7 @@ class RestoreBusyError extends Error {
 export class RestoreRefused extends DomainError {
   override readonly name = 'RestoreRefused';
   constructor(detail: string) {
-    super(
-      'invalid',
-      `10db stopped before opening the database. ${detail} See “An interrupted restore” in docs/restoring-10db-from-a-backup.md.`,
-    );
+    super('invalid', `10db stopped before opening the database. ${detail}`);
   }
 }
 
@@ -274,11 +271,10 @@ function writeProgress(dataDir: string, progress: RestoreProgress): void {
 
 function readProgress(dataDir: string): RestoreProgress {
   const path = join(dataDir, PROGRESS_FILE);
-  const raw = readFileSync(path, 'utf8');
   try {
-    return RestoreProgress.parse(JSON.parse(raw));
+    return RestoreProgress.parse(JSON.parse(readFileSync(path, 'utf8')));
   } catch {
-    throw new RestoreRefused('The restore.progress.json record is invalid.');
+    throw new RestoreRefused('The restore.progress.json record is invalid or unreadable.');
   }
 }
 
