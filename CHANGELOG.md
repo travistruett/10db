@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/travistruett/10db/compare/v0.10.0...v0.10.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **daemon:** keep projects moving and recover interrupted work ([#1687](https://github.com/travistruett/10db/issues/1687)) ([c934767](https://github.com/travistruett/10db/commit/c9347674b3fda735f3824cd54a28e190b0e4cfaf))
+
 ## [0.10.0](https://github.com/travistruett/10db/compare/v0.9.0...v0.10.0) (2026-12-15)
 
 
