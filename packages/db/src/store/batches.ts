@@ -331,13 +331,14 @@ export function listBatchIds(db: DbReader, states: readonly BatchState[]): Batch
  * and an archived project's are left out: archiving leaves a failed batch alone, so it never ships
  * on its own.
  */
-export function listBatchesFailedOffBranch(db: DbReader): BatchDto[] {
+export function listBatchesFailedOffBranch(db: DbReader): { batch: BatchDto; repoPath: string }[] {
   return db
-    .select()
+    .select({ batch: schema.batches, repoPath: schema.projects.repoPath })
     .from(schema.batches)
+    .innerJoin(schema.projects, eq(schema.projects.id, schema.batches.projectId))
     .where(
       and(
-        ofActiveProject(schema.batches.projectId),
+        isNull(schema.projects.archivedAt),
         eq(schema.batches.state, BatchState.Failed),
         eq(schema.batches.failure, BatchFailure.WrongBranch),
         isNull(schema.batches.passId),
@@ -345,7 +346,7 @@ export function listBatchesFailedOffBranch(db: DbReader): BatchDto[] {
     )
     .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
     .all()
-    .map(toBatchDto);
+    .map(({ batch, repoPath }) => ({ batch: toBatchDto(batch), repoPath }));
 }
 
 /** The ids of the batches that shipped since `sinceIso` (by `updatedAt`), oldest first: no DTO built. */

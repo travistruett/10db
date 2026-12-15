@@ -3,6 +3,7 @@
 Drizzle schema, migrations and (from M1a) repositories over SQLite in WAL mode. The daemon is the
 only process that writes the database.
 
+- `listBatchesFailedOffBranch` joins active project paths. A failed batch can outlive the queue.
 - `src/schema.ts` is the schema. Never edit a generated migration by hand.
 - **Migrations are forward-only.** After changing the schema, run
   `pnpm --filter @10db/db generate` and commit the new file under `drizzle/`; never delete or
