@@ -1,8 +1,8 @@
 # apps/daemon/src/runner
 
-- Shutdown interrupts readiness, Git and the judge for a landing reread. Drain both commit probes before closing the store.
+- Landing rereads cancel readiness, Git and judgment. Drain both probes before closing SQLite.
 
-- Bind `runnerScenario` per file. Vitest shares modules between suites, so keep the engine local.
+- Bind `runnerScenario` per file. Vitest shares modules. Tick the held-gate fix between steps, never while polling.
 - The session owns fenced writes. Never carry handoff history across a wait.
 
 - A task that gained an unfinished dependency during a session (`wait_on_prerequisite`; every dependency a run launched with was done) goes back to the queue when that session ends by handoff or turn end (`parkedOnPrerequisite`, not in a pass): `PAUSED_LIMIT` then `QUEUED` in one write, next action a fresh start from the latest handoff, lease cleared, nothing verified and no acceptance asked. The scheduler holds it on a dependency wait until the prerequisite is done; under pull-request delivery that is once the prerequisite's pull request has merged (`decisions/2026-12-07-a-prerequisite-in-a-pull-request-counts-once-it-merges.md`). A session told to wait parks the run even when nothing is left to wait for (`toldToWait`). At its next launch `baseFirst` brings the base into its checkout, Your folder too, since the checkout predates that work (`waitedOnPrerequisite`, read from what is recorded, so a restart or a Retry keeps it): a conflict goes to the merge step, and a base that can't be brought in fails the run as `base_not_merged` with no session started (`decisions/2026-12-07-a-run-that-waited-restarts-on-the-base.md`).

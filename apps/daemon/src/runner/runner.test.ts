@@ -6577,15 +6577,23 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
       });
       folderHold.wait(engine.project.id, chat.id, () => 'kept');
 
+      const [fix] = engine.runner.gateAwaited();
+      assert(fix);
       expect(await scheduler.tick()).toBe(1);
-      // The fix task is queued again between its steps, and starts beside the held run each time.
-      let ticked: Promise<unknown> = Promise.resolve();
+      // Let each step release the lane before ticking again. The held run keeps the folder throughout.
+      await waitFor(() => !engine.runner.isRunning(fix));
+      expect(ws(fix).state).toBe('QUEUED');
+      expect(await scheduler.tick()).toBe(1);
+      await waitFor(() => !engine.runner.isRunning(fix));
+      expect(ws(fix).state).toBe('DONE');
+
+      // Only the held gate's poll needs the clock. Its initial file read can still be finishing.
       await waitFor(() => {
         engine.clock.advance(GATE_FILES_POLL_MS);
-        ticked = scheduler.tick();
-        return ws(alpha.id).state === 'DONE' || undefined;
+        return engine.runner.gateHoldOf(alpha.id) === null;
       });
-      await ticked;
+      await engine.runner.idle();
+      expect(ws(alpha.id).state).toBe('DONE');
       expect(ws(alpha.id).attempt).toBe(0);
     },
   );
