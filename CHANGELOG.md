@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/travistruett/10db/compare/v0.8.0...v0.9.0) (2026-12-15)
+
+
+### Features
+
+* a reverse proxy in the daemon to a project's dev server ([#1683](https://github.com/travistruett/10db/issues/1683)) ([83d7648](https://github.com/travistruett/10db/commit/83d76486bfab6fbb7c604b962fde0c831861cdf6))
+* controls that only work on the Mac running 10db say so and offer the Studio's way ([#1684](https://github.com/travistruett/10db/issues/1684)) ([5aa6ed5](https://github.com/travistruett/10db/commit/5aa6ed543d661df48b4733492f90b78f6d7c0c09))
+
 ## [0.8.0](https://github.com/travistruett/10db/compare/v0.7.0...v0.8.0) (2026-12-15)
 
 
