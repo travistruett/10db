@@ -20,6 +20,6 @@ export default defineProject({
     testTimeout: 60_000,
     hookTimeout: 60_000,
     setupFiles: ['../../tests/git-isolation.setup.ts'],
-    globalSetup: ['./test/repo-template.global.ts'],
+    globalSetup: ['../../tests/git-isolation.global.ts', './test/repo-template.global.ts'],
   },
 });

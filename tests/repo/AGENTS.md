@@ -9,6 +9,9 @@ record under the daemon data directory. The export path comes from the builder.
 After splitting a slow suite, refresh the shard weights once the separate files have timings on
 main. Before then each new file costs one second in the split, even if it runs for a minute.
 
+Projects with `isolate: false` also register `tests/git-isolation.global.ts`. A shared worker can
+reuse the first file's setup. Vitest stops workers with SIGTERM, so the project owns cleanup.
+
 ## The git guard
 
 `.claude/hooks/git-guard.mjs` (Claude Code) and `.codex/rules/default.rules` (Codex) enforce the root's git

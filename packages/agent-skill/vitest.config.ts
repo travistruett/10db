@@ -10,5 +10,6 @@ export default defineProject({
     // isolated project instead.
     isolate: false,
     setupFiles: ['../../tests/git-isolation.setup.ts'],
+    globalSetup: ['../../tests/git-isolation.global.ts'],
   },
 });
