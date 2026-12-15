@@ -999,7 +999,7 @@ export interface Runner {
    * commits can't be found in the checkout; `not_needed`: the run is not a landed loop run, or its read is
    * usable. Never throws, and never changes the run's state.
    */
-  rereadAcceptance(id: WorkstreamId): Promise<RereadOutcome>;
+  rereadAcceptance(id: WorkstreamId, signal: AbortSignal): Promise<RereadOutcome>;
   /**
    * Whether the lane waits for the start hold (an overloaded Mac, the update drain) before its next
    * session or its gate: it keeps its claims and frees none until the hold clears.
@@ -8044,21 +8044,24 @@ export function createRunner(opts: RunnerOptions): Runner {
    * names: the lane branch it committed on may be gone after landing. Records the read as new evidence and
    * changes nothing of the run itself, which is Done.
    */
-  async function rereadNow(id: WorkstreamId): Promise<RereadOutcome> {
+  async function rereadNow(id: WorkstreamId, signal: AbortSignal): Promise<RereadOutcome> {
     const row = getWorkstreamRow(db, id);
     if (!needsReread(db, row)) return 'not_needed';
     const task = getTask(db, row.taskId);
-    if (!(await opts.judge.ready(JudgeDecision.Acceptance, { projectId: task.projectId })))
-      return 'not_ready';
+    const ready = await opts.judge.ready(JudgeDecision.Acceptance, { projectId: task.projectId });
+    if (!ready || signal.aborted) return 'not_ready';
     const evidence = listEvidence(db, id);
     const built = evidence.findLast((e) => e.commitShas.length > 0);
     const base = row.baseHead;
     const head = built?.commitShas.at(-1);
     if (base === null || built === undefined || head === undefined) return 'unreachable';
     const reading = new AbortController();
+    const stop = AbortSignal.any([signal, reading.signal]);
+    const stopped = () => stop.aborted;
     rereads.add(reading);
     try {
       const work = await ownDiffAfterLanding(row, base, head);
+      if (stopped()) return 'not_ready';
       if (work === null) return 'unreachable';
       const { commits, diff } = work;
       const decisions = getJudgeConfig(db).decisions;
@@ -8082,9 +8085,9 @@ export function createRunner(opts: RunnerOptions): Runner {
           workstreamId: id,
           taskId: row.taskId,
         },
-        reading.signal,
+        stop,
       );
-      if (read === null || reading.signal.aborted) return 'not_ready';
+      if (read === null || stopped()) return 'not_ready';
       const commitShas = commits.length > 0 ? commits : built.commitShas;
       return opts.state.write((ctx): RereadOutcome => {
         // Another pass may have read the run since: its read stands.
@@ -9842,9 +9845,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       return call;
     },
     isRestarting: (id) => restarting.has(id),
-    async rereadAcceptance(id) {
+    async rereadAcceptance(id, signal) {
       try {
-        return await rereadNow(id);
+        return await rereadNow(id, signal);
       } catch (error) {
         opts.logger.warn(
           { workstreamId: id, err: error instanceof Error ? error.message : String(error) },

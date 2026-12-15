@@ -4,7 +4,6 @@ import {
   createUnprovenMoves,
   markByJudge,
   markByRules,
-  recentlyLandedRuns,
   settleFixTaskSource,
   settleLandedRuns,
 } from '../acceptance';
@@ -189,7 +188,6 @@ import {
   createLinearStartGate,
   loopLinkHolderOf,
   queueIssueCheck,
-  rereadLoopRuns,
   reporterConversations,
   reporterHooks,
   reporterSettings,
@@ -799,6 +797,7 @@ import {
   refusedTrustCheckouts,
 } from './git-refusal';
 import { acquireInstanceLock } from './instance-lock';
+import { startLandingSweep } from './landing-sweep';
 import { startBootSteps } from './boot-steps';
 import { takeFrozenKill } from './frozen-kill';
 import { devUiToken, removeRuntimeFiles, writeRuntimeFiles } from '../runtime-files';
@@ -3584,29 +3583,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         states: [WorkstreamState.Queued, WorkstreamState.Starting, WorkstreamState.Running],
         projectId,
       }).some((ws) => startWait(state.db, ws.id).waits > 0));
-  const settleRecentlyLanded = (): void => {
-    settleLanded(recentlyLandedRuns(state.db, clock.now().getTime()));
-  };
-  // A loop run that landed with no usable acceptance read is read again from its own commits. The judge calls are
-  // slow, so a pass that has not finished makes the next tick wait for the one after.
-  let rereadInFlight = false;
-  const rereadLandedLoopRuns = (): void => {
-    if (rereadInFlight) return;
-    rereadInFlight = true;
-    rereadLoopRuns({
-      state,
-      log: logger,
-      nowMs: clock.now().getTime(),
-      runner,
-      onQueued: (holder) => lateLinearReporter?.poke(holder),
-    })
-      .catch((error: unknown) => {
-        logger.warn({ err: error }, 'could not read the landed loop runs again');
-      })
-      .finally(() => {
-        rereadInFlight = false;
-      });
-  };
   const unsubscribeSettled = bus.subscribe((event) => {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
@@ -3685,23 +3661,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
   if (closedAtStart > 0)
     logger.info({ closed: closedAtStart }, 'closed open cards with nothing left');
-  // A restart settles the changes that landed while the daemon was down, and the hourly sweep retries any whose
-  // settling failed when they landed.
-  settleRecentlyLanded();
-  rereadLandedLoopRuns();
-  // A review card closes a day after its batch shipped, with no event to say the day passed: look hourly.
-  const REVIEW_CARD_SWEEP_MS = 60 * 60_000;
-  let reviewCardSweep = clock.setTimeout(function sweepReviewCards() {
-    try {
-      resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
-      settleRecentlyLanded();
-      rereadLandedLoopRuns();
-    } catch (error) {
-      logger.warn({ err: error }, 'review cards of shipped batches not swept');
-    } finally {
-      reviewCardSweep = clock.setTimeout(sweepReviewCards, REVIEW_CARD_SWEEP_MS);
-    }
-  }, REVIEW_CARD_SWEEP_MS);
+  const landingSweep = startLandingSweep({
+    state,
+    clock,
+    inbox,
+    log: logger,
+    runner: createdRunner,
+    settle: settleLanded,
+    onQueued: (holder) => lateLinearReporter?.poke(holder),
+  });
   // A card a crash left waiting for triage takes the lane's rule, a routed card without its message gets
   // one. A send that was mid-post is looked for by its workspace's reply watch.
   for (const after of state.write((ctx) => sweepDrafts(ctx, draftOpts))) after();
@@ -3760,13 +3728,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     log: logger.child({ component: 'stakeholder-timers' }),
   });
-  bus.subscribe((event) => {
+  const changedSends = new Set<Promise<void>>();
+  const unsubscribeSends = bus.subscribe((event) => {
     if (event.type !== EventType.InboxChanged) return;
     const id = InboxItemId.safeParse(event.entityId);
     if (!id.success) return;
-    sends.onCardChanged(getInboxItem(state.db, id.data)).catch((error: unknown) => {
-      logger.warn({ err: error, cardId: id.data }, 'could not settle the send of a changed card');
-    });
+    const changed = sends
+      .onCardChanged(getInboxItem(state.db, id.data))
+      .catch((error: unknown) => {
+        logger.warn({ err: error, cardId: id.data }, 'could not settle the send of a changed card');
+      })
+      .finally(() => {
+        changedSends.delete(changed);
+      });
+    changedSends.add(changed);
   });
   // A pass's take-outs and Abandon stop its lanes through the runner, and tell the watcher which
   // files their put-back wrote.
@@ -5175,7 +5150,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger.warn({ err: error }, 'could not settle assumptions');
     }
   };
-  bus.subscribe((event) => {
+  const unsubscribeFollowUps = bus.subscribe((event) => {
     if (event.type === EventType.BatchUpdated || event.type === EventType.WorkstreamChanged)
       startFollowUps();
     if (event.type === EventType.InboxChanged) settleAssumptions();
@@ -6120,6 +6095,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         },
       );
       createdScheduler.stop();
+      unsubscribeFollowUps();
+      startFollowUps = () => undefined;
       await lanePull?.stop();
       // A step that settles during the rest of the stop must not start a new paid run: sweeps end first.
       await evalSweeps.stopAll();
@@ -6169,7 +6146,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await projectFiles.stop();
       baseRedFetches.abort();
       orphanSweeps.abort();
-      reviewCardSweep.cancel();
+      landingSweep.stop();
       await pictures?.stop();
       await appStart?.stop();
       // The dev server 10db started ends with it; a builder's own is never 10db's to stop.
@@ -6245,6 +6222,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       secondOpinionRuns.close();
       await exploreEngine.close();
       await createdRunner.stopAll('shutdown');
+      await landingSweep.idle();
       // After the runner: a lane or gate held for load ends on its own stop, and nothing samples again.
       loadGuard.stop();
       memoryHold.stop();
@@ -6264,7 +6242,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       stopLagMonitor();
       stopWorkMeter();
       unsubscribeSkipped();
-      await Promise.all(skippedRaises);
+      unsubscribeSends();
+      await Promise.all([...skippedRaises, ...changedSends]);
       state.write((ctx) => {
         setAppSetting(ctx, CLEAN_SHUTDOWN_KEY, { at: ctx.now });
       });
