@@ -165,9 +165,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each shard starts its own daemon with a fresh data dir, so first-run.spec.ts, which needs one with
-        # no project, runs first in shard 1 (files run in name order); the other specs add their own
-        # project. The ruleset requires one check per shard, so a new shard count is a ruleset change.
+        # Each job runs one of the two file groups listed in apps/desktop/e2e/file-groups.ts, with its own
+        # daemons and fresh data dirs. first-run.spec.ts, which needs a daemon with no project, is in
+        # job 1's group and sorts first there (files run in name order); the other specs add their own
+        # project. A third job needs a third group, and a ruleset change: it requires one check per job.
         shard: [1, 2]
     # Microsoft's Playwright image for the version pnpm-lock.yaml pins ships WebKit and its system
     # libraries, so no run downloads them from the Ubuntu mirror; bump the tag and digest with
@@ -180,7 +181,7 @@ jobs:
       options: --init --user 1001
     env:
       GATE_STEPS: e2e
-      GATE_E2E_ARGS: --shard=${{ matrix.shard }}/2
+      E2E_FILE_GROUP: ${{ matrix.shard == 1 && 'first' || 'rest' }}
     steps:
       - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

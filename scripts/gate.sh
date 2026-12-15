@@ -5,7 +5,8 @@
 # GATE_STEPS="lint test" limits the run (used by tests and for quick reruns). GATE_SKIP_RUST=1
 # reports rust as skipped even when cargo is installed (a Linux machine with no Tauri system libraries).
 # GATE_TEST_ARGS="--shard=1/4" adds arguments to the test step, split on spaces (CI's test shards).
-# GATE_E2E_ARGS="--shard=1/2" does the same for the e2e step (CI's e2e shards).
+# GATE_E2E_ARGS="--shard=1/2" does the same for the e2e step. CI's e2e jobs pick their spec files with
+# E2E_FILE_GROUP instead (apps/desktop/e2e/file-groups.ts).
 # Inside a sandbox (TENDB_SANDBOX=1, as a gate 10db runs has it; any other value runs it) e2e is
 # reported as skipped. Each failing step gets a line naming the command that reruns it and its log
 # ("FAILED lint: pnpm lint (log .gate/lint.log)"), which 10db's fix brief reads; with CI set, each
