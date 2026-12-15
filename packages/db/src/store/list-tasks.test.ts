@@ -20,6 +20,8 @@ import {
   insertTask,
   listOwnLinearTaskIds,
   listTasks,
+  listTaskWindowPlaces,
+  readTaskWindow,
   setTaskStatus,
 } from './tasks';
 import { createTestStore, seedProject } from './test-support';
@@ -35,6 +37,41 @@ afterEach(() => {
 const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
 
 describe('listTasks', () => {
+  it('reuses graph and latest-run facts while hydrating only selected Board tasks', () => {
+    // Value: protects=Board reads do not repeat whole-project graph and run queries;
+    //   fails_when=window ranking and task hydration rebuild the same facts;
+    //   why_new=escaped performance bug; no_claim=the HTTP transport is fast
+    const project = seedProject(store);
+    const tasks = Array.from(
+      { length: 80 },
+      (_, index) =>
+        store.write((ctx) =>
+          insertTask(ctx, project.id, {
+            title: `Task ${String(index)}`,
+            acceptanceCriteria: ['x'],
+            areas: ['api'],
+          }),
+        ).value,
+    );
+    const chosen = new Set(tasks.slice(-12).map((task) => task.id));
+
+    const separatePrepare = vi.spyOn(store.db.$client, 'prepare');
+    const separatePlaces = listTaskWindowPlaces(store.db, project.id);
+    const separateTasks = listTasks(store.db, project.id).filter((task) => chosen.has(task.id));
+    const separateQueries = separatePrepare.mock.calls.length;
+    separatePrepare.mockRestore();
+
+    const combinedPrepare = vi.spyOn(store.db.$client, 'prepare');
+    const combined = readTaskWindow(store.db, project.id);
+    const combinedTasks = combined.tasks(chosen);
+    const combinedQueries = combinedPrepare.mock.calls.length;
+    combinedPrepare.mockRestore();
+
+    expect(combined.places).toEqual(separatePlaces);
+    expect(combinedTasks).toEqual(separateTasks);
+    expect(combinedQueries).toBeLessThan(separateQueries);
+  });
+
   it('projects only visible tasks with their own Linear link in Board order', () => {
     // Value: protects=the daily Linear sweep reads only issues it can reconcile;
     //   fails_when=unlinked or hidden tasks are expanded before link filtering;

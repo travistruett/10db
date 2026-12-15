@@ -1804,24 +1804,25 @@ export function listOwnLinearTaskIds(db: DbReader, projectId: ProjectId): TaskId
 
 export function listTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
   const inputs = rigorInputs(db, projectId);
-  const rows = db
+  const rows = listedTaskRows(db, projectId);
+  const facts = projectTaskFacts(db, projectId);
+  return rows.map((row) => toTaskDto(row, inputs, facts.of(row)));
+}
+
+function listedTaskRows(db: DbReader, projectId: ProjectId) {
+  return db
     .select()
     .from(schema.tasks)
     .where(and(eq(schema.tasks.projectId, projectId), listedTask))
     .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
     .all();
-  const facts = projectTaskFacts(db, projectId);
-  return rows.map((row) => toTaskDto(row, inputs, facts(row)));
 }
 
 /**
  * `taskFacts` for every task of a project at once. A dependency is read whatever its status, since a
  * removed task still holds up the one that waits on it.
  */
-function projectTaskFacts(
-  db: DbReader,
-  projectId: ProjectId,
-): (row: typeof schema.tasks.$inferSelect) => TaskFacts {
+function projectTaskFacts(db: DbReader, projectId: ProjectId) {
   const dependsOnOf = projectDependencies(db, projectId);
   const latestOf = projectLatestRuns(db, projectId);
 
@@ -1863,7 +1864,7 @@ function projectTaskFacts(
     return wait(endedUnfinished(task.status, latest?.state) ?? DependencyHold.Unfinished);
   };
 
-  return (row) => {
+  const of = (row: typeof schema.tasks.$inferSelect): TaskFacts => {
     const dependsOn = dependsOnOf.get(row.id) ?? [];
     const latest = latestOf.get(row.id);
     const passState = row.passId === null ? undefined : passStates.get(row.passId);
@@ -1877,6 +1878,7 @@ function projectTaskFacts(
       criterionMarks: marksOf.get(row.id) ?? [],
     };
   };
+  return { dependsOnOf, latestOf, of };
 }
 
 /** The tasks of the project, the removed ones too, as a subquery. */
@@ -1958,6 +1960,60 @@ export interface TaskWindowPlace {
   readonly settled: boolean;
 }
 
+function taskWindowPlace(
+  row: Pick<typeof schema.tasks.$inferSelect, 'id' | 'status' | 'goalId' | 'updatedAt'>,
+  dependsOn: readonly TaskId[],
+  latest: ReturnType<typeof projectLatestRuns> extends Map<TaskId, infer Latest>
+    ? Latest | undefined
+    : never,
+): TaskWindowPlace {
+  // For a Done task the board status reads only its latest run's batch and pull request: whether its
+  // dependencies are done and whether a pass holds it do not count.
+  const settled =
+    row.status === TaskStatus.Done &&
+    deriveBoardStatus({
+      taskStatus: row.status,
+      depsDone: true,
+      workstreamState: latest?.state ?? null,
+      batchState: latest?.batchState ?? null,
+      pullRequest: latest
+        ? { url: latest.prUrl, state: latest.prState, ciStopped: latest.ciStopped }
+        : null,
+    }) === BoardStatus.Done;
+  return {
+    id: row.id,
+    goalId: row.goalId,
+    dependsOn,
+    updatedAt: row.updatedAt,
+    settled,
+  };
+}
+
+/** One request's shared Board ranking facts and selective DTO hydration. */
+export function readTaskWindow(
+  db: DbReader,
+  projectId: ProjectId,
+): {
+  readonly places: TaskWindowPlace[];
+  readonly descriptions: readonly Pick<TaskDto, 'id' | 'description'>[];
+  tasks(ids?: ReadonlySet<TaskId>): TaskDto[];
+} {
+  const inputs = rigorInputs(db, projectId);
+  const rows = listedTaskRows(db, projectId);
+  const facts = projectTaskFacts(db, projectId);
+  return {
+    places: rows.map((row) =>
+      taskWindowPlace(row, facts.dependsOnOf.get(row.id) ?? [], facts.latestOf.get(row.id)),
+    ),
+    descriptions: rows.map((row) => ({ id: row.id, description: row.description })),
+    tasks(ids) {
+      return rows
+        .filter((row) => ids === undefined || ids.has(row.id))
+        .map((row) => toTaskDto(row, inputs, facts.of(row)));
+    },
+  };
+}
+
 /**
  * The project's listed tasks (not removed, in board order) as a list's window reads them, without building
  * each task's whole row: the tasks, their dependency edges and their latest runs with their batches, in three
@@ -1977,29 +2033,9 @@ export function listTaskWindowPlaces(db: DbReader, projectId: ProjectId): TaskWi
     .all();
   const dependsOnOf = projectDependencies(db, projectId);
   const latestOf = projectLatestRuns(db, projectId);
-  return rows.map((row) => {
-    const latest = latestOf.get(row.id);
-    // For a Done task the board status reads only its latest run's batch and pull request: whether its
-    // dependencies are done and whether a pass holds it do not count.
-    const settled =
-      row.status === TaskStatus.Done &&
-      deriveBoardStatus({
-        taskStatus: row.status,
-        depsDone: true,
-        workstreamState: latest?.state ?? null,
-        batchState: latest?.batchState ?? null,
-        pullRequest: latest
-          ? { url: latest.prUrl, state: latest.prState, ciStopped: latest.ciStopped }
-          : null,
-      }) === BoardStatus.Done;
-    return {
-      id: row.id,
-      goalId: row.goalId,
-      dependsOn: dependsOnOf.get(row.id) ?? [],
-      updatedAt: row.updatedAt,
-      settled,
-    };
-  });
+  return rows.map((row) =>
+    taskWindowPlace(row, dependsOnOf.get(row.id) ?? [], latestOf.get(row.id)),
+  );
 }
 
 /**
