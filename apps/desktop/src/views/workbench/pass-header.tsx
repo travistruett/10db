@@ -15,7 +15,7 @@ import { ActionIcon, Menu, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { IconDots } from '@tabler/icons-react';
 import { useOpenInEditor } from '../../daemon/pass-queries';
-import { useRemoteHost } from '../../hosts/remote-host';
+import { useHostIsRemote } from '../../hosts/remote-host';
 import { CloseProgress } from './close-progress';
 import { useMergeTo } from './pr-button';
 import { PageStatus, pageStatus } from './page-status';
@@ -102,7 +102,7 @@ export function PassMenu({
   const abandonable = open || state === PassState.Closing || state === PassState.Abandoning;
   const editor = useOpenInEditor();
   // A window showing another Mac has no editor to open on it, as it has no Open in Browser.
-  const remote = useRemoteHost() !== null;
+  const remote = useHostIsRemote();
   const [opened, setOpened] = useState(false);
   const { copy } = view.pass;
   const standing =
