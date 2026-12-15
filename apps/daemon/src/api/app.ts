@@ -124,8 +124,6 @@ import {
   PickSize,
   BrowserSignInBody,
   BrowserSignInDto,
-  PreviewSessionBody,
-  PreviewSessionDto,
   PreviewSignInDto,
   AppAnswerBody,
   AppResourcesDto,
@@ -366,19 +364,6 @@ export interface SharingRoutes {
 }
 
 /**
- * What the preview session route calls. Declared here, as `SharingRoutes` is; the daemon wires it to the preview
- * listener's tickets. It throws the project's not-found, and a conflict while sharing is not Ready.
- */
-export interface PreviewRoutes {
-  /** `deviceId` is the paired device that asks, null for the window on this Mac. */
-  open(input: {
-    readonly projectId: ProjectId;
-    readonly route: string;
-    readonly deviceId: DeviceId | null;
-  }): PreviewSessionDto;
-}
-
-/**
  * What the review router's routes call: Connect This Mac, Test and Disconnect. Declared here, as `SharingRoutes`
  * is, so the desktop's `AppType` pulls in no daemon import; the review-links connection fits it.
  */
@@ -431,8 +416,6 @@ export interface ApiDeps {
   readonly sockets: SocketRegistry;
   /** The sharing and device-management services behind their routes; the routes answer 501 without it. */
   readonly remote?: { readonly sharing: SharingRoutes; readonly devices: DeviceService };
-  /** Opens a session on the preview listener; the route answers 501 without it. */
-  readonly preview?: PreviewRoutes;
   /** This Mac's connection to its review router; the routes answer 501 without it. */
   readonly reviewRouter?: ReviewRouterRoutes;
   /** The review links on this Mac; the routes answer 501 without it. */
@@ -3586,23 +3569,6 @@ export function createApp(deps: ApiDeps) {
           await deps.services.previewSignIn(ProjectId.parse(c.req.param('projectId'))),
         ),
       ),
-    )
-    .post(
-      '/projects/:projectId/preview/session',
-      validator('json', (value) => PreviewSessionBody.parse(value)),
-      (c) => {
-        if (!deps.preview) return c.json({ error: 'not_implemented' }, 501);
-        const principal = c.var.principal;
-        return c.json(
-          PreviewSessionDto.parse(
-            deps.preview.open({
-              projectId: ProjectId.parse(c.req.param('projectId')),
-              route: c.req.valid('json').route,
-              deviceId: principal.kind === 'device' ? principal.deviceId : null,
-            }),
-          ),
-        );
-      },
     )
     .post('/projects/:projectId/browser-sign-in', async (c) => {
       const body = BrowserSignInBody.parse(await c.req.json().catch(() => ({})));

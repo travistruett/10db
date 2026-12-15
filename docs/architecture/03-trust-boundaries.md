@@ -106,13 +106,6 @@ were made.
   `api/request-guards.ts`. The first `tailscale cert` waits for the builder's Get Certificate click, because it
   publishes the name to public certificate logs. A device token doesn't expire and any paired device can pair
   another; the builder revokes a device in the app.
-- **The preview listener is a third `127.0.0.1` port** (default 4320), mapped by `tailscale serve` beside the share
-  port, started and stopped with it. It is its own app with no API route, so it can never answer as the main
-  listener, whose checks it would otherwise inherit. It takes one credential, a session cookie from a one-use,
-  30-second ticket the API issues to the window or a paired device; any other credential, bearer or device token is
-  not read there. A session ends when the device that opened it is revoked or sharing stops, and a project's own
-  `/health` or `/app` path is the project's, never 10db's. Its column in the auth matrix is the check
-  (`apps/daemon/src/preview-listener/AGENTS.md`).
 - A **render token** is the one other token the routes take. The daemon mints one for each screen a Shape session
   asks to see (Shape spec §5.5), and it dies when that request is answered. It reads the `GET` routes named in
   `screens/render-access.ts` and nothing else, every other request answering 403 (`/mcp` answers 401: it is no

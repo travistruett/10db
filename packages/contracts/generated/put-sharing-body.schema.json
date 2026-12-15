@@ -9,11 +9,6 @@
       "type": "integer",
       "minimum": 1024,
       "maximum": 65535
-    },
-    "previewPort": {
-      "type": "integer",
-      "minimum": 1024,
-      "maximum": 65535
     }
   },
   "required": [

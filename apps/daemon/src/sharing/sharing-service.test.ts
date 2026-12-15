@@ -33,38 +33,6 @@ const TAILSCALE_STATUS = {
 const ok = (stdout = ''): CliResult => ({ code: 0, stdout, stderr: '', timedOut: false });
 
 /** The data of `sharing.changed`: the state it reports. */
-const PREVIEW = 4320;
-
-interface ServeShape {
-  TCP?: Record<string, unknown>;
-  Web?: Record<string, unknown>;
-}
-
-/** The status of `serve` with 10db's mapping of `port` added, as `serve --bg` writes it. */
-function withMapping(current: unknown, port: number): ServeShape {
-  const from = current as ServeShape;
-  return {
-    TCP: { ...from.TCP, [String(port)]: { HTTPS: true } },
-    Web: {
-      ...from.Web,
-      [`${FQDN}:${String(port)}`]: {
-        Handlers: { '/': { Proxy: `http://127.0.0.1:${String(port)}` } },
-      },
-    },
-  };
-}
-
-/** The status with `port`'s mapping gone, which is what `serve --https=<port> off` leaves. */
-function withoutMapping(current: unknown, port: number): ServeShape {
-  const from = current as ServeShape;
-  const without = (entries: Record<string, unknown> | undefined, key: string) =>
-    Object.fromEntries(Object.entries(entries ?? {}).filter(([name]) => name !== key));
-  return {
-    TCP: without(from.TCP, String(port)),
-    Web: without(from.Web, `${FQDN}:${String(port)}`),
-  };
-}
-
 const SharingChangedData = z.object({ state: z.enum(SharingState) });
 
 let state: StateStore;
@@ -87,8 +55,7 @@ const run: TailscaleRun = (args) => {
   if (line === 'status --json') return Promise.resolve(ok(JSON.stringify(TAILSCALE_STATUS)));
   if (line === 'serve status --json') return Promise.resolve(ok(JSON.stringify(serveJson)));
   if (args[0] === 'serve' && args[1] === '--bg') {
-    const port = Number(/--https=(\d+)/.exec(line)?.[1]);
-    serveJson = withMapping(serveJson, port);
+    serveJson = TENDB_SERVE;
     return Promise.resolve(ok());
   }
   if (args[0] === 'serve' && args[2] === 'off') {
@@ -96,7 +63,7 @@ const run: TailscaleRun = (args) => {
     if (failUnserve) {
       return Promise.resolve({ code: 1, stdout: '', stderr: 'boom', timedOut: false });
     }
-    serveJson = withoutMapping(serveJson, Number(/--https=(\d+)/.exec(line)?.[1]));
+    serveJson = {};
     return Promise.resolve(ok());
   }
   return Promise.resolve(ok());
@@ -114,14 +81,14 @@ function make(cli: string | null = '/usr/local/bin/tailscale') {
       },
     },
   );
-  const listenOn = (port: number, name: string) => (): Promise<ShareListenResult> => {
+  const listen = (): Promise<ShareListenResult> => {
     listenCalls += 1;
     return Promise.resolve({
       ok: true,
       listener: {
-        port,
+        port: PORT,
         close: () => {
-          order.push(`close ${name}`);
+          order.push('close');
           return Promise.resolve();
         },
       },
@@ -133,8 +100,7 @@ function make(cli: string | null = '/usr/local/bin/tailscale') {
     log: silentLogger,
     cli: () => cliPath,
     run: () => run,
-    listen: listenOn(PORT, 'share'),
-    listenPreview: listenOn(PREVIEW, 'preview'),
+    listen,
     sockets,
     mainPort: () => 4318,
   });
@@ -177,9 +143,7 @@ describe('the sharing service', () => {
     expect(calls).toContain(`serve --bg --https=${String(PORT)} http://127.0.0.1:${String(PORT)}`);
 
     await service.stop();
-    // Both ports are unserved before any socket or listener closes.
-    expect(order).toEqual(['unserve', 'unserve', 'closeListener', 'close share', 'close preview']);
-    expect(serveJson).toEqual({ TCP: {}, Web: {} });
+    expect(order).toEqual(['unserve', 'closeListener', 'close']);
   });
 
   it('never removes a mapping that points elsewhere', async () => {
@@ -225,14 +189,14 @@ describe('the sharing service', () => {
     await first.set({ enabled: true, port: PORT });
     failUnserve = true;
     await first.set({ enabled: false });
-    expect(serveJson).toEqual(withMapping(TENDB_SERVE, PREVIEW));
-    expect(getAppSetting(state.db, 'sharing.unserveOwed')).toEqual([PORT, PREVIEW]);
+    expect(serveJson).toEqual(TENDB_SERVE);
+    expect(getAppSetting(state.db, 'sharing.unserveOwed')).toEqual([PORT]);
     await first.stop();
-    expect(getAppSetting(state.db, 'sharing.unserveOwed')).toEqual([PORT, PREVIEW]);
+    expect(getAppSetting(state.db, 'sharing.unserveOwed')).toEqual([PORT]);
     failUnserve = false;
 
     await make().start();
-    expect(serveJson).toEqual({ TCP: {}, Web: {} });
+    expect(serveJson).toEqual({});
     expect(getAppSetting(state.db, 'sharing.unserveOwed')).toBeUndefined();
   });
 
@@ -241,8 +205,7 @@ describe('the sharing service', () => {
     await service.requestCertificate();
     await service.set({ enabled: true, port: PORT });
     failUnserve = true;
-    await service.set({ enabled: true, port: PORT + 2 });
-    // The preview port is shared again by the new share, so only the old share port stays owed.
+    await service.set({ enabled: true, port: PORT + 1 });
     expect(getAppSetting(state.db, 'sharing.unserveOwed')).toEqual([PORT]);
   });
 
@@ -253,9 +216,8 @@ describe('the sharing service', () => {
     serveJson = {};
     const again = await service.set({ enabled: true, port: PORT });
     expect(again.state).toBe('ready');
-    expect(serveJson).toEqual(withMapping(TENDB_SERVE, PREVIEW));
-    // One share opens the share listener and the preview listener; pressing Share again opens neither.
-    expect(listenCalls).toBe(2);
+    expect(serveJson).toEqual(TENDB_SERVE);
+    expect(listenCalls).toBe(1);
   });
 
   it('publishes the sharing state when the Tailscale CLI goes away while shared', async () => {

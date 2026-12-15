@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import { PREVIEW_PORT_DEFAULT, SHARE_PORT_DEFAULT } from '@10db/contracts';
+import { SHARE_PORT_DEFAULT } from '@10db/contracts';
 import { deleteAppSetting, getAppSetting, setAppSetting } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 
 const KEY_ENABLED = 'sharing.enabled';
 const KEY_PORT = 'sharing.port';
-const KEY_PREVIEW_PORT = 'sharing.previewPort';
 const KEY_CERTIFICATE_FOR = 'sharing.certificateFor';
 /** Keep-awake holds the Mac awake while this and `sharing.enabled` are both on. */
 const KEY_STAY_REACHABLE = 'sharing.stayReachable';
@@ -28,10 +27,8 @@ export interface SharingSettings {
   enabled(): boolean;
   setEnabled(enabled: boolean): void;
   port(): number;
-  /** The port a project's app answers on; kept beside the share port and started and stopped with it. */
-  previewPort(): number;
-  /** Turns sharing on at `port` and `previewPort`: every key in one write. */
-  enable(port: number, previewPort: number): void;
+  /** Turns sharing on at `port`: both keys in one write. */
+  enable(port: number): void;
   unserveOwed(): number[];
   writeUnserveOwed(ports: readonly number[]): void;
   /** True when the builder pressed Get Certificate for `fqdn`. */
@@ -56,15 +53,10 @@ export function createSharingSettings(state: StateStore): SharingSettings {
       const parsed = PortSetting.safeParse(getAppSetting(state.db, KEY_PORT));
       return parsed.success ? parsed.data : SHARE_PORT_DEFAULT;
     },
-    previewPort() {
-      const parsed = PortSetting.safeParse(getAppSetting(state.db, KEY_PREVIEW_PORT));
-      return parsed.success ? parsed.data : PREVIEW_PORT_DEFAULT;
-    },
-    enable(port, previewPort) {
+    enable(port) {
       state.write((ctx) => {
         setAppSetting(ctx, KEY_ENABLED, true);
         setAppSetting(ctx, KEY_PORT, port);
-        setAppSetting(ctx, KEY_PREVIEW_PORT, previewPort);
       });
     },
     unserveOwed() {

@@ -18,7 +18,6 @@ import { serve, upgradeWebSocket, type WebSocketServerLike } from '@hono/node-se
 import {
   AcceptanceChoice,
   AccountKind,
-  AppTargetKind,
   Provider,
   ConversationOwnerKind,
   Delivery,
@@ -146,15 +145,7 @@ import {
   type AccountLimits,
 } from '../accounts';
 import { createPushService, createVapidKeyStore, startPushSender } from '../push';
-import { PREVIEW_OPEN_PATH, createApp, type SelfUpdateServices } from '../api';
-import {
-  PREVIEW_COOKIE,
-  createPreviewApp,
-  createPreviewSessions,
-  loginCookieLines,
-  standInForward,
-  startPreviewListener,
-} from '../preview-listener';
+import { createApp, type SelfUpdateServices } from '../api';
 import { createAgentOsSync } from '../agent-os';
 import { IDLE_SOCKETS_STAY_OPEN, Listener } from '../listeners';
 import {
@@ -595,7 +586,6 @@ import {
   createSignInReporter,
   createSignInRepairStarter,
   markNotNow,
-  readStorageState,
   type SignInRepairStarter,
   createCommandRecorder,
   launchChromium,
@@ -5533,33 +5523,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const sharingLog = logger.child({ component: 'sharing' });
   const tailscaleCli = () =>
     opts.tailscaleOff ? null : (opts.tailscaleCli ?? findTailscaleCli(existsSync));
-  const previewSessions = createPreviewSessions({ clock, sockets: deviceSockets });
-  // Its own app, never the API's: that one's checks take any listener that is not Share for Main.
-  const previewApp = createPreviewApp({
-    sessions: previewSessions,
-    allowlists: () => sharing.previewAllowlists(),
-    loginCookies: (projectId) =>
-      Promise.resolve(
-        loginCookieLines(
-          readStorageState(opts.dataDir, projectId, null),
-          clock.now().getTime(),
-          PREVIEW_COOKIE,
-        ),
-      ),
-    // The page being looked at is the project's app, so the copy that serves it counts as seen.
-    renewHold: (session) => {
-      for (const running of copyAppRuntime.resources().apps) {
-        const target = running.target;
-        if (
-          (target.kind === AppTargetKind.Scratch || target.kind === AppTargetKind.Onboarding) &&
-          target.projectId === session.projectId
-        ) {
-          copyAppRuntime.seen(running.copyId);
-        }
-      }
-    },
-    forward: standInForward,
-  });
   const sharing = createSharingService({
     state,
     clock,
@@ -5585,20 +5548,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             sharingLog.warn(
               { error: String(error) },
               'sharing: could not read the port holder from lsof',
-            );
-            return null;
-          }),
-      }),
-    listenPreview: (previewPort) =>
-      startPreviewListener({
-        fetch: (req) => previewApp.fetch(req),
-        port: previewPort,
-        sockets: deviceSockets,
-        holderOf: (port) =>
-          lsofHolderOf(port).catch((error: unknown) => {
-            sharingLog.warn(
-              { error: String(error) },
-              'sharing: could not read the preview port holder from lsof',
             );
             return null;
           }),
@@ -5792,19 +5741,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     listenPort: () => listenPort,
     share: { allowlists: () => sharing.allowlists(), hostLogin: () => sharing.hostLogin() },
     remote: { sharing, devices },
-    preview: {
-      open: ({ projectId, route, deviceId }) => {
-        getProject(state.db, projectId);
-        const base = sharing.previewUrl();
-        if (base === null)
-          throw new ConflictError('Pages shared is not on, so there is no address');
-        const issued = previewSessions.issue({ projectId, route, deviceId });
-        return {
-          url: `${base}${PREVIEW_OPEN_PATH}?ticket=${issued.ticket}`,
-          expiresAt: issued.expiresAt,
-        };
-      },
-    },
     ...(reviewRoad ? { reviewRouter: reviewRoad.connection, reviewLinks: reviewRoad.links } : {}),
     radar: radar.routes,
     appDir: opts.appDir ?? null,

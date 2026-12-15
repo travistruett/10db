@@ -87,7 +87,7 @@ describe('keep-awake', () => {
     keepAwake.refresh();
     expect(fake.procs).toEqual([]);
 
-    sharing.enable(4319, 4320);
+    sharing.enable(4319);
     keepAwake.refresh();
     expect(keepAwake.status()).toEqual({ mode: KeepAwakeMode.Off, active: true, reachable: true });
     expect(fake.procs.map((proc) => proc.stopped)).toEqual([false]);

@@ -35,7 +35,6 @@ const STEP_NAME: Readonly<Record<SharingStep, string>> = {
   [SharingStep.Https]: 'HTTPS',
   [SharingStep.Certificate]: 'certificate',
   [SharingStep.Shared]: 'share',
-  [SharingStep.PagesShared]: 'pages share',
 };
 
 /** What a failed step means, as the paused card's line says it. */
@@ -46,7 +45,6 @@ const STEP_BROKEN: Readonly<Record<SharingStep, string>> = {
   [SharingStep.Https]: 'HTTPS is off for your tailnet',
   [SharingStep.Certificate]: "this Mac's certificate failed",
   [SharingStep.Shared]: 'the share stopped',
-  [SharingStep.PagesShared]: 'the pages port stopped',
 };
 
 /** Remote access's mark: the title row's indicator, the Settings nav and the page's own pictures all draw it. */

@@ -2,9 +2,6 @@ import { z } from 'zod';
 
 export const SHARE_PORT_DEFAULT = 4319;
 
-/** The port a project's app is shown on over the tailnet, beside the share port. */
-export const PREVIEW_PORT_DEFAULT = 4320;
-
 /** Tailscale Funnel's ports; 443 also holds the builder's own serve config. Share refuses them. */
 export const FUNNEL_PORTS = [443, 8443, 10000] as const;
 
@@ -23,8 +20,6 @@ export const SharingStep = {
   Https: 'https',
   Certificate: 'certificate',
   Shared: 'shared',
-  /** The preview port's own mapping, after the share port's. */
-  PagesShared: 'pages_shared',
 } as const;
 export type SharingStep = (typeof SharingStep)[keyof typeof SharingStep];
 
@@ -51,8 +46,6 @@ export const SharingStatusDto = z.object({
   /** `sharing.enabled`. */
   enabled: z.boolean(),
   port: z.int().min(1024).max(65535),
-  /** The port a project's app answers on over the tailnet (`sharing.previewPort`). */
-  previewPort: z.int().min(1024).max(65535).default(PREVIEW_PORT_DEFAULT),
   /** `Self.DNSName` without its trailing dot; never stored. */
   fqdn: z.string().nullable(),
   login: z.string().nullable(),
@@ -74,32 +67,8 @@ export type SharingStatusDto = z.infer<typeof SharingStatusDto>;
 export const PutSharingBody = z.object({
   enabled: z.boolean(),
   port: z.int().min(1024).max(65535).optional(),
-  previewPort: z.int().min(1024).max(65535).optional(),
 });
 export type PutSharingBody = z.infer<typeof PutSharingBody>;
-
-/**
- * `POST /projects/:projectId/preview/session`: where in the app the session opens. One leading slash, so the
- * answer is a path on the preview host and never another site (`//host` and `/\host` are both refused).
- */
-export const PreviewSessionBody = z.object({
-  route: z
-    .string()
-    .max(2048)
-    .regex(/^\/(?![/\\])[^\\]*$/, 'a path with one leading slash')
-    .refine((route) => !route.split('').some((ch) => ch.charCodeAt(0) < 0x20 || ch === '\u007f'), {
-      message: 'a path with no control characters',
-    })
-    .default('/'),
-});
-export type PreviewSessionBody = z.infer<typeof PreviewSessionBody>;
-
-/** The address that opens the session once: valid for 30 seconds and for one use. */
-export const PreviewSessionDto = z.object({
-  url: z.string(),
-  expiresAt: z.iso.datetime(),
-});
-export type PreviewSessionDto = z.infer<typeof PreviewSessionDto>;
 
 /** `PUT /sharing/stay-reachable`, from the window on this Mac only. */
 export const StayReachableBody = z.object({ enabled: z.boolean() });

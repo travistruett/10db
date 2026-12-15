@@ -161,7 +161,6 @@ function PlainStep({
       );
     case SharingStep.Certificate:
     case SharingStep.Shared:
-    case SharingStep.PagesShared:
       return null;
   }
 }
@@ -201,7 +200,7 @@ function CertificateStep({
   const request = useRequestCertificate();
   const earlier = status.steps.filter((s) => s.step !== SharingStep.Certificate);
   const ready = earlier
-    .filter((s) => s.step !== SharingStep.Shared && s.step !== SharingStep.PagesShared)
+    .filter((s) => s.step !== SharingStep.Shared)
     .every((s) => s.status === SharingStepStatus.Ok);
   if (step.status === SharingStepStatus.Ok) {
     return <StepRow step={step} title="Certificate issued" lines={[step.detail]} />;
@@ -255,8 +254,6 @@ function PortControl({
 }) {
   const set = useSetSharing();
   const [port, setPort] = useState<number>(status.port);
-  const [previewPort, setPreviewPort] = useState<number>(status.previewPort);
-  const unchanged = port === status.port && previewPort === status.previewPort;
   return (
     <Stack gap={4}>
       <Group gap="sm" align="flex-end">
@@ -273,25 +270,12 @@ function PortControl({
             if (typeof value === 'number') setPort(value);
           }}
         />
-        <NumberInput
-          label="Pages port"
-          size="xs"
-          w={110}
-          min={1024}
-          max={65535}
-          hideControls
-          allowDecimal={false}
-          value={previewPort}
-          onChange={(value) => {
-            if (typeof value === 'number') setPreviewPort(value);
-          }}
-        />
         <Button
           size="compact-md"
-          disabled={disabled || (action === 'Change Port' && unchanged)}
+          disabled={disabled || (action === 'Change Port' && port === status.port)}
           loading={set.isPending}
           onClick={() => {
-            set.mutate({ enabled: true, port, previewPort });
+            set.mutate({ enabled: true, port });
           }}
         >
           {action}
@@ -335,10 +319,7 @@ function StopSharing() {
 
 function Checklist({ status }: { readonly status: SharingStatusDto }) {
   const shared = status.steps.find((s) => s.step === SharingStep.Shared);
-  const pagesShared = status.steps.find((s) => s.step === SharingStep.PagesShared);
-  const beforeShare = status.steps.filter(
-    (s) => s.step !== SharingStep.Shared && s.step !== SharingStep.PagesShared,
-  );
+  const beforeShare = status.steps.filter((s) => s.step !== SharingStep.Shared);
   const allOk = beforeShare.every((s) => s.status === SharingStepStatus.Ok);
   return (
     <SettingsCard>
@@ -357,16 +338,6 @@ function Checklist({ status }: { readonly status: SharingStatusDto }) {
         >
           <PortControl status={status} action="Share" disabled={!allOk} />
         </StepRow>
-      )}
-      {pagesShared === undefined ? null : (
-        <StepRow
-          step={pagesShared}
-          title="Pages shared on your tailnet"
-          lines={[
-            'Your project pages open on their own port, apart from 10db, so a page can never reach 10db itself.',
-            pagesShared.error,
-          ]}
-        />
       )}
     </SettingsCard>
   );
@@ -410,7 +381,6 @@ function ReadyView({ status }: { readonly status: SharingStatusDto }) {
                 {`Certificate issued${certificate?.detail ? `. ${certificate.detail}` : ''}`}
               </Text>
               <Text size="sm">{`Shared on port ${String(status.port)}, tailnet only`}</Text>
-              <Text size="sm">{`Pages shared on port ${String(status.previewPort)}, tailnet only`}</Text>
               <Text size="xs" c="dimmed">
                 Not Funnel: nothing outside your tailnet can reach it.
               </Text>
@@ -472,9 +442,9 @@ function RemoteAccessHere() {
         <NeedsTailscale onGuide={guide.opener.onOpen} />
       ) : status.state === SharingState.Ready ? (
         // Keyed on the port so the field starts from the saved one.
-        <ReadyView key={`${String(status.port)}-${String(status.previewPort)}`} status={status} />
+        <ReadyView key={status.port} status={status} />
       ) : (
-        <Checklist key={`${String(status.port)}-${String(status.previewPort)}`} status={status} />
+        <Checklist key={status.port} status={status} />
       )}
       {/* Set before Share too, even before Tailscale is installed, so the host lists everything it lacks. */}
       {status === undefined ? null : (

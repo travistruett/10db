@@ -10,14 +10,6 @@ export const RouteClass = {
   Pair: 'pair',
   AppStatic: 'app_static',
   Api: 'api',
-  /** The preview listener's `GET /__10db/open`: clears the browser's site data and hands over the ticket. */
-  PreviewOpen: 'preview_open',
-  /** The preview listener's `POST /__10db/enter`: spends the ticket and sets the session's cookies. */
-  PreviewEnter: 'preview_enter',
-  /** Any other `/__10db/` path on the preview listener: reserved for 10db, answered with nothing. */
-  PreviewReserved: 'preview_reserved',
-  /** Every other path on the preview listener: the project's app, passed on once a session holds. */
-  PreviewApp: 'preview_app',
 } as const;
 export type RouteClass = (typeof RouteClass)[keyof typeof RouteClass];
 
@@ -32,8 +24,6 @@ export const Credential = {
   AgentSkill: 'agent_skill',
   /** A bearer that is none of 10db's: an MCP session token, a stale or foreign token. */
   Unknown: 'unknown',
-  /** The preview listener's own cookie; it exists nowhere else, and no API row passes it. */
-  PreviewSession: 'preview_session',
 } as const;
 export type Credential = (typeof Credential)[keyof typeof Credential];
 
@@ -61,25 +51,6 @@ export function routeClassOf(method: string, path: string): RouteClass {
   return RouteClass.Api;
 }
 
-/** The directory of the paths 10db keeps for itself on the preview listener; the app never sees them. */
-export const PREVIEW_RESERVED_PREFIX = '/__10db/';
-export const PREVIEW_OPEN_PATH = '/__10db/open';
-export const PREVIEW_ENTER_PATH = '/__10db/enter';
-
-/**
- * Classifies a request on the preview listener. This is not `routeClassOf`: an app's own `/health`, `/app` or
- * `/events/stream` is the app's, so only the `/__10db/` paths are 10db's and the rest is one class.
- */
-export function previewRouteClassOf(method: string, path: string): RouteClass {
-  const m = method.toUpperCase();
-  if (path === PREVIEW_OPEN_PATH && (m === 'GET' || m === 'HEAD')) return RouteClass.PreviewOpen;
-  if (path === PREVIEW_ENTER_PATH && m === 'POST') return RouteClass.PreviewEnter;
-  if (path === PREVIEW_RESERVED_PREFIX.slice(0, -1) || path.startsWith(PREVIEW_RESERVED_PREFIX)) {
-    return RouteClass.PreviewReserved;
-  }
-  return RouteClass.PreviewApp;
-}
-
 type Row = Partial<Record<Credential, AuthVerdict>>;
 
 const every = (verdict: AuthVerdict): Row => ({
@@ -91,18 +62,9 @@ const every = (verdict: AuthVerdict): Row => ({
   [Credential.Ticket]: verdict,
   [Credential.AgentSkill]: verdict,
   [Credential.Unknown]: verdict,
-  [Credential.PreviewSession]: verdict,
 });
 const pass = (...credentials: Credential[]): Row =>
   Object.fromEntries(credentials.map((c) => [c, AuthVerdict.Pass]));
-
-/** The preview listener's own classes, which the API's listeners never produce: nothing is there. */
-const NO_PREVIEW_CLASSES = {
-  [RouteClass.PreviewOpen]: every(AuthVerdict.NotFound),
-  [RouteClass.PreviewEnter]: every(AuthVerdict.NotFound),
-  [RouteClass.PreviewReserved]: every(AuthVerdict.NotFound),
-  [RouteClass.PreviewApp]: every(AuthVerdict.NotFound),
-} as const;
 
 const MATRIX: Record<Listener, Record<RouteClass, Row>> = {
   [Listener.Main]: {
@@ -120,7 +82,6 @@ const MATRIX: Record<Listener, Record<RouteClass, Row>> = {
       Credential.Render,
       Credential.AgentSkill,
     ),
-    ...NO_PREVIEW_CLASSES,
   },
   [Listener.Share]: {
     [RouteClass.Health]: every(AuthVerdict.Pass),
@@ -132,24 +93,6 @@ const MATRIX: Record<Listener, Record<RouteClass, Row>> = {
     [RouteClass.Pair]: pass(Credential.None),
     [RouteClass.AppStatic]: pass(Credential.None),
     [RouteClass.Api]: pass(Credential.Device),
-    ...NO_PREVIEW_CLASSES,
-  },
-  // The preview listener serves the project's app and none of 10db's API: every API class is absent, whatever
-  // credential comes with it. Its only 10db paths are the two that open a session.
-  [Listener.Preview]: {
-    [RouteClass.Health]: every(AuthVerdict.NotFound),
-    [RouteClass.Mcp]: every(AuthVerdict.NotFound),
-    [RouteClass.BuilderMcp]: every(AuthVerdict.NotFound),
-    [RouteClass.ScreensClaim]: every(AuthVerdict.NotFound),
-    [RouteClass.Stream]: every(AuthVerdict.NotFound),
-    [RouteClass.Ticket]: every(AuthVerdict.NotFound),
-    [RouteClass.Pair]: every(AuthVerdict.NotFound),
-    [RouteClass.AppStatic]: every(AuthVerdict.NotFound),
-    [RouteClass.Api]: every(AuthVerdict.NotFound),
-    [RouteClass.PreviewOpen]: pass(Credential.None, Credential.PreviewSession),
-    [RouteClass.PreviewEnter]: pass(Credential.None, Credential.PreviewSession),
-    [RouteClass.PreviewReserved]: every(AuthVerdict.NotFound),
-    [RouteClass.PreviewApp]: pass(Credential.PreviewSession),
   },
 };
 
