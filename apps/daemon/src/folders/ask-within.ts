@@ -1,5 +1,5 @@
 import type { AreaNamer, NamedProject } from './propose-areas';
-import type { Clock } from '../clock';
+import { systemClock, type Clock } from '../clock';
 
 /**
  * The model's answer to `prompt`, or null when it fails, is not back within `ms`, or the caller gives
@@ -12,14 +12,13 @@ export async function askWithin(
   ms: number,
   caller?: AbortSignal,
   on?: NamedProject,
-  clock?: Clock,
+  clock: Clock = systemClock,
 ): Promise<string | null> {
   if (caller?.aborted === true) return null;
   const question = new AbortController();
   const stop = (): void => {
     question.abort();
   };
-  if (clock === undefined) throw new Error('askWithin requires a clock');
   const timer = clock.setTimeout(stop, ms);
   caller?.addEventListener('abort', stop, { once: true });
   const ended = new Promise<null>((resolve) => {

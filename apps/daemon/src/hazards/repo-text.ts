@@ -67,9 +67,10 @@ export async function readRepoText(
   repoPath: string,
 ): Promise<RepoText | null> {
   return git.operation(async () => {
+    const commit = await git.commitAt(repoPath, 'HEAD');
     const survey = await git.survey(repoPath, 0);
     if ('refused' in survey || survey.files.length === 0) return null;
-    const commit = await git.commitAt(repoPath, 'HEAD');
+    if ((await git.commitAt(repoPath, 'HEAD')) !== commit) return null;
     const tracked = survey.files.slice(0, MAX_TRACKED);
     const wanted = tracked
       .flatMap((path) => {
@@ -103,6 +104,7 @@ export async function readRepoText(
       }
       if (lines.length > 0) files.push({ path, lines });
       if (lines.length < available.length) {
+        if (lines.length === 0) skipped += 1;
         skipped += limited.length - index - 1;
         break;
       }
