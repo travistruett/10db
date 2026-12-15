@@ -3,7 +3,6 @@ import { dirname, join } from 'node:path';
 import {
   ConflictError,
   ConversationItemKind,
-  ConversationProfile,
   EventType,
   InvalidError,
   MilestoneMark,
@@ -72,7 +71,7 @@ import {
   planOfConversation,
   insertShapeFile,
   insertShapeMessage,
-  listConversationsOfProfile,
+  listPlanConversations,
   listShapeAttachments,
   listPushedTurnStarters,
   listQueuedTurnStarters,
@@ -395,6 +394,11 @@ export interface ShapeService {
    * these, so it can say which conversation keeps it waiting.
    */
   runningTurns(): { id: ShapeId; title: string }[];
+  /** Both update-status views from one plan and busy snapshot. */
+  turnSnapshot(): {
+    readonly inProgress: number;
+    readonly running: { readonly id: ShapeId; readonly title: string }[];
+  };
   /** Stops every session; what was queued waits under Send now at the next start. */
   close(): Promise<void>;
 }
@@ -438,11 +442,23 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
   /** A turn is in progress: the session is starting, running, waiting on a card or stopping. */
   const turnRuns = (conversation: ConversationId): boolean => engine.busy().includes(conversation);
   /** The explore conversations of the chats that have a plan. */
-  const planConversations = () =>
-    listConversationsOfProfile(state.db, ConversationProfile.Explore).flatMap((c) => {
-      const shapeId = planOfConversation(state.db, c.id);
-      return shapeId === null ? [] : [{ conversation: c, shapeId }];
-    });
+  const planConversations = () => listPlanConversations(state.db);
+  const turnSnapshot = (): {
+    readonly inProgress: number;
+    readonly running: { readonly id: ShapeId; readonly title: string }[];
+  } => {
+    const plans = planConversations();
+    const busy = new Set(engine.busy());
+    const running = plans.filter((plan) => busy.has(plan.conversationId));
+    return {
+      inProgress: plans.filter(
+        (plan) =>
+          busy.has(plan.conversationId) ||
+          (engine.parked(plan.conversationId) && engine.view(plan.conversationId).queued > 0),
+      ).length,
+      running: running.map((plan) => ({ id: plan.shapeId, title: plan.title })),
+    };
+  };
   /** The plans whose Design review is taking its pictures. */
   const takingPictures = new Set<ShapeId>();
   /** A press of `kind` waits or runs: queued, or handed to a session and not taken yet. */
@@ -1361,18 +1377,14 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     settled: (shapeId) => engine.settled(conversationOf(shapeId)),
 
     turnsInProgress() {
-      // A conversation counts once: a turn running, or a starter parked behind a drain.
-      return planConversations().filter(
-        ({ conversation: c }) =>
-          turnRuns(c.id) || (engine.parked(c.id) && engine.view(c.id).queued > 0),
-      ).length;
+      return turnSnapshot().inProgress;
     },
 
     runningTurns() {
-      return planConversations()
-        .filter(({ conversation: c }) => turnRuns(c.id))
-        .map(({ shapeId }) => ({ id: shapeId, title: getShape(state.db, shapeId).title }));
+      return turnSnapshot().running;
     },
+
+    turnSnapshot,
 
     async close() {
       shuttingDown = true;

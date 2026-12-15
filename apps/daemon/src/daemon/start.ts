@@ -5318,9 +5318,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     shapes: { id: ShapeId; title: string }[];
   } => {
     const waitingOnCard = countWaitingOnCard(state.db);
+    const shapeTurns = shape.turnSnapshot();
     const working = Math.max(
       0,
-      midSessionWork(state.db, deliveryJobs, shape, { waitingOnCard: false }) -
+      midSessionWork(
+        state.db,
+        deliveryJobs,
+        { turnsInProgress: () => shapeTurns.inProgress },
+        { waitingOnCard: false },
+      ) -
         updateDrain.parked() -
         // A lane held for load before the drain began waits at the load guard, not the drain: it has
         // begun nothing either, and counting it would let one overloaded Mac freeze the whole update.
@@ -5338,7 +5344,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       waitingOnCard,
       batches: countBatchesInFlight(state.db),
       jobs: deliveryJobs.pending(),
-      shapes: shape.runningTurns(),
+      shapes: shapeTurns.running,
     };
   };
   const midSessionCount = (): number => {
