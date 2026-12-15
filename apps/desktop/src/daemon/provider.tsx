@@ -87,7 +87,12 @@ export type DaemonStatus =
       /** Every origin that is 10db's own dev UI now, a live pass copy's among them. */
       readonly devUiOrigins: readonly string[];
     }
-  | { readonly kind: 'reconnecting'; readonly since: number }
+  | {
+      readonly kind: 'reconnecting';
+      readonly since: number;
+      /** Asks the daemon's health again at once, instead of waiting for the next tick. */
+      readonly retry: () => void;
+    }
   | {
       readonly kind: 'mismatch';
       readonly daemonVersion: number;
@@ -281,7 +286,13 @@ export function DaemonProvider({
         if (!everConnected) noteTry(reason);
         setStatus(
           everConnected
-            ? { kind: 'reconnecting', since: downSince }
+            ? {
+                kind: 'reconnecting',
+                since: downSince,
+                retry: () => {
+                  retryNow.current();
+                },
+              }
             : { kind: 'connecting', lastError: reason, since: downSince },
         );
       }

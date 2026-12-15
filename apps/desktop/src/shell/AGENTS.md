@@ -25,7 +25,7 @@ Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
   and below (`--shell-bar-divider-inset`), for the labelled rail and the panel. Sheets draw their own edges and
   stand over the box. The traffic lights sit at y 20, centred on the bar with the button in the installed app.
   Lists in the panel and the rail scroll without a scrollbar. The rail's foot holds the agent download's status, the host
-  switcher once a host is saved (`hosts/host-switcher.tsx`, right above Settings) and Settings; the theme and keep-awake are set in Settings › App. The window never scrolls; the content is exactly
+  switcher in the app (`hosts/host-switcher.tsx`, right above Settings, naming the shown Mac, This Mac included) and Settings; the theme and keep-awake are set in Settings › App. The window never scrolls; the content is exactly
   the window's height less the bar and the gutter and scrolls inside it, and it is its own stacking context so a
   sheet always stands over it.
   Rail widths (200 labelled, 60 icons only) and the title row's height (44 px) are constants there.
@@ -34,8 +34,8 @@ Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
   two minutes on) and a hover card saying work keeps running. The title host (`.titleHost`) is `display: contents`,
   so a view's parts are the row's own flex items; the pill takes `order: 1`, the sharing icon `order: 2` and
   `TitleRow`'s actions (`data-title-actions`) `order: 3`, so both land between the spacer and the actions and nothing else moves when it
-  shows. There is no reconnect button: the provider already retries every second. On a host the pill and card name it and
-  the card offers Use This Mac.
+  shows. This Mac's card has no reconnect button: the provider already retries every second. On a host the pill and card name it and
+  the card offers Retry and Use This Mac.
 - `UpdateButton` (`update-button.tsx`, `decisions/2026-12-08-an-update-waits-behind-a-button.md`) is the title
   row's last part (`order: 4`, past the view's actions), so it is the window's top right corner on every view;
   `AppLayout` draws it over First Run too. It draws only with something to say, so the actions move left when it

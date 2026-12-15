@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/travistruett/10db/compare/v0.7.0...v0.8.0) (2026-12-15)
+
+
+### Features
+
+* a host switcher shows which Mac the app is a window onto ([#1680](https://github.com/travistruett/10db/issues/1680)) ([b2b4167](https://github.com/travistruett/10db/commit/b2b4167c507eca8b0514839306795911eabd09b9))
+
 ## [0.7.0](https://github.com/travistruett/10db/compare/v0.6.0...v0.7.0) (2026-12-15)
 
 
