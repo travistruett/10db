@@ -86,12 +86,7 @@
     },
     {
       "description": "Every update that isn't a major version lands in one weekly PR, except the agent CLIs' and the pictures' browser driver, which need their live tests.",
-      "matchPackageNames": [
-        "*",
-        "!@openai/codex",
-        "!@anthropic-ai/claude-code",
-        "!playwright-core"
-      ],
+      "matchPackageNames": ["!@openai/codex", "!@anthropic-ai/claude-code", "!playwright-core"],
       "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
       "groupName": "all non-major dependencies"
     },
