@@ -1,5 +1,7 @@
 # apps/daemon/src/git
 
+- Pass a stop signal to `Git.operation` only for local reads. The landing sweep cancels the checkout probes and diff together. Concurrent operations outside it keep running.
+
 - `fileAt` and `bytesAt` share the same regular-blob metadata read while preserving their distinct missing, mode, size and byte-result contracts.
 
 - No lane commit takes a secret file (`secret-paths.ts`): a `.env*` file other than a template, or one on or

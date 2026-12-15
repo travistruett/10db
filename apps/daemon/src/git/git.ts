@@ -644,8 +644,10 @@ export interface Git extends ChatGit {
    * A pin the store no longer holds (a `retrust` since) or a refused checkout is checked in full.
    * Nested operations join the outer one while it runs. The operation ends when `fn` settles: a
    * callback, timer or job `fn` started that runs later shares nothing with it.
+   * For read-only work, `signal` interrupts local checkout and diff reads, including their pin checks.
+   * Network calls and writes have their own stop protocols.
    */
-  operation<T>(fn: () => Promise<T>): Promise<T>;
+  operation<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T>;
   /** The branch HEAD names; null when HEAD is detached. */
   currentBranch(repo: string): Promise<string | null>;
   /**
@@ -1562,6 +1564,7 @@ interface Pinned extends Site {
 
 /** What the calls of one `Git.operation` share, by the checkout's real path. */
 interface Operation {
+  readonly signal?: AbortSignal;
   /**
    * Set once its function settles. A callback, timer or job started inside it (a bus listener, the
    * PR watch's next round) still sees it as the async context, but no longer shares anything.
@@ -1778,6 +1781,13 @@ export function createGit(opts: GitOptions = {}): Git {
     return op && !op.finished ? op : undefined;
   }
 
+  /** A nested read can stop with its caller or with the operation around it. */
+  function readStop(signal?: AbortSignal): Pick<RunOptions, 'signal'> {
+    const outer = currentOperation()?.signal;
+    if (outer === undefined) return signal === undefined ? {} : { signal };
+    return { signal: signal === undefined ? outer : AbortSignal.any([outer, signal]) };
+  }
+
   function refusal(repo: string, detail: GitTrustDetail): GitTrustError {
     const error = new GitTrustError(repo, detail);
     if (detail.kind === GitTrustFailure.Moved || detail.kind === GitTrustFailure.Origin)
@@ -1831,7 +1841,11 @@ export function createGit(opts: GitOptions = {}): Git {
     const known = emptyTrees.get(site.real);
     if (known) return known;
     const oid = (
-      await runGit(site.real, ['hash-object', '-t', 'tree', '--stdin'], { env: site.env, bin })
+      await runGit(site.real, ['hash-object', '-t', 'tree', '--stdin'], {
+        env: site.env,
+        bin,
+        ...readStop(),
+      })
     ).trim();
     emptyTrees.set(site.real, oid);
     return oid;
@@ -1847,6 +1861,7 @@ export function createGit(opts: GitOptions = {}): Git {
   async function git(site: Site, args: readonly string[], run: Omit<RunOptions, 'bin'> = {}) {
     return runGit(site.real, args, {
       ...run,
+      ...readStop(run.signal),
       bin,
       env: { ...site.env, GIT_ATTR_SOURCE: await emptyTree(site), ...run.env },
       config: [...NO_ATTRIBUTES, ...(run.config ?? [])],
@@ -1881,6 +1896,7 @@ export function createGit(opts: GitOptions = {}): Git {
       args,
       {
         ...run,
+        ...readStop(run.signal),
         bin,
         env: { ...site.env, GIT_ATTR_SOURCE: await emptyTree(site), ...run.env },
         config: [...NO_ATTRIBUTES, ...(run.config ?? [])],
@@ -5486,9 +5502,12 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   return {
-    async operation(fn) {
-      if (currentOperation()) return fn();
-      const op: Operation = { finished: false, pinned: new Map(), origin: new Map() };
+    async operation(fn, signal) {
+      const outer = currentOperation();
+      if (outer && signal === undefined) return fn();
+      const op: Operation = outer
+        ? { ...outer, ...readStop(signal) }
+        : { finished: false, pinned: new Map(), origin: new Map(), ...readStop(signal) };
       try {
         return await operations.run(op, fn);
       } finally {

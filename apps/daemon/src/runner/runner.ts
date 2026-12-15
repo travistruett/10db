@@ -7990,16 +7990,15 @@ export function createRunner(opts: RunnerOptions): Runner {
   async function checkoutHolding(
     row: WorkstreamRow,
     shas: readonly string[],
+    signal: AbortSignal,
   ): Promise<string | null> {
     const own = checkoutOf(db, row);
     const repo = getProject(db, row.projectId).repoPath;
     for (const checkout of own === repo ? [own] : [own, repo]) {
-      try {
-        const held = await Promise.all(shas.map((sha) => opts.git.hasCommit(checkout, sha)));
-        if (held.every(Boolean)) return checkout;
-      } catch {
-        // A checkout that can't be read holds nothing; the next one is tried.
-      }
+      if (signal.aborted) return null;
+      // Drain both probes before leaving this checkout, even if one was interrupted.
+      const held = await Promise.allSettled(shas.map((sha) => opts.git.hasCommit(checkout, sha)));
+      if (held.every((probe) => probe.status === 'fulfilled' && probe.value)) return checkout;
     }
     return null;
   }
@@ -8013,12 +8012,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     row: WorkstreamRow,
     base: string,
     head: string,
+    signal: AbortSignal,
   ): Promise<{
     commits: readonly string[];
     diff: Awaited<ReturnType<typeof diffOfRanges>>;
   } | null> {
     try {
-      const checkout = await checkoutHolding(row, [base, head]);
+      const checkout = await checkoutHolding(row, [base, head], signal);
       if (checkout === null) return null;
       const own = await runCommits({ db, git: opts.git }, row, checkout, base, head);
       // A lane branch removed after landing leaves no commits to read; the head descends from the base, so it
@@ -8031,6 +8031,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         diff: await diffOfRanges(opts.git, checkout, ranges, ACCEPTANCE_DIFF_CAP * 4),
       };
     } catch (error) {
+      if (signal.aborted) return null;
       opts.logger.warn(
         { workstreamId: row.id, err: error instanceof Error ? error.message : String(error) },
         "a landed run's commits could not be read for its acceptance",
@@ -8047,20 +8048,24 @@ export function createRunner(opts: RunnerOptions): Runner {
   async function rereadNow(id: WorkstreamId, signal: AbortSignal): Promise<RereadOutcome> {
     const row = getWorkstreamRow(db, id);
     if (!needsReread(db, row)) return 'not_needed';
-    const task = getTask(db, row.taskId);
-    const ready = await opts.judge.ready(JudgeDecision.Acceptance, { projectId: task.projectId });
-    if (!ready || signal.aborted) return 'not_ready';
-    const evidence = listEvidence(db, id);
-    const built = evidence.findLast((e) => e.commitShas.length > 0);
-    const base = row.baseHead;
-    const head = built?.commitShas.at(-1);
-    if (base === null || built === undefined || head === undefined) return 'unreachable';
     const reading = new AbortController();
     const stop = AbortSignal.any([signal, reading.signal]);
     const stopped = () => stop.aborted;
     rereads.add(reading);
     try {
-      const work = await ownDiffAfterLanding(row, base, head);
+      const task = getTask(db, row.taskId);
+      const ready = await opts.judge.ready(
+        JudgeDecision.Acceptance,
+        { projectId: task.projectId },
+        stop,
+      );
+      if (!ready || stopped()) return 'not_ready';
+      const evidence = listEvidence(db, id);
+      const built = evidence.findLast((e) => e.commitShas.length > 0);
+      const base = row.baseHead;
+      const head = built?.commitShas.at(-1);
+      if (base === null || built === undefined || head === undefined) return 'unreachable';
+      const work = await opts.git.operation(() => ownDiffAfterLanding(row, base, head, stop), stop);
       if (stopped()) return 'not_ready';
       if (work === null) return 'unreachable';
       const { commits, diff } = work;
