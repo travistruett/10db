@@ -68,7 +68,7 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
   >();
   const waiting = new Map<ProjectId, Timer>();
   const trailing = new Set<ProjectId>();
-  const lastAsked = new Map<ProjectId, string>();
+  const lastSuccessful = new Map<ProjectId, string>();
   let stopped = false;
   const hasStopped = (): boolean => stopped;
 
@@ -94,11 +94,12 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
         precheckCommand: value.precheckCommand,
         changedCheckCommand: value.changedCheckCommand,
       });
+    if (hasStopped() || aborted()) return fail('Hazard assessment has stopped.');
     const currentAfterRead = getProject(deps.state.db, projectId);
-    if (hasStopped() || aborted() || settings(currentAfterRead) !== settings(project))
+    if (settings(currentAfterRead) !== settings(project))
       return fail('The project changed during assessment, so nothing changed.');
     const inputKey = `${text.commit}\n${settings(project)}`;
-    if (skipUnchanged && lastAsked.get(projectId) === inputKey)
+    if (skipUnchanged && lastSuccessful.get(projectId) === inputKey)
       return { ok: true, added: 0, removals: 0 };
     // What the builder took out in Settings since the last look is declined before anything is proposed.
     const recorded = deps.state.write((ctx) => reconcileHazardAssessment(ctx, projectId));
@@ -115,7 +116,6 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
       kept: recorded.kept,
       declined: recorded.declined,
     };
-    lastAsked.set(projectId, inputKey);
     const reply = await askWithin(
       deps.asker,
       assessmentPrompt({
@@ -130,13 +130,15 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
       deps.clock,
     );
     if (reply === null) return fail('The model was not available in time, so nothing changed.');
+    if (hasStopped() || aborted()) return fail('Hazard assessment has stopped.');
     const current = getProject(deps.state.db, projectId);
-    if (hasStopped() || aborted() || settings(current) !== settings(project))
+    if (settings(current) !== settings(project))
       return fail('The project changed during assessment, so nothing changed.');
     if ((await deps.git.commitAt(project.repoPath, 'HEAD')) !== text.commit)
       return fail('The repository changed during assessment, so nothing changed.');
+    if (hasStopped() || aborted()) return fail('Hazard assessment has stopped.');
     const currentAfterCommit = getProject(deps.state.db, projectId);
-    if (hasStopped() || aborted() || settings(currentAfterCommit) !== settings(project))
+    if (settings(currentAfterCommit) !== settings(project))
       return fail('The project changed during assessment, so nothing changed.');
     const checked = checkAssessment(reply, input);
     if (checked === null) return fail("The model's answer could not be used, so nothing changed.");
@@ -152,6 +154,8 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
       setHazardRemovalCard(ctx, getProject(ctx.tx, projectId), removals);
       return applied.length;
     });
+    const afterWrite = getProject(deps.state.db, projectId);
+    lastSuccessful.set(projectId, `${text.commit}\n${settings(afterWrite)}`);
     return { ok: true, added, removals: removals.length };
   }
 
@@ -160,7 +164,8 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
     signal: AbortSignal | undefined,
     skipUnchanged: boolean,
   ): Promise<AssessOutcome> {
-    if (hasStopped()) return Promise.resolve(fail('Hazard assessment has stopped.'));
+    if (hasStopped() || signal?.aborted === true)
+      return Promise.resolve(fail('Hazard assessment has stopped.'));
     const joined = running.get(projectId);
     if (joined !== undefined) return joined.promise;
     const stop = new AbortController();
@@ -179,14 +184,14 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
       .finally(() => {
         signal?.removeEventListener('abort', onAbort);
         running.delete(projectId);
-        if (!stopped && trailing.delete(projectId)) runScheduled(projectId);
+        if (!stopped && trailing.delete(projectId)) runScheduled(projectId, true);
       });
     running.set(projectId, { promise: started, stop });
     return started;
   }
 
-  function runScheduled(projectId: ProjectId): void {
-    void startAssessment(projectId, undefined, true).then((outcome) => {
+  function runScheduled(projectId: ProjectId, skipUnchanged: boolean): void {
+    void startAssessment(projectId, undefined, skipUnchanged).then((outcome) => {
       if (outcome.ok) deps.logger.info({ projectId, added: outcome.added }, 'hazards assessed');
     });
   }
@@ -202,7 +207,7 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
         deps.clock.setTimeout(() => {
           waiting.delete(projectId);
           if (running.has(projectId)) trailing.add(projectId);
-          else runScheduled(projectId);
+          else runScheduled(projectId, false);
         }, deps.scheduleMs ?? SCHEDULE_MS),
       );
     },
