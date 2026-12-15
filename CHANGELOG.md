@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/travistruett/10db/compare/v0.5.0...v0.6.0) (2026-12-15)
+
+
+### Features
+
+* the app window may talk to the Studio's tailnet address, and nothing else new ([#1674](https://github.com/travistruett/10db/issues/1674)) ([32f1257](https://github.com/travistruett/10db/commit/32f12570336134d16073dd33b687c823a9a87cd8))
+
 ## [0.5.0](https://github.com/travistruett/10db/compare/v0.4.0...v0.5.0) (2026-12-15)
 
 
