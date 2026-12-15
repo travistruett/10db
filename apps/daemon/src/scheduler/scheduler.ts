@@ -1368,6 +1368,15 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const checkouts = new Set<string>();
     const missing = new Set<string>();
     const reads = createTickReads(db);
+    const projects = new Map<ProjectId, ProjectDto>();
+    for (const run of reads.runs) projects.set(run.projectId, reads.project(run.projectId));
+    const projectOf = (projectId: ProjectId): ProjectDto => {
+      const kept = projects.get(projectId);
+      if (kept !== undefined) return kept;
+      const found = getProject(db, projectId);
+      projects.set(projectId, found);
+      return found;
+    };
     /**
      * A pass's copy once there is one to read: not before it is `ready`, and never one whose folder is
      * gone, which reads as no branch at all and would raise a detached HEAD no Switch Back can fix.
@@ -1383,7 +1392,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       return null;
     };
     for (const ws of reads.runs) {
-      const project = reads.project(ws.projectId);
+      const project = projectOf(ws.projectId);
       // A pass's page runs only while the pass's copy names the pass's branch, on any delivery.
       const inPass = reads.passOf(reads.task(ws.taskId));
       if (inPass) {
@@ -1413,7 +1422,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     }
     const offBranch: CheckoutSnapshot['offBranch'][number][] = [];
     for (const batch of opts.onBranchRestored ? listBatchesFailedOffBranch(db) : []) {
-      const { repoPath } = reads.project(batch.projectId);
+      const { repoPath } = projectOf(batch.projectId);
       if (opts.waitingForThisMac?.(repoPath, batch.id) != null) continue;
       const checkout = batch.worktreePath ?? repoPath;
       if (batch.worktreePath !== null && !existsAsEntry(checkout)) continue;
