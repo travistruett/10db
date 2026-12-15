@@ -28,7 +28,7 @@ import {
   type SessionRow,
   type Store,
 } from '@10db/db';
-import { inject } from 'vitest';
+import { inject, onTestFinished } from 'vitest';
 import { KeychainService, type Keychain } from '../src/environment';
 import type { SandboxRuntime } from '../src/sandbox';
 import { buildTrustPolicy } from '../src/trust';
@@ -59,6 +59,15 @@ export function tempDir(prefix: string): TempDir {
       rmSync(path, { recursive: true, force: true });
     },
   };
+}
+
+/** A directory owned by the current test, including any work its afterEach hooks finish. */
+export function testDir(prefix: string): string {
+  const dir = tempDir(prefix);
+  onTestFinished(() => {
+    dir.cleanup();
+  });
+  return dir.path;
 }
 
 /**
@@ -95,7 +104,7 @@ interface FailedRepoCheck {
  * output and its logs in the checkout.
  */
 export function failedRepoCheck(testLog: string, flags: readonly string[] = []): FailedRepoCheck {
-  const checkout = tempDir('repo-check').path;
+  const checkout = testDir('repo-check');
   for (const dir of ['scripts', 'bin', 'apps/x/src', 'docs', 'tests/repo'])
     mkdirSync(join(checkout, dir), { recursive: true });
   cpSync(

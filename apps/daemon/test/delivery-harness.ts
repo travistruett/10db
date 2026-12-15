@@ -290,12 +290,15 @@ export interface DeliveryHarness {
   settle(id: WorkstreamId, to: Settled): void;
   /** Commits a file on the checked-out branch, as the commit tool does for an agent. */
   commit(path: string, content?: string): string;
+  /** One commit for all the files of a single change, such as a generated migration. */
+  commitFiles(files: ReadonlyMap<string, string>): string;
   git$(...args: string[]): string;
   /** Runs git in `dir`, a copy or worktree of the repository, with the harness's isolated environment. */
   gitAt(dir: string, ...args: string[]): string;
   origin$(...args: string[]): string;
   /** Another clone commits `path` to `branch` on origin, as a teammate would; returns the new SHA. */
   teammatePush(branch: string, path: string, content?: string): string;
+  teammatePushFiles(branch: string, files: ReadonlyMap<string, string>): string;
   /** Open flag cards, oldest first. */
   cards(): InboxItemDto[];
   /** Notices posted so far, oldest first. */
@@ -355,7 +358,6 @@ export function createDeliveryHarness(
   const gitRefusals: GitTrustError[] = [];
   const worktrees = tempDir('worktrees');
   const worktreeRoot = join(realpathSync(worktrees.path), 'level');
-  const keptRoot = join(tempDir('kept').path, 'kept');
   const pins = memoryPinStore();
   const realGit = createGit({
     onRefused: (error) => gitRefusals.push(error),
@@ -380,6 +382,7 @@ export function createDeliveryHarness(
   });
   const logs = captureLogs();
   const data = tempDir('delivery-data');
+  const keptRoot = join(data.path, 'kept');
   const pnpm = fakePnpm(data.path);
   const installClock = new ManualClock();
   const worktreeTools = {
@@ -472,6 +475,32 @@ export function createDeliveryHarness(
     })
       .toString()
       .trim();
+  const commitAt = (dir: string, files: ReadonlyMap<string, string>): string => {
+    for (const [path, content] of files) {
+      const file = join(dir, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, content);
+    }
+    const paths = [...files.keys()];
+    run(dir, ['add', '--', ...paths]);
+    run(dir, ['commit', '-q', '-m', `Add ${paths.join(', ')}`]);
+    return run(dir, ['rev-parse', 'HEAD']);
+  };
+  const teammatePushFiles = (branch: string, files: ReadonlyMap<string, string>): string => {
+    const other = createTempClone(remote.origin.path);
+    try {
+      // A branch origin already has, a pull request's, goes on from its tip there.
+      if (branch !== 'main') {
+        const held = run(other.path, ['branch', '-r', '--list', `origin/${branch}`]) !== '';
+        run(other.path, ['switch', '-q', ...(held ? [] : ['-c']), branch]);
+      }
+      const sha = commitAt(other.path, files);
+      run(other.path, ['push', '-q', 'origin', branch]);
+      return sha;
+    } finally {
+      other.cleanup();
+    }
+  };
   return {
     store,
     bus,
@@ -533,35 +562,16 @@ export function createDeliveryHarness(
       });
     },
     commit(path, content = `${path}\n`) {
-      const file = join(remote.repo.path, path);
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, content);
-      run(remote.repo.path, ['add', path]);
-      run(remote.repo.path, ['commit', '-q', '-m', `Add ${path}`]);
-      return run(remote.repo.path, ['rev-parse', 'HEAD']);
+      return commitAt(remote.repo.path, new Map([[path, content]]));
     },
+    commitFiles: (files) => commitAt(remote.repo.path, files),
     git$: (...args) => run(remote.repo.path, args),
     gitAt: (dir, ...args) => run(dir, args),
     origin$: (...args) => run(remote.origin.path, args),
     teammatePush(branch, path, content = `${path}\n`) {
-      const other = createTempClone(remote.origin.path);
-      try {
-        // A branch origin already has, a pull request's, goes on from its tip there.
-        if (branch !== 'main') {
-          const held = run(other.path, ['branch', '-r', '--list', `origin/${branch}`]) !== '';
-          run(other.path, ['switch', '-q', ...(held ? [] : ['-c']), branch]);
-        }
-        const file = join(other.path, path);
-        mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, content);
-        run(other.path, ['add', path]);
-        run(other.path, ['commit', '-q', '-m', `Add ${path}`]);
-        run(other.path, ['push', '-q', 'origin', branch]);
-        return run(other.path, ['rev-parse', 'HEAD']);
-      } finally {
-        other.cleanup();
-      }
+      return teammatePushFiles(branch, new Map([[path, content]]));
     },
+    teammatePushFiles,
     notices: () => noticesPosted(store.db),
     cards: () => listInbox(store.db, { states: ['OPEN'] }).filter((i) => i.kind === InboxKind.Flag),
     only(items) {
