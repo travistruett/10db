@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll } from 'vitest';
+import { afterAll, inject } from 'vitest';
 
-// Every vitest project lists this in its setupFiles, so it runs before every test file.
+// Every Vitest project lists this first in its setupFiles.
 //
 // Git exports GIT_DIR, GIT_INDEX_FILE, GIT_PREFIX and more to its hooks, and the pre-push hook runs
 // these tests. A test that spawned git with them inherited would act on the contributor's
@@ -16,10 +16,10 @@ for (const name of Object.keys(process.env)) {
 // Nor may a test read or write the contributor's own config: their signing, hooksPath or identity
 // would reach every commit a test makes. An empty global file, rather than /dev/null, lets a test
 // that runs `git config --global` succeed without touching anything real.
-// The folder must outlast every test in a file, and the system temp dir is shared with other runs and
-// programs that can clean it. So it lives under this checkout's node_modules, which runs in other
-// checkouts leave alone; its random name keeps runs in this one apart.
-const runsDir = join(import.meta.dirname, '..', 'node_modules', '.cache', '10db-tests');
+// Other runs can clean system temp directories. Use this checkout and keep concurrent runs apart.
+const sharedRoot = inject('gitConfigRoot');
+const runsDir =
+  sharedRoot ?? join(import.meta.dirname, '..', 'node_modules', '.cache', '10db-tests');
 mkdirSync(runsDir, { recursive: true });
 const configDir = mkdtempSync(join(runsDir, 'git-config-'));
 const globalConfig = join(configDir, 'gitconfig');
@@ -32,6 +32,9 @@ process.env['GIT_CONFIG_GLOBAL'] = globalConfig;
 // folder, and the daemon's git, which drops GIT_CONFIG_COUNT and its pairs, inherits this variable.
 process.env['XDG_CONFIG_HOME'] = configDir;
 
-afterAll(() => {
-  rmSync(configDir, { recursive: true, force: true });
-});
+// A shared worker can still need this file after the first suite finishes. Its project owns cleanup.
+if (sharedRoot === undefined) {
+  afterAll(() => {
+    rmSync(configDir, { recursive: true, force: true });
+  });
+}
