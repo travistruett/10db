@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/travistruett/10db/compare/v0.9.0...v0.10.0) (2026-12-15)
+
+
+### Features
+
+* 10db learns the handoff band from its own finished tasks ([#1681](https://github.com/travistruett/10db/issues/1681)) ([e86cb83](https://github.com/travistruett/10db/commit/e86cb83461429b11da240ce7052f79260108494f))
+
 ## [0.9.0](https://github.com/travistruett/10db/compare/v0.8.0...v0.9.0) (2026-12-15)
 
 
