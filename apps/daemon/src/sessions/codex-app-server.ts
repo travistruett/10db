@@ -19,8 +19,12 @@ export const spawnAppServer: CodexSpawn = (codexPath, env) => {
     env: { ...env },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
+  const stdout = new PassThrough();
   const stderr = new PassThrough();
+  child.stdout.pipe(stdout, { end: false });
   child.stderr.pipe(stderr, { end: false });
+  child.stdout.once('end', () => stdout.end());
+  child.stderr.once('end', () => stderr.end());
   const listeners: ((code: number | null) => void)[] = [];
   let ended = false;
   const end = (code: number | null): void => {
@@ -31,13 +35,15 @@ export const spawnAppServer: CodexSpawn = (codexPath, env) => {
   child.on('exit', end);
   child.on('error', (error: NodeJS.ErrnoException) => {
     stderr.write(`${error.code ?? 'error'}: ${error.message}\n`, () => {
+      stdout.end();
+      stderr.end();
       end(null);
     });
   });
   return {
     pid: child.pid,
     stdin: child.stdin,
-    stdout: child.stdout,
+    stdout,
     stderr,
     kill: (signal) => child.kill(signal),
     once: (_event, listener) => {

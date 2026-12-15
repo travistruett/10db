@@ -1155,7 +1155,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const bootSteps = startBootSteps(opts.dataDir, () => clock.now().getTime());
   bootSteps.reached('Taking the data folder');
   // On the system clock, not the injected one: the waits here are for another process.
-  const lock = await acquireInstanceLock(opts.dataDir);
+  const lock = await acquireInstanceLock(opts.dataDir, {
+    ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
+  });
   const logPath = join(opts.dataDir, 'logs', 'daemon.log');
   rotateLogFile(logPath);
   const logFile = openLogFile(logPath);

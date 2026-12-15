@@ -95,6 +95,8 @@ export function fakeAppServer(script: Readonly<Record<string, unknown>>): FakeAp
           if (hasEnded) return;
           hasEnded = true;
           for (const listener of exitListeners) listener(null);
+          stdout.end();
+          stderr.end();
         });
       return true;
     },

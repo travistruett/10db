@@ -1,6 +1,7 @@
 import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { z } from 'zod';
+import { systemClock, type Clock, type Timer } from '../clock';
 import type { Logger } from '../log';
 
 /** The part of a child process the client uses, so a test can stand in for the agent. */
@@ -15,6 +16,7 @@ export interface StdioChild {
 
 const STDERR_TAIL_CHARS = 4096;
 const METHOD_NOT_FOUND = -32601;
+const EXIT_DRAIN_MS = 1_000;
 
 /** An error answer from the child, or a call that could not be answered. */
 export class StdioRpcError extends Error {
@@ -74,6 +76,7 @@ export function createStdioRpc(
   child: StdioChild,
   log: Pick<Logger, 'warn'>,
   peer: string,
+  clock: Clock = systemClock,
 ): StdioRpc {
   const pending = new Map<number, Pending>();
   const handlers: ((n: { method: string; params: unknown }) => void)[] = [];
@@ -81,6 +84,7 @@ export function createStdioRpc(
   let nextId = 1;
   let stderr = '';
   let closed = false;
+  let finalized = false;
 
   const send = (message: object): void => {
     if (closed) return;
@@ -95,6 +99,7 @@ export function createStdioRpc(
   });
 
   child.stderr.on('data', (chunk: Buffer | string) => {
+    if (finalized) return;
     stderr = (stderr + chunk.toString()).slice(-STDERR_TAIL_CHARS);
   });
 
@@ -155,19 +160,31 @@ export function createStdioRpc(
   // Lines end at "\n" only: readline also splits on U+2028 and U+2029, which JSON leaves raw in strings.
   const decoder = new StringDecoder('utf8');
   let buffered = '';
-  child.stdout.on('data', (chunk: Buffer | string) => {
-    buffered += typeof chunk === 'string' ? chunk : decoder.write(chunk);
+  const consume = (chunk: string): void => {
+    if (finalized) return;
+    buffered += chunk;
     for (let end = buffered.indexOf('\n'); end >= 0; end = buffered.indexOf('\n')) {
       const line = buffered.slice(0, end);
       buffered = buffered.slice(end + 1);
       if (line.length > 0) handleLine(line);
     }
+  };
+  child.stdout.on('data', (chunk: Buffer | string) => {
+    consume(typeof chunk === 'string' ? chunk : decoder.write(chunk));
   });
 
   const exited = new Promise<{ readonly code: number | null; readonly stderr: string }>(
     (resolve) => {
-      child.once('exit', (code) => {
-        closed = true;
+      let code: number | null = null;
+      let sawExit = false;
+      let stdoutDone = false;
+      let stderrDone = false;
+      let drainTimer: Timer | null = null;
+      const finish = (): void => {
+        if (finalized || !sawExit) return;
+        finalized = true;
+        drainTimer?.cancel();
+        drainTimer = null;
         const tail = stderr;
         for (const call of pending.values()) {
           call.reject(
@@ -175,7 +192,35 @@ export function createStdioRpc(
           );
         }
         pending.clear();
+        handlers.length = 0;
+        requestHandlers.clear();
         resolve({ code, stderr: tail });
+      };
+      const finishWhenDrained = (): void => {
+        if (!sawExit || !stdoutDone || !stderrDone) return;
+        finish();
+      };
+      const stdoutEnded = (): void => {
+        if (stdoutDone) return;
+        stdoutDone = true;
+        consume(decoder.end());
+        finishWhenDrained();
+      };
+      const stderrEnded = (): void => {
+        if (stderrDone) return;
+        stderrDone = true;
+        finishWhenDrained();
+      };
+      child.stdout.once('end', stdoutEnded);
+      child.stdout.once('close', stdoutEnded);
+      child.stderr.once('end', stderrEnded);
+      child.stderr.once('close', stderrEnded);
+      child.once('exit', (exitCode) => {
+        closed = true;
+        sawExit = true;
+        code = exitCode;
+        if (stdoutDone && stderrDone) finish();
+        else drainTimer = clock.setTimeout(finish, EXIT_DRAIN_MS);
       });
     },
   );

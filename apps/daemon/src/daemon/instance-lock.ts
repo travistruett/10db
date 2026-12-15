@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import Database from 'better-sqlite3';
 import { z } from 'zod';
 import { systemClock, type Clock } from '../clock';
 import { outboundFetch } from '../outbound';
@@ -18,8 +19,6 @@ const HEALTH_TIMEOUT_MS = 2_000;
 /** How long a killed holder gets to leave the process table. */
 const KILL_WAIT_MS = 5_000;
 const KILL_POLL_MS = 100;
-/** One for the lock as found, one after a dead holder's lock is removed. */
-const ATTEMPTS = 2;
 /**
  * How much later than the lock was written its holder must have started to count as a stranger. ps
  * reports whole seconds, and a clock stepped back between a daemon's start and its write of the lock
@@ -27,6 +26,7 @@ const ATTEMPTS = 2;
  */
 const STRANGER_MARGIN_MS = 60_000;
 const LOCK_FILE = 'daemon.lock';
+const EXCLUSION_FILE = 'daemon.lock.sqlite';
 const HEALTH_PATH = '/health';
 
 export class AlreadyRunningError extends Error {
@@ -42,6 +42,69 @@ export interface InstanceLockOptions {
   /** How long the holder may stay silent on /health before it is killed and replaced. */
   readonly silenceMs?: number;
   readonly clock?: Clock;
+  readonly nativeBinding?: string;
+}
+
+interface LockIdentity {
+  readonly pid: number;
+  readonly device: number;
+  readonly inode: number;
+  readonly modifiedAt: number;
+}
+
+function lockIdentity(path: string): LockIdentity | null {
+  let raw: string;
+  try {
+    raw = readFileSync(path, 'utf8');
+  } catch (error) {
+    if (hasCode(error, 'ENOENT')) return null;
+    throw error;
+  }
+  const pid = Number(raw);
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  try {
+    const stat = statSync(path);
+    return { pid, device: stat.dev, inode: stat.ino, modifiedAt: stat.mtimeMs };
+  } catch (error) {
+    if (hasCode(error, 'ENOENT')) return null;
+    throw error;
+  }
+}
+
+function sameIdentity(left: LockIdentity | null, right: LockIdentity): boolean {
+  return (
+    left !== null &&
+    left.pid === right.pid &&
+    left.device === right.device &&
+    left.inode === right.inode &&
+    left.modifiedAt === right.modifiedAt
+  );
+}
+
+/** Runs one short lock-file decision under exclusion owned by SQLite and released on process death. */
+function withLockExclusion<T>(
+  dataDir: string,
+  nativeBinding: string | undefined,
+  decide: () => T,
+): T {
+  const db = new Database(
+    join(dataDir, EXCLUSION_FILE),
+    nativeBinding === undefined ? {} : { nativeBinding },
+  );
+  db.pragma('busy_timeout = 5000');
+  try {
+    db.exec('BEGIN EXCLUSIVE');
+    try {
+      const result = decide();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    db.close();
+  }
 }
 
 function hasCode(error: unknown, code: string): boolean {
@@ -162,6 +225,7 @@ async function settleHolder(
   holder: number,
   silenceMs: number,
   clock: Clock,
+  signalIfOwned: () => boolean,
 ): Promise<void> {
   if (holder === process.pid) throw new AlreadyRunningError(holder);
   if (await gone(holder)) return;
@@ -193,7 +257,7 @@ async function settleHolder(
   if (startedMs > daemonStartedMs) return;
 
   try {
-    process.kill(holder, 'SIGKILL');
+    if (!signalIfOwned()) return;
   } catch (error) {
     if (hasCode(error, 'ESRCH')) return;
     throw new AlreadyRunningError(holder);
@@ -217,25 +281,44 @@ export async function acquireInstanceLock(
   const silenceMs = options.silenceMs ?? HOLDER_SILENCE_MS;
   const clock = options.clock ?? systemClock;
   const path = join(dataDir, LOCK_FILE);
-  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
-    try {
-      writeFileSync(path, String(process.pid), { flag: 'wx' });
-      return {
-        release() {
-          try {
-            if (readFileSync(path, 'utf8') === String(process.pid)) rmSync(path, { force: true });
-          } catch {
-            // Already gone.
-          }
-        },
-      };
-    } catch (error) {
-      if (!hasCode(error, 'EEXIST')) throw error;
-      const holder = Number(readFileSync(path, 'utf8'));
-      if (Number.isInteger(holder) && holder > 0)
-        await settleHolder(dataDir, path, holder, silenceMs, clock);
-      rmSync(path, { force: true });
-    }
+  const claim = (): LockIdentity => {
+    rmSync(path, { force: true });
+    writeFileSync(path, String(process.pid), { flag: 'wx' });
+    const identity = lockIdentity(path);
+    if (identity === null) throw new Error(`Could not read the daemon lock at ${path}`);
+    return identity;
+  };
+  const owned = (identity: LockIdentity): { release(): void } => {
+    let released = false;
+    return {
+      release() {
+        if (released) return;
+        released = true;
+        withLockExclusion(dataDir, options.nativeBinding, () => {
+          if (sameIdentity(lockIdentity(path), identity)) rmSync(path, { force: true });
+        });
+      },
+    };
+  };
+  for (;;) {
+    const found = withLockExclusion(dataDir, options.nativeBinding, () => {
+      const existing = lockIdentity(path);
+      if (existing !== null) return { identity: existing, claimed: false };
+      return { identity: claim(), claimed: true };
+    });
+    if (found.claimed) return owned(found.identity);
+    if (found.identity.pid === process.pid) throw new AlreadyRunningError(found.identity.pid);
+    const signalIfOwned = () =>
+      withLockExclusion(dataDir, options.nativeBinding, () => {
+        if (!sameIdentity(lockIdentity(path), found.identity)) return false;
+        process.kill(found.identity.pid, 'SIGKILL');
+        return true;
+      });
+    await settleHolder(dataDir, path, found.identity.pid, silenceMs, clock, signalIfOwned);
+    const claimed = withLockExclusion(dataDir, options.nativeBinding, () => {
+      if (!sameIdentity(lockIdentity(path), found.identity)) return null;
+      return claim();
+    });
+    if (claimed !== null) return owned(claimed);
   }
-  throw new Error(`Could not take the daemon lock at ${path}`);
 }
