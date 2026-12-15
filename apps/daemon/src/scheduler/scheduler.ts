@@ -14,6 +14,7 @@ import {
   queueOrder,
   PassTurnEnding,
   NOT_CLASSIFIED_YET,
+  NotFoundError,
   TakeOutStep,
   WorkstreamState,
   type BatchDto,
@@ -121,6 +122,7 @@ const RETIRED_PASS_WAIT_NOTICE_KEY = 'workbench-pass';
 
 /** What a slow tick is logged as: the unit is the scheduler's work, whatever timer or request started it. */
 const TICK_UNIT = 'scheduler tick';
+const BRANCH_SNAPSHOT_UNIT = 'scheduler branch snapshot';
 
 export interface SchedulerOptions {
   readonly state: StateStore;
@@ -1369,11 +1371,16 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const missing = new Set<string>();
     const reads = createTickReads(db);
     const projects = new Map<ProjectId, ProjectDto>();
-    for (const run of reads.runs) projects.set(run.projectId, reads.project(run.projectId));
     const projectOf = (projectId: ProjectId): ProjectDto => {
       const kept = projects.get(projectId);
       if (kept !== undefined) return kept;
-      const found = getProject(db, projectId);
+      let found: ProjectDto;
+      try {
+        found = reads.project(projectId);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+        found = getProject(db, projectId);
+      }
       projects.set(projectId, found);
       return found;
     };
@@ -1456,7 +1463,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         pruneWarned();
         opts.ceiling?.closeEarlierDays();
       });
-      const snapshot = await branchSnapshot();
+      const snapshot = await measureWork(WorkKind.Timer, BRANCH_SNAPSHOT_UNIT, branchSnapshot);
       // Stopped while the branches were read: whoever stopped it (a shutdown, the self-update before
       // it quits the app) counts on no lane starting afterwards.
       if (halted) return 0;

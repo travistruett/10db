@@ -36,8 +36,7 @@ describe('scheduled hazard assessment', () => {
     });
 
     try {
-      assessor.schedule(project.id);
-      clock.advance(0);
+      const manual = assessor.assess(project.id);
       await waitFor(() => asks === 1);
       assessor.schedule(project.id);
       clock.advance(0);
@@ -45,6 +44,10 @@ describe('scheduled hazard assessment', () => {
       finishFirst?.('not an assessment');
 
       await waitFor(() => asks === 2);
+      await manual;
+      assessor.schedule(project.id);
+      clock.advance(0);
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
       assessor.stop();
       expect(asks).toBe(2);
     } finally {
