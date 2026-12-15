@@ -240,7 +240,8 @@ describe('export and restore', () => {
       taskIds: [alpha.id],
     });
     const cut = await waitForAsync(async () => {
-      const [batch] = await source.api.get(`/projects/${shop.id}/batches`, z.array(BatchDto));
+      const batches = await source.api.get(`/projects/${shop.id}/batches`, z.array(BatchDto));
+      const batch = batches.find((candidate) => candidate.title === 'Alpha');
       if (!batch?.worktreePath || batch.state !== 'OPEN') return undefined;
       return git(batch.worktreePath, 'log', '--format=%s').includes('Add src/a/one.txt')
         ? batch
@@ -288,7 +289,7 @@ describe('export and restore', () => {
     ]);
     const runs = () => moved.api.get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
     const held = await waitForAsync(async () => {
-      const [run] = await runs();
+      const run = (await runs()).find((candidate) => candidate.taskTitle === 'Alpha');
       return run?.wait ? run : undefined;
     });
     expect(held.state).toBe(WorkstreamState.Queued);
@@ -296,8 +297,8 @@ describe('export and restore', () => {
 
     await moved.api.put(`/projects/${shop.id}/repo-path`, ProjectDto, { repoPath: clone.path });
     await waitForAsync(async () => {
-      const [batch] = await moved.api.get(`/projects/${shop.id}/batches`, z.array(BatchDto));
-      return batch?.state === 'SHIPPED';
+      const batches = await moved.api.get(`/projects/${shop.id}/batches`, z.array(BatchDto));
+      return batches.some((batch) => batch.title === 'Alpha' && batch.state === 'SHIPPED');
     }, 45_000);
     expect(git(remote.origin.path, 'log', '--format=%s', cut.branch ?? '')).toContain(
       'Add src/a/two.txt',
