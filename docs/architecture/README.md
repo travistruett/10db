@@ -9,6 +9,8 @@
   number.
 - `db-storage.md`: what each table and migration in `packages/db` holds, by feature; the rules
   for changing the schema stay in `packages/db/AGENTS.md`.
+- `handoff-band-trial.md`: when a lane hands off (the token band, its checkpoints, by role), what the note carries
+  and the trial that picks the band.
 - `adding-a-harness.md`: the steps to add an agent harness or an account kind.
 - `open-questions.md`: questions with no answer yet, each with who or what can answer it.
 - `proposals/`: changes under discussion. `reviews/`: review reports.
