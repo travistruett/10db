@@ -20,10 +20,6 @@ describe('scheduled hazard assessment', () => {
     let asks = 0;
     const clock = new ManualClock();
     const answers: ((answer: string) => void)[] = [];
-    let finishTrailing: (() => void) | undefined;
-    const trailingFinished = new Promise<void>((resolve) => {
-      finishTrailing = resolve;
-    });
     const packagePath = join(repo.path, 'package.json');
     const commit = (body: string, message: string): string => {
       writeFileSync(packagePath, body);
@@ -42,11 +38,12 @@ describe('scheduled hazard assessment', () => {
       git: createGit(),
       asker: () => {
         asks += 1;
+        if (asks > 2) return Promise.resolve('unexpected repeated question');
         return new Promise<string>((resolve) => {
           answers.push(resolve);
         });
       },
-      logger: { ...silentLogger, info: () => finishTrailing?.() },
+      logger: silentLogger,
       clock,
       scheduleMs: 0,
     });
@@ -68,7 +65,8 @@ describe('scheduled hazard assessment', () => {
         '{"additions":[{"hazard":"deps","kind":"command","value":"npm run db:migrate","reason":"Updates dependencies.","file":"package.json","line":1}],"removals":[]}',
       );
       expect(await trailing).toEqual({ ok: true, added: 1, removals: 0 });
-      await trailingFinished;
+      // Join the unchanged read that started when the answer landed, through its final Git read.
+      expect(await assessor.assess(project.id)).toEqual({ ok: true, added: 0, removals: 0 });
 
       expect(readHazardAssessment(created.store.db, project.id).commit).toBe(head);
       expect(
@@ -77,14 +75,14 @@ describe('scheduled hazard assessment', () => {
           ?.commands.includes('npm run db:migrate'),
       ).toBe(true);
       expect(asks).toBe(2);
-      assessor.stop();
     } finally {
+      assessor.stop();
       created.close();
       repo.cleanup();
     }
   });
 
-  it('stops real object reads at complete lines and counts a wholly skipped final file', async () => {
+  it('keeps complete lines at the text limit and counts every remaining file', async () => {
     const repo = createTempRepo();
     try {
       const docs = join(repo.path, 'docs');
