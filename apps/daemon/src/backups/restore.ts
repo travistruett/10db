@@ -55,6 +55,18 @@ const CheckpointResult = z.array(
   z.object({ busy: z.number(), log: z.number(), checkpointed: z.number() }),
 );
 
+class RestoreBusyError extends Error {
+  override readonly name = 'RestoreBusyError';
+}
+
+function isSqliteBusy(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+  const { code } = error;
+  return (
+    typeof code === 'string' && (code.startsWith('SQLITE_BUSY') || code.startsWith('SQLITE_LOCKED'))
+  );
+}
+
 /** The batch states that still need their worktree. */
 const LIVE_COPIES: readonly BatchState[] = [
   BatchState.Cutting,
@@ -274,14 +286,19 @@ function prepareProgress(
 ): RestoreProgress {
   const current = join(opts.dataDir, DATABASE_FILE);
   if (existsSync(current)) {
-    const db = openDatabase(current, sqliteOptions(opts));
     try {
-      const [checkpoint] = CheckpointResult.parse(db.$client.pragma('wal_checkpoint(TRUNCATE)'));
-      if (checkpoint === undefined || checkpoint.busy !== 0) {
+      const db = openDatabase(current, sqliteOptions(opts));
+      try {
+        const [checkpoint] = CheckpointResult.parse(db.$client.pragma('wal_checkpoint(TRUNCATE)'));
+        if (checkpoint === undefined || checkpoint.busy !== 0) throw new RestoreBusyError();
+      } finally {
+        db.$client.close();
+      }
+    } catch (error) {
+      if (error instanceof RestoreBusyError || isSqliteBusy(error)) {
         throw new InvalidError('10db cannot restore while the current database is busy');
       }
-    } finally {
-      db.$client.close();
+      // A damaged original is still the rollback copy. Keep its complete file set unchanged.
     }
   }
   const suffixes = MOVE_SUFFIXES.filter((suffix) => existsSync(`${current}${suffix}`));
@@ -304,8 +321,10 @@ function resumeMoves(
     if (progress.suffixes.includes('')) {
       throw new InvalidError('10db cannot resume the pending restore: missing backup name');
     }
-    if (existsSync(current)) {
-      throw new InvalidError('10db cannot resume the pending restore: database files changed');
+    for (const suffix of MOVE_SUFFIXES) {
+      if (!progress.suffixes.includes(suffix) && existsSync(`${current}${suffix}`)) {
+        throw new InvalidError('10db cannot resume the pending restore: database files changed');
+      }
     }
     for (const suffix of progress.suffixes) rmSync(`${current}${suffix}`, { force: true });
     syncDirectory(dataDir);

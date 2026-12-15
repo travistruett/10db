@@ -179,6 +179,64 @@ describe('backups', () => {
       }),
     ).toBeNull();
     expect(existsSync(join(emptyData, 'restore.progress.json'))).toBe(false);
+
+    const damagedData = join(dir.path, 'restore-damaged');
+    const damagedBackups = join(damagedData, 'backups');
+    mkdirSync(damagedBackups, { recursive: true });
+    const damagedPending = openDatabase(join(damagedData, 'restore.pending.sqlite'));
+    damagedPending.$client.exec('CREATE TABLE replacement (value TEXT NOT NULL)');
+    damagedPending.$client.close();
+    writeFileSync(join(damagedData, '10db.sqlite'), 'damaged main');
+    writeFileSync(join(damagedData, '10db.sqlite-wal'), 'damaged wal');
+
+    const damaged = applyPendingRestore({
+      dataDir: damagedData,
+      backupsDir: damagedBackups,
+      now: new Date('2026-12-15T01:02:03.000Z'),
+    });
+
+    expect(damaged).toEqual({
+      kept: join(damagedBackups, '10db-pre-restore-20261215T010203.sqlite'),
+    });
+    expect(readFileSync(damaged?.kept ?? '', 'utf8')).toBe('damaged main');
+    expect(readFileSync(`${damaged?.kept ?? ''}-wal`, 'utf8')).toBe('damaged wal');
+    const installed = openDatabase(join(damagedData, '10db.sqlite'));
+    expect(
+      installed.$client
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .pluck()
+        .all(),
+    ).toContain('replacement');
+    installed.$client.close();
+
+    const busyData = join(dir.path, 'restore-busy');
+    const busyBackups = join(busyData, 'backups');
+    mkdirSync(busyBackups, { recursive: true });
+    const reader = openDatabase(join(busyData, '10db.sqlite'));
+    reader.$client.exec('CREATE TABLE original (value TEXT NOT NULL)');
+    reader.$client.prepare("INSERT INTO original VALUES ('main')").run();
+    reader.$client.pragma('wal_checkpoint(TRUNCATE)');
+    reader.$client.exec('BEGIN');
+    reader.$client.prepare('SELECT * FROM original').all();
+    const writer = openDatabase(join(busyData, '10db.sqlite'));
+    writer.$client.prepare("INSERT INTO original VALUES ('wal')").run();
+    writer.$client.close();
+    const busyPending = openDatabase(join(busyData, 'restore.pending.sqlite'));
+    busyPending.$client.exec('CREATE TABLE replacement (value TEXT NOT NULL)');
+    busyPending.$client.close();
+
+    expect(() =>
+      applyPendingRestore({
+        dataDir: busyData,
+        backupsDir: busyBackups,
+        now: new Date('2026-12-15T01:02:03.000Z'),
+      }),
+    ).toThrow(/busy/);
+    expect(existsSync(join(busyData, 'restore.pending.sqlite'))).toBe(true);
+    expect(existsSync(join(busyData, 'restore.progress.json'))).toBe(false);
+    expect(existsSync(join(busyData, '10db.sqlite-wal'))).toBe(true);
+    reader.$client.exec('ROLLBACK');
+    reader.$client.close();
   });
 });
 
