@@ -11,6 +11,7 @@ main. Before then each new file costs one second in the split, even if it runs f
 
 Projects with `isolate: false` also register `tests/git-isolation.global.ts`. A shared worker can
 reuse the first file's setup. Vitest stops workers with SIGTERM, so the project owns cleanup.
+Between files, clear any writes to the private Git and XDG config and leave the same path usable.
 
 ## The git guard
 
