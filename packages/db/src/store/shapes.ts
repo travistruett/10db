@@ -170,6 +170,26 @@ export function insertPlanSession(
   return { chat: getChat(ctx.tx, chatId), shape: { ...shape, model, effort } };
 }
 
+/** The Explore conversations that hold a plan, with the identity and title update status needs. */
+export function listPlanConversations(db: DbReader): {
+  readonly conversationId: ConversationId;
+  readonly shapeId: ShapeId;
+  readonly title: string;
+}[] {
+  return db
+    .select({
+      conversationId: schema.conversations.id,
+      shapeId: schema.shapes.id,
+      title: schema.shapes.title,
+    })
+    .from(schema.conversations)
+    .innerJoin(schema.chats, eq(schema.chats.conversationId, schema.conversations.id))
+    .innerJoin(schema.shapes, eq(schema.shapes.chatId, schema.chats.id))
+    .where(eq(schema.conversations.profile, ConversationProfile.Explore))
+    .orderBy(asc(schema.conversations.createdAt), asc(schema.conversations.id))
+    .all();
+}
+
 /** The chat a plan belongs to. */
 export function chatOfShape(db: DbReader, id: ShapeId): ChatId {
   const row = db

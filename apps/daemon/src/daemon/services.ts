@@ -155,6 +155,7 @@ import {
   listTasks,
   countTaskAttachments,
   listTaskWindowPlaces,
+  readTaskWindow,
   listTaskThread,
   listSkipsForWorkstream,
   listWorkstreamPlaces,
@@ -998,12 +999,15 @@ export function createServices(deps: {
     },
     listTasks: (projectId) => listTasks(db, projectId),
     listTaskWindow(projectId, reach) {
-      const kept = windowTaskIds(listTaskWindowPlaces(db, projectId), reach);
+      const window = readTaskWindow(db, projectId);
+      const kept = windowTaskIds(window.places, reach);
       // The card's paperclip: how many files and links a task carries, counted in the query.
       const carried = countTaskAttachments(db, projectId);
-      const all = listTasks(db, projectId);
+      const reportsToLinear = worksFromLinear(db, projectId);
+      // Inherited Linear links can reach a parent outside the window. Other projects hydrate only rows returned.
+      const all = window.tasks(reportsToLinear ? undefined : kept);
       // A chain's parents may be outside the window, so its depths are read from the whole list.
-      const depths = prerequisiteDepths(all);
+      const depths = prerequisiteDepths(window.descriptions);
       // Why Auto-start passes over a task, by the last read of its Linear issue.
       const holds = linearStartHolds(db, all);
       const tasks = all
@@ -1019,7 +1023,7 @@ export function createServices(deps: {
             ...(autoStartHold === undefined ? {} : { autoStartHold }),
           };
         });
-      if (!worksFromLinear(db, projectId)) return tasks;
+      if (!reportsToLinear) return tasks;
       // The Board marks a live task that reports to no Linear issue, its own or its source's. A source may be
       // outside the window, so the whole list is what the chains are read from.
       const unlinked = tasksWithoutLinearLink(db, projectId, all);

@@ -5,6 +5,7 @@ import {
   canBatchTransition,
   ConflictError,
   Delivery,
+  EvidenceKind,
   EventType,
   isTerminal,
   mintId,
@@ -41,6 +42,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import type { Json } from '../json';
 import * as schema from '../schema';
 import { releaseMergeWait } from './merge-waits';
@@ -364,6 +366,54 @@ export function listShippedBatchIdsSince(db: DbReader, sinceIso: string): BatchI
     .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
     .all()
     .map((r) => r.id);
+}
+
+/**
+ * Recent merged roots reached by a finished run in the root or one of its shipped fixes that has no
+ * landing row yet. The delivery reader rechecks batch membership and parses any surviving evidence.
+ */
+export function listMergedRootIdsMissingLandingSince(db: DbReader, sinceIso: string): BatchId[] {
+  const roots = alias(schema.batches, 'landing_roots');
+  const landing = alias(schema.evidence, 'landing_evidence');
+  const rootId = sql<BatchId>`coalesce(${schema.batches.ciFixOf}, ${schema.batches.id})`;
+  return db
+    .selectDistinct({ id: roots.id })
+    .from(schema.workstreams)
+    .innerJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .innerJoin(roots, eq(roots.id, rootId))
+    .leftJoin(
+      landing,
+      and(eq(landing.workstreamId, schema.workstreams.id), eq(landing.kind, EvidenceKind.Landing)),
+    )
+    .where(
+      and(
+        ofActiveProject(roots.projectId),
+        eq(roots.state, BatchState.Shipped),
+        gte(roots.updatedAt, sinceIso),
+        isNull(roots.ciFixOf),
+        isNotNull(roots.prUrl),
+        eq(roots.prState, PullRequestState.Merged),
+        eq(schema.batches.projectId, roots.projectId),
+        eq(schema.batches.prUrl, roots.prUrl),
+        eq(schema.batches.state, BatchState.Shipped),
+        eq(schema.workstreams.state, WorkstreamState.Done),
+        isNull(landing.id),
+      ),
+    )
+    .orderBy(asc(roots.createdAt), asc(roots.id))
+    .all()
+    .map((row) => row.id);
+}
+
+/** The fix batches made for one root, oldest first. */
+export function listFixBatches(db: DbReader, projectId: ProjectId, rootId: BatchId): BatchDto[] {
+  return db
+    .select()
+    .from(schema.batches)
+    .where(and(eq(schema.batches.projectId, projectId), eq(schema.batches.ciFixOf, rootId)))
+    .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
+    .all()
+    .map(toBatchDto);
 }
 
 export function listBatches(

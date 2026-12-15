@@ -16,7 +16,7 @@ import {
   latestWorkstreamOf,
   listActiveProjects,
   listLinearPosts,
-  listTaskWindowPlaces,
+  listOwnLinearTaskIds,
   pendingLinearPosts,
 } from '@10db/db';
 import { z } from 'zod';
@@ -166,7 +166,7 @@ export function createLinearReconciler(deps: {
     const now = clock.now();
     const busy = new Set(pendingLinearPosts(state.db, { projectId }).map((p) => p.taskId));
     const due: { taskId: TaskId; transition: LinearTransition; attempt: number }[] = [];
-    for (const { id } of listTaskWindowPlaces(state.db, projectId)) {
+    for (const id of listOwnLinearTaskIds(state.db, projectId)) {
       // A task with updates still owed is left to them.
       if (busy.has(id)) continue;
       const task = getTask(state.db, id);
@@ -193,7 +193,9 @@ export function createLinearReconciler(deps: {
         onBranch: latest !== undefined && endedOnBranch(latest),
         landed,
       });
-      const statuses = chain.map((taskId) => getTask(state.db, taskId).status);
+      const statuses = loop
+        ? chain.map((taskId) => getTask(state.db, taskId).status)
+        : [task.status];
       const transition =
         loop && landed && !statuses.includes(TaskStatus.Open) && statuses.includes(TaskStatus.Done)
           ? LinearTransition.Landed
