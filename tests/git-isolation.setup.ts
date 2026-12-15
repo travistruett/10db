@@ -32,9 +32,12 @@ process.env['GIT_CONFIG_GLOBAL'] = globalConfig;
 // folder, and the daemon's git, which drops GIT_CONFIG_COUNT and its pairs, inherits this variable.
 process.env['XDG_CONFIG_HOME'] = configDir;
 
-// A shared worker can still need this file after the first suite finishes. Its project owns cleanup.
-if (sharedRoot === undefined) {
-  afterAll(() => {
-    rmSync(configDir, { recursive: true, force: true });
-  });
-}
+afterAll(() => {
+  rmSync(configDir, { recursive: true, force: true });
+  // A cached setup can leave the next suite pointing here. Leave it an empty config and no XDG
+  // overrides, even if the suite changed them. Project teardown removes the directory for good.
+  if (sharedRoot !== undefined) {
+    mkdirSync(configDir, { mode: 0o700 });
+    writeFileSync(globalConfig, '');
+  }
+});
