@@ -4,6 +4,7 @@ import {
   AgentOsStatus,
   ConversationId,
   EventsHead,
+  BandTrialView,
   KeepAwakeStatus,
   LanePermissionsDto,
   InboxDelegationDto,
@@ -283,6 +284,21 @@ export function baseHandlers(
     ),
     http.get(daemonUrl('/settings/keep-awake', base), () =>
       HttpResponse.json(KeepAwakeStatus.parse({ mode: 'while_running', active: false })),
+    ),
+    http.get(daemonUrl('/settings/band-trial', base), () =>
+      HttpResponse.json(
+        BandTrialView.parse({
+          arms: (['control', 'a', 'c'] as const).map((arm) => ({
+            arm,
+            share: 1 / 3,
+            crossed: 0,
+            costPerTask: null,
+            firstPassRate: null,
+            verdict: 'cant_tell',
+          })),
+          looks: { a: 0, c: 0 },
+        }),
+      ),
     ),
     http.get(daemonUrl('/settings/missing-repos', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/settings/offsite-backup', base), () =>

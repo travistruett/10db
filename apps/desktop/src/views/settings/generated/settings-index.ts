@@ -82,6 +82,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"lane-permissions","kind":"card","label":"Still Asks You","description":"Even with this on, these come to your Inbox."},
   {"section":"lane-permissions","kind":"row","label":"Approve Routine Calls Automatically"},
   {"section":"lane-permissions","kind":"row","label":"Let an Agent Answer for You"},
+  {"section":"lanes","kind":"card","label":"Handoff Band","description":"New tasks on a learning project draw a band at random. 10db compares them at fixed looks and says so here only once one is decided."},
   {"section":"linear","kind":"card","label":"Issue Updates"},
   {"section":"linear","kind":"card","label":"Status Convention"},
   {"section":"linear","kind":"row","label":"Keep Issues Updated","description":"A task made from a Linear issue comments on it and moves its status."},

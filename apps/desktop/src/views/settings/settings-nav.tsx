@@ -28,6 +28,7 @@ import {
   IconPlaylist,
   IconListDetails,
   IconRoute,
+  IconRoute2,
   IconSettings,
   IconUserPlus,
   IconUsers,
@@ -83,6 +84,7 @@ const SECTION_ICON: Readonly<Record<SettingsSectionKey, typeof IconSettings>> = 
   [SettingsSectionKey.Decisions]: IconBolt,
   [SettingsSectionKey.Models]: IconCpu,
   [SettingsSectionKey.Radar]: IconRadar2,
+  [SettingsSectionKey.Lanes]: IconRoute2,
 };
 
 const SCOPE_OPTIONS = [
