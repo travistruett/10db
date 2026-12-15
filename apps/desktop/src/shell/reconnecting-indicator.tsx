@@ -1,4 +1,4 @@
-import { Badge, Box, HoverCard, Stack, Text } from '@mantine/core';
+import { Badge, Box, Button, Group, HoverCard, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import type { HostRef } from '../daemon/connection';
 import { useDaemonStatus } from '../daemon/provider';
@@ -26,21 +26,24 @@ function shortElapsed(ms: number): string {
 /**
  * The frame's one sign that the daemon is unreachable: nothing while connected or for the first few seconds of an
  * outage, then a quiet pill at the right of the title row whose hover card says what it means. The provider retries
- * every second on its own; on a host the card names it and offers Use This Mac.
+ * every second on its own; on a host the card says it is unreachable and for how long, and offers Retry and Use
+ * This Mac.
  */
 export function ReconnectingIndicator() {
   const status = useDaemonStatus();
   const host = useRemoteHost();
   if (status.kind !== 'reconnecting') return null;
-  return <ReconnectingPill since={status.since} host={host} />;
+  return <ReconnectingPill since={status.since} host={host} retry={status.retry} />;
 }
 
 function ReconnectingPill({
   since,
   host,
+  retry,
 }: {
   readonly since: number;
   readonly host: HostRef | null;
+  readonly retry: () => void;
 }) {
   const now = useNow(TICK_MS);
   const [reason, setReason] = useState<string | null>(null);
@@ -78,7 +81,7 @@ function ReconnectingPill({
       <HoverCard.Dropdown>
         <Stack gap={4}>
           <Text size="sm" fw={500}>
-            {host === null ? 'Reconnecting to the daemon' : `Reconnecting to ${host.name}`}
+            {host === null ? 'Reconnecting to the daemon' : `${host.name} is unreachable`}
           </Text>
           <Text size="xs" c="dimmed" title={absoluteTime(since)}>
             {host === null ? 'Work keeps running.' : `Work keeps running on ${host.name}.`} Lost the
@@ -86,7 +89,12 @@ function ReconnectingPill({
           </Text>
           {host === null ? null : (
             <>
-              <UseThisMac size="xs" onError={setReason} />
+              <Group gap="xs">
+                <Button size="xs" onClick={retry}>
+                  Retry
+                </Button>
+                <UseThisMac size="xs" onError={setReason} />
+              </Group>
               {reason === null ? null : (
                 <Text size="xs" c="red">
                   {reason}

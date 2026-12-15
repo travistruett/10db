@@ -52,11 +52,11 @@ the shell's list and Keychain, and the window's store of them.
   Retry (`retry: true`) and Use This Mac, no code. A host connection's fetch is `watchedHostFetch`, and
   `/events/head` checks its token once at load.
 - `host-switcher.tsx` is the menu of Macs (This Mac, each host, an unpaired one marked Pair Again, Add Host), in the
-  rail's foot once a host is saved and in Settings › Host. Leaving This Mac while tasks run (`useBusyLaneCount`, the
+  rail's foot (in the app, with or without a saved host, so the window always names its Mac) and in Settings › Host. Leaving This Mac while tasks run (`useBusyLaneCount`, the
   tray's count) asks first, as it does while that count is unread or unreadable. Remove of the shown host passes `revoke` (`DELETE /devices/me`, best effort) to
   `removeHost`, which runs it once the watcher stands down; another host gets no request, so its confirm says to
   revoke this Mac in that host's Devices.
 - For a paired host `main.tsx` gives the provider `connectingScreen`: `host-unreachable.tsx` says "Connecting to
   <name>…", then from the first failed attempt that it is unreachable, for how long, Details, Retry and Use This
-  Mac (`use-this-mac.tsx`), never "Starting 10db…". Reconnecting names the host and offers Use This Mac; a
+  Mac (`use-this-mac.tsx`), never "Starting 10db…". Reconnecting (the title row's pill and its card) says the host is unreachable, for how long, and offers Retry and Use This Mac; a
   protocol mismatch says which side is older, the host's commit and how to update (`make install-app`, or Use This Mac, whose daemon fetches the update for its Update button or installs it by itself; a host that is older is updated on that Mac the same way, then Retry), and offers Use This Mac too.
