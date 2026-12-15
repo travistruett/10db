@@ -405,11 +405,11 @@ export function listMergedRootIdsMissingLandingSince(db: DbReader, sinceIso: str
 }
 
 /** The fix batches made for one root, oldest first. */
-export function listFixBatches(db: DbReader, rootId: BatchId): BatchDto[] {
+export function listFixBatches(db: DbReader, projectId: ProjectId, rootId: BatchId): BatchDto[] {
   return db
     .select()
     .from(schema.batches)
-    .where(eq(schema.batches.ciFixOf, rootId))
+    .where(and(eq(schema.batches.projectId, projectId), eq(schema.batches.ciFixOf, rootId)))
     .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
     .all()
     .map(toBatchDto);

@@ -168,6 +168,22 @@ it('prefilters merged history before checking the one root with an unlanded fix'
       unknownReason: null,
     }),
   );
+  const foreign = seedProject(h.store, { name: 'foreign', repoPath: '/fixture/foreign' });
+  h.state.write((ctx) => {
+    const made = insertBatch(ctx, {
+      projectId: foreign.id,
+      title: 'Foreign fix',
+      baseBranch: 'main',
+      worktreePath: '/fixture/foreign-fix',
+      ciFix: { of: root.id, head: 'b'.repeat(40), kind: FixBatchKind.Ci },
+    });
+    transitionBatch(ctx, made.id, { to: 'OPEN' });
+    transitionBatch(ctx, made.id, { to: 'SHIPPING' });
+    transitionBatch(ctx, made.id, {
+      to: 'SHIPPED',
+      patch: { repo: 'other/widgets', prUrl: root.prUrl, branch: '10db/foreign-fix' },
+    });
+  });
   for (let index = 0; index < 100; index++) {
     const unrelated = shipped(h.project.id, `Unrelated ${String(index)}`);
     h.state.write((ctx) =>

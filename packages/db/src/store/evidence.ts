@@ -21,7 +21,7 @@ import {
   type WorkstreamId,
   WorkstreamState,
 } from '@10db/contracts';
-import { and, asc, desc, eq, gte, inArray, like, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, like, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { ofActiveProject } from './projects';
@@ -121,6 +121,7 @@ export function validateRecentMergedLandingEvidence(db: DbReader, sinceIso: stri
         ofActiveProject(roots.projectId),
         eq(roots.state, BatchState.Shipped),
         gte(roots.updatedAt, sinceIso),
+        isNull(roots.ciFixOf),
         eq(roots.prState, PullRequestState.Merged),
       ),
     )

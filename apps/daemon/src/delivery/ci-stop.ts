@@ -33,7 +33,7 @@ import { ciNotices, NOTICE_KEY } from './notices';
 
 /** The fix batches made for a root batch's pull request, in any state. */
 export function fixesOf(db: DbReader, root: BatchDto): BatchDto[] {
-  return listFixBatches(db, root.id);
+  return listFixBatches(db, root.projectId, root.id);
 }
 
 /** Those of them made to resolve a conflict with the base. */
