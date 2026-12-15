@@ -107,7 +107,7 @@ export function useHostSwitch(): {
 
 /**
  * The menu of Macs the window may show: This Mac, each host (an unpaired one marked Pair Again) and Add Host.
- * The rail's foot draws it above Settings once a host is saved, as the shown Mac's name (an icon with the name in
+ * The rail's foot draws it above Settings in the app, as the shown Mac's name (an icon with the name in
  * its tooltip when the rail is icons only); Settings › Host draws it as a button.
  */
 export function HostSwitcher({ place }: { readonly place: 'rail' | 'settings' }) {
@@ -115,7 +115,7 @@ export function HostSwitcher({ place }: { readonly place: 'rail' | 'settings' })
   const remote = useRemoteHost();
   const { labels } = useRailMode();
   const { choose, addHost, dialogs } = useHostSwitch();
-  if (!hostsAvailable() || (place === 'rail' && hosts.length === 0)) return null;
+  if (!hostsAvailable()) return null;
   const name = remote?.name ?? THIS_MAC;
   const shown = remote?.url ?? null;
   const mark = (url: string | null) =>

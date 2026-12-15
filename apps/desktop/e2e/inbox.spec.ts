@@ -1796,7 +1796,9 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect.poll(() => shell.state().selected).toBeNull();
     expect(shell.state()).toMatchObject({ hosts: [], paired: [], rejected: [] });
     await expect(rail).toBeVisible();
-    await expect(rail.getByRole('button', { name: /^Host: / })).toHaveCount(0);
+    // The rail always names the shown Mac, so with the host gone it names This Mac.
+    await expect(rail.getByRole('button', { name: /^Host: / })).toHaveCount(1);
+    await expect(rail.getByRole('button', { name: 'Host: This Mac' })).toBeVisible();
 
     // The Mac goes out of the phone's reach: once it has failed for 10 s, the phone says so and what to check.
     await standIn.close();
