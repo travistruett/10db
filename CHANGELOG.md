@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/travistruett/10db/compare/v0.4.0...v0.5.0) (2026-12-15)
+
+
+### Features
+
+* design checkpoint-aware handoffs and the trial that picks their band ([#1672](https://github.com/travistruett/10db/issues/1672)) ([a7e44f0](https://github.com/travistruett/10db/commit/a7e44f0ab0283c57eb5bdcd139ce86dfacc96c70))
+
 ## [0.4.0](https://github.com/travistruett/10db/compare/v0.3.0...v0.4.0) (2026-12-15)
 
 
