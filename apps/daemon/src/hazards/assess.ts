@@ -6,7 +6,8 @@ import {
   recordHazardRead,
 } from '@10db/db';
 import type { StateStore } from '../events';
-import type { AreaNamer, NamedProject } from '../folders';
+import type { Clock, Timer } from '../clock';
+import { askWithin, type AreaNamer } from '../folders';
 import type { Git } from '../git';
 import type { Logger } from '../log';
 import { checkAssessment, staleAdditions, type CheckInput } from './check';
@@ -44,10 +45,11 @@ export interface HazardAssessor {
 
 export interface AssessorDeps {
   readonly state: StateStore;
-  readonly git: Pick<Git, 'survey' | 'commitAt' | 'fileAt'>;
+  readonly git: Pick<Git, 'survey' | 'commitAt' | 'fileAt' | 'operation'>;
   /** The model question the areas use: it gets text and no tool. Null when there is no model. */
   readonly asker: AreaNamer | null;
   readonly logger: Logger;
+  readonly clock: Clock;
   /** Overrides `ASSESS_MS`. */
   readonly askMs?: number;
   /** Overrides `SCHEDULE_MS`. */
@@ -56,63 +58,48 @@ export interface AssessorDeps {
 
 const fail = (message: string): AssessOutcome => ({ ok: false, message });
 
-/**
- * The model's answer to `prompt`, or null when it fails or is not back within `ms`. One signal ends
- * the question when the caller gives up or the bound passes, so nothing it started keeps running.
- */
-async function answer(
-  asker: AreaNamer,
-  prompt: string,
-  ms: number,
-  caller: AbortSignal | undefined,
-  on: NamedProject,
-): Promise<string | null> {
-  if (caller?.aborted === true) return null;
-  const question = new AbortController();
-  const stop = (): void => {
-    question.abort();
-  };
-  const timer = setTimeout(stop, ms);
-  caller?.addEventListener('abort', stop, { once: true });
-  const ended = new Promise<null>((resolve) => {
-    question.signal.addEventListener(
-      'abort',
-      () => {
-        resolve(null);
-      },
-      { once: true },
-    );
-  });
-  try {
-    const asked = asker(prompt, question.signal, on);
-    // An asker that ignores its signal still must not hold the look past the bound.
-    asked.catch(() => undefined);
-    return await Promise.race([asked, ended]);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-    caller?.removeEventListener('abort', stop);
-    question.abort();
-  }
-}
-
 const same = (a: HazardRemoval, b: HazardRemoval): boolean =>
   a.hazard === b.hazard && a.kind === b.kind && a.value === b.value;
 
 export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
-  const running = new Map<ProjectId, Promise<AssessOutcome>>();
-  const waiting = new Map<ProjectId, ReturnType<typeof setTimeout>>();
+  const running = new Map<
+    ProjectId,
+    { readonly promise: Promise<AssessOutcome>; readonly stop: AbortController }
+  >();
+  const waiting = new Map<ProjectId, Timer>();
+  const trailing = new Set<ProjectId>();
+  const lastAsked = new Map<ProjectId, string>();
+  let stopped = false;
+  const hasStopped = (): boolean => stopped;
 
   async function look(
     projectId: ProjectId,
     signal: AbortSignal | undefined,
+    skipUnchanged: boolean,
   ): Promise<AssessOutcome> {
+    const aborted = (): boolean => signal?.aborted === true;
+    if (hasStopped()) return fail('Hazard assessment has stopped.');
     if (deps.asker === null) return fail('There is no model to read the project with.');
     const project = getProject(deps.state.db, projectId);
     if (project.archivedAt) return fail('This project is archived.');
     const text = await readRepoText(deps.git, project.repoPath);
     if (text === null) return fail("10db couldn't read this project's files.");
+    const settings = (value: typeof project): string =>
+      JSON.stringify({
+        repoPath: value.repoPath,
+        archivedAt: value.archivedAt,
+        hazards: value.hazards,
+        areas: value.areas,
+        gateCommand: value.gateCommand,
+        precheckCommand: value.precheckCommand,
+        changedCheckCommand: value.changedCheckCommand,
+      });
+    const currentAfterRead = getProject(deps.state.db, projectId);
+    if (hasStopped() || aborted() || settings(currentAfterRead) !== settings(project))
+      return fail('The project changed during assessment, so nothing changed.');
+    const inputKey = `${text.commit}\n${settings(project)}`;
+    if (skipUnchanged && lastAsked.get(projectId) === inputKey)
+      return { ok: true, added: 0, removals: 0 };
     // What the builder took out in Settings since the last look is declined before anything is proposed.
     const recorded = deps.state.write((ctx) => reconcileHazardAssessment(ctx, projectId));
     const input: CheckInput = {
@@ -128,7 +115,8 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
       kept: recorded.kept,
       declined: recorded.declined,
     };
-    const reply = await answer(
+    lastAsked.set(projectId, inputKey);
+    const reply = await askWithin(
       deps.asker,
       assessmentPrompt({
         text,
@@ -139,8 +127,17 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
       deps.askMs ?? ASSESS_MS,
       signal,
       project,
+      deps.clock,
     );
     if (reply === null) return fail('The model was not available in time, so nothing changed.');
+    const current = getProject(deps.state.db, projectId);
+    if (hasStopped() || aborted() || settings(current) !== settings(project))
+      return fail('The project changed during assessment, so nothing changed.');
+    if ((await deps.git.commitAt(project.repoPath, 'HEAD')) !== text.commit)
+      return fail('The repository changed during assessment, so nothing changed.');
+    const currentAfterCommit = getProject(deps.state.db, projectId);
+    if (hasStopped() || aborted() || settings(currentAfterCommit) !== settings(project))
+      return fail('The project changed during assessment, so nothing changed.');
     const checked = checkAssessment(reply, input);
     if (checked === null) return fail("The model's answer could not be used, so nothing changed.");
     // Evidence 10db found earlier that the repository no longer shows is proposed for removal too.
@@ -158,10 +155,20 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
     return { ok: true, added, removals: removals.length };
   }
 
-  function assess(projectId: ProjectId, signal?: AbortSignal): Promise<AssessOutcome> {
+  function startAssessment(
+    projectId: ProjectId,
+    signal: AbortSignal | undefined,
+    skipUnchanged: boolean,
+  ): Promise<AssessOutcome> {
+    if (hasStopped()) return Promise.resolve(fail('Hazard assessment has stopped.'));
     const joined = running.get(projectId);
-    if (joined !== undefined) return joined;
-    const started = look(projectId, signal)
+    if (joined !== undefined) return joined.promise;
+    const stop = new AbortController();
+    const onAbort = (): void => {
+      stop.abort();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const started = look(projectId, stop.signal, skipUnchanged)
       .catch((error: unknown): AssessOutcome => {
         deps.logger.warn(
           { projectId, err: error instanceof Error ? error.message : String(error) },
@@ -170,31 +177,41 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
         return fail("10db couldn't assess this project's hazards, so nothing changed.");
       })
       .finally(() => {
+        signal?.removeEventListener('abort', onAbort);
         running.delete(projectId);
+        if (!stopped && trailing.delete(projectId)) runScheduled(projectId);
       });
-    running.set(projectId, started);
+    running.set(projectId, { promise: started, stop });
     return started;
   }
 
+  function runScheduled(projectId: ProjectId): void {
+    void startAssessment(projectId, undefined, true).then((outcome) => {
+      if (outcome.ok) deps.logger.info({ projectId, added: outcome.added }, 'hazards assessed');
+    });
+  }
+
   return {
-    assess,
+    assess: (projectId, signal) => startAssessment(projectId, signal, false),
     schedule(projectId) {
+      if (stopped) return;
       const pending = waiting.get(projectId);
-      if (pending !== undefined) clearTimeout(pending);
+      pending?.cancel();
       waiting.set(
         projectId,
-        setTimeout(() => {
+        deps.clock.setTimeout(() => {
           waiting.delete(projectId);
-          void assess(projectId).then((outcome) => {
-            if (outcome.ok)
-              deps.logger.info({ projectId, added: outcome.added }, 'hazards assessed');
-          });
+          if (running.has(projectId)) trailing.add(projectId);
+          else runScheduled(projectId);
         }, deps.scheduleMs ?? SCHEDULE_MS),
       );
     },
     stop() {
-      for (const timer of waiting.values()) clearTimeout(timer);
+      stopped = true;
+      for (const timer of waiting.values()) timer.cancel();
       waiting.clear();
+      trailing.clear();
+      for (const entry of running.values()) entry.stop.abort();
     },
   };
 }

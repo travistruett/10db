@@ -14,6 +14,7 @@ import {
   queueOrder,
   PassTurnEnding,
   NOT_CLASSIFIED_YET,
+  NotFoundError,
   TakeOutStep,
   WorkstreamState,
   type BatchDto,
@@ -121,6 +122,7 @@ const RETIRED_PASS_WAIT_NOTICE_KEY = 'workbench-pass';
 
 /** What a slow tick is logged as: the unit is the scheduler's work, whatever timer or request started it. */
 const TICK_UNIT = 'scheduler tick';
+const BRANCH_SNAPSHOT_UNIT = 'scheduler branch snapshot';
 
 export interface SchedulerOptions {
   readonly state: StateStore;
@@ -1368,6 +1370,20 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const checkouts = new Set<string>();
     const missing = new Set<string>();
     const reads = createTickReads(db);
+    const projects = new Map<ProjectId, ProjectDto>();
+    const projectOf = (projectId: ProjectId): ProjectDto => {
+      const kept = projects.get(projectId);
+      if (kept !== undefined) return kept;
+      let found: ProjectDto;
+      try {
+        found = reads.project(projectId);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+        found = getProject(db, projectId);
+      }
+      projects.set(projectId, found);
+      return found;
+    };
     /**
      * A pass's copy once there is one to read: not before it is `ready`, and never one whose folder is
      * gone, which reads as no branch at all and would raise a detached HEAD no Switch Back can fix.
@@ -1383,7 +1399,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       return null;
     };
     for (const ws of reads.runs) {
-      const project = reads.project(ws.projectId);
+      const project = projectOf(ws.projectId);
       // A pass's page runs only while the pass's copy names the pass's branch, on any delivery.
       const inPass = reads.passOf(reads.task(ws.taskId));
       if (inPass) {
@@ -1413,7 +1429,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     }
     const offBranch: CheckoutSnapshot['offBranch'][number][] = [];
     for (const batch of opts.onBranchRestored ? listBatchesFailedOffBranch(db) : []) {
-      const { repoPath } = reads.project(batch.projectId);
+      const { repoPath } = projectOf(batch.projectId);
       if (opts.waitingForThisMac?.(repoPath, batch.id) != null) continue;
       const checkout = batch.worktreePath ?? repoPath;
       if (batch.worktreePath !== null && !existsAsEntry(checkout)) continue;
@@ -1447,7 +1463,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         pruneWarned();
         opts.ceiling?.closeEarlierDays();
       });
-      const snapshot = await branchSnapshot();
+      const snapshot = await measureWork(WorkKind.Timer, BRANCH_SNAPSHOT_UNIT, branchSnapshot);
       // Stopped while the branches were read: whoever stopped it (a shutdown, the self-update before
       // it quits the app) counts on no lane starting afterwards.
       if (halted) return 0;

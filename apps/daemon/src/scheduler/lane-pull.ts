@@ -298,18 +298,20 @@ export function createLanePull(deps: LanePullDeps): LanePull {
    */
   function nextTask(
     project: ProjectDto,
+    candidates: ReturnType<typeof proposeCandidates>['candidates'],
     mayTake: (task: TaskDto) => boolean,
   ): TaskDto | typeof StartGateAnswer.Checking | null {
     const owed = new Set(listOwedTasks(db).map((t) => t.id));
     const held = heldFollowUps(db);
-    const { candidates } = proposeCandidates(db, project.id, 0);
+    const tasks = new Map(candidates.map((candidate) => [candidate.task.id, candidate.task]));
     // Set from inside the callback, so held in an object the type checker does not narrow.
     const read = { checking: false };
     const next = nextToPull(candidates, (id) => {
       if (read.checking) return true;
       if (owed.has(id) || held.has(id) || tried.get(project.id)?.has(id)) return true;
       if (deps.joiningProblem(id) !== null) return true;
-      const task = getTask(db, id);
+      const task = tasks.get(id);
+      if (task === undefined) return true;
       if (!mayTake(task)) return true;
       const linear = deps.linearGate.answer(task);
       if (linear === StartGateAnswer.Checking) read.checking = true;
@@ -324,12 +326,14 @@ export function createLanePull(deps: LanePullDeps): LanePull {
    */
   function partnerFor(
     project: ProjectDto,
+    candidates: ReturnType<typeof proposeCandidates>['candidates'],
     lead: TaskDto,
     named?: TaskId,
   ): TaskDto | typeof StartGateAnswer.Checking | null {
     const pairs = shipPartners(db, project);
     return nextTask(
       project,
+      candidates,
       (task) =>
         (named === undefined || task.id === named) &&
         pairs(lead, task) &&
@@ -363,8 +367,10 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     const spent = pulled >= project.autoStartPerDay;
     if (spent && deps.notices.raised(project, day)) return false;
     if (!canTake(project, countLanes(db))) return false;
+    const { candidates } = proposeCandidates(db, project.id, 0);
     const first = nextTask(
       project,
+      candidates,
       (next) => !leftForBuilder(project, next) && !notStartable(project, next),
     );
     const task = first === StartGateAnswer.Checking ? null : first;
@@ -384,7 +390,7 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     const asked = questions.get(project.id);
     const { together } = deps;
     if (asked === undefined && room && together !== undefined && !together.judge.off) {
-      const partner = partnerFor(project, task);
+      const partner = partnerFor(project, candidates, task);
       // The pick waits while the partner's Linear issue is read.
       if (partner === StartGateAnswer.Checking) return false;
       if (partner !== null) {
@@ -394,7 +400,9 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     }
     const answer = asked?.answer;
     const partner =
-      room && answer?.together === true ? partnerFor(project, task, asked?.partnerId) : null;
+      room && answer?.together === true
+        ? partnerFor(project, candidates, task, asked?.partnerId)
+        : null;
     if (partner === StartGateAnswer.Checking) return false;
     if (together === undefined || answer?.together !== true || partner === null) {
       drop(project.id);

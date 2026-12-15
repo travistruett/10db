@@ -1,5 +1,7 @@
 # apps/daemon/src/scheduler
 
+- One synchronous lane pull builds one `proposeCandidates` result and reuses its task rows for lead and partner scans; no proposal survives a write, wait or later tick. Failed off-branch batches resolve a project missing from queued-run reads directly once for that branch snapshot, so they cannot stop another project's launch.
+
 - Every `continue` in `launchQueued` that passes over a queued run records why in `opts.waits`
   (`queue-waits.ts`), with the words in `queueWait`. A new reason to pass over a run records a wait too, and a
   wait that can never end sets `endless`. What a reader must act on goes in a field (`on`, `claim`), never only

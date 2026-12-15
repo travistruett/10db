@@ -1,5 +1,6 @@
 import { passingGateDurations, timedOutGateDeadline, type DbReader } from '@10db/db';
 import type { ProjectId } from '@10db/contracts';
+import { medianDuration } from './gate-history';
 
 /** The most a gate may be given however long its passes have taken. */
 export const GATE_TIMEOUT_CAP_MS = 120 * 60_000;
@@ -31,13 +32,8 @@ export function gateTimeoutMs(
 
 /** The timeout the passing runs alone give. */
 function typicalTimeoutMs(passingDurationsMs: readonly number[], floorMs: number): number {
-  if (passingDurationsMs.length === 0) return floorMs;
-  const sorted = [...passingDurationsMs].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  const typical =
-    sorted.length % 2 === 1
-      ? (sorted[middle] ?? 0)
-      : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+  const typical = medianDuration(passingDurationsMs);
+  if (typical === null) return floorMs;
   return Math.max(floorMs, Math.min(GATE_TIMEOUT_CAP_MS, Math.round(2 * typical)));
 }
 

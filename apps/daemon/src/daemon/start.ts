@@ -4457,7 +4457,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // Reads each project's repository for its hazards: when it is added, when a commit changes a
   // manifest, lockfile, makefile, compose file or AGENTS.md, and when Settings asks. The model gets text
   // and no tool, like the area namer, and when it is unavailable or slow nothing changes.
-  const hazardAssessor = createHazardAssessor({ state, git, asker: areaNamer, logger });
+  const hazardAssessor = createHazardAssessor({ state, git, asker: areaNamer, logger, clock });
   // Reads a project's docs for its Linear status convention when Linear is turned on and when Settings asks; the
   // builder confirms what it read before the reporter uses it.
   const conventionReader = createConventionReader({

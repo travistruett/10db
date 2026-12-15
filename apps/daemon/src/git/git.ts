@@ -5457,6 +5457,34 @@ export function createGit(opts: GitOptions = {}): Git {
       .sort();
   }
 
+  async function blobAt(
+    repo: string,
+    rev: string,
+    path: string,
+  ): Promise<
+    | { readonly kind: 'missing' }
+    | { readonly kind: 'not_regular'; readonly mode: string }
+    | {
+        readonly kind: 'blob';
+        readonly checkout: Pinned;
+        readonly oid: string;
+        readonly bytes: number;
+      }
+  > {
+    const checkout = await pinned(repo);
+    const out = await git(checkout, ['ls-tree', '-z', '--long', '--full-tree', rev, '--', path], {
+      env: { GIT_LITERAL_PATHSPECS: '1' },
+    });
+    const entry = out
+      .split('\0')
+      .map((line) => LS_TREE_ENTRY.exec(line))
+      .find((match) => match?.[5] === path);
+    if (!entry) return { kind: 'missing' };
+    const [, mode = '', type, oid = '', size = ''] = entry;
+    if (type !== 'blob' || !REGULAR_FILE_MODES.includes(mode)) return { kind: 'not_regular', mode };
+    return { kind: 'blob', checkout, oid, bytes: Number(size) };
+  }
+
   return {
     async operation(fn) {
       if (currentOperation()) return fn();
@@ -6284,38 +6312,18 @@ export function createGit(opts: GitOptions = {}): Git {
       return sha;
     },
     async fileAt(repo, rev, path, maxBytes) {
-      const c = await pinned(repo);
-      const out = await git(c, ['ls-tree', '-z', '--long', '--full-tree', rev, '--', path], {
-        env: { GIT_LITERAL_PATHSPECS: '1' },
-      });
-      const entry = out
-        .split('\0')
-        .map((line) => LS_TREE_ENTRY.exec(line))
-        .find((match) => match?.[5] === path);
-      if (!entry) return { kind: 'missing' };
-      const [, mode = '', type, oid = '', size = ''] = entry;
-      if (type !== 'blob' || !REGULAR_FILE_MODES.includes(mode))
-        return { kind: 'not_regular', mode };
-      const bytes = Number(size);
-      if (!Number.isSafeInteger(bytes) || bytes > maxBytes) return { kind: 'too_large', bytes };
-      return { kind: 'file', text: await git(c, ['cat-file', 'blob', oid]) };
+      const found = await blobAt(repo, rev, path);
+      if (found.kind !== 'blob') return found;
+      if (!Number.isSafeInteger(found.bytes) || found.bytes > maxBytes)
+        return { kind: 'too_large', bytes: found.bytes };
+      return { kind: 'file', text: await git(found.checkout, ['cat-file', 'blob', found.oid]) };
     },
     async bytesAt(repo, rev, path, maxBytes) {
-      const c = await pinned(repo);
-      const out = await git(c, ['ls-tree', '-z', '--long', '--full-tree', rev, '--', path], {
-        env: { GIT_LITERAL_PATHSPECS: '1' },
-      });
-      const entry = out
-        .split('\0')
-        .map((line) => LS_TREE_ENTRY.exec(line))
-        .find((match) => match?.[5] === path);
-      if (!entry) return null;
-      const [, mode = '', type, oid = '', size = ''] = entry;
-      if (type !== 'blob' || !REGULAR_FILE_MODES.includes(mode)) return null;
-      const bytes = Number(size);
-      if (!Number.isSafeInteger(bytes) || bytes > maxBytes) return null;
+      const found = await blobAt(repo, rev, path);
+      if (found.kind !== 'blob' || !Number.isSafeInteger(found.bytes) || found.bytes > maxBytes)
+        return null;
       // One byte over the cap is never asked for: the size above says what the blob holds.
-      return gitCapped(c, ['cat-file', 'blob', oid], maxBytes + 1);
+      return gitCapped(found.checkout, ['cat-file', 'blob', found.oid], maxBytes + 1);
     },
     async mergeBase(repo, one, other) {
       const c = await pinned(repo);

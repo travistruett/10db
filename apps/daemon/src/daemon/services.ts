@@ -1273,6 +1273,7 @@ export function createServices(deps: {
           probe: deps.probe,
           asker: deps.areaNamer,
           daemonPort: deps.daemonPort,
+          clock: deps.clock,
         },
         project,
         pages,

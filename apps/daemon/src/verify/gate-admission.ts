@@ -1,5 +1,6 @@
 import { passingGateDurations, type DbReader } from '@10db/db';
 import type { ProjectId } from '@10db/contracts';
+import { medianDuration } from './gate-history';
 
 /** What a gate is expected to cost the machine, for deciding whether it may run beside another. */
 export interface GateCost {
@@ -53,15 +54,6 @@ export function admitGate(
 
 /** The median of the command's latest passing runs in seconds; null with none recorded. */
 export function gateCostOf(db: DbReader, projectId: ProjectId, command: string): GateCost {
-  const sorted = passingGateDurations(db, projectId, command, HISTORY_RUNS).toSorted(
-    (a, b) => a - b,
-  );
-  const middle = Math.floor(sorted.length / 2);
-  const medianMs =
-    sorted.length === 0
-      ? null
-      : sorted.length % 2 === 1
-        ? (sorted[middle] ?? 0)
-        : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+  const medianMs = medianDuration(passingGateDurations(db, projectId, command, HISTORY_RUNS));
   return { projectId, wallSeconds: medianMs === null ? null : medianMs / 1000 };
 }
