@@ -4,8 +4,10 @@ import {
   copyFileSync,
   existsSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -13,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
-import { BatchState, InvalidError } from '@10db/contracts';
+import { BatchState, DomainError, InvalidError } from '@10db/contracts';
 import {
   createStore,
   listProjects,
@@ -38,6 +40,8 @@ const PENDING_FILE = 'restore.pending.sqlite';
 const STAGING_FILE = 'restore.staging.sqlite';
 const DATABASE_FILE = '10db.sqlite';
 const PROGRESS_FILE = 'restore.progress.json';
+const KEPT_NAME = /^10db-pre-restore-\d{8}T\d{6}(?:-\d+)?\.sqlite$/;
+const MIN_SQLITE_PAGE_BYTES = 512;
 
 const SIDE_FILES = ['', '-wal', '-shm', '-journal'] as const;
 const MOVE_SUFFIXES = ['-journal', '-shm', '-wal', ''] as const;
@@ -49,6 +53,9 @@ const RestoreProgress = z
   })
   .refine((value) => new Set(value.suffixes).size === value.suffixes.length, {
     message: 'duplicate database suffix',
+  })
+  .refine((value) => value.suffixes.includes('') === (value.kept !== null), {
+    message: 'backup name and database files disagree',
   });
 type RestoreProgress = z.infer<typeof RestoreProgress>;
 
@@ -58,6 +65,17 @@ const CheckpointResult = z.array(
 
 class RestoreBusyError extends Error {
   override readonly name = 'RestoreBusyError';
+}
+
+/** Restarting cannot resolve missing or ambiguous files. Keep a busy checkpoint retryable. */
+export class RestoreRefused extends DomainError {
+  override readonly name = 'RestoreRefused';
+  constructor(detail: string) {
+    super(
+      'invalid',
+      `10db stopped before opening the database. ${detail} See “An interrupted restore” in docs/restoring-10db-from-a-backup.md.`,
+    );
+  }
 }
 
 function isSqliteBusy(error: unknown): boolean {
@@ -256,26 +274,35 @@ function writeProgress(dataDir: string, progress: RestoreProgress): void {
 
 function readProgress(dataDir: string): RestoreProgress {
   const path = join(dataDir, PROGRESS_FILE);
-  let json: unknown;
+  const raw = readFileSync(path, 'utf8');
   try {
-    json = JSON.parse(readFileSync(path, 'utf8'));
-  } catch (error) {
-    throw new InvalidError(
-      `10db cannot resume the pending restore: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    return RestoreProgress.parse(JSON.parse(raw));
+  } catch {
+    throw new RestoreRefused('The restore.progress.json record is invalid.');
   }
-  const parsed = RestoreProgress.safeParse(json);
-  if (!parsed.success) {
-    throw new InvalidError(`10db cannot resume the pending restore: ${parsed.error.message}`);
-  }
-  return parsed.data;
 }
 
 function keptPath(backupsDir: string, name: string): string {
-  if (!/^10db-pre-restore-\d{8}T\d{6}(?:-\d+)?\.sqlite$/.test(name) || basename(name) !== name) {
-    throw new InvalidError('10db cannot resume the pending restore: invalid backup name');
+  if (!KEPT_NAME.test(name) || basename(name) !== name) {
+    throw new RestoreRefused('The backup name in restore.progress.json is invalid.');
   }
   return join(backupsDir, name);
+}
+
+/** Without a recorded destination even one loose log might belong to a different restore. */
+function checkDetachedLogs(backupsDir: string): void {
+  const names = new Set(readdirSync(backupsDir));
+  for (const name of names) {
+    const suffix = ['-wal', '-journal'].find((end) => name.endsWith(end));
+    if (!suffix) continue;
+    const main = name.slice(0, -suffix.length);
+    if (!KEPT_NAME.test(main) || names.has(main)) continue;
+    // SHM is a rebuildable index. Only a log with room for a page can carry missing rows.
+    const file = lstatSync(join(backupsDir, name));
+    if (file.isFile() && file.size >= MIN_SQLITE_PAGE_BYTES) {
+      throw new RestoreRefused(`backups/${name} has no matching database.`);
+    }
+  }
 }
 
 /** A busy checkpoint leaves the files under SQLite's control. A damaged one can drop its WAL on close. */
@@ -328,9 +355,12 @@ function prepareProgress(
   },
 ): RestoreProgress {
   const current = join(opts.dataDir, DATABASE_FILE);
-  if (existsSync(current)) checkpointOriginal(current, opts);
-  const suffixes = MOVE_SUFFIXES.filter((suffix) => existsSync(`${current}${suffix}`));
   mkdirSync(opts.backupsDir, { recursive: true });
+  if (existsSync(current)) {
+    checkDetachedLogs(opts.backupsDir);
+    checkpointOriginal(current, opts);
+  }
+  const suffixes = MOVE_SUFFIXES.filter((suffix) => existsSync(`${current}${suffix}`));
   const kept = suffixes.includes('')
     ? basename(unused(join(opts.backupsDir, backupFileName('pre-restore', opts.now))))
     : null;
@@ -346,12 +376,9 @@ function resumeMoves(
 ): string | null {
   const current = join(dataDir, DATABASE_FILE);
   if (progress.kept === null) {
-    if (progress.suffixes.includes('')) {
-      throw new InvalidError('10db cannot resume the pending restore: missing backup name');
-    }
     for (const suffix of MOVE_SUFFIXES) {
       if (!progress.suffixes.includes(suffix) && existsSync(`${current}${suffix}`)) {
-        throw new InvalidError('10db cannot resume the pending restore: database files changed');
+        throw new RestoreRefused('The database files changed during the restore.');
       }
     }
     for (const suffix of progress.suffixes) rmSync(`${current}${suffix}`, { force: true });
@@ -361,21 +388,26 @@ function resumeMoves(
   }
 
   const kept = keptPath(backupsDir, progress.kept);
+  // Check the whole set before separating a single side file from its database.
+  const moves: { source: string; destination: string }[] = [];
   for (const suffix of MOVE_SUFFIXES) {
     const source = `${current}${suffix}`;
     const destination = `${kept}${suffix}`;
     if (!progress.suffixes.includes(suffix)) {
       if (existsSync(source) || existsSync(destination)) {
-        throw new InvalidError('10db cannot resume the pending restore: database files changed');
+        throw new RestoreRefused('The database files changed during the restore.');
       }
       continue;
     }
     const hasSource = existsSync(source);
     const hasDestination = existsSync(destination);
     if (hasSource === hasDestination) {
-      throw new InvalidError('10db cannot resume the pending restore: rollback copy is ambiguous');
+      throw new RestoreRefused(`The rollback copy is ambiguous for ${progress.kept}${suffix}.`);
     }
-    if (hasSource) renameSync(source, destination);
+    if (hasSource) moves.push({ source, destination });
+  }
+  for (const { source, destination } of moves) {
+    renameSync(source, destination);
     syncDirectory(dataDir);
     syncDirectory(backupsDir);
   }
@@ -396,14 +428,22 @@ export function applyPendingRestore(
 ): { readonly kept: string | null } | null {
   const pending = join(opts.dataDir, PENDING_FILE);
   const progressPath = join(opts.dataDir, PROGRESS_FILE);
+  const current = join(opts.dataDir, DATABASE_FILE);
   if (!existsSync(pending)) {
     if (existsSync(progressPath)) {
+      const progress = readProgress(opts.dataDir);
+      const kept = progress.kept === null ? null : keptPath(opts.backupsDir, progress.kept);
+      if (
+        !existsSync(current) ||
+        (kept !== null && progress.suffixes.some((suffix) => !existsSync(`${kept}${suffix}`)))
+      ) {
+        throw new RestoreRefused('A database file is missing after the restore.');
+      }
       rmSync(progressPath);
       syncDirectory(opts.dataDir);
     }
     return null;
   }
-  const current = join(opts.dataDir, DATABASE_FILE);
   const progress = existsSync(progressPath) ? readProgress(opts.dataDir) : prepareProgress(opts);
   const kept = resumeMoves(opts.dataDir, opts.backupsDir, progress);
   syncDirectory(opts.dataDir);

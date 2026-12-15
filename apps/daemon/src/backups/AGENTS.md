@@ -24,7 +24,9 @@
   must be exclusive for every recorded suffix. A busy checkpoint stops immediately without writing over
   any file still owned by the reader. Preserve damaged originals, including side files SQLite might
   discard on close. Own the checkpoint client directly so opening it never switches journal mode.
-  Never infer a destination for a split restore that predates this progress record.
+  Never infer a destination for a split restore that predates this progress record. A loose WAL or
+  rollback journal can contain rows missing from the main file. A valid integrity check alone cannot
+  prove which database it belongs to. See [An interrupted restore](../../../../docs/restoring-10db-from-a-backup.md#an-interrupted-restore).
 - The off-Mac folder, last result, failure count and failing-copy card are cleared in both `export.ts` and
   `restore.ts`, because an export from an earlier build still carries them. The nightly off-Mac copy keeps them
   (`docs/architecture/decisions/2026-12-14-a-moved-database-brings-no-off-mac-backup-folder.md`).

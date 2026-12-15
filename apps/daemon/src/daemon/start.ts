@@ -1177,13 +1177,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   bootSteps.reached('Opening the database');
   const backupsDir = join(opts.dataDir, 'backups');
   // A restore asked for before this start replaces the database now, while nothing has it open.
-  const restored = applyPendingRestore({
-    dataDir: opts.dataDir,
-    backupsDir,
-    now: startedAt,
-    ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
-  });
-  if (restored) logger.info({ kept: restored.kept }, 'restored from an export');
+  try {
+    const restored = applyPendingRestore({
+      dataDir: opts.dataDir,
+      backupsDir,
+      now: startedAt,
+      ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
+    });
+    if (restored) logger.info({ kept: restored.kept }, 'restored from an export');
+  } catch (error) {
+    lock.release();
+    await closeLog();
+    throw error;
+  }
   const db = openDatabase(
     join(opts.dataDir, '10db.sqlite'),
     opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {},

@@ -27,6 +27,31 @@ If the old Mac still runs, move with an export instead: it is current, and 10db 
 The export lists what it leaves out beside the button. It does not carry your notes: copy `~/Agents/notes`
 yourself.
 
+## An interrupted restore
+
+10db normally finishes the same restore at the next start. If another program has the database open,
+close that program and try again. Keep `restore.pending.sqlite` and `restore.progress.json` in place.
+
+If 10db names a file in `backups` with **no matching database**, an earlier restore may have moved
+the log before it moved the database. That log can hold committed rows. Quit 10db from the menu bar
+before working with these files.
+
+1. Make a private local copy of `~/Library/Application Support/10db/10db.sqlite`, every file beside it
+   with the same name and a suffix, the pending restore, any progress record and the entire `backups`
+   folder. Check that the copies match. Keep this set untouched.
+2. If you know which log belongs to this database, make a second working copy in an empty folder.
+   Put copies of the matching database and log together as `10db.sqlite` and `10db.sqlite-wal` or
+   `10db.sqlite-journal`. Open only that working copy. Check SQLite integrity and verify the latest
+   expected tasks and history. Neither timestamps nor a passing integrity check establish a match.
+3. To continue the export restore you already confirmed, keep the preserved set and any verified
+   working copy. Move the loose files with the named backup stem into a separate private folder
+   outside `backups` while 10db is closed. Start 10db again. This installs the pending export.
+   Its automatic rollback copy can lack rows that were in the detached log.
+
+If a progress record is invalid, a file is missing or two files claim the same place, keep the
+preserved set and resolve the missing or conflicting files from a known copy before restarting.
+Never invent a progress record, discard a log or combine files by guessing.
+
 ## What the copy holds
 
 - `10db Backup/database/10db-offsite-<date>.sqlite`: the newest few nightly database backups. Before each

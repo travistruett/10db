@@ -108,27 +108,42 @@ describe('backups', () => {
 
       const keptName = '10db-pre-restore-20261214T010203.sqlite';
       const kept = join(backupsDir, keptName);
-      writeFileSync(
-        join(dataDir, 'restore.progress.json'),
-        JSON.stringify({ kept: keptName, suffixes }),
-      );
+      const progress = join(dataDir, 'restore.progress.json');
+      const resume = () =>
+        applyPendingRestore({ dataDir, backupsDir, now: new Date('2026-12-15T01:02:03.000Z') });
       for (const suffix of suffixes.slice(0, interruptedAfter)) {
         renameSync(`${current}${suffix}`, `${kept}${suffix}`);
       }
-
-      expect(
-        applyPendingRestore({
-          dataDir,
-          backupsDir,
-          now: new Date('2026-12-15T01:02:03.000Z'),
-        }),
-      ).toEqual({ kept });
+      if (interruptedAfter === 2) {
+        // A start that moved the WAL without recording where it went.
+        expect(resume).toThrow(`${keptName}-wal`);
+        expect(readFileSync(current)).toEqual(readFileSync(`${current}.copy`));
+        expect(readFileSync(`${kept}-wal`)).toEqual(readFileSync(`${current}-wal.copy`));
+        expect(existsSync(pending)).toBe(true);
+        expect(existsSync(progress)).toBe(false);
+      }
+      writeFileSync(progress, JSON.stringify({ kept: keptName, suffixes }));
+      if (interruptedAfter === 0) {
+        // The last destination conflicts. Even the first move must wait.
+        writeFileSync(kept, 'unrelated');
+        expect(resume).toThrow(/ambiguous/);
+        expect(readFileSync(`${current}-wal`)).toEqual(readFileSync(`${current}-wal.copy`));
+        expect(readFileSync(kept, 'utf8')).toBe('unrelated');
+        rmSync(kept);
+      }
+      if (interruptedAfter === 3) {
+        renameSync(pending, `${pending}.held`);
+        expect(resume).toThrow(/missing/);
+        expect(existsSync(progress)).toBe(true);
+        renameSync(`${pending}.held`, pending);
+      }
+      expect(resume()).toEqual({ kept });
       const rollback = openDatabase(kept);
       expect(
         rollback.$client.prepare('SELECT value FROM kept_rows ORDER BY rowid').pluck().all(),
       ).toEqual(['main', 'wal']);
       rollback.$client.close();
-      expect(existsSync(join(dataDir, 'restore.progress.json'))).toBe(false);
+      expect(existsSync(progress)).toBe(false);
     }
 
     const collisionData = join(dir.path, 'restore-collision');
