@@ -1,8 +1,5 @@
-import { execFile } from 'node:child_process';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { buildAgentSkill } from '@10db/agent-skill';
 import {
   GoalDto,
   LIST_SETTLED_WINDOW,
@@ -21,10 +18,9 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { createTempRepo, tempDir, type TempDir } from './fixtures';
+import type { apiClient } from './api-client';
+import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
+import { createTempRepo } from './fixtures';
 
 // The 10db-task skill's `tasks --title` and `task --board`: the bundled CLI, in a process of its own under a
 // temp HOME, reads a real daemon's task list with the skill's own token.
@@ -32,49 +28,17 @@ import { createTempRepo, tempDir, type TempDir } from './fixtures';
 /** Planted in the text a match never prints. */
 const PRIVATE = 'PRIVATE-xyz';
 
-let home: TempDir;
-let shipped: TempDir;
-let repos: TempDir[];
+let skill: SkillFixture;
 let daemon: RunningDaemon;
 let api: ReturnType<typeof apiClient>;
 
 beforeAll(async () => {
-  home = tempDir('tasks home');
-  shipped = tempDir('tasks skill');
-  repos = [];
-  await buildAgentSkill(shipped.path);
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    // Where the CLI looks for daemon.json and its token under that HOME.
-    dataDir: join(home.path, 'Library', 'Application Support', '10db'),
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'warn',
-    caffeinate: () => null,
-    watch: false,
-    builderHome: home.path,
-    agentSkill: { kind: 'not_installable', reason: 'other_data_dir', shippedDir: shipped.path },
-  });
-  api = apiClient(daemon.url, daemon.token);
+  skill = createSkillFixture('tasks');
+  ({ daemon, api } = await skill.start());
 });
-afterAll(async () => {
-  await daemon.stop();
-  for (const dir of [home, shipped, ...repos]) dir.cleanup();
-});
+afterAll(() => skill.close());
 
-/** The bundled CLI; never synchronous, which would stop the daemon in this process from answering. */
-async function cli(...args: string[]) {
-  try {
-    const { stdout, stderr } = await promisify(execFile)(
-      process.execPath,
-      [join(shipped.path, 'tendb.mjs'), ...args],
-      { cwd: home.path, env: { HOME: home.path, PATH: process.env['PATH'] } },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    return z.object({ code: z.number(), stdout: z.string(), stderr: z.string() }).parse(e);
-  }
-}
+const cli = (...args: string[]) => skill.cli(args);
 
 async function found(...args: string[]): Promise<unknown> {
   const ran = await cli('tasks', ...args);
@@ -85,7 +49,7 @@ async function found(...args: string[]): Promise<unknown> {
 
 async function createProject(name: string): Promise<ProjectDto> {
   const repo = createTempRepo();
-  repos.push(repo);
+  skill.repos.push(repo);
   return api.post('/projects', ProjectDto, {
     name,
     repoPath: realpathSync(repo.path),
@@ -199,7 +163,7 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
   it('task --board says what one task carries and holds, an old settled one included', async () => {
     const gamma = await createProject('gamma');
     // In the builder's home, which a linked file must be.
-    const file = join(home.path, `${PRIVATE}.md`);
+    const file = join(skill.home, `${PRIVATE}.md`);
     writeFileSync(file, `# ${PRIVATE}\n`);
     const attach = async (task: TaskDto) => {
       expect(await cli('edit', task.id, '--attach', file)).toMatchObject({ code: 0 });

@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { buildAgentSkill } from '@10db/agent-skill';
+import { connectionFrom, httpApi, runCommand } from '@10db/agent-skill';
 import {
   AdmissionDto,
   BatchState,
@@ -52,11 +50,10 @@ import { ManualClock } from '../src/clock';
 import type { RunningDaemon } from '../src/daemon';
 import { createGh, GhError, type GhCall } from '../src/github';
 import type { ScriptInstaller } from '../src/self-update';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import type { apiClient } from './api-client';
+import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
 import { FakeGh } from './fake-gh';
-import { createTempRepo, tempDir, waitForAsync, type TempDir } from './fixtures';
+import { createTempRepo, waitForAsync } from './fixtures';
 
 /** A GitHub that never answers, so the pull request watch records nothing over the rows seeded here. */
 class SilentGh extends FakeGh {
@@ -128,55 +125,50 @@ function openWith(...nodes: object[]) {
   return { data: { repository: { p1: pull } } };
 }
 
-let home: TempDir;
-let shipped: TempDir;
-let repos: TempDir[];
+let skill: SkillFixture;
 let daemon: RunningDaemon;
 let api: ReturnType<typeof apiClient>;
+let version: string;
 
-/** Starts the daemon the CLI talks to; `extra` adds what a case watches or fakes. */
-async function start(extra: Partial<Parameters<typeof startDaemonWithProfiles>[0]> = {}) {
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    // Where the CLI looks for daemon.json and its token under that HOME.
-    dataDir: join(home.path, 'Library', 'Application Support', '10db'),
-    port: 0,
-    adapter: new FakeAdapter({}),
+async function start(extra: Parameters<SkillFixture['start']>[0] = {}) {
+  ({ daemon, api, version } = await skill.start({
     gh: new SilentGh(),
     logLevel: 'error',
-    caffeinate: () => null,
-    watch: false,
-    builderHome: home.path,
-    agentSkill: { kind: 'not_installable', reason: 'other_data_dir', shippedDir: shipped.path },
     ...extra,
-  });
-  api = apiClient(daemon.url, daemon.token);
+  }));
 }
 
-beforeEach(async () => {
-  home = tempDir('overview home');
-  shipped = tempDir('overview skill');
-  repos = [];
-  await buildAgentSkill(shipped.path);
-  await start();
+beforeEach(() => {
+  skill = createSkillFixture('overview');
 });
-afterEach(async () => {
-  await daemon.stop();
-  for (const dir of [home, shipped, ...repos]) dir.cleanup();
-});
+afterEach(() => skill.close());
 
-/** The bundled CLI in a process of its own; never synchronous, which would stop the daemon here. */
-async function cli(...args: string[]) {
-  try {
-    const { stdout, stderr } = await promisify(execFile)(
-      process.execPath,
-      [join(shipped.path, 'tendb.mjs'), ...args],
-      { cwd: home.path, env: { HOME: home.path, PATH: process.env['PATH'] } },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    return z.object({ code: z.number(), stdout: z.string(), stderr: z.string() }).parse(e);
-  }
+const cli = (...args: string[]) => skill.cli(args);
+
+async function bundled(...args: string[]): Promise<string> {
+  const out = await cli(...args);
+  expect(out.code).toBe(0);
+  expect(out.stderr).toBe('');
+  return out.stdout;
+}
+
+/** Repeated reads and polls run the same command against the daemon via the skill's own token. */
+async function read(...args: string[]): Promise<string> {
+  const unavailable = (): never => {
+    throw new Error('A project read should need only the daemon');
+  };
+  const connection = connectionFrom(skill.dataDir, (path) => readFileSync(path, 'utf8'));
+  const lines: string[] = [];
+  await runCommand(args, {
+    api: httpApi(connection, version),
+    out: (line) => lines.push(line),
+    cwd: skill.home,
+    git: unavailable,
+    readFile: unavailable,
+    fileSize: unavailable,
+    realpath: unavailable,
+  });
+  return lines.join('\n');
 }
 
 async function refused(...args: string[]): Promise<string> {
@@ -188,7 +180,7 @@ async function refused(...args: string[]): Promise<string> {
 
 async function createProject(name: string): Promise<ProjectDto> {
   const repo = createTempRepo();
-  repos.push(repo);
+  skill.repos.push(repo);
   return api.post('/projects', ProjectDto, {
     name,
     repoPath: realpathSync(repo.path),
@@ -213,7 +205,7 @@ let seeded = 0;
 /** An open batch in a copy of its own, so a project can hold several. */
 function openBatch(project: ProjectDto, title: string, fixes?: BatchId, head = 'aaa111'): BatchId {
   seeded += 1;
-  const copy = join(home.path, `copy-${String(seeded)}`);
+  const copy = join(skill.home, `copy-${String(seeded)}`);
   return daemon.state.write((ctx) => {
     const { id } = insertBatch(ctx, {
       projectId: project.id,
@@ -305,45 +297,41 @@ const Overview = z.object({
 });
 const Lookup = z.object({ project: z.object({ id: z.string() }).loose(), batch: Batch });
 
-async function overview(ref: string) {
-  const out = await cli('overview', ref);
-  expect(out.stderr).toBe('');
+async function overview(ref: string, run = read) {
+  const out = await run('overview', ref);
   // No path of this machine leaves in a snapshot.
-  expect(out.stdout).not.toContain(home.path);
-  return Overview.parse(JSON.parse(out.stdout));
+  expect(out).not.toContain(skill.home);
+  return Overview.parse(JSON.parse(out));
 }
 
-async function lookup(ref: string, id: string) {
-  const out = await cli('batch', ref, id);
-  expect(out.stderr).toBe('');
-  expect(out.stdout).not.toContain(home.path);
-  return Lookup.parse(JSON.parse(out.stdout)).batch;
+async function lookup(ref: string, id: string, run = read) {
+  const out = await run('batch', ref, id);
+  expect(out).not.toContain(skill.home);
+  return Lookup.parse(JSON.parse(out)).batch;
 }
 
 /** `status --json`, plain `status` and the overview's machine, which must tell the same story. */
-async function machineReads(project: string) {
-  const json = await cli('status', '--json');
-  expect(json.stderr).toBe('');
-  const plain = await cli('status');
-  expect(plain.stderr).toBe('');
-  const machine = Machine.parse(JSON.parse(json.stdout));
-  const inOverview = (await overview(project)).machine;
+async function machineReads(project: string, run = read) {
+  const json = await run('status', '--json');
+  const plain = await run('status');
+  const machine = Machine.parse(JSON.parse(json));
+  const inOverview = (await overview(project, run)).machine;
   expect(inOverview).toEqual(machine);
-  return { machine, plain: plain.stdout.trimEnd().split('\n') };
+  return { machine, plain: plain.trimEnd().split('\n') };
 }
 
 const NEXT_COMMIT = 'b'.repeat(40);
 
 /**
- * Restarts as a packaged app that watches its disk and load, with a newer build of main to stage. Time
+ * Starts as a packaged app that watches its disk and load, with a newer build of main to stage. Time
  * moves only when the case advances the clock, and nothing asks GitHub or installs.
  */
 async function startUpdatable() {
-  await daemon.stop();
   const clock = new ManualClock(new Date());
   const disk = { free: 500e9 };
   const installer: ScriptInstaller = {
-    stage: () => Promise.resolve({ ok: true, current: false, dir: home.path, commit: NEXT_COMMIT }),
+    stage: () =>
+      Promise.resolve({ ok: true, current: false, dir: skill.home, commit: NEXT_COMMIT }),
     // The install script quits the app, so it never ends while this daemon runs.
     apply: () => Promise.resolve({ ok: true, ended: new Promise<void>(() => undefined) }),
     stop: () => Promise.resolve(),
@@ -357,7 +345,7 @@ async function startUpdatable() {
     build: {
       commit: 'a'.repeat(40),
       repository: 'acme/10db',
-      releaseDir: home.path,
+      releaseDir: skill.home,
       updatable: true,
     },
     selfUpdate: {
@@ -393,7 +381,7 @@ describe('10db-task status, bundled, around an update of the app', () => {
       (await statusLines()).some((line) => line.kind === 'update_hold'),
     );
 
-    const waiting = await machineReads('alpha');
+    const waiting = await machineReads('alpha', bundled);
     const [waitLine] = (await statusLines()).filter((line) => line.kind === 'update_hold');
     expect(waitLine?.line).toContain('quiet moment');
     expect(waiting.machine).toEqual({
@@ -449,7 +437,6 @@ describe('10db-task status, bundled, around an update of the app', () => {
 
 describe('10db-task and the Inbox, over a check that a later run passed', () => {
   it('name only the failure that still stands, and drop it once it passes', async () => {
-    await daemon.stop();
     const gh = new RecordedGh();
     const oldJob = actionsJob('test-budget', 'WR_1', '151014570681', 'FAILURE', ['33:10', '34:01']);
     const newJob = actionsJob('test-budget', 'WR_2', '151014830205', 'SUCCESS', ['34:20', '34:58']);
@@ -518,11 +505,12 @@ describe('10db-task and the Inbox, over a check that a later run passed', () => 
 
 describe('10db-task overview and batch, bundled, against the real daemon', () => {
   it('snapshots one project and looks one batch up, never passing off a notice as a result', async () => {
+    await start();
     const alpha = await createProject('alpha');
     const beta = await createProject('beta');
     const empty = await createProject('empty');
 
-    const retried = await createTask(alpha, `Alpha retried ${home.path}/notes`);
+    const retried = await createTask(alpha, `Alpha retried ${skill.home}/notes`);
     const fixing = await createTask(alpha, 'Alpha CI repair');
     const waitingOnRead = await createTask(alpha, 'Alpha unread');
     const landed = await createTask(alpha, 'Alpha landed');
@@ -547,7 +535,7 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
       setBatchNotice(ctx, root, {
         key: 'ci',
         tone: 'info',
-        line: `CI passed\tper\nan old notice at ${home.path}/gate.log`,
+        line: `CI passed\tper\nan old notice at ${skill.home}/gate.log`,
         body: 'Not part of the snapshot.',
         record: 'SENTINEL-RECORD',
       });
@@ -561,7 +549,7 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
     const firstFix = shippedAs(openBatch(alpha, 'First fix', repaired), 6);
     const secondFix = shippedAs(openBatch(alpha, 'Second fix', repaired, 'bbb222'), 6);
     ran(landed, secondFix);
-    const redo = shipping(openBatch(alpha, `Redo ${home.path}/notes`));
+    const redo = shipping(openBatch(alpha, `Redo ${skill.home}/notes`));
     const redoRun = queue(retried, redo);
     const card = raise(alpha, 'Alpha\tneeds\nyou');
 
@@ -570,7 +558,7 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
     queue(betaTask, betaBatch);
     const betaCard = raise(beta, 'Beta needs you');
 
-    const snapshot = await overview('alpha');
+    const snapshot = await overview('alpha', bundled);
     expect(snapshot.project).toEqual({ id: alpha.id, name: 'alpha' });
     expect(snapshot.batches.map((b) => b.id).sort()).toEqual([root, fix, unread, redo].sort());
     expect(snapshot.runs.map((r) => r.taskId).sort()).toEqual([fixing, retried].sort());
@@ -601,7 +589,7 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
     expect(ofBeta.inbox.map((c) => c.id)).not.toContain(card);
     expect(await overview(empty.id)).toMatchObject({ runs: [], batches: [] });
 
-    const failed = await lookup('alpha', root);
+    const failed = await lookup('alpha', root, bundled);
     expect(failed).toMatchObject({
       title: 'Root\twith\ntabs',
       state: 'SHIPPED',
@@ -704,11 +692,10 @@ const BatchRuns = Lookup.extend({
   runs: z.array(z.object({ workstreamId: z.string(), state: z.string() }).loose()),
 });
 
-async function batchRuns(ref: string, id: string) {
-  const out = await cli('batch', ref, id, '--runs');
-  expect(out.stderr).toBe('');
-  expect(out.stdout).not.toContain(home.path);
-  return BatchRuns.parse(JSON.parse(out.stdout));
+async function batchRuns(ref: string, id: string, run = read) {
+  const out = await run('batch', ref, id, '--runs');
+  expect(out).not.toContain(skill.home);
+  return BatchRuns.parse(JSON.parse(out));
 }
 
 /** A run walked to Done, as a lane leaves one. */
@@ -736,11 +723,12 @@ describe('10db-task batch --runs, bundled, against the real daemon', () => {
   // or a bad request prints a list; why_new=project scoping of the skill's token (permissions, core);
   // no_claim=the reads are one snapshot of an open batch.
   it('lists one batch’s runs, old and recent, and no other batch’s', async () => {
+    await start();
     const alpha = await createProject('alpha');
     const beta = await createProject('beta');
 
     const followed = openBatch(alpha, 'Followed');
-    const old = await createTask(alpha, `Finished long ago ${home.path}/notes`);
+    const old = await createTask(alpha, `Finished long ago ${skill.home}/notes`);
     const oldRun = done(old, followed);
     finish(old);
     // Enough newer finished tasks to push that one out of the run list's recent history.
@@ -775,7 +763,7 @@ describe('10db-task batch --runs, bundled, against the real daemon', () => {
     expect(await listed(`?active=false&batchId=${mintId('Batch')}`)).toEqual([]);
     await expect(api.get('/workstreams?batchId=nope', Ids)).rejects.toThrow('400');
 
-    const read = await batchRuns('alpha', followed);
+    const read = await batchRuns('alpha', followed, bundled);
     expect(read.project.id).toBe(alpha.id);
     expect(read.limits).toContain('not one snapshot');
     expect(read.runs).toEqual([
@@ -852,12 +840,11 @@ const Wait = z.strictObject({
   notice: z.strictObject({ tone: z.string(), line: z.string().nullable() }).nullable(),
 });
 
-async function waitOf(id: string) {
-  const out = await cli('workstream', id, '--wait');
-  expect(out.stderr).toBe('');
+async function waitOf(id: string, run = read) {
+  const out = await run('workstream', id, '--wait');
   // No path of this machine, notice record or model leaves in the read; the shape has no title.
-  for (const secret of [home.path, 'SENTINEL', 'sonnet']) expect(out.stdout).not.toContain(secret);
-  return Wait.parse(JSON.parse(out.stdout));
+  for (const secret of [skill.home, 'SENTINEL', 'sonnet']) expect(out).not.toContain(secret);
+  return Wait.parse(JSON.parse(out));
 }
 
 describe('10db-task workstream --wait, bundled, against the real daemon', () => {
@@ -866,7 +853,6 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
   // none, or the read leaks a title, path or notice record; why_new=skill's token reading through the real
   // daemon (permissions, core); no_claim=a later read says the same.
   it('prints what the scheduler recorded, and nothing it did not', async () => {
-    await daemon.stop();
     await start({ tickMs: 50 });
     const alpha = await createProject('alpha');
     const task = (title: string, dependsOn: TaskId[] = [], project = alpha) =>
@@ -902,14 +888,14 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
       setWorkstreamNotice(ctx, busy, {
         key: 'wait',
         tone: 'info',
-        line: `Reading ${home.path}/gate.log`,
+        line: `Reading ${skill.home}/gate.log`,
         body: 'SENTINEL-BODY',
         record: 'SENTINEL-RECORD',
       }),
     );
     const noLane = insert(await task('no lane', [], beta), null);
 
-    const unstarted = await task(`unstarted in ${home.path}/notes`);
+    const unstarted = await task(`unstarted in ${skill.home}/notes`);
     const behindUnstarted = insert(await task('behind unstarted', [unstarted]), null);
     const broken = await task('broken');
     const brokenRun = insert(broken, null);
@@ -927,7 +913,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
       return true;
     });
 
-    expect(await waitOf(behindUnstarted)).toMatchObject({
+    expect(await waitOf(behindUnstarted, bundled)).toMatchObject({
       workstreamId: behindUnstarted,
       projectId: alpha.id,
       batchId: null,
@@ -1003,7 +989,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
     // A failed run whose build left an account of its work, read as a driver would after `workstream <id>`.
     const built = currentStep({ steps: [], stepIndex: 0, model: 'sonnet', effort: Effort.Medium });
     const report = {
-      summary: `Changed nothing.\nThe check is already in ${home.path}/notes.\nSee ~/My Notes/a.md`,
+      summary: `Changed nothing.\nThe check is already in ${skill.home}/notes.\nSee ~/My Notes/a.md`,
       sessionId: mintId('Session'),
       at: '2026-12-13T03:00:00.000Z',
       attempt: 1,
@@ -1017,7 +1003,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
     const implementation = async (id: string) => {
       const out = await cli('workstream', id, '--implementation');
       expect(out.stderr).toBe('');
-      for (const secret of [home.path, 'SENTINEL']) expect(out.stdout).not.toContain(secret);
+      for (const secret of [skill.home, 'SENTINEL']) expect(out.stdout).not.toContain(secret);
       return JSON.parse(out.stdout) as unknown;
     };
     expect(await implementation(brokenRun)).toStrictEqual({
@@ -1043,7 +1029,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
 
     // An approval of a diagnostic only, which the daemon records as any approval: only its summary says so.
     const approval = {
-      summary: `Approved as a diagnostic only: nothing is fixed. See ${home.path}/notes and ~/notes`,
+      summary: `Approved as a diagnostic only: nothing is fixed. See ${skill.home}/notes and ~/notes`,
       verdict: Verdict.Approve,
       sessionId: report.sessionId,
       at: '2026-12-13T04:00:00.000Z',
@@ -1064,7 +1050,7 @@ describe('10db-task workstream --wait, bundled, against the real daemon', () => 
     const note = async (id: string) => {
       const out = await cli('workstream', id, '--review-note');
       expect(out.stderr).toBe('');
-      for (const secret of [home.path, 'SENTINEL']) expect(out.stdout).not.toContain(secret);
+      for (const secret of [skill.home, 'SENTINEL']) expect(out.stdout).not.toContain(secret);
       return JSON.parse(out.stdout) as unknown;
     };
     expect(await note(behindBroken)).toStrictEqual({

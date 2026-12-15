@@ -1,10 +1,7 @@
-import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { buildAgentSkill } from '@10db/agent-skill';
 import {
   AGENT_SKILL_TOKEN_FILE,
   EventType,
@@ -39,11 +36,10 @@ import { z } from 'zod';
 import { AGENT_SKILL_REFUSAL } from '../src/api/agent-skill-access';
 import type { RunningDaemon } from '../src/daemon';
 import { freePort } from '../src/preview';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import type { apiClient } from './api-client';
+import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
 import { FakeCamera } from './fake-camera';
-import { createTempRepo, tempDir, type TempDir } from './fixtures';
+import { createTempRepo, tempDir } from './fixtures';
 
 // The 10db-task skill's `pictures <taskId>`: the bundled CLI, in a process of its own under a temp HOME, reads
 // one task's recorded pictures, stored verdict and outlook from a real daemon with a fake browser, and so does
@@ -57,45 +53,25 @@ const THEME: ScreenTheme = 'default';
 const VIEWPORT = { width: 1440, height: 900 };
 const PAGE_TIME = '2000-01-01T00:00:00.000Z';
 
-let home: TempDir;
-let shipped: TempDir;
-let repos: TempDir[];
+let skill: SkillFixture;
 let daemon: RunningDaemon;
 let api: ReturnType<typeof apiClient>;
 let cam: FakeCamera;
 let skillToken: string;
-let dataDir: string;
 
 beforeAll(async () => {
-  home = tempDir('pictures home');
-  shipped = tempDir('pictures skill');
-  repos = [];
+  skill = createSkillFixture('pictures');
   cam = new FakeCamera();
-  await buildAgentSkill(shipped.path);
-  dataDir = join(home.path, 'Library', 'Application Support', '10db');
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'warn',
-    caffeinate: () => null,
-    watch: false,
-    builderHome: home.path,
-    agentSkill: { kind: 'not_installable', reason: 'other_data_dir', shippedDir: shipped.path },
+  ({ daemon, api } = await skill.start({
     pictures: { kind: 'given', camera: cam, prepare: () => undefined },
-  });
-  api = apiClient(daemon.url, daemon.token);
-  skillToken = readFileSync(join(dataDir, AGENT_SKILL_TOKEN_FILE), 'utf8').trim();
+  }));
+  skillToken = readFileSync(join(skill.dataDir, AGENT_SKILL_TOKEN_FILE), 'utf8').trim();
 });
-afterAll(async () => {
-  await daemon.stop();
-  for (const dir of [home, shipped, ...repos]) dir.cleanup();
-});
+afterAll(() => skill.close());
 
 async function createProject(name: string, appUrl: string | null): Promise<ProjectDto> {
   const repo = createTempRepo();
-  repos.push(repo);
+  skill.repos.push(repo);
   const created = await api.post('/projects', ProjectDto, {
     name,
     repoPath: realpathSync(repo.path),
@@ -129,7 +105,7 @@ function screen(taskId: TaskId, kind: ScreenKind, pageTime: string | null = PAGE
       size: 1,
       width: 1440,
       height: 900,
-      storedPath: join(dataDir, `${PRIVATE}.png`),
+      storedPath: join(skill.dataDir, `${PRIVATE}.png`),
       keptSha: null,
       settled: true,
       pageTime,
@@ -211,26 +187,8 @@ function runWith(taskId: TaskId, answer: PageAnswer, routes: string[]): Workstre
   });
 }
 
-const Ran = z.object({ code: z.number(), stdout: z.string(), stderr: z.string() });
-
-/** The bundled CLI; never synchronous, which would stop the daemon in this process from answering. */
-async function cli(...args: string[]) {
-  return cliAt(home.path, ...args);
-}
-
-/** The bundled CLI under `homeDir`, whose app directory says which app it reads. */
-async function cliAt(homeDir: string, ...args: string[]) {
-  try {
-    const { stdout, stderr } = await promisify(execFile)(
-      process.execPath,
-      [join(shipped.path, 'tendb.mjs'), ...args],
-      { cwd: homeDir, env: { HOME: homeDir, PATH: process.env['PATH'] } },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    return Ran.parse(e);
-  }
-}
+const cli = (...args: string[]) => skill.cli(args);
+const cliAt = (homeDir: string, ...args: string[]) => skill.cli(args, homeDir);
 
 /** A GET with the skill's own token, as the CLI sends it. */
 async function asSkill(path: string) {

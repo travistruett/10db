@@ -159,6 +159,13 @@ notes go there, not here, and only what the root `AGENTS.md` asks a note for. Th
 
 ## Tests
 
+- Use `createSkillFixture` for bundled CLI tests that start an ordinary daemon. It gives each
+  fixture a private HOME and a migrated database. Keep first-run tests on an absent data directory.
+  Polls may use `runCommand` with the built version and the skill's own token. Keep a bundled read of
+  each command and its flags, along with refusals, discovery and checks after shutdown.
+- `testDir` lasts through a single test's teardown. Use `tempDir` with explicit cleanup for a suite
+  or a harness whose lifetime can span tests.
+
 - A delivery test starts from a named world in `test/delivery-worlds.ts`: `opened`, `committed` and `shipped`,
   each built through the real pipeline on a `createDeliveryHarness` from the world before it, and each checking it
   got there. The module also holds the helpers those tests share (`commitIn`, `pathOf`, `branchOf`, `checkoutOf`,

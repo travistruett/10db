@@ -1,8 +1,4 @@
-import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { buildAgentSkill } from '@10db/agent-skill';
 import {
   AcceptanceChoice,
   BatchState,
@@ -42,57 +38,24 @@ import {
   settleAgentOsCard,
 } from '../src/inbox';
 import { setDelegation } from '../src/inbox/delegation';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { createTempRepo, tempDir, type TempDir } from './fixtures';
+import type { apiClient } from './api-client';
+import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
+import { createTempRepo } from './fixtures';
 
 // Stands for whatever a card's detail holds that the skill has no business printing.
 const UNNAMED_DETAIL = 'SENTINEL-CARD-DETAIL';
 
-let home: TempDir;
-let shipped: TempDir;
-let repos: TempDir[];
+let skill: SkillFixture;
 let daemon: RunningDaemon;
 let api: ReturnType<typeof apiClient>;
 
 beforeEach(async () => {
-  home = tempDir('details home');
-  shipped = tempDir('details skill');
-  repos = [];
-  await buildAgentSkill(shipped.path);
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    // Where the CLI looks for daemon.json and its token under that HOME.
-    dataDir: join(home.path, 'Library', 'Application Support', '10db'),
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'warn',
-    caffeinate: () => null,
-    watch: false,
-    builderHome: home.path,
-    agentSkill: { kind: 'not_installable', reason: 'other_data_dir', shippedDir: shipped.path },
-  });
-  api = apiClient(daemon.url, daemon.token);
+  skill = createSkillFixture('details');
+  ({ daemon, api } = await skill.start());
 });
-afterEach(async () => {
-  await daemon.stop();
-  for (const dir of [home, shipped, ...repos]) dir.cleanup();
-});
+afterEach(() => skill.close());
 
-/** The bundled CLI in a process of its own; never synchronous, which would stop the daemon here. */
-async function cli(...args: string[]) {
-  try {
-    const { stdout, stderr } = await promisify(execFile)(
-      process.execPath,
-      [join(shipped.path, 'tendb.mjs'), ...args],
-      { cwd: home.path, env: { HOME: home.path, PATH: process.env['PATH'] } },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    return z.object({ code: z.number(), stdout: z.string(), stderr: z.string() }).parse(e);
-  }
-}
+const cli = (...args: string[]) => skill.cli(args);
 
 async function json(...args: string[]): Promise<unknown> {
   const ran = await cli(...args);
@@ -110,7 +73,7 @@ async function refused(...args: string[]): Promise<string> {
 
 async function createProject(name: string): Promise<ProjectDto> {
   const repo = createTempRepo();
-  repos.push(repo);
+  skill.repos.push(repo);
   return api.post('/projects', ProjectDto, {
     name,
     repoPath: realpathSync(repo.path),
@@ -430,7 +393,7 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
       { topicKey: 'demo.long', title: 'Long', statement: long, recorded: null },
     ];
     daemon.state.write((ctx) => {
-      settleAgentOsCard(ctx, home.path, rows);
+      settleAgentOsCard(ctx, skill.home, rows);
     });
     const [open] = await api.get('/inbox?state=OPEN', z.array(InboxItemDto));
     if (!open) throw new Error('the producer raised no card');

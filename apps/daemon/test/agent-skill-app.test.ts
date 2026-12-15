@@ -1,8 +1,6 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { buildAgentSkill } from '@10db/agent-skill';
 import {
   copySignInCommand,
   copyStartCommand,
@@ -17,10 +15,9 @@ import { setProjectFile } from '@10db/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { createTempRepoWithOrigin, isolatedGitEnv, tempDir, type TempDir } from './fixtures';
+import type { apiClient } from './api-client';
+import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
+import { createTempRepoWithOrigin, isolatedGitEnv } from './fixtures';
 
 // The 10db-task skill's `project <ref> --app`: the bundled CLI, in a process of its own under a temp HOME, reads
 // a real daemon's projects, one of them with a committed 10db.json.
@@ -32,39 +29,20 @@ const LOGIN = `echo ${PRIVATE} login`;
 const DROP = `echo ${PRIVATE} drop`;
 const APP = 'http://localhost:3000';
 
-let home: TempDir;
-let shipped: TempDir;
-let repos: { cleanup(): void }[];
+let skill: SkillFixture;
 let daemon: RunningDaemon;
 let api: ReturnType<typeof apiClient>;
 
 beforeAll(async () => {
-  home = tempDir('app view home');
-  shipped = tempDir('app view skill');
-  repos = [];
-  await buildAgentSkill(shipped.path);
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: join(home.path, 'Library', 'Application Support', '10db'),
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'warn',
-    caffeinate: () => null,
-    watch: false,
-    builderHome: home.path,
-    agentSkill: { kind: 'not_installable', reason: 'other_data_dir', shippedDir: shipped.path },
-  });
-  api = apiClient(daemon.url, daemon.token);
+  skill = createSkillFixture('app view');
+  ({ daemon, api } = await skill.start());
 });
-afterAll(async () => {
-  await daemon.stop();
-  for (const dir of [home, shipped, ...repos]) dir.cleanup();
-});
+afterAll(() => skill.close());
 
 /** A project over a repository whose origin holds `file` as its 10db.json, when one is given. */
 async function createProject(name: string, file?: string): Promise<ProjectDto> {
   const made = createTempRepoWithOrigin();
-  repos.push(made);
+  skill.repos.push(made);
   const repo = realpathSync(made.repo.path);
   if (file !== undefined) {
     writeFileSync(join(repo, '10db.json'), file);
@@ -130,19 +108,7 @@ const Output = z.strictObject({
   notes: z.array(z.string()),
 });
 
-/** The bundled CLI; never synchronous, which would stop the daemon in this process from answering. */
-async function cli(args: string[], homeDir = home.path) {
-  try {
-    const { stdout, stderr } = await promisify(execFile)(
-      process.execPath,
-      [join(shipped.path, 'tendb.mjs'), ...args],
-      { cwd: homeDir, env: { HOME: homeDir, PATH: process.env['PATH'] } },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    return z.object({ code: z.number(), stdout: z.string(), stderr: z.string() }).parse(e);
-  }
-}
+const cli = (args: string[], homeDir?: string) => skill.cli(args, homeDir);
 
 const projects = () => api.get('/projects', z.array(ProjectDto));
 
@@ -218,7 +184,7 @@ describe('10db-task project --app, bundled, against the real daemon', () => {
         teardown: noTeardown,
       },
     });
-    const guide = readFileSync(join(shipped.path, 'SKILL.md'), 'utf8');
+    const guide = readFileSync(join(skill.shipped, 'SKILL.md'), 'utf8');
     const example = /<!-- project --app example -->\s*```json\n([\s\S]*?)```/.exec(guide)?.[1];
     expect(Output.parse(JSON.parse(example ?? ''))).toEqual({
       ...folderOnly,
@@ -300,10 +266,10 @@ describe('10db-task project --app, bundled, against the real daemon', () => {
     ).toContain('gate');
 
     // Help and discovery need no app: this HOME has none.
-    const help = await cli(['help', 'project'], shipped.path);
+    const help = await cli(['help', 'project'], skill.shipped);
     expect(help).toMatchObject({ code: 0, stderr: '' });
     expect(help.stdout).toContain('project <projectId|name> [--app]');
-    const listed = await cli(['help', 'project', '--json'], shipped.path);
+    const listed = await cli(['help', 'project', '--json'], skill.shipped);
     expect(JSON.parse(listed.stdout)).toMatchObject({
       commands: [
         {
