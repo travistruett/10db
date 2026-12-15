@@ -1,6 +1,6 @@
 import { passingGateDurations, type DbReader } from '@10db/db';
 import type { ProjectId } from '@10db/contracts';
-import { medianDuration } from './gate-history';
+import { HISTORY_RUNS, medianDuration } from './gate-history';
 
 /** What a gate is expected to cost the machine, for deciding whether it may run beside another. */
 export interface GateCost {
@@ -28,9 +28,6 @@ export const HEAVY_GATE_SECONDS = 180;
  * cores, so a second gate is never started into the territory where the guard would hold new work.
  */
 export const ADMIT_LOAD_PER_CORE = 1;
-
-/** How many of a command's latest passing runs say how long it typically takes. */
-const HISTORY_RUNS = 10;
 
 /**
  * Whether `candidate` may start beside the gates in `running`. The first gate always runs. A later one

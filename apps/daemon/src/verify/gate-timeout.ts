@@ -1,11 +1,9 @@
 import { passingGateDurations, timedOutGateDeadline, type DbReader } from '@10db/db';
 import type { ProjectId } from '@10db/contracts';
-import { medianDuration } from './gate-history';
+import { HISTORY_RUNS, medianDuration } from './gate-history';
 
 /** The most a gate may be given however long its passes have taken. */
 export const GATE_TIMEOUT_CAP_MS = 120 * 60_000;
-/** How many of a command's latest passing runs say how long it typically takes. */
-const HISTORY_RUNS = 10;
 
 /** How much more room than the deadline it ran past a timed-out command gets. */
 const TIMED_OUT_FACTOR = 1.5;
