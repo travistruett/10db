@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/travistruett/10db/compare/v0.10.1...v0.10.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **daemon:** interrupt landing checks on shutdown ([#1689](https://github.com/travistruett/10db/issues/1689)) ([6f6aa1f](https://github.com/travistruett/10db/commit/6f6aa1f75ef71998e3ceba82a1cc7788d1cb32c4))
+
 ## [0.10.1](https://github.com/travistruett/10db/compare/v0.10.0...v0.10.1) (2026-12-15)
 
 
