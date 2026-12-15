@@ -1782,6 +1782,26 @@ const listedTask = and(
   isNull(schema.tasks.onboardingProjectId),
 );
 
+/** The visible tasks that hold their own complete Linear link, in Board order. */
+export function listOwnLinearTaskIds(db: DbReader, projectId: ProjectId): TaskId[] {
+  return db
+    .select({ id: schema.tasks.id })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        listedTask,
+        eq(schema.tasks.externalKind, ExternalKind.Linear),
+        isNotNull(schema.tasks.externalId),
+        isNotNull(schema.tasks.externalIssueId),
+        isNotNull(schema.tasks.externalUrl),
+      ),
+    )
+    .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
+    .all()
+    .map((row) => row.id);
+}
+
 export function listTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
   const inputs = rigorInputs(db, projectId);
   const rows = db
