@@ -33,7 +33,9 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   re-queues the runs seeded as running.
 - Listen on `127.0.0.1` only. The share listener is a second `127.0.0.1` port behind `tailscale serve`, tailnet only;
   `api/auth-matrix.ts` says which credential each route takes on each listener
-  (`decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`).
+  (`decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`). The preview listener is a third port
+  (default 4320) with its own app and no API route (`preview-listener/AGENTS.md`); never give it the API's app, whose
+  checks treat any listener that is not Share as Main.
 - A route, project field or judge decision that lets agents do more is named in `api/builder-only-settings.ts` in the
   same commit; only the builder's window or a paired device, sending the builder's answerer header, reaches it
   (`decisions/2026-12-03-settings-that-widen-what-agents-may-do-are-builder-only.md`).

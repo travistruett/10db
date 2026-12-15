@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { createSocketRegistry } from '../devices';
 import { createPreviewApp, PREVIEW_COOKIE } from './app';
+import { loginCookieLines } from './login-cookies';
 import { createPreviewSessions, type PreviewSession } from './sessions';
 
 const HOST = 'mac.tail1234.ts.net:4320';
@@ -181,5 +182,36 @@ describe('preview listener routes', () => {
       headers: { Cookie: cookie, Origin: 'https://evil.example' },
     });
     expect(wrongOrigin.status).toBe(403);
+  });
+});
+
+describe('dev login cookies', () => {
+  it('turns a kept sign-in into Secure cookies without a Domain, leaving out expired, malformed and reserved ones', () => {
+    const cookie = (over: Record<string, unknown>) => ({
+      name: 'sid',
+      value: 'abc',
+      domain: 'localhost',
+      path: '/',
+      expires: -1,
+      httpOnly: true,
+      secure: false,
+      sameSite: 'Lax' as const,
+      ...over,
+    });
+    const state = {
+      cookies: [
+        cookie({}),
+        cookie({ name: 'later', expires: 2_000 + 3600 }),
+        cookie({ name: 'gone', expires: 1_000 }),
+        cookie({ name: 'bad', value: 'a; Domain=evil' }),
+        cookie({ name: PREVIEW_COOKIE }),
+      ],
+      origins: [],
+    };
+    expect(loginCookieLines(state, 2_000_000, PREVIEW_COOKIE)).toEqual([
+      'sid=abc; Path=/; Secure; HttpOnly; SameSite=Lax',
+      'later=abc; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Lax',
+    ]);
+    expect(loginCookieLines(null, 0, PREVIEW_COOKIE)).toEqual([]);
   });
 });

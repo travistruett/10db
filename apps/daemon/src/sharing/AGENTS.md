@@ -30,6 +30,11 @@ Shares this Mac's daemon on the builder's tailnet through `tailscale serve`.
   (`blocked`); a start that fails for Tailscale or certificate reasons (`retry`) is tried again by the monitor, a held
   port is not, and the monitor only removes 10db's mapping while the listener is down. `set` refuses with
   `SharingRefusedError`, whose message is shown to the builder (task 10 maps it to 409).
+- **A second port serves the preview listener** (`sharing.previewPort`, default 4320). The share, the preview listener
+  and both mappings start, stop and fail together: Ready needs both, the `pages_shared` step is the second mapping's,
+  and a Funnel or TCP forward on the preview port blocks the share (`previewRefusal`, which also refuses the share
+  port, the main port and Funnel's ports). Stop and shutdown unserve both ports, then close the sockets, then both
+  listeners; an unserve that failed is owed for each port.
 - While sharing is on, the 60 s monitor publishes `sharing.changed` whenever the status it reads changes (its state
   or its steps), so a tick that finds the CLI gone publishes even when the state label stays `paused`. The bar's
   sharing icon refetches only on that event, or on Remote Access's 10 s poll, which fills the same query; a removed

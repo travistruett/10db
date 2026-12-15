@@ -70,4 +70,4 @@ export {
 } from './command-runs';
 export { firstRoutedPage } from './sign-in-check';
 export { signInBasis, signInRecordOf } from './sign-in-record';
-export { forgetCopyStorageState } from './storage-state';
+export { forgetCopyStorageState, readStorageState } from './storage-state';

@@ -2,14 +2,13 @@ import { randomBytes } from 'node:crypto';
 import type { ProjectId } from '@10db/contracts';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { getCookie } from 'hono/cookie';
 import {
   AuthVerdict,
   Credential,
   PREVIEW_ENTER_PATH,
   authorize,
   previewRouteClassOf,
-} from '../api/auth-matrix';
+} from '../api';
 import { Listener, type ListenerAllowlists } from '../listeners';
 import { SESSION_IDLE_MS, type PreviewSession, type PreviewSessions } from './sessions';
 
@@ -36,6 +35,16 @@ export interface PreviewAppDeps {
 
 interface PreviewEnv {
   Variables: { session: PreviewSession | null };
+}
+
+/** The value of one cookie in a request's `Cookie` header; undefined when it is not sent. */
+function sessionCookie(header: string | undefined): string | undefined {
+  if (header === undefined) return undefined;
+  for (const part of header.split(';')) {
+    const at = part.indexOf('=');
+    if (at > 0 && part.slice(0, at).trim() === PREVIEW_COOKIE) return part.slice(at + 1).trim();
+  }
+  return undefined;
 }
 
 const TICKET_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
@@ -66,7 +75,7 @@ export function createPreviewApp(deps: PreviewAppDeps): Hono<PreviewEnv> {
   app.use('*', async (c, next) => {
     // Only the session's cookie is read. A bearer, a device token or any header an API credential travels in is
     // not looked at, so none can reach a row of the matrix that passes.
-    const session = deps.sessions.find(getCookie(c, PREVIEW_COOKIE));
+    const session = deps.sessions.find(sessionCookie(c.req.header('cookie')));
     c.set('session', session);
     const route = previewRouteClassOf(c.req.method, c.req.path);
     const verdict = authorize(
@@ -90,7 +99,7 @@ export function createPreviewApp(deps: PreviewAppDeps): Hono<PreviewEnv> {
       return c.json({ error: 'unauthorized' }, 401);
     }
     // A session this browser held for another project ends here.
-    deps.sessions.end(getCookie(c, PREVIEW_COOKIE));
+    deps.sessions.end(sessionCookie(c.req.header('cookie')));
     const nonce = randomBytes(16).toString('base64');
     c.header('Clear-Site-Data', CLEAR_SITE_DATA);
     c.header('Cache-Control', 'no-store');
@@ -120,9 +129,10 @@ export function createPreviewApp(deps: PreviewAppDeps): Hono<PreviewEnv> {
       onError: (c) => c.json({ error: 'too_large' }, 413),
     }),
     async (c) => {
-      const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
-      const ticket = typeof form['ticket'] === 'string' ? form['ticket'] : '';
-      deps.sessions.end(getCookie(c, PREVIEW_COOKIE));
+      const form = await c.req.parseBody().catch(() => null);
+      const given = form?.['ticket'];
+      const ticket = typeof given === 'string' ? given : '';
+      deps.sessions.end(sessionCookie(c.req.header('cookie')));
       const entered = TICKET_SHAPE.test(ticket) ? deps.sessions.enter(ticket) : null;
       if (entered === null) return c.json({ error: 'unauthorized' }, 401);
       const headers = new Headers({
