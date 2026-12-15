@@ -4,7 +4,7 @@
   "include": [
     "vitest.config.ts",
     "vite.config.ts",
-    "tests/git-isolation.setup.ts",
+    "tests/git-isolation.*.ts",
     "tools/lint-plugin/*.ts"
   ]
 }

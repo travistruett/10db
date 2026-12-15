@@ -60,6 +60,8 @@ const VitestReport = z.object({
 /** The part of a vitest project config this file checks. */
 const ProjectTest = z.object({
   root: z.string().optional(),
+  isolate: z.boolean().default(true),
+  globalSetup: z.union([z.string(), z.array(z.string())]).default([]),
   setupFiles: z.union([z.string(), z.array(z.string())]).default([]),
 });
 const InlineProject = z.object({ test: ProjectTest });
@@ -80,16 +82,18 @@ function projectLabel(entry: string | InlineProject, index: number): string {
 
 const asList = (files: string | string[]): string[] => (Array.isArray(files) ? files : [files]);
 
-/** Setup files of an inline project, resolved like vitest: against its root, else the repo root. */
-function inlineProject(entry: InlineProject): { setupFiles: string[]; root: string } {
+/** Vitest resolves setup files against the project's root, relative to its config. */
+function projectFiles(entry: InlineProject, base: string) {
   return {
+    isolate: entry.test.isolate,
+    globalSetup: asList(entry.test.globalSetup),
     setupFiles: asList(entry.test.setupFiles),
-    root: resolve(repoRoot, entry.test.root ?? '.'),
+    root: resolve(base, entry.test.root ?? '.'),
   };
 }
 
 /** Loads the config a path entry names: the file itself, or the vitest config in the directory. */
-async function projectFromPath(entry: string): Promise<{ setupFiles: string[]; root: string }> {
+async function projectFromPath(entry: string) {
   if (/[*?{[]/.test(entry)) throw new Error(`${entry} is a glob; list each project`);
   const target = resolve(repoRoot, entry);
   const file = statSync(target).isDirectory()
@@ -99,10 +103,7 @@ async function projectFromPath(entry: string): Promise<{ setupFiles: string[]; r
     : target;
   if (file === undefined) throw new Error(`${entry} has no vitest config`);
   const config = ProjectConfigModule.parse(await import(file)).default;
-  return {
-    setupFiles: asList(config.test.setupFiles),
-    root: resolve(dirname(file), config.test.root ?? '.'),
-  };
+  return projectFiles(config, dirname(file));
 }
 
 describe('git hook variables', () => {
@@ -300,9 +301,14 @@ describe('the test process environment', () => {
   it.each(ROOT_PROJECTS.map((entry, index) => ({ label: projectLabel(entry, index), entry })))(
     'project $label runs the git isolation setup before its own',
     async ({ entry }) => {
-      const { setupFiles, root } =
-        typeof entry === 'string' ? await projectFromPath(entry) : inlineProject(entry);
+      const { setupFiles, root, isolate, globalSetup } =
+        typeof entry === 'string' ? await projectFromPath(entry) : projectFiles(entry, repoRoot);
       expect(setupFiles.map((file) => resolve(root, file))[0]).toBe(SETUP);
+      if (!isolate) {
+        expect(globalSetup.map((file) => resolve(root, file))).toContain(
+          resolve(repoRoot, 'tests/git-isolation.global.ts'),
+        );
+      }
     },
   );
 });
