@@ -8,7 +8,7 @@ import {
   type BandArmName,
   type WorkstreamStep,
 } from '@10db/contracts';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import { getAppSetting, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
@@ -48,10 +48,19 @@ const isArm = (arm: string | null): arm is BandArmName =>
 /**
  * The workstreams that ended `DONE` on a trial arm, outside Workbench passes, with their steps and what
  * their sessions spent. Rows are as stored: the weights and the verdict reading belong to the caller.
+ *
+ * Only tasks made since the trial began count. Every task before it ran `control`, and counting those would
+ * spend the looks on the control alone, so the trial begins at the first workstream drawn onto `a` or `c`.
  */
 export function listFinishedBandTasks(db: DbReader): FinishedBandTask[] {
   const w = schema.workstreams;
   const s = schema.sessions;
+  const began = db
+    .select({ at: sql<string | null>`min(${w.createdAt})` })
+    .from(w)
+    .where(inArray(w.handoffArm, [HandoffArm.A, HandoffArm.C]))
+    .get()?.at;
+  if (began === null || began === undefined) return [];
   const rows = db
     .select({ id: w.id, arm: w.handoffArm, steps: w.steps })
     .from(w)
@@ -60,6 +69,7 @@ export function listFinishedBandTasks(db: DbReader): FinishedBandTask[] {
       and(
         eq(w.state, WorkstreamState.Done),
         inArray(w.handoffArm, [HandoffArm.Control, HandoffArm.A, HandoffArm.C]),
+        gte(w.createdAt, began),
         isNull(schema.batches.passId),
       ),
     )

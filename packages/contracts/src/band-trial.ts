@@ -181,6 +181,7 @@ export function advanceBandTrial(
     looks[arm] = reached;
     if (showsHarm(evidence[arm], evidence.control)) harmed.add(arm);
     else if (
+      !harmed.has(arm) &&
       isNonInferior(evidence[arm], evidence.control) &&
       cheaperThanControl(evidence[arm], evidence.control, rng) >= DECLARE_CONFIDENCE
     )

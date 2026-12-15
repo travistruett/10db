@@ -154,7 +154,8 @@ The weights start equal. The daemon reviews the trial at start-up and every 7 da
 app setting `handoff-band-trial`, so no migration is needed. Each comparison (`a` against `control`, `c` against
 `control`) has three fixed looks, when its combined crossing workstreams reach 200, 400 and 600. A crossing
 workstream is a finished task whose context crossed 200k, and its cost is the weighted tokens spent after that
-crossing. At a look the review resamples the evidence with a bootstrap and sets each weight to its Thompson share
+crossing. Only tasks made since the first one drawn onto `a` or `c` count, so the `control` tasks from before the
+trial never use up a look. At a look the review resamples the evidence with a bootstrap and sets each weight to its Thompson share
 of the resamples in which the arm is cheapest, with a floor of 10% for each live arm. An arm whose first-pass rate
 is worse than the control's by a one-sided 95% test drops to 5% of new tasks and stays there. An arm that is
 non-inferior to the control on first-pass rate (within 10 points) and cheaper in at least 97.5% of resamples is
