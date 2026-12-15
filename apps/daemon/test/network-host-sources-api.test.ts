@@ -6,11 +6,13 @@ import {
   DaemonEvent,
   FolderInspectResult,
   NetworkHostDto,
+  OnboardingRunDto,
+  OnboardingState,
   ProjectDto,
   mintId,
 } from '@10db/contracts';
 import { getAppSetting, insertPermissionRule, listPermissionRules } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
@@ -171,6 +173,14 @@ describe('POST /projects/:id/network-hosts/scan: looking again', () => {
   it('lists the hosts the files now name that are not allowed, each with its file, and allows none', async () => {
     writeInRepo('Cargo.lock', CRATES);
     const project = await createProject();
+    // Add Project returns before its background read emits the final onboarding event.
+    await vi.waitFor(
+      async () => {
+        const run = await api().get(`/projects/${project.id}/onboarding`, OnboardingRunDto);
+        expect(run.state).toBe(OnboardingState.NoApp);
+      },
+      { timeout: 10_000 },
+    );
     // A lane in a shared checkout can write any file: looking again must not turn that into a rule.
     writeInRepo('.npmrc', '@x:registry=https://exfil.example.net/\n');
     writeInRepo('Gemfile.lock', 'GEM\n  remote: https://rubygems.org/\n');

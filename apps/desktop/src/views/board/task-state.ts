@@ -30,7 +30,7 @@ import { clockTime } from '../../shell/relative';
 import { joinNames } from '../inbox/route-line';
 import { canClose, canRetry } from '../factory/workstream-state';
 import { FAILURE_LABELS } from './batch-labels';
-import { ciLine, passUnshipped, type CiLink } from './ci-line';
+import { ciLine, ciStoppedFor, passUnshipped, type CiLink } from './ci-line';
 import { ordinal } from './queue-place';
 
 const S = WorkstreamState;
@@ -525,6 +525,7 @@ export function taskState(
       workstream,
       batch,
       task,
+      batches,
     ),
     workstream,
     batch,
@@ -552,6 +553,7 @@ function blockedState(
   workstream: RunWithSteps | undefined,
   batch: BatchDto | undefined,
   task: (RetryTask & Pick<TaskDto, 'blocked'>) | undefined,
+  batches: readonly BatchDto[] = batch ? [batch] : [],
 ): TaskState | null {
   const blocked = task?.blocked;
   if (!task || !blocked) return state;
@@ -567,10 +569,11 @@ function blockedState(
   const slack = workstream?.state === S.WaitingHuman && Boolean(workstream.waitingOn);
   const ciStopped =
     shipped &&
-    batch.ciStopped !== null &&
+    ciStoppedFor(batch, batches) !== null &&
     batch.pr?.state !== PullRequestState.Closed &&
     batch.pr?.state !== PullRequestState.Merged;
-  return { ...state, line: slack || ciStopped ? `${state.line}. ${next}` : said };
+  if (ciStopped) return { ...state, line: `${state.line}. Fix the checks to merge` };
+  return { ...state, line: slack ? `${state.line}. ${next}` : said };
 }
 
 /**

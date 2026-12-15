@@ -1,15 +1,19 @@
 import {
   BatchState,
+  CiStopped,
+  FixBatchKind,
+  PullRequestChecks,
+  PullRequestState,
   TaskStatus,
   WorkstreamState as S,
   type BatchId,
   type TaskId,
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { insertBatch, transitionBatch } from './batches';
+import { insertBatch, patchBatch, recordPullRequestStatus, transitionBatch } from './batches';
 import { insertLocalCopy } from './local-copies';
 import type { Store } from './store';
-import { getTask, insertTask, listTasks, setTaskStatus } from './tasks';
+import { getTask, getTasks, insertTask, listTasks, setTaskStatus } from './tasks';
 import { createTestStore, seedProject } from './test-support';
 import { insertWorkstream, transitionWorkstream } from './workstreams';
 
@@ -90,5 +94,79 @@ describe('listTasks', () => {
     expect(few).toBeGreaterThan(0);
     for (let n = 0; n < 12; n++) finish(task(`More ${String(n)}`, [dependency]), null);
     expect(queries()).toBe(few);
+  });
+
+  it('shares a stopped original pull request with its shipped repair in every task read', () => {
+    // Value: protects=shipped CI repairs stay Blocked with their original pull request;
+    //   fails_when=a repair reads only its own empty ci_stopped; why_new=escaped bug;
+    //   no_claim=the pull request watcher recorded current CI jobs
+    const project = seedProject(store);
+    const task = store.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Repair the failed checks',
+        acceptanceCriteria: ['x'],
+        areas: ['api'],
+      }),
+    ).value;
+    const pullRequest = 'https://github.com/acme/widgets/pull/106';
+    const shippedBatch = (title: string, ciFixOf?: BatchId): BatchId =>
+      store.write((ctx) => {
+        const batch = insertBatch(ctx, {
+          projectId: project.id,
+          title,
+          baseBranch: 'main',
+          worktreePath: `/tmp/${title}`,
+          ...(ciFixOf === undefined
+            ? {}
+            : { ciFix: { of: ciFixOf, head: 'a'.repeat(40), kind: FixBatchKind.Ci } }),
+        });
+        transitionBatch(ctx, batch.id, { to: BatchState.Open });
+        transitionBatch(ctx, batch.id, { to: BatchState.Shipping });
+        transitionBatch(ctx, batch.id, { to: BatchState.Shipped, patch: { prUrl: pullRequest } });
+        recordPullRequestStatus(ctx, batch.id, {
+          state: PullRequestState.Open,
+          checks: PullRequestChecks.Failing,
+          failingChecks: [{ name: 'unit', url: `${pullRequest}/checks` }],
+          checkedAt: '2026-12-13T12:00:00.000Z',
+          unknownReason: null,
+        });
+        return batch.id;
+      }).value;
+    const root = shippedBatch('Original');
+    const repair = shippedBatch('Repair', root);
+    store.write((ctx) => patchBatch(ctx, root, { ciStopped: CiStopped.Limit }));
+    const run = store.write((ctx) => insertWorkstream(ctx, task.id, { batchId: repair, first }))
+      .value.id;
+    for (const to of [S.Starting, S.Running, S.Verifying, S.Done])
+      store.write((ctx) => transitionWorkstream(ctx, run, { to, fence: null }));
+    store.write((ctx) => {
+      setTaskStatus(ctx, task.id, TaskStatus.Done);
+    });
+
+    const assertBlocked = (read: ReturnType<typeof getTask>) => {
+      expect(read.boardStatus).toBe('blocked');
+      expect(read.blocked).toEqual({
+        why: 'CI still fails and 10db reached its fix limit',
+        next: 'Fix the failing checks on PR #106. This task moves to Done on merge',
+      });
+    };
+    assertBlocked(getTask(store.db, task.id));
+    const paged = getTasks(store.db, [task.id])[0];
+    const listed = listTasks(store.db, project.id).find((row) => row.id === task.id);
+    if (paged === undefined || listed === undefined)
+      throw new Error('The repair task was not read');
+    assertBlocked(paged);
+    assertBlocked(listed);
+
+    // The repair follows the root's current stop: lifting it returns In Review without changing the repair.
+    store.write((ctx) => patchBatch(ctx, root, { ciStopped: null }));
+    expect(getTask(store.db, task.id).boardStatus).toBe('in_review');
+
+    // A different pull request never borrows the root's stop.
+    store.write((ctx) => {
+      patchBatch(ctx, root, { ciStopped: CiStopped.Limit });
+      patchBatch(ctx, repair, { prUrl: 'https://github.com/acme/widgets/pull/107' });
+    });
+    expect(getTask(store.db, task.id).boardStatus).toBe('in_review');
   });
 });

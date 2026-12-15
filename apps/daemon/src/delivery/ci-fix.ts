@@ -269,6 +269,14 @@ export async function startCiFix(input: {
   });
   // A job that failed behind a required check is fixed under that check's name.
   const names = [...new Set(mine.map((job) => checkOf(job.check)))];
+  // Label the work with the failed jobs we actually gave the repair. Keep the required
+  // checks as its acceptance criteria even when their only job is to summarize a run.
+  const jobNames = [
+    ...new Set(
+      mine.filter(({ check }) => check.reportedBy !== undefined).map(({ check }) => check.name),
+    ),
+  ];
+  const label = jobNames.length ? `${jobNames.join(', ')} (${names.join(', ')})` : names.join(', ');
 
   const made = ctx.state.write((w) => {
     // Decided again on the rows the write sees, so a repeat of this round makes nothing twice.
@@ -286,7 +294,7 @@ export async function startCiFix(input: {
     );
     const landing: TaskLanding | undefined = rootTasks[0]?.landing;
     const task = insertTask(w, project.id, {
-      title: ciFixTitle(names.join(', '), current.title),
+      title: ciFixTitle(label, current.title),
       // The builder's note from Change the Task leads the task; this fix is the one that carries it.
       description: stored.note === null ? description : `${stored.note}\n\n${description}`,
       acceptanceCriteria: names.map(ciFixCriterion),

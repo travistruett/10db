@@ -84,7 +84,7 @@ const fixBatches = (root: BatchDto): BatchDto[] =>
 const stopCards = (): InboxItemDto[] =>
   h.cards().filter((c) => c.title.startsWith('CI still failing on'));
 const outOfMovesCards = (): InboxItemDto[] =>
-  h.cards().filter((c) => c.title.startsWith('Out of moves: CI failing on'));
+  h.cards().filter((c) => c.detail?.['outOfMoves'] !== undefined);
 /** Whether the root's tasks show that 10db will ask about the stop later. */
 const hasPendingNotice = (root: BatchDto): boolean =>
   getBatch(h.store.db, root.id).notices.some((n) => n.key === 'ci-out-of-moves');
@@ -173,6 +173,16 @@ describe('stopping after fixes that did not help', () => {
     expect(h.cards().filter((c) => c.title.includes('CI'))).toEqual([]);
     expect(hasPendingNotice(root)).toBe(true);
 
+    // The required check can summarize several jobs. A different workflow is not evidence for it.
+    const failedJob = (name: string, run: string) =>
+      ({
+        __typename: 'CheckRun',
+        name,
+        status: 'COMPLETED',
+        conclusion: 'FAILURE',
+        detailsUrl: `https://github.com/acme/widgets/actions/runs/${run}/job/81`,
+      }) as const;
+    h.gh.setChecks(root.prUrl ?? '', [failedJob('typecheck', '1'), failedJob('preview', '2')]);
     await roundAt(w, stop, 29);
     expect(outOfMovesCards()).toEqual([]);
 
@@ -181,7 +191,10 @@ describe('stopping after fixes that did not help', () => {
     expect(hasStopKey(root)).toBe(true);
     expect(hasPendingNotice(root)).toBe(false);
     expect(card.title).toContain('Alpha');
-    expect(card.title).toContain('build');
+    expect(card.title).toContain('typecheck');
+    expect(card.body).toContain('build');
+    expect(card.body).toContain('https://github.com/acme/widgets/actions/runs/1/job/81');
+    expect(card.body).not.toContain('preview');
     expect(card.body).toContain('https://github.com/acme/widgets/actions/runs/1/job/77');
     expect(card.body).toContain('2 fixes');
     expect(card.options.map((o) => o.label)).toEqual([

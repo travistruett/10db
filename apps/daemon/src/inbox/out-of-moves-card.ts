@@ -118,8 +118,8 @@ function options(input: {
           label: OutOfMovesChoice.Drop,
           description:
             input.batchId === null
-              ? "Cancels the task's run"
-              : 'Leaves this task out and ships the finished tasks; with none finished, cancels it and gives up the work',
+              ? 'Leaves the failed task on the Board. Use Close Task there to remove it.'
+              : 'Leaves this task on the Board and ships any finished tasks. With none finished, the batch ends. Use Close Task to remove the failed task.',
         },
       ];
     case OutOfMovesKind.Unproven:

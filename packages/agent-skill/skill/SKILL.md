@@ -339,6 +339,7 @@ instead of guessing.
       },
       "requiredChecks": {
         "state": "failing",
+        "prChecks": "failing",
         "head": "a1b2c3…",
         "failing": ["gate"],
         "pending": [],
@@ -395,7 +396,11 @@ instead of guessing.
   `pr.readFailedAt` (`unknownReason` says why): `pr.checkedAt` is null, and `pr.checks` and `pr.failing` are from
   an earlier read whose time is not kept, so say "passing when last read, time unknown; the latest read failed",
   never "passing as of" any time. `requiredChecks` has no time of its own and can be older than `pr.checkedAt`:
-  `head` is the commit it was read at, and a CI fix batch reads its root's (`readFromBatchId`). `pr: null` or
+  `head` is the commit it was read at, and a CI fix batch reads its root's (`readFromBatchId`).
+  `requiredChecks.state` covers the required jobs GitHub has reported so far. `requiredChecks.prChecks` is
+  the root pull request's overall check status, null for an unread or failed lookup. If it is `pending`,
+  report CI running even when the reported required jobs pass. Other jobs can still be waiting to start.
+  `pr: null` or
   `requiredChecks: null` means never read, not passing. `SHIPPED` means the pull request was opened, not that it
   passed or merged, and a `notices` line is a message, never a check result. For a live answer, ask GitHub
   (`gh pr checks <prUrl>`).

@@ -30,7 +30,14 @@ import {
   worktreeRemovalCommand,
   type CheckoutPlace,
 } from '../git';
-import { BaseCheckState, GhError, PrState, SIGN_IN_IN_SETTINGS, type BaseChecks } from '../github';
+import {
+  BaseCheckState,
+  checksOfRuns,
+  GhError,
+  PrState,
+  SIGN_IN_IN_SETTINGS,
+  type BaseChecks,
+} from '../github';
 import type { GateResult } from '../verify';
 import { batchCardFields } from './batch-card';
 import { maxCiFixes } from './ci-failure-action';
@@ -1527,7 +1534,7 @@ const fixesOf = (n: number): string => `${String(n)} ${n === 1 ? 'fix' : 'fixes'
 /** What a stop card says of why 10db stopped fixing; `note` is the cut's reason for `no_cut`. */
 const CI_STOP_REASON: Record<CiStopped, (fixes: number, note: string | null) => string> = {
   limit: (fixes) =>
-    `10db made ${fixesOf(fixes)} for this pull request and the checks still fail. It stops at ${String(maxCiFixes)} and starts no more.`,
+    `10db tried ${fixesOf(fixes)} on this pull request. Automatic fixes are paused while the checks still fail.`,
   no_change: (fixes) =>
     `The last fix changed nothing, so the cause may not be in the code (a flaky check, or the base branch). 10db ran ${fixesOf(fixes)} and starts no more.`,
   no_log: (fixes) =>
@@ -1736,6 +1743,16 @@ export const prCards = {
   ): Card => {
     const prUrl = root.prUrl ?? '(no pull request)';
     const link = failing[0]?.link ?? prUrl;
+    // A required job may only summarize a workflow. Show its failed siblings, but never
+    // count them as required or let the report change which checks the watcher repairs.
+    const runs = new Set(failing.flatMap((job) => (job.runId === null ? [] : [job.runId])));
+    const siblings = checksOfRuns(root.pr?.failingChecks ?? [], prUrl, runs).filter(
+      (check) => !failing.some((job) => job.name === check.name),
+    );
+    const names = (siblings.length ? siblings : failing).map((job) => job.name);
+    const summary = names.slice(0, 3).join(', ') || 'Required checks';
+    const rest = names.length > 3 ? ` and ${String(names.length - 3)} more` : '';
+    const title = `${summary}${rest} failed after ${fixesOf(fixes)} · ${root.title}`;
     const fields = outOfMovesFields({
       kind: OutOfMovesKind.Ci,
       more: maxCiFixes,
@@ -1751,13 +1768,20 @@ export const prCards = {
         when: "the pull request's CI passes or it ends (clearCiStop)",
       },
       decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-      brief: fields.brief,
-      title: `Out of moves: CI failing on ${root.title}: ${failing.map((job) => job.name).join(', ') || 'a required check'}`,
+      brief: {
+        ...fields.brief,
+        happened: clipText(title, 200),
+        did: [CI_STOP_REASON[reason](fixes, null)],
+        yours: 'Add a note for the next fix, let 10db try again, or close the pull request.',
+        ifLeft:
+          'The pull request stays open. This card clears if the checks pass or the pull request closes.',
+      },
+      title,
       body: [
-        link,
-        `Failing:\n${failing.map((c) => `- ${c.name}${c.link ? `: ${c.link}` : ' (no link)'}`).join('\n')}`,
+        ...siblings.map((c) => `- ${c.name} failed in the same workflow · ${c.url ?? prUrl}`),
+        ...failing.map((c) => `- Required check ${c.name} failed · ${c.link ?? prUrl}`),
         CI_STOP_REASON[reason](fixes, null),
-        `Pull request: ${prUrl}`,
+        `Pull request · ${prUrl}`,
       ].join('\n\n'),
       foldKey: prCardKey.ciStopped(root.id),
       options: fields.options,

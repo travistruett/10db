@@ -121,13 +121,18 @@ self.addEventListener('push', (event) => {
   const headline = payload && typeof payload.headline === 'string' ? payload.headline : '';
   const id = payload && typeof payload.inboxItemId === 'string' ? payload.inboxItemId : '';
   event.waitUntil(
-    self.registration.showNotification(KIND_TITLES[kind] ?? 'Something needs you', {
-      body: headline,
-      icon: '/app/icons/icon-192.png',
-      // One notification per card: a second push for the same card replaces the first.
-      tag: CARD_ID.test(id) ? id : 'tendb',
-      data: { id: CARD_ID.test(id) ? id : null },
-    }),
+    (async () => {
+      await self.registration.showNotification(KIND_TITLES[kind] ?? 'Something needs you', {
+        body: headline,
+        icon: '/app/icons/icon-192.png',
+        // One notification per card: a second push for the same card replaces the first.
+        tag: CARD_ID.test(id) ? id : 'tendb',
+        data: { id: CARD_ID.test(id) ? id : null },
+      });
+      for (const client of await self.clients.matchAll({ type: 'window' })) {
+        client.postMessage({ type: 'notification-shown' });
+      }
+    })(),
   );
 });
 

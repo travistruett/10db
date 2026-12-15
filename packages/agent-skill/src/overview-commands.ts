@@ -35,7 +35,8 @@ const LIMITS =
   '10db last read the pull request. When pr.state is unknown, the latest read failed at pr.readFailedAt: ' +
   'pr.checkedAt is null, and pr.checks and pr.failing are from an earlier read whose time is not kept. ' +
   'requiredChecks has no time of its own and can be older than pr.checkedAt; its head names the commit it ' +
-  'was read at. Only the latest reading of each is kept. A null means never read or not known, and a notice ' +
+  'was read at. A passing requiredChecks.state covers only reported required jobs. When requiredChecks.prChecks ' +
+  'is pending, CI is still running. Only the latest reading of each is kept. A null means never read or not known, and a notice ' +
   'is a message, never a check result.';
 
 /** What the runs of a batch can't say, added to `LIMITS`. */
@@ -99,6 +100,8 @@ function batchOf(batch: BatchStateView, batches: readonly BatchStateView[]) {
         ? null
         : {
             state: required.state,
+            prChecks:
+              root.pr?.state === PullRequestState.Unknown ? null : (root.pr?.checks ?? null),
             head: required.head ?? null,
             failing: names(required.failing),
             pending: names(required.pending),

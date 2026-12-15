@@ -631,7 +631,7 @@ describe('10db-task overview and batch, bundled, against the real daemon', () =>
     expect(JSON.stringify(failed)).not.toContain('SENTINEL');
     expect(await lookup(alpha.id, fix)).toMatchObject({
       ciFix: { of: root, head: 'aaa111' },
-      requiredChecks: { state: 'failing', readFromBatchId: root },
+      requiredChecks: { state: 'failing', prChecks: 'failing', readFromBatchId: root },
       fixes: [],
     });
     expect(await lookup('alpha', unread)).toMatchObject({

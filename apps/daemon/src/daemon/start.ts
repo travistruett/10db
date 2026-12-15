@@ -5577,6 +5577,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const stopPushSender = startPushSender({
     bus,
     state,
+    clock,
     keys: vapidKeys,
     log: logger.child({ component: 'push' }),
   });

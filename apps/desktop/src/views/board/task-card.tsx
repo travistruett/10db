@@ -281,14 +281,13 @@ export function TaskCard({
                 background: `var(--mantine-color-${line.color}-filled)`,
               }}
             />
-            {/* Two lines at most, so a long reason (a quoted question, a file path) can't take over the
-                card; the whole line is on hover and in the drawer. A path wraps anywhere rather than
-                running past the card's edge. */}
+            {/* Leave room for the failed jobs and the next action on a blocked pull request.
+                The full reason remains available on hover and in the drawer. */}
             <Tooltip label={line.detail ?? line.line} withArrow multiline maw={360} openDelay={300}>
               <Text
                 size="sm"
                 fw={waiting ? 600 : 400}
-                lineClamp={2}
+                lineClamp={task.blocked && line.link ? 3 : 2}
                 style={{ minWidth: 0, overflowWrap: 'anywhere' }}
               >
                 {line.line}

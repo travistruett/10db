@@ -288,7 +288,7 @@ describe('Start closes the window in which a placement can change', () => {
     expect(() => toCopy(a)).toThrow(ConflictError);
     expect(getTask(h.store.db, a.id).workspaceMode).toBe('shared');
     expect(() => h.starter.startBatch(h.project.id, { title: 'Again', taskIds: ids(a) })).toThrow(
-      /already running/,
+      /already queued/,
     );
     expect(listBatches(h.store.db).map((b) => b.id)).toEqual([batch.id]);
     release();
