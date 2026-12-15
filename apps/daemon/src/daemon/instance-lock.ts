@@ -53,13 +53,21 @@ interface LockIdentity {
 }
 
 function lockIdentity(path: string): LockIdentity | null {
+  let raw: string;
   try {
-    const pid = Number(readFileSync(path, 'utf8'));
-    if (!Number.isInteger(pid) || pid <= 0) return null;
+    raw = readFileSync(path, 'utf8');
+  } catch (error) {
+    if (hasCode(error, 'ENOENT')) return null;
+    throw error;
+  }
+  const pid = Number(raw);
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  try {
     const stat = statSync(path);
     return { pid, device: stat.dev, inode: stat.ino, modifiedAt: stat.mtimeMs };
-  } catch {
-    return null;
+  } catch (error) {
+    if (hasCode(error, 'ENOENT')) return null;
+    throw error;
   }
 }
 
@@ -217,7 +225,7 @@ async function settleHolder(
   holder: number,
   silenceMs: number,
   clock: Clock,
-  stillOwns: () => boolean,
+  signalIfOwned: () => boolean,
 ): Promise<void> {
   if (holder === process.pid) throw new AlreadyRunningError(holder);
   if (await gone(holder)) return;
@@ -249,8 +257,7 @@ async function settleHolder(
   if (startedMs > daemonStartedMs) return;
 
   try {
-    if (!stillOwns()) return;
-    process.kill(holder, 'SIGKILL');
+    if (!signalIfOwned()) return;
   } catch (error) {
     if (hasCode(error, 'ESRCH')) return;
     throw new AlreadyRunningError(holder);
@@ -274,6 +281,13 @@ export async function acquireInstanceLock(
   const silenceMs = options.silenceMs ?? HOLDER_SILENCE_MS;
   const clock = options.clock ?? systemClock;
   const path = join(dataDir, LOCK_FILE);
+  const claim = (): LockIdentity => {
+    rmSync(path, { force: true });
+    writeFileSync(path, String(process.pid), { flag: 'wx' });
+    const identity = lockIdentity(path);
+    if (identity === null) throw new Error(`Could not read the daemon lock at ${path}`);
+    return identity;
+  };
   const owned = (identity: LockIdentity): { release(): void } => {
     let released = false;
     return {
@@ -290,26 +304,20 @@ export async function acquireInstanceLock(
     const found = withLockExclusion(dataDir, options.nativeBinding, () => {
       const existing = lockIdentity(path);
       if (existing !== null) return { identity: existing, claimed: false };
-      rmSync(path, { force: true });
-      writeFileSync(path, String(process.pid), { flag: 'wx' });
-      const claimed = lockIdentity(path);
-      if (claimed === null) throw new Error(`Could not read the daemon lock at ${path}`);
-      return { identity: claimed, claimed: true };
+      return { identity: claim(), claimed: true };
     });
     if (found.claimed) return owned(found.identity);
     if (found.identity.pid === process.pid) throw new AlreadyRunningError(found.identity.pid);
-    const stillOwns = () =>
-      withLockExclusion(dataDir, options.nativeBinding, () =>
-        sameIdentity(lockIdentity(path), found.identity),
-      );
-    await settleHolder(dataDir, path, found.identity.pid, silenceMs, clock, stillOwns);
+    const signalIfOwned = () =>
+      withLockExclusion(dataDir, options.nativeBinding, () => {
+        if (!sameIdentity(lockIdentity(path), found.identity)) return false;
+        process.kill(found.identity.pid, 'SIGKILL');
+        return true;
+      });
+    await settleHolder(dataDir, path, found.identity.pid, silenceMs, clock, signalIfOwned);
     const claimed = withLockExclusion(dataDir, options.nativeBinding, () => {
       if (!sameIdentity(lockIdentity(path), found.identity)) return null;
-      rmSync(path, { force: true });
-      writeFileSync(path, String(process.pid), { flag: 'wx' });
-      const identity = lockIdentity(path);
-      if (identity === null) throw new Error(`Could not read the daemon lock at ${path}`);
-      return identity;
+      return claim();
     });
     if (claimed !== null) return owned(claimed);
   }
