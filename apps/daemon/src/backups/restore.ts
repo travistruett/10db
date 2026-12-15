@@ -278,6 +278,48 @@ function keptPath(backupsDir: string, name: string): string {
   return join(backupsDir, name);
 }
 
+/** A busy checkpoint leaves the files under SQLite's control. A damaged one can drop its WAL on close. */
+function checkpointOriginal(current: string, opts: SqliteOptions): void {
+  const sideCopies = new Map<string, string>();
+  const checkpointCopy = (suffix: string): string => `${current}.restore-checkpoint${suffix}`;
+  const sides = SIDE_FILES.slice(1);
+  try {
+    for (const suffix of sides) {
+      const source = `${current}${suffix}`;
+      if (!existsSync(source)) continue;
+      const copy = checkpointCopy(suffix);
+      copyFileSync(source, copy);
+      sideCopies.set(suffix, copy);
+    }
+    try {
+      // Startup owns the data directory already. If SQLite is still in use, leave the restore pending.
+      const db = new Database(current, {
+        ...sqliteOptions(opts),
+        fileMustExist: true,
+        timeout: 0,
+      });
+      try {
+        const [checkpoint] = CheckpointResult.parse(db.pragma('wal_checkpoint(TRUNCATE)'));
+        if (checkpoint === undefined || checkpoint.busy !== 0) throw new RestoreBusyError();
+      } finally {
+        db.close();
+      }
+    } catch (error) {
+      if (error instanceof RestoreBusyError || isSqliteBusy(error)) {
+        throw new InvalidError('10db cannot restore while the current database is busy');
+      }
+      // Keep the damaged original intact, including any side files SQLite removed on open or close.
+      for (const suffix of sides) {
+        const copy = sideCopies.get(suffix);
+        if (copy === undefined) rmSync(`${current}${suffix}`, { force: true });
+        else copyFileSync(copy, `${current}${suffix}`);
+      }
+    }
+  } finally {
+    for (const suffix of sides) rmSync(checkpointCopy(suffix), { force: true });
+  }
+}
+
 function prepareProgress(
   opts: SqliteOptions & {
     readonly dataDir: string;
@@ -286,54 +328,7 @@ function prepareProgress(
   },
 ): RestoreProgress {
   const current = join(opts.dataDir, DATABASE_FILE);
-  if (existsSync(current)) {
-    const sideCopies = new Map<string, string>();
-    const checkpointCopy = (suffix: string): string => `${current}.restore-checkpoint${suffix}`;
-    for (const suffix of SIDE_FILES.slice(1)) rmSync(checkpointCopy(suffix), { force: true });
-    try {
-      for (const suffix of SIDE_FILES.slice(1)) {
-        const source = `${current}${suffix}`;
-        if (!existsSync(source)) continue;
-        const copy = checkpointCopy(suffix);
-        copyFileSync(source, copy);
-        sideCopies.set(suffix, copy);
-      }
-    } catch (error) {
-      for (const suffix of SIDE_FILES.slice(1)) rmSync(checkpointCopy(suffix), { force: true });
-      throw error;
-    }
-    let db: Database.Database | null = null;
-    let checkpointError: unknown = null;
-    try {
-      db = new Database(
-        current,
-        opts.nativeBinding === undefined ? {} : { nativeBinding: opts.nativeBinding },
-      );
-      db.pragma('busy_timeout = 5000');
-      const [checkpoint] = CheckpointResult.parse(db.pragma('wal_checkpoint(TRUNCATE)'));
-      if (checkpoint === undefined || checkpoint.busy !== 0) throw new RestoreBusyError();
-    } catch (error) {
-      checkpointError = error;
-    } finally {
-      try {
-        db?.close();
-      } catch (error) {
-        checkpointError ??= error;
-      }
-    }
-    if (checkpointError !== null) {
-      for (const suffix of SIDE_FILES.slice(1)) {
-        const copy = sideCopies.get(suffix);
-        if (copy === undefined) rmSync(`${current}${suffix}`, { force: true });
-        else copyFileSync(copy, `${current}${suffix}`);
-      }
-    }
-    for (const copy of sideCopies.values()) rmSync(copy, { force: true });
-    if (checkpointError instanceof RestoreBusyError || isSqliteBusy(checkpointError)) {
-      throw new InvalidError('10db cannot restore while the current database is busy');
-    }
-    // A damaged original is still the rollback copy. Keep its complete file set unchanged.
-  }
+  if (existsSync(current)) checkpointOriginal(current, opts);
   const suffixes = MOVE_SUFFIXES.filter((suffix) => existsSync(`${current}${suffix}`));
   mkdirSync(opts.backupsDir, { recursive: true });
   const kept = suffixes.includes('')

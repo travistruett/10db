@@ -6,7 +6,9 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -225,6 +227,9 @@ describe('backups', () => {
     busyPending.$client.exec('CREATE TABLE replacement (value TEXT NOT NULL)');
     busyPending.$client.close();
 
+    // The reader still owns this WAL. Refusing a restore must not copy over it.
+    const wal = join(busyData, '10db.sqlite-wal');
+    utimesSync(wal, 1, 1);
     expect(() =>
       applyPendingRestore({
         dataDir: busyData,
@@ -234,8 +239,11 @@ describe('backups', () => {
     ).toThrow(/busy/);
     expect(existsSync(join(busyData, 'restore.pending.sqlite'))).toBe(true);
     expect(existsSync(join(busyData, 'restore.progress.json'))).toBe(false);
-    expect(existsSync(join(busyData, '10db.sqlite-wal'))).toBe(true);
+    expect(statSync(wal).mtimeMs).toBe(1000);
     reader.$client.exec('ROLLBACK');
+    expect(
+      reader.$client.prepare('SELECT value FROM original ORDER BY rowid').pluck().all(),
+    ).toEqual(['main', 'wal']);
     reader.$client.close();
   });
 });
