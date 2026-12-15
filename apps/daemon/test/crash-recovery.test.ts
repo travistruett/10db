@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   DaemonEvent,
@@ -64,6 +64,7 @@ const BOOK: FakeScriptBook = {
 
 let repo: TempDir;
 let data: TempDir;
+let temporary: TempDir;
 let child: ChildProcess | null = null;
 
 function launchDaemon(): ChildProcess {
@@ -72,8 +73,8 @@ function launchDaemon(): ChildProcess {
     env: {
       PATH: process.env['PATH'] ?? '',
       HOME: process.env['HOME'] ?? '',
-      // The test's own temp dir: a sandboxed run can write no other.
-      TMPDIR: tmpdir(),
+      // SIGKILL leaves mailboxes and any temporary Git index for the test to remove.
+      TMPDIR: temporary.path,
       // The child's git must not read the contributor's own config (hooks, signing, templates).
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
@@ -154,6 +155,7 @@ async function connect(daemon: ChildProcess) {
 beforeAll(() => {
   repo = createTempRepo();
   data = tempDir('crash');
+  temporary = tempDir('crash-temp');
   // The child fetches no catalogue, and a task has no model to run on without profiles: they are in its
   // database before it starts.
   const seeding = openDatabase(join(data.path, '10db.sqlite'));
@@ -162,10 +164,15 @@ beforeAll(() => {
   seeding.$client.close();
   writeFileSync(join(data.path, 'book.json'), JSON.stringify(BOOK));
 });
-afterAll(() => {
-  child?.kill('SIGKILL');
+afterAll(async () => {
+  if (child?.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+    const exited = once(child, 'exit');
+    child.kill('SIGKILL');
+    await exited;
+  }
   repo.cleanup();
   data.cleanup();
+  temporary.cleanup();
 });
 
 describe('kill -9 mid-step', () => {
