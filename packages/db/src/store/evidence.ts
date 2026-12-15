@@ -1,4 +1,5 @@
 import {
+  BatchState,
   type AcceptanceDetail,
   type WatchpointDetail,
   type EvalCoverageDetail,
@@ -10,15 +11,20 @@ import {
   EvidenceKind,
   mintId,
   NotFoundError,
+  PullRequestState,
   EvidenceDto,
   type EvidenceId,
   type ProjectId,
   type TaskId,
   type TaskScreenId,
+  type BatchId,
   type WorkstreamId,
+  WorkstreamState,
 } from '@10db/contracts';
-import { and, asc, desc, eq, gte, inArray, like } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, like, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
+import { ofActiveProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 
 interface NewEvidenceBase {
@@ -93,6 +99,39 @@ function parseRow(row: { readonly id: string }): EvidenceDto {
   const parsed = EvidenceDto.safeParse(row);
   if (!parsed.success) throw new InvalidEvidenceRowError(row.id, parsed.error);
   return parsed.data;
+}
+
+/** Validates the newest landing row of each finished run in a recent merged root or shipped fix. */
+export function validateRecentMergedLandingEvidence(db: DbReader, sinceIso: string): void {
+  const roots = alias(schema.batches, 'evidence_landing_roots');
+  const rootId = sql<BatchId>`coalesce(${schema.batches.ciFixOf}, ${schema.batches.id})`;
+  const rows = db
+    .select({ evidence: schema.evidence, workstreamId: schema.workstreams.id })
+    .from(schema.evidence)
+    .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.evidence.workstreamId))
+    .innerJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .innerJoin(roots, eq(roots.id, rootId))
+    .where(
+      and(
+        eq(schema.evidence.kind, EvidenceKind.Landing),
+        eq(schema.workstreams.state, WorkstreamState.Done),
+        eq(schema.batches.state, BatchState.Shipped),
+        eq(schema.batches.projectId, roots.projectId),
+        eq(schema.batches.prUrl, roots.prUrl),
+        ofActiveProject(roots.projectId),
+        eq(roots.state, BatchState.Shipped),
+        gte(roots.updatedAt, sinceIso),
+        eq(roots.prState, PullRequestState.Merged),
+      ),
+    )
+    .orderBy(asc(schema.workstreams.id), desc(schema.evidence.id))
+    .all();
+  const seen = new Set<WorkstreamId>();
+  for (const row of rows) {
+    if (seen.has(row.workstreamId)) continue;
+    seen.add(row.workstreamId);
+    parseRow(row.evidence);
+  }
 }
 
 export function insertEvidence(ctx: WriteContext, input: NewEvidence): EvidenceDto {

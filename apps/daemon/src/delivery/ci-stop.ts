@@ -16,6 +16,7 @@ import {
   getAppSetting,
   getBatch,
   listBatches,
+  listFixBatches,
   listWorkstreams,
   patchBatch,
   setAppSetting,
@@ -32,7 +33,7 @@ import { ciNotices, NOTICE_KEY } from './notices';
 
 /** The fix batches made for a root batch's pull request, in any state. */
 export function fixesOf(db: DbReader, root: BatchDto): BatchDto[] {
-  return listBatches(db, { projectId: root.projectId }).filter((b) => b.ciFixOf === root.id);
+  return listFixBatches(db, root.id);
 }
 
 /** Those of them made to resolve a conflict with the base. */

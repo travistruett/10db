@@ -7,7 +7,9 @@ import {
   landingOf,
   listEventsAfter,
   listWorkstreams,
+  queryCount,
   readNightReportInputs,
+  recordPullRequestStatus,
   seedProject,
   setBatchNotice,
   transitionBatch,
@@ -18,6 +20,8 @@ import {
   FixBatchKind,
   LandingRoute,
   OWNED_MEASURE_NOTE,
+  PullRequestChecks,
+  PullRequestState,
   type BatchId,
   type ProjectId,
   type WorkstreamId,
@@ -34,6 +38,7 @@ import { raiseIn } from './context';
 import { createPrWatch, subscribePrWatch, type PrWatch } from './index';
 import { baseNotices } from './notices';
 import { measurementsOfRuns } from './pr-measurements';
+import { mergedAwaitingLanding } from './pr-landing';
 
 const INTERVAL = 120_000;
 
@@ -124,6 +129,105 @@ const round = async (w: PrWatch, ms = INTERVAL) => {
   clock.advance(ms);
   await w.idle();
 };
+
+it('prefilters merged history before checking the one root with an unlanded fix', () => {
+  // Value: protects=the pull request watch stays responsive with deep shipped history;
+  //   fails_when=every recent root is expanded before missing landing evidence is known;
+  //   why_new=escaped performance bug; no_claim=GitHub is reachable
+  setup();
+  const root = shipped(h.project.id, 'Landing root');
+  const fix = h.state.write((ctx) => {
+    const made = insertBatch(ctx, {
+      projectId: h.project.id,
+      title: 'Landing fix',
+      baseBranch: 'main',
+      worktreePath: '/fixture/landing-fix',
+      ciFix: { of: root.id, head: 'a'.repeat(40), kind: FixBatchKind.Ci },
+    });
+    transitionBatch(ctx, made.id, { to: 'OPEN' });
+    transitionBatch(ctx, made.id, { to: 'SHIPPING' });
+    return transitionBatch(ctx, made.id, {
+      to: 'SHIPPED',
+      patch: { repo: 'acme/widgets', prUrl: root.prUrl, branch: '10db/landing-fix' },
+    });
+  });
+  const task = h.addTask('Missing fix landing');
+  const run = h.state.write((ctx) =>
+    insertWorkstream(ctx, task.id, {
+      first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      batchId: fix.id,
+    }),
+  );
+  h.settle(run.id, 'DONE');
+  h.state.write((ctx) =>
+    recordPullRequestStatus(ctx, root.id, {
+      state: PullRequestState.Merged,
+      checks: PullRequestChecks.Passing,
+      failingChecks: [],
+      checkedAt: new Date().toISOString(),
+      unknownReason: null,
+    }),
+  );
+  for (let index = 0; index < 100; index++) {
+    const unrelated = shipped(h.project.id, `Unrelated ${String(index)}`);
+    h.state.write((ctx) =>
+      recordPullRequestStatus(ctx, unrelated.id, {
+        state: PullRequestState.Merged,
+        checks: PullRequestChecks.Passing,
+        failingChecks: [],
+        checkedAt: new Date().toISOString(),
+        unknownReason: null,
+      }),
+    );
+  }
+
+  const before = queryCount();
+  const awaiting = mergedAwaitingLanding(h.store.db, Date.now());
+  const statements = queryCount() - before;
+
+  expect(awaiting.map((batch) => batch.id)).toEqual([root.id, fix.id]);
+  expect(statements).toBeLessThan(40);
+});
+
+it('still diagnoses invalid landing evidence while prefiltering merged history', () => {
+  // Value: protects=corrupt landing proof is reported instead of silently treated as complete;
+  //   fails_when=the SQL prefilter skips an invalid stored landing row;
+  //   why_new=core evidence contract; no_claim=the landing itself is valid
+  setup();
+  const root = shipped(h.project.id, 'Invalid landing');
+  const task = h.addTask('Invalid proof task');
+  const run = h.state.write((ctx) =>
+    insertWorkstream(ctx, task.id, {
+      first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      batchId: root.id,
+    }),
+  );
+  h.settle(run.id, 'DONE');
+  h.state.write((ctx) =>
+    recordPullRequestStatus(ctx, root.id, {
+      state: PullRequestState.Merged,
+      checks: PullRequestChecks.Passing,
+      failingChecks: [],
+      checkedAt: new Date().toISOString(),
+      unknownReason: null,
+    }),
+  );
+  h.store.db.$client
+    .prepare(
+      'INSERT INTO evidence (id, workstream_id, kind, summary, commit_shas, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(
+      'ev_invalid_landing',
+      run.id,
+      EvidenceKind.Landing,
+      'invalid',
+      '[]',
+      '{}',
+      new Date().toISOString(),
+    );
+
+  expect(() => mergedAwaitingLanding(h.store.db, Date.now())).toThrow();
+});
 
 describe('the pull request watch', () => {
   it('polls on the clock: pending, then passing, shows a conflict after shipping once, then merged and no more polls', async () => {
