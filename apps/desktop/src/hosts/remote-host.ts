@@ -8,11 +8,6 @@ export function pinRemoteHost(host: HostRef | null): void {
   current = host;
 }
 
-/** The Mac this window shows when it is not this one, outside React; set once per load by resolveConnection. */
-export function remoteHost(): HostRef | null {
-  return current;
-}
-
 /** Whether the window outside React shows another Mac: the controls that only work on the Mac running 10db read it. */
 export function hostIsRemote(): boolean {
   return current !== null;

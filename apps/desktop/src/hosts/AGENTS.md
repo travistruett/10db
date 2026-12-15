@@ -39,7 +39,7 @@ the shell's list and Keychain, and the window's store of them.
   `HostUnpairedError` and `daemon_connection` is never called for it. Its first call of a load pins the selection;
   a later call that reads another reloads and never resolves, because the provider re-resolves on every failed
   health tick and a tick lands inside every switch.
-- Remote means `useRemoteHost()` (`useDaemon().connection.host`), or `remoteHost()` outside React. Never compare
+- Remote means `useRemoteHost()` (`useDaemon().connection.host`), or `hostIsRemote()` outside React. Never compare
   addresses.
 - A token lives only in the Keychain, the shell's memory and the window's memory: never a file, web storage, a URL,
   a log line or an error's text.
