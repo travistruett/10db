@@ -19,6 +19,12 @@ export function resolveMigrationsDir(): string {
   return existsSync(bundled) ? bundled : DB_MIGRATIONS_DIR;
 }
 
+/** Recovery instructions must be available even when the daemon cannot start. */
+export function resolveRestoreGuide(): string {
+  const folder = import.meta.filename.endsWith('.ts') ? '../../../docs' : '.';
+  return join(import.meta.dirname, folder, 'restoring-10db-from-a-backup.md');
+}
+
 /** The SQLite addon: an explicit path, else the bundle's own copy, else node_modules (source runs). */
 export function resolveSqliteBinding(env: DaemonEnv): string | undefined {
   if (env.TENDB_SQLITE_BINDING) return env.TENDB_SQLITE_BINDING;

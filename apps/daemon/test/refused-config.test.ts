@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -37,6 +37,9 @@ function run(extraEnv: Record<string, string>): Promise<{ code: number | null; s
       TENDB_DATA_DIR: data.path,
       TENDB_PORT: '0',
       TENDB_LOG_LEVEL: 'warn',
+      TENDB_MONITORS: 'off',
+      TENDB_JUDGE: 'off',
+      TENDB_BENCHMARKS: 'off',
       // A throwaway daemon never fetches models.dev.
       TENDB_CATALOGUE: 'off',
       // It never messages a real person.
@@ -60,6 +63,22 @@ function run(extraEnv: Record<string, string>): Promise<{ code: number | null; s
     });
   });
 }
+
+it('stops the supervisor on a split restore and leaves the data folder available for retry', async () => {
+  const backup = '10db-pre-restore-20261214T010203-2.sqlite-wal';
+  mkdirSync(join(data.path, 'backups'));
+  writeFileSync(join(data.path, 'backups', backup), Buffer.alloc(4096));
+  writeFileSync(join(data.path, '10db.sqlite'), 'original');
+  writeFileSync(join(data.path, 'restore.pending.sqlite'), 'pending');
+
+  const { code, stderr } = await run({});
+  expect(code).toBe(EXIT_REFUSED_CONFIG);
+  expect(stderr.trim().split('\n')).toHaveLength(1);
+  expect(stderr).toContain(backup);
+  expect(stderr).toContain(resolve(DAEMON_DIR, '../../docs/restoring-10db-from-a-backup.md'));
+  expect(existsSync(join(data.path, 'daemon.lock'))).toBe(false);
+  expect(existsSync(join(data.path, 'restore.pending.sqlite'))).toBe(true);
+});
 
 describe('a worktree root the daemon refuses', () => {
   it.each<{ name: string; root: () => string }>([

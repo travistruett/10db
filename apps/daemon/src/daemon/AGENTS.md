@@ -1,5 +1,8 @@
 # apps/daemon/src/daemon
 
+- On restore refusal, release the lock and await the log's close before exiting. Flushing a log that
+  has yet to open can replace exit 4 with a crash and send the shell into a restart loop.
+
 - The hourly landing sweep shares one set of recent runs between settlement and the Linear reread.
   Stop scheduling first, then let the runner end outstanding work before waiting for `idle()`.
   A send already closing a Slack thread can return to the store, so drain it before closing SQLite.

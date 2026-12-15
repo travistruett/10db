@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { SystemCheckDto } from '@10db/contracts';
 import { SchemaMismatchError } from '@10db/db';
+import { RestoreRefused } from './backups';
 import { CATALOGUE_SNAPSHOT_FILE } from './catalogue';
 import { systemClock } from './clock';
 import {
@@ -41,6 +42,7 @@ import {
   resolveDataDir,
   resolveHarnessDir,
   resolveMigrationsDir,
+  resolveRestoreGuide,
   resolveServedAppDir,
   resolveSqliteBinding,
 } from './paths';
@@ -97,8 +99,12 @@ process.on('uncaughtException', (error) => {
 // The shell's supervisor stops on 4 instead of restarting into configuration a restart can't fix.
 const EXIT_REFUSED_CONFIG = 4;
 
-function refuse(error: EnvError | WorktreeRootError): never {
-  console.error(error.message);
+function refuse(error: EnvError | WorktreeRootError | RestoreRefused): never {
+  const help =
+    error instanceof RestoreRefused
+      ? ` Quit 10db and see “An interrupted restore” in ${resolveRestoreGuide()}.`
+      : '';
+  console.error(error.message + help);
   process.exit(EXIT_REFUSED_CONFIG);
 }
 
@@ -332,6 +338,6 @@ try {
     console.error(error.message);
     process.exit(3);
   }
-  if (error instanceof WorktreeRootError) refuse(error);
+  if (error instanceof WorktreeRootError || error instanceof RestoreRefused) refuse(error);
   throw error;
 }

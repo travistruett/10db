@@ -9,6 +9,7 @@ import { build } from 'esbuild';
 import { z } from 'zod';
 
 const root = resolve(import.meta.dirname, '..');
+const restoreGuide = 'restoring-10db-from-a-backup.md';
 const outDir = resolve(process.argv[2] ?? resolve(root, 'dist'));
 // Only the bundle's own outputs are removed: the directory is a CLI argument and may hold other files.
 for (const name of [
@@ -30,6 +31,7 @@ for (const name of [
   'build-info.json',
   'release',
   'catalogue-snapshot.json',
+  restoreGuide,
   'node_modules',
 ]) {
   rmSync(resolve(outDir, name), { recursive: true, force: true });
@@ -123,6 +125,7 @@ const snapshot = z
   .parse(process.env['TENDB_RELEASE_CATALOGUE_SNAPSHOT']);
 if (snapshot !== undefined) cpSync(snapshot, resolve(outDir, 'catalogue-snapshot.json'));
 cpSync(DB_MIGRATIONS_DIR, resolve(outDir, 'drizzle'), { recursive: true });
+cpSync(resolve(root, '../../docs', restoreGuide), resolve(outDir, restoreGuide));
 cpSync(HARNESS_PLUGIN_DIR, resolve(outDir, 'harness'), { recursive: true });
 // The served app the share listener serves at /app/ (apps/desktop, `vite build --mode app`). A build without it
 // serves none: the daemon answers 404 there.

@@ -9,7 +9,7 @@ import { backupDatabase } from './database-copy';
 export { pruneBackups } from './backup-files';
 export { backupDatabase } from './database-copy';
 export { exportDatabase } from './export';
-export { applyPendingRestore, stageRestore } from './restore';
+export { applyPendingRestore, RestoreRefused, stageRestore } from './restore';
 export { createOffsiteBackup, type OffsiteAlert, type OffsiteBackup } from './offsite';
 
 const Journal = z.object({ entries: z.array(z.unknown()) });

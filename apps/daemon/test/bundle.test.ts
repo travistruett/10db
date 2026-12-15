@@ -31,6 +31,10 @@ describe('the bundled daemon', () => {
     const appDir = join(work.path, 'app');
     cpSync(join(work.path, 'dist'), appDir, { recursive: true });
     expect(existsSync(join(appDir, 'better_sqlite3.node'))).toBe(true);
+    const guide = 'restoring-10db-from-a-backup.md';
+    expect(readFileSync(join(appDir, guide), 'utf8')).toBe(
+      readFileSync(resolve(daemonRoot, '../../docs', guide), 'utf8'),
+    );
     const dataDir = join(work.path, '10db data');
     let stderr = '';
     const child = spawn(process.execPath, [join(appDir, 'daemon.mjs')], {
