@@ -89,7 +89,7 @@ interface Node {
   readonly dependsOn: readonly string[];
 }
 
-function goalBrief(goal: PlanGoal): GoalBrief {
+export function goalBrief(goal: PlanGoal): GoalBrief {
   return {
     title: goal.title,
     objective: goal.objective,
@@ -104,6 +104,7 @@ function goalBrief(goal: PlanGoal): GoalBrief {
       criteria: t.criteria,
       areas: t.areas,
       depends_on: t.depends_on,
+      ...(t.external === undefined ? {} : { external: t.external }),
     })),
   };
 }
