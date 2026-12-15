@@ -421,6 +421,16 @@ describe('judge.ready', () => {
     await Promise.resolve();
     clock.advance(4_000);
     expect(await pending).toBe(false);
+    // A stop during readiness must finish without advancing to the timeout.
+    const stop = new AbortController();
+    const interrupted = build().ready('crosses_limit', {}, stop.signal);
+    expect(clock.pendingTimers()).toBe(1);
+    stop.abort();
+    const result = await Promise.race([
+      interrupted,
+      new Promise((resolve) => setImmediate(resolve)),
+    ]);
+    expect(result).toBe(false);
     expect(logged()).toEqual([]);
     expect(clock.pendingTimers()).toBe(0);
   });

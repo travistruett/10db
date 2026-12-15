@@ -8,6 +8,7 @@ import {
   tempDir,
   TEST_REPO_CONFIG,
   type TempDir,
+  waitFor,
 } from '../../test/fixtures';
 import { gitWrapper } from '../../test/git-wrapper';
 import { createGit, GitTrustError } from './index';
@@ -53,6 +54,24 @@ function replaceGitDir(): void {
 }
 
 describe('a git operation', () => {
+  it('interrupts an in-flight checkout probe on stop without cancelling other reads', async () => {
+    const delayed = gitWrapper(
+      `case " $* " in *" --verify "*) echo started > '${log}'; exec sleep 5;; esac\nexec "$GIT" "$@"`,
+    );
+    try {
+      const git = createGit({ bin: join(delayed.path.split(':')[0] ?? '', 'git') });
+      const stop = new AbortController();
+      const pending = git.operation(() => git.hasCommit(repo.path, '1'.repeat(40)), stop.signal);
+      await waitFor(() => readFileSync(log, 'utf8').includes('started'));
+      const other = git.currentBranch(repo.path);
+      stop.abort(new Error('daemon stopping'));
+      await expect(pending).rejects.toBe(stop.signal.reason);
+      expect(await other).toBe('main');
+    } finally {
+      delayed.cleanup();
+    }
+  });
+
   it('reads the git dirs once for every call in it and per checkout, nesting into the one around it, until its function settles', async () => {
     const git = createGit({ bin: bin() });
     await git.head(repo.path);

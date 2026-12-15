@@ -1,5 +1,7 @@
 # apps/daemon/src/judge
 
+- A caller can stop `ready` during an account read. It returns false and cancels its timeout. The landing sweep uses this during shutdown.
+
 - `TENDB_JUDGE=off` keeps a daemon from reading any OpenRouter account's key and from calling OpenRouter (`judgeOff` in
   `daemonOptionsFromEnv`; every decision then keeps today's rule), and keeps the OpenRouter sync (`benchmarks/openrouter-sync.ts`) from running. Only the installed app's daemon asks models;
   the e2e web server, the live acceptance daemon and `scripts/dev.sh` set it, and
