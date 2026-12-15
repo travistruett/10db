@@ -4,6 +4,7 @@ import {
   canTransition,
   ConflictError,
   EventType,
+  drawArm,
   EvidenceKind,
   HandoffArm,
   LANE_STATES,
@@ -56,6 +57,7 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
+import { getBandTrial } from './band-trial';
 import { getBoardColumn } from './board-columns';
 import { recordLaneTime } from './lane-times';
 import { projectLoop } from './linear-loop';
@@ -579,10 +581,13 @@ export function insertWorkstream(
     notice: null,
     selfStarted: opts.selfStarted ?? false,
     autoRerun: false,
-    // A project that has tuned nothing runs the control band; its sessions' windows decide whether
-    // they can, and mark the row `percent` when one can't.
+    // A project that has tuned nothing runs a band, drawn at random under the trial's weights; its
+    // sessions' windows decide whether they can, and mark the row `percent` when one can't. A pass
+    // task is no part of the trial, so it keeps the control band.
     handoffArm: learnsBand(project)
-      ? HandoffArm.Control
+      ? pass
+        ? HandoffArm.Control
+        : drawArm(getBandTrial(ctx.tx).weights, Math.random())
       : percentPairArm(project.handoffPct, project.nudgePct),
     loop: projectLoop(ctx.tx, project.id) !== null,
     pulledAt: opts.pulled === true ? ctx.now : null,
