@@ -9,7 +9,7 @@ import {
 import { z } from 'zod';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { remoteHost } from '../hosts/remote-host';
+import { hostIsRemote } from '../hosts/remote-host';
 import { isTauri } from './tauri';
 
 // Pick on Page spec §2, §5: the main window's side of the Preview window. It opens the preview with the
@@ -29,7 +29,7 @@ export interface PreviewTarget {
 }
 
 /** Whether this window can open a Preview: only the desktop app has one, and only on This Mac, where the app runs. */
-export const previewAvailable = (): boolean => isTauri() && remoteHost() === null;
+export const previewAvailable = (): boolean => isTauri() && !hostIsRemote();
 
 // The task each project's Preview window was last opened for, as this window knows it. A Preview outlives a
 // webview reload, so this lives in the window's session storage.

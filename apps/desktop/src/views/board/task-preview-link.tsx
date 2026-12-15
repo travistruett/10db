@@ -11,6 +11,7 @@ import {
 import { Anchor, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { notifications } from '@mantine/notifications';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { openPreview, previewAvailable } from '../../desktop/preview';
 import { openAppPageLater } from '../../desktop/tauri';
 import { useProjects } from '../../daemon/queries';
@@ -64,6 +65,7 @@ export function useTryIt(
   const preview = useTaskPreview(taskId);
   const open = useOpenTaskPreview();
   const projects = useProjects();
+  const host = useRemoteHost();
   const [ask, setAsk] = useState<AppBudgetAsk | null>(null);
   const state = preview.data?.state;
   const page = preview.data?.page;
@@ -122,6 +124,19 @@ export function useTryIt(
   };
   const waiting = state === TaskPreviewState.Waiting;
   const expect = preview.data?.expect ?? null;
+  // The task's app runs on the host's loopback, which this window's browser can't reach.
+  if (host !== null)
+    return {
+      offered: taskId !== null && state !== undefined && state !== TaskPreviewState.None,
+      label: 'Try It',
+      disabled: true,
+      run: () => undefined,
+      ask: null,
+      busy: false,
+      dismissAsk: () => undefined,
+      cost: `This page runs on ${host.name}.`,
+      waiting: false,
+    };
   return {
     offered: taskId !== null && state !== undefined && state !== TaskPreviewState.None,
     label: open.isPending && !waiting ? 'Trying It…' : waiting ? 'Waiting for memory…' : 'Try It',

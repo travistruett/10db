@@ -2,7 +2,7 @@ import { PassLackKind, type PassLackDto, type PassStartDto } from '@10db/contrac
 import { Anchor, Text } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
-import { useRemoteHost } from '../../hosts/remote-host';
+import { useHostIsRemote } from '../../hosts/remote-host';
 import { GridLine } from '../../shell/line-grid';
 import { SettingsSectionKey } from '../settings/sections';
 
@@ -47,7 +47,7 @@ function lackLine(lack: PassLackDto): {
  */
 export function StartLines({ start }: StartLinesProps) {
   // A window showing another Mac has no Open in Browser, so a missing app address takes nothing from it.
-  const remote = useRemoteHost() !== null;
+  const remote = useHostIsRemote();
   const lacks = start.lacks
     .filter((lack) => !(remote && lack.kind === PassLackKind.NoAppUrl))
     .map((lack) => lackLine(lack));
