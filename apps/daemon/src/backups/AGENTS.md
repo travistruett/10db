@@ -22,8 +22,10 @@
 - A pending restore records its one rollback basename and original SQLite suffixes durably in
   `restore.progress.json` before moving any file. A restart resumes that exact move set; source and destination
   must be exclusive for every recorded suffix. A busy checkpoint stops with every file in place, while an
-  unopenable original is moved unchanged as the rollback copy. Never infer a destination for a split restore that
-  predates this progress record.
+  unopenable original is moved unchanged as the rollback copy; temporary side-file copies restore what a failed
+  SQLite open or checkpoint changed. The checkpoint uses a directly owned SQLite client, not `openDatabase`: it
+  must not switch journal mode, and every partly opened client closes. Never infer a destination for a split
+  restore that predates this progress record.
 - The off-Mac folder, last result, failure count and failing-copy card are cleared in both `export.ts` and
   `restore.ts`, because an export from an earlier build still carries them. The nightly off-Mac copy keeps them
   (`docs/architecture/decisions/2026-12-14-a-moved-database-brings-no-off-mac-backup-folder.md`).

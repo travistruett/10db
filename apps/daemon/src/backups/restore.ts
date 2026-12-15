@@ -23,6 +23,7 @@ import {
   schema,
   type TendbDatabase,
 } from '@10db/db';
+import Database from 'better-sqlite3';
 import { eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { makePrivate } from '../accounts';
@@ -286,20 +287,52 @@ function prepareProgress(
 ): RestoreProgress {
   const current = join(opts.dataDir, DATABASE_FILE);
   if (existsSync(current)) {
+    const sideCopies = new Map<string, string>();
+    const checkpointCopy = (suffix: string): string => `${current}.restore-checkpoint${suffix}`;
+    for (const suffix of SIDE_FILES.slice(1)) rmSync(checkpointCopy(suffix), { force: true });
     try {
-      const db = openDatabase(current, sqliteOptions(opts));
-      try {
-        const [checkpoint] = CheckpointResult.parse(db.$client.pragma('wal_checkpoint(TRUNCATE)'));
-        if (checkpoint === undefined || checkpoint.busy !== 0) throw new RestoreBusyError();
-      } finally {
-        db.$client.close();
+      for (const suffix of SIDE_FILES.slice(1)) {
+        const source = `${current}${suffix}`;
+        if (!existsSync(source)) continue;
+        const copy = checkpointCopy(suffix);
+        copyFileSync(source, copy);
+        sideCopies.set(suffix, copy);
       }
     } catch (error) {
-      if (error instanceof RestoreBusyError || isSqliteBusy(error)) {
-        throw new InvalidError('10db cannot restore while the current database is busy');
-      }
-      // A damaged original is still the rollback copy. Keep its complete file set unchanged.
+      for (const suffix of SIDE_FILES.slice(1)) rmSync(checkpointCopy(suffix), { force: true });
+      throw error;
     }
+    let db: Database.Database | null = null;
+    let checkpointError: unknown = null;
+    try {
+      db = new Database(
+        current,
+        opts.nativeBinding === undefined ? {} : { nativeBinding: opts.nativeBinding },
+      );
+      db.pragma('busy_timeout = 5000');
+      const [checkpoint] = CheckpointResult.parse(db.pragma('wal_checkpoint(TRUNCATE)'));
+      if (checkpoint === undefined || checkpoint.busy !== 0) throw new RestoreBusyError();
+    } catch (error) {
+      checkpointError = error;
+    } finally {
+      try {
+        db?.close();
+      } catch (error) {
+        checkpointError ??= error;
+      }
+    }
+    if (checkpointError !== null) {
+      for (const suffix of SIDE_FILES.slice(1)) {
+        const copy = sideCopies.get(suffix);
+        if (copy === undefined) rmSync(`${current}${suffix}`, { force: true });
+        else copyFileSync(copy, `${current}${suffix}`);
+      }
+    }
+    for (const copy of sideCopies.values()) rmSync(copy, { force: true });
+    if (checkpointError instanceof RestoreBusyError || isSqliteBusy(checkpointError)) {
+      throw new InvalidError('10db cannot restore while the current database is busy');
+    }
+    // A damaged original is still the rollback copy. Keep its complete file set unchanged.
   }
   const suffixes = MOVE_SUFFIXES.filter((suffix) => existsSync(`${current}${suffix}`));
   mkdirSync(opts.backupsDir, { recursive: true });
