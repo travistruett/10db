@@ -9,11 +9,11 @@ import {
   listAppSettings,
   listWorkstreamRows,
   openDatabase,
-  patchWorkstream,
   schema,
   setAppSetting,
   type TendbDatabase,
 } from '@10db/db';
+import { eq } from 'drizzle-orm';
 import { resolveMovedOffsiteBackupCard } from '../inbox';
 import { CLEAN_SHUTDOWN_KEY } from '../recovery';
 import { nextActionOnAnotherAccount, outstandingFixEvidence } from '../runner';
@@ -52,13 +52,17 @@ function makePortable(file: string, deps: ExportDeps): void {
       ctx.tx.update(schema.sessions).set({ providerSessionId: null }).run();
       ctx.tx.update(schema.conversations).set({ providerSessionId: null }).run();
       for (const row of listWorkstreamRows(ctx.tx, { states: Object.values(WorkstreamState) })) {
-        patchWorkstream(ctx, row.id, null, {
-          nextAction: nextActionOnAnotherAccount(
-            row.nextAction,
-            latestHandoffForStep(ctx.tx, row),
-            outstandingFixEvidence(ctx.tx, row),
-          ),
-        });
+        const nextAction = nextActionOnAnotherAccount(
+          row.nextAction,
+          latestHandoffForStep(ctx.tx, row),
+          outstandingFixEvidence(ctx.tx, row),
+        );
+        if (JSON.stringify(nextAction) === JSON.stringify(row.nextAction)) continue;
+        ctx.tx
+          .update(schema.workstreams)
+          .set({ nextAction })
+          .where(eq(schema.workstreams.id, row.id))
+          .run();
       }
       setAppSetting(ctx, CLEAN_SHUTDOWN_KEY, { at: ctx.now });
     });

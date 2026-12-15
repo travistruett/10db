@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTestStore, listTasks } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { failedRepoCheck, seedWorkstream, tempDir } from '../../test/fixtures';
+import { failedRepoCheck, seedWorkstream, testDir } from '../../test/fixtures';
 import type { GateResult } from '../verify';
 import { fileFlakyTests, flakyTitle, rerunFlaky, type FlakyTest } from './flaky-tests';
 
@@ -21,7 +21,7 @@ const TIMEOUT_LOG = [
 
 /** A checkout whose gate left `logs` in .gate/, and the tail 10db read from the gate. */
 function checkoutWith(logs: Record<string, string>): { checkout: string; tail: string } {
-  const checkout = tempDir('flaky-checkout').path;
+  const checkout = testDir('flaky-checkout');
   mkdirSync(join(checkout, '.gate'));
   for (const [name, text] of Object.entries(logs))
     writeFileSync(join(checkout, '.gate', `${name}.log`), text);
@@ -158,7 +158,7 @@ describe('rerunFlaky', () => {
       expect.soft(ran, `${name}: ran`).toBe(false);
     }
     const noStep = await rerunFlaky({
-      checkout: tempDir('flaky-checkout').path,
+      checkout: testDir('flaky-checkout'),
       output: 'broken\n',
       run: () => Promise.reject(new Error('must not run')),
     });

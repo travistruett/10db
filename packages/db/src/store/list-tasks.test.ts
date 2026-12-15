@@ -1,6 +1,7 @@
 import {
   BatchState,
   CiStopped,
+  ExternalKind,
   FixBatchKind,
   PullRequestChecks,
   PullRequestState,
@@ -13,7 +14,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { insertBatch, patchBatch, recordPullRequestStatus, transitionBatch } from './batches';
 import { insertLocalCopy } from './local-copies';
 import type { Store } from './store';
-import { getTask, getTasks, insertTask, listTasks, setTaskStatus } from './tasks';
+import {
+  getTask,
+  getTasks,
+  insertTask,
+  listOwnLinearTaskIds,
+  listTasks,
+  listTaskWindowPlaces,
+  readTaskWindow,
+  setTaskStatus,
+} from './tasks';
 import { createTestStore, seedProject } from './test-support';
 import { insertWorkstream, transitionWorkstream } from './workstreams';
 
@@ -27,6 +37,74 @@ afterEach(() => {
 const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
 
 describe('listTasks', () => {
+  it('reuses graph and latest-run facts while hydrating only selected Board tasks', () => {
+    // Value: protects=Board reads do not repeat whole-project graph and run queries;
+    //   fails_when=window ranking and task hydration rebuild the same facts;
+    //   why_new=escaped performance bug; no_claim=the HTTP transport is fast
+    const project = seedProject(store);
+    const tasks = Array.from(
+      { length: 80 },
+      (_, index) =>
+        store.write((ctx) =>
+          insertTask(ctx, project.id, {
+            title: `Task ${String(index)}`,
+            acceptanceCriteria: ['x'],
+            areas: ['api'],
+          }),
+        ).value,
+    );
+    const chosen = new Set(tasks.slice(-12).map((task) => task.id));
+
+    const separatePrepare = vi.spyOn(store.db.$client, 'prepare');
+    const separatePlaces = listTaskWindowPlaces(store.db, project.id);
+    const separateTasks = listTasks(store.db, project.id).filter((task) => chosen.has(task.id));
+    const separateQueries = separatePrepare.mock.calls.length;
+    separatePrepare.mockRestore();
+
+    const combinedPrepare = vi.spyOn(store.db.$client, 'prepare');
+    const combined = readTaskWindow(store.db, project.id);
+    const combinedTasks = combined.tasks(chosen);
+    const combinedQueries = combinedPrepare.mock.calls.length;
+    combinedPrepare.mockRestore();
+
+    expect(combined.places).toEqual(separatePlaces);
+    expect(combinedTasks).toEqual(separateTasks);
+    expect(combinedQueries).toBeLessThan(separateQueries);
+  });
+
+  it('projects only visible tasks with their own Linear link in Board order', () => {
+    // Value: protects=the daily Linear sweep reads only issues it can reconcile;
+    //   fails_when=unlinked or hidden tasks are expanded before link filtering;
+    //   why_new=escaped performance bug; no_claim=Linear accepted an update
+    const project = seedProject(store);
+    const add = (title: string, linked: boolean) =>
+      store.write((ctx) =>
+        insertTask(ctx, project.id, {
+          title,
+          acceptanceCriteria: ['x'],
+          areas: ['api'],
+          ...(linked
+            ? {
+                external: {
+                  kind: ExternalKind.Linear,
+                  id: `AMP-${title}`,
+                  issueId: `issue-${title}`,
+                  url: `https://linear.app/acme/issue/AMP-${title}`,
+                },
+              }
+            : {}),
+        }),
+      ).value;
+    const first = add('1', true);
+    for (let index = 0; index < 200; index++) add(`unlinked-${String(index)}`, false);
+    const second = add('2', true);
+
+    const prepare = vi.spyOn(store.db.$client, 'prepare');
+    expect(listOwnLinearTaskIds(store.db, project.id)).toEqual([first.id, second.id]);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    prepare.mockRestore();
+  });
+
   it('reads every task as getTask does, in a number of queries that does not grow with the tasks', () => {
     const project = seedProject(store);
     const task = (title: string, dependsOn: TaskId[] = []) =>

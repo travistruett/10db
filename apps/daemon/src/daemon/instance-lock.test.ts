@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -42,6 +42,35 @@ describe('acquireInstanceLock', () => {
     lock.release();
     const again = await acquireInstanceLock(dir.path);
     again.release();
+  });
+
+  it('gives a stale lock to one simultaneous contender and allows reacquisition after release', async () => {
+    const path = join(dir.path, 'daemon.lock');
+    writeFileSync(path, '999999');
+
+    const contenders = await Promise.allSettled([
+      acquireInstanceLock(dir.path),
+      acquireInstanceLock(dir.path),
+    ]);
+    const won = contenders.filter((result) => result.status === 'fulfilled');
+    const lost = contenders.filter((result) => result.status === 'rejected');
+
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect(readFileSync(path, 'utf8')).toBe(String(process.pid));
+    if (won[0]?.status !== 'fulfilled') throw new Error('no contender acquired the lock');
+    won[0].value.release();
+    const again = await acquireInstanceLock(dir.path);
+    again.release();
+  });
+
+  it('leaves a lock in place when its contents cannot be read', async () => {
+    const path = join(dir.path, 'daemon.lock');
+    writeFileSync(path, '999999');
+    chmodSync(path, 0);
+
+    await expect(acquireInstanceLock(dir.path)).rejects.toThrow();
+    expect(existsSync(path)).toBe(true);
   });
 
   // A crash before the server listened leaves a lock and no daemon.json; after a reboot its pid is another process's.

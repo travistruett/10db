@@ -1,55 +1,28 @@
-import { execFile } from 'node:child_process';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { buildAgentSkill } from '@10db/agent-skill';
 import { mintId, pageAreaRoutes, ProjectDto, TaskDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
 import { judgeReportedRoutes } from '../src/mcp/report-pages';
 import { pictureRoutes } from '../src/pictures/picture-routes';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { createTempRepo, tempDir, type TempDir } from './fixtures';
+import type { apiClient } from './api-client';
+import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
+import { createTempRepo } from './fixtures';
 
 const LOGIN = 'echo SENTINEL-LOGIN-COMMAND';
 
-let home: TempDir;
-let shipped: TempDir;
-let repos: TempDir[];
-let daemon: RunningDaemon;
+let skill: SkillFixture;
 let api: ReturnType<typeof apiClient>;
 
-// The CLI is the bundle an agent runs, in a process of its own, finding the daemon under a temp HOME.
 beforeEach(async () => {
-  home = tempDir('pages home');
-  shipped = tempDir('pages skill');
-  repos = [];
-  await buildAgentSkill(shipped.path);
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    // Where the CLI looks for daemon.json and its token under that HOME.
-    dataDir: join(home.path, 'Library', 'Application Support', '10db'),
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'warn',
-    caffeinate: () => null,
-    watch: false,
-    builderHome: home.path,
-    agentSkill: { kind: 'not_installable', reason: 'other_data_dir', shippedDir: shipped.path },
-  });
-  api = apiClient(daemon.url, daemon.token);
+  skill = createSkillFixture('pages');
+  ({ api } = await skill.start());
 });
-afterEach(async () => {
-  await daemon.stop();
-  for (const dir of [home, shipped, ...repos]) dir.cleanup();
-});
+afterEach(() => skill.close());
 
 async function createProject(name: string, areas: unknown[]): Promise<ProjectDto> {
   const repo = createTempRepo();
-  repos.push(repo);
+  skill.repos.push(repo);
   return api.post('/projects', ProjectDto, {
     name,
     repoPath: realpathSync(repo.path),
@@ -131,19 +104,7 @@ const Output = z.strictObject({
     .optional(),
 });
 
-/** The bundled CLI; never synchronous, which would stop the daemon in this process from answering. */
-async function cli(...args: string[]) {
-  try {
-    const { stdout, stderr } = await promisify(execFile)(
-      process.execPath,
-      [join(shipped.path, 'tendb.mjs'), 'pages', ...args],
-      { cwd: home.path, env: { HOME: home.path, PATH: process.env['PATH'] } },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    return z.object({ code: z.number(), stdout: z.string(), stderr: z.string() }).parse(e);
-  }
-}
+const cli = (...args: string[]) => skill.cli(['pages', ...args]);
 
 async function pages(...args: string[]) {
   const ran = await cli(...args);
@@ -152,7 +113,7 @@ async function pages(...args: string[]) {
 }
 
 function proposal(name: string, page: Record<string, unknown>): string {
-  const path = join(home.path, `${name}.json`);
+  const path = join(skill.home, `${name}.json`);
   writeFileSync(path, JSON.stringify({ role: 'page', ...page }));
   return path;
 }

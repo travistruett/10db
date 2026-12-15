@@ -1,52 +1,24 @@
-import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { buildAgentSkill } from '@10db/agent-skill';
 import { ProjectDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
 import { classifyPath } from '../src/guard/paths';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { createTempRepo, tempDir, type TempDir } from './fixtures';
+import type { apiClient } from './api-client';
+import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
+import { createTempRepo } from './fixtures';
 
-let home: TempDir;
-let shipped: TempDir;
-let repos: TempDir[];
-let daemon: RunningDaemon;
+let skill: SkillFixture;
 let api: ReturnType<typeof apiClient>;
 
-// The CLI is the bundle an agent runs, in a process of its own, finding the daemon under a temp HOME.
 beforeEach(async () => {
-  home = tempDir('areas home');
-  shipped = tempDir('areas skill');
-  repos = [];
-  await buildAgentSkill(shipped.path);
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    // Where the CLI looks for daemon.json and its token under that HOME.
-    dataDir: join(home.path, 'Library', 'Application Support', '10db'),
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'warn',
-    caffeinate: () => null,
-    watch: false,
-    builderHome: home.path,
-    agentSkill: { kind: 'not_installable', reason: 'other_data_dir', shippedDir: shipped.path },
-  });
-  api = apiClient(daemon.url, daemon.token);
+  skill = createSkillFixture('areas');
+  ({ api } = await skill.start());
 });
-afterEach(async () => {
-  await daemon.stop();
-  for (const dir of [home, shipped, ...repos]) dir.cleanup();
-});
+afterEach(() => skill.close());
 
 async function createProject(name: string, areas: unknown[]): Promise<ProjectDto> {
   const repo = createTempRepo();
-  repos.push(repo);
+  skill.repos.push(repo);
   return api.post('/projects', ProjectDto, {
     name,
     repoPath: realpathSync(repo.path),
@@ -56,19 +28,7 @@ async function createProject(name: string, areas: unknown[]): Promise<ProjectDto
   });
 }
 
-/** The bundled CLI; never synchronous, which would stop the daemon in this process from answering. */
-async function areas(...args: string[]) {
-  try {
-    const { stdout, stderr } = await promisify(execFile)(
-      process.execPath,
-      [join(shipped.path, 'tendb.mjs'), 'areas', ...args],
-      { cwd: home.path, env: { HOME: home.path, PATH: process.env['PATH'] } },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    return z.object({ code: z.number(), stdout: z.string(), stderr: z.string() }).parse(e);
-  }
-}
+const areas = (...args: string[]) => skill.cli(['areas', ...args]);
 
 const Output = z.strictObject({
   project: z.strictObject({ id: z.string(), name: z.string() }),

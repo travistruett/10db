@@ -1,10 +1,14 @@
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -26,6 +30,7 @@ import { silentLogger } from '../log';
 import {
   backupBeforeMigrating,
   backupDatabase,
+  applyPendingRestore,
   createOffsiteBackup,
   hasPendingMigrations,
 } from './index';
@@ -75,6 +80,171 @@ describe('backups', () => {
     const copy = openDatabase(file);
     expect(copy.$client.pragma('integrity_check', { simple: true })).toBe('ok');
     copy.$client.close();
+  });
+
+  it('resumes every interrupted pre-restore move into one complete rollback copy', () => {
+    const moveOrder = ['-journal', '-shm', '-wal', ''] as const;
+    for (let interruptedAfter = 0; interruptedAfter <= 3; interruptedAfter += 1) {
+      const dataDir = join(dir.path, `restore-${String(interruptedAfter)}`);
+      const backupsDir = join(dataDir, 'backups');
+      mkdirSync(backupsDir, { recursive: true });
+      const current = join(dataDir, '10db.sqlite');
+      const source = openDatabase(current);
+      source.$client.exec('CREATE TABLE kept_rows (value TEXT NOT NULL)');
+      source.$client.prepare("INSERT INTO kept_rows VALUES ('main')").run();
+      source.$client.pragma('wal_checkpoint(TRUNCATE)');
+      source.$client.prepare("INSERT INTO kept_rows VALUES ('wal')").run();
+      const suffixes = moveOrder.filter((suffix) => existsSync(`${current}${suffix}`));
+      for (const suffix of suffixes)
+        copyFileSync(`${current}${suffix}`, `${current}${suffix}.copy`);
+      source.$client.close();
+      for (const suffix of suffixes)
+        copyFileSync(`${current}${suffix}.copy`, `${current}${suffix}`);
+
+      const pending = join(dataDir, 'restore.pending.sqlite');
+      const replacement = openDatabase(pending);
+      replacement.$client.exec('CREATE TABLE restored (value TEXT NOT NULL)');
+      replacement.$client.close();
+
+      const keptName = '10db-pre-restore-20261214T010203.sqlite';
+      const kept = join(backupsDir, keptName);
+      writeFileSync(
+        join(dataDir, 'restore.progress.json'),
+        JSON.stringify({ kept: keptName, suffixes }),
+      );
+      for (const suffix of suffixes.slice(0, interruptedAfter)) {
+        renameSync(`${current}${suffix}`, `${kept}${suffix}`);
+      }
+
+      expect(
+        applyPendingRestore({
+          dataDir,
+          backupsDir,
+          now: new Date('2026-12-15T01:02:03.000Z'),
+        }),
+      ).toEqual({ kept });
+      const rollback = openDatabase(kept);
+      expect(
+        rollback.$client.prepare('SELECT value FROM kept_rows ORDER BY rowid').pluck().all(),
+      ).toEqual(['main', 'wal']);
+      rollback.$client.close();
+      expect(existsSync(join(dataDir, 'restore.progress.json'))).toBe(false);
+    }
+
+    const collisionData = join(dir.path, 'restore-collision');
+    const collisionBackups = join(collisionData, 'backups');
+    mkdirSync(collisionBackups, { recursive: true });
+    const collisionCurrent = openDatabase(join(collisionData, '10db.sqlite'));
+    collisionCurrent.$client.exec('CREATE TABLE original (value TEXT NOT NULL)');
+    collisionCurrent.$client.close();
+    const collisionPending = openDatabase(join(collisionData, 'restore.pending.sqlite'));
+    collisionPending.$client.exec('CREATE TABLE replacement (value TEXT NOT NULL)');
+    collisionPending.$client.close();
+    const collision = join(collisionBackups, '10db-pre-restore-20261215T010203.sqlite-wal');
+    writeFileSync(collision, 'belongs to another backup');
+    expect(
+      applyPendingRestore({
+        dataDir: collisionData,
+        backupsDir: collisionBackups,
+        now: new Date('2026-12-15T01:02:03.000Z'),
+      }),
+    ).toEqual({
+      kept: join(collisionBackups, '10db-pre-restore-20261215T010203-2.sqlite'),
+    });
+    expect(readFileSync(collision, 'utf8')).toBe('belongs to another backup');
+
+    const emptyData = join(dir.path, 'restore-empty');
+    const emptyBackups = join(emptyData, 'backups');
+    mkdirSync(emptyBackups, { recursive: true });
+    writeFileSync(join(emptyData, '10db.sqlite-wal'), 'stale');
+    const emptyPending = openDatabase(join(emptyData, 'restore.pending.sqlite'));
+    emptyPending.$client.exec('CREATE TABLE replacement (value TEXT NOT NULL)');
+    emptyPending.$client.close();
+    expect(
+      applyPendingRestore({
+        dataDir: emptyData,
+        backupsDir: emptyBackups,
+        now: new Date('2026-12-15T01:02:03.000Z'),
+      }),
+    ).toEqual({ kept: null });
+    expect(existsSync(join(emptyData, '10db.sqlite-wal'))).toBe(false);
+
+    writeFileSync(
+      join(emptyData, 'restore.progress.json'),
+      JSON.stringify({ kept: null, suffixes: [] }),
+    );
+    expect(
+      applyPendingRestore({
+        dataDir: emptyData,
+        backupsDir: emptyBackups,
+        now: new Date('2026-12-15T01:02:03.000Z'),
+      }),
+    ).toBeNull();
+    expect(existsSync(join(emptyData, 'restore.progress.json'))).toBe(false);
+
+    const damagedData = join(dir.path, 'restore-damaged');
+    const damagedBackups = join(damagedData, 'backups');
+    mkdirSync(damagedBackups, { recursive: true });
+    const damagedPending = openDatabase(join(damagedData, 'restore.pending.sqlite'));
+    damagedPending.$client.exec('CREATE TABLE replacement (value TEXT NOT NULL)');
+    damagedPending.$client.close();
+    writeFileSync(join(damagedData, '10db.sqlite'), 'damaged main');
+    writeFileSync(join(damagedData, '10db.sqlite-wal'), 'damaged wal');
+
+    const damaged = applyPendingRestore({
+      dataDir: damagedData,
+      backupsDir: damagedBackups,
+      now: new Date('2026-12-15T01:02:03.000Z'),
+    });
+
+    expect(damaged).toEqual({
+      kept: join(damagedBackups, '10db-pre-restore-20261215T010203.sqlite'),
+    });
+    expect(readFileSync(damaged?.kept ?? '', 'utf8')).toBe('damaged main');
+    expect(readFileSync(`${damaged?.kept ?? ''}-wal`, 'utf8')).toBe('damaged wal');
+    const installed = openDatabase(join(damagedData, '10db.sqlite'));
+    expect(
+      installed.$client
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .pluck()
+        .all(),
+    ).toContain('replacement');
+    installed.$client.close();
+
+    const busyData = join(dir.path, 'restore-busy');
+    const busyBackups = join(busyData, 'backups');
+    mkdirSync(busyBackups, { recursive: true });
+    const reader = openDatabase(join(busyData, '10db.sqlite'));
+    reader.$client.exec('CREATE TABLE original (value TEXT NOT NULL)');
+    reader.$client.prepare("INSERT INTO original VALUES ('main')").run();
+    reader.$client.pragma('wal_checkpoint(TRUNCATE)');
+    reader.$client.exec('BEGIN');
+    reader.$client.prepare('SELECT * FROM original').all();
+    const writer = openDatabase(join(busyData, '10db.sqlite'));
+    writer.$client.prepare("INSERT INTO original VALUES ('wal')").run();
+    writer.$client.close();
+    const busyPending = openDatabase(join(busyData, 'restore.pending.sqlite'));
+    busyPending.$client.exec('CREATE TABLE replacement (value TEXT NOT NULL)');
+    busyPending.$client.close();
+
+    // The reader still owns this WAL. Refusing a restore must not copy over it.
+    const wal = join(busyData, '10db.sqlite-wal');
+    utimesSync(wal, 1, 1);
+    expect(() =>
+      applyPendingRestore({
+        dataDir: busyData,
+        backupsDir: busyBackups,
+        now: new Date('2026-12-15T01:02:03.000Z'),
+      }),
+    ).toThrow(/busy/);
+    expect(existsSync(join(busyData, 'restore.pending.sqlite'))).toBe(true);
+    expect(existsSync(join(busyData, 'restore.progress.json'))).toBe(false);
+    expect(statSync(wal).mtimeMs).toBe(1000);
+    reader.$client.exec('ROLLBACK');
+    expect(
+      reader.$client.prepare('SELECT value FROM original ORDER BY rowid').pluck().all(),
+    ).toEqual(['main', 'wal']);
+    reader.$client.close();
   });
 });
 

@@ -1,6 +1,7 @@
 import {
   BatchState,
   LIST_SETTLED_WINDOW,
+  TaskStatus,
   WorkstreamState,
   type BatchDto,
   type BatchId,
@@ -9,7 +10,18 @@ import {
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import type { TaskWindowPlace } from '@10db/db';
+import {
+  createTestStore,
+  insertOnboardingTask,
+  insertTask,
+  insertWorkstream,
+  listTasks,
+  listTaskWindowPlaces,
+  listWorkstreamPlaces,
+  seedProject,
+  setTaskStatus,
+  type TaskWindowPlace,
+} from '@10db/db';
 import { describe, expect, it } from 'vitest';
 import { windowBatches, windowRunIds, windowTaskIds, type RunPlace } from './list-window';
 
@@ -64,6 +76,62 @@ describe('windowTaskIds', () => {
     expect(kept(all, { goalId })).toContain(ofGoal.id);
     expect(kept(all, { taskIds: [named.id] })).toContain(named.id);
     expect(kept(all, { history: true })).toEqual(ids(all));
+  });
+
+  it('ranks fifty visible tasks without spending a history place on a live setup task', () => {
+    // Value: protects=the Board keeps its promised visible history while setup work runs;
+    //   fails_when=a hidden setup row consumes one of fifty settled places;
+    //   why_new=escaped bug; no_claim=the setup run is safe to start
+    const { store, close } = createTestStore();
+    try {
+      const project = seedProject(store);
+      const input = (title: string) => ({
+        title,
+        acceptanceCriteria: ['x'],
+        areas: ['api'],
+      });
+      const old = store.write((ctx) => insertTask(ctx, project.id, input('Named old'))).value;
+      const recent = Array.from(
+        { length: LIST_SETTLED_WINDOW },
+        (_, index) =>
+          store.write((ctx) => insertTask(ctx, project.id, input(`Recent ${String(index)}`))).value,
+      );
+      store.write((ctx) => {
+        for (const visible of [old, ...recent]) setTaskStatus(ctx, visible.id, TaskStatus.Done);
+      });
+      const settledSetup = store.write((ctx) =>
+        insertOnboardingTask(ctx, input('Old repair setup'), project.id),
+      ).value;
+      store.write((ctx) => {
+        setTaskStatus(ctx, settledSetup.id, TaskStatus.Done);
+      });
+      const liveSetup = store.write((ctx) =>
+        insertOnboardingTask(ctx, input('Live repair setup'), project.id),
+      ).value;
+      const setupRun = store.write((ctx) =>
+        insertWorkstream(ctx, liveSetup.id, {
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        }),
+      ).value;
+
+      const places = listTaskWindowPlaces(store.db, project.id);
+      const visible = new Set(listTasks(store.db, project.id).map((row) => row.id));
+      const visibleWindow = (reach: ListReach) => {
+        const kept = windowTaskIds(places, reach);
+        return places.filter((row) => kept.has(row.id) && visible.has(row.id)).map((row) => row.id);
+      };
+
+      expect(visibleWindow({})).toEqual(recent.map((row) => row.id));
+      expect(visibleWindow({ taskIds: [old.id] })).toEqual([
+        old.id,
+        ...recent.map((row) => row.id),
+      ]);
+      expect(
+        listWorkstreamPlaces(store.db, { projectId: project.id }).map((row) => row.id),
+      ).toEqual([setupRun.id]);
+    } finally {
+      close();
+    }
   });
 });
 

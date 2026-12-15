@@ -1,5 +1,9 @@
 # apps/daemon/src/scheduler
 
+- One synchronous lane pull reuses one `proposeCandidates` result for lead and partner scans.
+  Rebuild it after writes, waits or a later tick. Failed batches bring their own project path
+  because a finished project's queue can be empty.
+
 - Every `continue` in `launchQueued` that passes over a queued run records why in `opts.waits`
   (`queue-waits.ts`), with the words in `queueWait`. A new reason to pass over a run records a wait too, and a
   wait that can never end sets `endless`. What a reader must act on goes in a field (`on`, `claim`), never only

@@ -3,6 +3,9 @@
 Tests that enforce the root `AGENTS.md`'s rules. The git guard's detail lives here, beside
 `src/git-guard.test.ts`, which checks it; the root keeps the rules and the ask-first list.
 
+Keep the file reader inventory in `src/checkout-reads.test.ts` current. Restore reads its progress
+record under the daemon data directory. The export path comes from the builder.
+
 ## The git guard
 
 `.claude/hooks/git-guard.mjs` (Claude Code) and `.codex/rules/default.rules` (Codex) enforce the root's git

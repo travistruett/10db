@@ -19,6 +19,12 @@
   app setting that names a path, an inode, a process or a provider conversation on this Mac is stripped in
   `export.ts` or rewritten in `restore.ts`. `10db-pre-restore-*` copies are the only record of what a restore
   replaced, so nothing prunes that label.
+- A pending restore records its one rollback basename and original SQLite suffixes durably in
+  `restore.progress.json` before moving any file. A restart resumes that exact move set; source and destination
+  must be exclusive for every recorded suffix. A busy checkpoint stops immediately without writing over
+  any file still owned by the reader. Preserve damaged originals, including side files SQLite might
+  discard on close. Own the checkpoint client directly so opening it never switches journal mode.
+  Never infer a destination for a split restore that predates this progress record.
 - The off-Mac folder, last result, failure count and failing-copy card are cleared in both `export.ts` and
   `restore.ts`, because an export from an earlier build still carries them. The nightly off-Mac copy keeps them
   (`docs/architecture/decisions/2026-12-14-a-moved-database-brings-no-off-mac-backup-folder.md`).

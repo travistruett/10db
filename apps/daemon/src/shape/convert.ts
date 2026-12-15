@@ -10,12 +10,10 @@ import {
   TaskStatus,
   topicKeyFrom,
   type DecisionId,
-  type GoalBrief,
   type GoalId,
   type KnowledgeTarget,
   type MilestoneCut,
   type PlanChange,
-  type PlanGoal,
   type PlanPrincipleRecord,
   type PlanRef,
   type PlanRemoval,
@@ -72,7 +70,7 @@ import {
   stopTaskMerges,
   type TaskMerge,
 } from './task-merge';
-import { removedKeys } from './validate';
+import { goalBrief, removedKeys } from './validate';
 import { buildPlanWorld, tasksInside } from './world';
 
 // Shape spec §11. Convert writes the selected proposals into goals, tasks, decisions, principles and
@@ -126,26 +124,6 @@ interface Owner {
 }
 
 type Task = ReturnType<typeof ShapeProposalBody.task.parse>;
-
-function goalBrief(goal: PlanGoal): GoalBrief {
-  return {
-    title: goal.title,
-    objective: goal.objective,
-    cares_most: goal.cares_most,
-    criteria: goal.criteria,
-    people: goal.people,
-    tasks: goal.tasks.map((t) => ({
-      key: t.key,
-      title: t.title,
-      why: t.why,
-      description: t.description,
-      criteria: t.criteria,
-      areas: t.areas,
-      depends_on: t.depends_on,
-      ...(t.external === undefined ? {} : { external: t.external }),
-    })),
-  };
-}
 
 /** The Plan's goals in the order it states them, superseded ones left out, with whether each has merged. */
 function milestonesOf(

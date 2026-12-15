@@ -180,13 +180,14 @@ async function bothSidesAdded(
   { oneCommit = false }: { oneCommit?: boolean } = {},
 ): Promise<BatchDto> {
   const main = mainPackage();
-  h.commit('.gitignore', 'node_modules\n');
-  h.commit(
+  const base = filesIn(main);
+  base.set('.gitignore', 'node_modules\n');
+  base.set(
     `${PACKAGE}/package.json`,
     `${JSON.stringify({ name: '@10db/db', scripts: { generate: 'drizzle-kit generate' } })}\n`,
   );
-  h.commit(`${PACKAGE}/drizzle.config.ts`, DRIZZLE_CONFIG);
-  for (const [path, content] of filesIn(main)) h.commit(path, content);
+  base.set(`${PACKAGE}/drizzle.config.ts`, DRIZZLE_CONFIG);
+  h.commitFiles(base);
   h.git$('push', '-q', 'origin', 'main');
   const started = h.starter.startTask(h.addTask('Alpha').id);
   await h.jobs.idle();
@@ -201,10 +202,11 @@ async function bothSidesAdded(
   let before = held;
   for (const step of steps) {
     generatedStep(ours, step);
-    if (!oneCommit) await commitOnBatch(batch, changedFiles(filesIn(ours), before));
-    before = filesIn(ours);
+    const after = filesIn(ours);
+    if (!oneCommit) await commitOnBatch(batch, changedFiles(after, before));
+    before = after;
   }
-  if (oneCommit) await commitOnBatch(batch, changedFiles(filesIn(ours), held));
+  if (oneCommit) await commitOnBatch(batch, changedFiles(before, held));
 
   mainAdds(theirs);
   return batch;
@@ -215,8 +217,7 @@ function mainAdds(step: Step): void {
   const dir = join(scratch, 'main');
   const before = filesIn(dir);
   generatedStep(dir, step);
-  for (const [path, content] of changedFiles(filesIn(dir), before))
-    h.teammatePush('main', path, content);
+  h.teammatePushFiles('main', changedFiles(filesIn(dir), before));
 }
 
 /** What the package's `generate` does, at the process boundary: the real drizzle-kit, run in the worktree. */

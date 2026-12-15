@@ -121,6 +121,7 @@ const RETIRED_PASS_WAIT_NOTICE_KEY = 'workbench-pass';
 
 /** What a slow tick is logged as: the unit is the scheduler's work, whatever timer or request started it. */
 const TICK_UNIT = 'scheduler tick';
+const BRANCH_SNAPSHOT_UNIT = 'scheduler branch snapshot';
 
 export interface SchedulerOptions {
   readonly state: StateStore;
@@ -1412,8 +1413,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       }
     }
     const offBranch: CheckoutSnapshot['offBranch'][number][] = [];
-    for (const batch of opts.onBranchRestored ? listBatchesFailedOffBranch(db) : []) {
-      const { repoPath } = reads.project(batch.projectId);
+    const failed = opts.onBranchRestored ? listBatchesFailedOffBranch(db) : [];
+    for (const { batch, repoPath } of failed) {
       if (opts.waitingForThisMac?.(repoPath, batch.id) != null) continue;
       const checkout = batch.worktreePath ?? repoPath;
       if (batch.worktreePath !== null && !existsAsEntry(checkout)) continue;
@@ -1447,7 +1448,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         pruneWarned();
         opts.ceiling?.closeEarlierDays();
       });
-      const snapshot = await branchSnapshot();
+      const snapshot = await measureWork(WorkKind.Timer, BRANCH_SNAPSHOT_UNIT, branchSnapshot);
       // Stopped while the branches were read: whoever stopped it (a shutdown, the self-update before
       // it quits the app) counts on no lane starting afterwards.
       if (halted) return 0;

@@ -9,7 +9,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
-import { recentlyLandedRuns, settleLandedRuns } from '../acceptance';
+import { settleLandedRuns } from '../acceptance';
 import { CardTier, postNotice } from '../inbox';
 import type { RereadOutcome } from '../runner';
 import { linkHolderOf, queueIssueCheck } from './loop';
@@ -60,8 +60,12 @@ export interface RereadLoopDeps {
   };
   readonly log: { warn(fields: Record<string, unknown>, message: string): void };
   readonly nowMs: number;
+  readonly ids: readonly WorkstreamId[];
+  readonly signal: AbortSignal;
   /** The runner, as far as this pass uses it. */
-  readonly runner: { rereadAcceptance(id: WorkstreamId): Promise<RereadOutcome> };
+  readonly runner: {
+    rereadAcceptance(id: WorkstreamId, signal: AbortSignal): Promise<RereadOutcome>;
+  };
   /** Called with an issue's link holder once its status check is queued, so the reporter picks it up. */
   readonly onQueued?: (holder: TaskId) => void;
 }
@@ -124,14 +128,18 @@ export async function rereadLoopRuns(deps: RereadLoopDeps): Promise<RereadLoopRe
   let read = 0;
   let missed = 0;
   let waiting = 0;
-  for (const id of recentlyLandedRuns(deps.state.db, deps.nowMs)) {
+  const stopping = () => deps.signal.aborted;
+  for (const id of deps.ids) {
+    if (stopping()) break;
     try {
       const kept = stateOf(deps.state.db, id);
       if (kept !== null && Date.parse(kept.nextAt) > deps.nowMs) {
         waiting += 1;
         continue;
       }
-      const outcome = await deps.runner.rereadAcceptance(id);
+      const outcome = await deps.runner.rereadAcceptance(id, deps.signal);
+      // A completed read has committed evidence to settle. Stopping an unfinished read is no miss.
+      if (outcome !== 'read' && stopping()) break;
       if (outcome === 'read') {
         afterRead(deps, id);
         read += 1;

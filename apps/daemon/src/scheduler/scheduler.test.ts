@@ -114,6 +114,7 @@ let prepared: { accountId: AccountId; projectId: ProjectId }[];
 /** The accounts the scheduler asked to have their model list read, as a session was about to start on them. */
 let listed: AccountId[];
 let wrongBranch: { batchId: string; current: string | null }[];
+let restoredBranch: BatchId[];
 let wrongBranchAt: string[];
 let missing: { batchId: string; path: string }[];
 /** Whether the Mac is overloaded, as the scheduler's `held` reads it. */
@@ -167,6 +168,7 @@ beforeEach(() => {
   branchReads = [];
   branchGate = null;
   wrongBranch = [];
+  restoredBranch = [];
   wrongBranchAt = [];
   missing = [];
   prepared = [];
@@ -258,6 +260,9 @@ function scheduler(
     },
     onWorktreeMissing: (batch, path) => {
       missing.push({ batchId: batch.id, path });
+    },
+    onBranchRestored: (batch) => {
+      restoredBranch.push(batch.id);
     },
   });
 }
@@ -1958,6 +1963,28 @@ describe('pull-request delivery', () => {
     await scheduler().tick();
     expect(launched.map((l) => l.id)).toEqual(expected ? [q.workstream.id] : []);
     expect(wrongBranch).toEqual(warned ? [{ batchId: q.batch.id, current }] : []);
+  });
+
+  it('restores a failed project with no queued run without blocking another project', async () => {
+    const failed = inBatch(['OPEN']);
+    state.write((ctx) => {
+      transitionWorkstream(ctx, failed.workstream.id, { to: 'STARTING', fence: null });
+      transitionWorkstream(ctx, failed.workstream.id, { to: 'FAILED', fence: null });
+      transitionBatch(ctx, failed.batch.id, {
+        to: 'FAILED',
+        patch: { failure: 'wrong_branch' },
+      });
+    });
+    const ready = queue();
+    branchOf.set(failed.project.repoPath, BRANCH);
+
+    const s = scheduler();
+    expect(await s.tick()).toBe(1);
+    expect(await s.tick()).toBe(0);
+
+    expect(restoredBranch).toEqual([failed.batch.id]);
+    expect(launched.map((run) => run.id)).toEqual([ready.workstream.id]);
+    expect(branchReads).toContain(failed.project.repoPath);
   });
 
   it('says a held batch’s run waits for the merge, not for its batch or a lane', async () => {

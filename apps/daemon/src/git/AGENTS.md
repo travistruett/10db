@@ -1,5 +1,7 @@
 # apps/daemon/src/git
 
+- `fileAt` and `bytesAt` share the same regular-blob metadata read while preserving their distinct missing, mode, size and byte-result contracts.
+
 - No lane commit takes a secret file (`secret-paths.ts`): a `.env*` file other than a template, or one on or
   under the sandbox's secret list (`secretFilesIn`, walked once per call before the repo lock; a walk that
   fails commits nothing). `stage()` checks what it was named, then the files it would add (status entries

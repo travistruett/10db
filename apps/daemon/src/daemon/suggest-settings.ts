@@ -21,6 +21,7 @@ import {
   type DevLogin,
 } from '../folders';
 import type { Git } from '../git';
+import type { Clock } from '../clock';
 import type { ReadRepoFile } from '../trust';
 import { suggestAppStart } from './app-start-suggestion';
 import { callsDocker, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
@@ -57,6 +58,7 @@ export interface SuggestSettingsDeps {
   /** Overrides `NAMING_MS`. */
   readonly askMs?: number;
   readonly daemonPort: () => number | null;
+  readonly clock: Clock;
 }
 
 export type SettingsProject = Pick<
@@ -171,6 +173,7 @@ async function devLogin(
     deps.askMs ?? NAMING_MS,
     signal,
     project,
+    deps.clock,
   );
   const command = text === null ? null : devLoginAnswer(text, found, devLoginWords(found, scripts));
   if (command === null) return null;

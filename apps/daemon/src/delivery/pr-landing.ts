@@ -15,7 +15,8 @@ import {
   getProject,
   getWorkstreamRow,
   landingOf,
-  listShippedBatchIdsSince,
+  listMergedRootIdsMissingLandingSince,
+  validateRecentMergedLandingEvidence,
   type DbReader,
   type WorkstreamRow,
 } from '@10db/db';
@@ -171,8 +172,9 @@ const LANDING_WINDOW_MS = 30 * 24 * 60 * 60_000;
  */
 export function mergedAwaitingLanding(db: DbReader, nowMs: number): BatchDto[] {
   const since = new Date(nowMs - LANDING_WINDOW_MS).toISOString();
+  validateRecentMergedLandingEvidence(db, since);
   const out: BatchDto[] = [];
-  for (const id of listShippedBatchIdsSince(db, since)) {
+  for (const id of listMergedRootIdsMissingLandingSince(db, since)) {
     const root = getBatch(db, id);
     if (root.ciFixOf !== null || root.prUrl === null || root.pr?.state !== PullRequestState.Merged)
       continue;
