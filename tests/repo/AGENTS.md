@@ -6,6 +6,9 @@ Tests that enforce the root `AGENTS.md`'s rules. The git guard's detail lives he
 Keep the file reader inventory in `src/checkout-reads.test.ts` current. Restore reads its progress
 record under the daemon data directory. The export path comes from the builder.
 
+After splitting a slow suite, refresh the shard weights once the separate files have timings on
+main. Before then each new file costs one second in the split, even if it runs for a minute.
+
 ## The git guard
 
 `.claude/hooks/git-guard.mjs` (Claude Code) and `.codex/rules/default.rules` (Codex) enforce the root's git
