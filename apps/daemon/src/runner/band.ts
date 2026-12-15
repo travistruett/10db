@@ -99,6 +99,17 @@ const firmNudge: BandStep = { next: BandState.Firm, action: BandAction.FirmNudge
 
 const stopNudge: BandStep = { next: BandState.Stopping, action: BandAction.StopNudge };
 
+/** At the first reading, an unarmed run stays as it is. An ineligible band falls back to percent. */
+export function bandForReading(
+  arm: string | null,
+  facts: Parameters<typeof takesBand>[0] & { readonly baselinePct: number | null },
+): BandLines | 'percent' | null {
+  if (!isBandArm(arm)) return null;
+  if (!takesBand(facts)) return 'percent';
+  const { baselinePct, maxTokens } = facts;
+  return bandLines(BAND_ARMS[arm], baselinePct === null ? null : (baselinePct / 100) * maxTokens);
+}
+
 /** A reading only raises the state: a smaller one, after a compaction say, takes nothing back. */
 function onReading(state: BandState, line: BandLine): BandStep {
   switch (line) {

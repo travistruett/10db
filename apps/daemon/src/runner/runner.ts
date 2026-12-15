@@ -109,7 +109,6 @@ import {
   Urgency,
   HandoffArm,
   HandoffCause,
-  BAND_ARMS,
   BAND_MIN_WINDOW_TOKENS,
   CheckpointKind,
   learnsBand,
@@ -305,19 +304,17 @@ import {
   nextUnaskedRun,
   NoProgressMove,
   noProgressMove,
-  noProgressRun,
+  handoffLoopMessage,
   workLeftIn,
   type UnaskedRun,
 } from './handoff-rule';
 import {
   BandAction,
   bandLine,
-  bandLines,
+  bandForReading,
   BandState,
   bandStep,
-  isBandArm,
   restoredBand,
-  takesBand,
   type BandLines,
   type BandStep,
 } from './band';
@@ -5695,54 +5692,24 @@ export function createRunner(opts: RunnerOptions): Runner {
     /** The step's hand-offs so far, oldest first, read from the table. */
     const stepHandoffs = () => handoffsOfStep(db, getWorkstreamRow(db, id));
     /** What the step's hand-offs call for. */
-    const noProgress = () => {
-      const { before, inStep } = stepHandoffs();
-      return noProgressMove(inStep, before);
-    };
+    const noProgress = ({ before, inStep } = stepHandoffs()) => noProgressMove(inStep, before);
     /** Set at the first reading: the session is the one a step that made no progress is given room in. */
     let relaxed = false;
-    /** Why a step that kept handing off on its context with nothing changed stops. */
-    const handoffLoopMessage = (): string => {
-      const { before, inStep } = stepHandoffs();
-      const run = noProgressRun(inStep, before);
-      const peaks = run.flatMap((h) =>
-        h.peakContextTokens === null ? [] : [Math.round(h.peakContextTokens / 1000)],
-      );
-      const used =
-        peaks.length === 0
-          ? 'a session has too little room'
-          : `each session used ${String(Math.min(...peaks))}-${String(Math.max(...peaks))}k tokens`;
-      const role = currentStep(getWorkstreamRow(db, id)).role;
-      // The run holds only context and unasked hand-offs; the measured share says how near the line each was.
-      const unasked = run.filter((h) => h.cause === HandoffCause.Unasked).length;
-      const shares = run.flatMap((h) => (h.contextPct === null ? [] : [Math.round(h.contextPct)]));
-      const share =
-        shares.length === 0 ? '' : `, at most ${String(Math.max(...shares))}% of the context`;
-      if (unasked === run.length)
-        return `The ${role} step handed off ${String(run.length)} times without changing a file or committing, though 10db never asked it to${peaks.length === 0 ? '' : ` (${used}${share})`}. Each session stopped on its own; its handoff says what stopped it.`;
-      if (unasked > 0)
-        return `The ${role} step handed off ${String(run.length)} times without changing a file or committing, ${String(run.length - unasked)} on its context line (raised once) and ${String(unasked)} with nobody asking: ${used}${share}. Its handoffs say what stopped the sessions; where the line did, split the task or trim what it reads first.`;
-      return `The ${role} step handed off ${String(run.length)} times on its context line without changing a file or committing, even with the line raised once: ${used}. The task likely needs more reading than a session has room for: split it or trim what it reads first.`;
-    };
     /**
      * Picks, at the session's first reading, whether it runs its workstream's band. True when the arm
      * names a band this session can't run, so the workstream is marked percent.
      */
     const chooseBand = (maxTokens: number): boolean => {
       const arm = getWorkstreamRow(db, id).handoffArm;
-      if (!isBandArm(arm)) return false;
-      if (
-        !takesBand({
-          learns: learnsBand(project),
-          maxTokens,
-          pass: pass !== null || setupLane,
-        })
-      )
-        return true;
-      const baselineTokens =
-        st.briefingBaselinePct === null ? null : (st.briefingBaselinePct / 100) * maxTokens;
+      const lines = bandForReading(arm, {
+        learns: learnsBand(project),
+        maxTokens,
+        pass: pass !== null || setupLane,
+        baselinePct: st.briefingBaselinePct,
+      });
+      if (lines === null || lines === 'percent') return lines === 'percent';
       st.band = {
-        lines: bandLines(BAND_ARMS[arm], baselineTokens),
+        lines,
         state: BandState.Below,
         kept: getSession(db, session.id).keepReason !== null,
       };
@@ -6933,16 +6900,17 @@ export function createRunner(opts: RunnerOptions): Runner {
               break;
             }
             const recorded = handoffForSession(db, session.id);
+            const history = recorded === null ? null : stepHandoffs();
             // A task that now waits on a prerequisite parks on it at the session's end, whatever its hand-offs.
             if (
-              recorded !== null &&
-              noProgress() === NoProgressMove.Stop &&
+              history !== null &&
+              noProgress(history) === NoProgressMove.Stop &&
               dependencyWaits(db, getWorkstreamRow(db, id).taskId).length === 0
             ) {
               st.outcome = {
                 kind: 'refused',
                 failure: WorkstreamFailure.HandoffLoop,
-                message: handoffLoopMessage(),
+                message: handoffLoopMessage(currentStep(getWorkstreamRow(db, id)).role, history),
                 providerSessionId: st.providerSessionId,
               };
               await handle.stop();
