@@ -96,9 +96,10 @@ const WINDOW_CONNECT_SRC = windowConnectSrc(
   ).app.security.csp,
 );
 
-// A remote window calls its host's share listener at `https://<name>.ts.net:4319`. Any other port
-// on a tailnet name would also reach other people's Funnel hosts (443, 8443, 10000), so only 4319
-// passes; every other origin but loopback stays refused.
+// A remote window calls its host's share listener at `https://<name>.ts.net:4319` and follows its event
+// stream at `wss://<name>.ts.net:4319/events`. Any other port on a tailnet name would also reach other
+// people's Funnel hosts (443, 8443, 10000), so only 4319 passes; every other origin but loopback stays
+// refused.
 test("the window's connect-src reaches a tailnet name on the share port and no other origin", async ({
   page,
   baseURL,
@@ -111,9 +112,16 @@ test("the window's connect-src reaches a tailnet name on the share port and no o
     'https://example.com',
     'http://192.168.0.1',
   ];
+  const tailnetStream = 'wss://mac.e2e.ts.net:4319';
+  const refusedStreams = [
+    'wss://mac.e2e.ts.net',
+    'wss://mac.e2e.ts.net:8443',
+    'wss://example.com',
+    'ws://192.168.0.1',
+  ];
 
-  // The network is cut off here: a fetch the policy lets out is answered by this route, so it
-  // succeeds, and one the policy stops never reaches it.
+  // Fetches are cut off from the network here: one the policy lets out is answered by this route, so
+  // it succeeds, and one the policy stops never reaches it. Sockets don't pass through it.
   const arrived: string[] = [];
   await page.route(
     (url) => [tailnet, ...refused].includes(url.origin),
@@ -135,12 +143,22 @@ test("the window's connect-src reaches a tailnet name on the share port and no o
   expect(response?.headers()['content-security-policy']).toBe(policy);
 
   const outcome = await page.evaluate(
-    async ({ allowed, others }) => {
+    async ({ allowed, others, streams }) => {
       const blocked: string[] = [];
       (window as unknown as { connectBlocked: string[] }).connectBlocked = blocked;
       document.addEventListener('securitypolicyviolation', (event) => {
         if (event.effectiveDirective === 'connect-src') blocked.push(event.blockedURI);
       });
+      // The policy is asked when a socket opens, so each is closed at once and nothing waits on the
+      // network. Real sockets: `page.routeWebSocket` replaces the page's own, which would never ask the
+      // policy. The allowed one goes first, so its report would come before the others'.
+      for (const url of streams) {
+        try {
+          new WebSocket(`${url}/events`).close();
+        } catch {
+          // A browser may refuse in the constructor; the violation event is what counts.
+        }
+      }
       const reach = (url: string): Promise<boolean> =>
         fetch(`${url}/health`).then(
           (r) => r.ok,
@@ -150,7 +168,7 @@ test("the window's connect-src reaches a tailnet name on the share port and no o
       const fromOthers = await Promise.all(others.map(reach));
       return { fromTailnet, fromOthers };
     },
-    { allowed: tailnet, others: refused },
+    { allowed: tailnet, others: refused, streams: [tailnetStream, ...refusedStreams] },
   );
   expect(outcome).toEqual({ fromTailnet: true, fromOthers: refused.map(() => false) });
 
@@ -161,9 +179,13 @@ test("the window's connect-src reaches a tailnet name on the share port and no o
       await page.evaluate(() => (window as unknown as { connectBlocked: string[] }).connectBlocked)
     ).map((uri) => new URL(uri).origin);
   await expect
-    .poll(blockedOrigins, { message: 'each refused fetch is reported blocked by connect-src' })
-    .toEqual(expect.arrayContaining(refused));
-  expect(await blockedOrigins()).not.toContain(tailnet);
+    .poll(blockedOrigins, {
+      message: 'each refused fetch and socket is reported blocked by connect-src',
+    })
+    .toEqual(expect.arrayContaining([...refused, ...refusedStreams]));
+  const reported = await blockedOrigins();
+  expect(reported).not.toContain(tailnet);
+  expect(reported).not.toContain(tailnetStream);
   expect(arrived).toEqual([tailnet]);
 });
 

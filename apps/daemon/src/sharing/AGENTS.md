@@ -76,8 +76,10 @@ mapping of 4399 to a header-recording listener, removed afterwards (`serve statu
   (forwarded as the client sent it), and `Origin` passes through unchanged. Serve adds `X-Forwarded-For`,
   `X-Forwarded-Host`, `X-Forwarded-Proto`, `Tailscale-Headers-Info`, `Tailscale-User-Login`, `Tailscale-User-Name`
   and `Tailscale-User-Profile-Pic` to every request from an untagged peer.
-- **The `Origin` a built app's WKWebView sends** to a host's share listener (`tauri://localhost` is the one
-  allowed for it): not yet checked against a built app.
+- **The `Origin` a built app's WKWebView sends** is inferred, not observed here: `tauri://localhost` or
+  `http://tauri.localhost`. The installed window works against its own daemon, whose main listener answers any
+  origin but those two (and an opted-in dev UI's) with 403; the share listener allows the same two. A built app's
+  request through a real `serve` is still to be observed.
 - **Forged headers are replaced:** a request sent with its own `X-Forwarded-For` and `Tailscale-User-Login` arrived
   with serve's values only.
 - **`serve status --json` with no mapping** is `{}`.
