@@ -44,6 +44,26 @@ describe('acquireInstanceLock', () => {
     again.release();
   });
 
+  it('gives a stale lock to one simultaneous contender and allows reacquisition after release', async () => {
+    const path = join(dir.path, 'daemon.lock');
+    writeFileSync(path, '999999');
+
+    const contenders = await Promise.allSettled([
+      acquireInstanceLock(dir.path),
+      acquireInstanceLock(dir.path),
+    ]);
+    const won = contenders.filter((result) => result.status === 'fulfilled');
+    const lost = contenders.filter((result) => result.status === 'rejected');
+
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect(readFileSync(path, 'utf8')).toBe(String(process.pid));
+    if (won[0]?.status !== 'fulfilled') throw new Error('no contender acquired the lock');
+    won[0].value.release();
+    const again = await acquireInstanceLock(dir.path);
+    again.release();
+  });
+
   // A crash before the server listened leaves a lock and no daemon.json; after a reboot its pid is another process's.
   it.skipIf(SANDBOXED)(
     'takes over a lock whose pid now belongs to a process started after the lock was written',
