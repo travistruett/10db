@@ -2,7 +2,7 @@ import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
-import { pickerSource, reviewPickerAsset } from './picker-source';
+import { pickerSource, reviewPickerAsset, tabPickerAsset } from './picker-source';
 
 // The phone's served app (`pnpm --filter @10db/desktop build:app`): the page app.html and its entry src/served/,
 // built under /app/ into dist-app/, which the daemon serves on the share listener.
@@ -13,6 +13,7 @@ export default defineConfig({
     // The task drawer the phone shows reaches the Preview opener, whose picker loads only in the desktop app.
     pickerSource(),
     reviewPickerAsset(),
+    tabPickerAsset(),
   ],
   clearScreen: false,
   base: '/app/',

@@ -34,6 +34,19 @@ The picker that runs inside a project's Preview window (Pick on Page spec
   `browser-picker.ts` only reports: Select outlines the element under the pointer, a click is swallowed and
   becomes a numbered badge (at most 8) and a `picked` message; it has no pill, note, dictation or crop. It builds
   nodes from `createElement` and `textContent` only, so a page that requires Trusted Types leaves it working.
+- **The browser-tab build** is a third bundle, of `tab-main.ts`, emitted through `tabPickerAsset` as
+  `dist-app/tab-picker.js`. The page that serves it puts a prefix first that declares `__tendbTab`:
+  `{ v: 1, mode: 'device' | 'guest', sendLabel, limit, path }`. `tab-main.ts` checks each field by hand (the
+  path starts with one `/`, so it stays on the page's origin; the limit is at most `PAGE_PICK_BATCH_MAX`) and
+  starts nothing when one is off. It runs the same `startPicker` as the Preview window's, with `config.tab` set:
+  - Picks stay on the page until Send, which saves an open note, waits for picks in flight and posts them all in
+    one same-origin `fetch` (`tab-channel.ts`): a `PagePickBatch`, or `GuestFeedback` in guest mode. A refused
+    post keeps the picks and says so.
+  - Text only: no crop and no dictation (`createOverlay('tab')`), and the shortcut is ⌥⇧M, read from the key's
+    position since ⌥ changes what M types on a Mac.
+  - Guest mode names no component or source file: it describes the element from the page alone, as the
+    reviewer's pick does.
+  - In the Preview window `Back to 10db` waits for sends still in flight (`inflight`) before it answers.
 - `shell-channel.ts` is its only line to the shell: messages go to `window.parent` with the shell's origin as
   target (never `*`), and the ones it takes must come from `window.parent` and that origin, each field checked by
   hand since the script imports only types. Outside a frame it does nothing. The shell believes none of what

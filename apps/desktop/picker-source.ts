@@ -50,6 +50,23 @@ export function pickerSource(): Plugin {
 }
 
 /**
+ * The picker for a plain browser tab (`tab-main.ts`) as the build's asset `tab-picker.js`, with no hash in
+ * its name: the page that serves it reads it from the served app's folder and puts a config prefix first.
+ */
+export function tabPickerAsset(): Plugin {
+  return {
+    name: 'tendb-tab-picker-asset',
+    async generateBundle() {
+      const { code, inputs } = await bundlePicker(
+        new URL('./src/picker/tab-main.ts', import.meta.url),
+      );
+      for (const input of inputs) this.addWatchFile(input);
+      this.emitFile({ type: 'asset', fileName: 'tab-picker.js', source: code });
+    },
+  };
+}
+
+/**
  * The reviewer's picker (`browser-main.ts`) as the build's asset `review-picker.js`, with no hash in its
  * name: the daemon's review door reads it from the served app's folder and serves it as `picker.js`.
  */

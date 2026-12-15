@@ -16,9 +16,12 @@ import {
   type PagePickInput,
   type PickElementInput,
 } from './pick';
+import { postPicks, type TabConfig } from './tab-channel';
 
 export interface PickerConfig {
   readonly repoPath: string;
+  /** Set for the build in a plain browser tab: picks stay here until Send posts them, as text. */
+  readonly tab?: TabConfig;
 }
 
 interface Pick {
@@ -76,8 +79,19 @@ const nextFrame = () =>
   );
 
 export function startPicker(config: PickerConfig): void {
-  const ui: Overlay = createOverlay();
+  const tab = config.tab ?? null;
+  const picksMax = tab?.limit ?? PAGE_PICKS_MAX;
+  // A guest's page is read by someone outside the project, so what a pick says about the app's own
+  // components and files is left out: only what the element looks like goes.
+  const lookup = (element: Element): Promise<PickElementInput> =>
+    tab?.mode === 'guest'
+      ? Promise.resolve(describeNow(element))
+      : describe(element, config.repoPath);
+  const ui: Overlay = createOverlay(tab === null ? 'shell' : 'tab');
   const picks: Pick[] = [];
+  /** Sends to the shell that haven't answered: the Back to 10db click waits for them. */
+  const inflight = new Set<Promise<void>>();
+  let posting = false;
   let picking = false;
   let passthrough = false;
   let open: Pick | null = null;
@@ -97,17 +111,24 @@ export function startPicker(config: PickerConfig): void {
   const grabbable = (candidate: Element) => !ours(candidate) && isElementGrabbable(candidate);
   const at = (x: number, y: number) => getElementAtPoint(x, y, { filter: grabbable });
 
-  void channel.target().then((name) => {
-    page = name;
-    render();
-  });
+  if (tab === null)
+    void channel.target().then((name) => {
+      page = name;
+      render();
+    });
 
-  function say(message: string) {
+  function say(message: string, good = false) {
     ui.notice.textContent = message;
+    ui.notice.classList.toggle('good', good);
     ui.notice.style.display = 'block';
     window.clearTimeout(noticeTimer);
     noticeTimer = window.setTimeout(() => (ui.notice.style.display = 'none'), 4_000);
   }
+
+  const tooMany = () =>
+    tab === null
+      ? `${String(picksMax)} picks is the most one message takes`
+      : `${String(picksMax)} picks is the most one send takes`;
 
   function setPicking(on: boolean) {
     picking = on;
@@ -132,9 +153,16 @@ export function startPicker(config: PickerConfig): void {
     ui.pill.classList.toggle('picking', picking);
     ui.pill.classList.toggle('has', picks.length > 0);
     ui.pillCount.textContent = 'click an element';
-    ui.pillSend.replaceChildren('Back to 10db');
-    ui.pillSend.insertAdjacentHTML('beforeend', CHEVRON);
-    ui.pillSend.title = `${String(picks.length)} pick${picks.length === 1 ? '' : 's'} on ${page ?? 'this page'} in 10db`;
+    const count = `${String(picks.length)} pick${picks.length === 1 ? '' : 's'}`;
+    if (tab === null) {
+      ui.pillSend.replaceChildren('Back to 10db');
+      ui.pillSend.insertAdjacentHTML('beforeend', CHEVRON);
+      ui.pillSend.title = `${count} on ${page ?? 'this page'} in 10db`;
+    } else {
+      ui.pillSend.textContent = tab.sendLabel;
+      ui.pillSend.title = `Send ${count}`;
+      ui.pillSend.disabled = posting;
+    }
     ui.marks.replaceChildren();
     picks.forEach((pick, index) => {
       boxesOf(pick).forEach((r, i) => {
@@ -230,28 +258,28 @@ export function startPicker(config: PickerConfig): void {
     open = null;
     ui.note.style.display = 'none';
     render();
-    void send(pick);
+    save(pick);
   }
 
-  async function send(pick: Pick) {
-    // What it sends is fixed now, and only the newest send of a pick goes: a ⇧-click while an older
-    // send waits on a lookup can't land last with old members.
-    pick.sends += 1;
-    pick.dirty = false;
-    const sent = pick.sends;
+  /** A saved or changed pick goes to the shell at once; in a browser tab it waits on the page for Send. */
+  function save(pick: Pick) {
+    if (tab === null) void send(pick);
+  }
+
+  /** What a pick sends, fixed now; its elements' source lookups are waited for, a slow one for a moment only. */
+  async function inputOf(pick: Pick): Promise<PagePickInput> {
     const members = [...pick.elements];
     const kind = pick.kind;
     const area = pick.area;
     const note = pick.note;
     const elements = await Promise.all(
       members.map((element) =>
-        Promise.race([
-          pick.described.get(element) ?? describe(element, config.repoPath),
-          sleep(LOOKUP_WAIT_MS),
-        ]).then((described) => described ?? describeNow(element)),
+        Promise.race([pick.described.get(element) ?? lookup(element), sleep(LOOKUP_WAIT_MS)]).then(
+          (described) => described ?? describeNow(element),
+        ),
       ),
     );
-    const input: PagePickInput = {
+    return {
       id: pick.id,
       kind,
       elements: elements.map((e, i) => {
@@ -268,6 +296,45 @@ export function startPicker(config: PickerConfig): void {
       },
       engine: engineOf(),
     };
+  }
+
+  function send(pick: Pick): Promise<void> {
+    const run = deliver(pick);
+    inflight.add(run);
+    void run.finally(() => inflight.delete(run));
+    return run;
+  }
+
+  /** Send in a browser tab: the open note is saved, then every pick goes in one post and leaves the page. */
+  async function postAll() {
+    if (tab === null || posting) return;
+    closeNote();
+    if (picks.length === 0) return;
+    posting = true;
+    render();
+    try {
+      const batch = [...picks];
+      await postPicks(tab, await Promise.all(batch.map(inputOf)));
+      for (const pick of batch) {
+        const index = picks.indexOf(pick);
+        if (index >= 0) picks.splice(index, 1);
+      }
+      say('Sent', true);
+    } catch (error) {
+      say(error instanceof Error ? error.message : refusalOf(error));
+    } finally {
+      posting = false;
+    }
+    render();
+  }
+
+  async function deliver(pick: Pick) {
+    // What it sends is fixed now, and only the newest send of a pick goes: a ⇧-click while an older
+    // send waits on a lookup can't land last with old members.
+    pick.sends += 1;
+    pick.dirty = false;
+    const sent = pick.sends;
+    const input = await inputOf(pick);
     // Removed while its lookup ran, or overtaken by a newer send: nothing goes.
     if (!picks.includes(pick) || sent !== pick.sends) return;
     // The crop is WebKit's picture of the page as painted, so the picker's whole layer (badges, boxes,
@@ -299,7 +366,7 @@ export function startPicker(config: PickerConfig): void {
       open = null;
       ui.note.style.display = 'none';
     }
-    void channel.remove(pick.id).catch(() => undefined);
+    if (tab === null) void channel.remove(pick.id).catch(() => undefined);
     render();
   }
 
@@ -314,7 +381,7 @@ export function startPicker(config: PickerConfig): void {
     open = null;
     ui.note.style.display = 'none';
     // Its words go back to what was saved, but its outlines stay as ⇧-clicked, so its chip is sent to match.
-    if (pick.dirty) void send(pick);
+    if (pick.dirty) save(pick);
     render();
   }
 
@@ -332,7 +399,7 @@ export function startPicker(config: PickerConfig): void {
 
   function track(pick: Pick, element: Element) {
     pick.elements.push(element);
-    pick.described.set(element, describe(element, config.repoPath));
+    pick.described.set(element, lookup(element));
   }
 
   function untrack(pick: Pick, element: Element) {
@@ -377,8 +444,8 @@ export function startPicker(config: PickerConfig): void {
       render();
       return;
     }
-    if (picks.length >= PAGE_PICKS_MAX) {
-      say(`${String(PAGE_PICKS_MAX)} picks is the most one message takes`);
+    if (picks.length >= picksMax) {
+      say(tooMany());
       return;
     }
     const pick: Pick = {
@@ -400,8 +467,8 @@ export function startPicker(config: PickerConfig): void {
   }
 
   function pickArea(x0: number, y0: number, x1: number, y1: number) {
-    if (picks.length >= PAGE_PICKS_MAX) {
-      say(`${String(PAGE_PICKS_MAX)} picks is the most one message takes`);
+    if (picks.length >= picksMax) {
+      say(tooMany());
       return;
     }
     const box = {
@@ -534,7 +601,12 @@ export function startPicker(config: PickerConfig): void {
   window.addEventListener(
     'keydown',
     (event) => {
-      if (event.metaKey && event.shiftKey && event.key.toLowerCase() === 'c') {
+      // ⌥ changes what the key types on a Mac, so the tab build's ⌥⇧M is read from the key's position.
+      const shortcut =
+        tab === null
+          ? event.metaKey && event.shiftKey && event.key.toLowerCase() === 'c'
+          : event.altKey && event.shiftKey && event.code === 'KeyM';
+      if (shortcut) {
         event.preventDefault();
         event.stopPropagation();
         setPicking(!picking);
@@ -635,10 +707,17 @@ export function startPicker(config: PickerConfig): void {
     setPicking(false);
   });
   ui.pillSend.addEventListener('click', () => {
+    if (tab !== null) {
+      void postAll();
+      return;
+    }
     closeNote();
-    void channel.showComposer().catch((error: unknown) => {
-      say(refusalOf(error));
-    });
+    // The picks still on their way to the shell are waited for, so the draft opens with every one of them.
+    void Promise.allSettled([...inflight])
+      .then(() => channel.showComposer())
+      .catch((error: unknown) => {
+        say(refusalOf(error));
+      });
   });
   let frame = 0;
   const redraw = () => {
@@ -653,37 +732,38 @@ export function startPicker(config: PickerConfig): void {
   });
 
   // The shell's calls (Pick on Page spec §5): drop picks the draft sent, removed or refused, and flash one.
-  Object.defineProperty(window, '__tendbPicker', {
-    value: Object.freeze({
-      drop(ids: unknown, notice: unknown) {
-        const dropped = new Set(
-          Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [],
-        );
-        for (const pick of [...picks]) {
-          if (!dropped.has(pick.id)) continue;
-          const index = picks.indexOf(pick);
-          if (index >= 0) picks.splice(index, 1);
-          if (open === pick) {
-            open = null;
-            ui.note.style.display = 'none';
+  if (tab === null)
+    Object.defineProperty(window, '__tendbPicker', {
+      value: Object.freeze({
+        drop(ids: unknown, notice: unknown) {
+          const dropped = new Set(
+            Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [],
+          );
+          for (const pick of [...picks]) {
+            if (!dropped.has(pick.id)) continue;
+            const index = picks.indexOf(pick);
+            if (index >= 0) picks.splice(index, 1);
+            if (open === pick) {
+              open = null;
+              ui.note.style.display = 'none';
+            }
           }
-        }
-        if (typeof notice === 'string' && notice !== '') say(notice);
-        render();
-      },
-      flash(id: unknown) {
-        const badge = [...ui.marks.querySelectorAll<HTMLElement>('.badge')].find(
-          (b) => b.dataset['pick'] === id,
-        );
-        const pick = picks.find((p) => p.id === id);
-        pick?.elements[0]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        if (badge === undefined) return;
-        badge.classList.remove('flash');
-        // Reading the box makes the browser restart the animation.
-        badge.getBoundingClientRect();
-        badge.classList.add('flash');
-      },
-    }),
-  });
+          if (typeof notice === 'string' && notice !== '') say(notice);
+          render();
+        },
+        flash(id: unknown) {
+          const badge = [...ui.marks.querySelectorAll<HTMLElement>('.badge')].find(
+            (b) => b.dataset['pick'] === id,
+          );
+          const pick = picks.find((p) => p.id === id);
+          pick?.elements[0]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          if (badge === undefined) return;
+          badge.classList.remove('flash');
+          // Reading the box makes the browser restart the animation.
+          badge.getBoundingClientRect();
+          badge.classList.add('flash');
+        },
+      }),
+    });
   render();
 }

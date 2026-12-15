@@ -81,6 +81,29 @@ export type PagePick = z.infer<typeof PagePick>;
 /** What the page sends: a pick before the UI's parse fills its defaults. */
 export type PagePickInput = z.input<typeof PagePick>;
 
+/** The most picks one browser-tab send carries; the serving page sets a lower limit in its picker prefix. */
+export const PAGE_PICK_BATCH_MAX = 20;
+
+/**
+ * What the picker in a plain browser tab posts at Send, from the builder's own device: every pick of the
+ * visit in one body. The page's own origin serves the script and receives the post.
+ */
+export const PagePickBatch = z.strictObject({
+  v: z.literal(1),
+  picks: z.array(PagePick).min(1).max(PAGE_PICK_BATCH_MAX),
+});
+export type PagePickBatch = z.infer<typeof PagePickBatch>;
+
+/**
+ * What a guest's picker posts at Send: the same picks, text only. A guest's pick names no component or
+ * source file, which the picker leaves out of it.
+ */
+export const GuestFeedback = z.strictObject({
+  v: z.literal(1),
+  picks: z.array(PagePick).min(1).max(PAGE_PICK_BATCH_MAX),
+});
+export type GuestFeedback = z.infer<typeof GuestFeedback>;
+
 /** What the shell emits to the main window as a pick arrives (`preview-pick`). */
 export const PickArrived = z.strictObject({
   projectId: ProjectId,

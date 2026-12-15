@@ -84,6 +84,7 @@ kbd { font: 10.5px ui-monospace, Menlo, monospace; background: #184956; border: 
   color: #72898f; place-items: center; padding: 0; }
 .exit:hover { background: #184956; color: #cad8d9; }
 .picking .exit { display: grid; }
+.notice.good { color: #41c7b9; }
 .notice { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; position: fixed; left: 16px; bottom: 60px; background: #103c48; color: #fa5750; padding: 6px 10px; border-radius: 7px;
   font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.3); display: none; pointer-events: none; z-index: 2147483647; }
 `;
@@ -140,7 +141,7 @@ export interface Overlay {
 }
 
 /** Draws the picker's layer into a closed shadow root on the document's root element. */
-export function createOverlay(): Overlay {
+export function createOverlay(build: 'shell' | 'tab' = 'shell'): Overlay {
   const host = document.createElement('tendb-picker');
   const root = host.attachShadow({ mode: 'closed' });
   adoptStyle(root);
@@ -169,17 +170,19 @@ export function createOverlay(): Overlay {
   noteDictate.innerHTML = MIC;
   noteDictate.title = 'Dictate';
   noteDictate.setAttribute('aria-label', 'Dictate');
+  if (build === 'tab') noteDictate.style.display = 'none';
   const noteSave = el('button', 'save', foot);
   noteSave.textContent = 'Save';
   noteSave.title = 'Save (↩)';
   const pill = el('div', 'pill', root);
   const pillMark = el('button', 'mark', pill);
   pillMark.innerHTML = MARK;
-  pillMark.title = 'Mark up this page (⌘⇧C)';
+  const shortcut = build === 'tab' ? '⌥⇧M' : '⌘⇧C';
+  pillMark.title = `Mark up this page (${shortcut})`;
   pillMark.setAttribute('aria-label', 'Mark up this page');
   const pillStart = el('button', 'start', pill);
   pillStart.textContent = 'Mark up';
-  pillStart.title = 'Mark up this page (⌘⇧C)';
+  pillStart.title = `Mark up this page (${shortcut})`;
   const mode = el('span', 'mode', pill);
   mode.append('Picking');
   el('span', 'sep', mode);
