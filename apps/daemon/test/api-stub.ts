@@ -122,6 +122,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     watchpointCost: () => [],
     watchpointCoverage: () => Promise.resolve([]),
     yourWatchpointCoverage: () => Promise.resolve([]),
+    bandTrial: () => ({ arms: [], looks: { a: 0, c: 0 } }),
     keepAwake: () => ({ mode: 'while_running', active: false, reachable: false }),
     setKeepAwake: none,
     exportData: none,

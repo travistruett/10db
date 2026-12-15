@@ -101,6 +101,8 @@ export const DEV_UI_READS: readonly string[] = [
   // The header's status line: what pauses work, with process names and no command lines. Memory only.
   '/status',
   '/settings/keep-awake',
+  // Settings › Lanes: each handoff arm's share and counts of finished tasks. A database read.
+  '/settings/band-trial',
   '/settings/offsite-backup',
   // A folder path, and how many principles one file in it names.
   '/settings/agent-os',

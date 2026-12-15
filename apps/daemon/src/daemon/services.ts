@@ -311,7 +311,7 @@ import type { AgentSkill } from '../agent-skill';
 import type { KeepAwake } from '../keep-awake';
 import type { AgentOsSync } from '../agent-os';
 import type { OffsiteBackup } from '../backups';
-import type { Runner } from '../runner';
+import type { BandTrialReview, Runner } from '../runner';
 import type { Admission, QueueWaits, Scheduler } from '../scheduler';
 import type { NightReportService } from '../night-report';
 import type { ReportService } from '../report';
@@ -486,6 +486,7 @@ export function createServices(deps: {
   /** Where each Slack workspace stands: Open leaves out what Waiting holds only while its workspace is connected. */
   readonly slackConnections: Pick<SlackConnections, 'connectedTeams'>;
   readonly keepAwake: KeepAwake;
+  readonly bandTrial: BandTrialReview;
   /** How each base lands pull requests, as stored; the board and the settings show it. */
   readonly landingProtections: Pick<LandingProtections, 'withBatch' | 'withProject'>;
   readonly offsite: Pick<OffsiteBackup, 'status' | 'setFolder'>;
@@ -1525,6 +1526,7 @@ export function createServices(deps: {
       if (projectId !== null) getProject(db, projectId);
       return watchpointCost(db, deps.clock.now(), projectId ?? undefined);
     },
+    bandTrial: () => deps.bandTrial.view(db),
     keepAwake: () => deps.keepAwake.status(),
     setKeepAwake: (mode) => deps.keepAwake.setMode(mode),
     exportData: (dir) => deps.dataTransfer.exportData(dir),

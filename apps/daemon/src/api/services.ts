@@ -184,6 +184,7 @@ import type {
   WatchpointCoverageDto,
   WatchpointCostDto,
   YourWatchpoints,
+  BandTrialView,
   KeepAwakeStatus,
   ExportResultDto,
   MissingRepoDto,
@@ -1199,6 +1200,8 @@ export interface ApiServices extends PlanRecordServices {
   fetchAgentAgain(tool: AgentCopy['tool']): Promise<SystemCheckDto>;
   /** Settings › Harness: the features the pinned Codex lists, with 10db's own value where it sets one. */
   codexFeatures(): Promise<CodexFeaturesDto>;
+  /** Settings › Lanes: each handoff band's share of new tasks and what its finished tasks showed. */
+  bandTrial(): BandTrialView;
   keepAwake(): KeepAwakeStatus;
   setKeepAwake(mode: KeepAwakeMode): KeepAwakeStatus;
   /** Export data: writes one export file into the folder `dir`. */
