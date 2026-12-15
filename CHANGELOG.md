@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/travistruett/10db/compare/v0.3.0...v0.4.0) (2026-12-15)
+
+
+### Features
+
+* restore Renovate’s weekly dependency checks ([#1668](https://github.com/travistruett/10db/issues/1668)) ([73a1bc2](https://github.com/travistruett/10db/commit/73a1bc207e429f5c34881582d2067b16ed3fc154))
+
 ## [0.3.0](https://github.com/travistruett/10db/compare/v0.2.0...v0.3.0) (2026-12-15)
 
 
