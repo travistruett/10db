@@ -158,12 +158,12 @@ A retry clears a step's counters, which would hide rework.
 
 ### Measures per finished task
 
-| #   | Measure                                                                                                    | Source                                                                             |
-| --- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 1   | **Tokens:** `weightedTokens` summed over the task's sessions, with the raw components beside it            | `sessions`: `input_tokens`, `cache_write_tokens`, `cached_tokens`, `output_tokens` |
-| 2   | **Calls:** sum of `calls`, with `reorient_calls`, `peak_context_tokens` and `cache_write_tokens`           | `sessions`                                                                         |
-| 3   | **First-pass review rate:** the share of finished tasks whose first review step approved with no send-back | `workstreams.steps`                                                                |
-| 4   | **Rework:** send-backs, gate-failure re-sends and extra implement attempts, per task                       | `workstreams.steps`                                                                |
+| #   | Measure                                                                                              | Source                                                                             |
+| --- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| 1   | **Tokens:** `weightedTokens` summed over the task's sessions, with the raw components beside it      | `sessions`: `input_tokens`, `cache_write_tokens`, `cached_tokens`, `output_tokens` |
+| 2   | **Calls:** sum of `calls`, with `reorient_calls`, `peak_context_tokens` and `cache_write_tokens`     | `sessions`                                                                         |
+| 3   | **First-pass review rate:** the share of finished tasks whose first review verdict sent nothing back | `workstreams.steps`                                                                |
+| 4   | **Rework:** the sum of the steps' `attempts`, so each send-back or failed gate counts once           | `workstreams.steps`                                                                |
 
 **Tokens.** `weightedTokens` is in `apps/daemon/src/accounts/plan-meter.ts`: uncached input 1, output 5, cache
 read 0.1, cache write 1.25 (`TOKEN_WEIGHTS`). The file calls these weights a guess: they are the API's price
@@ -173,17 +173,40 @@ weighted sum so anyone can argue other weights without a rerun.
 **Calls.** One per own assistant message on Claude. `reorient_calls` is null on a session that continues nothing,
 so it is read on continuations only.
 
-**First-pass review rate.** The source is `WorkstreamStep` (`packages/contracts/src/steps.ts`): `role`,
-`attempts`, `sentBack`, `reviewRounds` and `earlier`. Defined exactly: a task is first-pass when its first step
-with role `review` has `result.verdict` `approve`, `sentBack` 0 and `earlier` empty. A task with no review step is
-left out of this rate, not counted as a pass. If the stored steps cannot give this for a task the trial includes
-(a retry or a re-plan having rewritten them), the doc's answer is a column, filed as follow-up 4; none is added
-now.
+**First-pass review rate.** The source is the task's first step with role `review` (`WorkstreamStep`,
+`packages/contracts/src/steps.ts`). Its results, oldest first, are the entries of `earlier` and then `result`,
+leaving out any whose `verdict` is null; the oldest is the **first verdict**. A task is first-pass when its first
+verdict did not send the work back: `sendsBack` (`packages/contracts/src/send-back.ts`) is false for it. That is an
+approval, or a rejection whose blockers were all filed as follow-ups while the work went on.
 
-**Rework.** For each finished task: the sum of `sentBack` over its steps (a reviewer's rejection that sent the work
-back, which does not touch `attempt`), plus the sum of `attempts` over its implement steps (gate failures,
-uncommitted ends, merge sends and builder send-backs, per `apps/daemon/src/runner/AGENTS.md`). The two do not
-overlap: a review's send-back is counted once, in `sentBack`.
+Nothing after the first verdict changes the answer. When QA, the full gate or the builder sends the work back
+later, the review runs again and its first verdict moves into `earlier`; the task stays first-pass, and the
+send-back counts in rework. So an empty `earlier`, the step's latest `result` and its `sentBack` are not the test.
+
+A task with no review verdict is left out of this rate, not counted as a pass. QA's first verdict, read the same
+way from the first `qa` step, is reported beside the rate and is not decisive. If the stored steps cannot give
+this for a task the trial includes, the answer is a column, filed as follow-up 4; none is added now.
+
+**Rework.** For each finished task: the sum of the step field `attempts` (`WorkstreamStep.attempts`) over all its
+steps. Each time work goes back, `attempts` rises by one on the step that redoes it (`sendBackSteps` in
+`apps/daemon/src/team/step-flow.ts`, and the runner for a step's own failed gate), so each of these counts once:
+
+- a rejection by review, QA or plan review that sent the work back;
+- a failed gate, plan check or acceptance check that sent it back;
+- the builder sending back the work from their check, or the plan from its approval card.
+
+Two fields are never added to that sum:
+
+- `sentBack`, on the reviewing step, records the same rejection that already raised `attempts` on the step it went
+  back to. It is reported only as a breakdown: how much of the rework reviewers caused.
+- `workstreams.attempt` is the run's retry counter, not the step's. It leaves out reviewers' rejections and counts
+  three things that raise no step's `attempts`: uncommitted ends, merge sends, and the builder's note on a run held
+  for skipped calls (`releaseHeld` in `apps/daemon/src/runner/runner.ts`). Those are not rework here; the sessions
+  they cost still show in tokens and calls.
+
+For example, a review that rejects once and then approves leaves `attempts` 1 on the implement step and `sentBack`
+1 on the review step: rework is 1, and the task is not first-pass. If the review approves and QA then rejects once,
+rework is also 1, and the task is first-pass.
 
 **Also reported, not decisive.**
 
