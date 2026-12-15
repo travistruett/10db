@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.3](https://github.com/travistruett/10db/compare/v0.10.2...v0.10.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **repo:** keep git fixtures alive and balance the split daemon tests ([#1691](https://github.com/travistruett/10db/issues/1691)) ([27d5b5e](https://github.com/travistruett/10db/commit/27d5b5e627b9a01281841a918ded61fdf01de124))
+
 ## [0.10.2](https://github.com/travistruett/10db/compare/v0.10.1...v0.10.2) (2026-12-15)
 
 
