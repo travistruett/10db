@@ -43,6 +43,7 @@ const commit = (path: string, opId: string) => [
 
 /** Alpha's first session commits and is still running at the export; its second is the new Mac's. */
 const BOOK: FakeScriptBook = {
+  Done: [[...commit('src/a/done.txt', 'op-export-done'), { do: 'turn_complete' }]],
   Alpha: [
     [...commit('src/a/one.txt', 'op-export-one'), { do: 'await_signal', name: 'never' }],
     [...commit('src/a/two.txt', 'op-export-two'), { do: 'turn_complete' }],
@@ -204,7 +205,8 @@ describe('export and restore', () => {
     const remote = kept(createTempRepoWithOrigin());
     const oldNetwork = kept(githubOrigin(remote.repo.path, remote.origin.path));
     const gh = new FakeGh();
-    const source = await mac(kept(tempDir('export-source')).path, {
+    const sourceDataDir = kept(tempDir('export-source')).path;
+    const source = await mac(sourceDataDir, {
       gh,
       gitConfig: oldNetwork.global,
     });
@@ -222,6 +224,17 @@ describe('export and restore', () => {
       });
     const alpha = await task('Alpha');
     await task('Beta', [alpha.id]);
+    const done = await task('Done');
+    await source.api.post(`/projects/${shop.id}/batches`, BatchStartResult, {
+      title: 'Done',
+      taskIds: [done.id],
+    });
+    await waitForAsync(async () => {
+      const batches = await source.api.get(`/projects/${shop.id}/batches`, z.array(BatchDto));
+      return batches.some((batch) => batch.title === 'Done' && batch.state === 'SHIPPED')
+        ? true
+        : undefined;
+    }, 45_000);
     await source.api.post(`/projects/${shop.id}/batches`, BatchStartResult, {
       title: 'Alpha',
       taskIds: [alpha.id],
@@ -234,8 +247,15 @@ describe('export and restore', () => {
         : undefined;
     }, 30_000);
     const before = await board(source.api, shop.id);
+    const historyBefore = read(
+      join(sourceDataDir, '10db.sqlite'),
+      'SELECT id, state, updated_at AS updatedAt FROM workstreams ORDER BY id',
+    );
 
     const exported = await exportFrom(source.api);
+    expect(
+      read(exported.file, 'SELECT id, state, updated_at AS updatedAt FROM workstreams ORDER BY id'),
+    ).toEqual(historyBefore);
     expect(exported.leftOut).toEqual([...EXPORT_LEAVES_OUT]);
     expect(readdirSync(exported.dir)).toEqual([exported.file.slice(exported.dir.length + 1)]);
     // Nothing of this Mac goes along: no record of its git folders, no conversation it keeps.
