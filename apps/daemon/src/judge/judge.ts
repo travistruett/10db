@@ -247,7 +247,7 @@ export interface Judge {
    * the key reads within `JUDGE_TIMEOUT_MS`, or, with no Decisions account, the session judge can ask on the
    * project of `scope`. Calls no model and logs nothing.
    */
-  ready(decision: JudgeDecision, scope?: SessionScope): Promise<boolean>;
+  ready(decision: JudgeDecision, scope?: SessionScope, signal?: AbortSignal): Promise<boolean>;
 }
 
 export interface JudgeService extends Judge {
@@ -999,8 +999,12 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       : transport.api;
   }
 
-  async function ready(decision: JudgeDecision, scope: SessionScope = {}): Promise<boolean> {
-    if (deps.off || !isAskedDecision(decision)) return false;
+  async function ready(
+    decision: JudgeDecision,
+    scope: SessionScope = {},
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (deps.off || !isAskedDecision(decision) || signal?.aborted === true) return false;
     const controller = new AbortController();
     const timer = deps.clock.setTimeout(() => {
       controller.abort();
@@ -1012,7 +1016,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       if (route.kind !== 'direct') return route.kind === 'session';
       const credential = await untilAborted(
         deps.readCredential(config.accountId),
-        controller.signal,
+        signal === undefined ? controller.signal : AbortSignal.any([controller.signal, signal]),
       );
       return credential !== null;
     } catch {

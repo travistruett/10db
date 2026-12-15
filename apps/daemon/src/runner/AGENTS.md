@@ -1,5 +1,7 @@
 # apps/daemon/src/runner
 
+- Shutdown interrupts readiness, Git and the judge for a landing reread. Drain both commit probes before closing the store.
+
 - Bind `runnerScenario` per file. Vitest shares modules between suites, so keep the engine local.
 - The session owns fenced writes. Never carry handoff history across a wait.
 
