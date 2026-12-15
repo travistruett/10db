@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/travistruett/10db/compare/v0.2.0...v0.3.0) (2026-12-15)
+
+
+### Features
+
+* even out the two required WebKit runs without skipping a test ([#1664](https://github.com/travistruett/10db/issues/1664)) ([c9f3297](https://github.com/travistruett/10db/commit/c9f3297cf1c4e3ae2d81bc99d81584ce3a76d819))
+
+
+### Bug Fixes
+
+* alert phones only for current decisions and explain stalled CI repairs ([#1644](https://github.com/travistruett/10db/issues/1644)) ([e42214c](https://github.com/travistruett/10db/commit/e42214c50490fa8bc9806ff4b4207b5c2192bbbb))
+
 ## [0.2.0](https://github.com/travistruett/10db/compare/v0.1.0...v0.2.0) (2026-12-15)
 
 
