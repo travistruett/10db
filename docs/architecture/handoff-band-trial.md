@@ -145,9 +145,24 @@ trial's direct reading of whether notes carried what the next session needed.
 
 Arms are `control`, `a` and `c`. The arm is assigned per workstream when it is created and stored in
 `workstreams.handoff_arm` (migration 0132, built), so one arm covers every session of a task. `insertWorkstream`
-writes `control` today for a project that has tuned nothing; assigning `a` and `c` to new tasks is part of running
-the trial and is not built. A workstream whose arm is `percent` or `percent:<pair>` is out of the trial, as is any
-whose sessions ran on a window under 800k (the runner writes `percent` then).
+draws the arm at random from the trial's weights (`drawArm` in `packages/contracts/src/band-trial.ts`); a pass task
+keeps `control` and is left out of the evidence. A workstream whose arm is `percent` or `percent:<pair>` is out of
+the trial, as is any whose sessions ran on a window under 800k (the runner writes `percent` then).
+
+The weights start equal. The daemon reviews the trial at start-up and every 7 days
+(`apps/daemon/src/runner/band-trial.ts`), and its state (weights, looks taken, harmed arms, a declared arm) is the
+app setting `handoff-band-trial`, so no migration is needed. Each comparison (`a` against `control`, `c` against
+`control`) has three fixed looks, when its combined crossing workstreams reach 200, 400 and 600. A crossing
+workstream is a finished task whose context crossed 200k, and its cost is the weighted tokens spent after that
+crossing. Only tasks made since the first one drawn onto `a` or `c` count, so the `control` tasks from before the
+trial never use up a look. At a look the review resamples the evidence with a bootstrap and sets each weight to its Thompson share
+of the resamples in which the arm is cheapest, with a floor of 10% for each live arm. An arm whose first-pass rate
+is worse than the control's by a one-sided 95% test drops to 5% of new tasks and stays there. An arm that is
+non-inferior to the control on first-pass rate (within 10 points) and cheaper in at least 97.5% of resamples is
+declared: it takes every new task, and the daemon writes one Knowledge decision with the evidence and one notice.
+The daemon never edits a file in `docs/architecture/decisions`. Settings › Lanes shows each arm's share, its cost
+per finished task after the crossing, its first-pass rate and its verdict, which is "Can't tell" until a look
+decides.
 
 ### The unit
 
@@ -224,9 +239,9 @@ rework is also 1, and the task is first-pass.
 
 Report medians and spread for every measure, not means alone: a few long tasks dominate token sums.
 
-**The sample size and the margin are not set here.** Inventing them before any real number exists would make them
-a guess that later reads as policy. The coordinating session fixes both when the first real numbers come in
-(follow-up 3). Until then this note states the rule, and no figure.
+**The live review's figures.** The running review uses the three looks, the 10-point margin and the 97.5%
+confidence stated under Arms and assignment, which are constants in `packages/contracts/src/band-trial.ts`. They
+are a first setting: the coordinating session may change them once real numbers exist (follow-up 3).
 
 ## Per provider
 
@@ -281,7 +296,7 @@ unattended: one unattended run uses the Mac at a time (`machine.one-unattended-r
 1. **A Codex band-equivalent.** Closes the parity gap above: a Codex lane has no band, checkpoint or arm.
 2. **A checkpoint for read-only steps,** such as one after a review's findings are drafted, decided from the
    trial's data on how many review, plan-review and QA sessions reached firm.
-3. **The trial's sample size and margin,** fixed with the first real numbers.
+3. **The trial's looks and margin,** revisited with the first real numbers.
 4. **A first-pass or rework column,** only if the stored steps cannot give measures 3 and 4 for the tasks the
    trial includes.
 

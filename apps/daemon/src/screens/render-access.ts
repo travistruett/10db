@@ -246,6 +246,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/models/status': 'No screen draws the model list.',
   '/status': 'No screen draws the status line.',
   '/settings/keep-awake': 'No screen draws a setting.',
+  '/settings/band-trial': 'No screen draws a setting.',
   '/settings/offsite-backup': 'No screen draws a setting.',
   '/settings/agent-os': 'No screen draws a setting.',
   '/settings/missing-repos': 'It reads which repository folders are on this Mac, for one notice.',

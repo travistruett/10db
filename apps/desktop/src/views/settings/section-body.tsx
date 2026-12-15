@@ -17,6 +17,7 @@ import { IntegrationsSection } from './integrations-section';
 import { AppearanceSection } from './appearance-section';
 import { KeepAwakeSection } from './keep-awake-section';
 import { LanePermissionsSection } from './lane-permissions-section';
+import { LanesSection } from './lanes-section';
 import { DevicesSection } from './devices-section';
 import { HostSection } from './host-section';
 import { RemoteAccessSection } from './remote-access-section';
@@ -190,6 +191,13 @@ export function SectionBody({
         <>
           {heading}
           <KeepAwakeSection />
+        </>
+      );
+    case SettingsSectionKey.Lanes:
+      return (
+        <>
+          {heading}
+          <LanesSection />
         </>
       );
     case SettingsSectionKey.Radar:

@@ -2,6 +2,7 @@ import {
   ChangesScope,
   fromTaskRow,
   BatchDto,
+  BandTrialView,
   AgentSkillStatus,
   AgentOsStatus,
   type AgentOsApply,
@@ -95,6 +96,7 @@ export const queryKeys = {
   workstreamChanges: (id: WorkstreamId | undefined, head: string | null, scope: ChangesScope) =>
     ['workstream-changes', id, head, scope] as const,
   keepAwake: ['keep-awake'],
+  bandTrial: ['band-trial'],
   offsiteBackup: ['offsite-backup'],
   agentSkill: ['agent-skill'],
   agentOs: ['agent-os'],
@@ -470,6 +472,14 @@ export function useKeepAwake() {
   return useQuery({
     queryKey: queryKeys.keepAwake,
     queryFn: async () => readJson(await client.settings['keep-awake'].$get(), KeepAwakeStatus),
+  });
+}
+
+export function useBandTrial() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: queryKeys.bandTrial,
+    queryFn: async () => readJson(await client.settings['band-trial'].$get(), BandTrialView),
   });
 }
 

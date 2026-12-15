@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import {
+  INITIAL_BAND_TRIAL,
   InboxItemId,
   mintId,
   QuestionCategory,
@@ -44,6 +45,7 @@ import {
   recordAccountSecret,
   seedAccount,
   seedProject,
+  setBandTrial,
   transitionWorkstream,
   type Store,
   setPlaybook,
@@ -826,6 +828,11 @@ export async function createTestEngine(
       { name: 'ui', globs: ['src/ui/**'] },
     ],
     ...project,
+  });
+  // A project that has tuned nothing draws its band at random; every task here runs the control band
+  // so a test's context readings land on the same lines each run.
+  state.write((ctx) => {
+    setBandTrial(ctx, { ...INITIAL_BAND_TRIAL, weights: { control: 1, a: 0, c: 0 } });
   });
   // Bound with or without a fake client: a routed question is drafted for people with a contact in T1.
   state.write((ctx) => {

@@ -667,6 +667,7 @@ import {
   applyPlanAnswer,
   RunnerNotStartedError,
   type StartSignOff,
+  createBandTrialReview,
   createLiveSessions,
   createRunner,
   DEFAULT_RUNNER_LIMITS,
@@ -2606,6 +2607,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         });
   watcherOfCopies = watcher;
   const sharingSettings = createSharingSettings(state);
+  const bandTrial = createBandTrialReview({ state, logger });
   const keepAwake = createKeepAwake({
     state,
     spawn: opts.caffeinate ?? systemCaffeinate,
@@ -4917,6 +4919,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     inbox,
     keepAwake,
+    bandTrial,
     offsite,
     agentOs,
     agentSkill,
@@ -6056,6 +6059,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger.error({ err: error }, 'could not close the failed-update cards of an update that took');
   });
   judgeLog.start();
+  // The weights are worked out at start-up too, so a daemon restarted more often than weekly still learns.
+  bandTrial.run();
+  bandTrial.start();
   createdScheduler.start();
   stallSweep.start();
   statusSweep.start();
@@ -6089,6 +6095,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   async function shutdown(): Promise<void> {
     sessionEventsPruneAbort.abort();
     judgeLog.stop();
+    bandTrial.stop();
     try {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();

@@ -307,6 +307,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /screens/:screenId',
   'GET /settings/capacity',
   'GET /settings/capacity/machine',
+  'GET /settings/band-trial',
   'GET /settings/codex-features',
   'GET /settings/keep-awake',
   'GET /settings/missing-repos',

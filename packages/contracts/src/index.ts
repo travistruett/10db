@@ -51,6 +51,7 @@ export * from './watchpoints';
 export * from './folders';
 export * from './git-names';
 export * from './goals';
+export * from './band-trial';
 export * from './handoff';
 export * from './effective-harness-settings';
 export * from './harness-settings';
