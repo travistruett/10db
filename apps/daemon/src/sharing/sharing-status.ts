@@ -12,10 +12,13 @@ export interface SharingStatusInput {
   readonly cli: string | null;
   readonly enabled: boolean;
   readonly port: number;
+  readonly previewPort: number;
   readonly self: TailscaleSelf | null;
   readonly selfError: string | null;
   /** True while the share listener is open. */
   readonly listening: boolean;
+  /** True while the preview listener is open. */
+  readonly previewListening: boolean;
   readonly serve: ServeStatus | null;
   /** The builder pressed Get Certificate for this name. */
   readonly certificateRequested: boolean;
@@ -35,6 +38,11 @@ export function computeSharingStatus(input: SharingStatusInput): SharingStatusDt
     input.serve !== null &&
     fqdn !== null &&
     isTendbMapping(input.serve, fqdn, port);
+  const pagesMapped =
+    input.previewListening &&
+    input.serve !== null &&
+    fqdn !== null &&
+    isTendbMapping(input.serve, fqdn, input.previewPort);
   const ok = (detail: string | null) =>
     ({ status: SharingStepStatus.Ok, detail, error: null }) as const;
   const failed = (detail: string | null, error: string) =>
@@ -77,6 +85,11 @@ export function computeSharingStatus(input: SharingStatusInput): SharingStatusDt
     : enabled
       ? failed(null, input.pausedReason ?? 'Not shared yet')
       : pending;
+  const pagesShared = pagesMapped
+    ? ok(fqdn)
+    : enabled
+      ? failed(null, input.pausedReason ?? 'Not shared yet')
+      : pending;
 
   const steps =
     cli === null
@@ -88,10 +101,11 @@ export function computeSharingStatus(input: SharingStatusInput): SharingStatusDt
           { step: SharingStep.Https, ...https },
           { step: SharingStep.Certificate, ...certificate },
           { step: SharingStep.Shared, ...shared },
+          { step: SharingStep.PagesShared, ...pagesShared },
         ];
   const prerequisitesOk =
     cli !== null && steps.slice(0, 5).every((step) => step.status === SharingStepStatus.Ok);
-  const allOk = prerequisitesOk && mapped;
+  const allOk = prerequisitesOk && mapped && pagesMapped;
   const state = enabled
     ? allOk
       ? SharingState.Ready
@@ -103,6 +117,7 @@ export function computeSharingStatus(input: SharingStatusInput): SharingStatusDt
     state,
     enabled,
     port,
+    previewPort: input.previewPort,
     fqdn,
     login: self?.login ?? null,
     certificateRequested: input.certificateRequested,

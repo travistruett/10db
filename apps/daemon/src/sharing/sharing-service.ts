@@ -12,6 +12,7 @@ import {
   describeProblem,
   isTendbMapping,
   mappingProblem,
+  previewRefusal,
   shareRefusal,
   type ServeStatus,
 } from './serve-mapping';
@@ -38,6 +39,8 @@ export function createSharingService(deps: {
   readonly cli: () => string | null;
   readonly run: (cli: string) => TailscaleRun;
   readonly listen: (port: number) => Promise<ShareListenResult>;
+  /** Opens the preview listener, which is started and stopped with the share listener. */
+  readonly listenPreview: (port: number) => Promise<ShareListenResult>;
   readonly sockets: SocketRegistry;
   readonly mainPort: () => number;
 }): SharingService {
@@ -54,6 +57,7 @@ export function createSharingService(deps: {
   let probe: CertificateProbe | null = null;
   let probeName: string | null = null;
   let listener: ShareListener | null = null;
+  let previewListener: ShareListener | null = null;
   let listenerFqdn: string | null = null;
   let portHolder: string | null = null;
   let pausedReason: string | null = null;
@@ -117,9 +121,11 @@ export function createSharingService(deps: {
       cli: deps.cli(),
       enabled: settings.enabled(),
       port: settings.port(),
+      previewPort: settings.previewPort(),
       self,
       selfError,
       listening: listener !== null,
+      previewListening: previewListener !== null,
       serve: serveControl.current(),
       certificateRequested: fqdn !== null && settings.certificateRequestedFor(fqdn),
       certificateExists: certificateExists(fqdn),
@@ -168,24 +174,60 @@ export function createSharingService(deps: {
     if (left.length !== owed.length) settings.writeUnserveOwed(left);
   }
 
+  /** Closes both listeners and the sockets and sessions on them; one that fails to close does not hold the other. */
   async function closeListener(): Promise<void> {
     deps.sockets.closeListener(Listener.Share);
-    const open = listener;
+    deps.sockets.closeListener(Listener.Preview);
+    const open = [listener, previewListener];
     listener = null;
+    previewListener = null;
     listenerFqdn = null;
-    if (open === null) return;
-    try {
-      await open.close();
-    } catch (error) {
-      deps.log.warn({ error: String(error) }, 'sharing: the share listener did not close cleanly');
+    for (const one of open) {
+      if (one === null) continue;
+      try {
+        await one.close();
+      } catch (error) {
+        deps.log.warn({ error: String(error) }, 'sharing: a listener did not close cleanly');
+      }
     }
   }
 
-  /** Unserve first, then the sockets, then the listener, so a later process on the port gets no traffic. */
-  async function unshare(port: number): Promise<boolean> {
-    const settled = await serveControl.removeOwnMapping(port);
+  /**
+   * Unserve both ports first, then the sockets, then the listeners, so a later process on a port gets no
+   * traffic. The ports whose mapping could not be removed come back, for the owed list.
+   */
+  async function unshare(ports: readonly number[]): Promise<number[]> {
+    const left: number[] = [];
+    for (const port of ports) {
+      if (!(await serveControl.removeOwnMapping(port))) left.push(port);
+    }
     await closeListener();
-    return settled;
+    return left;
+  }
+
+  /** The ports one share holds: the share port and the preview port. */
+  function heldPorts(): number[] {
+    return [settings.port(), settings.previewPort()];
+  }
+
+  /**
+   * Opens the share listener and the preview listener. Null when both are open; otherwise the port that was
+   * taken and who holds it, with neither left open.
+   */
+  async function openBoth(
+    port: number,
+    previewPort: number,
+  ): Promise<{ readonly port: number; readonly holder: string | null } | null> {
+    const shared = await deps.listen(port);
+    if (!shared.ok) return { port, holder: shared.holder };
+    listener = shared.listener;
+    const pages = await deps.listenPreview(previewPort);
+    if (!pages.ok) {
+      await closeListener();
+      return { port: previewPort, holder: pages.holder };
+    }
+    previewListener = pages.listener;
+    return null;
   }
 
   function stopMonitor(): void {
@@ -216,6 +258,11 @@ export function createSharingService(deps: {
   /** The start sequence: check the mapping, listen, restore it. Never throws. */
   async function startSharing(): Promise<void> {
     const port = settings.port();
+    const previewPort = settings.previewPort();
+    const ports = [port, previewPort];
+    const removeOwnMappings = async (): Promise<void> => {
+      for (const held of ports) await serveControl.removeOwnMapping(held);
+    };
     try {
       await refresh();
       const cli = deps.cli();
@@ -226,38 +273,40 @@ export function createSharingService(deps: {
       }
       if (fqdn === null) {
         pause(selfError ?? 'Tailscale is not connected', 'retry');
-        await serveControl.removeOwnMapping(port);
+        await removeOwnMappings();
         return;
       }
       const status = await serveControl.read(cli);
-      const problem = mappingProblem(status, fqdn, port);
-      if (problem !== null) {
-        pause(describeProblem(problem, fqdn, port), 'blocked');
-        return;
+      for (const held of ports) {
+        const problem = mappingProblem(status, fqdn, held);
+        if (problem !== null) {
+          pause(describeProblem(problem, fqdn, held), 'blocked');
+          return;
+        }
       }
       if (!certificateExists(fqdn)) {
         pause('Waiting for the certificate of this Mac’s tailnet name', 'retry');
-        await serveControl.removeOwnMapping(port);
+        await removeOwnMappings();
         return;
       }
-      const opened = await deps.listen(port);
-      if (!opened.ok) {
-        portHolder = opened.holder ?? 'another process';
-        pause(`Port ${String(port)} is held by ${portHolder}`, 'blocked');
-        await serveControl.removeOwnMapping(port);
+      const refused = await openBoth(port, previewPort);
+      if (refused !== null) {
+        portHolder = refused.holder ?? 'another process';
+        pause(`Port ${String(refused.port)} is held by ${portHolder}`, 'blocked');
+        await removeOwnMappings();
         return;
       }
-      listener = opened.listener;
       listenerFqdn = fqdn;
       portHolder = null;
-      if (!isTendbMapping(status, fqdn, port)) {
-        const failure = await serveControl.applyMapping(cli, port);
+      for (const held of ports) {
+        if (isTendbMapping(status, fqdn, held)) continue;
+        const failure = await serveControl.applyMapping(cli, held);
         if (failure !== null) {
           pause(failure, 'retry');
           return;
         }
-        await serveControl.read(cli);
       }
+      await serveControl.read(cli);
       pausedReason = null;
     } catch (error) {
       deps.log.warn({ error: String(error) }, 'sharing: could not start sharing');
@@ -274,17 +323,18 @@ export function createSharingService(deps: {
     if (closed) return;
     await settleOwed();
     if (!settings.enabled()) return;
-    const port = settings.port();
+    const ports = heldPorts();
     await refresh();
-    if (listener === null) {
+    if (listener === null || previewListener === null) {
       if (pauseKind === 'retry') await startSharing();
-      else await serveControl.removeOwnMapping(port);
+      else for (const held of ports) await serveControl.removeOwnMapping(held);
       publish();
       return;
     }
     const fqdn = self?.fqdn ?? null;
     if (fqdn !== null && listenerFqdn !== null && fqdn !== listenerFqdn) {
       deps.sockets.closeListener(Listener.Share);
+      deps.sockets.closeListener(Listener.Preview);
       listenerFqdn = fqdn;
     }
     const cli = deps.cli();
@@ -301,19 +351,25 @@ export function createSharingService(deps: {
       publish();
       return;
     }
-    const problem = mappingProblem(status, fqdn ?? listenerFqdn ?? '', port);
-    if (problem !== null) {
+    const problems = ports.flatMap((held) => {
+      const problem = mappingProblem(status, fqdn ?? listenerFqdn ?? '', held);
+      return problem === null ? [] : [{ held, problem }];
+    });
+    const first = problems[0];
+    if (first !== undefined) {
       await closeListener();
-      pause(describeProblem(problem, fqdn ?? '', port), 'blocked');
-    } else if (
-      fqdn !== null &&
-      !isTendbMapping(status, fqdn, port) &&
-      failingPrerequisite() === undefined
-    ) {
-      const failure = await serveControl.applyMapping(cli, port);
-      if (failure !== null) pause(failure, 'retry');
-      else pausedReason = null;
-      await serveControl.read(cli).catch(() => null);
+      pause(describeProblem(first.problem, fqdn ?? '', first.held), 'blocked');
+    } else if (fqdn !== null && failingPrerequisite() === undefined) {
+      const missing = ports.filter((held) => !isTendbMapping(status, fqdn, held));
+      for (const held of missing) {
+        const failure = await serveControl.applyMapping(cli, held);
+        if (failure !== null) {
+          pause(failure, 'retry');
+          break;
+        }
+        pausedReason = null;
+      }
+      if (missing.length > 0) await serveControl.read(cli).catch(() => null);
     }
     publish();
   }
@@ -323,21 +379,23 @@ export function createSharingService(deps: {
    * since the port's mapping may be another daemon's; an unserve owed by an earlier Stop is retried by the monitor.
    */
   function notSharing(): boolean {
-    return listener === null && !settings.enabled();
+    return listener === null && previewListener === null && !settings.enabled();
   }
 
-  async function stopSharing(port: number): Promise<void> {
+  async function stopSharing(): Promise<void> {
     stopMonitor();
-    const settled = notSharing() || (await unshare(port));
+    const left = notSharing() ? [] : await unshare(heldPorts());
     settings.setEnabled(false);
-    if (!settled) settings.writeUnserveOwed([...new Set([...settings.unserveOwed(), port])]);
+    if (left.length > 0) {
+      settings.writeUnserveOwed([...new Set([...settings.unserveOwed(), ...left])]);
+    }
     pausedReason = null;
     portHolder = null;
     // stopMonitor above cancelled any pending run, so schedule one again while an unserve is owed.
     if (settings.unserveOwed().length > 0) scheduleMonitor();
   }
 
-  async function share(port: number): Promise<void> {
+  async function share(port: number, previewPort: number): Promise<void> {
     await refresh();
     await settleOwed();
     const cli = deps.cli();
@@ -355,24 +413,28 @@ export function createSharingService(deps: {
     const status = await serveControl.read(cli).catch((error: unknown) => {
       throw new SharingRefusedError(error instanceof Error ? error.message : 'Serve unreadable');
     });
-    const problem = mappingProblem(status, fqdn, port);
-    if (problem !== null) throw new SharingRefusedError(describeProblem(problem, fqdn, port));
-    const opened = await deps.listen(port);
-    if (!opened.ok) {
-      portHolder = opened.holder ?? 'another process';
-      throw new SharingRefusedError(`Port ${String(port)} is held by ${portHolder}`);
+    const ports = [port, previewPort];
+    for (const held of ports) {
+      const problem = mappingProblem(status, fqdn, held);
+      if (problem !== null) throw new SharingRefusedError(describeProblem(problem, fqdn, held));
     }
-    listener = opened.listener;
+    const refused = await openBoth(port, previewPort);
+    if (refused !== null) {
+      portHolder = refused.holder ?? 'another process';
+      throw new SharingRefusedError(`Port ${String(refused.port)} is held by ${portHolder}`);
+    }
     listenerFqdn = fqdn;
     portHolder = null;
     try {
-      const failure = await serveControl.applyMapping(cli, port);
-      if (failure !== null) {
-        await unshare(port);
-        throw new SharingRefusedError(failure);
+      for (const held of ports) {
+        const failure = await serveControl.applyMapping(cli, held);
+        if (failure !== null) {
+          await unshare(ports);
+          throw new SharingRefusedError(failure);
+        }
       }
-      settings.enable(port);
-      settings.writeUnserveOwed(settings.unserveOwed().filter((owed) => owed !== port));
+      settings.enable(port, previewPort);
+      settings.writeUnserveOwed(settings.unserveOwed().filter((owed) => !ports.includes(owed)));
     } catch (error) {
       await closeListener();
       throw error;
@@ -405,14 +467,20 @@ export function createSharingService(deps: {
     set(body) {
       return enqueue(async () => {
         if (!body.enabled) {
-          await stopSharing(settings.port());
+          await stopSharing();
           publish(true);
           return compute();
         }
         const port = body.port ?? settings.port();
-        const refusal = shareRefusal(port, deps.mainPort());
+        const previewPort = body.previewPort ?? settings.previewPort();
+        const refusal =
+          shareRefusal(port, deps.mainPort()) ?? previewRefusal(previewPort, port, deps.mainPort());
         if (refusal !== null) throw new SharingRefusedError(refusal);
-        if (settings.enabled() && port === settings.port()) {
+        if (
+          settings.enabled() &&
+          port === settings.port() &&
+          previewPort === settings.previewPort()
+        ) {
           // Share on a shared port restores what is missing; it never clears `enabled`.
           if (listener !== null) await monitorTick();
           else await startSharing();
@@ -423,9 +491,9 @@ export function createSharingService(deps: {
           }
           return compute();
         }
-        if (settings.enabled() || listener !== null) await stopSharing(settings.port());
+        if (settings.enabled() || listener !== null) await stopSharing();
         try {
-          await share(port);
+          await share(port, previewPort);
         } catch (error) {
           publish(true);
           throw error;
@@ -493,6 +561,19 @@ export function createSharingService(deps: {
       const host = `${fqdn}:${String(settings.port())}`;
       return { hosts: [host], origins: [`https://${host}`, ...TAURI_ORIGINS] };
     },
+    previewAllowlists() {
+      const fqdn = self?.fqdn ?? null;
+      if (previewListener === null || fqdn === null || compute().state !== SharingState.Ready) {
+        return null;
+      }
+      const host = `${fqdn}:${String(settings.previewPort())}`;
+      return { hosts: [host], origins: [`https://${host}`] };
+    },
+    previewUrl() {
+      const fqdn = self?.fqdn ?? null;
+      if (fqdn === null || compute().state !== SharingState.Ready) return null;
+      return `https://${fqdn}:${String(settings.previewPort())}`;
+    },
     hostLogin: () => self?.login ?? null,
     start() {
       return enqueue(async () => {
@@ -512,9 +593,10 @@ export function createSharingService(deps: {
         stopMonitor();
         await settleOwed();
         if (notSharing()) return;
-        const port = settings.port();
-        if (!(await unshare(port)))
-          settings.writeUnserveOwed([...new Set([...settings.unserveOwed(), port])]);
+        const left = await unshare(heldPorts());
+        if (left.length > 0) {
+          settings.writeUnserveOwed([...new Set([...settings.unserveOwed(), ...left])]);
+        }
       }).catch((error: unknown) => {
         deps.log.warn({ error: String(error) }, 'sharing: stop failed');
       });

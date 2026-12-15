@@ -225,7 +225,14 @@ import { RigorFiguresDto, RigorFiguresRowDto } from './rigor-figures';
 import { HandoffInput } from './handoff';
 import { HealthPublicResponse, HealthResponse } from './health';
 import { DeviceDto, PairingCodeDto, PairRequest, PairResponse } from './devices';
-import { PowerFactsDto, PutSharingBody, SharingStatusDto, StayReachableBody } from './sharing';
+import {
+  PowerFactsDto,
+  PreviewSessionBody,
+  PreviewSessionDto,
+  PutSharingBody,
+  SharingStatusDto,
+  StayReachableBody,
+} from './sharing';
 import {
   RadarSearchDto,
   RadarSettingsDto,
@@ -476,6 +483,8 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'pair-response': PairResponse,
   'sharing-status-dto': SharingStatusDto,
   'put-sharing-body': PutSharingBody,
+  'preview-session-body': PreviewSessionBody,
+  'preview-session-dto': PreviewSessionDto,
   'stay-reachable-body': StayReachableBody,
   'power-facts-dto': PowerFactsDto,
   'review-router-status-dto': ReviewRouterStatusDto,

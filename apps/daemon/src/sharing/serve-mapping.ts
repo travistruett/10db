@@ -110,6 +110,20 @@ export function shareRefusal(port: number, mainPort: number): string | null {
   return null;
 }
 
+/** A sentence saying why the preview port is refused: Share's own rules, and the share port itself. */
+export function previewRefusal(
+  previewPort: number,
+  sharePort: number,
+  mainPort: number,
+): string | null {
+  const own = shareRefusal(previewPort, mainPort);
+  if (own !== null) return own;
+  if (previewPort === sharePort) {
+    return `Port ${String(previewPort)} is the share port. Pick another for pages.`;
+  }
+  return null;
+}
+
 export function serveArgs(port: number): readonly string[] {
   return ['serve', '--bg', `--https=${String(port)}`, `http://127.0.0.1:${String(port)}`];
 }

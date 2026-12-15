@@ -19,6 +19,12 @@
       "minimum": 1024,
       "maximum": 65535
     },
+    "previewPort": {
+      "default": 4320,
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 65535
+    },
     "fqdn": {
       "type": [
         "string",
@@ -62,7 +68,8 @@
               "untagged",
               "https",
               "certificate",
-              "shared"
+              "shared",
+              "pages_shared"
             ]
           },
           "status": {
