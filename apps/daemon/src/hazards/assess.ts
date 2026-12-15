@@ -6,6 +6,7 @@ import {
   recordHazardRead,
 } from '@10db/db';
 import type { StateStore } from '../events';
+import type { Clock, Timer } from '../clock';
 import type { AreaNamer, NamedProject } from '../folders';
 import type { Git } from '../git';
 import type { Logger } from '../log';
@@ -48,6 +49,7 @@ export interface AssessorDeps {
   /** The model question the areas use: it gets text and no tool. Null when there is no model. */
   readonly asker: AreaNamer | null;
   readonly logger: Logger;
+  readonly clock: Clock;
   /** Overrides `ASSESS_MS`. */
   readonly askMs?: number;
   /** Overrides `SCHEDULE_MS`. */
@@ -66,13 +68,14 @@ async function answer(
   ms: number,
   caller: AbortSignal | undefined,
   on: NamedProject,
+  clock: Clock,
 ): Promise<string | null> {
   if (caller?.aborted === true) return null;
   const question = new AbortController();
   const stop = (): void => {
     question.abort();
   };
-  const timer = setTimeout(stop, ms);
+  const timer = clock.setTimeout(stop, ms);
   caller?.addEventListener('abort', stop, { once: true });
   const ended = new Promise<null>((resolve) => {
     question.signal.addEventListener(
@@ -91,7 +94,7 @@ async function answer(
   } catch {
     return null;
   } finally {
-    clearTimeout(timer);
+    timer.cancel();
     caller?.removeEventListener('abort', stop);
     question.abort();
   }
@@ -102,12 +105,16 @@ const same = (a: HazardRemoval, b: HazardRemoval): boolean =>
 
 export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
   const running = new Map<ProjectId, Promise<AssessOutcome>>();
-  const waiting = new Map<ProjectId, ReturnType<typeof setTimeout>>();
+  const waiting = new Map<ProjectId, Timer>();
+  const trailing = new Set<ProjectId>();
+  let stopped = false;
+  const hasStopped = (): boolean => stopped;
 
   async function look(
     projectId: ProjectId,
     signal: AbortSignal | undefined,
   ): Promise<AssessOutcome> {
+    if (hasStopped()) return fail('Hazard assessment has stopped.');
     if (deps.asker === null) return fail('There is no model to read the project with.');
     const project = getProject(deps.state.db, projectId);
     if (project.archivedAt) return fail('This project is archived.');
@@ -139,8 +146,24 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
       deps.askMs ?? ASSESS_MS,
       signal,
       project,
+      deps.clock,
     );
     if (reply === null) return fail('The model was not available in time, so nothing changed.');
+    const current = getProject(deps.state.db, projectId);
+    const settings = (value: typeof project): string =>
+      JSON.stringify({
+        repoPath: value.repoPath,
+        archivedAt: value.archivedAt,
+        hazards: value.hazards,
+        areas: value.areas,
+        gateCommand: value.gateCommand,
+        precheckCommand: value.precheckCommand,
+        changedCheckCommand: value.changedCheckCommand,
+      });
+    if (hasStopped() || settings(current) !== settings(project))
+      return fail('The project changed during assessment, so nothing changed.');
+    if ((await deps.git.commitAt(project.repoPath, 'HEAD')) !== text.commit)
+      return fail('The repository changed during assessment, so nothing changed.');
     const checked = checkAssessment(reply, input);
     if (checked === null) return fail("The model's answer could not be used, so nothing changed.");
     // Evidence 10db found earlier that the repository no longer shows is proposed for removal too.
@@ -159,6 +182,7 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
   }
 
   function assess(projectId: ProjectId, signal?: AbortSignal): Promise<AssessOutcome> {
+    if (hasStopped()) return Promise.resolve(fail('Hazard assessment has stopped.'));
     const joined = running.get(projectId);
     if (joined !== undefined) return joined;
     const started = look(projectId, signal)
@@ -176,25 +200,36 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
     return started;
   }
 
+  function runScheduled(projectId: ProjectId): void {
+    void assess(projectId)
+      .then((outcome) => {
+        if (outcome.ok) deps.logger.info({ projectId, added: outcome.added }, 'hazards assessed');
+      })
+      .finally(() => {
+        if (!stopped && trailing.delete(projectId)) runScheduled(projectId);
+      });
+  }
+
   return {
     assess,
     schedule(projectId) {
+      if (stopped) return;
       const pending = waiting.get(projectId);
-      if (pending !== undefined) clearTimeout(pending);
+      pending?.cancel();
       waiting.set(
         projectId,
-        setTimeout(() => {
+        deps.clock.setTimeout(() => {
           waiting.delete(projectId);
-          void assess(projectId).then((outcome) => {
-            if (outcome.ok)
-              deps.logger.info({ projectId, added: outcome.added }, 'hazards assessed');
-          });
+          if (running.has(projectId)) trailing.add(projectId);
+          else runScheduled(projectId);
         }, deps.scheduleMs ?? SCHEDULE_MS),
       );
     },
     stop() {
-      for (const timer of waiting.values()) clearTimeout(timer);
+      stopped = true;
+      for (const timer of waiting.values()) timer.cancel();
       waiting.clear();
+      trailing.clear();
     },
   };
 }
