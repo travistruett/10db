@@ -133,7 +133,7 @@ function expectBoardAfter(world: PassWorld, label = ''): void {
  */
 async function worked(): Promise<PassWorld> {
   const world = await openPassWorld({
-    peopleByPass: true,
+    people: 'create',
   });
   await timedSetup(SetupPhase.Turns, () =>
     world.arrange(async () => {

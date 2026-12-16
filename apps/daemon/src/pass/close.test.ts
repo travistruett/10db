@@ -76,7 +76,7 @@ import {
 
 const stopped = (): Promise<void> => Promise.resolve();
 
-let w: PassWorld;
+let w: PassWorld & { readonly withPeople: boolean };
 let prs: PassPullRequests | null = null;
 /** Stops the world's ship and closes it: after each test, and between the rows a test loops over. */
 async function closeWorld(): Promise<void> {
@@ -86,8 +86,8 @@ async function closeWorld(): Promise<void> {
 }
 afterEach(closeWorld);
 
-async function world(project: Partial<ProjectInput>) {
-  w = await openPassWorld({ project });
+async function world(project: Partial<ProjectInput>, people: 'join' | 'park' = 'join') {
+  w = { ...(await openPassWorld({ project, people })), withPeople: people === 'join' };
 }
 
 /** The close's deps on `base`, with 7b's real ship over the harness and its fake gh. */
@@ -112,14 +112,15 @@ function closeDeps(base: PassWorkDeps = w.deps, retire = false): CloseDeps {
   };
 }
 
-/** Settings and People each take a turn that writes their page, kept as a turn's end keeps it. */
-function twoTurns(): Promise<void> {
+/** Each page in this pass has one kept turn. */
+function editPages(): Promise<void> {
   return timedSetup(SetupPhase.Turns, () =>
     w.arrange(async () => {
       for (const [task, path] of [
         [w.settings, 'src/settings/page.tsx'],
         [w.people, 'src/people/page.tsx'],
       ] as const) {
+        if (!w.withPeople && task.id === w.people.id) continue;
         const turn = w.startTurn(task);
         w.write(path, `${task.title} work\n`);
         w.endTurn(turn);
@@ -145,7 +146,7 @@ function sharedTurn(task: TaskDto, path: string): Promise<void> {
   );
 }
 
-/** Close Pass confirmed on the lists as shown: Settings signed off, People taken out. */
+/** Close Pass confirmed on the lists as shown: Settings signed off, People taken out if joined. */
 async function confirm(
   deps: CloseDeps,
   files: PassCloseRequest['files'] = [],
@@ -157,7 +158,7 @@ async function confirm(
     token: shown.token,
     pages: [
       { taskId: w.settings.id, choice: PassClosePageChoice.SignOff },
-      { taskId: w.people.id, choice: PassClosePageChoice.TakeOut },
+      ...(w.withPeople ? [{ taskId: w.people.id, choice: PassClosePageChoice.TakeOut }] : []),
     ],
     files,
     shared,
@@ -179,7 +180,7 @@ const landed = () =>
 describe('Finish', () => {
   it('closes: signs off, places, takes out, pushes, and writes no other file', async () => {
     await world({ gateCommand: 'true' });
-    await twoTurns();
+    await editPages();
     w.write('docs/new.md', 'a file no page owns\n');
 
     await confirm(closeDeps(), [
@@ -231,7 +232,7 @@ describe('Finish', () => {
     for (const [at, { name, project, takenOut, notice, fixes }] of rows.entries()) {
       if (at > 0) await closeWorld();
       await world(project);
-      await twoTurns();
+      await editPages();
       const signedOff = w.runOf(w.settings);
 
       await confirm(closeDeps());
@@ -327,7 +328,7 @@ describe('Finish', () => {
       for (const [at, { name, end, restart, kept }] of rows.entries()) {
         if (at > 0) await closeWorld();
         await world({ gateCommand: 'false', delivery: 'local' });
-        await twoTurns();
+        await editPages();
         await confirm(closeDeps());
         expect(getTask(w.h.store.db, w.people.id).passId, name).toBeNull();
         await joinPass(
@@ -375,7 +376,7 @@ describe('Finish', () => {
           gateCommand: `test -e '${flag}' || { touch '${flag}'; exit 1; }`,
         }),
       );
-      await twoTurns();
+      await editPages();
       await sharedTurn(w.people, 'src/button.ts');
 
       await confirm(closeDeps(), [], [{ seq: 1, choice: SharedChoiceKind.Drop }]);
@@ -404,7 +405,7 @@ describe('Finish', () => {
 
   it('waits with the pass card while its copy is off its branch, and goes on once it is back', async () => {
     await world({ gateCommand: null });
-    await twoTurns();
+    await editPages();
     const closes = createPassCloses({ ...closeDeps(), folderPollMs: 10 });
     const shown = await closes.preview(w.opened.pass.id);
     const folderCard = () =>
@@ -441,9 +442,15 @@ describe('Finish', () => {
   describe('where nothing can merge', () => {
     const base = () => w.h.git$('rev-parse', 'main');
 
+    // Keep one two-page Local close below. The landing races need only the page being signed off.
+    async function localLanding(gateCommand: string | null) {
+      await world({ delivery: Delivery.Local, gateCommand }, 'park');
+      await editPages();
+    }
+
     it("lands a local pass into Your folder by fast-forward only, leaving the builder's edit and no copy", async () => {
       await world({ delivery: Delivery.Local, gateCommand: null });
-      await twoTurns();
+      await editPages();
       const folder = w.h.project.repoPath;
       writeFileSync(join(folder, 'src/shared.ts'), 'edited by the builder\n');
       const before = base();
@@ -467,8 +474,7 @@ describe('Finish', () => {
     });
 
     it('saves a file the builder left out of the close before the copy goes, never deleting it', async () => {
-      await world({ delivery: Delivery.Local, gateCommand: null });
-      await twoTurns();
+      await localLanding(null);
       writeFileSync(join(w.copy, 'src/stray.ts'), 'left out of the close\n');
 
       await confirm(closeDeps(w.deps, true), [{ path: 'src/stray.ts', placeIn: null }]);
@@ -486,8 +492,7 @@ describe('Finish', () => {
     });
 
     it('waits, writing nothing in Your folder and holding no queue, while the builder has an edit where it lands, then lands', async () => {
-      await world({ delivery: Delivery.Local, gateCommand: null });
-      await twoTurns();
+      await localLanding(null);
       const folder = w.h.project.repoPath;
       const edited = join(folder, 'src/settings/page.tsx');
       writeFileSync(edited, 'the builder is working here\n');
@@ -529,8 +534,7 @@ describe('Finish', () => {
     });
 
     it('merges a base that moved after the gate, gates again and lands, recording no step backwards', async () => {
-      await world({ delivery: Delivery.Local, gateCommand: 'true' });
-      await twoTurns();
+      await localLanding('true');
       const deps = closeDeps();
       let gates = 0;
       const ship = {
@@ -558,8 +562,7 @@ describe('Finish', () => {
     });
 
     it('waits when the base keeps moving, then merges it in, gates again and lands once it is still', async () => {
-      await world({ delivery: Delivery.Local, gateCommand: 'true' });
-      await twoTurns();
+      await localLanding('true');
       const deps = closeDeps();
       const clock = new ManualClock();
       let gates = 0;
@@ -595,8 +598,7 @@ describe('Finish', () => {
     });
 
     it('gates a tip again that a stopped gate left merged but ungated, before it lands', async () => {
-      await world({ delivery: Delivery.Local, gateCommand: 'true' });
-      await twoTurns();
+      await localLanding('true');
       const deps = closeDeps();
       let gates = 0;
       const ship = {
@@ -628,7 +630,7 @@ describe('Finish', () => {
 
   it("closes by the fast-forward alone with no origin, settling at once, and drops the pass's Allow this offers, leaving a Send to Agent offer", async () => {
     await world({ gateCommand: null });
-    await twoTurns();
+    await editPages();
     w.git$('remote', 'remove', 'origin');
     const { denied, finding } = w.h.store.write((ctx) => {
       const stopped = insertSystemNotice(ctx, w.settings.id, 'Auto mode stopped this Bash call');
@@ -661,7 +663,7 @@ describe('Finish', () => {
     for (const [at, { name, kill, step }] of rows.entries()) {
       if (at > 0) await closeWorld();
       await world({ gateCommand: 'true' });
-      await twoTurns();
+      await editPages();
       const deps = closeDeps();
       const crashing: CloseDeps = {
         ...deps,
@@ -723,7 +725,7 @@ describe('Finish', () => {
     for (const [at, { name, ship, notice }] of STOPS.entries()) {
       if (at > 0) await closeWorld();
       await world({ gateCommand: 'true' });
-      await twoTurns();
+      await editPages();
       const deps = closeDeps();
       const stuckNow = () =>
         getPassProgress(w.h.store.db, w.opened.pass.id).notices.find((n) => n.id === 'close');
@@ -759,7 +761,7 @@ describe('Finish', () => {
 
   it('goes on when Close Pass is asked again while its job is stopping on an error', async () => {
     await world({ gateCommand: 'true' });
-    await twoTurns();
+    await editPages();
     const deps = closeDeps();
     let failed = false;
     let again: Promise<unknown> = Promise.resolve();
@@ -794,7 +796,7 @@ describe('Finish', () => {
 
   it('lets go of a hold it cannot keep, and closes', async () => {
     await world({ gateCommand: 'true' });
-    await twoTurns();
+    await editPages();
     w.startTurn(w.people);
     const granted = await grantSharedHold(w.deps, { workstreamId: w.runOf(w.people), area: 'src' });
     if (!granted?.ok) throw new Error('src was not granted');
@@ -888,7 +890,7 @@ describe('Finish', () => {
     { timeout: 120_000 },
     async () => {
       await world({ gateCommand: 'sleep 60' });
-      await twoTurns();
+      await editPages();
       const deps = closeDeps();
       const closes = createPassCloses(deps);
       const shown = await closes.preview(w.opened.pass.id);

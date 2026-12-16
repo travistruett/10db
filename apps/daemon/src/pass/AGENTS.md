@@ -1,5 +1,8 @@
 # apps/daemon/src/pass
 
+- In `close.test.ts` keep a real two-page Local close. The other Local landing cases park People
+  on the Board, avoiding an unrelated turn and take-out on every moving-base and recovery case.
+
 - A pass lane's commit tool refuses a named secret file before anything is kept (`keepNamedPaths`, and
   `keepCommitToolPaths` before any hold keeps its change; `Git.secretPaths`). Turn-end keeps leave secrets
   out (`Git.keepWork`), and the hand-edit fold (`foldHandEdits`), `sharedPathsDiffering` and the take-out's
