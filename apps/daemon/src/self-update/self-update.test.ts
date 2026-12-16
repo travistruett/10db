@@ -527,6 +527,92 @@ describe('a build that fails', () => {
   });
 });
 
+describe('a GitHub server error while looking for the build', () => {
+  const OLDER = 'e'.repeat(40);
+  const UNBUILT_RECHECK_MS = 5 * 60_000;
+  const lookFailed = (step: string, kept?: true): StageResult => ({
+    ok: false,
+    step,
+    message: 'gh could not ask GitHub about main: gh: Server Error (HTTP 502).',
+    ...(kept === true ? { kept } : {}),
+  });
+
+  it.each(['find-commit', 'find-build'])(
+    'is an unavailable check at %s with no kept build: no failure, no card, no drain, and the same head stages on the next check',
+    async (step) => {
+      world.busy = 1;
+      world.stage = () => Promise.resolve(lookFailed(step));
+      const update = make();
+      expect(await update.tick()).toBe('unreachable');
+      expect(world.calls).toEqual(['stage']);
+      expect(cards()).toEqual([]);
+      expect(update.status().problem?.kind).toBe('unreachable');
+      expect(update.status().problem?.message).toContain('HTTP 502');
+      expect(update.status().waitingSince).toBeNull();
+
+      world.stage = () => Promise.resolve(STAGED_OK);
+      world.busy = 0;
+      expect(await update.tick()).toBe('applying');
+      expect(world.calls).toEqual(['stage', 'stage', 'pause', 'apply']);
+      expect(update.status().problem).toBeNull();
+    },
+  );
+
+  it("forgets a previous stage the look lost, installs nothing, and keeps the builder's request", async () => {
+    world.automatic = false;
+    world.stage = () => Promise.resolve({ ...STAGED_OK, commit: OLDER });
+    const update = make();
+    expect(await update.tick()).toBe('ready');
+    expect(update.status().readyCommit).toBe(OLDER);
+
+    world.stage = () => Promise.resolve(lookFailed('find-build'));
+    update.installNow();
+    await waitForAsync(async () => (await update.tick()) === 'unreachable');
+    expect(update.status().readyCommit).toBeNull();
+    expect(update.status().installRequested).toBe(true);
+    expect(update.status().waitingSince).toBeNull();
+    expect(world.calls).not.toContain('apply');
+    expect(cards()).toEqual([]);
+
+    world.stage = () => Promise.resolve(STAGED_OK);
+    expect(await update.tick()).toBe('applying');
+    expect(world.calls).toContain('apply');
+  });
+
+  it('leaves a confirmed kept build as it was', async () => {
+    world.automatic = false;
+    world.stage = () => Promise.resolve({ ...STAGED_OK, commit: OLDER });
+    const update = make();
+    expect(await update.tick()).toBe('ready');
+    clock.advance(UNBUILT_RECHECK_MS);
+
+    world.stage = () => Promise.resolve(lookFailed('find-build', true));
+    expect(await update.tick()).toBe('ready');
+    expect(update.status().readyCommit).toBe(OLDER);
+    expect(cards()).toEqual([]);
+  });
+
+  it('still latches a failure after the look, whatever its words', async () => {
+    world.stage = () =>
+      Promise.resolve({
+        ok: false,
+        step: 'download',
+        message: 'gh: Server Error (HTTP 502).',
+      });
+    const update = make();
+    expect(await update.tick()).toBe('failed');
+    expect(await update.tick()).toBe('failed-before');
+    expect(cards()).toHaveLength(1);
+  });
+
+  it('still latches a look failure that is not a GitHub server error', async () => {
+    world.stage = () =>
+      Promise.resolve({ ok: false, step: 'find-commit', message: 'no CI run for main' });
+    expect(await make().tick()).toBe('failed');
+    expect(cards()).toHaveLength(1);
+  });
+});
+
 describe('a staged build whose install did not start', () => {
   it('waits again from the moment the builder tries it again, and drains once that wait runs out', async () => {
     world.apply = () => ({ ok: false, step: 'start-install', message: 'no install script' });

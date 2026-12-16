@@ -359,6 +359,9 @@ const LOOKING_STEPS: ReadonlySet<string> = new Set(['find-commit', 'find-build']
 /** gh's words for a rate limit or a 5xx from GitHub: errors that are not about the repository. */
 const GITHUB_SIDE_ERROR = /rate limit|abuse detection|\bHTTP 5\d\d\b/i;
 
+/** gh's words for a 5xx from GitHub. */
+const GITHUB_SERVER_ERROR = /\bHTTP 5\d\d\b/i;
+
 /** gh's words for a certificate it would not trust: the network answered, so the machine is online. */
 const CERTIFICATE_ERROR = /tls: failed to verify certificate|x509:/i;
 /** gh's words for a connection that ended without an answer. */
@@ -951,6 +954,19 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
           staged = { ...staged, head, newerFailed: true };
         } else {
           staged = null;
+          // GitHub failing the look itself, with no build confirmed kept, is GitHub being away, not
+          // a failed update: nothing is recorded and the same head is looked at again. Nothing
+          // installs, since a stage that was not confirmed kept may have lost the folder; the wait
+          // and the drain are forgotten, and the builder's request stays.
+          if (LOOKING_STEPS.has(result.step) && GITHUB_SERVER_ERROR.test(result.message)) {
+            logger.warn(
+              { step: result.step, message: result.message },
+              'GitHub failed while looking for the newest build: trying again at the next check',
+            );
+            askFailure = new Error(`${STEP_LABELS[result.step] ?? result.step}: ${result.message}`);
+            noBuildYet();
+            return TickResult.Unreachable;
+          }
         }
         fail(runningCommit, { head, commit: head }, result.step, result.message);
         return TickResult.Failed;
