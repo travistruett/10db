@@ -27,6 +27,7 @@ import {
   watchAnswer,
   watchedFields,
   watchQuery,
+  type RequiredCheck,
   type WatchedCompare,
 } from './watch-query';
 
@@ -1015,6 +1016,45 @@ function requiredChecksOf(
   return { state: 'passing', ...lists, runs };
 }
 
+/**
+ * The canceled required runs a passing check of the same name hides, when the whole read confirms
+ * GitHub blocks the pull request on them: open, mergeable, auto-merge on, in no queue, no review
+ * waited for, every check passing. Each is a run of this repository's Actions with a job to retry,
+ * and none is a job of a run that a passing job of its name belongs to. Else none.
+ */
+function retainedCancellations(
+  status: PullRequestStatus,
+  queued: boolean,
+  base: RequiredChecks,
+  hidden: readonly RequiredCheck[],
+): readonly RequiredCheck[] {
+  const confirmed =
+    status.state === PrState.Open &&
+    status.blockedOnChecks &&
+    !status.reviewPending &&
+    status.autoMergeOn === true &&
+    status.mergeable === PrMergeable.Mergeable &&
+    status.isDraft === false &&
+    !status.mergeClean &&
+    status.mergeBlocked === null &&
+    !queued &&
+    status.checks === 'passing' &&
+    base.state === 'passing';
+  if (!confirmed || hidden.length === 0) return [];
+  const repository = repositoryOf(status.url);
+  const retryable = hidden.every((check) => {
+    const { runId, jobId } = jobIdsOfLink(check.link);
+    return (
+      check.link !== null &&
+      runId !== null &&
+      jobId !== null &&
+      repositoryOf(check.link) === repository &&
+      !(base.passed ?? []).some((job) => job.name === check.name && job.runId === runId)
+    );
+  });
+  return retryable ? hidden : [];
+}
+
 function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
   return {
     url: view.url,
@@ -1329,12 +1369,25 @@ export function createGh(
               const status = statusOf(parsed.data);
               const open = status.state === PrState.Open;
               const readsChecks = open || status.state === PrState.Merged;
+              const listed =
+                readsChecks && fields.required !== null
+                  ? requiredChecksOf(args, fields.required)
+                  : null;
+              const retained =
+                listed === null
+                  ? []
+                  : retainedCancellations(
+                      status,
+                      fields.inMergeQueue,
+                      listed,
+                      fields.hiddenCancelled,
+                    );
               read.set(url, {
                 status: withReport(status, parsed.data.statusCheckRollup ?? [], fields.nodes),
                 required:
-                  readsChecks && fields.required !== null
-                    ? requiredChecksOf(args, fields.required)
-                    : null,
+                  retained.length > 0 && fields.required !== null
+                    ? requiredChecksOf(args, [...fields.required, ...retained])
+                    : listed,
                 queued: open ? fields.inMergeQueue : null,
                 behindBy: open ? fields.behindBy : null,
               });

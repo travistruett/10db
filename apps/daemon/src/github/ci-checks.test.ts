@@ -245,6 +245,277 @@ const watchedHead = async (nodes: object[], state = 'OPEN') => {
   return { status: one.status, required: one.required, calls };
 };
 
+/** A required Actions job of run `run` (the id in its link), job `job`, under one workflow and event. */
+const requiredJob = ({
+  run,
+  job,
+  runId = `WR_${run}`,
+  conclusion,
+  startedAt,
+  status = 'COMPLETED',
+  name = 'ci-required',
+  workflow = 'W_ci',
+  event = 'pull_request',
+  link = `https://github.com/owner/repo/actions/runs/${run}/job/${job}`,
+}: {
+  run: string;
+  job: string;
+  runId?: string | null;
+  conclusion: string | null;
+  startedAt: string;
+  status?: string;
+  name?: string;
+  workflow?: string | null;
+  event?: string;
+  link?: string;
+}) => ({
+  __typename: 'CheckRun',
+  name,
+  status,
+  conclusion,
+  startedAt,
+  completedAt: status === 'COMPLETED' ? startedAt : null,
+  detailsUrl: link,
+  isRequired: true,
+  checkSuite: {
+    workflowRun: {
+      ...(runId === null ? {} : { id: runId }),
+      event,
+      workflow: { ...(workflow === null ? {} : { id: workflow }), name: 'CI' },
+    },
+  },
+});
+
+/** Run 271 was canceled and run 270 passed, started 3 seconds later: GitHub blocks on the canceled one. */
+const CANCELED = requiredJob({
+  run: '271',
+  job: '9001',
+  conclusion: 'CANCELLED',
+  startedAt: '2026-03-04T07:53:35Z',
+});
+const PASSED = requiredJob({
+  run: '270',
+  job: '9002',
+  conclusion: 'SUCCESS',
+  startedAt: '2026-03-04T07:53:38Z',
+});
+const LATER_RUN = {
+  run: '272',
+  job: '9003',
+  conclusion: 'SUCCESS',
+  startedAt: '2026-03-04T07:54:00Z',
+};
+
+/** The head of a pull request GitHub reports, one query's answer, as blocked with nothing left to run. */
+const blockedHead = async (nodes: object[], over: Record<string, unknown> = {}) => {
+  const pull = {
+    url: PR.url,
+    state: 'OPEN',
+    headRefOid: 'abc123',
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'BLOCKED',
+    reviewDecision: null,
+    isDraft: false,
+    autoMergeRequest: { enabledAt: '2026-03-04T07:50:00Z' },
+    isInMergeQueue: false,
+    commits: {
+      nodes: [
+        {
+          commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes } } },
+        },
+      ],
+    },
+    ...over,
+  };
+  const calls: (readonly string[])[] = [];
+  const read = await createGh((args) => {
+    calls.push(args);
+    return Promise.resolve({
+      exitCode: 0,
+      stdout: JSON.stringify({ data: { repository: { p1: pull } } }),
+      stderr: '',
+    });
+  }).watchPullRequests({ repo: PR.repo, urls: [PR.url] }, CALL);
+  const one = read.get(PR.url);
+  if (one === undefined || 'error' in one || one.status === null || one.required === null)
+    throw new Error('not read');
+  return { required: one.required, status: one.status, calls };
+};
+
+/** What a passing head hiding a canceled run is told as: the canceled run, kept beside the pass. */
+const RETAINED = {
+  state: 'cancelled',
+  cancelled: [
+    {
+      name: 'ci-required',
+      link: 'https://github.com/owner/repo/actions/runs/271/job/9001',
+      runId: '271',
+      jobId: '9001',
+    },
+  ],
+};
+
+const NOT_RETAINED: [string, object[], Record<string, unknown>][] = [
+  [
+    'the run of the pass is the canceled run',
+    [CANCELED, { ...PASSED, checkSuite: CANCELED.checkSuite }],
+    {},
+  ],
+  [
+    'the link of the pass is of the canceled run',
+    [
+      CANCELED,
+      requiredJob({
+        run: '271',
+        job: '9004',
+        runId: 'WR_270',
+        conclusion: 'SUCCESS',
+        startedAt: PASSED.startedAt,
+      }),
+    ],
+    {},
+  ],
+  [
+    'the canceled run has no run id',
+    [
+      requiredJob({
+        run: '271',
+        job: '9001',
+        runId: null,
+        conclusion: 'CANCELLED',
+        startedAt: CANCELED.startedAt,
+      }),
+      PASSED,
+    ],
+    {},
+  ],
+  [
+    'the canceled run has no workflow id',
+    [
+      requiredJob({
+        run: '271',
+        job: '9001',
+        workflow: null,
+        conclusion: 'CANCELLED',
+        startedAt: CANCELED.startedAt,
+      }),
+      PASSED,
+    ],
+    {},
+  ],
+  [
+    'the cancellation is of another workflow',
+    [
+      requiredJob({
+        run: '271',
+        job: '9001',
+        workflow: 'W_other',
+        conclusion: 'CANCELLED',
+        startedAt: CANCELED.startedAt,
+      }),
+      PASSED,
+    ],
+    {},
+  ],
+  [
+    'the canceled link is of another repository',
+    [
+      requiredJob({
+        run: '271',
+        job: '9001',
+        conclusion: 'CANCELLED',
+        startedAt: CANCELED.startedAt,
+        link: 'https://github.com/other/repo/actions/runs/271/job/9001',
+      }),
+      PASSED,
+    ],
+    {},
+  ],
+  [
+    'the canceled link names no job',
+    [
+      requiredJob({
+        run: '271',
+        job: '9001',
+        conclusion: 'CANCELLED',
+        startedAt: CANCELED.startedAt,
+        link: 'https://example.com/ci/271',
+      }),
+      PASSED,
+    ],
+    {},
+  ],
+  [
+    'a later run of it failed',
+    [CANCELED, PASSED, requiredJob({ ...LATER_RUN, conclusion: 'FAILURE' })],
+    {},
+  ],
+  [
+    'a later run of it is going',
+    [CANCELED, PASSED, requiredJob({ ...LATER_RUN, conclusion: null, status: 'IN_PROGRESS' })],
+    {},
+  ],
+  [
+    'an app check of the name cannot be told apart',
+    [CANCELED, PASSED, { ...requiredJob({ ...LATER_RUN }), checkSuite: { workflowRun: null } }],
+    {},
+  ],
+  ['the pull request is a draft', [CANCELED, PASSED], { isDraft: true }],
+  ['a review is required', [CANCELED, PASSED], { reviewDecision: 'REVIEW_REQUIRED' }],
+  ['changes are requested', [CANCELED, PASSED], { reviewDecision: 'CHANGES_REQUESTED' }],
+  ['it is in the merge queue', [CANCELED, PASSED], { isInMergeQueue: true }],
+  ['it merges clean', [CANCELED, PASSED], { mergeStateStatus: 'CLEAN' }],
+  ['it is behind', [CANCELED, PASSED], { mergeStateStatus: 'BEHIND' }],
+  ['it conflicts', [CANCELED, PASSED], { mergeStateStatus: 'DIRTY', mergeable: 'CONFLICTING' }],
+  ['GitHub has not worked out the merge', [CANCELED, PASSED], { mergeable: 'UNKNOWN' }],
+  ['GitHub has not said the merge state', [CANCELED, PASSED], { mergeStateStatus: 'UNKNOWN' }],
+  ['auto-merge is off', [CANCELED, PASSED], { autoMergeRequest: null }],
+  [
+    'another check is running',
+    [
+      CANCELED,
+      PASSED,
+      requiredJob({ ...LATER_RUN, name: 'other', conclusion: null, status: 'QUEUED' }),
+    ],
+    {},
+  ],
+  [
+    'another check failed',
+    [CANCELED, PASSED, requiredJob({ ...LATER_RUN, name: 'other', conclusion: 'FAILURE' })],
+    {},
+  ],
+];
+
+describe('a canceled required run hidden behind a passing run of the same check', () => {
+  it('is kept when GitHub blocks an otherwise green pull request with auto-merge on', async () => {
+    for (const nodes of [
+      [CANCELED, PASSED],
+      [PASSED, CANCELED],
+    ]) {
+      const read = await blockedHead(nodes);
+      expect(read.required).toMatchObject(RETAINED);
+      expect(read.required.passed).toHaveLength(1);
+      expect(read.status.checks).toBe('passing');
+      expect(read.status.failingChecks).toEqual([]);
+      // The one batched read, whatever it finds.
+      expect(read.calls).toHaveLength(1);
+    }
+  });
+
+  it.each(NOT_RETAINED)('is left out when %s', async (_, nodes, over) => {
+    for (const ordered of [nodes, nodes.toReversed()]) {
+      const read = await blockedHead(ordered, over);
+      expect(read.required.cancelled).toEqual([]);
+      expect(read.calls).toHaveLength(1);
+    }
+  });
+
+  it('leaves the canceled run out while the pull request is not confirmed blocked', async () => {
+    const read = await watchedHead([CANCELED, PASSED]);
+    expect(read.required).toMatchObject({ state: 'passing', cancelled: [] });
+  });
+});
+
 describe('a failed check that a later run of it passed', () => {
   it.each(SUPERSEDED)('%s', async (_, nodes, report) => {
     for (const ordered of [nodes, nodes.toReversed()]) {
