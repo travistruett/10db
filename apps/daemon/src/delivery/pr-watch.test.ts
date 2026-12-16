@@ -1704,8 +1704,18 @@ describe('a required job GitHub cancelled because no runner picked it up', () =>
 
 describe('a canceled required run hidden behind a passing run of its check', () => {
   const HEAD_A = 'a'.repeat(40);
+  const HEAD_B = 'b'.repeat(40);
   const MINUTE = 60_000;
   const RUN = '271';
+
+  /** What the simulated GitHub was asked, and a way to move the head it answers for. */
+  interface GitHubCounts {
+    /** The GraphQL queries run, one per poll. */
+    reads: () => number;
+    /** The watch's polls of GitHub. */
+    polls: () => number;
+    moveHead: (to: string) => void;
+  }
 
   /** The job of `RUN` GitHub reports canceled; a rerun of the run makes a new job, so a new id. */
   const canceledJob = () => String(9001 + h.gh.reruns.length);
@@ -1714,9 +1724,10 @@ describe('a canceled required run hidden behind a passing run of its check', () 
    * GitHub's answer to the watch query for a head with the canceled job of `RUN` and a later pass of
    * the same check from run 270, blocked with nothing left to wait for. The real reader reads it.
    */
-  function watchingGitHub(): { reads: () => number } {
+  function watchingGitHub(): GitHubCounts {
     let reads = 0;
-    vi.spyOn(h.gh, 'watchPullRequests').mockImplementation((input) => {
+    let head = HEAD_A;
+    const queries = vi.spyOn(h.gh, 'watchPullRequests').mockImplementation((input) => {
       const exec = (args: readonly string[]) => {
         reads += 1;
         const query = args.find((arg) => arg.startsWith('query=')) ?? '';
@@ -1748,7 +1759,7 @@ describe('a canceled required run hidden behind a passing run of its check', () 
             {
               url: `https://github.com/acme/widgets/pull/${n}`,
               state: 'OPEN',
-              headRefOid: HEAD_A,
+              headRefOid: head,
               mergeable: 'MERGEABLE',
               mergeStateStatus: 'BLOCKED',
               reviewDecision: null,
@@ -1780,25 +1791,33 @@ describe('a canceled required run hidden behind a passing run of its check', () 
         { env: {}, timeoutMs: 1000 },
       );
     });
-    return { reads: () => reads };
+    return {
+      reads: () => reads,
+      polls: () => queries.mock.calls.length,
+      moveHead: (to) => {
+        head = to;
+      },
+    };
   }
 
   const stored = (id: BatchId) => getBatch(h.store.db, id);
 
-  function watching(): { id: BatchId; w: PrWatch; github: { reads: () => number } } {
+  function watching(): { id: BatchId; prUrl: string; w: PrWatch; github: GitHubCounts } {
     setup();
     const made = shipped(h.project.id, 'Alpha');
     h.gh.setHead(made.prUrl, HEAD_A);
     const github = watchingGitHub();
-    return { id: made.id, w: watcher(), github };
+    return { ...made, w: watcher(), github };
   }
 
-  it('is run again once for the head, through a restart, when GitHub only cancelled it', async () => {
-    const { id, w, github } = watching();
+  it('is run again once per head, through a restart, when GitHub only cancelled it', async () => {
+    const { id, prUrl, w, github } = watching();
+    const requests = vi.spyOn(h.gh, 'rerunFailed');
+    const shortageReads = vi.spyOn(h.gh, 'jobHadNoRunner');
     w.start();
     await w.idle();
-    // The one run is asked for once, and a run again of it does not repeat on later polls.
     await round(w);
+    // The one canceled run is asked for once; later polls of the same head don't repeat it.
     expect(h.gh.reruns).toEqual([RUN]);
     for (let i = 0; i < 4; i++) await round(w);
     expect(h.gh.reruns).toEqual([RUN]);
@@ -1809,14 +1828,27 @@ describe('a canceled required run hidden behind a passing run of its check', () 
     await second.idle();
     for (let i = 0; i < 8; i++) await round(second);
     expect(h.gh.reruns).toEqual([RUN]);
-    // Every poll was one batched query, and the runner-shortage path left no trace.
-    expect(github.reads()).toBeGreaterThan(10);
+    // Request counts: one rerun request in all, and every poll was one batched query.
+    expect(requests).toHaveBeenCalledTimes(1);
+    expect(github.reads()).toBe(github.polls());
+    expect(github.reads()).toBeGreaterThanOrEqual(15);
+    // The runner-shortage route read the job once per newly seen canceled job and ran nothing.
+    expect(shortageReads.mock.calls.length).toBeLessThanOrEqual(github.reads());
     expect(stored(id).notices.map((n) => n.key)).toContain(`checks-rerun:${HEAD_A}`);
     expect(stored(id).notices.map((n) => n.key)).not.toContain(`checks-no-runner:${HEAD_A}`);
+
+    // A new head is a new chance: its canceled run is asked for once, and not again.
+    github.moveHead(HEAD_B);
+    h.gh.setHead(prUrl, HEAD_B);
+    for (let i = 0; i < 4; i++) await round(second);
+    expect(h.gh.reruns).toEqual([RUN, RUN]);
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(stored(id).notices.map((n) => n.key)).toContain(`checks-rerun:${HEAD_B}`);
   });
 
   it('keeps the runner-shortage limit and record, and never takes the ordinary route too', async () => {
     const { id, w, github } = watching();
+    const requests = vi.spyOn(h.gh, 'rerunFailed');
     for (const job of ['9001', '9002', '9003', '9004', '9005']) h.gh.noRunnerJobs.add(job);
     w.start();
     await w.idle();
@@ -1836,9 +1868,11 @@ describe('a canceled required run hidden behind a passing run of its check', () 
     for (let i = 0; i < 6; i++) await round(second, 45 * MINUTE);
     // The limit is the runner path's own: three runs, then a card.
     expect(h.gh.reruns).toHaveLength(3);
+    // Request counts: three rerun requests in all, the runner path's own limit, over one query a poll.
+    expect(requests).toHaveBeenCalledTimes(3);
+    expect(github.reads()).toBe(github.polls());
     expect(h.only(h.cards()).title).toContain('no runner');
     const keys = stored(id).notices.map((n) => n.key);
     expect(keys).toEqual([`checks-no-runner:${HEAD_A}`]);
-    expect(github.reads()).toBeGreaterThan(10);
   });
 });
