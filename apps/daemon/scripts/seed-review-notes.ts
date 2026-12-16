@@ -16,12 +16,14 @@ import {
   insertReviewLink,
   insertReviewNote,
   openDatabase,
+  setReviewLinkState,
+  setReviewGeneration,
 } from '@10db/db';
 import { z } from 'zod';
 import { raiseFeedbackCard } from '../src/review-links';
 
 /**
- * Seeds one Ended review link on a page's task, with two notes (one with a pick, one words only) and the
+ * Seeds one Ready snapshot and one Ended link with two notes (one with a pick, one words only) and the
  * Feedback card they open, for the review end-to-end flow. A link needs the Cloudflare router and a guest
  * build to be made, so the rows are written straight into the database file of a daemon that is idle,
  * through the store functions the daemon uses. Usage: seed-review-notes.ts <database> <json>
@@ -49,7 +51,7 @@ store.write((ctx) => {
   const task = getTask(ctx.tx, seed.taskId);
   if (task.passId == null) throw new Error('the task is in no pass');
   const label = ReviewLabel.parse(base32(26));
-  const { link } = insertReviewLink(ctx, {
+  const input = {
     projectId: project.id,
     passId: task.passId,
     taskId: task.id,
@@ -71,7 +73,19 @@ store.write((ctx) => {
     adapter: project.guestAdapter,
     expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
     url: `https://${label}.review.localhost/#seed`,
+  };
+  const { link } = insertReviewLink(ctx, input);
+  const ready = ReviewLabel.parse(base32(26));
+  const { link: existing } = insertReviewLink(ctx, {
+    ...input,
+    label: ready,
+    name: 'Lee',
+    route: '/settings',
+    hostname: `${ready}.review.localhost`,
+    url: `https://${ready}.review.localhost/#example`,
   });
+  setReviewGeneration(ctx, existing.id, 1, { state: 'live' });
+  setReviewLinkState(ctx, existing.id, { state: 'ready', liveGeneration: 1, failure: null });
   endReviewLink(ctx, link.id);
   const sendId = ReviewSendId.parse(`seed-${base32(8)}`);
   const notes = [

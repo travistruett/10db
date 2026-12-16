@@ -24,6 +24,7 @@ import {
   type ProjectId,
   type SharedChoice,
   type TaskId,
+  type ReviewNoteId,
   PassTurnFileDiffDto,
 } from '@10db/contracts';
 import {
@@ -428,18 +429,33 @@ export function useStopPage(taskId: TaskId) {
 }
 
 /**
- * The builder's message to a page whose task has no conversation yet (a page of a pass opened before
- * every page had one): the task's own intake, which makes it. Its pictures go as one multipart request.
+ * A task's first message, a Try It pick, or a page message that closes review notes. Their ids and
+ * the pictures travel with the words so a lost reply can never send the same notes twice.
  */
 export function usePostTaskMessage(taskId: TaskId) {
   const { client } = useDaemon();
   const refetch = useRefetchAfter(conversationKeys.all);
   return useMutation({
-    mutationFn: async ({ text, pictures }: { text: string; pictures: readonly File[] }) =>
+    mutationFn: async ({
+      text,
+      pictures,
+      reviewNoteIds = [],
+      redo,
+    }: {
+      text: string;
+      pictures: readonly File[];
+      reviewNoteIds?: readonly ReviewNoteId[];
+      redo?: boolean;
+    }) =>
       readJson(
         await client.tasks[':taskId'].thread.$post({
           param: { taskId },
-          form: { text, picture: [...pictures] },
+          form: {
+            text,
+            picture: [...pictures],
+            reviewNoteId: [...reviewNoteIds],
+            ...(redo ? { redo: 'true' as const } : {}),
+          },
         }),
         TaskMessageDto,
       ),

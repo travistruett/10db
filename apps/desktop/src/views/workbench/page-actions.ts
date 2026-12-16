@@ -10,21 +10,33 @@ import type { PageActions } from './page-composer';
  */
 export function usePageActions(taskId: TaskId, conversationId: ConversationId | null): PageActions {
   const post = useSendConversationMessage();
-  const first = usePostTaskMessage(taskId);
+  const task = usePostTaskMessage(taskId);
   const stop = useStopPage(taskId);
   const redo = useRedoConversation();
   return {
-    send: async ({ text, pictures }) => {
-      if (conversationId === null) await first.mutateAsync({ text, pictures });
+    send: async ({ text, pictures, reviewNotes = [] }) => {
+      if (conversationId === null || reviewNotes.length > 0)
+        await task.mutateAsync({
+          text,
+          pictures,
+          reviewNoteIds: reviewNotes.map((n) => n.note.id),
+        });
       else await post.mutateAsync({ conversationId, text, pictures: [...pictures] });
     },
     stop: async () => {
       await stop.mutateAsync();
     },
-    redo: async ({ text, pictures }) => {
+    redo: async ({ text, pictures, reviewNotes = [] }) => {
       // A turn runs, so the task's conversation is there.
       if (conversationId === null) throw new Error('This page has no turn to redo');
-      await redo.mutateAsync({ conversationId, text, pictures: [...pictures] });
+      if (reviewNotes.length > 0)
+        await task.mutateAsync({
+          text,
+          pictures,
+          reviewNoteIds: reviewNotes.map((n) => n.note.id),
+          redo: true,
+        });
+      else await redo.mutateAsync({ conversationId, text, pictures: [...pictures] });
     },
   };
 }

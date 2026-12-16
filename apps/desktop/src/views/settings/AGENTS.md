@@ -63,6 +63,7 @@ Decision Models (`decision-models-view.tsx`, Settings › Models › Decision Mo
   guide's scope names `docs/moving-a-project-to-another-mac.md`.
 - `review-links-card.tsx`: Review Links (`GET /review-router`): Connect, Test, Disconnect. `review-links-table.tsx`
   lists `GET /review-links` under it (`review_link.changed` refetches); Copy Link reads `/review-links/:id/url` and forgets it.
+  Replace address keeps the same snapshot. The time, route and newer turns are shown beside each link.
   `review-builds-card.tsx` (App Preview, the `guest*` fields) holds `sandbox-alert.tsx` and `ways-to-limit-modal.tsx`
   (static `review-limit-recipes.ts`).
 - `devices-section.tsx` lists `GET /devices`, revokes through a confirm and opens Pair a Device (`pair-device-modal.tsx`).

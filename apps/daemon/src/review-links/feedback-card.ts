@@ -151,6 +151,16 @@ export function settleFeedbackCard(
   else recount(ctx, open, link, notes);
 }
 
+/** Recount each affected card in the write that keeps or removes its page message. */
+export function feedbackForMessage(
+  ctx: WriteContext,
+  link: ReviewLinkRow,
+  action: 'send' | 'restore',
+): void {
+  if (action === 'send') settleFeedbackCard(ctx, link, "Sent to the page's agent");
+  else raiseFeedbackCard(ctx, link);
+}
+
 /** `InboxService.answer`'s hook for a Feedback card: Make Task or Dismiss, in the answer's write. */
 export function applyFeedbackAnswer(
   ctx: WriteContext,

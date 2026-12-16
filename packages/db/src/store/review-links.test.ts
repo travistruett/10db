@@ -7,6 +7,7 @@ import {
   listReviewGenerations,
   setReviewGeneration,
   setReviewLinkState,
+  toReviewLinkDto,
 } from './review-links';
 import type { Store } from './store';
 import { insertPerson, removePerson } from './team';
@@ -54,6 +55,8 @@ function shareWith(stakeholderId: PersonId | null) {
 describe('a review link', () => {
   it('stays Ended once revoked, whatever a late build writes', () => {
     const { link } = shareWith(null);
+    expect(link.following).toBe(false);
+    expect(toReviewLinkDto(store.db, { ...link, following: true }).following).toBe(false);
     store.write((w) => endReviewLink(w, link.id));
     store.write((w) => setReviewGeneration(w, link.id, 1, { state: 'ended' }));
     const wrote = store.write((w) =>

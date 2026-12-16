@@ -12,6 +12,7 @@ import {
   type TaskFileDto,
   type TaskFileId,
   type PassTurnId,
+  type ReviewNoteId,
   type TaskMessageDto,
   type TaskMessageId,
 } from '@10db/contracts';
@@ -234,6 +235,7 @@ function appendToThread(
     readonly body: string;
     readonly turnId?: PassTurnId;
     readonly files?: readonly StoredPicture[];
+    readonly reviewNoteIds?: readonly ReviewNoteId[];
   },
 ): TaskMessageRow {
   const task = getTask(ctx.tx, taskId);
@@ -258,14 +260,17 @@ function appendToThread(
 export function insertBuilderMessage(
   ctx: WriteContext,
   taskId: TaskId,
-  input: { readonly body: string; readonly files: readonly StoredPicture[] },
+  input: {
+    readonly body: string;
+    readonly files: readonly StoredPicture[];
+    readonly reviewNoteIds?: readonly ReviewNoteId[];
+  },
 ): TaskMessageDto {
   return toMessageDto(
     appendToThread(ctx, taskId, {
       author: TaskMessageAuthor.Builder,
       kind: TaskMessageKind.Message,
-      body: input.body,
-      files: input.files,
+      ...input,
     }),
   );
 }

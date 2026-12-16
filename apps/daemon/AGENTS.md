@@ -1,5 +1,9 @@
 # apps/daemon
 
+- The first CI browser job sets `TENDB_REVIEW_BROWSER` to the desktop Chromium executable after
+  building its picker. `test/review-links.test.ts` then opens Create's exact URL in a new browser,
+  picks a heading and checks the note in the daemon. The usual Vitest jobs need no browser.
+
 The 10db daemon: the only database writer. It serves the UI over loopback HTTP and WebSocket,
 serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` account, Codex sessions through
 `codex app-server` (`sessions/codex-*.ts`).

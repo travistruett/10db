@@ -20,6 +20,7 @@ import {
 } from '../../daemon/review-link-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { fromNow, useNow } from '../../shell/relative';
+import { snapshotLabel } from '../workbench/review-snapshot';
 import { MenuAction } from '../workbench/menu-action';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 
@@ -55,9 +56,10 @@ function stateOf(link: ReviewLinkDto): { readonly tone: ConnectionTone; readonly
 /** What an action on a link asks first, or null for one that just runs. */
 const ASKS = {
   [LinkAction.NewLink]: {
-    title: 'New Link?',
-    confirm: 'New Link',
-    words: (name: string) => `${name}'s current link stops working at once.`,
+    title: 'Replace address?',
+    confirm: 'Replace address',
+    words: (name: string) =>
+      `${name}'s old address stops working immediately. The new address opens the same snapshot. Share again from the Workbench to include edits.`,
   },
   [LinkAction.Revoke]: {
     title: 'Revoke Link?',
@@ -103,8 +105,8 @@ function LinkMenu({
       <Menu.Dropdown>
         <MenuAction label="Copy Link" byline="The address to send again." onClick={onCopy} />
         <MenuAction
-          label="New Link"
-          byline="Ends this link's address and shows a new one."
+          label="Replace address"
+          byline="Same snapshot. The old address stops working."
           onClick={() => {
             onAsk(LinkAction.NewLink);
           }}
@@ -242,6 +244,9 @@ export function ReviewLinksTable() {
                     </Table.Td>
                     <Table.Td>
                       <Text size="sm">{link.pageLabel}</Text>
+                      <Text size="xs" c="dimmed">
+                        {snapshotLabel(link)}
+                      </Text>
                       <Text size="xs" c="dimmed">
                         {`${project?.name ?? 'Project'} · ${link.route}`}
                       </Text>

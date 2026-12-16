@@ -5,12 +5,14 @@ import {
   TASK_MESSAGE_MAX_CHARS,
   TASK_MESSAGE_PICTURES_MAX,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
+  type ReviewNoteId,
   type TaskId,
   type TaskMessageDto,
   type TaskMessageId,
   type TaskDto,
 } from '@10db/contracts';
 import {
+  changeMessageNotes,
   clearPassTurnAnswered,
   deleteUnsentBuilderMessage,
   getTask,
@@ -20,6 +22,8 @@ import {
   markPassTurnAnswered,
   passHoldingTask,
   type DbReader,
+  type ReviewLinkRow,
+  type WriteContext,
 } from '@10db/db';
 import type { StateStore } from '../events';
 import { keepBuilderMessage, removeKeptFiles, type PastedFile } from './intake';
@@ -52,7 +56,7 @@ export interface TaskThread {
   postTaskMessage(
     taskId: TaskId,
     input: { readonly text: string; readonly pictures: readonly PastedFile[] },
-    opts?: { readonly redo?: boolean },
+    opts?: { readonly redo?: boolean; readonly reviewNoteIds?: readonly ReviewNoteId[] },
   ): Promise<TaskMessageDto>;
 }
 
@@ -77,17 +81,35 @@ export function createTaskThread(deps: {
   /** The daemon's data directory; a task's pictures go under `tasks/<task id>/files/` in it. */
   readonly dataDir: string;
   readonly pages: PageMessages;
+  readonly feedbackForMessage: (
+    ctx: WriteContext,
+    link: ReviewLinkRow,
+    action: 'send' | 'restore',
+  ) => void;
 }): TaskThread {
   const { state } = deps;
   return {
     async postTaskMessage(taskId, input, opts = {}) {
       const task = getTask(state.db, taskId);
       const redo = opts.redo === true;
+      const reviewNoteIds = opts.reviewNoteIds ?? [];
       // A page of a pass takes the message into its turns (Workbench spec §6.3), while the pass is
       // open and the page is not being taken out; nothing is kept for one refused.
       const pass = passHoldingTask(state.db, task);
       if (pass) refusedByPass(state.db, task);
+      else if (reviewNoteIds.length > 0)
+        throw new ConflictError('This page is no longer in a UI Workbench pass.');
       else if (redo) throw new ConflictError(`${task.title} is in no UI Workbench pass to redo`);
+      const feedback = (ctx: WriteContext, action: 'send' | 'restore') => {
+        if (!pass || reviewNoteIds.length === 0) return;
+        for (const link of changeMessageNotes(
+          ctx,
+          { taskId, passId: pass.id },
+          reviewNoteIds,
+          action,
+        ))
+          deps.feedbackForMessage(ctx, link, action);
+      };
       const { message, answered } = keepBuilderMessage(input, {
         limits: {
           maxChars: TASK_MESSAGE_MAX_CHARS,
@@ -100,13 +122,14 @@ export function createTaskThread(deps: {
             // Read again where the message is written, so a take-out or an Abandon that began
             // meanwhile refuses it too.
             if (pass) refusedByPass(ctx.tx, task);
+            feedback(ctx, 'send');
             // The builder's first word after a Ready page is when the page was answered.
             const latest = pass ? latestPassTurn(ctx.tx, taskId) : undefined;
             const answers =
               latest !== undefined && latest.readyAt !== null && latest.answeredAt === null;
             if (answers) markPassTurnAnswered(ctx, latest.id);
             return {
-              message: insertBuilderMessage(ctx, taskId, { body, files }),
+              message: insertBuilderMessage(ctx, taskId, { body, files, reviewNoteIds }),
               answered: answers ? latest.id : null,
             };
           }),
@@ -121,6 +144,7 @@ export function createTaskThread(deps: {
         // already reached the page.
         const removed = state.write((ctx) => {
           const paths = deleteUnsentBuilderMessage(ctx, taskId, message.id);
+          if (paths !== null) feedback(ctx, 'restore');
           // Nor did it answer the page.
           if (paths !== null && answered !== null) clearPassTurnAnswered(ctx, answered);
           return paths;

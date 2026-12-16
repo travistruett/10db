@@ -33,7 +33,7 @@ const MARK_UP = 'Mark Up Page';
 export function OpenPageButton({ control }: { readonly control: OpenPageControl }) {
   const { preview, previewOff, share, sharing, setSharing } = control;
   const host = useRemoteHost();
-  // The control holds whether it is open: ⌘L in a window showing another Mac opens it when the page has no link.
+  // ⌘L in a window showing another Mac always asks which reviewer and snapshot to share.
   const shareDialog =
     sharing && share !== null ? (
       <ShareForReview

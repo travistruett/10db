@@ -1,5 +1,8 @@
 # packages/contracts
 
+- `ReviewLinkDto.hasLaterTurns` reports later work on the same page and pass. `following` stays
+  false for fixed snapshots. The stored builder message may carry `reviewNoteIds` as its receipt.
+
 zod schemas are the single source of truth for everything that crosses a process boundary: the
 HTTP API, the event stream, MCP tool inputs and outputs. TypeScript types are `z.infer` of them;
 never hand-write a parallel interface.

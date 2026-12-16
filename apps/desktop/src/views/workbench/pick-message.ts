@@ -250,6 +250,7 @@ export function reviewNotesMessage(draft: Draft): Draft {
     text: [head, ...fences].join('\n\n'),
     mentions: draft.mentions,
     pictures: [...base.pictures, ...crops],
+    reviewNotes: notes,
   };
 }
 

@@ -13,12 +13,14 @@ import {
   ReviewLinkState,
   ReviewNoteStatus,
   type InboxItemId,
+  type PassId,
   type ProjectId,
   type ReviewLabel,
   type ReviewLinkDto,
   type ReviewLinkId,
   type ReviewNoteId,
   type ReviewSendId,
+  type TaskId,
   type TaskScreenId,
 } from '@10db/contracts';
 import {
@@ -95,6 +97,32 @@ function feedbackCardOf(db: DbReader, linkId: ReviewLinkId): InboxItemId | null 
   );
 }
 
+/** Compare the captured turn with this page in this pass. This says nothing about hand edits. */
+function hasLaterTurns(db: DbReader, row: ReviewLinkRow): boolean {
+  if (row.liveGeneration === null) return false;
+  const generation = db
+    .select({ through: schema.reviewGenerations.throughTurn })
+    .from(schema.reviewGenerations)
+    .where(
+      and(
+        eq(schema.reviewGenerations.linkId, row.id),
+        eq(schema.reviewGenerations.number, row.liveGeneration),
+      ),
+    )
+    .get();
+  if (generation === undefined) return false;
+  const latest = db
+    .select({ id: schema.passTurns.id })
+    .from(schema.passTurns)
+    .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.passTurns.workstreamId))
+    .innerJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .where(and(eq(schema.passTurns.taskId, row.taskId), eq(schema.batches.passId, row.passId)))
+    .orderBy(desc(schema.passTurns.seq))
+    .limit(1)
+    .get();
+  return latest !== undefined && latest.id !== generation.through;
+}
+
 /**
  * What the builder's clients see of a link: never its secret's hash, its commands, its quota or its
  * address. `progress` is read from its newest generation, `pageLabel` from the task's page area,
@@ -112,7 +140,9 @@ export function toReviewLinkDto(db: DbReader, row: ReviewLinkRow): ReviewLinkDto
     hostname: row.hostname,
     state: row.state,
     failure: row.failure,
-    following: row.following,
+    // Old rows defaulted to true, though a link has always served its captured build.
+    following: false,
+    hasLaterTurns: hasLaterTurns(db, row),
     passwordSet: row.passwordSet,
     liveGeneration: row.liveGeneration,
     createdAt: row.createdAt,
@@ -183,6 +213,7 @@ export function insertReviewLink(
       ...input,
       id: mintId('ReviewLink'),
       state: ReviewLinkState.Creating,
+      following: false,
       quotaFrom: w.now,
       createdAt: w.now,
       updatedAt: w.now,
@@ -501,6 +532,42 @@ export function closeReviewNotes(
     .run();
   if (result.changes > 0) emitChangedFor(w, linkId);
   return result.changes;
+}
+
+/**
+ * Close exactly the selected notes with a builder message. Throwing rolls the whole write back if
+ * another window got there first, any note belongs to another page, or the selection repeats an id.
+ * Undo only when that same message was removed before delivery. A retired link may have been pruned.
+ */
+export function changeMessageNotes(
+  w: WriteContext,
+  page: { readonly taskId: TaskId; readonly passId: PassId },
+  ids: readonly ReviewNoteId[],
+  action: 'send' | 'restore',
+): ReviewLinkRow[] {
+  if (ids.length === 0) return [];
+  const changed = w.tx
+    .update(schema.reviewNotes)
+    .set({ closedAt: action === 'send' ? w.now : null, updatedAt: w.now })
+    .where(
+      and(
+        inArray(schema.reviewNotes.id, [...ids]),
+        action === 'send' ? isNull(schema.reviewNotes.closedAt) : undefined,
+      ),
+    )
+    .returning({ linkId: schema.reviewNotes.linkId })
+    .all();
+  if (action === 'send' && changed.length !== ids.length)
+    throw new ConflictError(
+      'A review note is no longer open. Check the remaining notes and send again.',
+    );
+  return [...new Set(changed.map((n) => n.linkId))].map((id) => {
+    const link = getReviewLink(w.tx, id);
+    if (link === null || link.passId !== page.passId || link.taskId !== page.taskId)
+      throw new ConflictError('These notes belong to a different Workbench page or pass.');
+    emitChanged(w, id, link.projectId);
+    return link;
+  });
 }
 
 export function setReviewNoteCrop(

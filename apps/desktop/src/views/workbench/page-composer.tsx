@@ -2,7 +2,6 @@ import type { ProjectId } from '@10db/contracts';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Composer } from '../../conversation/composer';
 import { hasContent, hasTyped, type Draft, type DraftChange } from '../../conversation/drafts';
-import { useNotesSent } from '../../daemon/review-link-queries';
 import { dropPreviewPicks } from '../../desktop/preview';
 import { PAGE_IMAGES } from './page-images';
 import { PickChips, ReviewNoteChips } from './pick-chips';
@@ -68,9 +67,7 @@ export function PageComposer({
   const [sending, setSending] = useState(0);
   const picks = draft.picks ?? [];
   const reviewNotes = draft.reviewNotes ?? [];
-  const notesSent = useNotesSent();
-  const { checking, stillOpen } = useClosedNotesDropped(draft, onDraft);
-  const [notesFailure, setNotesFailure] = useState<string | null>(null);
+  const { checking } = useClosedNotesDropped(draft, onDraft);
   const tooLong = messageTooLong(draft);
   // A reviewer's notes, like picks, never turn Stop into Stop and Redo: only the builder's words do.
   const { phase } = pageComposerPhase(pagePhase(status), {
@@ -88,23 +85,14 @@ export function PageComposer({
     else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }, [picksFocus]);
   // A pick sent leaves the Preview too; one whose send failed comes back into the draft with its badge.
-  // Only once the message is posted are the notes it carried told to their links.
-  // A note that closed elsewhere since it became a chip stays out of the message; with nothing else to say,
-  // nothing is sent.
-  const settle = async (pressed: Draft, go: (message: Draft) => Promise<void>) => {
-    setNotesFailure(null);
-    const sent = await stillOpen(pressed);
+  // The daemon checks and closes the selected notes in the same write as the message.
+  const settle = async (sent: Draft, go: (message: Draft) => Promise<void>) => {
     if (!hasContent(sent)) return;
     await go(reviewNotesMessage(sent));
     void dropPreviewPicks(
       projectId,
       (sent.picks ?? []).map((p) => p.pick.id),
     );
-    const carried = (sent.reviewNotes ?? []).map((n) => ({ linkId: n.note.linkId, id: n.note.id }));
-    if (carried.length > 0)
-      void notesSent(carried).then((told) => {
-        if (!told) setNotesFailure('Sent to the agent; Dismiss its card.');
-      });
   };
   return (
     <Composer
@@ -119,7 +107,7 @@ export function PageComposer({
             ? 'Checking the notes are still open…'
             : null
       }
-      error={notesFailure ?? error}
+      error={error}
       locked={disabled}
       pending={
         <>

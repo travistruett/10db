@@ -1,5 +1,9 @@
 # packages/db
 
+- `changeMessageNotes` and the task thread use one write. Refusal of a stale, repeated or misplaced
+  selection rolls it back. A link's snapshot is fixed even if a legacy row persisted following as true.
+  The latest turn is compared with the live generation's captured turn within its own pass and task.
+
 Drizzle schema, migrations and (from M1a) repositories over SQLite in WAL mode. The daemon is the
 only process that writes the database.
 

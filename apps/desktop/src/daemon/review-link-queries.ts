@@ -6,8 +6,6 @@ import {
   ShareCheckDto,
   type CreateReviewLinkBody,
   type ReviewLinkId,
-  type ReviewNotesSentBody,
-  type ReviewNoteId,
   type TaskId,
   type TaskScreenId,
 } from '@10db/contracts';
@@ -22,20 +20,22 @@ const NoteList = z.array(ReviewNoteDto);
 /** Prefix of everything about review links; `review_link.changed` invalidates by it. */
 export const reviewLinkKeys = {
   all: ['review-links'] as const,
-  list: ['review-links', 'list'] as const,
+  snapshots: ['review-links', 'snapshots'] as const,
+  list: ['review-links', 'snapshots', 'list'] as const,
   /** Where a query with no link to read sits; it is never enabled. */
   none: ['review-links-none'] as const,
-  one: (id: ReviewLinkId) => ['review-links', 'one', id] as const,
+  one: (id: ReviewLinkId) => ['review-links', 'snapshots', 'one', id] as const,
   share: (taskId: TaskId) => ['review-links', 'share', taskId] as const,
   url: (id: ReviewLinkId) => ['review-links', 'url', id] as const,
   notes: (id: ReviewLinkId) => ['review-links', 'notes', id] as const,
 };
 
-/** Every link the builder's clients can see, newest first as the daemon lists them. */
+/** Oldest first. Recheck each time a chooser opens since a turn can post without a link event. */
 export function useReviewLinks() {
   const { client } = useDaemon();
   return useQuery({
     queryKey: reviewLinkKeys.list,
+    staleTime: 0,
     queryFn: async () => readJson(await client['review-links'].$get(), LinkList),
   });
 }
@@ -106,7 +106,7 @@ export function useCreateReviewLink() {
   });
 }
 
-/** One action on one link: New Link, End Sessions, Extend, or Revoke. */
+/** One action on one link: replace address, end sessions, extend, or revoke. */
 export const LinkAction = {
   NewLink: 'new-link',
   EndSessions: 'end-sessions',
@@ -202,39 +202,4 @@ export async function readCropFile(
   const res: Response = await client.screens[':screenId'].$get({ param: { screenId } });
   if (!res.ok) return null;
   return new File([await res.blob()], `note-${note.id}.png`, { type: 'image/png' });
-}
-
-/**
- * The builder sent these notes to the page's agent: tells the daemon, which closes them and the card when
- * none is left. A failure is tried once more and then left; the card stays for Dismiss.
- */
-export function useNotesSent(): (
-  notes: readonly { readonly linkId: ReviewLinkId; readonly id: ReviewNoteId }[],
-) => Promise<boolean> {
-  const { client } = useDaemon();
-  return async (notes) => {
-    const byLink = new Map<ReviewLinkId, ReviewNoteId[]>();
-    for (const { linkId, id } of notes) byLink.set(linkId, [...(byLink.get(linkId) ?? []), id]);
-    let told = true;
-    for (const [id, noteIds] of byLink) {
-      let done = false;
-      for (let attempt = 0; attempt < 2 && !done; attempt += 1) {
-        try {
-          await readJson(
-            // `init.headers` would replace the client's, token included, so only the body is set.
-            await client['review-links'][':id'].notes.sent.$post(
-              { param: { id } },
-              { init: { body: JSON.stringify({ noteIds } satisfies ReviewNotesSentBody) } },
-            ),
-            ReviewLinkDto,
-          );
-          done = true;
-        } catch {
-          // Tried once more; after that the card stays open for Dismiss.
-        }
-      }
-      if (!done) told = false;
-    }
-    return told;
-  };
 }

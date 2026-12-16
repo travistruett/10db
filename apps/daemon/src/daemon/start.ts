@@ -263,6 +263,7 @@ import {
   createMailbox,
   createReviewCrops,
   createReviewLinks,
+  feedbackForMessage,
   createRouterConnection,
   createRouterSettings,
   type ReviewLinks,
@@ -4554,6 +4555,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   const thread = createTaskThread({
     state,
+    feedbackForMessage,
     dataDir: opts.dataDir,
     pages: {
       deliver: (taskId, messageId, how) => createdRunner.deliverMessage(taskId, messageId, how),

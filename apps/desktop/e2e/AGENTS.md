@@ -1,5 +1,9 @@
 # End-to-end flows
 
+- The Workbench pick flow checks selected notes against the task thread and the remaining Inbox card.
+  The seeded Ready snapshot exercises choosing an existing share and replacing its address. The first
+  browser job also opens a freshly issued URL through the built Worker in the daemon review link test.
+
 The e2e suite is the main check that the app works. Each spec drives the real daemon (fake Claude adapter,
 `script-book.json`) and the real app in WebKit from a builder's first action to a visible result. Unit and view
 tests are few; this suite is where a broken journey shows

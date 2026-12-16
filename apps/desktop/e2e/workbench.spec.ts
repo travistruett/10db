@@ -981,6 +981,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   const taskId = Live.parse(await live.json())
     .find((view) => view.pass.projectId === projectId)
     ?.pages.find((p) => p.label === 'Settings')?.taskId;
+  if (taskId === undefined) throw new Error('The pass did not open a Settings page');
   // A note on a route no page has waits on the page, asking which page it is for; dropping it takes its pick
   // out of the Preview too.
   const emitPick = (route: string, id: string) =>
@@ -1089,12 +1090,11 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await notes.getByRole('button', { name: 'Drop note 1' }).click();
   await expect(notes.getByRole('listitem')).toHaveCount(1);
   await expect(row(page, 'Settings')).toContainText('1 note');
-  // The composer tells the daemon which notes went only after the message posts; a full page load before
-  // that answer cancels it, so the flow waits for it before leaving the page.
+  // Posting and closing the selected note are one write. Leave the page without waiting on a second POST.
   const told = page.waitForResponse(
     (r) =>
       r.request().method() === 'POST' &&
-      /\/review-links\/[^/]+\/notes\/sent$/.test(new URL(r.url()).pathname),
+      new URL(r.url()).pathname.endsWith(`/tasks/${taskId}/thread`),
   );
   // While the composer checks the notes are still open, Send is off and Enter sends nothing.
   await expect(settings.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
@@ -1125,12 +1125,18 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     .getByRole('button', { name: /^Settings/ })
     .click();
 
-  // Share for Review: no router is connected, so the dialog opens on that refusal with Make Link off, and its
-  // link lands on Settings › Remote Access and its Links list. The seeded link is Ended and, with no router,
-  // leaves the list at the daemon's next tick, so whether its row is still there depends on the clock.
+  // Only Lee's snapshot is ready. A new share still needs a connected router.
   await settings.getByRole('button', { name: 'More ways to open' }).click();
   await page.getByRole('menuitem', { name: 'Share for Review' }).click();
   const share = page.getByRole('dialog', { name: 'Share for Review' });
+  await expect(share.getByText('Lee · /settings')).toBeVisible();
+  await expect(share.getByRole('button', { name: 'View link' })).toHaveCount(1);
+  await expect(share.getByText(/Snapshot v1 requested/)).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-snapshots.png') });
+  await share.getByRole('button', { name: 'View link' }).click();
+  await expect(share.getByLabel('Link address')).toHaveValue(/#example$/);
+  await share.getByRole('button', { name: 'Back to snapshots' }).click();
+  await share.getByRole('button', { name: 'New snapshot' }).click();
   await expect(share.getByText('Connect this Mac to a review router first.')).toBeVisible();
   // Escape closes only the limits modal drawn over the dialog.
   await share.getByRole('button', { name: 'Ways to limit this' }).click();
@@ -1142,7 +1148,19 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
   await share.getByRole('link', { name: 'Open Remote Access' }).click();
   await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
+  // Wait for the host checks above Links to take their space before opening the anchored menu.
+  await expect(page.getByText('Keep This Mac Reachable', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('group', { name: 'Links', exact: true })).toBeVisible();
+  const existing = page
+    .getByRole('row')
+    .filter({ hasText: 'Lee' })
+    .filter({ hasText: '/settings' });
+  await existing.scrollIntoViewIfNeeded();
+  await existing.getByRole('button', { name: 'Link actions' }).click();
+  await page.getByRole('menuitem', { name: /Replace address/ }).click();
+  await expect(page.getByText(/The new address opens the same snapshot/)).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-replace.png') });
+  await page.keyboard.press('Escape');
 
   // Settings › App Preview keeps the Build and Start Commands of Review Builds across a reload.
   await page.goto('/settings/pages-and-pictures');

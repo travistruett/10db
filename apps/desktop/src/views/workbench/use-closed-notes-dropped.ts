@@ -23,16 +23,13 @@ function closedIn(
  * again. A link whose notes are not read yet drops nothing; `checking` says a held link's notes have
  * never been read, so Send waits for the first answer. Once they are read, Send stays on while they are
  * read again (any change to a link reads them again, at any moment, and a Send turned off for it would
- * lose an Enter pressed just then): `stillOpen` reads them at the send instead, so a note closed
- * elsewhere still can't be sent.
+ * lose an Enter pressed just then). The daemon checks open ids again in the write that posts the message.
  */
 export function useClosedNotesDropped(
   draft: Draft,
   onDraft: (change: DraftChange) => void,
 ): {
   readonly checking: boolean;
-  /** `sent` without the notes that have closed, read from the daemon now. */
-  readonly stillOpen: (sent: Draft) => Promise<Draft>;
 } {
   const { client } = useDaemon();
   const held = draft.reviewNotes ?? [];
@@ -56,24 +53,8 @@ export function useClosedNotesDropped(
     const gone = new Set(signature.split(','));
     onDraft((now) => withoutClosedReviewNotes(now, gone));
   }, [signature, onDraft]);
-  // Read from the daemon, not through the query: a change to the link cancels a read the query has in flight.
-  const stillOpen = async (sent: Draft): Promise<Draft> => {
-    const links = [...new Set((sent.reviewNotes ?? []).map((n) => n.note.linkId))];
-    const gone = await Promise.all(
-      links.map(async (id) => {
-        try {
-          return closedIn(sent, id, await readReviewNotes(client, id));
-        } catch {
-          // A read that failed holds nothing back, as below.
-          return [];
-        }
-      }),
-    );
-    return withoutClosedReviewNotes(sent, new Set(gone.flat()));
-  };
   // A read that failed doesn't hold Send: nothing would ever release it.
   return {
     checking: reads.some((read) => read.data === undefined && !read.isError),
-    stillOpen,
   };
 }

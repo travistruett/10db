@@ -4,6 +4,7 @@ import {
   InvalidError,
   noticeText,
   parseItemBody,
+  type ReviewNoteId,
   ShapeMessageAuthor,
   ShapeMessageKind,
   type TaskMessageAuthor,
@@ -180,9 +181,18 @@ export function taskItemOf(m: {
   readonly author: TaskMessageAuthor;
   readonly kind: TaskMessageKind;
   readonly body: string;
+  readonly reviewNoteIds?: readonly ReviewNoteId[];
 }): ItemOf {
   switch (m.kind) {
     case TaskMessageKind.Message:
+      return {
+        author: m.author,
+        kind: m.kind,
+        body: {
+          text: m.body,
+          ...(m.reviewNoteIds?.length ? { reviewNoteIds: [...m.reviewNoteIds] } : {}),
+        },
+      };
     case TaskMessageKind.Notice:
       return { author: m.author, kind: m.kind, body: { text: m.body } };
     case TaskMessageKind.Reply:

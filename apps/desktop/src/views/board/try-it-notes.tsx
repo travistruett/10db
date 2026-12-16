@@ -7,7 +7,7 @@ import { usePostTaskMessage } from '../../daemon/pass-queries';
 import { dropPreviewPicks } from '../../desktop/preview';
 import { draftKey, useSessionDraft } from '../sessions/session-drafts';
 import { PickChips } from '../workbench/pick-chips';
-import { reviewNotesMessage, withoutPick } from '../workbench/pick-message';
+import { picksMessage, withoutPick } from '../workbench/pick-message';
 
 /**
  * The notes the builder marked up in a Try It of this task, waiting in its drawer. Send puts them in the
@@ -20,8 +20,9 @@ export function TryItNotes({ task }: { readonly task: Pick<TaskDto, 'id' | 'proj
   const picks = draft.picks ?? [];
   if (picks.length === 0) return null;
   const send = (): void => {
-    const sent = draft;
-    const message = reviewNotesMessage(sent);
+    // Only the visible picks go from here. Review notes belong to the pass's composer.
+    const sent = { ...draft, reviewNotes: [] };
+    const message = picksMessage(sent);
     post.mutate(
       { text: message.text, pictures: message.pictures },
       {

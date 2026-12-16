@@ -196,6 +196,14 @@ jobs:
         run: pnpm install --frozen-lockfile
       - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
         run: bash scripts/gate.sh
+      # The desktop build above supplies the picker. Only the browser image has Chromium.
+      - name: Open a fresh review link and send a picked note
+        if: ${{ needs.release-scope.outputs.release_only != 'true' && matrix.shard == 1 }}
+        run: |
+          browser=$(pnpm --filter @10db/desktop exec node -p 'require("@playwright/test").chromium.executablePath()')
+          test -x "$browser"
+          TENDB_REVIEW_BROWSER="$browser" pnpm exec vitest run apps/daemon/test/review-links.test.ts \
+            -t 'serves a link once it is ready, again after a door restart, and never after Revoke or expiry'
       - if: ${{ needs.release-scope.outputs.release_only != 'true' && failure() }}
         run: for f in .gate/*.log; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done
       - if: ${{ needs.release-scope.outputs.release_only != 'true' && failure() }}
