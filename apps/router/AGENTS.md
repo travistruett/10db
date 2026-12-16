@@ -39,9 +39,11 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
   tsconfig with the DOM.
 - **The shell** (`src/shell/`): no framework, no inline script, no `style=` attribute (`style-src 'self'`),
   nothing in `localStorage`; every node it adds is built and filled with `textContent`. It imports the
-  contracts by `import type` only (its constants are typed `typeof REVIEW_V` and the like, so they can't
-  drift), so zod never ships to the browser: the Worker validates, and `shell-calls.ts` checks `v` and reads
-  each value as text. The link's secret is the fragment's `s` (`#s=<secret>`), read and cleared before any
+  contracts by `import type` only, except for the fragment codec; `build-shell.ts` resolves that package-root
+  import to the dependency-free `review-fragment.ts` leaf (its constants are typed `typeof REVIEW_V` and the
+  like, so they can't drift), so zod never ships to the browser: the Worker validates, and `shell-calls.ts`
+  checks `v` and reads each value as text. The link's secret is the fragment's `s` (`#s=<secret>`), with
+  legacy raw fragments still read, and cleared before any
   request; a page reload has no fragment and resumes from the session cookie. Sign-out is seen from the
   shell's own `state` 401, never from a page inside the frame: the router's plain pages send
   `frame-ancestors 'none'`. A frame load counts as awake once it sends no asleep message for 500 ms

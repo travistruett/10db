@@ -22,6 +22,8 @@ const Timestamp = z.iso.datetime();
 const Base32 = (length: number) => new RegExp(`^[a-z2-7]{${String(length)}}$`);
 const Hex = (length: number) => new RegExp(`^[0-9a-f]{${String(length)}}$`);
 
+export { readReviewFragment, reviewFragment } from './review-fragment';
+
 /** `<install, 8><link, 10><tag, 8>` in lowercase base32. */
 export const ReviewLabel = z
   .string()

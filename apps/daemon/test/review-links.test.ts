@@ -21,6 +21,7 @@ import {
   ReviewLinkExpiry,
   ReviewLinkState,
   ReviewTunnelState,
+  readReviewFragment,
   type CreateReviewLinkAnswer,
   type ProjectPatch,
   type ReviewLinkId,
@@ -94,12 +95,18 @@ const marks = process.env.${MARKS};
 const id = process.env.TENDB_GUEST_ID;
 const port = Number(new URL(process.env.TENDB_APP_URL).port);
 const server = createServer((request, response) => {
+  if (request.url === '/missing') {
+    response.writeHead(404, { 'content-type': 'text/plain' });
+    response.end('not found');
+    return;
+  }
   response.writeHead(200, { 'content-type': 'text/plain' });
   response.end('guest ' + id);
 });
 server.listen(port, '127.0.0.1', () => {
   writeFileSync(join(marks, String(process.pid)), String(port));
   writeFileSync(join(marks, 'server-' + id), String(process.pid));
+  writeFileSync(join(marks, 'port-' + id), JSON.stringify({ app: port, port: Number(process.env.PORT) }));
 });
 process.on('SIGTERM', () => process.exit(0));
 `;
@@ -351,10 +358,11 @@ describe('review links', () => {
   function share(
     on: Mac,
     expiresIn: ReviewLinkExpiry = ReviewLinkExpiry.Week,
+    route = '/settings',
   ): Promise<CreateReviewLinkAnswer> {
     return on.links.create({
       taskId: w.settings.id,
-      route: '/settings',
+      route,
       name: 'Mark',
       stakeholderId: null,
       expiresIn,
@@ -366,8 +374,12 @@ describe('review links', () => {
   async function page(on: Mac, made: CreateReviewLinkAnswer, preview?: string) {
     const cookie =
       preview ??
-      (await openApp(on.road, { label: made.link.label, secret: new URL(made.url).hash.slice(1) }))
-        .preview;
+      (
+        await openApp(on.road, {
+          label: made.link.label,
+          secret: readReviewFragment(new URL(made.url).hash),
+        })
+      ).preview;
     const answer = await on.road.send(appHost(on.road, made.link.label), '/settings', {
       headers: { cookie },
     });
@@ -386,12 +398,23 @@ describe('review links', () => {
     expect(made.link.state).toBe(ReviewLinkState.Creating);
     expect(made.url).toMatch(
       new RegExp(
-        `^http://${made.link.label}\\.${DOMAIN.replace('.', '\\.')}:${String(port)}/#[A-Za-z0-9_-]{43}$`,
+        `^http://${made.link.label}\\.${DOMAIN.replace('.', '\\.')}:${String(port)}/#s=[A-Za-z0-9_-]{43}$`,
       ),
     );
     await until('the link is ready', () => stateOf(made.link.id) === ReviewLinkState.Ready);
+    expect(JSON.parse(readFileSync(join(marks, `port-${made.link.id}`), 'utf8'))).toEqual({
+      app: generation(made.link.id).port,
+      port: generation(made.link.id).port,
+    });
     const served = await page(on, made);
     expect([served.status, served.body]).toEqual([200, guestOf(made)]);
+
+    const missing = await share(on, ReviewLinkExpiry.Week, '/missing');
+    await until(
+      'the missing route fails',
+      () => stateOf(missing.link.id) === ReviewLinkState.Failed,
+    );
+    expect(row(missing.link.id).failure).toContain('/missing');
 
     // The door dies under the live link: its restart serves it again from the rows.
     const ledger = readFileSync(join(root, 'ledger', 'review-door.json'), 'utf8');
@@ -413,7 +436,7 @@ describe('review links', () => {
     expect([refused.status, refused.body]).toEqual([401, '']);
     expect(refused.body).not.toBe(guestOf(made));
     await until('the router is told', () => row(made.link.id).routerToldAt !== null);
-    const secret = new URL(made.url).hash.slice(1);
+    const secret = readReviewFragment(new URL(made.url).hash);
     expect((await enter(on.road, made.link.label, { secret })).status).not.toBe(200);
     expect(generation(made.link.id).state).toBe(ReviewGenerationState.Ended);
 
@@ -526,7 +549,7 @@ describe('review links', () => {
       [hour, month].every((made) => stateOf(made.link.id) === ReviewLinkState.Ready),
     );
     const letGo = on.tunnel.hold();
-    const secretOf = (url: string) => new URL(url).hash.slice(1);
+    const secretOf = (url: string) => readReviewFragment(new URL(url).hash);
     expect(on.links.url(hour.link.id).url).toBe(hour.url);
 
     // New Link: the kept address is the new one; the old secret and the old session get nothing.
@@ -605,7 +628,7 @@ describe('review links', () => {
     await on.connection.connect({ address, setupKey });
     const made = await share(on);
     await until('the link is ready', () => stateOf(made.link.id) === ReviewLinkState.Ready);
-    const secret = new URL(made.url).hash.slice(1);
+    const secret = readReviewFragment(new URL(made.url).hash);
     const signedIn = (await enter(on.road, made.link.label, { secret })).cookies[0] ?? '';
 
     // A reviewer's Send, through the router's shell API; the router hints the Mac at the door's mail line.

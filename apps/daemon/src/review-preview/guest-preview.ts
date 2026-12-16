@@ -59,7 +59,7 @@ import {
   systemListeningSockets,
   type BindCheckDeps,
 } from './bind-check';
-import { routeHealth, signInCookies } from './guest-http';
+import { routeHealth, selectedRouteHealth, signInCookies } from './guest-http';
 import { GuestPhase, guestRun, logTail } from './guest-run';
 import { reviewRef } from './review-commit';
 
@@ -677,6 +677,15 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
     if (!verdict.ok) return fail(failed(verdict.why));
     const signedIn = await signIn(gen, ctx, worktree, port);
     if (!signedIn.ok) return fail(signedIn);
+    const selected = await selectedRouteHealth({
+      port,
+      route: ctx.link.route,
+      cookies: signedIn.value,
+      framingApp: ctx.link.adapter.framing === 'app',
+      shellOrigin: shellOriginOf(ctx),
+      signal: gen.abort.signal,
+    });
+    if (!selected.ok) return fail(failed(selected.why));
     if (!write(gen, { cookies: [...signedIn.value] })) return fail(failed('The link has ended.'));
     gen.serving = true;
     armBindCheck(gen);
