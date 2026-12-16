@@ -156,6 +156,23 @@ describe('install-app.sh --apply', () => {
     expect(status()).toMatchObject({ ok: true, mode: 'apply', commit: HEAD_SHA });
   });
 
+  it('neither waits for nor signals a shell that only names the app, even when the quit is refused', () => {
+    const result = apply({
+      STUB_RUNNING: '4242',
+      STUB_RUNNING_UNTIL_CALL: '999',
+      STUB_RUNNING_EXECUTABLE: '/bin/bash',
+      STUB_RUNNING_COMMAND:
+        '/bin/bash -c # watching /Applications/10db.app/Contents/MacOS/tendb-desktop\nwhile :; do\n  sleep 1\ndone',
+      STUB_OSASCRIPT_FAILS: '1',
+      TENDB_INSTALL_QUIT_SECONDS: '2',
+    });
+    expect(result.status).toBe(0);
+    expect(status()).toMatchObject({ ok: true, mode: 'apply' });
+    expect(osascripts()).toEqual([]);
+    expect(kills()).toEqual([]);
+    expect(box.marker(app())).toBe('new build');
+  });
+
   it('sees the app that started it, and installs nothing over it', () => {
     const result = apply({
       STUB_APP_IS_ANCESTOR: '1',

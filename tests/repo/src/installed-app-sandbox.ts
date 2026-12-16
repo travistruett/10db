@@ -119,20 +119,26 @@ const STUBS: Record<string, readonly string[]> = {
     ...MISSES_ANCESTOR,
     'if [ -n "${STUB_RUNNING:-}" ] && [ "$n" -ge "${STUB_RUNNING_FROM_CALL:-1}" ] \\',
     '  && [ "$n" -le "${STUB_RUNNING_UNTIL_CALL:-999999}" ]; then',
-    '  for pid in $STUB_RUNNING; do echo "$pid"; done',
+    // As the real one: a long listing (-l) adds each process's command, which may span lines.
+    '  long=""; for arg in "$@"; do case "$arg" in -*l*) long=1 ;; esac; done',
+    '  for pid in $STUB_RUNNING; do',
+    '    if [ -n "$long" ] && [ -n "${STUB_RUNNING_COMMAND:-}" ]; then printf \'%s %s\\n\' "$pid" "$STUB_RUNNING_COMMAND"; else echo "$pid"; fi',
+    '  done',
     '  exit 0',
     'fi',
     'exit 1',
   ],
   // The files a process was started from, as lsof -Fn prints them. The real one with
   // STUB_REAL_APP_ROOT; otherwise every pid in STUB_RUNNING runs STUB_RUNNING_NAME of an app in
-  // /Applications, and STUB_LSOF_FAILS makes lsof print nothing.
+  // /Applications, or the file STUB_RUNNING_EXECUTABLE (a shell, for a command that only mentions
+  // the app, whose text pgrep's long listing then shows as STUB_RUNNING_COMMAND), and
+  // STUB_LSOF_FAILS makes lsof print nothing.
   lsof: [
     '[ -z "${STUB_REAL_APP_ROOT:-}" ] || exec /usr/sbin/lsof "$@"',
     '[ -z "${STUB_LSOF_FAILS:-}" ] || exit 1',
     'while [ "$#" -gt 0 ]; do [ "$1" = -p ] && pid="$2"; shift; done',
     'case " ${STUB_RUNNING:-} " in',
-    '  *" $pid "*) printf \'p%s\\nn%s\\n\' "$pid" "/Applications/10db.app/Contents/MacOS/${STUB_RUNNING_NAME:-tendb-desktop}" ;;',
+    '  *" $pid "*) printf \'p%s\\nn%s\\n\' "$pid" "${STUB_RUNNING_EXECUTABLE:-/Applications/10db.app/Contents/MacOS/${STUB_RUNNING_NAME:-tendb-desktop}}" ;;',
     '  *) exit 1 ;;',
     'esac',
   ],

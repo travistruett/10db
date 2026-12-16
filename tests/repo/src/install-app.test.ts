@@ -63,6 +63,18 @@ describe('install-app.sh refusals', () => {
     expectUntouched();
   });
 
+  it('is not held back by a shell whose arguments name the app over several lines', () => {
+    const result = install([], {
+      STUB_RUNNING: '4242',
+      STUB_RUNNING_EXECUTABLE: '/bin/bash',
+      STUB_RUNNING_COMMAND:
+        '/bin/bash -c # watching /Applications/10db.app/Contents/MacOS/tendb-desktop\nwhile :; do\n  sleep 1\ndone',
+    });
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(box.marker(app())).toBe('new build');
+  });
+
   it('is not held back by the builder bridge alone', () => {
     const result = install([], {
       STUB_RUNNING: '57868',
