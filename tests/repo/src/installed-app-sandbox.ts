@@ -1,6 +1,8 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,6 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fixtureExecutable } from './app-fixture-executable';
 import { repoRoot } from './workspace';
 
 export const HEAD_SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -22,8 +25,8 @@ const count = (name: string): string =>
   `n=$(( $(cat "$STUB_STATE/${name}" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB_STATE/${name}"`;
 
 /**
- * BSD pgrep and pkill leave out the caller and its ancestors unless given -a, so a script started
- * by the app cannot see it without that flag. Stubs answer "no match" there (STUB_APP_IS_ANCESTOR).
+ * BSD pgrep leaves out the caller and its ancestors unless given -a, so a script started by the
+ * app cannot see it without that flag. The stub answers "no match" there (STUB_APP_IS_ANCESTOR).
  */
 const MISSES_ANCESTOR = [
   'if [ -n "${STUB_APP_IS_ANCESTOR:-}" ]; then',
@@ -31,42 +34,6 @@ const MISSES_ANCESTOR = [
   '  [ -n "$ancestors" ] || exit 1',
   'fi',
 ];
-
-/**
- * Hands over to the real tool for the tests of the real one (STUB_REAL_APP_ROOT). Only its flags
- * pass through: the pattern is replaced by one that matches only the app in that test's folder, so
- * the test can never signal or wait for a real 10db running on this Mac.
- */
-const realTool = (path: string, pattern: string): readonly string[] => [
-  'if [ -n "${STUB_REAL_APP_ROOT:-}" ]; then',
-  '  flags=(); for arg in "$@"; do case "$arg" in -*) flags+=("$arg") ;; esac; done',
-  `  exec ${path} "\${flags[@]}" "$STUB_REAL_APP_ROOT/${pattern}"`,
-  'fi',
-];
-
-/** Stands for the window of a 10db: starts the daemon on a pipe, whose stdin ends with the window. */
-const FAKE_WINDOW = [
-  '#!/bin/bash',
-  'mkfifo "$STUB_STATE/daemon-stdin"',
-  '"$(dirname "$0")/tendb-node" "$@" < "$STUB_STATE/daemon-stdin" &',
-  'exec 3> "$STUB_STATE/daemon-stdin"',
-  // Stays until the script is done, whatever it decides, unless a signal ends it first.
-  'until [ -e "$STUB_WINDOW_UNTIL" ]; do sleep 0.05; done',
-  '',
-].join('\n');
-
-/**
- * Stands for the daemon: starts the install script as its child, as the self-update does, and
- * exits when the window's end of its stdin closes.
- */
-const FAKE_DAEMON = [
-  '#!/bin/bash',
-  'pids=()',
-  '[ -z "${STUB_DAEMON_GIVES_PIDS:-}" ] || pids=(--quit-pid "$$" --quit-pid "$PPID")',
-  '/bin/bash "$STUB_INSTALL_SCRIPT" "$@" ${pids[@]+"${pids[@]}"} < /dev/null &',
-  'cat > /dev/null',
-  '',
-].join('\n');
 
 /**
  * Stand-ins for the tools install-app.sh and rollback-app.sh drive. They are child processes this
@@ -127,16 +94,47 @@ const STUBS: Record<string, readonly string[]> = {
     '  *) echo "gh stub: unexpected $*" >&2; exit 3 ;;',
     'esac',
   ],
+  // With STUB_REAL_APP_ROOT the real pgrep answers with the product's own arguments, and only
+  // processes whose command line holds that folder (the fixture's) are passed on, so the test
+  // never sees a 10db running on this Mac. Their command lines are not read further: what is
+  // the app is for the product's own check to say. Without it, STUB_RUNNING lists pids, STUB_BRIDGE
+  // those of them that are the builder bridge, STUB_PGREP_FAILS an exit status.
   pgrep: [
-    ...realTool('/usr/bin/pgrep', '10db\\.app/Contents/MacOS/'),
+    'if [ -n "${STUB_REAL_APP_ROOT:-}" ]; then',
+    '  listed=0; found="$(/usr/bin/pgrep "$@")" || listed=$?',
+    '  [ "$listed" -le 1 ] || exit "$listed"',
+    '  kept=1',
+    '  for pid in $found; do',
+    '    case "$(/bin/ps -ww -p "$pid" -o command= 2> /dev/null)" in',
+    '      *"$STUB_REAL_APP_ROOT"*) echo "$pid"; kept=0 ;;',
+    '    esac',
+    '  done',
+    '  exit "$kept"',
+    'fi',
+    '[ -z "${STUB_PGREP_FAILS:-}" ] || exit "$STUB_PGREP_FAILS"',
+    'case "${!#}" in',
+    '  *builder-mcp*) for pid in ${STUB_BRIDGE:-}; do echo "$pid"; done; [ -n "${STUB_BRIDGE:-}" ]; exit ;;',
+    'esac',
     count('pgrep'),
     ...MISSES_ANCESTOR,
     'if [ -n "${STUB_RUNNING:-}" ] && [ "$n" -ge "${STUB_RUNNING_FROM_CALL:-1}" ] \\',
     '  && [ "$n" -le "${STUB_RUNNING_UNTIL_CALL:-999999}" ]; then',
-    '  echo "$STUB_RUNNING"',
+    '  for pid in $STUB_RUNNING; do echo "$pid"; done',
     '  exit 0',
     'fi',
     'exit 1',
+  ],
+  // The files a process was started from, as lsof -Fn prints them. The real one with
+  // STUB_REAL_APP_ROOT; otherwise every pid in STUB_RUNNING runs STUB_RUNNING_NAME of an app in
+  // /Applications, and STUB_LSOF_FAILS makes lsof print nothing.
+  lsof: [
+    '[ -z "${STUB_REAL_APP_ROOT:-}" ] || exec /usr/sbin/lsof "$@"',
+    '[ -z "${STUB_LSOF_FAILS:-}" ] || exit 1',
+    'while [ "$#" -gt 0 ]; do [ "$1" = -p ] && pid="$2"; shift; done',
+    'case " ${STUB_RUNNING:-} " in',
+    '  *" $pid "*) printf \'p%s\\nn%s\\n\' "$pid" "/Applications/10db.app/Contents/MacOS/${STUB_RUNNING_NAME:-tendb-desktop}" ;;',
+    '  *) exit 1 ;;',
+    'esac',
   ],
   sqlite3: [
     '[ -z "${STUB_SQLITE_FAILS:-}" ] || { echo "Error: disk I/O error" >&2; exit 1; }',
@@ -216,12 +214,17 @@ const STUBS: Record<string, readonly string[]> = {
   ],
   xattr: ['exit 0'],
   // Asks the running app to quit and starts it again. A quit request through osascript (what ⌘Q does)
-  // can end the pids in STUB_QUIT_KILLS, and a signal those in STUB_SIGNAL_KILLS, as an app that quits
-  // would. macOS's pkill reads the signal only as its first argument: `pkill -a -TERM` is a usage error.
-  pkill: [
-    ...realTool('/usr/bin/pkill', '10db\\.app/Contents/MacOS/tendb-desktop'),
-    'case "$1" in -[A-Z]*) ;; *) echo "pkill: illegal option" >&2; exit 2 ;; esac',
-    ...MISSES_ANCESTOR,
+  // can end the pids in STUB_QUIT_KILLS, and a signal sent through kill those in STUB_SIGNAL_KILLS,
+  // as an app that quits would. With STUB_REAL_APP_ROOT it signals for real, but only a process whose
+  // command line holds that folder, and refuses any other: it is logged either way.
+  kill: [
+    'if [ -n "${STUB_REAL_APP_ROOT:-}" ]; then',
+    '  case "$(/bin/ps -ww -p "${!#}" -o command= 2> /dev/null)" in',
+    '    *"$STUB_REAL_APP_ROOT"*) exec /bin/kill "$@" ;;',
+    '  esac',
+    '  echo "kill stub: ${!#} is no process of this test" >&2',
+    '  exit 1',
+    'fi',
     '[ -z "${STUB_SIGNAL_KILLS:-}" ] || kill $STUB_SIGNAL_KILLS',
   ],
   osascript: [
@@ -230,6 +233,12 @@ const STUBS: Record<string, readonly string[]> = {
   ],
   open: ['[ -z "${STUB_OPEN_FAILS:-}" ] || exit 1'],
 };
+
+/** A process the sandbox started and ends with `remove()`. */
+export interface FixtureProcess {
+  readonly pid: number;
+  alive(): boolean;
+}
 
 export interface InstalledAppSandbox {
   readonly root: string;
@@ -245,16 +254,31 @@ export interface InstalledAppSandbox {
     env?: Record<string, string>,
   ): { status: number | null; stdout: string; stderr: string };
   /**
-   * Runs a script under scripts/release/ as a real child of a running app: a process named as the
-   * window starts one named as the daemon, which starts the script, and pgrep and pkill are the real
-   * ones, narrowed to this app. Returns when the script is done and the window (held by
-   * `windowUntil`, a file the script writes when it ends) has gone.
+   * Runs a script under scripts/release/ as a real child of a running app: a copy of the fixture
+   * program named tendb-desktop in `<root>/running/10db.app` starts one named tendb-node, which
+   * starts the script. pgrep, lsof and kill are the real ones, narrowed to processes of this
+   * sandbox (`STUB_REAL_APP_ROOT`, which `run` takes too for tests that start their own). Returns
+   * when the script is done and the window (held by `windowUntil`, a file the script writes when it
+   * ends) has gone.
    */
   runUnderApp(
     script: string,
     args: readonly string[],
     options: { windowUntil: string; daemonGivesPids: boolean; env?: Record<string, string> },
   ): { stdout: string; stderr: string };
+  /** The pid the window or daemon of the last `runUnderApp` recorded. */
+  pidOf(role: 'window' | 'daemon'): number;
+  /**
+   * Starts an idle process running the fixture program as `name` in the bundle `bundle` (a folder
+   * named like `10db.app`, which this makes), with these arguments.
+   */
+  startApp(
+    bundle: string,
+    name: 'tendb-desktop' | 'tendb-node',
+    args?: readonly string[],
+  ): FixtureProcess;
+  /** Starts `/bin/bash -c <script>`: a process that is no executable of an app, whatever it says. */
+  startObserver(script: string): FixtureProcess;
   /** One line per stub call, `<tool> <args>`. */
   calls(): string[];
   /** The marker file inside an app bundle, or null when the bundle has none. */
@@ -317,6 +341,30 @@ export function installedAppSandbox(): InstalledAppSandbox {
     return result.stdout;
   };
 
+  /** Puts a copy of the fixture program in a bundle's MacOS folder under this name. */
+  const copyFixture = (macos: string, name: string): void => {
+    mkdirSync(macos, { recursive: true });
+    copyFileSync(fixtureExecutable(), join(macos, name));
+    chmodSync(join(macos, name), 0o755);
+  };
+  const started: ChildProcess[] = [];
+  const track = (child: ChildProcess): FixtureProcess => {
+    started.push(child);
+    if (child.pid === undefined) throw new Error('the fixture process did not start');
+    const pid = child.pid;
+    return {
+      pid,
+      // A process that was signalled and not yet reaped is a zombie (state Z), which is not alive.
+      alive: () => {
+        const listed = spawnSync('/bin/ps', ['-o', 'stat=', '-p', String(pid)], {
+          encoding: 'utf8',
+        });
+        const state = listed.stdout.trim();
+        return state !== '' && !state.startsWith('Z');
+      },
+    };
+  };
+
   const scriptEnv = (env: Record<string, string>): Record<string, string> => ({
     PATH: `${bin}:/usr/bin:/bin`,
     HOME: root,
@@ -349,18 +397,17 @@ export function installedAppSandbox(): InstalledAppSandbox {
       return { status: result.status, stdout: result.stdout, stderr: result.stderr };
     },
     runUnderApp(script, args, { windowUntil, daemonGivesPids, env = {} }) {
-      const running = join(root, 'running');
-      const macos = join(running, '10db.app', 'Contents', 'MacOS');
-      mkdirSync(macos, { recursive: true });
-      writeFileSync(join(macos, 'tendb-desktop'), FAKE_WINDOW, { mode: 0o755 });
-      writeFileSync(join(macos, 'tendb-node'), FAKE_DAEMON, { mode: 0o755 });
+      const macos = join(root, 'running', '10db.app', 'Contents', 'MacOS');
+      copyFixture(macos, 'tendb-desktop');
+      copyFixture(macos, 'tendb-node');
       // Returns once the script's output closes as well, so after the script, not with the window.
       const result = spawnSync(join(macos, 'tendb-desktop'), args, {
         cwd: root,
         encoding: 'utf8',
         timeout: 30_000,
         env: scriptEnv({
-          STUB_REAL_APP_ROOT: running.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+          FIXTURE_ROLE: 'window',
+          STUB_REAL_APP_ROOT: root,
           STUB_INSTALL_SCRIPT: join(repoRoot, 'scripts/release', script),
           STUB_WINDOW_UNTIL: windowUntil,
           ...(daemonGivesPids ? { STUB_DAEMON_GIVES_PIDS: '1' } : {}),
@@ -368,6 +415,17 @@ export function installedAppSandbox(): InstalledAppSandbox {
         }),
       });
       return { stdout: result.stdout, stderr: result.stderr };
+    },
+    pidOf: (role) => Number(readFileSync(join(state, `${role}.pid`), 'utf8')),
+    startApp(bundle, name, args = []) {
+      const macos = join(bundle, 'Contents', 'MacOS');
+      copyFixture(macos, name);
+      return track(
+        spawn(join(macos, name), args, { stdio: 'ignore', env: { FIXTURE_ROLE: 'idle' } }),
+      );
+    },
+    startObserver(script) {
+      return track(spawn('/bin/bash', ['-c', script], { stdio: 'ignore' }));
     },
     calls: () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : []),
     marker(appPath) {
@@ -401,6 +459,7 @@ export function installedAppSandbox(): InstalledAppSandbox {
       writeFileSync(join(artifact, 'SHA256SUMS'), `${'0'.repeat(64)}  ${DMG_NAME}\n`);
     },
     remove() {
+      for (const child of started) child.kill('SIGKILL');
       spawnSync('chmod', ['-R', 'u+w', root]);
       rmSync(root, { recursive: true, force: true });
     },

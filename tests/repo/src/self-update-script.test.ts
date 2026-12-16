@@ -41,7 +41,7 @@ const status = (): Record<string, unknown> =>
   JSON.parse(readFileSync(statusFile, 'utf8')) as Record<string, unknown>;
 const app = () => join(box.applications, '10db.app');
 const opened = () => box.calls().filter((call) => call.startsWith('open '));
-const pkills = () => box.calls().filter((call) => call.startsWith('pkill '));
+const kills = () => box.calls().filter((call) => call.startsWith('kill '));
 const osascripts = () => box.calls().filter((call) => call.startsWith('osascript '));
 const gh = () => box.calls().filter((call) => call.startsWith('gh '));
 
@@ -58,7 +58,7 @@ describe('install-app.sh --stage', () => {
     expect(
       box
         .calls()
-        .filter((call) => /^(sqlite3|hdiutil|ditto|xattr|lsregister|pkill|open) /.test(call)),
+        .filter((call) => /^(sqlite3|hdiutil|ditto|xattr|lsregister|kill|open) /.test(call)),
     ).toEqual([]);
   });
 
@@ -148,7 +148,7 @@ describe('install-app.sh --apply', () => {
     expect(osascripts()).toHaveLength(1);
     expect(osascripts()[0]).toContain('app.10db.desktop');
     expect(osascripts()[0]).toContain('quit');
-    expect(pkills()).toEqual([]);
+    expect(kills()).toEqual([]);
     expect(box.marker(app())).toBe('new build');
     expect(box.list(box.previousDir)).toEqual([`10db-${STAMP}.zip`]);
     expect(box.zipMarker(`10db-${STAMP}.zip`)).toBe('old build');

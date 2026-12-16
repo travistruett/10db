@@ -23,14 +23,22 @@ rollback_marker="$data_dir/self-update/rolled-back-from"
 locked=0
 lsregister="${TENDB_INSTALL_LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}"
 
-# An executable under Contents/MacOS of a 10db.app bundle, wherever it is, or of a copy named
-# 10db.app.<something>: the window (tendb-desktop) and the daemon (tendb-node, running daemon.mjs
-# or srt.mjs). Each of them holds the database, except the builder MCP bridge below.
+# The commands that mention an executable under Contents/MacOS of a 10db.app bundle, wherever it is,
+# or of a copy named 10db.app.<something>: the window (tendb-desktop) and the daemon (tendb-node,
+# running daemon.mjs or srt.mjs). A command line may say anything, so this only finds the candidates:
+# a process is the app when it runs such an executable (runs_app_executable), never because its
+# arguments name one. Each of them holds the database, except the builder MCP bridge below.
 app_process_pattern='/10db\.app(\.[^/]*)?/Contents/MacOS/'
+# The path, as the kernel knows it, of the executable of a process that is the app. The name the
+# executable must have follows it.
+app_executable_prefix='(^|/)10db\.app(\.[^/]*)?/Contents/MacOS/'
 # The bridge a builder's MCP client keeps running (tendb-node running builder-mcp.mjs) matches the
 # pattern above but opens no database, and a client keeps it for as long as its session lasts, so
 # it must not hold an install back.
 bridge_process_pattern='/Contents/Resources/daemon/builder-mcp\.mjs'
+# What running_pids returns when it cannot tell whether a process that is there runs the app. The
+# check fails closed: it never reads such a process as not the app.
+unverifiable_status=70
 
 # The step a failure belongs to and its message, for the status file install-app.sh writes when it
 # is run by 10db itself (--status-file).
@@ -65,26 +73,70 @@ previous_zip_for() { echo "$previous_dir/10db-$1.zip"; }
 # own and its shell's), space separated. A second check beside the listing below, by pid.
 quit_pids=""
 
-# Prints the pids of the app's processes that hold the database (all of the app's but the bridge),
-# and those of quit_pids that are still alive, on one line; nothing when none runs. Returns pgrep's
-# own status when it cannot look (2 or more).
+# Prints the pids pgrep finds for a pattern on the whole command, one per line. Only a line that is a
+# plain number is a pid: whatever else the listing holds belongs to the command that matched, and is
+# never read as one. Returns pgrep's own status when it cannot look (2 or more).
 #
-# -a because macOS's pgrep and pkill otherwise leave out their caller and all its ancestors: the
-# self-update's script is the daemon's child and the window's grandchild (detached starts a new
-# session, not a new parent), so without it neither can be seen or signalled until the daemon exits.
-running_pids() {
-  local listing pids="" status=0 pid alive=""
-  listing="$(pgrep -alf "$app_process_pattern")" || status=$?
+# -a because macOS's pgrep otherwise leaves out its caller and all its ancestors: the self-update's
+# script is the daemon's child and the window's grandchild (detached starts a new session, not a new
+# parent), so without it neither can be seen until the daemon exits.
+matching_pids() {
+  local listing status=0 line
+  listing="$(pgrep -a -f "$1")" || status=$?
   case "$status" in
-    0)
-      # grep exits 1 when the bridge was the only match; that is not a failure.
-      pids="$(grep -Ev -- "$bridge_process_pattern" <<< "$listing" | awk '{ printf "%s ", $1 }')" || true
-      ;;
-    1) ;;
+    0) ;;
+    1) return 0 ;;
     *) return "$status" ;;
   esac
-  # kill -0 sends nothing: it only says whether the pid is there (the app runs as this user).
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^[0-9]+$ ]]; then echo "$line"; fi
+  done <<< "$listing"
+}
+
+# Whether process $1 runs an executable of a 10db.app bundle, named $2 when given: 0 when it does, 1
+# when it does not or is gone, 2 when it is there and cannot be told. The answer is the file the
+# process was started from, which lsof reads from the kernel (the "txt" mappings, one of which is the
+# executable); a command line, which a process may set to anything, never decides.
+runs_app_executable() {
+  local pid="$1" wanted="${2:-[^/]+}" mapped line pattern
+  pattern="$app_executable_prefix$wanted\$"
+  mapped="$(lsof -nP -a -p "$pid" -d txt -Fn 2> /dev/null)" || true
+  while IFS= read -r line; do
+    case "$line" in
+      n/*) if [[ "${line#n}" =~ $pattern ]]; then return 0; fi ;;
+    esac
+  done <<< "$mapped"
+  if [ -n "$mapped" ]; then return 1; fi
+  # Nothing mapped: gone, or not one this user may look at, or lsof failed. kill -0 sends nothing; it
+  # only says whether the pid is there, which the app (this user's) always is.
+  if kill -0 "$pid" 2> /dev/null; then return 2; fi
+  return 1
+}
+
+# Prints the pids of the app's processes that hold the database (all of the app's but the bridge),
+# and those of quit_pids that are still alive, on one line; nothing when none runs. Returns pgrep's
+# own status when it cannot look (2 or more), and unverifiable_status when a process is there that
+# it cannot tell. It prints numbers only.
+running_pids() {
+  local candidates bridge pid pids="" alive="" status
+  candidates="$(matching_pids "$app_process_pattern")" || return $?
+  if [ -n "$candidates" ]; then
+    bridge="$(matching_pids "$bridge_process_pattern")" || return $?
+    bridge=" $(echo $bridge) "
+    for pid in $candidates; do
+      case "$bridge" in *" $pid "*) continue ;; esac
+      status=0
+      runs_app_executable "$pid" || status=$?
+      case "$status" in
+        0) pids="$pids $pid" ;;
+        1) ;;
+        *) return "$unverifiable_status" ;;
+      esac
+    done
+  fi
   for pid in $quit_pids; do
+    # A pid that is not a number above 1 would reach kill as a group or a flag.
+    if ! [[ "$pid" =~ ^[0-9]+$ ]] || [ "$pid" -le 1 ]; then return "$unverifiable_status"; fi
     if kill -0 "$pid" 2> /dev/null; then
       case " $pids " in *" $pid "*) ;; *) alive="$alive $pid" ;; esac
     fi
@@ -95,7 +147,7 @@ running_pids() {
 refuse_while_running() {
   local pids status=0
   pids="$(running_pids)" || status=$?
-  [ "$status" -eq 0 ] || fail "pgrep could not check whether 10db is running (exit $status)"
+  [ "$status" -eq 0 ] || fail "could not check whether 10db is running (exit $status)"
   [ -z "$pids" ] || fail "10db is running (process $pids). Quit it with ⌘Q, then run this again. This script never quits 10db for you."
 }
 
@@ -106,6 +158,22 @@ quit_attempted=0
 # The window's bundle identifier (apps/desktop/src-tauri/tauri.conf.json).
 desktop_bundle_id="app.10db.desktop"
 
+# Sends SIGTERM to each process that runs the window's executable (tendb-desktop of a 10db.app
+# bundle) and to no other. kill runs through env as a program of its own, as pgrep does.
+signal_windows() {
+  local windows pid status
+  windows="$(matching_pids "$desktop_process_pattern")" || return $?
+  for pid in $windows; do
+    status=0
+    runs_app_executable "$pid" tendb-desktop || status=$?
+    case "$status" in
+      0) env kill -TERM "$pid" 2> /dev/null || true ;;
+      1) ;;
+      *) return "$unverifiable_status" ;;
+    esac
+  done
+}
+
 # Asks the running 10db to quit, as ⌘Q would, and waits until no process of the app is left and every
 # --quit-pid is gone. Only 10db's own update calls it (install-app.sh --quit-first), after it made sure
 # nothing was mid-session; it never kills the daemon itself.
@@ -114,26 +182,27 @@ desktop_bundle_id="app.10db.desktop"
 # from a shell sends), which runs the shell's exit path and stops the daemon cleanly, and finds the
 # app without a process listing. The fallback, for when that request is refused (Automation not
 # allowed, no GUI session), is a SIGTERM to the window alone: the daemon sees its stdin close and
-# stops, where a SIGTERM to the daemon would leave the window open. The signal comes first in
-# pkill's arguments, because macOS's pkill reads it nowhere else, and -a is explained at running_pids.
+# stops, where a SIGTERM to the daemon would leave the window open. Only a process that runs the
+# window's executable is signalled (signal_windows), whatever other commands mention it.
 # Nothing is installed unless every one of those processes has exited within the bound.
 quit_app() {
   local limit="${TENDB_INSTALL_QUIT_SECONDS:-90}" waited=0 status=0 pids=""
   step=quit
   quit_attempted=1
-  pids="$(running_pids)" || fail "pgrep could not check whether 10db is running (exit $?)"
+  pids="$(running_pids)" || fail "could not check whether 10db is running (exit $?)"
   # An Apple event to an app that is not running may start it; nothing to quit then.
   if [ -n "$pids" ]; then
     if ! osascript -e "with timeout of 20 seconds" -e "tell application id \"$desktop_bundle_id\" to quit" \
       -e "end timeout" > /dev/null; then
       echo "$script_name: 10db did not take the quit request; signalling its window instead" >&2
-      pkill -TERM -a -f "$desktop_process_pattern" || true
+      # A window that cannot be found or told is still waited for below, which fails closed.
+      signal_windows || true
     fi
   fi
   while :; do
     status=0
     pids="$(running_pids)" || status=$?
-    [ "$status" -eq 0 ] || fail "pgrep could not check whether 10db has quit (exit $status)"
+    [ "$status" -eq 0 ] || fail "could not check whether 10db has quit (exit $status)"
     [ -n "$pids" ] || return 0
     [ "$waited" -lt "$limit" ] || fail "10db could not be quit: it did not quit within $limit seconds (still running: process $pids), so nothing was installed and the app in Applications is unchanged"
     waited=$((waited + 1))
