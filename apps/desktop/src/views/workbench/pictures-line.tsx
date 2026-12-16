@@ -2,6 +2,7 @@ import {
   AppStartChoice,
   PassCopyState,
   PassCopyWaitKind,
+  VerifyStep,
   passVerdictBlocksEveryRoute,
   verdictSentence,
   type AppAnswer,
@@ -89,11 +90,14 @@ export function PicturesLine({
         <Text size="xs" c="red" role="status" lineClamp={2}>
           {shared
             ? `Pictures blocked: ${verdictSentence(verdict)}`
-            : `Picture for ${verdict.route ?? 'the first page'} failed. ${verdictSentence(verdict)}`}
+            : verdict.failed === VerifyStep.Picture
+              ? `Picture for ${verdict.route ?? 'the first page'} failed. ${verdict.problem ?? ''}`
+              : verdictSentence(verdict)}
         </Text>
         <Button
           size="compact-xs"
           variant="default"
+          style={{ flexShrink: 0 }}
           loading={busy}
           onClick={() => {
             void run();
