@@ -32,7 +32,14 @@ import { waitFor } from '../../test/fixtures';
 import { ownedScopeOf } from '../acceptance';
 import { decidedByBuilder } from '../inbox';
 import { ManualClock } from '../clock';
-import { GhError, PrState, type CheckRollupItem, type Gh, type RequiredChecks } from '../github';
+import {
+  createGh,
+  GhError,
+  PrState,
+  type CheckRollupItem,
+  type Gh,
+  type RequiredChecks,
+} from '../github';
 import { prCardKey } from './cards';
 import { raiseIn } from './context';
 import { createPrWatch, subscribePrWatch, type PrWatch } from './index';
@@ -1692,5 +1699,146 @@ describe('a required job GitHub cancelled because no runner picked it up', () =>
     await round(second, 25 * MINUTE);
     expect(h.gh.reruns).toHaveLength(3);
     expect(h.only(h.cards()).title).toContain('no runner');
+  });
+});
+
+describe('a canceled required run hidden behind a passing run of its check', () => {
+  const HEAD_A = 'a'.repeat(40);
+  const MINUTE = 60_000;
+  const RUN = '271';
+
+  /** The job of `RUN` GitHub reports canceled; a rerun of the run makes a new job, so a new id. */
+  const canceledJob = () => String(9001 + h.gh.reruns.length);
+
+  /**
+   * GitHub's answer to the watch query for a head with the canceled job of `RUN` and a later pass of
+   * the same check from run 270, blocked with nothing left to wait for. The real reader reads it.
+   */
+  function watchingGitHub(): { reads: () => number } {
+    let reads = 0;
+    vi.spyOn(h.gh, 'watchPullRequests').mockImplementation((input) => {
+      const exec = (args: readonly string[]) => {
+        reads += 1;
+        const query = args.find((arg) => arg.startsWith('query=')) ?? '';
+        const pulls = [...query.matchAll(/p(\d+): pullRequest/g)].map(([, n]) => n ?? '');
+        const job = (run: string, id: string, conclusion: string, startedAt: string) => ({
+          __typename: 'CheckRun',
+          name: 'desktop',
+          status: 'COMPLETED',
+          conclusion,
+          startedAt,
+          completedAt: startedAt,
+          detailsUrl: `https://github.com/acme/widgets/actions/runs/${run}/job/${id}`,
+          isRequired: true,
+          checkSuite: {
+            workflowRun: {
+              id: `WR_${run}`,
+              event: 'pull_request',
+              workflow: { id: 'W', name: 'CI' },
+            },
+          },
+        });
+        const nodes = [
+          job(RUN, canceledJob(), 'CANCELLED', '2026-03-04T07:53:35Z'),
+          job('270', '8001', 'SUCCESS', '2026-03-04T07:53:38Z'),
+        ];
+        const repository = Object.fromEntries(
+          pulls.map((n) => [
+            `p${n}`,
+            {
+              url: `https://github.com/acme/widgets/pull/${n}`,
+              state: 'OPEN',
+              headRefOid: HEAD_A,
+              mergeable: 'MERGEABLE',
+              mergeStateStatus: 'BLOCKED',
+              reviewDecision: null,
+              isDraft: false,
+              autoMergeRequest: { enabledAt: '2026-03-04T07:50:00Z' },
+              isInMergeQueue: false,
+              commits: {
+                nodes: [
+                  {
+                    commit: {
+                      statusCheckRollup: {
+                        contexts: { pageInfo: { hasNextPage: false }, nodes },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          ]),
+        );
+        return Promise.resolve({
+          exitCode: 0,
+          stdout: JSON.stringify({ data: { repository } }),
+          stderr: '',
+        });
+      };
+      return createGh(exec).watchPullRequests(
+        { repo: input.repo, urls: input.urls },
+        { env: {}, timeoutMs: 1000 },
+      );
+    });
+    return { reads: () => reads };
+  }
+
+  const stored = (id: BatchId) => getBatch(h.store.db, id);
+
+  function watching(): { id: BatchId; w: PrWatch; github: { reads: () => number } } {
+    setup();
+    const made = shipped(h.project.id, 'Alpha');
+    h.gh.setHead(made.prUrl, HEAD_A);
+    const github = watchingGitHub();
+    return { id: made.id, w: watcher(), github };
+  }
+
+  it('is run again once for the head, through a restart, when GitHub only cancelled it', async () => {
+    const { id, w, github } = watching();
+    w.start();
+    await w.idle();
+    // The one run is asked for once, and a run again of it does not repeat on later polls.
+    await round(w);
+    expect(h.gh.reruns).toEqual([RUN]);
+    for (let i = 0; i < 4; i++) await round(w);
+    expect(h.gh.reruns).toEqual([RUN]);
+    await w.stop();
+
+    const second = watcher();
+    second.start();
+    await second.idle();
+    for (let i = 0; i < 8; i++) await round(second);
+    expect(h.gh.reruns).toEqual([RUN]);
+    // Every poll was one batched query, and the runner-shortage path left no trace.
+    expect(github.reads()).toBeGreaterThan(10);
+    expect(stored(id).notices.map((n) => n.key)).toContain(`checks-rerun:${HEAD_A}`);
+    expect(stored(id).notices.map((n) => n.key)).not.toContain(`checks-no-runner:${HEAD_A}`);
+  });
+
+  it('keeps the runner-shortage limit and record, and never takes the ordinary route too', async () => {
+    const { id, w, github } = watching();
+    for (const job of ['9001', '9002', '9003', '9004', '9005']) h.gh.noRunnerJobs.add(job);
+    w.start();
+    await w.idle();
+    // The first read only notes the shortage.
+    expect(h.gh.reruns).toEqual([]);
+    await round(w, 10 * MINUTE);
+    expect(h.gh.reruns).toEqual([RUN]);
+    await round(w, 10 * MINUTE);
+    await round(w, 10 * MINUTE);
+    expect(h.gh.reruns).toEqual([RUN, RUN]);
+    await w.stop();
+
+    const second = watcher();
+    second.start();
+    await second.idle();
+    expect(h.gh.reruns).toEqual([RUN, RUN]);
+    for (let i = 0; i < 6; i++) await round(second, 45 * MINUTE);
+    // The limit is the runner path's own: three runs, then a card.
+    expect(h.gh.reruns).toHaveLength(3);
+    expect(h.only(h.cards()).title).toContain('no runner');
+    const keys = stored(id).notices.map((n) => n.key);
+    expect(keys).toEqual([`checks-no-runner:${HEAD_A}`]);
+    expect(github.reads()).toBeGreaterThan(10);
   });
 });
