@@ -1648,6 +1648,10 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     );
     await laptop.reload();
     await expect(laptop.getByText("This app is older than mac's 10db.")).toBeVisible();
+    // It says how to update: the command to copy, and Use This Mac, whose daemon fetches the update itself.
+    await expect(laptop.getByText('make install-app', { exact: true })).toBeVisible();
+    await expect(laptop.getByRole('button', { name: 'Copy Command' })).toBeVisible();
+    await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
     await shot('version-mismatch');
     await laptop.unroute(`${hostUrl}/health`);
 
@@ -1725,6 +1729,10 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect.poll(() => reachedHost).toBe(true);
     await laptop.clock.resume();
     await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
+    // A host that went away and came back (as it does for an update) is the same paired host: no code was asked.
+    await expect(laptop.getByRole('heading', { name: /^Pair Again with / })).toHaveCount(0);
+    expect(shell.state().selected).toBe(hostUrl);
+    expect(shell.state().hosts).toHaveLength(1);
     await laptop.unroute(`${hostUrl}/health`);
 
     // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder
