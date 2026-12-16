@@ -101,6 +101,8 @@ export type SettingSuggestion = z.infer<typeof SettingSuggestion>;
 export const WorkbenchSetupDto = z.object({
   /** Hash of the project and pinned repository inputs Apply must still match. */
   revision: z.string().regex(/^[a-f\d]{64}$/u),
+  /** The list a partial rebuild or dismissal must preserve, read with this proposal. */
+  current: z.object({ areas: z.array(AreaDef), leftOutPages: z.array(AreaName) }),
   areas: WorkbenchSetupAreas,
   settings: z.array(SettingSuggestion),
 });

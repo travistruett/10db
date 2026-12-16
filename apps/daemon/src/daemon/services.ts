@@ -344,7 +344,7 @@ import {
 import { lastCommandRuns, readProofShot, type Pictures } from '../pictures';
 import type { Onboarding } from '../onboarding';
 import type { Preview, RunningPassApps } from '../preview';
-import { refreshProjectFile } from '../project-file';
+import { refreshProjectFile, withDraftFile } from '../project-file';
 import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
 import type { TaskThread } from '../conversation';
 import type { GithubApiServices } from './github-services';
@@ -1220,7 +1220,17 @@ export function createServices(deps: {
     livePasses: () => livePassViews(db, waitOf, setupActionOf),
     passStart: (projectId) =>
       passStartPreview(
-        { db, git: deps.git, gateCallsDocker: (project) => gateCallsDocker(deps.git, project) },
+        {
+          db,
+          git: deps.git,
+          gateCallsDocker: (project) => gateCallsDocker(deps.git, project),
+          appProject: (project) => {
+            const draft = deps.onboarding.passDraft(project.id);
+            return draft === null
+              ? project
+              : withDraftFile(project, draft, deps.onboarding.get(project.id)?.profile ?? null);
+          },
+        },
         projectId,
       ),
     async addPassPages(passId, input) {
@@ -1294,7 +1304,12 @@ export function createServices(deps: {
           ? undefined
           : { commit: settingsCommit, fromOrigin: source.originBase !== null },
       );
-      return { revision: source.revision, areas, ...suggested };
+      return {
+        revision: source.revision,
+        current: { areas: project.areas, leftOutPages: project.leftOutPages },
+        areas,
+        ...suggested,
+      };
     },
     areaOverlaps: async (projectId) => {
       const project = getProject(db, projectId);

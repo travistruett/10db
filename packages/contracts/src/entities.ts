@@ -1105,7 +1105,13 @@ export const ProjectPatch = z
     workbenchRevision: z.string().regex(/^[a-f\d]{64}$/u),
   })
   .partial()
-  .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' })
+  .refine((p) => Object.keys(p).some((key) => key !== 'workbenchRevision'), {
+    error: 'Change at least one field',
+  })
+  .refine((p) => p.workbenchRevision === undefined || p.accountId === undefined, {
+    error: 'Save an account change separately from Workbench setup.',
+    path: ['accountId'],
+  })
   .refine(
     (p) =>
       p.generatedPaths === undefined ||

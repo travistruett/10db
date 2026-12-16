@@ -30,6 +30,7 @@ import {
   countDistinct,
   desc,
   eq,
+  isNotNull,
   isNull,
   inArray,
   ne,
@@ -116,7 +117,13 @@ function hasLaterTurns(db: DbReader, row: ReviewLinkRow): boolean {
     .from(schema.passTurns)
     .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.passTurns.workstreamId))
     .innerJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
-    .where(and(eq(schema.passTurns.taskId, row.taskId), eq(schema.batches.passId, row.passId)))
+    .where(
+      and(
+        eq(schema.passTurns.taskId, row.taskId),
+        eq(schema.batches.passId, row.passId),
+        isNotNull(schema.passTurns.settledAt),
+      ),
+    )
     .orderBy(desc(schema.passTurns.seq))
     .limit(1)
     .get();

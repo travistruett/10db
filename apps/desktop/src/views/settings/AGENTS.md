@@ -1,5 +1,7 @@
 # apps/desktop/src/views/settings
 
+- Review Links and Workbench use `useReviewRouter`. Connecting or disconnecting updates the same cache.
+
 - Kind drawer (`kind-drawer.tsx`): Implied by is a `TagsInput` whose suggestions are the stock hazard names and every project's area and hazard names (a name typed freely is kept); Skills is a `MultiSelect` of the harness's craft skills (`SKILL_NAMES`). The playbook row drawer (`playbook-row-drawer.tsx`) has Ships, "With Its Goal" or "Alone", saved at once with the rest of the row.
 
 - Settings (`views/settings/`) is one route over `sections.ts`. Each section has a `scope` (This Project or All Projects) and a `subhead`. Settings search and its generated index: `generated/AGENTS.md`. To fill a planned section, set its `planned` to null and replace its arm in `section-body.tsx`. `?focus=<name>` on a section's address scrolls to and focuses the element that called `useFocusTarget(name)` (`focus-target.ts`); `ConnectionStatus` (`connection-status.tsx`) is the teal, yellow or gray dot with words that every connection state uses.

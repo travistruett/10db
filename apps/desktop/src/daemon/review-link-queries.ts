@@ -3,6 +3,7 @@ import {
   ReviewLinkDto,
   ReviewLinkUrlDto,
   ReviewNoteDto,
+  ReviewRouterStatusDto,
   ShareCheckDto,
   type CreateReviewLinkBody,
   type ReviewLinkId,
@@ -13,6 +14,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { readJson, type DaemonClient } from './client';
 import { useDaemon } from './provider';
+
+export const reviewRouterKeys = { all: ['review-router'] as const };
+
+export function useReviewRouter() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: reviewRouterKeys.all,
+    queryFn: async () => readJson(await client['review-router'].$get(), ReviewRouterStatusDto),
+  });
+}
 
 const LinkList = z.array(ReviewLinkDto);
 const NoteList = z.array(ReviewNoteDto);

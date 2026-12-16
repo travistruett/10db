@@ -1,5 +1,8 @@
 # apps/daemon/src/daemon
 
+- `passStart` includes a proved single-file draft and its profile when checking the copy start command.
+  Workbench setup returns the area and exclusion lists used to derive its revision.
+
 - `start.ts` gives the task thread the Feedback card writer. It runs in the same write as the message
   and note changes, including when a refused delivery is taken back.
 

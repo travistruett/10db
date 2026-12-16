@@ -1,5 +1,8 @@
 # apps/desktop/src/shell
 
+- In the Workbench `LineGrid`, long status text wraps inside the available space so its links and
+  the model picker keep separate hit areas.
+
 The window's frame and the parts every view shares. Design: `DESIGN.md` (Navigation, Page header, Surfaces,
 Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
 

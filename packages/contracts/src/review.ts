@@ -505,7 +505,7 @@ export const ReviewLinkDto = z.strictObject({
   state: z.enum(ReviewLinkState),
   failure: z.string().nullable(),
   following: z.boolean(),
-  /** A later turn exists for this page in this pass. A hand edit need not have a turn. */
+  /** A later turn has settled for this page in this pass. A hand edit need not have a turn. */
   hasLaterTurns: z.boolean().optional(),
   passwordSet: z.boolean(),
   liveGeneration: z.int().positive().nullable(),

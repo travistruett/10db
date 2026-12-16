@@ -14,7 +14,7 @@ import {
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
-import { ActionIcon, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -55,12 +55,12 @@ import { WorkbenchSetup } from './setup/workbench-setup';
 import { WorkbenchSetupModal } from './setup/setup-modal';
 import { newPagesOf } from './setup/setup-rules';
 import { WorkItOut } from '../onboarding/work-it-out';
-import { WorkItOutLine } from '../onboarding/work-it-out-line';
+import { appNeedsSetup, WorkItOutLine } from '../onboarding/work-it-out-line';
 import { HeldNoteAsk, OpenTheApp } from './open-app';
 import { RunningApps } from '../../shell/running-apps';
 import { StartPass } from './start-pass';
-import { SetupCard, useAppNeedsSetup } from './setup-card';
-import { useOnboarding } from '../../daemon/onboarding-queries';
+import { SetupCard } from './setup-card';
+import { useAppStatuses, useOnboarding } from '../../daemon/onboarding-queries';
 import type { WorkbenchSearch } from './workbench-search';
 
 /**
@@ -227,7 +227,8 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
   const opening = useMutation({
     mutationFn: (request: PassOpenRequest) => actions.start(request),
   });
-  const needsSetup = useAppNeedsSetup(project);
+  const statuses = useAppStatuses();
+  const status = statuses.data?.find((item) => item.projectId === project.id);
   const setupRun = useOnboarding(project.id).data ?? null;
   const hasPages = project.areas.some((area) => area.role === AreaRole.Page);
   const loading = <PageLoading shape={PageLoadingShape.List} label="Loading the pages" />;
@@ -248,11 +249,23 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
         {loading}
       </Stack>
     );
-  if (needsSetup === undefined)
+  // A missing status can delay Start, never access to a pass the builder already has.
+  if (!holding && status === undefined)
     return (
-      <Stack gap="md">
+      <Stack gap="md" align="flex-start">
         <StartPageHeader project={project.name} />
-        {loading}
+        {statuses.isFetching || statuses.isPending ? (
+          loading
+        ) : (
+          <>
+            <Text role="alert">
+              {statuses.error?.message ?? "Couldn't read app setup for this project."}
+            </Text>
+            <Button variant="default" onClick={() => void statuses.refetch()}>
+              Try Again
+            </Button>
+          </>
+        )}
       </Stack>
     );
   // A pass whose copy is not ready yet is the start page's progress card, in place of the lists.
@@ -284,12 +297,12 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
     );
   // Until the app is set up the start page is its setup and nothing else: no pass can start, so the pages wait. Once
   // a setup has run, its checklist shows in full; before that, the card that starts it.
-  if (needsSetup && (live === null || !passHoldsTasks(live.pass.state)))
+  if (!holding && status !== undefined && appNeedsSetup(status))
     return (
       <>
         <TitleRow title="UI Workbench" meta={<ScopeBadge name={project.name} />} />
         {search.workItOut === true ? null : setupRun === null ? (
-          <SetupCard project={project} open={false} />
+          <SetupCard project={project} />
         ) : (
           <Paper withBorder radius="md" p="md" aria-label="App Setup">
             <WorkItOut projectId={project.id} place="workbench" />

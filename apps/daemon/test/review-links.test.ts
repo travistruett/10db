@@ -35,6 +35,7 @@ import {
   iceboxColumnId,
   listInbox,
   listReviewGenerations,
+  settlePassTurn,
   listTasks,
   listTaskThread,
   listReviewLinks,
@@ -589,6 +590,15 @@ describe('review links', () => {
     const on = await boot(w.deps, w.h.bus);
     await on.connection.connect({ address, setupKey });
     const hour = await share(on, ReviewLinkExpiry.Hour);
+    await until(
+      'the first snapshot is ready',
+      () => stateOf(hour.link.id) === ReviewLinkState.Ready,
+    );
+    const turn = w.startTurn(w.settings);
+    w.endTurn(turn);
+    // The snapshot is compared with finished work, just as its commit's trailer is.
+    expect(on.links.get(hour.link.id).hasLaterTurns).toBe(false);
+    w.h.state.write((ctx) => settlePassTurn(ctx, turn.id));
     const month = await share(on, ReviewLinkExpiry.Month);
     await until('both are ready', () =>
       [hour, month].every((made) => stateOf(made.link.id) === ReviewLinkState.Ready),
@@ -611,7 +621,11 @@ describe('review links', () => {
     const oldSession = (
       await openApp(on.road, { label: hour.link.label, secret: secretOf(hour.url) })
     ).preview;
-    await on.links.newLink(hour.link.id);
+    expect(on.links.get(month.link.id).hasLaterTurns).toBe(false);
+    expect(await on.links.newLink(hour.link.id)).toMatchObject({
+      following: false,
+      hasLaterTurns: true,
+    });
     const renewed = on.links.url(hour.link.id).url;
     expect(renewed).not.toBe(hour.url);
     expect((await enter(on.road, hour.link.label, { secret: secretOf(hour.url) })).status).not.toBe(

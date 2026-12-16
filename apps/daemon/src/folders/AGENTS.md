@@ -1,5 +1,8 @@
 # apps/daemon/src/folders
 
+- Workbench setup passes its selected survey commit through discovery and file reads. The settings
+  scan can use the separately pinned origin base.
+
 - `askWithin` accepts an injected `Clock` and defaults to `systemClock`. Timeout, caller abort
   and completion all cancel the same question signal and timer.
 

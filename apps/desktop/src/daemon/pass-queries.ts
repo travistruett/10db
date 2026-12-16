@@ -1,5 +1,6 @@
 import {
   GoalPassPagesDto,
+  OnboardingState,
   PASS_RETRY_TURN_CHOICE,
   PassAbandonedDto,
   PassCopyLogDto,
@@ -39,6 +40,7 @@ import { z } from 'zod';
 import { readJson, refuse, type DaemonClient } from './client';
 import { useDaemon } from './provider';
 import { queryKeys } from './queries';
+import { useOnboarding } from './onboarding-queries';
 import { conversationKeys } from './conversation-queries';
 
 // Workbench spec §4.3: the passes the Workbench reads. Every pass event refetches them; a pass lane's
@@ -160,9 +162,12 @@ export function useLivePass(projectId: ProjectId) {
 /** What Start Pass and Add Page offer: the project's pages, what is changed in them, what it lacks. */
 export function usePassStart(projectId: ProjectId, enabled: boolean) {
   const { client } = useDaemon();
+  // A proof can supply a copy command before the project file lands. Only a change in proof
+  // availability needs page history again, not every line of app setup progress.
+  const proved = useOnboarding(projectId).data?.state === OnboardingState.Proved;
   return useQuery({
     enabled,
-    queryKey: passKeys.start(projectId),
+    queryKey: [...passKeys.start(projectId), proved],
     queryFn: async () =>
       readJson(
         await client.projects[':projectId']['pass-start'].$get({

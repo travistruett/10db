@@ -15,7 +15,6 @@ import { AppPreviewHealthLine } from '../settings/app-preview-health-line';
 import { WorkItOutLine } from '../onboarding/work-it-out-line';
 import { FoundPages } from './found-pages';
 import { PageList } from './page-list';
-import { SetupCard, useAppNeedsSetup } from './setup-card';
 import { StartLines } from './start-lines';
 import { PrerequisiteLines } from './prerequisite-lines';
 import {
@@ -68,11 +67,8 @@ export function StartPass(props: StartPassProps) {
   const [pick, setPick] = useState<PassPick>(NO_PICK);
   const count = ticks.pages.length + ticks.tasks.length;
   const refusal = error ?? start.refusal?.message ?? null;
-  // Getting the app ready belongs to its setup, not to a pass: Start Pass waits for it.
-  const needsSetup = useAppNeedsSetup(project);
   return (
     <Stack gap="lg">
-      <SetupCard project={project} open={open} />
       <PageList
         pages={start.pages}
         tasks={joinable}
@@ -107,7 +103,7 @@ export function StartPass(props: StartPassProps) {
               <AppPreviewHealthLine projectId={project.id} linkToSettings hideWhenOff inGrid />
               <WorkItOutLine projectId={project.id} open={open} card />
               <StartLines start={start} />
-              <PrerequisiteLines project={project} />
+              <PrerequisiteLines project={project} starting />
             </LineGrid>
             {refusal === null ? null : (
               <Text size="sm" c="red" role="alert">
@@ -117,11 +113,7 @@ export function StartPass(props: StartPassProps) {
           </Stack>
           <Group gap="md" justify="flex-end" ml="auto">
             <Text size="sm" c="dimmed">
-              {needsSetup === undefined
-                ? 'Checking app setup…'
-                : needsSetup
-                  ? 'Set up the app first.'
-                  : tickedWords(ticks)}
+              {tickedWords(ticks)}
             </Text>
             <ModelMenu
               offered={start.offered}
@@ -136,7 +128,7 @@ export function StartPass(props: StartPassProps) {
             />
             <Button
               // The daemon would refuse to open now, for the reason beside the button.
-              disabled={count === 0 || start.refusal !== null || needsSetup !== false}
+              disabled={count === 0 || start.refusal !== null}
               loading={starting}
               onClick={() => {
                 onStart(openRequest(ticks, goalId, project.areas, pick));

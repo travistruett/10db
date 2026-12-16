@@ -1,5 +1,8 @@
 # apps/desktop
 
+- `daemon/review-link-queries.ts` owns Remote Access status for Settings and Workbench. Project events
+  refresh that project’s setup and start preview. A change in proof availability updates the preview.
+
 - The review queries group snapshot details separately from note and address reads. A pass turn
   can date a snapshot while its address and the recipient's feedback stay the same.
 

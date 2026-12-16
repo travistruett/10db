@@ -8,30 +8,22 @@ import {
   type ConnectReviewRouterBody,
 } from '@10db/contracts';
 import { Box, Button, Group, PasswordInput, Stack, Text, TextInput } from '@mantine/core';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { DaemonRequestError, readJson } from '../../daemon/client';
+import { reviewRouterKeys, useReviewRouter } from '../../daemon/review-link-queries';
 import { useDaemon } from '../../daemon/provider';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 import { SettingRow, SettingsCard } from './setting-row';
 
 const TITLE = 'Review Links';
-const reviewRouterKeys = { all: ['review-router'] as const };
 
 /** The daemon's words for a refusal; a 403 is a window that isn't this Mac's. */
 function refusalWords(error: Error): string {
   return error instanceof DaemonRequestError && error.status === 403
     ? 'Connect from the 10db window on the Mac that runs 10db.'
     : error.message;
-}
-
-function useReviewRouter() {
-  const { client } = useDaemon();
-  return useQuery({
-    queryKey: reviewRouterKeys.all,
-    queryFn: async () => readJson(await client['review-router'].$get(), ReviewRouterStatusDto),
-  });
 }
 
 function useConnect() {

@@ -309,11 +309,13 @@ const SessionContextData = z.object({ workstreamId: WorkstreamId, percentage: z.
 
 /** Every query an event makes stale. */
 export function invalidationsFor(event: DaemonEvent): readonly QueryKey[] {
+  const changedProject =
+    event.entityType === 'project' ? ProjectId.safeParse(event.entityId).data : undefined;
   return [
     ...(PER_CALL_INVALIDATIONS[event.type] ?? INVALIDATIONS[event.entityType] ?? []),
     ...(EVENT_INVALIDATIONS[event.type] ?? []),
-    ...(event.entityType === 'project'
-      ? [queryKeys.workbenchSetup(ProjectId.parse(event.entityId))]
+    ...(changedProject !== undefined
+      ? [queryKeys.workbenchSetup(changedProject), passKeys.start(changedProject)]
       : []),
   ];
 }

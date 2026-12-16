@@ -8,6 +8,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   addPagesPatch,
+  dismissPagePatch,
   areasChanged,
   areasSummary,
   leftOutAfter,
@@ -32,6 +33,7 @@ const PROPOSED: AreaDef[] = [
 ];
 const SETUP: WorkbenchSetupDto = {
   revision: 'a'.repeat(64),
+  current: { areas: CURRENT, leftOutPages: [] },
   areas: {
     proposed: PROPOSED,
     kept: [{ name: 'repo', reason: 'kept: 2 open tasks name it' }],
@@ -307,7 +309,11 @@ describe('settledSetup', () => {
 describe('addPagesPatch', () => {
   it('keeps the current areas and adds only the named page', () => {
     const patch = addPagesPatch(SETUP, CURRENT, ['board']);
-    expect(patch?.areas).toEqual([...CURRENT, PROPOSED[1]]);
+    expect(patch).toEqual({ areas: [...CURRENT, PROPOSED[1]], workbenchRevision: SETUP.revision });
+    expect(dismissPagePatch(SETUP, 'inbox')).toEqual({
+      leftOutPages: ['inbox'],
+      workbenchRevision: SETUP.revision,
+    });
   });
 
   it('sends nothing when the page is already an area as proposed', () => {

@@ -1,5 +1,8 @@
 # packages/contracts
 
+- `WorkbenchSetupDto.current` and the proposal share one input revision. Include it with Apply, Add or
+  Dismiss as `ProjectPatch.workbenchRevision`. Changing the project’s account is a separate action.
+
 - `ReviewLinkDto.hasLaterTurns` reports later work on the same page and pass. `following` stays
   false for fixed snapshots. `ReviewNoteDto.openingRouteOnly` qualifies an unconfirmed location. The stored builder message may carry `reviewNoteIds` as its receipt.
 

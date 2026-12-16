@@ -345,8 +345,11 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(billing).toBeChecked();
   await scan(page, 480, 'dark', 'setup');
   await scan(page, 1280, 'dark', 'setup');
-  if (SHOTS !== undefined)
+  if (SHOTS !== undefined) {
+    const requirements = page.getByRole('region', { name: 'Preview and sharing' });
+    await requirements.scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(SHOTS, 'e2e-workbench-setup-prerequisites.png') });
+  }
   await billing.uncheck();
   await expect(
     page.getByRole('checkbox', { name: 'Split server into 4 areas, one per package' }),
@@ -375,6 +378,10 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   ).toEqual(['server-shared', 'auth', 'orders', 'search']);
 
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByRole('link', { name: 'Open Remote Access' })).toBeVisible();
+  // The longest settings link must remain clickable next to the model picker.
+  await page.getByRole('link', { name: 'Set Changed-Files Check' }).click({ trial: true });
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-start.png') });
   // Scan for Pages reads the repository again and shows what it found before anything is saved: Billing,
   // left out above, is offered unticked.
   const findPages = page.getByRole('button', { name: 'Scan for Pages', exact: true });
@@ -462,8 +469,8 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   ).toBeEnabled();
   // The run's proof comes in (the dev login exits 2): the pass picks its app up, the wait goes, and the app's
   // check says why its pictures are blocked.
-  await seedProof(request, projectId);
   expect((await login('exit 2')).ok()).toBe(true);
+  await seedProof(request, projectId);
   await expect(waitLine).toHaveCount(0);
   const blocked = page.getByText('Pictures blocked: The dev login command failed (exit 2)');
   await expect(blocked).toBeVisible();
