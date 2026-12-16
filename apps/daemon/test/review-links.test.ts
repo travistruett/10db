@@ -16,6 +16,7 @@ import {
   ConflictError,
   EventType,
   FeedbackChoice,
+  GuestAdapter,
   InboxKind,
   InboxState,
   ReviewGenerationState,
@@ -39,6 +40,7 @@ import {
   listReviewLinks,
   listUnendedReviewLinks,
   patchProject,
+  setReviewLinkSecret,
 } from '@10db/db';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -417,7 +419,7 @@ describe('review links', () => {
     await until('the link is ready', () => stateOf(made.link.id) === ReviewLinkState.Ready);
     if (browserPath) {
       const { reviewInBrowser } = await import('./review-browser');
-      await reviewInBrowser(browserPath, made.url);
+      await reviewInBrowser(browserPath, made.url, 'pick');
       await until(
         'the Feedback card arrives',
         () => on.links.get(made.link.id).feedbackCardId !== null,
@@ -470,6 +472,7 @@ describe('review links', () => {
     expect(generation(made.link.id).state).toBe(ReviewGenerationState.Ended);
 
     // A second link expires on the Mac's clock, with no request made to end it.
+    if (browserPath) setGuest({ guestAdapter: GuestAdapter.parse({ picker: 'off' }) });
     const second = await share(on, ReviewLinkExpiry.Day);
     await until(
       'the second link is ready',
@@ -477,6 +480,19 @@ describe('review links', () => {
     );
     const open = await page(on, second);
     expect(open.body).toBe(guestOf(second));
+    if (browserPath) {
+      const { reviewInBrowser } = await import('./review-browser');
+      await reviewInBrowser(browserPath, second.url, 'plain');
+      await until('the plain note arrives', () => on.links.get(second.link.id).openNotes === 1);
+      expect(on.links.notes(second.link.id)).toMatchObject([
+        {
+          route: '/settings',
+          openingRouteOnly: true,
+          pick: null,
+          text: 'Please rename the heading.',
+        },
+      ]);
+    }
     clock.advance(Date.parse(second.link.expiresAt) - clock.now().getTime() + 1);
     await until(
       'the second link has ended',
@@ -580,6 +596,16 @@ describe('review links', () => {
     const letGo = on.tunnel.hold();
     const secretOf = (url: string) => readReviewFragment(new URL(url).hash);
     expect(on.links.url(hour.link.id).url).toBe(hour.url);
+    // A stored legacy address must copy correctly even before the router is upgraded.
+    const kept = row(hour.link.id);
+    w.h.state.write((ctx) =>
+      setReviewLinkSecret(ctx, kept.id, {
+        secretHash: kept.secretHash,
+        epoch: kept.epoch,
+        url: hour.url.replace('/#s=', '/#'),
+      }),
+    );
+    expect(on.links.url(kept.id).url === hour.url).toBe(true);
 
     // New Link: the kept address is the new one; the old secret and the old session get nothing.
     const oldSession = (

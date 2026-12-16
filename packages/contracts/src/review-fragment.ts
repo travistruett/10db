@@ -1,3 +1,6 @@
+/** The door's reserved entry path is the only known location until a page reports its own. */
+export const REVIEW_ENTRY_PATH = '/__10db/open';
+
 /** The canonical named fragment a review link carries. */
 export function reviewFragment(value: string): string {
   return `#s=${encodeURIComponent(value)}`;

@@ -1134,7 +1134,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(share.getByText(/Snapshot v1 requested/)).toBeVisible();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-snapshots.png') });
   await share.getByRole('button', { name: 'View link' }).click();
-  await expect(share.getByLabel('Link address')).toHaveValue(/#example$/);
+  await expect(share.getByLabel('Link address')).toHaveValue(/#s=example$/);
   await share.getByRole('button', { name: 'Back to snapshots' }).click();
   await share.getByRole('button', { name: 'New snapshot' }).click();
   await expect(share.getByText('Connect this Mac to a review router first.')).toBeVisible();

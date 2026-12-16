@@ -22,7 +22,7 @@ const Timestamp = z.iso.datetime();
 const Base32 = (length: number) => new RegExp(`^[a-z2-7]{${String(length)}}$`);
 const Hex = (length: number) => new RegExp(`^[0-9a-f]{${String(length)}}$`);
 
-export { readReviewFragment, reviewFragment } from './review-fragment';
+export { readReviewFragment, reviewFragment, REVIEW_ENTRY_PATH } from './review-fragment';
 
 /** `<install, 8><link, 10><tag, 8>` in lowercase base32. */
 export const ReviewLabel = z
@@ -554,6 +554,8 @@ export const ReviewNoteDto = z.strictObject({
   id: ReviewNoteId,
   linkId: ReviewLinkId,
   route: Route,
+  /** No page reported a location, so route names only the link's starting path. */
+  openingRouteOnly: z.literal(true).optional(),
   pick: z.strictObject({ tag: z.string(), text: z.string() }).nullable(),
   text: NoteText,
   generation: Generation,

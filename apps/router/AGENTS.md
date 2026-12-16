@@ -52,7 +52,8 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
   window, the app's origin) and checks each field's type and length by hand (`readPickerMessage`), passing over
   the rest. The panel's Select on Page toggle, a half-written pick, and each draft's route and pick follow the
   plan's "shell's picker channel" table; picks live only in memory. A note with a pick carries the pick's
-  route, a words-only note the last `route` message (`/` before any). Run it by hand against the stand-in with a tunnel handler that serves a page.
+  route, a words-only note the last `route` message from this frame. Without a reported route send the reserved
+  `REVIEW_ENTRY_PATH` marker so the daemon can label the opening page as an estimate. Run it by hand against the stand-in with a tunnel handler that serves a page.
 - **Cloudflare's API** (`cloudflare-api.ts`): an install's tunnel, its one-rule ingress, its CNAME and token,
   each undone on a failure. Shapes are from Cloudflare's docs, not memory. Every failure (no answer, a wrong
   shape) is a `CloudflareApiError`; a failed delete keeps the install's ids, and a failed undo answers 502

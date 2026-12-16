@@ -9,6 +9,7 @@ import {
   ReviewLinkExpiry,
   ReviewLinkState,
   reviewFragment,
+  readReviewFragment,
   reviewShellOrigin,
   ShareRefusalCode,
   UpstreamError,
@@ -937,9 +938,10 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       return toReviewLinkDto(state.db, link);
     },
     notes(id) {
-      if (row(id) === null) throw new NotFoundError('review link', id);
+      const link = row(id);
+      if (link === null) throw new NotFoundError('review link', id);
       return listReviewNotes(state.db, id)
-        .map(toReviewNoteDto)
+        .map((note) => toReviewNoteDto(note, link.route))
         .sort((a, b) => Number(a.closed) - Number(b.closed));
     },
     notesSent(id, body) {
@@ -956,17 +958,17 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     },
     shareCheck(taskId) {
       const judged = judge(taskId);
-      const building =
-        'refusal' in judged
-          ? undefined
-          : listReviewLinks(state.db, judged.project.id)
-              .filter(
-                (link) =>
-                  link.taskId === taskId &&
-                  link.passId === judged.passId &&
-                  link.state === ReviewLinkState.Creating,
-              )
-              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      // The last available slot may itself be building. The cap only refuses a new share.
+      const task = getTask(state.db, taskId);
+      const passId = passHoldingTask(state.db, task)?.id;
+      const building = listReviewLinks(state.db, task.projectId)
+        .filter(
+          (link) =>
+            link.taskId === taskId &&
+            link.passId === passId &&
+            link.state === ReviewLinkState.Creating,
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       return {
         refusal: 'refusal' in judged ? judged.refusal : null,
         building: building?.id ?? null,
@@ -976,7 +978,10 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       const link = row(id);
       if (link === null) throw new NotFoundError('review link', id);
       if (settled(link) || link.url === null) throw ended();
-      return { url: link.url };
+      // Normalize a stored pre-upgrade address on copy. This neither replaces it nor rotates sessions.
+      const url = new URL(link.url);
+      url.hash = reviewFragment(readReviewFragment(url.hash));
+      return { url: url.href };
     },
     newLink(id) {
       return change(

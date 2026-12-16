@@ -1,5 +1,9 @@
 # apps/daemon/src/review-links
 
+- Copying a saved address normalizes its fragment for older shells, without rotating the link. A
+  words-only note with the reserved entry path is presented with the opening route and
+  `openingRouteOnly`. Actual picks and reported routes, including `/`, stay exact.
+
 This Mac's connection to its review router (Connect This Mac, Test and Disconnect) and its review links (spec
 "2.3 `cloudflared`", "3.1 Share", "3.6 Link states", "5. Revoke, retention and operations"). Built.
 

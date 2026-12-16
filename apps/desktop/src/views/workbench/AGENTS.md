@@ -19,6 +19,7 @@
 
 - A reviewer's notes wait in `Draft.reviewNotes` as chips. They count as picks for the composer.
   `use-closed-notes-dropped.ts` drops a chip closed elsewhere and waits only for the first read.
+  The chips group notes by reviewer and show the recorded page, marking an opening route as such.
   `reviewNotesMessage` fences the words and keeps the selected ids. Send and Stop and Redo use the
   task thread for notes, even with a conversation open. Acceptance settles the notes and the card.
 - Share for Review creates a snapshot. `SnapshotChooser` lists unexpired Ready links for this project,

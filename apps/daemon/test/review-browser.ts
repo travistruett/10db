@@ -4,7 +4,11 @@ import { chromium } from 'playwright-core';
  * A new reviewer opens exactly the URL Create returned, without a cookie or a second chance to
  * reinterpret its fragment. The e2e job supplies the browser installed for the desktop's suite.
  */
-export async function reviewInBrowser(executablePath: string, url: string): Promise<void> {
+export async function reviewInBrowser(
+  executablePath: string,
+  url: string,
+  mode: 'pick' | 'plain',
+): Promise<void> {
   const browser = await chromium.launch({ executablePath });
   try {
     const page = await browser.newPage();
@@ -16,8 +20,11 @@ export async function reviewInBrowser(executablePath: string, url: string): Prom
     const preview = page.frameLocator('iframe[title="Preview"]');
     const heading = preview.getByRole('heading', { name: 'Settings' });
     await heading.waitFor();
-    await page.getByRole('button', { name: 'Select on Page' }).click();
-    await heading.click();
+    if (mode === 'pick') {
+      await page.getByRole('button', { name: 'Select on Page' }).click();
+      await heading.click();
+      await page.locator('#pick-chip').waitFor();
+    }
     await page.getByRole('textbox').fill('Please rename the heading.');
     await page.getByRole('button', { name: 'Add Note' }).click();
     await page.getByRole('button', { name: 'Send feedback' }).click();

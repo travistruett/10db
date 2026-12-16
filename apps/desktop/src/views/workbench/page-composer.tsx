@@ -122,7 +122,6 @@ export function PageComposer({
           />
           <ReviewNoteChips
             notes={reviewNotes}
-            route={route}
             headRef={picks.length === 0 ? picksHead : undefined}
             onRemove={(noteId) => {
               onDraft((now) => withoutReviewNote(now, noteId));

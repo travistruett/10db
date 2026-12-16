@@ -212,7 +212,10 @@ function describeNotes(page: string, link: ReviewLinkRow, open: readonly ReviewN
     const left = open.length - kept;
     return [
       `Notes a reviewer left on ${page} (${link.route}).`,
-      reviewNotesFence(link.name, open.slice(left).map(toReviewNoteDto)),
+      reviewNotesFence(
+        link.name,
+        open.slice(left).map((note) => toReviewNoteDto(note, link.route)),
+      ),
       ...(left > 0
         ? [
             `${String(left)} older ${left === 1 ? 'note' : 'notes'} didn't fit here; the link keeps them for 30 days after it ends.`,

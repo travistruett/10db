@@ -1,3 +1,4 @@
+import { REVIEW_ENTRY_PATH } from '@10db/contracts';
 import type {
   PickerMessage,
   ReviewNoteStatus,
@@ -89,8 +90,8 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   /** A `ready` has come since the frame's last load event: this document has a picker. */
   let readySinceLoad = false;
   let readyTimer = 0;
-  /** The frame's current route; a words-only note carries it. */
-  let route = '/';
+  /** An uninstrumented page tells us only that the reviewer came through the link's door. */
+  let route = REVIEW_ENTRY_PATH;
   let picker: PickerLink | null = null;
   let pending: PendingSend | null = null;
   let sending = false;
@@ -283,6 +284,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
       readySinceLoad = false;
       window.clearTimeout(readyTimer);
       if (had) return;
+      route = REVIEW_ENTRY_PATH;
       available = false;
       gaveUp = false;
       renderPicker();
@@ -302,7 +304,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
           window.clearTimeout(readyTimer);
           available = true;
           gaveUp = false;
-          if (message.route !== '') route = message.route;
+          route = message.route || REVIEW_ENTRY_PATH;
           // A new page, or a reload, picks up where Select stood.
           picker?.post({ v: 1, kind: 'select', on: selecting });
           renderPicker();
