@@ -41,7 +41,7 @@ const status = (): Record<string, unknown> =>
   JSON.parse(readFileSync(statusFile, 'utf8')) as Record<string, unknown>;
 const app = () => join(box.applications, '10db.app');
 const opened = () => box.calls().filter((call) => call.startsWith('open '));
-const pkills = () => box.calls().filter((call) => call.startsWith('pkill '));
+const kills = () => box.calls().filter((call) => call.startsWith('kill '));
 const osascripts = () => box.calls().filter((call) => call.startsWith('osascript '));
 const gh = () => box.calls().filter((call) => call.startsWith('gh '));
 
@@ -58,7 +58,7 @@ describe('install-app.sh --stage', () => {
     expect(
       box
         .calls()
-        .filter((call) => /^(sqlite3|hdiutil|ditto|xattr|lsregister|pkill|open) /.test(call)),
+        .filter((call) => /^(sqlite3|hdiutil|ditto|xattr|lsregister|kill|open) /.test(call)),
     ).toEqual([]);
   });
 
@@ -148,12 +148,29 @@ describe('install-app.sh --apply', () => {
     expect(osascripts()).toHaveLength(1);
     expect(osascripts()[0]).toContain('app.10db.desktop');
     expect(osascripts()[0]).toContain('quit');
-    expect(pkills()).toEqual([]);
+    expect(kills()).toEqual([]);
     expect(box.marker(app())).toBe('new build');
     expect(box.list(box.previousDir)).toEqual([`10db-${STAMP}.zip`]);
     expect(box.zipMarker(`10db-${STAMP}.zip`)).toBe('old build');
     expect(opened()).toEqual([`open ${app()}`]);
     expect(status()).toMatchObject({ ok: true, mode: 'apply', commit: HEAD_SHA });
+  });
+
+  it('neither waits for nor signals a shell that only names the app, even when the quit is refused', () => {
+    const result = apply({
+      STUB_RUNNING: '4242',
+      STUB_RUNNING_UNTIL_CALL: '999',
+      STUB_RUNNING_EXECUTABLE: '/bin/bash',
+      STUB_RUNNING_COMMAND:
+        '/bin/bash -c # watching /Applications/10db.app/Contents/MacOS/tendb-desktop\nwhile :; do\n  sleep 1\ndone',
+      STUB_OSASCRIPT_FAILS: '1',
+      TENDB_INSTALL_QUIT_SECONDS: '2',
+    });
+    expect(result.status).toBe(0);
+    expect(status()).toMatchObject({ ok: true, mode: 'apply' });
+    expect(osascripts()).toEqual([]);
+    expect(kills()).toEqual([]);
+    expect(box.marker(app())).toBe('new build');
   });
 
   it('sees the app that started it, and installs nothing over it', () => {

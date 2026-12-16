@@ -176,10 +176,20 @@ all its ancestors unless given `-a`. The script is the daemon's child and the wi
 detached gives it a new session, not a new parent. So pkill matched nothing, pgrep listed no app, and the wait
 returned at once. SIGTERM was not unreliable and pgrep did not miss at random: the same request from the builder's
 shell, which descends from nothing in the app, works, and so did the osascript quit that finished the job by hand.
-`pgrep -alf` and `pkill -TERM -a -f` now see the app whoever runs them. The signal stays first: `pkill -a -TERM` is
-a usage error, which the fallback's `|| true` would hide. This was read from the man page and the process tree and
-is checked with the real tools by `tests/repo/src/self-update-real-processes.test.ts`, which runs in CI's macOS job
-because a lane's sandbox cannot list processes.
+`pgrep -a -f` now sees the app whoever runs it. This was read from the man page and the process tree and is checked
+with the real tools by `tests/repo/src/self-update-real-processes.test.ts`, which runs in CI's macOS job because a
+lane's sandbox cannot list processes.
+
+**What counts as the app.** `pgrep -a -f` only finds candidates, by the bundle path in their command line, and
+prints bare pids that the script reads as pids and nothing else. A command line says whatever its process says: a
+shell that watches the installed build and names its path over several lines matched, held the install for 90
+seconds, and had the first words of its continued lines listed as pids. A process is the app when `lsof` shows that
+it runs an executable of a `10db.app` bundle (the kernel's own record of the file it was started from), and the
+builder bridge is the one such process that is left out. A process that is there and cannot be told (lsof fails
+on a live pid) fails the check closed, as a pgrep failure does; one that has gone does not count. The fallback
+signal goes through `kill`, to a process that runs the window's executable (`tendb-desktop`) and to no other, so
+`pkill -f`'s match on the command line is gone. The tests start copies of one small program at the paths of the
+app's executables, so the real recognition runs over processes the test owns.
 
 Then it does what an install does: back up
 the database with `sqlite3 .backup`, zip the previous app to `10db-previous/`, copy the new one in, clear its

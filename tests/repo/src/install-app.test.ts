@@ -48,6 +48,43 @@ describe('install-app.sh refusals', () => {
     expectUntouched();
   });
 
+  it('fails closed, naming no process, when it cannot list processes or tell one that is there', () => {
+    const cannotList = install([], { STUB_PGREP_FAILS: '3' });
+    expect(cannotList.status).toBe(1);
+    expect(cannotList.stderr).toContain('could not check whether 10db is running (exit 3)');
+    expectUntouched();
+
+    // A live process that lsof says nothing about is not read as "not the app".
+    const alive = box.startObserver('while :; do sleep 0.05; done');
+    const cannotTell = install([], { STUB_RUNNING: String(alive.pid), STUB_LSOF_FAILS: '1' });
+    expect(cannotTell.status).toBe(1);
+    expect(cannotTell.stderr).toContain('could not check whether 10db is running (exit 70)');
+    expect(cannotTell.stderr).not.toContain(String(alive.pid));
+    expectUntouched();
+  });
+
+  it('is not held back by a shell whose arguments name the app over several lines', () => {
+    const result = install([], {
+      STUB_RUNNING: '4242',
+      STUB_RUNNING_EXECUTABLE: '/bin/bash',
+      STUB_RUNNING_COMMAND:
+        '/bin/bash -c # watching /Applications/10db.app/Contents/MacOS/tendb-desktop\nwhile :; do\n  sleep 1\ndone',
+    });
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(box.marker(app())).toBe('new build');
+  });
+
+  it('is not held back by the builder bridge alone', () => {
+    const result = install([], {
+      STUB_RUNNING: '57868',
+      STUB_RUNNING_NAME: 'tendb-node',
+      STUB_BRIDGE: '57868',
+    });
+    expect(result.status).toBe(0);
+    expect(box.marker(app())).toBe('new build');
+  });
+
   it('refuses a DMG whose checksum does not match SHA256SUMS', () => {
     box.corruptChecksum();
     const result = install();
