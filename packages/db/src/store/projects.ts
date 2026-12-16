@@ -24,6 +24,7 @@ import {
   ProjectInput,
   ProjectLanding,
   ProjectPatch,
+  workbenchProjectInputs,
   REGENERATE_NEEDS_PATHS,
   SCREENS_MATRIX_DEFAULT,
   TaskStatus,
@@ -643,13 +644,16 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
       .where(eq(schema.conversations.projectId, id))
       .run();
   if (areaSplits !== undefined) retagSplitTasks(ctx, id, areaSplits);
+  const saved = getProject(ctx.tx, id);
   ctx.emit({
     type: EventType.ProjectChanged,
     entityType: 'project',
     entityId: id,
-    data: { workbench: true },
+    data: {
+      workbench: !isDeepStrictEqual(workbenchProjectInputs(current), workbenchProjectInputs(saved)),
+    },
   });
-  return getProject(ctx.tx, id);
+  return saved;
 }
 
 /**

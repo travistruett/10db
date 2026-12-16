@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { ConflictError, TaskStatus, type ProjectDto, type ProjectId } from '@10db/contracts';
+import {
+  ConflictError,
+  TaskStatus,
+  workbenchProjectInputs,
+  type ProjectDto,
+  type ProjectId,
+} from '@10db/contracts';
 import { getProject, schema, type DbReader, type WriteContext } from '@10db/db';
 import { and, eq } from 'drizzle-orm';
 import type { Git } from '../git';
@@ -39,22 +45,7 @@ function inputOf(
   refs: RevisionRefs,
 ): object {
   return {
-    project: {
-      repoPath: project.repoPath,
-      baseBranch: project.baseBranch,
-      areas: project.areas,
-      hazards: project.hazards,
-      leftOutPages: project.leftOutPages,
-      gateCommand: project.gateCommand,
-      appUrl: project.appUrl,
-      devLoginCommand: project.devLoginCommand,
-      appStartCommand: project.appStartCommand,
-      changedCheckCommand: project.changedCheckCommand,
-      sandboxDocker: project.sandboxDocker,
-      sandboxDockerOptOut: project.sandboxDockerOptOut,
-      accountId: project.accountId,
-      harnesses: project.harnesses,
-    },
+    project: workbenchProjectInputs(project),
     open,
     refs,
   };
@@ -83,12 +74,16 @@ export async function readWorkbenchSetupSource(
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const before = getProject(db, projectId);
     const beforeOpen = openConstraints(db, projectId);
-    const head = await commitAt(git, before.repoPath, 'HEAD');
-    const originBase = await git.remoteTrackingCommit(before.repoPath, before.baseBranch);
+    const [head, originBase] = await Promise.all([
+      commitAt(git, before.repoPath, 'HEAD'),
+      git.remoteTrackingCommit(before.repoPath, before.baseBranch),
+    ]);
     const project = getProject(db, projectId);
     const open = openConstraints(db, projectId);
-    const headAfter = await commitAt(git, project.repoPath, 'HEAD');
-    const originBaseAfter = await git.remoteTrackingCommit(project.repoPath, project.baseBranch);
+    const [headAfter, originBaseAfter] = await Promise.all([
+      commitAt(git, project.repoPath, 'HEAD'),
+      git.remoteTrackingCommit(project.repoPath, project.baseBranch),
+    ]);
     const refs = { head, originBase };
     const beforeRevision = revisionOf(before, beforeOpen, refs);
     const revision = revisionOf(project, open, refs);
