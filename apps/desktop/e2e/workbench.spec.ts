@@ -77,6 +77,9 @@ const TaskAreas = z.array(z.looseObject({ title: z.string(), areas: z.array(z.st
 /** Titles only: the list's row for a task done and merged names no areas. */
 const TaskTitles = z.array(z.looseObject({ title: z.string() }));
 const Labelled = z.array(z.looseObject({ id: z.string(), areas: z.array(AreaDef) }));
+const ProjectSettings = z.array(
+  z.looseObject({ id: z.string(), appStartCommand: z.string().nullable() }),
+);
 
 /** Setup's primary button: "Add 3 Pages" while pages are ticked, "Apply" when only settings change. */
 const APPLY = /^(Apply|Add \d+ Pages?)$/;
@@ -342,6 +345,8 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(billing).toBeChecked();
   await scan(page, 480, 'dark', 'setup');
   await scan(page, 1280, 'dark', 'setup');
+  if (SHOTS !== undefined)
+    await page.screenshot({ path: join(SHOTS, 'e2e-workbench-setup-prerequisites.png') });
   await billing.uncheck();
   await expect(
     page.getByRole('checkbox', { name: 'Split server into 4 areas, one per package' }),
@@ -373,9 +378,41 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // Scan for Pages reads the repository again and shows what it found before anything is saved: Billing,
   // left out above, is offered unticked.
   const findPages = page.getByRole('button', { name: 'Scan for Pages', exact: true });
+  const setupProposal = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && response.url().endsWith('/workbench-setup'),
+  );
   await findPages.click();
   const found = page.getByRole('dialog', { name: 'Pages in workbench' });
   await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).not.toBeChecked();
+  await found.getByRole('checkbox', { name: 'Billing', exact: true }).check();
+  const staleProposal = WorkbenchSetupDto.parse(await (await setupProposal).json());
+  const refreshedProposal = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && response.url().endsWith('/workbench-setup'),
+  );
+  const changedElsewhere = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+    data: { name: 'workbench-from-another-client', appStartCommand: 'make my-other-start' },
+  });
+  expect(changedElsewhere.ok()).toBe(true);
+  const staleApply = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+    data: { workbenchRevision: staleProposal.revision, appStartCommand: 'make up' },
+  });
+  expect(staleApply.status()).toBe(409);
+  const projectRead = await request.get(`${daemonUrl}/projects`, { headers: auth });
+  expect(
+    ProjectSettings.parse(await projectRead.json()).find((project) => project.id === projectId)
+      ?.appStartCommand,
+  ).toBe('make my-other-start');
+  // The project event refreshes the proposal while keeping the builder's still-applicable tick.
+  expect((await refreshedProposal).ok()).toBe(true);
+  await expect(
+    page.getByRole('dialog', { name: 'Pages in workbench-from-another-client' }),
+  ).toBeVisible();
+  await expect(found.getByRole('button', { name: APPLY })).toBeEnabled();
+  await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).toBeChecked();
   await found.getByRole('button', { name: 'Cancel' }).click();
   await expect(found).toHaveCount(0);
   await expect(findPages).toBeFocused();
@@ -801,6 +838,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
     ],
     {
       ...FIXTURE_APP_FILES,
+      'package.json': (FIXTURE_APP_FILES['package.json'] ?? '').replace('sleep 8 && ', ''),
       'src/views/settings/settings-view.tsx': 'export const SettingsView = () => null;\n',
     },
   );
@@ -1138,6 +1176,8 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await share.getByRole('button', { name: 'Back to snapshots' }).click();
   await share.getByRole('button', { name: 'New snapshot' }).click();
   await expect(share.getByText('Connect this Mac to a review router first.')).toBeVisible();
+  if (SHOTS !== undefined)
+    await page.screenshot({ path: join(SHOTS, 'e2e-workbench-share-prerequisites.png') });
   // Escape closes only the limits modal drawn over the dialog.
   await share.getByRole('button', { name: 'Ways to limit this' }).click();
   const limits = page.getByRole('dialog', { name: /^Ways to limit what/ });

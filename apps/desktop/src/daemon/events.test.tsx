@@ -359,6 +359,15 @@ describe('useEventStream', () => {
     expect(ofSession('session.started')).toContainEqual(['tasks']);
   });
 
+  it("invalidates only the changed project's Workbench proposal", () => {
+    const projectId = mintId('Project');
+    const keys = invalidationsFor(
+      daemonEvent({ type: 'project.changed', entityType: 'project', entityId: projectId }),
+    );
+    expect(keys).toContainEqual(queryKeys.workbenchSetup(projectId));
+    expect(keys).not.toContainEqual(queryKeys.workbenchSetup(mintId('Project')));
+  });
+
   it('builds ws and wss stream URLs', () => {
     expect(eventStreamUrl({ url: 'http://127.0.0.1:4317', token: 'secret' }, 7, 't k')).toBe(
       'ws://127.0.0.1:4317/events/stream?after=7&ticket=t+k',

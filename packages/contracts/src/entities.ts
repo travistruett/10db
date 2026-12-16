@@ -1101,6 +1101,8 @@ export const ProjectPatch = z
     leftOutPages: z.array(AreaName).max(200),
     /** Areas split by this patch's `areas`, whose open tasks are retagged in the same write. */
     areaSplits: z.array(AreaSplit).min(1),
+    /** Workbench Apply's proposal source; ordinary project saves omit it. */
+    workbenchRevision: z.string().regex(/^[a-f\d]{64}$/u),
   })
   .partial()
   .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' })

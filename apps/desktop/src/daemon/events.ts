@@ -7,6 +7,7 @@ import {
   EventType,
   TaskId,
   GithubLoginEndedData,
+  ProjectId,
   WorkstreamId,
 } from '@10db/contracts';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
@@ -311,6 +312,9 @@ export function invalidationsFor(event: DaemonEvent): readonly QueryKey[] {
   return [
     ...(PER_CALL_INVALIDATIONS[event.type] ?? INVALIDATIONS[event.entityType] ?? []),
     ...(EVENT_INVALIDATIONS[event.type] ?? []),
+    ...(event.entityType === 'project'
+      ? [queryKeys.workbenchSetup(ProjectId.parse(event.entityId))]
+      : []),
   ];
 }
 

@@ -218,8 +218,9 @@ export async function proposeSetupAreas(
   project: SetupProject,
   openTasks: readonly { readonly areas: readonly string[] }[],
   signal?: AbortSignal,
+  revision?: string,
 ): Promise<WorkbenchSetupAreas> {
-  const survey = await deps.git.survey(project.repoPath, HISTORY_COMMITS, signal);
+  const survey = await deps.git.survey(project.repoPath, HISTORY_COMMITS, signal, revision);
   if ('refused' in survey) throw new InvalidError(survey.message);
   signal?.throwIfAborted();
   const { files, commits } = survey;
@@ -240,6 +241,7 @@ export async function proposeSetupAreas(
       maxBytes,
       maxTotalBytes: budget,
       ...(signal === undefined ? {} : { signal }),
+      ...(revision === undefined ? {} : { revision }),
     });
     budget -= found.bytes;
     if (found.refused === null) return found;

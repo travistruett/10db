@@ -1427,7 +1427,12 @@ export interface Git extends ChatGit {
    * and no signature check. When `signal` aborts, the git call running is killed and the read rejects
    * with the signal's reason instead of answering a refusal.
    */
-  survey(path: string, maxCommits: number, signal?: AbortSignal): Promise<RepoSurvey | RepoRefusal>;
+  survey(
+    path: string,
+    maxCommits: number,
+    signal?: AbortSignal,
+    revision?: string,
+  ): Promise<RepoSurvey | RepoRefusal>;
   /**
    * The text of each of `paths` at HEAD of the repository at or above `path`, read as `survey` reads:
    * the object store only, unpinned, nothing written, no program the repository configures run. Only
@@ -1485,6 +1490,8 @@ export interface SurveyTextsOptions {
   readonly maxBytes: number;
   readonly maxTotalBytes: number;
   readonly signal?: AbortSignal;
+  /** Exact commit to read; absent reads HEAD. */
+  readonly revision?: string;
 }
 
 /** What `surveyTexts` read: each text by path, the bytes read, and why it read nothing, if it refused. */
@@ -6425,7 +6432,7 @@ export function createGit(opts: GitOptions = {}): Git {
         return refusalOf(error);
       }
     },
-    async survey(path, maxCommits, signal) {
+    async survey(path, maxCommits, signal, revision = 'HEAD') {
       const site = observed(path);
       const stop = signal === undefined ? {} : { signal };
       try {
@@ -6436,12 +6443,12 @@ export function createGit(opts: GitOptions = {}): Git {
           realpathSync((await git(site, ['rev-parse', '--show-toplevel'], stop)).trim()),
         );
         // An empty repository has no HEAD: it holds no file and has no history.
-        const head = await git(at, ['rev-parse', '-q', '--verify', 'HEAD^{commit}'], {
+        const head = await git(at, ['rev-parse', '-q', '--verify', `${revision}^{commit}`], {
           answerExitCodes: [1],
           ...stop,
         });
         if (head.trim() === '') return { files: [], commits: [] };
-        const tree = await git(at, ['ls-tree', '-r', '-z', '--name-only', 'HEAD'], stop);
+        const tree = await git(at, ['ls-tree', '-r', '-z', '--name-only', head.trim()], stop);
         const log = await git(
           at,
           [
@@ -6458,7 +6465,7 @@ export function createGit(opts: GitOptions = {}): Git {
             '-z',
             `--format=${SURVEY_COMMIT_MARK}`,
             // Without `--`, a file named HEAD makes the revision ambiguous and git stats the checkout.
-            'HEAD',
+            head.trim(),
             '--',
           ],
           stop,
@@ -6469,7 +6476,7 @@ export function createGit(opts: GitOptions = {}): Git {
         return refusalOf(error);
       }
     },
-    async surveyTexts(path, paths, { maxBytes, maxTotalBytes, signal }) {
+    async surveyTexts(path, paths, { maxBytes, maxTotalBytes, signal, revision = 'HEAD' }) {
       const none = (refused: string | null): SurveyTexts => ({
         texts: new Map(),
         bytes: 0,
@@ -6499,7 +6506,7 @@ export function createGit(opts: GitOptions = {}): Git {
         const partial = await partialClone(at);
         if (partial === 'unread') return none(UNREAD_CONFIG_REFUSAL);
         if (partial === 'partial') return none(PARTIAL_CLONE_REFUSAL);
-        const head = await git(at, ['rev-parse', '-q', '--verify', 'HEAD^{commit}'], {
+        const head = await git(at, ['rev-parse', '-q', '--verify', `${revision}^{commit}`], {
           answerExitCodes: [1],
           ...(signal === undefined ? {} : { signal }),
         });

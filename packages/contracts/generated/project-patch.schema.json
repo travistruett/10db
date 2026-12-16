@@ -643,6 +643,10 @@
           "into"
         ]
       }
+    },
+    "workbenchRevision": {
+      "type": "string",
+      "pattern": "^[a-f\\d]{64}$"
     }
   }
 }
