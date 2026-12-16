@@ -11,6 +11,10 @@
 
 - A shutdown has a deadline (`stop-within.ts`, `STOP_DEADLINE_MS`, 60 s): `main.ts` runs `daemon.stop()` through `stopWithin`, and a stop that has not ended by then logs one line to `sidecar.log` and exits 1. Until its last step a stopping daemon still answers `/health` with its scheduler stopped, so neither the shell's health watch nor the next daemon's instance lock would replace one stuck there. The shell kills a daemon it told to stop after 30 s, so the deadline decides only when the shell is gone or the signal came from elsewhere; the next start recovers as after a crash.
 
+- Ready pass apps resume only from their identity-validated `pass-app:<pass id>` record. A missing legacy draft
+  or damaged record marks the copy failed with an actionable Try Again; that explicit retry re-resolves the
+  configuration while preserving every valid pinned teardown, rather than silently adopting current Settings.
+
 - The phone push sender is stopped before the database closes. Its stop leaves durable pending records for the next
   start, cancels their clocks and makes callbacks returning from Keychain or the network unable to send or mutate
   subscriptions.

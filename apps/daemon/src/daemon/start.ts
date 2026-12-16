@@ -50,6 +50,7 @@ import {
   BatchId,
   BatchState,
   PassCopyState,
+  PassCopyStep,
   PassCopyWaitKind,
   PassState,
   QueueWaitKind,
@@ -314,6 +315,7 @@ import {
   moveRetiredLandings,
   createPassCopyRuns,
   resumeReadyPasses,
+  writeCopy,
   openPass,
   retryPassCopy,
   readPnpmVersion,
@@ -5933,7 +5935,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const port = (server.address() as AddressInfo).port;
   listenPort = port;
   listening.resolve(port);
-  resumeReadyPasses(state.db, { apps: passApps, runs: passCopies, onboarding });
+  resumeReadyPasses(state.db, {
+    apps: passApps,
+    runs: passCopies,
+    onboarding,
+    onInvalid: (passId, problem) => {
+      state.write((w) => {
+        writeCopy(w, passId, {
+          state: PassCopyState.Failed,
+          failedStep: PassCopyStep.App,
+          problem,
+          tried: [],
+          tail: '',
+          wait: null,
+        });
+      });
+    },
+  });
   // A move the restart interrupted finishes now that the server answers; its starts were held meanwhile.
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;

@@ -40,7 +40,7 @@ import {
   type AppVerifier,
 } from '../app-verify';
 import type { Clock } from '../clock';
-import { withDraftFile } from '../project-file';
+import { passAppProject, withDraftFile } from '../project-file';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { areaMatches } from '../guard';
@@ -324,7 +324,11 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const projectOf = (passId: PassId, projectId: ProjectId): ProjectDto => {
     const project = getProject(db, projectId);
     const draft = drafts.get(passId);
-    return draft === undefined ? project : withDraftFile(project, draft);
+    return passAppProject(
+      db,
+      passId,
+      draft === undefined ? project : withDraftFile(project, draft),
+    );
   };
   /** One start, restart or stop of a pass at a time. */
   const chains = new Map<PassId, Promise<unknown>>();
@@ -527,9 +531,9 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     startSha: string,
     files: readonly string[],
   ): Promise<Plan> {
-    if (project.appUrl === null) return { kind: 'none', why: 'no_app' };
     if (copyStartCommand(project) !== null)
       return { kind: 'started', tried: "Ran the project's app start command in the copy" };
+    if (project.appUrl === null) return { kind: 'none', why: 'no_app' };
     const packages = await readServePackages(deps.git, project.repoPath, startSha);
     const pageFiles = files.filter((file) =>
       pageAreas.some((area) => area.globs.some((glob) => areaMatches(file, glob))),
@@ -1117,7 +1121,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       if (copyId === null) return null;
       const sha = await deps.git.head(folder).catch(() => null);
       // A project with no app to show has nothing after the app to check.
-      if (project.appUrl === null)
+      if (project.appUrl === null && copyStartCommand(project) === null)
         return settle({
           failed: null,
           problem: null,
