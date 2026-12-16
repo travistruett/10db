@@ -1,5 +1,11 @@
 # apps/daemon/src/review-links
 
+- Copying a saved address normalizes its fragment for older shells, without rotating the link. A
+  words-only note with the reserved entry path is presented with the opening route and
+  `openingRouteOnly`. Actual picks and reported routes, including `/`, stay exact.
+- Refused delivery of the last selected note reopens its original card without another notification.
+  If another note already opened a new one, refresh its count and correct the older resolution.
+
 This Mac's connection to its review router (Connect This Mac, Test and Disconnect) and its review links (spec
 "2.3 `cloudflared`", "3.1 Share", "3.6 Link states", "5. Revoke, retention and operations"). Built.
 
@@ -43,7 +49,7 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   The secret (`link-secret.ts`) is never stored, only its hash; the address that holds it in its fragment is
   kept in `review_links.url` (null once the link has ended or failed) and leaves the Mac only through
   Create's answer and `GET /review-links/:id/url`. It is in no DTO, event, log line or notice.
-  - New Link (a fresh secret, address and epoch + 1), End Sessions (epoch + 1) and Extend
+  - Replace address (the New Link operation, with a fresh secret, address and epoch + 1), End Sessions (epoch + 1) and Extend
     (`extendedExpiry`; one that moves nothing writes nothing and calls nothing) each run in the link's queue:
     refused 409 for an Ended or Failed link and during Disconnect, one write, `refresh()`, then `PUT /links/<label>`. A `PUT` that can't be sent leaves the link owed (`RouterUnreachableError`, the change is
     kept; any other failure, a refusal included, leaves it owed too); a 404 ends the link, and so does a 401
@@ -96,10 +102,12 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   the project still has, the notes in a fence kept under `TASK_MESSAGE_MAX_CHARS` (the newest that fit, then a line
   saying how many more are on the card), and its id in `detail.taskFiled`; only the builder answers the card
   (`InboxAnswerRefused` otherwise). Dismiss and Make Task close every open note and leave the answer to say who
-  decided; either with no note left is a `ConflictError`. `notesSent`
+  decided. Either with no note left is a `ConflictError`. `feedbackForMessage` counts or resolves the
+  card as the builder sends, and raises or recounts it if the runner refuses an undelivered message.
+  For earlier clients, `notesSent`
   (`POST /review-links/:id/notes/sent`) closes the named open notes, passes over the rest and settles the card.
   Retention resolves the card in the write that deletes the link. `note-dto.ts` turns a stored note into
-  `ReviewNoteDto`, without the pick's selector or box. `scripts/seed-review-notes.ts` seeds an Ended link, two notes and the card
+  `ReviewNoteDto`, without the pick's selector or box. `scripts/seed-review-notes.ts` seeds a Ready snapshot, an Ended link, two notes and the card
   for the e2e.
 - Known, not fixed: one note that throws in the mailbox's write stops the rest of that pull (the router offers them
   again at the next pull); and the answer's reply to Make Task or Dismiss is the card as the service wrote it,
@@ -111,8 +119,8 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
 - The `onRunning` resend is wired in `start()`, but `test/review-links.test.ts` drives the resend through the
   one-minute tick: its idle `cloudflared` can't fire `onRunning`.
 - `test/review-links.test.ts` runs links through the same road with a pass's page, the unsandboxed gate and a
-  small Node server as the guest: Ready, a door restart, Revoke, expiry, a daemon restart mid-build and while
-  Ready, a Revoke mid-build, a failed build and Disconnect.
+  small Node server as the guest: the assigned `PORT`, selected-route refusal, Ready, a door restart, Revoke,
+  expiry, a daemon restart mid-build and while Ready, a Revoke mid-build, a failed build and Disconnect.
 - `test/review-road.test.ts` runs Connect, Test and Disconnect against the router's stand-in (its own
   process), the real door and the tunnel's supervisor with an idle process for `cloudflared`, and holds the
   router's proxy guards through it. `test/review-road.live.test.ts` repeats it against a deployed router with

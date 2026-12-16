@@ -43,6 +43,8 @@ import {
   setupPatch,
 } from './setup-rules';
 import { CONTENT_WIDTH_PX, ContentWidth } from '../../../shell/content-width';
+import { LineGrid } from '../../../shell/line-grid';
+import { PrerequisiteLines } from '../prerequisite-lines';
 
 function SettingsLink() {
   return (
@@ -145,15 +147,16 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
 
   // The last proposal stays on screen while the repository is read again, so the builder's ticks and edits
   // stay with it, but a save may have made it old: Apply waits for the read, a paused one included.
+  const { current } = read.data;
   const reading = read.fetchStatus !== 'idle';
-  const ticked = (name: string) => tickEdits[name] ?? !project.leftOutPages.includes(name);
+  const ticked = (name: string) => tickEdits[name] ?? !current.leftOutPages.includes(name);
   const unticked = [
     ...read.data.areas.pages.map((page) => page.name),
     ...read.data.areas.splits.map((row) => row.from),
   ].filter((name) => !ticked(name));
   // When a rename is all the rebuild offers it is its own choice, and saves nothing but the names;
   // ticking a page left out before asks for the whole rebuild.
-  const relabel = relabelOf(read.data, project.areas, project.leftOutPages);
+  const relabel = relabelOf(read.data, current.areas, current.leftOutPages);
   const renaming = read.data.areas.pages.every((page) => unticked.includes(page.name))
     ? relabel
     : null;
@@ -163,7 +166,7 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
       : { ...read.data, areas: { ...read.data.areas, proposed: renaming } };
   const rebuild =
     renaming === null
-      ? (rebuildEdit ?? (!hasPages || newPagesOf(setup, project.leftOutPages).length > 0))
+      ? (rebuildEdit ?? (!hasPages || newPagesOf(setup, current.leftOutPages).length > 0))
       : renameOn;
   const suggestions = suggestionsBesideFile(setup.settings, project.repoFile?.actions);
   const drafts: SettingDraft[] = settingDrafts(suggestions).map((d) => ({
@@ -171,13 +174,13 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
     ...settingEdits[d.field],
   }));
   // A rebuild that changes nothing is not offered: no rebuild line, Apply for splits and settings alone.
-  const rebuildOffered = areasChanged(setup.areas.proposed, project.areas);
+  const rebuildOffered = areasChanged(setup.areas.proposed, current.areas);
   const splits = setup.areas.splits;
   const splitsTicked = splits.filter((row) => !unticked.includes(row.from)).length;
   const offered = rebuildOffered || splits.length > 0;
   const areasOn = rebuildOffered && rebuild;
-  const result = areasAfter(setup, project.areas, unticked, areasOn);
-  const changed = areasChanged(result, project.areas);
+  const result = areasAfter(setup, current.areas, unticked, areasOn);
+  const changed = areasChanged(result, current.areas);
   const onTick = (name: string, on: boolean) => {
     setTickEdits((edits) => ({ ...edits, [name]: on }));
     // Only a rebuild makes a page, so ticking one asks for it.
@@ -191,8 +194,8 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
   const addedPages = areasOn
     ? setup.areas.pages.map((page) => page.name).filter((name) => !unticked.includes(name))
     : [];
-  const renames = renamesOf(project.areas, renaming ?? (areasOn ? result : []));
-  const sentence = areasOn ? changeSentence(project.areas, result, addedPages) : '';
+  const renames = renamesOf(current.areas, renaming ?? (areasOn ? result : []));
+  const sentence = areasOn ? changeSentence(current.areas, result, addedPages) : '';
   const renameCount = `${String(renames.length)} ${renames.length === 1 ? 'page' : 'pages'}`;
   const nothing = !offered && suggestions.length === 0;
   // An earlier read that found nothing says nothing about the one under way.
@@ -231,11 +234,11 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
     : null;
   const body = setupPatch(
     setup,
-    project.areas,
+    current.areas,
     unticked,
     settingsPatch(drafts),
     areasOn,
-    project.leftOutPages,
+    current.leftOutPages,
   );
   return (
     <Stack gap="lg" w="100%" maw={CONTENT_WIDTH_PX[ContentWidth.Reading]} mx="auto">
@@ -303,6 +306,12 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
           />
         </Stack>
       )}
+      <Stack gap="xs" component="section" aria-label="Preview and sharing">
+        <Title order={5}>Preview and sharing</Title>
+        <LineGrid>
+          <PrerequisiteLines project={project} />
+        </LineGrid>
+      </Stack>
       <Stack
         gap="xs"
         pos="sticky"
@@ -334,6 +343,10 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
                   // The start page's Pages list is the project's pages: the ones just added join it.
                   void queryClient.invalidateQueries({ queryKey: passKeys.start(project.id) });
                   onApplied?.();
+                },
+                onError: () => {
+                  // Keep the builder's ticks and edits, but replace the proposal they were based on.
+                  void queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) });
                 },
               });
             }}

@@ -33,7 +33,11 @@ export {
 } from './browser-ledger';
 export { DeadlineError, withDeadline } from './deadline';
 export { launchChromium } from './playwright';
-export { createPlaywrightCamera } from './playwright-camera';
+export {
+  createPlaywrightCamera,
+  createGuestPageCheck,
+  type GuestPageCheck,
+} from './playwright-camera';
 export {
   copyOfPass,
   copyOfTask,

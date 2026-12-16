@@ -344,7 +344,7 @@ import {
 import { lastCommandRuns, readProofShot, type Pictures } from '../pictures';
 import type { Onboarding } from '../onboarding';
 import type { Preview, RunningPassApps } from '../preview';
-import { refreshProjectFile } from '../project-file';
+import { refreshProjectFile, withDraftFile } from '../project-file';
 import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
 import type { TaskThread } from '../conversation';
 import type { GithubApiServices } from './github-services';
@@ -364,6 +364,7 @@ import { gateCallsDocker } from './docker-need';
 import type { ListenerReader } from './listening-ports';
 import type { AddressProbe } from './loopback-probe';
 import { suggestSettings } from './suggest-settings';
+import { readWorkbenchSetupSource, requireWorkbenchRevision } from './workbench-revision';
 import { checkoutConflictsWithRoot } from './worktree-root';
 import type { DataTransfer } from './data-transfer';
 
@@ -1219,7 +1220,17 @@ export function createServices(deps: {
     livePasses: () => livePassViews(db, waitOf, setupActionOf),
     passStart: (projectId) =>
       passStartPreview(
-        { db, git: deps.git, gateCallsDocker: (project) => gateCallsDocker(deps.git, project) },
+        {
+          db,
+          git: deps.git,
+          gateCallsDocker: (project) => gateCallsDocker(deps.git, project),
+          appProject: (project) => {
+            const draft = deps.onboarding.passDraft(project.id);
+            return draft === null
+              ? project
+              : withDraftFile(project, draft, deps.onboarding.get(project.id)?.profile ?? null);
+          },
+        },
         projectId,
       ),
     async addPassPages(passId, input) {
@@ -1266,10 +1277,17 @@ export function createServices(deps: {
       openTurn(deps.state, taskId, turnId);
     },
     workbenchSetup: async (projectId, signal) => {
-      const project = getProject(db, projectId);
-      const open = listTasks(db, projectId).filter((t) => t.status === TaskStatus.Open);
-      const areas = await proposeSetupAreas({ git: deps.git }, project, open, signal);
+      const source = await readWorkbenchSetupSource(db, deps.git, projectId);
+      const { project } = source;
+      const areas = await proposeSetupAreas(
+        { git: deps.git },
+        project,
+        source.open,
+        signal,
+        source.head ?? undefined,
+      );
       const pages = areas.proposed.filter((a) => a.role === AreaRole.Page).map((a) => a.globs);
+      const settingsCommit = source.originBase ?? source.head;
       const suggested = await suggestSettings(
         {
           git: deps.git,
@@ -1282,8 +1300,16 @@ export function createServices(deps: {
         project,
         pages,
         signal,
+        settingsCommit === null
+          ? undefined
+          : { commit: settingsCommit, fromOrigin: source.originBase !== null },
       );
-      return { areas, ...suggested };
+      return {
+        revision: source.revision,
+        current: { areas: project.areas, leftOutPages: project.leftOutPages },
+        areas,
+        ...suggested,
+      };
     },
     areaOverlaps: async (projectId) => {
       const project = getProject(db, projectId);
@@ -1931,29 +1957,51 @@ export function createServices(deps: {
       return catalogueStatus();
     },
     async patchProject(id, patch) {
+      const { workbenchRevision, ...projectPatch } = patch;
       // A page loaded at 10db's own port would reach its API with the dev session.
       const port = deps.daemonPort();
-      if (patch.appUrl != null && port !== null && isDaemonAddress(patch.appUrl, port))
+      if (
+        projectPatch.appUrl != null &&
+        port !== null &&
+        isDaemonAddress(projectPatch.appUrl, port)
+      )
         throw new InvalidError(APP_URL_IS_DAEMON);
-      await refuseMissingDefaultBranch(getProject(db, id), patch);
+      await refuseMissingDefaultBranch(getProject(db, id), projectPatch);
+      const setupApply =
+        workbenchRevision === undefined
+          ? null
+          : {
+              revision: workbenchRevision,
+              source: await readWorkbenchSetupSource(db, deps.git, id),
+            };
       // Areas the builder saved stand as saved: no label is guessed onto them after.
       const saved =
-        patch.accountId === undefined
+        projectPatch.accountId === undefined
           ? deps.state.write((ctx) => {
-              const project = patchProject(ctx, id, patch);
-              if (patch.areas !== undefined) dropPendingPageLabels(ctx, id);
+              if (setupApply !== null)
+                requireWorkbenchRevision(ctx, id, setupApply.source, setupApply.revision);
+              const project = patchProject(ctx, id, projectPatch);
+              if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
               return project;
             })
           : // The account through the move, with the other fields in the same write.
-            deps.moves.move(id, patch.accountId, { cause: MoveCause.Builder }, { patch });
-      if (patch.areas !== undefined && patch.accountId !== undefined)
+            deps.moves.move(
+              id,
+              projectPatch.accountId,
+              { cause: MoveCause.Builder },
+              { patch: projectPatch },
+            );
+      if (projectPatch.areas !== undefined && projectPatch.accountId !== undefined)
         deps.state.write((ctx) => {
           dropPendingPageLabels(ctx, id);
         });
       // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
       reconcileRefusedPairs(deps.state, saved, deps.log);
       // The lane pull runs after a tick, so Auto-start turned on or given more room starts at once.
-      if (saved.autoStart && (patch.autoStart !== undefined || patch.autoStartPerDay !== undefined))
+      if (
+        saved.autoStart &&
+        (projectPatch.autoStart !== undefined || projectPatch.autoStartPerDay !== undefined)
+      )
         deps.scheduler.requestTick();
       return saved;
     },

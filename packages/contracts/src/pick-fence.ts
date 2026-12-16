@@ -29,7 +29,9 @@ export function reviewNotesFence(reviewer: string, notes: readonly ReviewNoteDto
         : `[note ${n}] ${oneLine(note.pick.tag)}${note.pick.text === '' ? '' : ` "${oneLine(note.pick.text)}"`}`;
     return [
       head,
-      `  route: ${note.route}`,
+      note.openingRouteOnly
+        ? `  link opened on: ${note.route} (current page unknown)`
+        : `  route: ${note.route}`,
       `  words: ${note.text.trim().replace(/\r\n?/g, '\n').replace(/\n/g, '\n         ')}`,
     ].join('\n');
   });

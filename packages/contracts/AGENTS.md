@@ -1,5 +1,14 @@
 # packages/contracts
 
+- `PassCopyStep.PutBack` keeps a failed restore retryable in place. The header and capture service share the verdict rule. `ProjectAppStatusDto.copyStartAvailable` includes a usable proved draft.
+
+- `WorkbenchSetupDto.current` and the proposal share one input revision. Include it with Apply, Add or
+  Dismiss as `ProjectPatch.workbenchRevision`. Changing the project’s account is a separate action.
+  `workbenchProjectInputs` is shared by the write check and the rescan hint.
+
+- `ReviewLinkDto.hasLaterTurns` reports later work on the same page and pass. `following` stays
+  false for fixed snapshots. `ReviewNoteDto.openingRouteOnly` qualifies an unconfirmed location. The stored builder message may carry `reviewNoteIds` as its receipt.
+
 zod schemas are the single source of truth for everything that crosses a process boundary: the
 HTTP API, the event stream, MCP tool inputs and outputs. TypeScript types are `z.infer` of them;
 never hand-write a parallel interface.
@@ -15,6 +24,8 @@ never hand-write a parallel interface.
   imports `node:*` (the UI bundles it), and holds no I/O.
 - Pure domain rules shared by the daemon and the UI live here too: the workstream state machine
   (`workflow.ts`) and the vocabularies (`states.ts`).
+- `review-fragment.ts` is the dependency-free browser leaf for the review link fragment codec. The review
+  shell's builder resolves its package-root import to that leaf so it does not bundle the schemas and Zod.
 - `visible-line.ts`: `visibleLine` shows agent text on one line (a line feed as `⏎`, every other hidden
   character as `\u{hex}`), `visibleBlock` does the same but keeps line feeds, for a command's own code block
   (`CommandBlock`), and `commandParagraph` is a card's labelled `Command:` paragraph; the daemon's permission

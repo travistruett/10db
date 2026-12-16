@@ -24,6 +24,7 @@ import {
   ProjectInput,
   ProjectLanding,
   ProjectPatch,
+  workbenchProjectInputs,
   REGENERATE_NEEDS_PATHS,
   SCREENS_MATRIX_DEFAULT,
   TaskStatus,
@@ -262,7 +263,12 @@ export function setProjectFile(
     .set({ projectFile: snapshot, updatedAt: ctx.now })
     .where(eq(schema.projects.id, id))
     .run();
-  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
+  ctx.emit({
+    type: EventType.ProjectChanged,
+    entityType: 'project',
+    entityId: id,
+    data: { workbench: true },
+  });
 }
 
 /** Points a project at where its repository is now. A path another project has is refused. */
@@ -280,7 +286,12 @@ export function setProjectRepoPath(ctx: WriteContext, id: ProjectId, repoPath: s
     .set({ repoPath, updatedAt: ctx.now })
     .where(eq(schema.projects.id, id))
     .run();
-  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
+  ctx.emit({
+    type: EventType.ProjectChanged,
+    entityType: 'project',
+    entityId: id,
+    data: { workbench: true },
+  });
 }
 
 /** Sets or clears the project's icon; the caller has already kept its bytes under the sha. */
@@ -633,8 +644,16 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
       .where(eq(schema.conversations.projectId, id))
       .run();
   if (areaSplits !== undefined) retagSplitTasks(ctx, id, areaSplits);
-  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
-  return getProject(ctx.tx, id);
+  const saved = getProject(ctx.tx, id);
+  ctx.emit({
+    type: EventType.ProjectChanged,
+    entityType: 'project',
+    entityId: id,
+    data: {
+      workbench: !isDeepStrictEqual(workbenchProjectInputs(current), workbenchProjectInputs(saved)),
+    },
+  });
+  return saved;
 }
 
 /**
@@ -649,7 +668,12 @@ export function autoEnableDocker(ctx: WriteContext, id: ProjectId): ProjectDto |
     .set({ sandboxDocker: true, updatedAt: ctx.now })
     .where(eq(schema.projects.id, id))
     .run();
-  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
+  ctx.emit({
+    type: EventType.ProjectChanged,
+    entityType: 'project',
+    entityId: id,
+    data: { workbench: true },
+  });
   return getProject(ctx.tx, id);
 }
 

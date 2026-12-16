@@ -1,5 +1,6 @@
 import {
   GoalPassPagesDto,
+  OnboardingState,
   PASS_RETRY_TURN_CHOICE,
   PassAbandonedDto,
   PassCopyLogDto,
@@ -24,9 +25,11 @@ import {
   type ProjectId,
   type SharedChoice,
   type TaskId,
+  type ReviewNoteId,
   PassTurnFileDiffDto,
 } from '@10db/contracts';
 import {
+  keepPreviousData,
   queryOptions,
   useMutation,
   useQuery,
@@ -38,6 +41,7 @@ import { z } from 'zod';
 import { readJson, refuse, type DaemonClient } from './client';
 import { useDaemon } from './provider';
 import { queryKeys } from './queries';
+import { useOnboarding } from './onboarding-queries';
 import { conversationKeys } from './conversation-queries';
 
 // Workbench spec §4.3: the passes the Workbench reads. Every pass event refetches them; a pass lane's
@@ -159,9 +163,14 @@ export function useLivePass(projectId: ProjectId) {
 /** What Start Pass and Add Page offer: the project's pages, what is changed in them, what it lacks. */
 export function usePassStart(projectId: ProjectId, enabled: boolean) {
   const { client } = useDaemon();
+  // A proof can supply a copy command before the project file lands. Only a change in proof
+  // availability needs page history again, not every line of app setup progress.
+  const proved = useOnboarding(projectId).data?.state === OnboardingState.Proved;
   return useQuery({
     enabled,
-    queryKey: passKeys.start(projectId),
+    queryKey: [...passKeys.start(projectId), proved],
+    // ProjectWorkbench is keyed by project. Keep its ticks and opener mounted during a proof refresh.
+    placeholderData: keepPreviousData,
     queryFn: async () =>
       readJson(
         await client.projects[':projectId']['pass-start'].$get({
@@ -428,18 +437,33 @@ export function useStopPage(taskId: TaskId) {
 }
 
 /**
- * The builder's message to a page whose task has no conversation yet (a page of a pass opened before
- * every page had one): the task's own intake, which makes it. Its pictures go as one multipart request.
+ * A task's first message, a Try It pick, or a page message that closes review notes. Their ids and
+ * the pictures travel with the words so a lost reply can never send the same notes twice.
  */
 export function usePostTaskMessage(taskId: TaskId) {
   const { client } = useDaemon();
   const refetch = useRefetchAfter(conversationKeys.all);
   return useMutation({
-    mutationFn: async ({ text, pictures }: { text: string; pictures: readonly File[] }) =>
+    mutationFn: async ({
+      text,
+      pictures,
+      reviewNoteIds = [],
+      redo,
+    }: {
+      text: string;
+      pictures: readonly File[];
+      reviewNoteIds?: readonly ReviewNoteId[];
+      redo?: boolean;
+    }) =>
       readJson(
         await client.tasks[':taskId'].thread.$post({
           param: { taskId },
-          form: { text, picture: [...pictures] },
+          form: {
+            text,
+            picture: [...pictures],
+            reviewNoteId: [...reviewNoteIds],
+            ...(redo ? { redo: 'true' as const } : {}),
+          },
         }),
         TaskMessageDto,
       ),

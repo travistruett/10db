@@ -1,5 +1,7 @@
 # apps/desktop/src/views/settings
 
+- Review Links and Workbench use `useReviewRouter`. Connecting or disconnecting updates the same cache.
+
 - Kind drawer (`kind-drawer.tsx`): Implied by is a `TagsInput` whose suggestions are the stock hazard names and every project's area and hazard names (a name typed freely is kept); Skills is a `MultiSelect` of the harness's craft skills (`SKILL_NAMES`). The playbook row drawer (`playbook-row-drawer.tsx`) has Ships, "With Its Goal" or "Alone", saved at once with the rest of the row.
 
 - Settings (`views/settings/`) is one route over `sections.ts`. Each section has a `scope` (This Project or All Projects) and a `subhead`. Settings search and its generated index: `generated/AGENTS.md`. To fill a planned section, set its `planned` to null and replace its arm in `section-body.tsx`. `?focus=<name>` on a section's address scrolls to and focuses the element that called `useFocusTarget(name)` (`focus-target.ts`); `ConnectionStatus` (`connection-status.tsx`) is the teal, yellow or gray dot with words that every connection state uses.
@@ -63,6 +65,7 @@ Decision Models (`decision-models-view.tsx`, Settings › Models › Decision Mo
   guide's scope names `docs/moving-a-project-to-another-mac.md`.
 - `review-links-card.tsx`: Review Links (`GET /review-router`): Connect, Test, Disconnect. `review-links-table.tsx`
   lists `GET /review-links` under it (`review_link.changed` refetches); Copy Link reads `/review-links/:id/url` and forgets it.
+  Replace address keeps the same snapshot. The time, route and newer turns are shown beside each link.
   `review-builds-card.tsx` (App Preview, the `guest*` fields) holds `sandbox-alert.tsx` and `ways-to-limit-modal.tsx`
   (static `review-limit-recipes.ts`).
 - `devices-section.tsx` lists `GET /devices`, revokes through a confirm and opens Pair a Device (`pair-device-modal.tsx`).

@@ -476,6 +476,97 @@ export interface PlaywrightCameraOptions {
   readonly deadlineMs?: number;
 }
 
+/** A review link may serve an index document for every URL. Check what the guest app renders. */
+export type GuestPageCheck = (input: {
+  readonly port: number;
+  readonly route: string;
+  readonly readySelector: string | null;
+  readonly cookies: readonly { readonly name: string; readonly value: string }[];
+  readonly signal: AbortSignal;
+}) => Promise<string | null>;
+
+const MISSING_PAGE =
+  /^(?:error[ :–—-]*)?(?:404(?:\s*[:|–—-]?\s*(?:(?:page |route )?not found)?)?|(?:page |route )?not found)[.!]?$/i;
+
+/** The picture browser's per-app proxy and context deadline also apply to guest pages. */
+export function createGuestPageCheck<B extends CameraBrowser>(
+  host: BrowserHost<B>,
+  logger: Logger,
+): GuestPageCheck {
+  return async ({ port, route, readySelector, cookies, signal }) => {
+    const app = `http://127.0.0.1:${String(port)}`;
+    const url = routeUrl(app, route);
+    if (url === null) return 'is not a route on the guest app';
+    signal.throwIfAborted();
+    try {
+      return await host.use((browser, proxy) =>
+        inContext(
+          {
+            browser,
+            proxy,
+            reach: { app, daemon: null },
+            signal,
+            logger,
+            clock: systemClock,
+            deadlineMs: SHOT_DEADLINE_MS,
+          },
+          { reducedMotion: 'reduce' },
+          async (context) => {
+            await context.addCookies(cookies.map(({ name, value }) => ({ name, value, url: app })));
+            const page = await context.newPage();
+            const loaded = await load(page, url);
+            if (loaded.error !== null || loaded.status === null)
+              return 'could not be opened in the browser';
+            if (loaded.status >= 400) return `answered ${String(loaded.status)} in the browser`;
+            if (loaded.overlayText !== null) return 'shows an error overlay';
+            const marker =
+              readySelector === null
+                ? true
+                : !readySelector.includes('>>') &&
+                  (await page
+                    .locator(`css=${readySelector}`)
+                    .first()
+                    .waitFor({ state: 'visible', timeout: READY_BUDGET_MS })
+                    .then(
+                      () => true,
+                      () => false,
+                    ));
+            const landed = new URL(page.url());
+            if (landed.origin !== app) return 'left the guest app';
+            if (
+              landed.pathname !== new URL(url).pathname &&
+              (/\/(?:login|log-in|signin|sign-in)\/?$/i.test(landed.pathname) ||
+                (await page.locator('input[type="password"]:visible').count()) > 0)
+            )
+              return 'redirected to sign-in';
+            const headings = await page
+              .locator('h1:visible, main h2:visible, [role="heading"]:visible')
+              .allInnerTexts();
+            const title = await page.title();
+            const body = (await page.locator('body').innerText()).trim();
+            if ([title, ...headings, body].some((value) => MISSING_PAGE.test(value.trim())))
+              return 'rendered a page not found message';
+            if (!marker) return 'never showed the configured ready selector';
+            if (
+              !body &&
+              (await page
+                .locator(
+                  'img:visible, canvas:visible, svg:visible, video:visible, input:visible, iframe:visible',
+                )
+                .count()) === 0
+            )
+              return 'rendered a blank page';
+            return null;
+          },
+        ),
+      );
+    } catch {
+      signal.throwIfAborted();
+      return 'could not be checked in the picture browser. Check the browser in Settings and try again';
+    }
+  };
+}
+
 /** The camera on the daemon's pinned Chromium. One shot or sign-in runs at a time (`BrowserHost.use`). */
 export function createPlaywrightCamera<B extends CameraBrowser>(
   host: BrowserHost<B>,

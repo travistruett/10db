@@ -19,7 +19,12 @@ const PASS_APP = 'http://127.0.0.1:4555';
 // lsof reading, a browser session, or the daemon's wiring of the pass ledger.
 it("holds the pass's running app for its QA step, with that app's ledger, and starts no other", async () => {
   w = await openPassWorld({
-    project: { copiesRunApp: true, appStartCommand: START, devLoginCommand: null },
+    project: {
+      copiesRunApp: true,
+      appStartCommand: START,
+      devLoginCommand: null,
+      sandboxLoopback: true,
+    },
   });
   const { h, opened } = w;
   const passId = opened.pass.id;

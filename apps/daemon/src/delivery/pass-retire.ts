@@ -1,6 +1,7 @@
 import { PassCopyState, PassState, type PassId } from '@10db/contracts';
 import { getBatch, getPass, getProject, passCopyFacts } from '@10db/db';
 import type { PassApps } from '../preview';
+import { deletePassApp, preservedPassAppTeardowns } from '../project-file';
 import type { DeliveryContext } from './context';
 import { runPinnedTeardown, teardownRef } from './copy-retire';
 import { clearShipCheck } from './gate-fix';
@@ -51,18 +52,23 @@ export async function retirePassCopy(
   await deps.stopCaptures?.(passId);
   await deps.apps?.stop(passId);
   if (signal.aborted) return 'kept';
-  const tornDown = await runPinnedTeardown(
-    ctx,
-    batch,
-    {
-      teardownSha: facts.teardownSha,
-      teardownCommand: facts.teardownCommand ?? '',
-      copyId: facts.copyId,
-      appPort: facts.appPort,
-    },
-    signal,
-  );
-  if (!tornDown) return 'kept';
+  const teardowns = preservedPassAppTeardowns(db, passId);
+  if (teardowns.length === 0)
+    teardowns.push({ sha: facts.teardownSha ?? pass.startSha, command: '' });
+  for (const teardown of teardowns) {
+    const tornDown = await runPinnedTeardown(
+      ctx,
+      batch,
+      {
+        teardownSha: teardown.sha,
+        teardownCommand: teardown.command,
+        copyId: facts.copyId,
+        appPort: facts.appPort,
+      },
+      signal,
+    );
+    if (!tornDown) return 'kept';
+  }
   // A copy that never reached `ready` holds nothing of the builder's: its worktree goes whatever it holds.
   const outcome = await retireWorktree(ctx, pass.batchId, !facts.everReady);
   // The pass is over whether or not its worktree stays: nothing reads its ship check again.
@@ -88,6 +94,7 @@ export async function finishPassRetirement(ctx: DeliveryContext, passId: PassId)
     });
   ctx.state.write((w) => {
     writeCopy(w, passId, { state: PassCopyState.Gone });
+    deletePassApp(w, passId);
     clearShipCheck(w, pass.batchId);
   });
 }

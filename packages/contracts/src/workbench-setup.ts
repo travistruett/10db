@@ -1,10 +1,32 @@
 import { z } from 'zod';
-import { AppUrl, AreaDef, AreaName, PathPattern, ProjectPatch } from './entities';
+import { AppUrl, AreaDef, AreaName, PathPattern, ProjectPatch, type ProjectDto } from './entities';
 import { globsOverlap } from './glob-overlap';
 import { AreaRole, AreaRoute, PageLabel } from './page-areas';
 
 // Workbench setup (`POST /projects/:projectId/workbench-setup`): what 10db proposes so a project is
 // ready for its first pass: its areas rebuilt with pages, and settings, all saved by one Apply.
+
+/** The daemon's proposal revision and the project's rescan hint must follow the same inputs. */
+export function workbenchProjectInputs(project: ProjectDto): object {
+  return {
+    repoPath: project.repoPath,
+    baseBranch: project.baseBranch,
+    areas: project.areas,
+    hazards: project.hazards,
+    leftOutPages: project.leftOutPages,
+    gateCommand: project.gateCommand,
+    appUrl: project.appUrl,
+    devLoginCommand: project.devLoginCommand,
+    appStartCommand: project.appStartCommand,
+    copiesRunApp: project.copiesRunApp,
+    settings: project.repoFile?.settings ?? null,
+    changedCheckCommand: project.changedCheckCommand,
+    sandboxDocker: project.sandboxDocker,
+    sandboxDockerOptOut: project.sandboxDockerOptOut,
+    accountId: project.accountId,
+    harnesses: project.harnesses,
+  };
+}
 
 /** One line the setup screen shows. */
 const Line = z
@@ -99,6 +121,10 @@ export type SettingSuggestion = z.infer<typeof SettingSuggestion>;
 
 /** `POST /projects/:projectId/workbench-setup`. */
 export const WorkbenchSetupDto = z.object({
+  /** Hash of the project and pinned repository inputs Apply must still match. */
+  revision: z.string().regex(/^[a-f\d]{64}$/u),
+  /** The list a partial rebuild or dismissal must preserve, read with this proposal. */
+  current: z.object({ areas: z.array(AreaDef), leftOutPages: z.array(AreaName) }),
   areas: WorkbenchSetupAreas,
   settings: z.array(SettingSuggestion),
 });

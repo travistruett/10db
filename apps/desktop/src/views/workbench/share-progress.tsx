@@ -16,6 +16,7 @@ import { DaemonRequestError } from '../../daemon/client';
 import { useReviewLinkUrl, useRevokeLink } from '../../daemon/review-link-queries';
 import { useNow } from '../../shell/relative';
 import { ShareStepState, shareSteps } from './share-steps';
+import { snapshotLabel } from './review-snapshot';
 
 function StepIcon({ state }: { readonly state: ShareStepState }) {
   switch (state) {
@@ -73,7 +74,9 @@ function Step({
 function Subtitle({ link }: { readonly link: ReviewLinkDto }) {
   return (
     <Text size="sm" c="dimmed">
-      {`${link.name} gets their own copy of ${link.pageLabel} as it is right now, your uncommitted changes included. Your dev server is not touched.`}
+      {`${link.pageLabel} for ${link.name} · Opens on ${link.route}`}
+      <br />
+      {snapshotLabel(link)}. Share again to include later edits.
     </Text>
   );
 }
@@ -199,19 +202,23 @@ function Ok({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * The address, read from the route and again at each change, so a New Link from the list shows the new one.
+ * The address, read from the route and again at each change, so a replaced address shows the new one.
  * It is never kept: the query is dropped with the dialog.
  */
 export function ShareReady({
   link,
   onDone,
+  onBack,
 }: {
+  readonly onBack: (() => void) | null;
   readonly link: ReviewLinkDto;
   readonly onDone: () => void;
 }) {
   const address = useReviewLinkUrl(link.id, true);
   const now = useNow();
-  const ended = address.error instanceof DaemonRequestError && address.error.status === 409;
+  const ended =
+    Date.parse(link.expiresAt) <= now ||
+    (address.error instanceof DaemonRequestError && address.error.status === 409);
   const url = address.data ?? null;
   return (
     <>
@@ -220,7 +227,7 @@ export function ShareReady({
         <Text size="sm">This link was ended.</Text>
       ) : (
         <>
-          <Ok>{`${link.name} can open it now.`}</Ok>
+          {url === null ? null : <Ok>{`${link.name} can open it now.`}</Ok>}
           <Group gap="xs" wrap="nowrap">
             <TextInput
               aria-label="Link address"
@@ -254,6 +261,11 @@ export function ShareReady({
         </>
       )}
       <Group justify="flex-end">
+        {onBack === null ? null : (
+          <Button variant="subtle" onClick={onBack}>
+            Back to snapshots
+          </Button>
+        )}
         <Button onClick={onDone}>Done</Button>
       </Group>
     </>

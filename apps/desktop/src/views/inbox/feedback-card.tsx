@@ -74,6 +74,10 @@ function NoteBlock({
           <Badge size="sm" variant="light" color="gray" style={{ textTransform: 'none' }}>
             {element ?? 'The whole page'}
           </Badge>
+          <Text size="xs" c="dimmed" truncate>
+            {note.openingRouteOnly ? 'Link opened on ' : ''}
+            {note.route}
+          </Text>
         </Group>
         <Text size="sm" pl={22} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           {note.text}

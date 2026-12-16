@@ -1,5 +1,6 @@
 import {
   AreaRole,
+  copyStartCommand,
   PassLackKind,
   pageLabel,
   type PassLackDto,
@@ -28,6 +29,8 @@ import { mapAtMost } from './map-at-most';
 export interface PassStartDeps {
   readonly db: DbReader;
   readonly git: Git;
+  /** Includes an immediately runnable proved draft, when the project has one. */
+  readonly appProject?: (project: ProjectDto) => ProjectDto;
   /** Whether the project's gate is seen to call Docker, read from its committed base. */
   readonly gateCallsDocker: (project: ProjectDto) => Promise<boolean>;
 }
@@ -66,7 +69,8 @@ async function lacksOf(deps: PassStartDeps, project: ProjectDto): Promise<PassLa
     (await deps.gateCallsDocker(project))
   )
     lacks.push({ kind: PassLackKind.DockerOff });
-  if (project.appUrl === null) lacks.push({ kind: PassLackKind.NoAppUrl });
+  if (project.appUrl === null && copyStartCommand(deps.appProject?.(project) ?? project) === null)
+    lacks.push({ kind: PassLackKind.NoAppUrl });
   if (project.changedCheckCommand === null) lacks.push({ kind: PassLackKind.NoChangedCheck });
   return lacks;
 }

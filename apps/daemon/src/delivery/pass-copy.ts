@@ -1,6 +1,7 @@
 import {
   BatchState,
   ConflictError,
+  copyStartCommand,
   Delivery,
   InvalidError,
   OnboardingWhy,
@@ -13,6 +14,7 @@ import {
   type BatchId,
   type PassDto,
   type PassId,
+  type ProjectDto,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -31,10 +33,19 @@ import {
   type DbReader,
   type PassCopyPatch,
 } from '@10db/db';
+import { failsSignIn } from '../app-verify';
 import type { CopySetup } from '../copy-setup';
 import { existsAsEntry } from '../git';
 import { githubRepoOf } from '../github';
 import { loginOutputTail, maskedProse } from '../pictures';
+import {
+  passAppProject,
+  preservedPassAppTeardowns,
+  readPassApp,
+  withDraftFile,
+  writePassApp,
+  type PassAppRecord,
+} from '../project-file';
 import type { PassApps, PassAppUp } from '../preview';
 import { checkoutOf } from './checkout';
 import { networkCall, type DeliveryContext } from './context';
@@ -308,20 +319,69 @@ function inCutQueue<T>(
   });
 }
 
-/**
- * Gives a pass back the proved draft its copy ran, which only the daemon that started it held. A copy that
- * recorded it ran none gets none. The draft is the project's current one, and the project's own file stands in
- * for it once it is merged.
- */
-function giveDraftBack(
+function settingsOf(project: ProjectDto) {
+  return (
+    project.repoFile?.settings ?? {
+      appStartCommand: project.appStartCommand,
+      devLoginCommand: project.devLoginCommand,
+      copyTeardownCommand: project.copyTeardownCommand,
+      copiesRunApp: project.copiesRunApp,
+    }
+  );
+}
+
+function passAppIdentity(db: DbReader, passId: PassId) {
+  const pass = getPass(db, passId);
+  const copyId = passCopyFacts(db, passId).copyId;
+  if (copyId === null) throw new InvalidError(`Pass "${pass.name}" has no copy to configure`);
+  return {
+    version: 1 as const,
+    passId,
+    copyId,
+    startSha: pass.startSha,
+    folderUrl: getProject(db, pass.projectId).appUrl,
+  };
+}
+
+function waitingPassApp(
   db: DbReader,
-  apps: Pick<PassApps, 'useDraft'>,
-  onboarding: Pick<PassOnboarding, 'passDraft'>,
-  pass: Pick<PassDto, 'id' | 'projectId'>,
-): void {
-  if (passCopyFacts(db, pass.id).ranDraft === false) return;
-  const draft = onboarding.passDraft(pass.projectId);
-  if (draft !== null) apps.useDraft(pass.id, draft);
+  passId: PassId,
+): Extract<PassAppRecord, { state: 'waiting' }> {
+  return {
+    ...passAppIdentity(db, passId),
+    state: 'waiting',
+    teardowns: preservedPassAppTeardowns(db, passId),
+  };
+}
+
+function resolvedPassApp(
+  db: DbReader,
+  passId: PassId,
+  project: ProjectDto,
+  draft: boolean,
+): Extract<PassAppRecord, { state: 'resolved' }> {
+  const earlier = readPassApp(db, passId);
+  const command = project.copyTeardownCommand?.trim() ?? '';
+  const current = command === '' ? [] : [{ sha: getPass(db, passId).startSha, command }];
+  const teardowns = [
+    ...(earlier?.teardowns ?? []),
+    ...current.filter(
+      (next) =>
+        earlier === null ||
+        !earlier.teardowns.some((kept) => kept.sha === next.sha && kept.command === next.command),
+    ),
+  ];
+  return {
+    ...passAppIdentity(db, passId),
+    state: 'resolved',
+    draft,
+    actions: project.repoFile?.actions ?? {},
+    copy: project.repoFile?.copy ?? null,
+    settings: settingsOf(project),
+    previewCommand: project.previewCommand,
+    readySelector: project.readySelector,
+    teardowns,
+  };
 }
 
 /**
@@ -363,7 +423,14 @@ export async function preparePassCopy(
   let state = read().copy.state;
   if (!live()) return;
   // A restart can come between the app's start and the end of the put-back, and the check follows it.
-  if (state === PassCopyState.PuttingBack) giveDraftBack(db, deps.apps, deps.onboarding, read());
+  if (state === PassCopyState.PuttingBack) {
+    try {
+      passAppProject(db, passId, getProject(db, read().projectId));
+    } catch (error) {
+      fail(PassCopyStep.App, errorText(error), [], '');
+      return;
+    }
+  }
 
   if (state === PassCopyState.Making) {
     if (getBatch(db, read().batchId).state === BatchState.Cutting) {
@@ -393,27 +460,16 @@ export async function preparePassCopy(
     state = PassCopyState.Starting;
   }
 
-  if (state === PassCopyState.Starting || state === PassCopyState.SettingUp) {
-    // Serving needs loopback, and 10db turns nothing on: the copy waits for the builder's yes (spec §7.1).
-    const project = getProject(db, read().projectId);
-    if (!project.sandboxLoopback && project.appUrl !== null) {
-      set({
-        state: PassCopyState.NeedsLocalhost,
-        problem: null,
-        tail: null,
-        wait: { kind: PassCopyWaitKind.Localhost, since: ctx.clock.now().toISOString(), ask: null },
-      });
-      ctx.logger.info({ passId }, 'pass copy waits for Allow localhost');
-      return;
-    }
-  }
-
   // The app waits on Work It Out: a project that isn't worked out opens its pass for page edits at once, and
   // the pass picks its app up when the proof is in. A setup session never runs for a pass.
-  const waits = { forWorkItOut: false };
+  const waits = { forWorkItOut: readPassApp(db, passId)?.state === 'waiting' };
   const waitForWorkItOut = (run: boolean): void => {
     waits.forWorkItOut = true;
     state = PassCopyState.PuttingBack;
+    ctx.state.write((w) => {
+      writePassApp(w, passId, waitingPassApp(w.tx, passId));
+      writeCopy(w, passId, { state: PassCopyState.PuttingBack });
+    });
     if (!run) return;
     try {
       deps.onboarding.start(read().projectId, OnboardingWhy.Pass, { repair: true });
@@ -424,13 +480,58 @@ export async function preparePassCopy(
 
   if (state === PassCopyState.Starting) {
     set({ state: PassCopyState.Starting, problem: null, tail: null, wait: null });
-    const gate = workItOutGate(deps.onboarding, getProject(db, read().projectId));
-    if (gate.kind === 'wait') waitForWorkItOut(gate.run);
-    else {
-      // Written before the start, so a restart knows which file this copy's app runs from.
-      set({ ranDraft: gate.kind === 'draft' });
-      deps.apps.useDraft(passId, gate.kind === 'draft' ? gate.file : null);
-      if (gate.kind === 'no_app') state = PassCopyState.PuttingBack;
+    const saved = getProject(db, read().projectId);
+    const recorded = readPassApp(db, passId);
+    let effective: ProjectDto | null = null;
+    let terminalNoApp = false;
+    if (recorded?.state === 'resolved') {
+      effective = passAppProject(db, passId, saved);
+      terminalNoApp = effective.appUrl === null && copyStartCommand(effective) === null;
+    } else {
+      const gate = workItOutGate(deps.onboarding, saved);
+      if (gate.kind === 'wait') waitForWorkItOut(gate.run);
+      else {
+        const resolvedEffective =
+          gate.kind === 'draft' ? withDraftFile(saved, gate.file, gate.profile) : saved;
+        effective = resolvedEffective;
+        terminalNoApp = gate.kind === 'no_app';
+        // The app choice and its cleanup are pinned together before either has side effects.
+        ctx.state.write((w) => {
+          writePassApp(
+            w,
+            passId,
+            resolvedPassApp(w.tx, passId, resolvedEffective, gate.kind === 'draft'),
+          );
+          writeCopy(w, passId, {
+            ranDraft: gate.kind === 'draft',
+            teardownCommand: resolvedEffective.copyTeardownCommand,
+            teardownSha: getPass(w.tx, passId).startSha,
+          });
+        });
+      }
+    }
+    if (effective !== null) {
+      waits.forWorkItOut = false;
+      // The app runtime already enforces the project's loopback switch. Surface its existing actionable
+      // wait before any setup or start, including a file-only copy command with no folder app address.
+      if (
+        !effective.sandboxLoopback &&
+        (effective.appUrl !== null || copyStartCommand(effective) !== null)
+      ) {
+        set({
+          state: PassCopyState.NeedsLocalhost,
+          problem: null,
+          tail: null,
+          wait: {
+            kind: PassCopyWaitKind.Localhost,
+            since: ctx.clock.now().toISOString(),
+            ask: null,
+          },
+        });
+        ctx.logger.info({ passId }, 'pass copy waits for Allow localhost');
+        return;
+      }
+      if (terminalNoApp) state = PassCopyState.PuttingBack;
       else {
         const up = await deps.apps.ensure(passId, signal, answer);
         if (!live()) return;
@@ -464,7 +565,7 @@ export async function preparePassCopy(
       // A Discard that came meanwhile stops the put-back: what it applied stays with the task.
       if (!live()) return;
       if (getTaskKeptWork(db, task.id) === null) continue;
-      // The pass is open either way, so a put-back that fails is logged, not thrown.
+      // Conflicts are reported by putBack. An interrupted restore must finish before the first turn.
       try {
         const put = await ctx.putBack({ repo: folder, taskId: task.id });
         ctx.logger.info(
@@ -476,6 +577,14 @@ export async function preparePassCopy(
           { passId, taskId: task.id, err: errorText(error) },
           'saved work not put back',
         );
+        if (!live()) return;
+        fail(
+          PassCopyStep.PutBack,
+          `10db couldn't restore saved work for “${task.title}”. Try Again to restore it in this copy.`,
+          [],
+          loginOutputTail(errorText(error)),
+        );
+        return;
       }
     }
     if (!live()) return;
@@ -523,14 +632,29 @@ export async function pickUpPassCopy(
   const project = getProject(db, getPass(db, passId).projectId);
   const gate = workItOutGate(deps.onboarding, project);
   if (gate.kind === 'wait') return;
-  deps.apps.useDraft(passId, gate.kind === 'draft' ? gate.file : null);
+  const effective =
+    gate.kind === 'draft' ? withDraftFile(project, gate.file, gate.profile) : project;
   const nothingToCheck = gate.kind === 'no_app' && project.appUrl === null;
   // One write, so a restart finds the wait still there or knows which file the copy runs from.
   ctx.state.write((w) => {
+    writePassApp(w, passId, resolvedPassApp(w.tx, passId, effective, gate.kind === 'draft'));
     writeCopy(w, passId, {
       wait: null,
       ranDraft: gate.kind === 'draft',
-      ...(nothingToCheck ? {} : { verdict: null }),
+      teardownCommand: effective.copyTeardownCommand,
+      teardownSha: getPass(w.tx, passId).startSha,
+      verdict: nothingToCheck
+        ? {
+            failed: null,
+            problem: null,
+            exitCode: null,
+            tail: '',
+            route: null,
+            elapsedMs: 0,
+            sha: getPass(w.tx, passId).startSha,
+            at: ctx.clock.now().toISOString(),
+          }
+        : null,
     });
   });
   if (nothingToCheck) return;
@@ -610,20 +734,40 @@ export interface PassCopyRuns {
 
 export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): PassCopyRuns {
   const running = new Map<PassId, { controller: AbortController; done: Promise<void> }>();
-  /** A run that threw leaves its copy `failed` at the step it was on, so Try Again is offered. */
+  /** After Ready, a failed check leaves page edits available. Earlier failures resume their step. */
   const failRun = (passId: PassId, error: unknown): void => {
     try {
       const pass = getPass(ctx.state.db, passId);
       if (pass.state !== PassState.Open) return;
       const at = pass.copy.state;
+      if (at === PassCopyState.Ready) {
+        ctx.state.write((w) => {
+          writeCopy(w, passId, {
+            verdict: {
+              failed: VerifyStep.AppStart,
+              problem: maskedProse(`The check stopped: ${errorText(error)}`),
+              exitCode: null,
+              tail: '',
+              route: null,
+              elapsedMs: 0,
+              sha: null,
+              at: ctx.clock.now().toISOString(),
+            },
+            wait: null,
+          });
+        });
+        return;
+      }
       const step =
         at === PassCopyState.Making
           ? PassCopyStep.Cut
           : at === PassCopyState.SettingUp
             ? PassCopyStep.Setup
-            : at === PassCopyState.Starting || at === PassCopyState.PuttingBack
-              ? PassCopyStep.App
-              : null;
+            : at === PassCopyState.PuttingBack
+              ? PassCopyStep.PutBack
+              : at === PassCopyState.Starting
+                ? PassCopyStep.App
+                : null;
       if (step === null) return;
       ctx.state.write((w) => {
         writeCopy(w, passId, {
@@ -685,28 +829,7 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
         })
         .catch((error: unknown) => {
           ctx.logger.error({ passId, err: errorText(error) }, 'pass copy answer failed');
-          try {
-            ctx.state.write((w) => {
-              writeCopy(w, passId, {
-                verdict: {
-                  failed: VerifyStep.Picture,
-                  problem: maskedProse(`The check stopped: ${errorText(error)}`),
-                  exitCode: null,
-                  tail: '',
-                  route: null,
-                  elapsedMs: 0,
-                  sha: null,
-                  at: ctx.clock.now().toISOString(),
-                },
-                wait: null,
-              });
-            });
-          } catch (writeError) {
-            ctx.logger.error(
-              { passId, err: errorText(writeError) },
-              'pass copy failure not recorded',
-            );
-          }
+          failRun(passId, error);
         });
     },
     stop,
@@ -733,20 +856,12 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
  */
 export function resumeReadyPasses(
   db: DbReader,
-  deps: {
-    readonly apps: Pick<PassApps, 'useDraft'>;
-    readonly runs: Pick<PassCopyRuns, 'pickUp' | 'verify'>;
-    readonly onboarding: Pick<PassOnboarding, 'passDraft'>;
-  },
+  runs: Pick<PassCopyRuns, 'pickUp' | 'verify'>,
 ): void {
   for (const pass of listLivePasses(db)) {
     if (pass.copy.state !== PassCopyState.Ready) continue;
-    if (pass.copy.wait?.kind === PassCopyWaitKind.WorkItOut) {
-      deps.runs.pickUp(pass.id);
-      continue;
-    }
-    giveDraftBack(db, deps.apps, deps.onboarding, pass);
-    deps.runs.verify(pass.id);
+    if (pass.copy.wait?.kind === PassCopyWaitKind.WorkItOut) runs.pickUp(pass.id);
+    else runs.verify(pass.id);
   }
 }
 
@@ -773,12 +888,49 @@ export function retryPassCopy(
     return;
   }
   if (runs.active(passId)) throw new ConflictError("This pass's copy is being checked");
+  const unsafeConfiguration = (() => {
+    try {
+      return (
+        readPassApp(ctx.state.db, passId) === null &&
+        passCopyFacts(ctx.state.db, passId).ranDraft === true
+      );
+    } catch {
+      return true;
+    }
+  })();
+  // A legacy or damaged pin cannot be checked safely. Try Again explicitly replaces it, while the waiting
+  // record retains every cleanup obligation that can still be proved to belong to this copy.
+  if (state === PassCopyState.Ready && unsafeConfiguration) {
+    ctx.state.write((w) => {
+      writePassApp(w, passId, waitingPassApp(w.tx, passId));
+      writeCopy(w, passId, {
+        verdict: null,
+        wait: { kind: PassCopyWaitKind.WorkItOut, since: ctx.clock.now().toISOString(), ask: null },
+        problem: null,
+        tail: null,
+      });
+    });
+    runs.pickUp(passId);
+    return;
+  }
   // A copy whose app waits on Work It Out has no setup session to run: 10db's own run goes again.
   if (state === PassCopyState.Ready && wait?.kind === PassCopyWaitKind.WorkItOut) {
     runs.workItOut(passId);
     return;
   }
   if (state === PassCopyState.Ready && (verdict?.failed != null || wait?.ask != null)) {
+    // Only an explicit retry of a failed sign-in adopts the builder's corrected login setting.
+    if (answer === undefined && verdict?.failed != null && failsSignIn(verdict.failed)) {
+      ctx.state.write((w) => {
+        const record = readPassApp(w.tx, passId);
+        if (record?.state !== 'resolved') return;
+        const { devLoginCommand } = settingsOf(getProject(w.tx, pass.projectId));
+        writePassApp(w, passId, {
+          ...record,
+          settings: { ...record.settings, devLoginCommand },
+        });
+      });
+    }
     runs.verify(passId, answer);
     return;
   }
@@ -795,13 +947,22 @@ export function retryPassCopy(
   // again; so does one that failed at a setup session of an earlier release, whose app now waits on
   // Work It Out instead.
   const again =
-    waiting ||
-    pass.copy.failedStep === PassCopyStep.App ||
-    pass.copy.failedStep === PassCopyStep.SetupAction ||
-    pass.copy.failedStep === PassCopyStep.Setup
-      ? PassCopyState.Starting
-      : PassCopyState.Making;
+    pass.copy.failedStep === PassCopyStep.PutBack
+      ? PassCopyState.PuttingBack
+      : waiting ||
+          pass.copy.failedStep === PassCopyStep.App ||
+          pass.copy.failedStep === PassCopyStep.SetupAction ||
+          pass.copy.failedStep === PassCopyStep.Setup
+        ? PassCopyState.Starting
+        : PassCopyState.Making;
   ctx.state.write((w) => {
+    if (
+      state === PassCopyState.Failed &&
+      (pass.copy.failedStep === PassCopyStep.App ||
+        pass.copy.failedStep === PassCopyStep.SetupAction ||
+        pass.copy.failedStep === PassCopyStep.Setup)
+    )
+      writePassApp(w, passId, waitingPassApp(w.tx, passId));
     writeCopy(w, passId, {
       state: again,
       failedStep: null,

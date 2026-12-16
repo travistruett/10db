@@ -155,7 +155,7 @@ export function setupPatch(
   const next = leftOutAfter(setup, leftOut, [...untickedPages, ...held]);
   if (next.length !== leftOut.length || next.some((name) => !leftOut.includes(name)))
     patch.leftOutPages = next;
-  return Object.keys(patch).length === 0 ? null : patch;
+  return Object.keys(patch).length === 0 ? null : { ...patch, workbenchRevision: setup.revision };
 }
 
 const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
@@ -203,10 +203,14 @@ export function addPagesPatch(
     ...current.filter((area) => !added.some((page) => page.name === area.name)),
     ...added.map((area) => ({ ...area, globs: [...area.globs] })),
   ];
-  return areasChanged(areas, current) ? { areas } : null;
+  return areasChanged(areas, current) ? { areas, workbenchRevision: setup.revision } : null;
 }
 
 /** The `PATCH` that leaves a new page out, so the start page and the setup stop offering it. */
-export function dismissPagePatch(leftOut: readonly string[], name: string): ProjectPatch {
-  return { leftOutPages: leftOut.includes(name) ? [...leftOut] : [...leftOut, name] };
+export function dismissPagePatch(setup: WorkbenchSetupDto, name: string): ProjectPatch {
+  const leftOut = setup.current.leftOutPages;
+  return {
+    workbenchRevision: setup.revision,
+    leftOutPages: leftOut.includes(name) ? [...leftOut] : [...leftOut, name],
+  };
 }

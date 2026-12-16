@@ -1,23 +1,11 @@
 import { OnboardingRowState, OnboardingState, type OnboardingRunDto } from '@10db/contracts';
 import { Button, Group, Loader, Paper, Stack, Text, Title } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
-import {
-  isRunning,
-  useAppStatuses,
-  useOnboarding,
-  useOnboardingActions,
-} from '../../daemon/onboarding-queries';
+import { isRunning, useOnboarding, useOnboardingActions } from '../../daemon/onboarding-queries';
 import { elapsedWords } from '../onboarding/elapsed-words';
 import { Mark, summaryOf } from '../onboarding/rows';
-import { appNeedsSetup } from '../onboarding/work-it-out-line';
 import { stoppedAt } from '../onboarding/stopped-at';
 import type { ProjectViewDto } from '@10db/contracts';
-
-/** Whether a project's app still needs setting up, read live: false until the statuses are read. */
-export function useAppNeedsSetup(project: ProjectViewDto): boolean {
-  const status = useAppStatuses().data?.find((s) => s.projectId === project.id);
-  return status !== undefined && appNeedsSetup(status);
-}
 
 /** The step that works now, else the last one that did. */
 function currentRow(run: OnboardingRunDto) {
@@ -32,19 +20,10 @@ function currentRow(run: OnboardingRunDto) {
  * The start page's card for an app that isn't set up: what Set Up the App does, then, while it runs, the step it is
  * on, or, once it failed, what failed. It goes away when the app is proved, and Start Pass enables.
  */
-export function SetupCard({
-  project,
-  open,
-}: {
-  readonly project: ProjectViewDto;
-  /** Whether the checklist is open above the page, which then says it all. */
-  readonly open: boolean;
-}) {
+export function SetupCard({ project }: { readonly project: ProjectViewDto }) {
   const navigate = useNavigate();
-  const needs = useAppNeedsSetup(project);
   const run = useOnboarding(project.id).data ?? null;
   const actions = useOnboardingActions(project.id);
-  if (!needs || open) return null;
   const showChecklist = () => {
     void navigate({
       to: '/workbench',

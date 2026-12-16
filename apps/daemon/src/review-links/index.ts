@@ -3,5 +3,5 @@ export { createControlClient } from './control-client';
 export { createMailbox } from './mailbox';
 export { createReviewLinks, type ReviewLinks } from './links';
 export { createRouterSettings } from './router-settings';
-export { applyFeedbackAnswer, raiseFeedbackCard } from './feedback-card';
+export { applyFeedbackAnswer, feedbackForMessage, raiseFeedbackCard } from './feedback-card';
 export { createReviewCrops } from './crops';

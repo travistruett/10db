@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { InvalidError } from './errors';
 import { ConversationFileId, InboxItemId, TaskId } from './ids';
+import { ReviewNoteId } from './review';
 import { SecondOpinionBody } from './second-opinion';
 import { ToolCallView } from './tool-call-view';
 
@@ -126,6 +127,8 @@ export const ConversationItemBody = {
   message: z.object({
     text: z.string(),
     mentions: z.array(z.string()).optional(),
+    /** The review notes accepted with this page message, kept with the message across restarts. */
+    reviewNoteIds: z.array(ReviewNoteId).optional(),
     /**
      * The conversation's dropped files this message was sent with. The text names none of their paths: delivery
      * adds each file's path to what the agent is sent.

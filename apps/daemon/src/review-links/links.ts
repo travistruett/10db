@@ -8,6 +8,8 @@ import {
   ReviewLabel,
   ReviewLinkExpiry,
   ReviewLinkState,
+  reviewFragment,
+  readReviewFragment,
   reviewShellOrigin,
   ShareRefusalCode,
   UpstreamError,
@@ -32,7 +34,6 @@ import {
 import {
   closeReviewNotes,
   endReviewLink,
-  getAccount,
   getPerson,
   getProject,
   getReviewLink,
@@ -192,17 +193,6 @@ function capReached(): ConflictError {
   return new ConflictError(
     `${String(LINK_CAP)} review links are live on this Mac already. Revoke one, then share again.`,
   );
-}
-
-/** The builder's name as the reviewer sees it: the project's account's payer, else its label. */
-function builderName(state: StateStore, project: ProjectDto): string {
-  try {
-    const account = getAccount(state.db, project.accountId);
-    const name = (account.payer.trim() || account.label.trim()).slice(0, 80);
-    return name === '' ? 'The builder' : name;
-  } catch {
-    return 'The builder';
-  }
 }
 
 export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
@@ -874,7 +864,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         secretHash: secret.hash,
         password,
         expiresAt,
-        names: { builder: builderName(state, project), reviewer: body.name },
+        names: { builder: 'The builder', reviewer: body.name },
       });
       // The router's answer is used only once it is this install's, under this install's domain.
       const label = ReviewLabel.safeParse(made.label);
@@ -886,7 +876,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         if (label.success) await abandon(current, label.data);
         throw new UpstreamError("The router answered with a link that isn't this Mac's.");
       }
-      const url = `${reviewShellOrigin(current.address, made.hostname)}/#${secret.secret}`;
+      const url = `${reviewShellOrigin(current.address, made.hostname)}/${reviewFragment(secret.secret)}`;
       let stored: ReviewLinkRow;
       try {
         stored = state.write((ctx) => {
@@ -908,6 +898,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
             secretHash: secret.hash,
             passwordSet: password !== null,
             commands: {
+              readySelector: project.readySelector,
               build: project.guestBuildCommand ?? '',
               start: project.guestStartCommand ?? '',
               teardown: project.guestTeardownCommand,
@@ -948,9 +939,10 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       return toReviewLinkDto(state.db, link);
     },
     notes(id) {
-      if (row(id) === null) throw new NotFoundError('review link', id);
+      const link = row(id);
+      if (link === null) throw new NotFoundError('review link', id);
       return listReviewNotes(state.db, id)
-        .map(toReviewNoteDto)
+        .map((note) => toReviewNoteDto(note, link.route))
         .sort((a, b) => Number(a.closed) - Number(b.closed));
     },
     notesSent(id, body) {
@@ -967,9 +959,16 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     },
     shareCheck(taskId) {
       const judged = judge(taskId);
+      // The last available slot may itself be building. The cap only refuses a new share.
       const task = getTask(state.db, taskId);
+      const passId = passHoldingTask(state.db, task)?.id;
       const building = listReviewLinks(state.db, task.projectId)
-        .filter((l) => l.taskId === taskId && l.state === ReviewLinkState.Creating)
+        .filter(
+          (link) =>
+            link.taskId === taskId &&
+            link.passId === passId &&
+            link.state === ReviewLinkState.Creating,
+        )
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       return {
         refusal: 'refusal' in judged ? judged.refusal : null,
@@ -980,7 +979,10 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       const link = row(id);
       if (link === null) throw new NotFoundError('review link', id);
       if (settled(link) || link.url === null) throw ended();
-      return { url: link.url };
+      // Normalize a stored pre-upgrade address on copy. This neither replaces it nor rotates sessions.
+      const url = new URL(link.url);
+      url.hash = reviewFragment(readReviewFragment(url.hash));
+      return { url: url.href };
     },
     newLink(id) {
       return change(
@@ -993,7 +995,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           return setReviewLinkSecret(ctx, id, {
             secretHash: secret.hash,
             epoch: link.epoch + 1,
-            url: `${reviewShellOrigin(current.address, link.hostname)}/#${secret.secret}`,
+            url: `${reviewShellOrigin(current.address, link.hostname)}/${reviewFragment(secret.secret)}`,
           });
         },
         (link) => ({ epoch: link.epoch, secretHash: link.secretHash }),

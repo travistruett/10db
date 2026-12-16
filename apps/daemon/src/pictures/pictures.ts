@@ -35,6 +35,7 @@ import {
   Provider,
   ScreenTheme,
   SignInCheckState,
+  passVerdictBlocksEveryRoute,
   VerifyStep,
   VerifyThrough,
   AppTargetKind,
@@ -78,6 +79,7 @@ import {
   type TaskPreviewOpenDto,
 } from '@10db/contracts';
 import { HARNESS_TRAITS } from '../environment';
+import { passAppProject } from '../project-file';
 import { pictureSignInFoldKey, signInSetupTaskOf, startSignInRepair } from '../inbox';
 import {
   findOpenByFoldKey,
@@ -934,7 +936,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
       );
     };
     const row = getTaskPageReport(db, reportId);
-    const project = getProject(db, request.projectId);
+    const savedProject = getProject(db, request.projectId);
+    const project =
+      request.passId === null ? savedProject : passAppProject(db, request.passId, savedProject);
     const task = getTask(db, request.taskId);
     if (row.story === null || row.storyAt === null) {
       fail('the story was taken away');
@@ -1025,7 +1029,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
       // Only a waiter still waiting: a drop or a stop may have ended it.
       if (replayWaiters.delete(request)) waiter.end(result);
     };
-    const project = getProject(db, request.projectId);
+    const savedProject = getProject(db, request.projectId);
+    const project =
+      request.passId === null ? savedProject : passAppProject(db, request.passId, savedProject);
     const task = getTask(db, request.taskId);
     const port = await awaitPort(signal);
     if (port === null || aborted()) return;
@@ -1202,7 +1208,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const task = getTask(db, row.taskId);
     const project = getProject(db, task.projectId);
     const no = (why: string): StoryAnswer => notRehearsed(row.route, why);
-    if (project.appUrl === null) return no('the project has no app address');
+    const passId = passOfTask(db, task.id);
+    if (atPictureSite(project, passId).appUrl === null) return no('the project has no app address');
     if (queue.browser === 'refused' || queue.closed) return no('the browser is not available');
     if (inLocalCopy(task))
       return no('the task works in a local copy; the story is replayed when the copy ships');
@@ -1210,7 +1217,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const request: CaptureRequest = {
       kind: StoryRun.Rehearsal,
       projectId: project.id,
-      passId: passOfTask(db, task.id),
+      passId,
       taskId: task.id,
       turnId: row.turnId,
       reportId,
@@ -1583,10 +1590,18 @@ export function startPictures(deps: PicturesDeps): Pictures {
     return tasks.some((t) => wroteBefore(activityOf(t.id, until, batchId), until));
   }
 
+  /** Use the actual target address for route selection as well as for capture. */
+  function atPictureSite(project: ProjectDto, passId: PassId | null): ProjectDto {
+    return passId === null
+      ? project
+      : { ...project, appUrl: copyOfPass(db, passId)?.appUrl ?? null };
+  }
+
   /** Asks a before for the task when it takes pictures, has none, and has started nothing. */
   function askBefore(task: TaskDto, passId: PassId | null): void {
-    const project = getProject(db, task.projectId);
-    if (project.appUrl === null || pictureRoutes(project, task).length === 0) return;
+    const project = atPictureSite(getProject(db, task.projectId), passId);
+    if (pictureRoutes(project, task).length === 0) return;
+    if (passId !== null && preparedAt === null) prepareBrowser();
     if (hasTaskScreen(db, task.id, ScreenKind.Before)) return;
     const facts = beforeFactsOf(task, passId);
     if (!beforeAllowed(facts)) {
@@ -1659,7 +1674,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   }
 
   function askAfter(task: TaskDto, passId: PassId | null): void {
-    const project = getProject(db, task.projectId);
+    const project = atPictureSite(getProject(db, task.projectId), passId);
     const reported = reportedFor(ScreenKind.After, task, null, passId !== null);
     // Outside a pass the after follows the change, and the capture reads the changed files: a task that
     // names no page is asked too, since its change may fall in one.
@@ -2010,7 +2025,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const aborted = (): boolean => signal.aborted;
     // A pass whose app's check is blocked takes no pictures: they come back once a check passes.
     const blocked = passId === null ? null : (findPass(db, passId)?.copy.verdict ?? null);
-    if (blocked !== null && blocked.failed !== null)
+    if (blocked !== null && passVerdictBlocksEveryRoute(blocked))
       return { ok: false, why: `Pictures blocked: ${verdictSentence(blocked)}`, warn: false };
     const site = await resolveSite(kind, task.id, passId, project, port, signal);
     if (aborted()) return stopped;
@@ -2027,7 +2042,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     let storageState = readStorageState(deps.dataDir, project.id, site.copy?.copyId ?? null);
     // A login only a copy runs signs nothing in at the folder's app.
     const login =
-      site.copy === null ? folderCommand(project.devLoginCommand) : project.devLoginCommand;
+      site.copy === null ? folderCommand(project.devLoginCommand) : copySignInCommand(project);
     if (storageState === null && login !== null) {
       if (!siteStands(site, project.id, port, task.id, passId))
         return { ok: false, why: 'the app address changed', warn: false };
@@ -2047,7 +2062,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const request = asked;
     // Read as a call: an await may abort it between two reads.
     const stopped = (): boolean => signal.aborted;
-    const project = getProject(db, request.projectId);
+    const savedProject = getProject(db, request.projectId);
+    const project =
+      request.passId === null ? savedProject : passAppProject(db, request.passId, savedProject);
     const task = getTask(db, request.taskId);
     if (request.kind === ScreenKind.After) {
       if (!afterWindow.has(task.id)) afterWindow.set(task.id, deps.state.now());
@@ -2091,7 +2108,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
         ? await readChanged(task.id).catch(() => null)
         : undefined;
     if (stopped()) return 0;
-    const targets = pictureRoutes(project, task, reportedRoutes, changed);
+    const targets = pictureRoutes(
+      atPictureSite(project, request.passId),
+      task,
+      reportedRoutes,
+      changed,
+    );
     if (targets.length === 0) {
       const why =
         changed === undefined
@@ -2809,7 +2831,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (verdict === null) return;
     const seen = passVerdicts.get(pass.id);
     if (seen?.at === verdict.at) return;
-    const blocked = verdict.failed !== null;
+    const blocked = passVerdictBlocksEveryRoute(verdict);
     passVerdicts.set(pass.id, { at: verdict.at, blocked });
     if (pass.state !== PassState.Open) return;
     if (seen?.blocked === true && !blocked) askAgain(pass.id);
@@ -2820,7 +2842,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           'a copy sign-in not recorded',
         );
       });
-    } else if (verdict.failed === null) {
+    } else if (!blocked) {
       try {
         deps.signInReporter.succeeded(pass.projectId, SignInWhere.Copy);
       } catch (error) {
@@ -2893,9 +2915,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     )
       return;
     const task = getTask(db, taskId);
-    const project = getProject(db, task.projectId);
-    if (project.appUrl === null) return;
-    ask({ kind: ScreenKind.Turn, projectId: project.id, passId, taskId, turnId });
+    if (copyOfPass(db, passId) === null) return;
+    ask({ kind: ScreenKind.Turn, projectId: task.projectId, passId, taskId, turnId });
   }
 
   function onProjectChanged(projectId: ProjectId): void {
@@ -3115,7 +3136,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   async function shootNow(input: ShootNowInput): Promise<ShotsNow> {
     whileRunning();
-    const project = getProject(db, input.projectId);
+    const savedProject = getProject(db, input.projectId);
+    const passId =
+      input.taskId === undefined || input.appUrl !== undefined
+        ? null
+        : passOfTask(db, input.taskId);
+    const project = passId === null ? savedProject : passAppProject(db, passId, savedProject);
     const { viewport, theme } = firstOfMatrix(project);
     const none = (reason: string): ShotsNow => ({
       viewport,
@@ -3132,9 +3158,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
         reason: 'the route has a parameter, so there is no page to load',
       }));
     if (routes.length === 0) return { viewport, theme, shots: [], missing: unloadable };
-    if (project.appUrl === null) return none('the project has no app address');
+    if (passId === null && project.appUrl === null) return none('the project has no app address');
     const port = listenPort ?? (await deps.daemonPort);
-    if (shootableAddress(project.id, port) === null)
+    if (passId === null && shootableAddress(project.id, port) === null)
       return none("the app address is 10db's own port");
     const abort = new AbortController();
     nowRuns.add(abort);
@@ -3148,7 +3174,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           ? await resolveSite(
               ScreenKind.After,
               input.taskId ?? null,
-              input.taskId === undefined ? null : passOfTask(db, input.taskId),
+              passId,
               project,
               port,
               abort.signal,
@@ -3159,6 +3185,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           site.miss === SiteMiss.Memory ? site.miss : "the separate copy's own app did not come up",
         );
       const { appUrl } = site;
+      if (onDaemon(appUrl, port)) return none("the app address is 10db's own port");
       // The preview 10db holds up serves the shared folder; a copy's app is the copy command's own.
       const holdApp = site.copy === null && given === undefined ? deps.holdApp : undefined;
       const started =
@@ -3595,10 +3622,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
         readonly copy: TaskCopy | null;
         readonly site: PictureSite | undefined;
       } {
-    const project = getProject(db, projectId);
+    const savedProject = getProject(db, projectId);
     // A live pass works in its own copy, so the Preview window signs in there; Your folder's app is
     // the shared one.
     const open = findOpenPass(db, projectId);
+    const project = open === undefined ? savedProject : passAppProject(db, open.id, savedProject);
     const copy = open === undefined ? null : copyOfPass(db, open.id);
     // A pass with a copy that is not up yet has no app to sign in to: Your folder's is not its own.
     if (open !== undefined && copy === null && passCopyFacts(db, open.id).copyId !== null)
@@ -3925,7 +3953,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     },
     outlook(taskId) {
       const task = getTask(db, taskId);
-      const project = getProject(db, task.projectId);
+      const project = atPictureSite(getProject(db, task.projectId), passOfTask(db, task.id));
       if (project.appUrl === null)
         return {
           kind: 'none',

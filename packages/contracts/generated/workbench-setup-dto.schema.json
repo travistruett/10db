@@ -2,6 +2,71 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
+    "revision": {
+      "type": "string",
+      "pattern": "^[a-f\\d]{64}$"
+    },
+    "current": {
+      "type": "object",
+      "properties": {
+        "areas": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "globs": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "catchAll": {
+                "type": "boolean"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "page",
+                  "shared"
+                ]
+              },
+              "route": {
+                "type": "string",
+                "maxLength": 500,
+                "format": "starts_with",
+                "pattern": "^\\/.*"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "name",
+              "globs"
+            ]
+          }
+        },
+        "leftOutPages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        }
+      },
+      "required": [
+        "areas",
+        "leftOutPages"
+      ]
+    },
     "areas": {
       "type": "object",
       "properties": {
@@ -433,6 +498,8 @@
     }
   },
   "required": [
+    "revision",
+    "current",
     "areas",
     "settings"
   ]

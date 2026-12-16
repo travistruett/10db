@@ -1,7 +1,9 @@
 import { ReviewLinkState, type ReviewLinkId } from '@10db/contracts';
-import { Loader, Modal, Stack, Text } from '@mantine/core';
-import { useState } from 'react';
-import { useReviewLink, useShareCheck } from '../../daemon/review-link-queries';
+import { Button, Group, Loader, Modal, Stack, Text } from '@mantine/core';
+import { useState, type ReactNode } from 'react';
+import { useReviewLink, useReviewLinks, useShareCheck } from '../../daemon/review-link-queries';
+import { useNow } from '../../shell/relative';
+import { snapshotLabel } from './review-snapshot';
 import { WaysToLimitModal } from '../settings/ways-to-limit-modal';
 import { ShareForm, type ShareTarget } from './share-form';
 import { ShareBuilding, ShareGone, ShareReady } from './share-progress';
@@ -31,6 +33,18 @@ export function ShareForReview({
   const [limits, setLimits] = useState<{ readonly reviewer: string | null } | null>(null);
   const found = useReviewLink(followed);
   const link = followed === null ? null : (found.data ?? null);
+  const form = (
+    <ShareForm
+      target={target}
+      check={check.data ?? null}
+      checkError={check.isError ? check.error.message : null}
+      onMade={setOwn}
+      onWaysToLimit={(reviewer) => {
+        setLimits({ reviewer });
+      }}
+      onClose={onClose}
+    />
+  );
   return (
     <>
       <Modal
@@ -42,17 +56,10 @@ export function ShareForReview({
         centered
       >
         <Stack gap="md">
-          {followed === null ? (
-            <ShareForm
-              target={target}
-              check={check.data ?? null}
-              checkError={check.isError ? check.error.message : null}
-              onMade={setOwn}
-              onWaysToLimit={(reviewer) => {
-                setLimits({ reviewer });
-              }}
-              onClose={onClose}
-            />
+          {followed === null && own === null ? (
+            <SnapshotChooser target={target} onChoose={setOwn} form={form} />
+          ) : followed === null ? (
+            form
           ) : link === null ? (
             found.isError ? (
               <Text size="sm" c="red">
@@ -70,7 +77,17 @@ export function ShareForReview({
               }}
             />
           ) : link.state === ReviewLinkState.Ready ? (
-            <ShareReady link={link} onDone={onClose} />
+            <ShareReady
+              link={link}
+              onDone={onClose}
+              onBack={
+                own !== null && building === null
+                  ? () => {
+                      setOwn(null);
+                    }
+                  : null
+              }
+            />
           ) : (
             <ShareGone link={link} onDone={onClose} />
           )}
@@ -83,6 +100,70 @@ export function ShareForReview({
           setLimits(null);
         }}
       />
+    </>
+  );
+}
+
+/** Remote copy never chooses a recipient or assumes the latest edits were included. */
+function SnapshotChooser({
+  target,
+  onChoose,
+  form,
+}: {
+  readonly target: ShareTarget;
+  readonly onChoose: (id: ReviewLinkId | 'form') => void;
+  readonly form: ReactNode;
+}) {
+  const links = useReviewLinks();
+  const now = useNow();
+  const snapshots = (links.data ?? [])
+    .filter(
+      (link) =>
+        link.projectId === target.projectId &&
+        link.passId === target.passId &&
+        link.taskId === target.taskId &&
+        link.state === ReviewLinkState.Ready &&
+        link.liveGeneration !== null &&
+        Date.parse(link.expiresAt) > now,
+    )
+    .reverse();
+
+  if (links.isPending) return <Loader size="sm" />;
+  if (snapshots.length === 0) return form;
+  return (
+    <>
+      <Text size="sm">Choose a snapshot of {target.pageLabel} or share your latest changes.</Text>
+      {snapshots.map((snapshot) => (
+        <Group key={snapshot.id} justify="space-between" wrap="nowrap">
+          <Stack gap={2} miw={0} style={{ overflowWrap: 'anywhere' }}>
+            <Text size="sm" fw={500}>
+              {snapshot.name} · {snapshot.route}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {snapshotLabel(snapshot)}
+            </Text>
+          </Stack>
+          <Button
+            variant="default"
+            size="xs"
+            style={{ flexShrink: 0 }}
+            onClick={() => {
+              onChoose(snapshot.id);
+            }}
+          >
+            View link
+          </Button>
+        </Group>
+      ))}
+      <Group justify="flex-end">
+        <Button
+          onClick={() => {
+            onChoose('form');
+          }}
+        >
+          New snapshot
+        </Button>
+      </Group>
     </>
   );
 }

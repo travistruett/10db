@@ -2,13 +2,14 @@ import {
   OnboardingState,
   type OnboardingRunDto,
   type OnboardingWhy,
+  type CopyProfile,
   type ProjectFileActions,
   type ProjectId,
 } from '@10db/contracts';
 
 /** What a pass reads of the project's onboarding run: the part of `Onboarding` a copy needs. */
 export interface PassOnboarding {
-  get(projectId: ProjectId): OnboardingRunDto | null;
+  get(projectId: ProjectId): Pick<OnboardingRunDto, 'state' | 'profile'> | null;
   start(
     projectId: ProjectId,
     why: OnboardingWhy,
@@ -24,7 +25,11 @@ export type WorkItOutGate =
   /** The project's app is worked out (or served as before): the copy starts it as usual. */
   | { readonly kind: 'start' }
   /** A proved draft that changes only 10db.json: the copy runs it in place of the file until the pass ends. */
-  | { readonly kind: 'draft'; readonly file: ProjectFileActions }
+  | {
+      readonly kind: 'draft';
+      readonly file: ProjectFileActions;
+      readonly profile: CopyProfile | null;
+    }
   /** The run found nothing to serve, and the builder has named no start command since: the pass opens with no app. */
   | { readonly kind: 'no_app' }
   /**
@@ -41,22 +46,27 @@ export type WorkItOutGate =
  */
 export function workItOutGate(
   onboarding: Pick<PassOnboarding, 'isWorkedOut' | 'passDraft'> & {
-    get(projectId: ProjectId): Pick<OnboardingRunDto, 'state'> | null;
+    get(projectId: ProjectId): Pick<OnboardingRunDto, 'state' | 'profile'> | null;
   },
   project: {
     readonly id: ProjectId;
-    readonly repoFile?: { readonly problem: string | null } | null | undefined;
+    readonly repoFile?:
+      | { readonly problem: string | null; readonly copy: CopyProfile | null }
+      | null
+      | undefined;
     readonly previewCommand: string | null;
     readonly appStartCommand: string | null;
   },
 ): WorkItOutGate {
   const run = onboarding.get(project.id);
   if (run?.state === OnboardingState.NoApp)
-    return project.previewCommand !== null || project.appStartCommand !== null
+    return project.previewCommand !== null ||
+      project.appStartCommand !== null ||
+      (project.repoFile?.problem === null && project.repoFile.copy !== null)
       ? { kind: 'start' }
       : { kind: 'no_app' };
   const draft = onboarding.passDraft(project.id);
-  if (draft !== null) return { kind: 'draft', file: draft };
+  if (draft !== null) return { kind: 'draft', file: draft, profile: run?.profile ?? null };
   const hasFile = project.repoFile != null && project.repoFile.problem === null;
   if (
     !hasFile &&

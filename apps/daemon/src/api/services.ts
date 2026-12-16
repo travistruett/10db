@@ -301,6 +301,7 @@ import type {
   ReleaseDependentsInput,
   ConversationFileId,
   TaskId,
+  ReviewNoteId,
   PersonId,
   QuestionRouteDto,
   SendInput,
@@ -831,7 +832,7 @@ export interface ApiServices extends PlanRecordServices {
       readonly text: string;
       readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
     },
-    opts?: { readonly redo?: boolean },
+    opts?: { readonly redo?: boolean; readonly reviewNoteIds?: readonly ReviewNoteId[] },
   ): Promise<TaskMessageDto>;
   /**
    * Attaches a file to a task, streamed from `body`, and answers its row: the one the task already holds

@@ -19,6 +19,7 @@ import {
 import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
+import { cookieOf } from '../review-preview';
 import { keepScreen, type PageCamera } from '../pictures';
 import { linkServes } from './door-links';
 
@@ -43,14 +44,6 @@ const VIEWPORT_HEIGHT = { min: 320, max: 2400 } as const;
 
 const clamp = (value: number, range: { min: number; max: number }): number =>
   Math.min(range.max, Math.max(range.min, Math.round(value)));
-
-/** A `Set-Cookie` value cut to its `name=value`; null when it has no name. */
-function cookieOf(setCookie: string): { name: string; value: string } | null {
-  const pair = setCookie.split(';')[0] ?? '';
-  const at = pair.indexOf('=');
-  if (at < 1) return null;
-  return { name: pair.slice(0, at).trim(), value: pair.slice(at + 1).trim() };
-}
 
 interface Load {
   readonly linkId: ReviewLinkId;

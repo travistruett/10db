@@ -1,5 +1,14 @@
 # apps/daemon
 
+- The browser lifecycle case also uses the guarded picture browser to reject an HTTP 200 page that renders a missing route. The HTTP pictures case verifies a pass-only address and a healthy sibling page.
+
+- `test/pass-world.ts` joins the People task by default. `people: 'create'` starts it from a page.
+  `people: 'park'` leaves it on the Board for cases needing only Settings in the pass.
+
+- The native CI job sets `TENDB_REVIEW_BROWSER` to the runner's Chrome executable after
+  building its picker. `test/review-links.test.ts` then opens Create's exact URL in a new browser,
+  picks a heading and checks the note in the daemon. The usual Vitest jobs need no browser.
+
 The 10db daemon: the only database writer. It serves the UI over loopback HTTP and WebSocket,
 serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` account, Codex sessions through
 `codex app-server` (`sessions/codex-*.ts`).

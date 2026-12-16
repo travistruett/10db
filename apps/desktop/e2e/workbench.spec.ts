@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { ANSWERER_HEADER, Answerer, AreaDef, WorkbenchSetupDto } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, AreaDef, VerifyStep, WorkbenchSetupDto } from '@10db/contracts';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
@@ -77,6 +77,9 @@ const TaskAreas = z.array(z.looseObject({ title: z.string(), areas: z.array(z.st
 /** Titles only: the list's row for a task done and merged names no areas. */
 const TaskTitles = z.array(z.looseObject({ title: z.string() }));
 const Labelled = z.array(z.looseObject({ id: z.string(), areas: z.array(AreaDef) }));
+const ProjectSettings = z.array(
+  z.looseObject({ id: z.string(), appStartCommand: z.string().nullable() }),
+);
 
 /** Setup's primary button: "Add 3 Pages" while pages are ticked, "Apply" when only settings change. */
 const APPLY = /^(Apply|Add \d+ Pages?)$/;
@@ -342,6 +345,11 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(billing).toBeChecked();
   await scan(page, 480, 'dark', 'setup');
   await scan(page, 1280, 'dark', 'setup');
+  if (SHOTS !== undefined) {
+    const requirements = page.getByRole('region', { name: 'Preview and sharing' });
+    await requirements.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(SHOTS, 'e2e-workbench-setup-prerequisites.png') });
+  }
   await billing.uncheck();
   await expect(
     page.getByRole('checkbox', { name: 'Split server into 4 areas, one per package' }),
@@ -370,12 +378,48 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   ).toEqual(['server-shared', 'auth', 'orders', 'search']);
 
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByRole('link', { name: 'Open Remote Access' })).toBeVisible();
+  // The longest settings link must remain clickable next to the model picker.
+  await page.getByRole('link', { name: 'Set Changed-Files Check' }).click({ trial: true });
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-start.png') });
   // Scan for Pages reads the repository again and shows what it found before anything is saved: Billing,
   // left out above, is offered unticked.
   const findPages = page.getByRole('button', { name: 'Scan for Pages', exact: true });
+  const setupProposal = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && response.url().endsWith('/workbench-setup'),
+  );
   await findPages.click();
   const found = page.getByRole('dialog', { name: 'Pages in workbench' });
   await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).not.toBeChecked();
+  await found.getByRole('checkbox', { name: 'Billing', exact: true }).check();
+  const staleProposal = WorkbenchSetupDto.parse(await (await setupProposal).json());
+  const refreshedProposal = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && response.url().endsWith('/workbench-setup'),
+  );
+  const changedElsewhere = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+    data: { name: 'workbench-from-another-client', appStartCommand: 'make my-other-start' },
+  });
+  expect(changedElsewhere.ok()).toBe(true);
+  const staleApply = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+    data: { workbenchRevision: staleProposal.revision, appStartCommand: 'make up' },
+  });
+  expect(staleApply.status()).toBe(409);
+  const projectRead = await request.get(`${daemonUrl}/projects`, { headers: auth });
+  expect(
+    ProjectSettings.parse(await projectRead.json()).find((project) => project.id === projectId)
+      ?.appStartCommand,
+  ).toBe('make my-other-start');
+  // The project event refreshes the proposal while keeping the builder's still-applicable tick.
+  expect((await refreshedProposal).ok()).toBe(true);
+  await expect(
+    page.getByRole('dialog', { name: 'Pages in workbench-from-another-client' }),
+  ).toBeVisible();
+  await expect(found.getByRole('button', { name: APPLY })).toBeEnabled();
+  await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).toBeChecked();
   await found.getByRole('button', { name: 'Cancel' }).click();
   await expect(found).toHaveCount(0);
   await expect(findPages).toBeFocused();
@@ -425,28 +469,45 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   ).toBeEnabled();
   // The run's proof comes in (the dev login exits 2): the pass picks its app up, the wait goes, and the app's
   // check says why its pictures are blocked.
+  // Seeding writes directly to SQLite, outside the daemon's event bus. Make the real project
+  // edit afterwards so the waiting pass sees the new proof on the resulting ProjectChanged.
   await seedProof(request, projectId);
   expect((await login('exit 2')).ok()).toBe(true);
   await expect(waitLine).toHaveCount(0);
   const blocked = page.getByText('Pictures blocked: The dev login command failed (exit 2)');
   await expect(blocked).toBeVisible();
   // The copy's clock is the daemon's, so a reopened Workbench keeps it.
-  const phaseAt = async (): Promise<string | null> =>
+  const liveCopy = async () =>
     z
-      .array(z.object({ pass: z.object({ copy: z.object({ phaseAt: z.string().nullable() }) }) }))
+      .array(
+        z.object({
+          pass: z.object({
+            copy: z.object({
+              phaseAt: z.string().nullable(),
+              verdict: z.object({ failed: z.string().nullable() }).nullable(),
+            }),
+          }),
+        }),
+      )
       .parse(
         await (await request.get(`${daemonUrl}/passes?live=true`, { headers: auth })).json(),
-      )[0]?.pass.copy.phaseAt ?? null;
-  const opened = await phaseAt();
+      )[0]?.pass.copy;
+  const opened = (await liveCopy())?.phaseAt ?? null;
   expect(opened).not.toBeNull();
   await page.reload();
   await expect(blocked).toBeVisible();
-  expect(await phaseAt()).toBe(opened);
+  expect((await liveCopy())?.phaseAt ?? null).toBe(opened);
   // Fixing the login and pressing Try Again checks the app again: the pictures are no longer blocked.
   expect((await login(null)).ok()).toBe(true);
   await page.getByRole('button', { name: 'Try Again', exact: true }).click();
   await expect(blocked).toHaveCount(0);
-  // The check ended with a new verdict, not a stuck "Checking pictures…".
+  // Wait for a settled result. The initial invalidation also clears the old failure.
+  await expect
+    .poll(async () => {
+      const verdict = (await liveCopy())?.verdict;
+      return verdict != null && verdict.failed !== VerifyStep.SignInCommand;
+    })
+    .toBe(true);
   await expect(page.getByText('Checking pictures…')).toHaveCount(0);
 
   // On the Board a page waiting on its first message is in no line: its drawer says where it runs,
@@ -801,6 +862,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
     ],
     {
       ...FIXTURE_APP_FILES,
+      'package.json': (FIXTURE_APP_FILES['package.json'] ?? '').replace('sleep 8 && ', ''),
       'src/views/settings/settings-view.tsx': 'export const SettingsView = () => null;\n',
     },
   );
@@ -962,6 +1024,8 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     { projectId, taskId: null, pick, crop: PICTURE.toString('base64') },
   );
   const settings = page.getByRole('region', { name: 'Settings' });
+  // The copy has its own command and no folder address. The pass needs the same localhost approval.
+  await page.getByRole('button', { name: 'Allow Localhost', exact: true }).click();
   // The desktop app opens a page in its Preview first; the browser and the link are in the menu. The
   // page's actions are on the pane's own bar: the window's title row holds only the title and state.
   const titleRow = page.locator('[data-title-row]');
@@ -981,6 +1045,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   const taskId = Live.parse(await live.json())
     .find((view) => view.pass.projectId === projectId)
     ?.pages.find((p) => p.label === 'Settings')?.taskId;
+  if (taskId === undefined) throw new Error('The pass did not open a Settings page');
   // A note on a route no page has waits on the page, asking which page it is for; dropping it takes its pick
   // out of the Preview too.
   const emitPick = (route: string, id: string) =>
@@ -1089,12 +1154,11 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await notes.getByRole('button', { name: 'Drop note 1' }).click();
   await expect(notes.getByRole('listitem')).toHaveCount(1);
   await expect(row(page, 'Settings')).toContainText('1 note');
-  // The composer tells the daemon which notes went only after the message posts; a full page load before
-  // that answer cancels it, so the flow waits for it before leaving the page.
+  // Posting and closing the selected note are one write. Leave the page without waiting on a second POST.
   const told = page.waitForResponse(
     (r) =>
       r.request().method() === 'POST' &&
-      /\/review-links\/[^/]+\/notes\/sent$/.test(new URL(r.url()).pathname),
+      new URL(r.url()).pathname.endsWith(`/tasks/${taskId}/thread`),
   );
   // While the composer checks the notes are still open, Send is off and Enter sends nothing.
   await expect(settings.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
@@ -1125,13 +1189,21 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     .getByRole('button', { name: /^Settings/ })
     .click();
 
-  // Share for Review: no router is connected, so the dialog opens on that refusal with Make Link off, and its
-  // link lands on Settings › Remote Access and its Links list. The seeded link is Ended and, with no router,
-  // leaves the list at the daemon's next tick, so whether its row is still there depends on the clock.
+  // Only Lee's snapshot is ready. A new share still needs a connected router.
   await settings.getByRole('button', { name: 'More ways to open' }).click();
   await page.getByRole('menuitem', { name: 'Share for Review' }).click();
   const share = page.getByRole('dialog', { name: 'Share for Review' });
+  await expect(share.getByText('Lee · /settings')).toBeVisible();
+  await expect(share.getByRole('button', { name: 'View link' })).toHaveCount(1);
+  await expect(share.getByText(/Snapshot v1 requested/)).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-snapshots.png') });
+  await share.getByRole('button', { name: 'View link' }).click();
+  await expect(share.getByLabel('Link address')).toHaveValue(/#s=example$/);
+  await share.getByRole('button', { name: 'Back to snapshots' }).click();
+  await share.getByRole('button', { name: 'New snapshot' }).click();
   await expect(share.getByText('Connect this Mac to a review router first.')).toBeVisible();
+  if (SHOTS !== undefined)
+    await page.screenshot({ path: join(SHOTS, 'e2e-workbench-share-prerequisites.png') });
   // Escape closes only the limits modal drawn over the dialog.
   await share.getByRole('button', { name: 'Ways to limit this' }).click();
   const limits = page.getByRole('dialog', { name: /^Ways to limit what/ });
@@ -1142,7 +1214,19 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
   await share.getByRole('link', { name: 'Open Remote Access' }).click();
   await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
+  // Wait for the host checks above Links to take their space before opening the anchored menu.
+  await expect(page.getByText('Keep This Mac Reachable', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('group', { name: 'Links', exact: true })).toBeVisible();
+  const existing = page
+    .getByRole('row')
+    .filter({ hasText: 'Lee' })
+    .filter({ hasText: '/settings' });
+  await existing.scrollIntoViewIfNeeded();
+  await existing.getByRole('button', { name: 'Link actions' }).click();
+  await page.getByRole('menuitem', { name: /Replace address/ }).click();
+  await expect(page.getByText(/The new address opens the same snapshot/)).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-replace.png') });
+  await page.keyboard.press('Escape');
 
   // Settings › App Preview keeps the Build and Start Commands of Review Builds across a reload.
   await page.goto('/settings/pages-and-pictures');
@@ -1230,7 +1314,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   // Later specs read Factory across projects, so nothing of this pass is left running.
   await page.goto('/workbench');
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Discard Pass/ }).click();
+  await page.getByRole('menuitem', { name: /^Discard Pass/ }).press('Enter');
   await page
     .getByRole('dialog', { name: 'Discard Pass' })
     .getByRole('button', { name: 'Discard Pass' })

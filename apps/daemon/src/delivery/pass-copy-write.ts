@@ -20,6 +20,7 @@ const STEP_LABELS: Record<PassCopyStep, string> = {
   [PassCopyStep.Setup]: 'Setup',
   [PassCopyStep.SetupAction]: 'Setup action',
   [PassCopyStep.App]: 'Start app',
+  [PassCopyStep.PutBack]: 'Restore saved work',
 };
 
 /** One card per pass for a copy that stopped at a step. */
@@ -45,7 +46,9 @@ function failedCopyCard(pass: PassDto, projectName: string): Card {
         `The copy for "${pass.name}" stopped at ${step}, so its app and pictures are not ready.`,
       ),
       yours:
-        'The step runs a command from your project, so the fix is in your repository or its Settings, which only you can change.',
+        failedStep === PassCopyStep.PutBack
+          ? 'Your saved edits are still kept. Try Again restores them in this copy before page work starts.'
+          : 'The step runs a command from your project, so the fix is in your repository or its Settings, which only you can change.',
       did: [clip(problem ?? `Ran ${step} in the copy, and it stopped.`)],
       ifLeft: 'Stays here, and the pass stays without a running copy until you press Try Again.',
     },

@@ -7,6 +7,7 @@ import {
   EventType,
   TaskId,
   GithubLoginEndedData,
+  ProjectId,
   WorkstreamId,
 } from '@10db/contracts';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
@@ -150,7 +151,14 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   // A pass opening, a turn starting or ending, a page Ready or signed off, a close step: each changes
   // the pass and its pages' turns, and can ask its pages' befores (its copy ready, its app back),
   // which their threads hold a place for.
-  pass: [passKeys.all, folderKeys.all, taskSessionKeys.all, screenKeys.all],
+  // A new turn can date a snapshot without changing its link. Leave notes and addresses alone.
+  pass: [
+    passKeys.all,
+    folderKeys.all,
+    taskSessionKeys.all,
+    screenKeys.all,
+    reviewLinkKeys.snapshots,
+  ],
   board_column: [['board-columns'], CANDIDATES],
   network_hosts: [NETWORK_HOSTS_KEY],
   // Sharing this Mac changed state; a device paired, was used or was revoked. Share, Stop and Stay Reachable
@@ -301,9 +309,26 @@ const SessionContextData = z.object({ workstreamId: WorkstreamId, percentage: z.
 
 /** Every query an event makes stale. */
 export function invalidationsFor(event: DaemonEvent): readonly QueryKey[] {
+  // Evaluation progress and icon changes also use project.changed. Neither affects a setup scan.
+  const changedProject =
+    event.type === 'commit.recorded'
+      ? ProjectId.safeParse(event.data['projectId']).data
+      : event.type === 'project.changed' && event.data['workbench'] === true
+        ? ProjectId.safeParse(event.entityId).data
+        : undefined;
+  const proved =
+    event.entityType === 'onboarding' ? ProjectId.safeParse(event.entityId).data : undefined;
   return [
     ...(PER_CALL_INVALIDATIONS[event.type] ?? INVALIDATIONS[event.entityType] ?? []),
     ...(EVENT_INVALIDATIONS[event.type] ?? []),
+    ...(proved !== undefined ? [passKeys.start(proved)] : []),
+    ...(changedProject !== undefined
+      ? [
+          queryKeys.workbenchSetup(changedProject),
+          passKeys.start(changedProject),
+          onboardingKeys.statuses,
+        ]
+      : []),
   ];
 }
 

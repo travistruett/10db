@@ -2014,6 +2014,7 @@ export function createToolHandlers(
           entityType: 'workstream',
           entityId: workstreamId,
           data: {
+            projectId: project.id,
             sha: result.sha,
             paths: [...input.paths],
             alreadyCommitted: result.alreadyCommitted,

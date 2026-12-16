@@ -142,8 +142,8 @@ export async function openPassWorld(
     readonly project?: Partial<ProjectInput>;
     /** The pass's page cap; else the default. */
     readonly pageCap?: number;
-    /** People is a page the pass makes its task for, as Start Pass's pages do, not a Board task. */
-    readonly peopleByPass?: boolean;
+    /** Join the Board task (default), create the page in the pass, or leave it on the Board. */
+    readonly people?: 'join' | 'create' | 'park';
   } = {},
 ): Promise<PassWorld> {
   const { h, settings, boardPeople } = timedSetup(SetupPhase.World, () => {
@@ -151,7 +151,7 @@ export async function openPassWorld(
     publish(h, PAGE_FILES);
     const settings = h.addTask('Settings: UI work', { areas: ['settings', 'src', 'deps'] });
     const boardPeople =
-      opts.peopleByPass === true ? null : h.addTask('People: UI work', { areas: ['people'] });
+      opts.people === 'create' ? null : h.addTask('People: UI work', { areas: ['people'] });
     return { h, settings, boardPeople };
   });
   const copies = createPassCopyRuns(h.ctx, QUIET_COPY_DEPS);
@@ -163,7 +163,10 @@ export async function openPassWorld(
         {
           projectId: h.project.id,
           name: 'Polish',
-          taskIds: boardPeople === null ? [settings.id] : [settings.id, boardPeople.id],
+          taskIds:
+            boardPeople === null || opts.people === 'park'
+              ? [settings.id]
+              : [settings.id, boardPeople.id],
           ...(boardPeople === null ? { pages: ['people'] } : {}),
           ...(opts.pageCap === undefined ? {} : { pageCap: opts.pageCap }),
         },

@@ -447,7 +447,7 @@ describe('takeOut', () => {
     { timeout: 120_000 },
     async () => {
       stopped = [];
-      w = await openPassWorld({ peopleByPass: true });
+      w = await openPassWorld({ people: 'create' });
       const db = w.h.store.db;
       const pass = w.opened.pass.id;
       const settingsTurn = w.startTurn(w.settings);

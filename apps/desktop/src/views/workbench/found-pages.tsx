@@ -39,7 +39,8 @@ export function FoundPages({
   readonly pages: readonly PageRow[];
 }) {
   // The start page's view reads the setup; this only uses what it read.
-  const setup = useWorkbenchSetup(project.id, false).data;
+  const { data: setup, fetchStatus } = useWorkbenchSetup(project.id, false);
+  const refreshing = fetchStatus !== 'idle';
   const queryClient = useQueryClient();
   const patch = usePatchProject(project.id);
   const [all, setAll] = useState(false);
@@ -60,6 +61,9 @@ export function FoundPages({
       return;
     }
     patch.mutate(body, {
+      onError: () => {
+        void queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) });
+      },
       onSuccess: (saved) => {
         queryClient.setQueryData<WorkbenchSetupDto>(setupKeys.of(project.id), (old) =>
           old === undefined ? old : settledSetup(old, saved),
@@ -84,11 +88,12 @@ export function FoundPages({
           variant="default"
           size="xs"
           loading={patch.isPending}
+          disabled={refreshing}
           onClick={() => {
             send(
               addPagesPatch(
                 setup,
-                project.areas,
+                setup.current.areas,
                 pages.map((page) => page.name),
               ),
             );
@@ -145,9 +150,9 @@ export function FoundPages({
                   <Button
                     size="compact-xs"
                     variant="default"
-                    disabled={patch.isPending}
+                    disabled={patch.isPending || refreshing}
                     onClick={() => {
-                      send(addPagesPatch(setup, project.areas, [page.name]));
+                      send(addPagesPatch(setup, setup.current.areas, [page.name]));
                     }}
                   >
                     Add
@@ -158,9 +163,9 @@ export function FoundPages({
                       color="gray"
                       size="sm"
                       aria-label={`Dismiss ${pageLabel(page)}`}
-                      disabled={patch.isPending}
+                      disabled={patch.isPending || refreshing}
                       onClick={() => {
-                        send(dismissPagePatch(project.leftOutPages, page.name));
+                        send(dismissPagePatch(setup, page.name));
                       }}
                     >
                       <IconX size={14} />

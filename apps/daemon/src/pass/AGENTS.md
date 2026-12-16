@@ -1,5 +1,13 @@
 # apps/daemon/src/pass
 
+- The preview checks `copyStartCommand` on the project with a runnable proved file overlaid. A copy
+  profile or start command can supply the preview without a folder address.
+- Startup still restores saved work left on a ready copy by an older daemon. A new restore
+  error keeps the copy failed until Try Again.
+
+- In `close.test.ts` keep a real two-page Local close. The other Local landing cases park People
+  on the Board, avoiding an unrelated turn and take-out on every moving-base and recovery case.
+
 - A pass lane's commit tool refuses a named secret file before anything is kept (`keepNamedPaths`, and
   `keepCommitToolPaths` before any hold keeps its change; `Git.secretPaths`). Turn-end keeps leave secrets
   out (`Git.keepWork`), and the hand-edit fold (`foldHandEdits`), `sharedPathsDiffering` and the take-out's

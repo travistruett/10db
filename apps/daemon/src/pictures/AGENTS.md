@@ -1,5 +1,8 @@
 # apps/daemon/src/pictures
 
+- `atPictureSite` uses the ready pass address when choosing routes even if the project has no folder address. The capture and header share `passVerdictBlocksEveryRoute`. A repaired sign-in wakes sibling pictures even if the first route still fails.
+- Review links use `createGuestPageCheck` on this same guarded browser. Each load has its own context, the link's cookies and its pinned ready selector. No screenshot is stored.
+
 - `pictures/`'s browser (`decisions/2026-11-10-task-pictures-come-from-a-pinned-chromium-and-stay-on-the-mac.md`): only
   `pictures/playwright.ts`, `pictures/playwright-camera.ts`, `pictures/story-player.ts` and `lane-browser/playwright-driver.ts` touch `playwright-core`, and only `playwright.ts`
   loads it (a dynamic import). The browser is Chrome for Testing's headless shell at `BROWSER_PIN`
@@ -139,22 +142,15 @@
   file only pruned rows name is deleted, a failed removal included; befores and afters are kept. `TaskScreensDto.fromGoal` holds, for a task in
   a goal, the newest after (else before) each other task of the goal kept on its page route.
 - On-demand pictures for a design check (`decisions/2026-11-20-design-review-shows-the-app-to-the-sessions-model.md`): `PageCamera.drawHtml` draws a mock-up's HTML (`@10db/contracts`' `mockupDocument` and `MOCKUP_CSP`, shared with the window's iframe) in a context with JavaScript off, no proxy reach (`reach` null: only `about:blank` and `data:` pass, the proxy refuses everything) and every other request refused; `browser.live.test.ts` holds all four layers at once. `Pictures.shootNow` shoots the routes in the matrix's first viewport and theme, signed in as a capture is, through the host's one-at-a-time `use`, after `holdApp` (the preview's `hold`) says the app answers; it answers `{ shots, missing }` (each missing route's reason) and writes files only (`writePicture`). `drawMockup` caches the drawn PNG in memory by the hash of HTML, viewport and theme. `design_checks` rows (`checkShotsOf`, `design-shots.ts`) name their files, so `removeUnnamed` also asks `designCheckNames`; `prune.ts` deletes a check 14 days after its task ends, or after it was made when it has no task (a Design review). `GET /tasks/:taskId/design-checks`, `/design-checks/:checkId/mockup` and `/shots/:index` are refused to screens.
-- A pass page's pictures, a before included, are taken at its pass's copy: `resolveSite`, capture's skip and
-  `siteStands` all key on the request's `passId`, so a pass page never falls back to the shared app (`copyOfPass`:
-  the copy `ready`, with its folder and `appUrl`); one whose copy is not ready takes none, and `siteStands`
-  holds only while the copy stays ready at that address. A closing pass's afters are taken in its copy, which
-  stands until the close ends; the retire drops (`dropPass`) a queued one
-  and aborts a running one, waiting at most 15 s, before it removes the copy. The Preview window (`signInForPreview`) signs
-  in at the live pass's copy, under its own storage state. `laneSignIn` hands a QA lane the shared app's state,
-  cut to the app's host cookies and origin (`cutToApp`), running the dev login once per project when none is
-  kept. Its problems are a closed set (`laneSignInProblem`); shared-app dev logins (`signInOnce`, no copy
-  site) run one at a time under a lock inside `signInOnce`.
-  `laneCopySignIn` (a held non-pass QA copy, `lane-browser/AGENTS.md`) runs `copySignInCommand` through
-  `exchangeLogin`, writing or recording nothing but the login's output file under the browser folder (0600,
-  deleted when it ends). A shot at an origin `devUiOrigins`
-  (`screens/dev-ui-origins.ts`) names, 10db's own UI in a pass copy included, is handed the daemon's connection
-  and may read it; the daemon's CORS check and `/health` read the same set at each request, and a closed pass's
-  or another project's copy is never in it.
+- Pass pictures, rehearsals, replays and Preview use `passAppProject` for saved commands. From
+  before through closing afters, `resolveSite` and `siteStands` require the same ready
+  `copyOfPass` address. Retirement calls `dropPass` and waits up to 15 seconds after cancelling.
+  Preview signs in with the copy's storage state.
+- `laneSignIn` supplies host cookies and origin only (`cutToApp`). Missing shared sign-ins run
+  under the `signInOnce` lock. Keep failures within `laneSignInProblem`. A held non-pass QA copy
+  uses `laneCopySignIn`, `copySignInCommand` and `exchangeLogin`. Only a temporary 0600 browser
+  output file is written. For 10db itself, shots, CORS and /health use `devUiOrigins` on each
+  request. Exclude closed passes and other projects' copies.
 - A separate copy's own app (`decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`): a project whose
   copies serve an app turns on Copies Run Their Own App (`copiesRunApp`), and its `appStartCommand` then runs in
   copies too (`copyStartCommand`, every copy path's one reader). `resolveSite` (`pictures.ts`) gives every picture of a
@@ -250,16 +246,12 @@
   verdict is keyed to the newest after (a later after replaces it); readers treat one as stale when an after came
   after its `computedAt`. Start-up's catch-up asks the after again for a task whose newest after is
   unsettled with no verdict (`afterOwed`).
-- `PageCamera.crop` takes a picture of one element, for a reviewer's note. It runs in a fresh context under the
-  shot's origin guard and deadline, adds each cookie as `{ name, value, url: appUrl }` (host-only, so no
-  `Set-Cookie` attribute is parsed), and finds the element with `locator('css=' + selector)`: a reviewer's
-  string never picks a selector engine and is never evaluated (a selector with `>>`, which chains engines, is
-  refused, as is a `url` off `appUrl`; `__Host-` and `__Secure-` cookies are dropped over http). The clip is the element's box padded by 24 px
-  (Pick on Page's `PAD`) and cut to the viewport, taken at the reviewer's device scale factor (at most 3), at 1
-  pixel to a CSS one when its long side would pass 1,600 pixels, and cut to 1,600 CSS pixels a side. A `review` picture is not in
-  `prune.ts`'s task-done kinds, which would remove a crop 14 days after its task is done while its note is
-  still open: the mailbox's retention write (`review-links/mailbox.ts`) marks the crops pruned when it deletes
-  an ended link 30 days after it ended, and the picture sweep removes the files.
+- `PageCamera.crop` takes note pictures in fresh, origin-guarded contexts under the shot deadline.
+  Apply host-only cookies by URL. HTTP drops secure prefixes. Refuse off-origin URLs and `>>`.
+  Use only `locator('css=' + selector)`, never evaluate reviewer strings. Pad 24 px and clip to
+  viewport and 1,600 CSS pixels per side. Cap DPR at 3 and use 1 if output would exceed 1,600 px.
+  The mailbox prunes review crops with the ended link after 30 days. Keep them out of the
+  task-done sweep so open notes retain their pictures.
 - The composite (`decisions/2026-12-01-a-changed-page-is-posted-as-one-composite-drawn-by-the-pictures-browser.md`,
   amended by `decisions/2026-12-12-slack-shows-a-changed-pages-before-and-after-beside-its-story.md`): a
   before or after shot (`ShootInput.keepPage`) also keeps the whole page (`Shot.fullPng`, at most 8,000 px high) and

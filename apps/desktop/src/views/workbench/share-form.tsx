@@ -6,6 +6,7 @@ import {
   type ShareCheckDto,
   type TaskId,
   type ProjectId,
+  type PassId,
 } from '@10db/contracts';
 import {
   Alert,
@@ -31,6 +32,7 @@ import { SettingsSectionKey } from '../settings/sections';
 
 /** The page the dialog is for. */
 export interface ShareTarget {
+  readonly passId: PassId;
   readonly taskId: TaskId;
   readonly projectId: ProjectId;
   readonly pageLabel: string;
@@ -164,7 +166,7 @@ export function ShareForm({
   return (
     <>
       <Text size="sm" c="dimmed">
-        {`${reviewer ?? 'The reviewer'} gets their own copy of ${target.pageLabel} as it is right now, your uncommitted changes included. Your dev server is not touched.`}
+        {`${reviewer ?? 'The reviewer'} gets a snapshot of ${target.pageLabel}, including its uncommitted edits and the shared changes it needs. Make another link to share later edits.`}
       </Text>
       {checkError === null ? null : (
         <Text size="sm" c="red">

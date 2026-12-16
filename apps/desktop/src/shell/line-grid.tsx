@@ -10,7 +10,7 @@ export function LineGrid({ children }: { readonly children: ReactNode }) {
     <Box
       style={{
         display: 'grid',
-        gridTemplateColumns: 'auto max-content max-content',
+        gridTemplateColumns: 'auto minmax(0, max-content) fit-content(42%)',
         columnGap: 12,
         rowGap: 4,
         alignItems: 'center',

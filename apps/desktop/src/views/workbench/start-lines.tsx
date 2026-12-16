@@ -2,7 +2,6 @@ import { PassLackKind, type PassLackDto, type PassStartDto } from '@10db/contrac
 import { Anchor, Text } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
-import { useHostIsRemote } from '../../hosts/remote-host';
 import { GridLine } from '../../shell/line-grid';
 import { SettingsSectionKey } from '../settings/sections';
 
@@ -28,9 +27,9 @@ function lackLine(lack: PassLackDto): {
       };
     case PassLackKind.NoAppUrl:
       return {
-        text: 'No app address: Open in Browser has nowhere to go.',
+        text: 'Preview and pictures need an app address or a copy start command.',
         section: SettingsSectionKey.PagesAndPictures,
-        fix: 'Set App Address',
+        fix: 'Set Up Local Preview',
       };
     case PassLackKind.NoChangedCheck:
       return {
@@ -46,11 +45,7 @@ function lackLine(lack: PassLackDto): {
  * (none blocks the pass): one `LineGrid` line each, a warning mark, the sentence and the link to its fix.
  */
 export function StartLines({ start }: StartLinesProps) {
-  // A window showing another Mac has no Open in Browser, so a missing app address takes nothing from it.
-  const remote = useHostIsRemote();
-  const lacks = start.lacks
-    .filter((lack) => !(remote && lack.kind === PassLackKind.NoAppUrl))
-    .map((lack) => lackLine(lack));
+  const lacks = start.lacks.map(lackLine);
   if (lacks.length === 0) return null;
   return (
     <>

@@ -249,6 +249,8 @@ import {
   ConnectReviewRouterBody,
   CreateReviewLinkBody,
   ReviewNotesSentBody,
+  ReviewNoteId,
+  REVIEW_MAIL_MAX,
   ReviewLinkId,
   type CreateReviewLinkAnswer,
   type ReviewLinkDto,
@@ -564,13 +566,21 @@ const TaskMessageForm = z.object({
     .optional()
     .transform((parts) => (parts === undefined ? [] : [parts].flat())),
 });
-type TaskMessageForm = z.infer<typeof TaskMessageForm>;
 
 /** A multipart field that may be sent once, many times or not at all. */
 const RepeatedField = z
   .union([z.string(), z.array(z.string())])
   .optional()
   .transform((parts) => (parts === undefined ? [] : [parts].flat()));
+
+const TaskThreadForm = TaskMessageForm.extend({
+  reviewNoteId: RepeatedField.pipe(z.array(ReviewNoteId).max(REVIEW_MAIL_MAX)),
+  redo: z.literal('true').optional(),
+}).refine(
+  (form) => form.redo === undefined || form.reviewNoteId.length > 0,
+  'Review redo needs a note',
+);
+type TaskThreadForm = z.infer<typeof TaskThreadForm>;
 
 /**
  * A conversation message as a multipart form: its text, a `mention` part per path, a `fileId` part per
@@ -3281,14 +3291,18 @@ export function createApp(deps: ApiDeps) {
     // `POST /conversations/:id/messages` takes it for the task's conversation.
     .post(
       '/tasks/:taskId/thread',
-      validator('form', (value): TaskMessageForm => TaskMessageForm.parse(value)),
+      validator('form', (value): TaskThreadForm => TaskThreadForm.parse(value)),
       async (c) => {
-        const { text, picture } = c.req.valid('form');
+        const { text, picture, reviewNoteId, redo } = c.req.valid('form');
         return c.json(
-          await deps.services.postTaskMessage(TaskId.parse(c.req.param('taskId')), {
-            text,
-            pictures: await pastedPictures(picture),
-          }),
+          await deps.services.postTaskMessage(
+            TaskId.parse(c.req.param('taskId')),
+            {
+              text,
+              pictures: await pastedPictures(picture),
+            },
+            { reviewNoteIds: reviewNoteId, redo: redo === 'true' },
+          ),
           201,
         );
       },
