@@ -797,6 +797,36 @@ describe('edits left behind in a shared checkout', () => {
   });
 });
 
+describe('wait_on_prerequisite for a commit', () => {
+  it('carries on, adding no prerequisite, when the commit is already on the run’s batch branch', async () => {
+    const copy = createTempRepo();
+    try {
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-C', copy.path, ...args], {
+          env: isolatedGitEnv(),
+          encoding: 'utf8',
+        }).trim();
+      // The batch's branch holds the commit; the copy's own branch (main) does not.
+      const s = await seedSession(['api'], { path: copy.path, branch: 'batch/greetings' });
+      const commit = git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'The readers');
+      git('branch', 'batch/greetings', commit);
+
+      const answer = await s.call('wait_on_prerequisite', {
+        opId: 'wait-on-batch-commit',
+        commit,
+        why: 'The readers are committed by a task of this batch',
+      });
+
+      expect(answer.json).toMatchObject({ waiting: false });
+      expect(String(answer.json?.['message'])).toContain('already on batch/greetings');
+      expect(String(answer.json?.['message'])).toContain('Carry on.');
+      expect(getTask(state.db, s.task.id).dependsOn).toEqual([]);
+    } finally {
+      copy.cleanup();
+    }
+  });
+});
+
 describe('merge_base', () => {
   it('answers with what 10db merged into the lane’s own batch, and merges nothing for a read-only step', async () => {
     const s = await seedSession(['api'], { path: repo.path, branch: 'main' });

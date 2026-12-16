@@ -1,4 +1,4 @@
-import { findRunsByLaneBranch, getWorkstreamRow, type DbReader } from '@10db/db';
+import { findRunsByLaneBranch, getBatch, getWorkstreamRow, type DbReader } from '@10db/db';
 import type { ProjectId, TaskId, WorkstreamId } from '@10db/contracts';
 import {
   checkoutOf,
@@ -83,7 +83,7 @@ async function lanesHolding(git: Git, checkout: string, commit: string): Promise
 /**
  * The task that owns work a lane names by its lane branch or by a commit on one, so the lane can wait on that
  * task without knowing its id. The lane's own task never owns it, and a commit that is already on the lane's
- * base has no owner to wait for. Reads only: it never writes a ref or a file. A commit is looked for on the
+ * branch has no owner to wait for: the batch's branch for a batched run, else the run's pinned branch. Reads only: it never writes a ref or a file. A commit is looked for on the
  * project's lane branches, removed ones included, in the checkout the lane works in.
  */
 export async function resolveLaneOwner(
@@ -111,10 +111,16 @@ export async function resolveLaneOwner(
     return { kind: 'none', why: `${ref.commit} is not a commit id (7 to 64 hex digits).` };
   const checkout = checkoutOf(deps.db, run);
   try {
-    if (run.branch !== null && (await deps.git.isAncestor(checkout, ref.commit, run.branch)))
+    // The branch the run commits on, chosen as the commit tool does: a batch names its own, and never
+    // the run's pinned branch or the project's. With none, nothing is "already there".
+    const branch = run.batchId === null ? run.branch : getBatch(deps.db, run.batchId).branch;
+    if (branch !== null && (await deps.git.isAncestor(checkout, ref.commit, branch)))
       return {
         kind: 'none',
-        why: `${ref.commit} is already on ${run.branch}, so it has landed and there is nothing to wait for. Carry on.`,
+        why:
+          run.batchId === null
+            ? `${ref.commit} is already on ${branch}, so it has landed and there is nothing to wait for. Carry on.`
+            : `${ref.commit} is already on ${branch}, this task's batch branch, so the work is there for you and there is nothing to wait for. Carry on.`,
       };
     const holders = (await lanesHolding(deps.git, checkout, ref.commit)).flatMap(
       (branch) => ownerRunOfBranch(deps.db, run.projectId, branch, run.taskId) ?? [],
