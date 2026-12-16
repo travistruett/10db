@@ -12,6 +12,7 @@ import {
   type NextAction,
   type PassId,
 } from '@10db/contracts';
+import { leftOutOfPullRequest } from './left-out-run';
 
 /** What the reason of a Blocked task is read from: the task, its latest run and that run's batch. */
 export interface BlockedInput {
@@ -28,6 +29,8 @@ export interface BlockedInput {
     readonly holdReason: string | null;
     /** The title of the live card a run held on its branch waits on; null when it has none. */
     readonly heldTitle: string | null;
+    /** The key of the run's notice; null when it has none. */
+    readonly noticeKey: string | null;
   };
   readonly batch: {
     readonly state: BatchState;
@@ -102,6 +105,8 @@ function pullRequestReason(input: BlockedInput, batch: Batch): BlockedReason | n
   if (batch.state !== BatchState.Shipped || !batch.prUrl) return null;
   const done = input.taskStatus === TaskStatus.Done;
   if (!done && input.run.state !== WorkstreamState.Failed) return null;
+  // The pull request holds none of a left-out run's work: its state is not why the task is Blocked.
+  if (!done && leftOutOfPullRequest(input.run)) return null;
   if (batch.prState === PullRequestState.Closed)
     return {
       why: 'Its pull request was closed without merging',
@@ -184,6 +189,10 @@ function afterFailure(input: BlockedInput): string {
   if (input.parked) return 'Move it to Backlog or Ready to retry it, or Close Task';
   const reopens =
     batch === null || batch.state === BatchState.Open || batch.state === BatchState.Failed;
+  // A shipped batch refuses Retry for a run it left out: starting the task again puts it in a new
+  // batch. Close is refused while that batch's pull request is open or merged, so it is not offered.
+  if (batch?.state === BatchState.Shipped && leftOutOfPullRequest(input.run))
+    return 'Start the task again from its drawer to run it in a new batch';
   if (!reopens)
     return batch.state === BatchState.Shipping
       ? 'Retry waits for its batch to finish shipping; Close Task if you do not want it'

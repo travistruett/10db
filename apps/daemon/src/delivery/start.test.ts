@@ -4,6 +4,7 @@ import {
   BranchName,
   ConflictError,
   InvalidError,
+  LEFT_OUT_NOTICE_KEY,
   mintId,
   type BatchDto,
   type BatchId,
@@ -13,6 +14,7 @@ import {
   clearWorktreePath,
   getAppSetting,
   getBatch,
+  getTask,
   getWorkstreamRow,
   insertBatch,
   insertWorkstream,
@@ -23,6 +25,7 @@ import {
   patchProject,
   recordPullRequestStatus,
   seedProject,
+  setWorkstreamNotice,
   transitionBatch,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -527,6 +530,52 @@ describe('dependencies', () => {
     h.starter.startTask(delta.id);
     await h.jobs.idle();
     expect(h.cards().map((c) => c.body)).toContainEqual(expect.stringContaining('was abandoned'));
+  });
+});
+
+describe('a task its shipped batch left out', () => {
+  it('stays Blocked after the pull request merges, and Start still runs it again in a new batch', async () => {
+    // Value: protects=a left-out task is started afresh, never stranded behind its merged pull request;
+    //   fails_when=the board's Blocked state for a left-out run makes Start refuse it;
+    //   why_new=core area: starts and what a shipped batch leaves out; no_claim=the desktop shows Start
+    const alpha = h.addTask('Alpha');
+    const first = await started('Greetings', alpha);
+    const run = h.only(listWorkstreams(h.store.db, { batchId: first.id }));
+    h.settle(run.id, 'FAILED');
+    h.state.write((c) =>
+      setWorkstreamNotice(c, run.id, {
+        key: LEFT_OUT_NOTICE_KEY,
+        tone: 'info',
+        line: 'Left out',
+        body: 'The batch shipped without it.',
+      }),
+    );
+    const url = h.gh.openPr(first.branch ?? '');
+    h.state.write((c) => {
+      transitionBatch(c, first.id, { to: 'SHIPPING' });
+      transitionBatch(c, first.id, { to: 'SHIPPED', patch: { prUrl: url } });
+      recordPullRequestStatus(c, first.id, {
+        state: 'merged',
+        checks: 'passing',
+        failingChecks: [],
+        checkedAt: c.now,
+        unknownReason: null,
+      });
+    });
+    expect(getTask(h.store.db, alpha.id)).toMatchObject({
+      boardStatus: 'blocked',
+      blocked: {
+        next: 'Start the task again from its drawer to run it in a new batch',
+      },
+    });
+
+    const second = h.starter.startTask(alpha.id);
+    await h.jobs.idle();
+    expect(second.id).not.toBe(first.id);
+    const latest = getTask(h.store.db, alpha.id).workstreamId;
+    if (latest === null) throw new Error('the task has no run');
+    expect(getWorkstreamRow(h.store.db, latest)).toMatchObject({ batchId: second.id });
+    expect(getWorkstreamRow(h.store.db, latest).state).not.toBe('FAILED');
   });
 });
 

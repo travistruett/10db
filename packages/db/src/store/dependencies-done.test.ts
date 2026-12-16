@@ -1,11 +1,13 @@
 import {
   BatchState,
+  LEFT_OUT_NOTICE_KEY,
   PullRequestChecks,
   PullRequestState,
   TaskStatus,
   WorkstreamState as S,
   type BatchId,
   type TaskId,
+  type WorkstreamId,
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { insertBatch, recordPullRequestStatus, transitionBatch } from './batches';
@@ -14,7 +16,7 @@ import { addPrerequisite } from './prerequisites';
 import type { Store } from './store';
 import { dependenciesDone, dependencyWaits, insertTask, setTaskStatus } from './tasks';
 import { createTestStore, seedProject } from './test-support';
-import { insertWorkstream, transitionWorkstream } from './workstreams';
+import { insertWorkstream, setWorkstreamNotice, transitionWorkstream } from './workstreams';
 
 let store: Store;
 let close: () => void;
@@ -162,6 +164,62 @@ describe('dependenciesDone', () => {
     queue(after, openBatch('later'));
     ship(landed);
     expect(dependenciesDone(store.db, after)).toBe(true);
+  });
+
+  it('keeps a dependent waiting on a failed run its merged pull request left out, not on one it shipped', () => {
+    // Value: protects=a dependent never starts from a base that lacks its prerequisite's work;
+    //   fails_when=a failed run in a merged batch releases its dependents whether or not it was left out;
+    //   why_new=escaped bug: left-out work read as merged; no_claim=the daemon marks the run left out
+    const { task, openBatch, queue, ship } = pullRequestProject();
+    const dependency = task('A');
+    const shippedAnyway = task('B');
+    const dependent = task('P', [dependency]);
+    const otherDependent = task('Q', [shippedAnyway]);
+    const own = openBatch('own');
+    const failed = (taskId: TaskId, leftOut: boolean): WorkstreamId => {
+      const run = queue(taskId, own);
+      for (const to of [S.Starting, S.Running, S.Failed])
+        store.write((ctx) => transitionWorkstream(ctx, run, { to, fence: null }));
+      if (leftOut)
+        store.write((ctx) =>
+          setWorkstreamNotice(ctx, run, {
+            key: LEFT_OUT_NOTICE_KEY,
+            tone: 'info',
+            line: 'Left out',
+            body: 'The batch shipped without it.',
+          }),
+        );
+      return run;
+    };
+    const leftOutRun = failed(dependency, true);
+    failed(shippedAnyway, false);
+    ship(own, 'https://github.com/o/r/pull/1');
+    store.write((ctx) =>
+      recordPullRequestStatus(ctx, own, {
+        state: PullRequestState.Merged,
+        checks: PullRequestChecks.Passing,
+        failingChecks: [],
+        checkedAt: ctx.now,
+        unknownReason: null,
+      }),
+    );
+
+    expect(dependencyWaits(store.db, dependent)).toMatchObject([
+      { taskId: dependency, ended: 'failed', failedRunId: leftOutRun },
+    ]);
+    expect(dependenciesDone(store.db, dependent)).toBe(false);
+    expect(dependenciesDone(store.db, otherDependent)).toBe(true);
+
+    // A newer attempt is judged by its own state: it satisfies the dependency once it lands.
+    const retry = openBatch('retry');
+    const run = queue(dependency, retry);
+    for (const to of [S.Starting, S.Running, S.Verifying, S.Done])
+      store.write((ctx) => transitionWorkstream(ctx, run, { to, fence: null }));
+    store.write((ctx) => {
+      setTaskStatus(ctx, dependency, TaskStatus.Done);
+    });
+    ship(retry);
+    expect(dependenciesDone(store.db, dependent)).toBe(true);
   });
 
   it('says a dependency waits for this task when its unshipped batch has a member waiting on this task', () => {
