@@ -253,6 +253,88 @@ function requiredOfContexts(
   return [...newest.values()].filter((entry) => entry.required).map((entry) => entry.check);
 }
 
+const CheckName = z.object({ name: z.string() });
+
+/** A check run with all that says which check it ran: its workflow run, event and workflow. */
+const IdentifiedCheckRun = z.object({
+  name: z.string(),
+  status: z.string(),
+  conclusion: z.string().nullish(),
+  startedAt: z.iso.datetime(),
+  detailsUrl: z.string().min(1),
+  isRequired: z.boolean(),
+  checkSuite: z.object({
+    workflowRun: z.object({
+      id: z.string().min(1),
+      event: z.string().min(1),
+      workflow: z.object({ id: z.string().min(1) }),
+    }),
+  }),
+});
+
+/**
+ * The canceled required runs that `requiredOfContexts` leaves out because a later run of the same
+ * workflow, event and name passed, for a head GitHub still blocks. A run is named only on proof: its
+ * run, workflow and event are known, a later run of the check passed, no other job of its run holds
+ * the name, and no check of the name is unidentified. `required` is the list `requiredOfContexts`
+ * made, whose pass of the name must stand.
+ */
+function hiddenCancellations(
+  nodes: readonly { readonly __typename: string }[],
+  required: readonly RequiredCheck[],
+): RequiredCheck[] {
+  const runs: z.output<typeof IdentifiedCheckRun>[] = [];
+  /** Names of check runs without the identity that tells their runs apart. */
+  const unclear = new Set<string>();
+  for (const node of nodes) {
+    if (node.__typename !== 'CheckRun') continue;
+    const run = IdentifiedCheckRun.safeParse(node);
+    if (run.success) runs.push(run.data);
+    else unclear.add(CheckName.safeParse(node).data?.name ?? '');
+  }
+  const hidden: RequiredCheck[] = [];
+  for (const run of runs) {
+    if (run.status !== 'COMPLETED' || run.conclusion !== 'CANCELLED' || !run.isRequired) continue;
+    if (unclear.has(run.name)) continue;
+    const { id, workflow, event } = run.checkSuite.workflowRun;
+    const others = runs.filter((other) => {
+      const of = other.checkSuite.workflowRun;
+      return (
+        other !== run &&
+        other.name === run.name &&
+        of.workflow.id === workflow.id &&
+        of.event === event
+      );
+    });
+    // A job of the same run, as a matrix or an earlier attempt makes, is not a later run.
+    if (others.some((o) => o.checkSuite.workflowRun.id === id || o.detailsUrl === run.detailsUrl))
+      continue;
+    const startedAt = Date.parse(run.startedAt);
+    const later = others.filter((o) => Date.parse(o.startedAt) >= startedAt);
+    const newestAt = Math.max(...later.map((o) => Date.parse(o.startedAt)));
+    const newest = later.filter((o) => Date.parse(o.startedAt) === newestAt);
+    const [pass] = newest;
+    if (
+      newest.length !== 1 ||
+      pass === undefined ||
+      newestAt === startedAt ||
+      pass.status !== 'COMPLETED' ||
+      pass.conclusion !== 'SUCCESS' ||
+      !required.some((check) => check.name === run.name && check.bucket === 'pass')
+    )
+      continue;
+    hidden.push({
+      name: run.name,
+      bucket: 'cancel',
+      link: run.detailsUrl,
+      description: null,
+      startedAt: run.startedAt,
+      completedAt: null,
+    });
+  }
+  return hidden;
+}
+
 /** The compare alias's answer: how far behind its base the branch is, and the commit that was compared. */
 const CompareView = z
   .object({
@@ -268,6 +350,11 @@ export interface WatchedFields {
   /** The head's checks as the query answered them, in the order of the view's rollup. */
   readonly nodes: readonly unknown[];
   readonly required: RequiredCheck[] | null;
+  /**
+   * The canceled required runs `required` leaves out for a later pass of the same check. Only a
+   * pull request GitHub confirms blocked has them added to its required checks.
+   */
+  readonly hiddenCancelled: readonly RequiredCheck[];
   readonly inMergeQueue: boolean;
   /**
    * How many commits the base has that the head lacks; null when it can't be said: no compare was
@@ -299,6 +386,7 @@ export function watchedFields(
   const contexts = commits.nodes[0]?.commit.statusCheckRollup?.contexts;
   if (contexts?.pageInfo.hasNextPage === true) return 'too_many';
   const nodes = contexts?.nodes ?? [];
+  const required = requiredOfContexts(nodes);
   return {
     view: {
       ...view,
@@ -308,7 +396,8 @@ export function watchedFields(
       ),
     },
     nodes,
-    required: requiredOfContexts(nodes),
+    required,
+    hiddenCancelled: required === null ? [] : hiddenCancellations(nodes, required),
     inMergeQueue: isInMergeQueue,
     behindBy,
   };
