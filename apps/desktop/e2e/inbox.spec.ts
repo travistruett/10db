@@ -1876,6 +1876,24 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     expect(frames.filter((sent) => !sent.url.includes(encodeURIComponent(hostUrl)))).toEqual([]);
     expect(seen.filter((sent) => sent.url.includes('tdb_'))).toEqual([]);
     await shot('see-screen-from-window');
+    // Out of sight, the window refuses in its own words; the daemon's 20 s limit would give others. Headless
+    // Chromium never hides a page, so the page is told it is hidden.
+    await laptop.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await laptop.getByRole('textbox', { name: 'Message' }).fill('Please see the board at 900');
+    await laptop.keyboard.press('ControlOrMeta+Enter');
+    const refusal = laptop.getByText(/^I could not see it:/);
+    await expect(refusal).toBeVisible({ timeout: 30_000 });
+    await expect(refusal).toHaveText(
+      /^I could not see it: 10db's window is hidden, closed or minimised/,
+      { timeout: 1_000 },
+    );
+    await laptop.evaluate(() => {
+      Reflect.deleteProperty(document, 'visibilityState');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
     // Later specs open Sessions on its first session, so the chat this one made is archived.
     const chats = z
       .array(z.looseObject({ id: z.string(), projectId: z.string() }))
