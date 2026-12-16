@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 
 /**
  * A new reviewer opens exactly the URL Create returned, without a cookie or a second chance to
- * reinterpret its fragment. The e2e job supplies the browser installed for the desktop's suite.
+ * reinterpret its fragment. The CI job supplies the host's browser.
  */
 export async function reviewInBrowser(
   executablePath: string,

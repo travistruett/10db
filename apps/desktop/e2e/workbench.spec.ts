@@ -469,8 +469,10 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   ).toBeEnabled();
   // The run's proof comes in (the dev login exits 2): the pass picks its app up, the wait goes, and the app's
   // check says why its pictures are blocked.
-  expect((await login('exit 2')).ok()).toBe(true);
+  // Seeding writes directly to SQLite, outside the daemon's event bus. Make the real project
+  // edit afterwards so the waiting pass sees the new proof on the resulting ProjectChanged.
   await seedProof(request, projectId);
+  expect((await login('exit 2')).ok()).toBe(true);
   await expect(waitLine).toHaveCount(0);
   const blocked = page.getByText('Pictures blocked: The dev login command failed (exit 2)');
   await expect(blocked).toBeVisible();

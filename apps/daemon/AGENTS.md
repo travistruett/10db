@@ -5,7 +5,7 @@
 - `test/pass-world.ts` joins the People task by default. `people: 'create'` starts it from a page.
   `people: 'park'` leaves it on the Board for cases needing only Settings in the pass.
 
-- The first CI browser job sets `TENDB_REVIEW_BROWSER` to the desktop Chromium executable after
+- The native CI job sets `TENDB_REVIEW_BROWSER` to the runner's Chrome executable after
   building its picker. `test/review-links.test.ts` then opens Create's exact URL in a new browser,
   picks a heading and checks the note in the daemon. The usual Vitest jobs need no browser.
 

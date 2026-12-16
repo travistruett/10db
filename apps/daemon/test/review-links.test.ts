@@ -415,6 +415,12 @@ describe('review links', () => {
     return first;
   };
   const stateOf = (id: ReviewLinkId) => row(id).state;
+  const ready = (id: ReviewLinkId) => {
+    const link = row(id);
+    if (link.state === ReviewLinkState.Failed)
+      throw new Error(link.failure ?? 'Review link failed');
+    return link.state === ReviewLinkState.Ready;
+  };
 
   function share(
     on: Mac,
@@ -462,7 +468,7 @@ describe('review links', () => {
         `^http://${made.link.label}\\.${DOMAIN.replace('.', '\\.')}:${String(port)}/#s=[A-Za-z0-9_-]{43}$`,
       ),
     );
-    await until('the link is ready', () => stateOf(made.link.id) === ReviewLinkState.Ready);
+    await until('the link is ready', () => ready(made.link.id));
     if (browserPath) {
       const { reviewInBrowser } = await import('./review-browser');
       await reviewInBrowser(browserPath, made.url, 'pick');
@@ -538,10 +544,7 @@ describe('review links', () => {
       guestAdapter: GuestAdapter.parse({ picker: 'off', framing: 'app' }),
     });
     const second = await share(on, ReviewLinkExpiry.Day, '/private');
-    await until(
-      'the second link is ready',
-      () => stateOf(second.link.id) === ReviewLinkState.Ready,
-    );
+    await until('the second link is ready', () => ready(second.link.id));
     const open = await page(on, second);
     expect(open.body).toBe(guestOf(second));
     if (browserPath) {

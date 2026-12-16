@@ -197,11 +197,14 @@ describe('putBackKeptWork', () => {
     expect(w.git$('show', `${ref}^2:src/settings/new.tsx`)).toBe('added by the task');
   });
 
-  it('runs again at start-up for a task whose put-back the daemon stopped in', async () => {
+  it('recovers saved work left on a ready copy by an earlier release at start-up', async () => {
     await takenOut();
-    const later = await inLaterPass(() => Promise.reject(new Error('the daemon died')));
+    // Earlier releases marked the copy ready even when the restore did no work. A rejected
+    // restore now holds the copy for Try Again, which pass-open.test.ts exercises separately.
+    const later = await inLaterPass(() => Promise.resolve({ applied: [], left: [] }));
     const readLater = () => readFileSync(join(later, 'src/settings/long.tsx'), 'utf8');
     expect(readLater()).toBe('one\ntwo\nthree\nfour\nfive\nsix\n');
+    expect(getTaskKeptWork(w.h.store.db, w.settings.id)).not.toBeNull();
 
     const restarted = { ...w.restart(), stopLane, wrote };
     await resumePassWork(restarted, w.copies);

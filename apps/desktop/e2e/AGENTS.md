@@ -3,8 +3,9 @@
 - After sign-in repair wait for a settled copy verdict. The old error disappearing can also mean the check just started.
 
 - The Workbench pick flow checks selected notes against the task thread and the remaining Inbox card.
-  The seeded Ready snapshot exercises choosing an existing share and replacing its address. The first
-  browser job also opens a freshly issued URL through the built Worker in the daemon review link test.
+  The seeded Ready snapshot exercises choosing an existing share and replacing its address.
+  The daemon link test opens the issued URL on the native CI runner. The pass flow seeds proof
+  before a project edit because the SQLite seed alone sends no daemon event.
 
 The e2e suite is the main check that the app works. Each spec drives the real daemon (fake Claude adapter,
 `script-book.json`) and the real app in WebKit from a builder's first action to a visible result. Unit and view
