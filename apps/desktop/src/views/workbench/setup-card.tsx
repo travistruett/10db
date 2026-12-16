@@ -13,10 +13,10 @@ import { appNeedsSetup } from '../onboarding/work-it-out-line';
 import { stoppedAt } from '../onboarding/stopped-at';
 import type { ProjectViewDto } from '@10db/contracts';
 
-/** Whether a project's app still needs setting up, read live: false until the statuses are read. */
-export function useAppNeedsSetup(project: ProjectViewDto): boolean {
+/** Whether a project's app still needs setting up; undefined until the status is known. */
+export function useAppNeedsSetup(project: ProjectViewDto): boolean | undefined {
   const status = useAppStatuses().data?.find((s) => s.projectId === project.id);
-  return status !== undefined && appNeedsSetup(status);
+  return status === undefined ? undefined : appNeedsSetup(status);
 }
 
 /** The step that works now, else the last one that did. */
@@ -44,7 +44,7 @@ export function SetupCard({
   const needs = useAppNeedsSetup(project);
   const run = useOnboarding(project.id).data ?? null;
   const actions = useOnboardingActions(project.id);
-  if (!needs || open) return null;
+  if (needs !== true || open) return null;
   const showChecklist = () => {
     void navigate({
       to: '/workbench',

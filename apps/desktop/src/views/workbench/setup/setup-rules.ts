@@ -155,7 +155,7 @@ export function setupPatch(
   const next = leftOutAfter(setup, leftOut, [...untickedPages, ...held]);
   if (next.length !== leftOut.length || next.some((name) => !leftOut.includes(name)))
     patch.leftOutPages = next;
-  return Object.keys(patch).length === 0 ? null : patch;
+  return Object.keys(patch).length === 0 ? null : { ...patch, workbenchRevision: setup.revision };
 }
 
 const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;

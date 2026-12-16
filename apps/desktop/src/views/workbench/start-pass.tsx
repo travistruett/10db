@@ -17,6 +17,7 @@ import { FoundPages } from './found-pages';
 import { PageList } from './page-list';
 import { SetupCard, useAppNeedsSetup } from './setup-card';
 import { StartLines } from './start-lines';
+import { PrerequisiteLines } from './prerequisite-lines';
 import {
   joinableTasks,
   NO_PICK,
@@ -106,6 +107,7 @@ export function StartPass(props: StartPassProps) {
               <AppPreviewHealthLine projectId={project.id} linkToSettings hideWhenOff inGrid />
               <WorkItOutLine projectId={project.id} open={open} card />
               <StartLines start={start} />
+              <PrerequisiteLines project={project} />
             </LineGrid>
             {refusal === null ? null : (
               <Text size="sm" c="red" role="alert">
@@ -115,7 +117,11 @@ export function StartPass(props: StartPassProps) {
           </Stack>
           <Group gap="md" justify="flex-end" ml="auto">
             <Text size="sm" c="dimmed">
-              {needsSetup ? 'Set up the app first.' : tickedWords(ticks)}
+              {needsSetup === undefined
+                ? 'Checking app setup…'
+                : needsSetup
+                  ? 'Set up the app first.'
+                  : tickedWords(ticks)}
             </Text>
             <ModelMenu
               offered={start.offered}
@@ -130,7 +136,7 @@ export function StartPass(props: StartPassProps) {
             />
             <Button
               // The daemon would refuse to open now, for the reason beside the button.
-              disabled={count === 0 || start.refusal !== null || needsSetup}
+              disabled={count === 0 || start.refusal !== null || needsSetup !== false}
               loading={starting}
               onClick={() => {
                 onStart(openRequest(ticks, goalId, project.areas, pick));

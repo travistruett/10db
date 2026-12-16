@@ -248,6 +248,13 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
         {loading}
       </Stack>
     );
+  if (needsSetup === undefined)
+    return (
+      <Stack gap="md">
+        <StartPageHeader project={project.name} />
+        {loading}
+      </Stack>
+    );
   // A pass whose copy is not ready yet is the start page's progress card, in place of the lists.
   if (holding && live.pass.state === PassState.Open && copyBeforeReady(live.pass.copy))
     return (

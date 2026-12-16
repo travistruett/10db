@@ -66,7 +66,8 @@ async function lacksOf(deps: PassStartDeps, project: ProjectDto): Promise<PassLa
     (await deps.gateCallsDocker(project))
   )
     lacks.push({ kind: PassLackKind.DockerOff });
-  if (project.appUrl === null) lacks.push({ kind: PassLackKind.NoAppUrl });
+  if (project.appUrl === null && !(project.copiesRunApp && project.appStartCommand !== null))
+    lacks.push({ kind: PassLackKind.NoAppUrl });
   if (project.changedCheckCommand === null) lacks.push({ kind: PassLackKind.NoChangedCheck });
   return lacks;
 }

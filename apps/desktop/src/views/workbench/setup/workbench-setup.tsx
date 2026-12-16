@@ -43,6 +43,8 @@ import {
   setupPatch,
 } from './setup-rules';
 import { CONTENT_WIDTH_PX, ContentWidth } from '../../../shell/content-width';
+import { LineGrid } from '../../../shell/line-grid';
+import { PrerequisiteLines } from '../prerequisite-lines';
 
 function SettingsLink() {
   return (
@@ -303,6 +305,12 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
           />
         </Stack>
       )}
+      <Stack gap="xs" component="section" aria-label="Preview and sharing">
+        <Title order={5}>Preview and sharing</Title>
+        <LineGrid>
+          <PrerequisiteLines project={project} />
+        </LineGrid>
+      </Stack>
       <Stack
         gap="xs"
         pos="sticky"
@@ -334,6 +342,10 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
                   // The start page's Pages list is the project's pages: the ones just added join it.
                   void queryClient.invalidateQueries({ queryKey: passKeys.start(project.id) });
                   onApplied?.();
+                },
+                onError: () => {
+                  // Keep the builder's ticks and edits, but replace the proposal they were based on.
+                  void queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) });
                 },
               });
             }}

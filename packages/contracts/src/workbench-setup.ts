@@ -99,6 +99,8 @@ export type SettingSuggestion = z.infer<typeof SettingSuggestion>;
 
 /** `POST /projects/:projectId/workbench-setup`. */
 export const WorkbenchSetupDto = z.object({
+  /** Hash of the project and pinned repository inputs Apply must still match. */
+  revision: z.string().regex(/^[a-f\d]{64}$/u),
   areas: WorkbenchSetupAreas,
   settings: z.array(SettingSuggestion),
 });

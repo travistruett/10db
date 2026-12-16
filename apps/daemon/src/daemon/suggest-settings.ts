@@ -81,6 +81,11 @@ export interface SuggestedSettings {
   readonly settings: SettingSuggestion[];
 }
 
+export interface SettingsRevision {
+  readonly commit: string;
+  readonly fromOrigin: boolean;
+}
+
 type Reader = (path: string) => Promise<string | null>;
 
 const depth = (path: string): number => path.split('/').length;
@@ -251,10 +256,19 @@ export async function suggestSettings(
   project: SettingsProject,
   pageGlobs: readonly (readonly string[])[],
   signal?: AbortSignal,
+  revision?: SettingsRevision,
 ): Promise<SuggestedSettings> {
-  const tracking = await originBaseCommit(deps.git, project.repoPath, project.baseBranch);
+  const tracking =
+    revision === undefined
+      ? await originBaseCommit(deps.git, project.repoPath, project.baseBranch)
+      : revision.fromOrigin
+        ? revision.commit
+        : null;
   // One commit for every read, so they cannot span a branch that moves.
-  const rev = tracking ?? (await deps.git.commitAt(project.repoPath, 'HEAD').catch(() => null));
+  const rev =
+    revision?.commit ??
+    tracking ??
+    (await deps.git.commitAt(project.repoPath, 'HEAD').catch(() => null));
   if (rev === null) return { settings: [] };
   const files = await deps.git.filesAt(project.repoPath, rev).catch(() => []);
   if (files.length === 0) return { settings: [] };

@@ -31,6 +31,7 @@ const PROPOSED: AreaDef[] = [
   { name: 'backend', globs: ['api/**'] },
 ];
 const SETUP: WorkbenchSetupDto = {
+  revision: 'a'.repeat(64),
   areas: {
     proposed: PROPOSED,
     kept: [{ name: 'repo', reason: 'kept: 2 open tasks name it' }],
@@ -72,7 +73,10 @@ describe('setupPatch', () => {
       },
     },
   ])('$name', ({ unticked, settings, patch }) => {
-    expect(setupPatch(SETUP, CURRENT, unticked, settings)).toEqual(patch);
+    expect(setupPatch(SETUP, CURRENT, unticked, settings)).toEqual({
+      ...patch,
+      workbenchRevision: SETUP.revision,
+    });
   });
 
   it('puts a kept area that became a page back exactly when that page is unticked', () => {
@@ -92,6 +96,7 @@ describe('setupPatch', () => {
   it('leaves the areas out when the rebuild is not ticked, unless a split is', () => {
     expect(setupPatch(SETUP, CURRENT, [], { appUrl: 'http://localhost:1420' }, false)).toEqual({
       appUrl: 'http://localhost:1420',
+      workbenchRevision: SETUP.revision,
     });
     expect(setupPatch(SETUP, CURRENT, [], {}, false)).toBeNull();
     // A split always travels with the open tasks' retag, so none is left on the narrowed name.
@@ -120,13 +125,17 @@ describe('setupPatch', () => {
       ],
       areaSplits: [{ from: 'repo', into: ['repo', 'billing'] }],
     });
-    expect(setupPatch(split, CURRENT, ['repo'], {}, false)).toEqual({ leftOutPages: ['repo'] });
+    expect(setupPatch(split, CURRENT, ['repo'], {}, false)).toEqual({
+      leftOutPages: ['repo'],
+      workbenchRevision: SETUP.revision,
+    });
   });
 
   it('leaves the areas out when the result is the list the project has', () => {
     const same = { ...SETUP, areas: { ...SETUP.areas, proposed: CURRENT, pages: [] } };
     expect(setupPatch(same, CURRENT, [], { appUrl: 'http://localhost:1420' })).toEqual({
       appUrl: 'http://localhost:1420',
+      workbenchRevision: SETUP.revision,
     });
     expect(setupPatch(same, CURRENT, [], {})).toBeNull();
   });
@@ -217,6 +226,7 @@ describe('leftOutAfter and what Apply sends of it', () => {
     // Leaving a page out never needs the rebuild: with it unticked only the list is sent.
     expect(setupPatch(SETUP, CURRENT, ['inbox'], {}, false, [])).toEqual({
       leftOutPages: ['inbox'],
+      workbenchRevision: SETUP.revision,
     });
     expect(setupPatch(SETUP, CURRENT, [], {}, false, [])).toBeNull();
     // Taking a page off the list does: only the rebuild makes it.
