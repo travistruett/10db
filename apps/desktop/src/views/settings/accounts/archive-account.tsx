@@ -2,6 +2,7 @@ import type { AccountDto } from '@10db/contracts';
 import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { useEffect } from 'react';
 import { useArchiveAccount } from '../../../daemon/account-queries';
+import { useLoginKeychain } from './login-keychain';
 
 /**
  * Archiving an account after a confirmation. The default account offers none: the daemon refuses it.
@@ -21,6 +22,7 @@ export function ArchiveAccount({
   readonly onArchived: () => void;
 }) {
   const archive = useArchiveAccount();
+  const keychain = useLoginKeychain();
   // The caller keeps the flag, so it must not outlive this component (the account was archived
   // elsewhere, or the drawer moved to another account).
   useEffect(
@@ -66,7 +68,7 @@ export function ArchiveAccount({
         <Stack gap="md">
           <Text>
             {name} stops taking projects. Archived accounts can&apos;t be restored.
-            {account.secretSet ? ' Its key is removed from the Keychain.' : null}
+            {account.secretSet ? ` Its key is removed from ${keychain}.` : null}
           </Text>
           {archive.isError ? (
             <Alert color="red" role="alert">
