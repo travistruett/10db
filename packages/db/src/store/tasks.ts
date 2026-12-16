@@ -91,6 +91,7 @@ import { batchOfRun } from './run-batch';
 import type { DbReader, WriteContext } from './store';
 import { releaseClaims } from './claims';
 import { liveHeldCard } from './inbox';
+import { leftOutOfPullRequest } from './left-out-run';
 import { clearLease, patchWorkstream, transitionWorkstream } from './workstreams';
 
 export interface BoardStatusInput {
@@ -111,6 +112,8 @@ export interface BoardStatusInput {
    * unless its run is paused by a usage limit or held.
    */
   readonly inPass?: boolean;
+  /** The latest run failed and its batch shipped without its work: its pull request says nothing of it. */
+  readonly leftOut?: boolean;
 }
 
 /**
@@ -127,6 +130,7 @@ export function deriveBoardStatus({
   batchState = null,
   pullRequest = null,
   inPass = false,
+  leftOut = false,
 }: BoardStatusInput): BoardStatus {
   const column =
     batchState === BatchState.Shipped && pullRequest?.url
@@ -144,8 +148,9 @@ export function deriveBoardStatus({
     case TaskStatus.Cancelled:
       return BoardStatus.Done;
     case TaskStatus.Open:
-      // A run marked failed but shipped anyway is judged by its pull request like a finished one.
-      if (workstreamState === WorkstreamState.Failed && shipped) return shipped;
+      // A run marked failed but shipped anyway is judged by its pull request like a finished one. A
+      // run its batch left out has no work in that request, so it stays Blocked below.
+      if (workstreamState === WorkstreamState.Failed && !leftOut && shipped) return shipped;
       // A page a pass holds is In progress, as the Workbench works on it: whether it waits on the
       // builder (Ready or asking), failed its turn, has not been spoken to, or has no live run while
       // the pass still holds it. A usage-limit pause and a hold stay Blocked, as for any run.
@@ -1035,8 +1040,8 @@ export function setTaskStatus(ctx: WriteContext, id: TaskId, status: TaskStatus)
 }
 
 /**
- * Whether every dependency is done: finished, or an open task whose failed run shipped anyway and
- * whose pull request has merged. A finished task whose work is in a separate copy that has not landed,
+ * Whether every dependency is done: finished, or an open task whose failed run shipped with its work
+ * (its batch did not leave it out) and whose pull request has merged. A finished task whose work is in a separate copy that has not landed,
  * or under pull-request delivery in a batch whose pull request has not merged, is not done, unless the
  * dependent's own latest run is in that same batch: the dependency's work is already on its branch and
  * the batch lands them together.
@@ -1437,11 +1442,15 @@ function titleOf(db: DbReader, taskId: TaskId): string {
   return row.title;
 }
 
-/** Whether the task's latest run failed but shipped anyway, and its pull request has merged. */
+/**
+ * Whether the task's latest run failed but shipped with its work, and its pull request has merged.
+ * A run its batch left out did not ship its work, so a merge says nothing of it.
+ */
 export function mergedDespiteFailure(db: DbReader, taskId: TaskId): boolean {
   const latest = db
     .select({
       state: schema.workstreams.state,
+      noticeKey,
       batchState: schema.batches.state,
       prState: schema.batches.prState,
     })
@@ -1453,6 +1462,7 @@ export function mergedDespiteFailure(db: DbReader, taskId: TaskId): boolean {
     .get();
   return (
     latest?.state === WorkstreamState.Failed &&
+    !leftOutOfPullRequest(latest) &&
     latest.batchState === BatchState.Shipped &&
     latest.prState === PullRequestState.Merged
   );
@@ -1488,6 +1498,8 @@ export function rigorInputs(db: DbReader, projectId: ProjectId): RigorInputs {
 interface LatestRunFacts {
   readonly id: WorkstreamId;
   readonly state: WorkstreamState;
+  /** The key of the run's notice; read here so no query asks for the notice's text. */
+  readonly noticeKey: string | null;
   readonly batchState: BatchState | null;
   readonly prUrl: string | null;
   readonly prState: PullRequestState | null;
@@ -1533,9 +1545,13 @@ interface TaskFacts {
   readonly criterionMarks: readonly CriterionMark[];
 }
 
+/** The key of a run's notice, without the notice itself. */
+const noticeKey = sql<string | null>`json_extract(${schema.workstreams.notice}, '$.key')`;
+
 const latestRunColumns = {
   id: schema.workstreams.id,
   state: schema.workstreams.state,
+  noticeKey,
   batchState: schema.batches.state,
   prUrl: schema.batches.prUrl,
   prState: schema.batches.prState,
@@ -1626,6 +1642,7 @@ function toTaskDto(
       ? { url: latest.prUrl, state: latest.prState, ciStopped: latest.ciStopped }
       : null,
     inPass,
+    leftOut: latest !== undefined && leftOutOfPullRequest(latest),
   });
   // Every Blocked task has a run: it is that run, or its batch, that blocks it.
   const blocked =
@@ -1858,6 +1875,7 @@ function projectTaskFacts(db: DbReader, projectId: ProjectId) {
     }
     const mergedAnyway =
       latest?.state === WorkstreamState.Failed &&
+      !leftOutOfPullRequest(latest) &&
       latest.batchState === BatchState.Shipped &&
       latest.prState === PullRequestState.Merged;
     if (mergedAnyway) return [];

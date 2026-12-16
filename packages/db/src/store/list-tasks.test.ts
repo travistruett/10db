@@ -3,6 +3,8 @@ import {
   CiStopped,
   ExternalKind,
   FixBatchKind,
+  GoalStatus,
+  LEFT_OUT_NOTICE_KEY,
   PullRequestChecks,
   PullRequestState,
   TaskStatus,
@@ -12,6 +14,8 @@ import {
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { insertBatch, patchBatch, recordPullRequestStatus, transitionBatch } from './batches';
+import { goalDigest } from './goal-digest';
+import { insertGoal } from './goals';
 import { insertLocalCopy } from './local-copies';
 import type { Store } from './store';
 import {
@@ -24,8 +28,9 @@ import {
   readTaskWindow,
   setTaskStatus,
 } from './tasks';
+import { insertPerson } from './team';
 import { createTestStore, seedProject } from './test-support';
-import { insertWorkstream, transitionWorkstream } from './workstreams';
+import { insertWorkstream, setWorkstreamNotice, transitionWorkstream } from './workstreams';
 
 let store: Store;
 let close: () => void;
@@ -246,5 +251,114 @@ describe('listTasks', () => {
       patchBatch(ctx, repair, { prUrl: 'https://github.com/acme/widgets/pull/107' });
     });
     expect(getTask(store.db, task.id).boardStatus).toBe('in_review');
+  });
+
+  it('keeps a failed run its shipped pull request left out Blocked, in every read, beside its sibling', () => {
+    // Value: protects=left-out work stays visible as unfinished after its batch ships;
+    //   fails_when=a failed left-out run reads In review or Done with its pull request;
+    //   why_new=escaped bug: left-out task showed Done; no_claim=the daemon marks the run left out
+    const project = seedProject(store);
+    const task = (title: string, dependsOn: TaskId[] = []) =>
+      store.write((ctx) =>
+        insertTask(ctx, project.id, {
+          title,
+          acceptanceCriteria: ['x'],
+          areas: ['api'],
+          dependsOn,
+        }),
+      ).value;
+    const owner = store.write((ctx) => insertPerson(ctx, { handle: 'sam', name: 'Sam' })).value;
+    const { goal, taskIds } = store.write((ctx) =>
+      insertGoal(ctx, project.id, {
+        ownerId: owner.id,
+        brief: {
+          title: 'Ship two things',
+          objective: 'Both ship',
+          tasks: [
+            { key: 'left', title: 'Left out', criteria: ['x'], areas: ['api'] },
+            { key: 'sibling', title: 'Sibling', criteria: ['x'], areas: ['api'] },
+          ],
+        },
+      }),
+    ).value;
+    const taskOfKey = (key: string) => {
+      const id = taskIds.get(key);
+      if (id === undefined) throw new Error('the goal made no task');
+      return getTask(store.db, id);
+    };
+    const leftOut = taskOfKey('left');
+    const sibling = taskOfKey('sibling');
+    const dependent = task('Waits on the left-out one', [leftOut.id]);
+    const pullRequest = 'https://github.com/acme/widgets/pull/108';
+    const batch = store.write((ctx) => {
+      const made = insertBatch(ctx, {
+        projectId: project.id,
+        title: 'Shipped without one',
+        baseBranch: 'main',
+        worktreePath: '/tmp/shipped-without-one',
+      });
+      transitionBatch(ctx, made.id, { to: BatchState.Open });
+      return made.id;
+    }).value;
+    const walk = (taskId: TaskId, to: S[]) => {
+      const run = store.write((ctx) => insertWorkstream(ctx, taskId, { batchId: batch, first }))
+        .value.id;
+      for (const state of to)
+        store.write((ctx) => transitionWorkstream(ctx, run, { to: state, fence: null }));
+      return run;
+    };
+    const leftOutRun = walk(leftOut.id, [S.Starting, S.Running, S.Failed]);
+    store.write((ctx) =>
+      setWorkstreamNotice(ctx, leftOutRun, {
+        key: LEFT_OUT_NOTICE_KEY,
+        tone: 'info',
+        line: 'Left out',
+        body: 'The batch shipped without it.',
+      }),
+    );
+    walk(sibling.id, [S.Starting, S.Running, S.Verifying, S.Done]);
+    store.write((ctx) => {
+      setTaskStatus(ctx, sibling.id, TaskStatus.Done);
+      transitionBatch(ctx, batch, { to: BatchState.Shipping });
+      transitionBatch(ctx, batch, { to: BatchState.Shipped, patch: { prUrl: pullRequest } });
+    });
+    const pr = (state: PullRequestState) =>
+      store.write((ctx) =>
+        recordPullRequestStatus(ctx, batch, {
+          state,
+          checks: PullRequestChecks.Passing,
+          failingChecks: [],
+          checkedAt: '2026-12-16T12:00:00.000Z',
+          unknownReason: null,
+        }),
+      );
+
+    const reads = (id: TaskId) => {
+      const found = [
+        getTask(store.db, id),
+        getTasks(store.db, [id])[0],
+        listTasks(store.db, project.id).find((row) => row.id === id),
+      ];
+      return found.map((read) => {
+        if (read === undefined) throw new Error('The task was not read');
+        return read;
+      });
+    };
+    for (const state of [PullRequestState.Open, PullRequestState.Merged]) {
+      pr(state);
+      for (const read of reads(leftOut.id)) {
+        expect(read.boardStatus).toBe('blocked');
+        expect(read.blocked?.next).toBe(
+          'Start the task again from its drawer to run it in a new batch',
+        );
+      }
+      for (const read of reads(sibling.id))
+        expect(read.boardStatus).toBe(state === PullRequestState.Open ? 'in_review' : 'done');
+      expect(goalDigest(store.db, goal.id, null).status).toBe(GoalStatus.Failed);
+      for (const read of reads(dependent.id))
+        expect(read.unmetDependencies).toEqual([
+          { taskId: leftOut.id, title: 'Left out', hold: 'failed' },
+        ]);
+    }
   });
 });

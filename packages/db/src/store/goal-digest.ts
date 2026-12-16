@@ -38,6 +38,7 @@ import { getProject } from './projects';
 import { batchOfRun } from './run-batch';
 import type { DbReader, WriteContext } from './store';
 import { sentCards, type SentCard } from './waiting-on';
+import { leftOutOfPullRequest } from './left-out-run';
 import { dependenciesDone, mergedDespiteFailure, startedRun } from './tasks';
 import { findPersonByHandle, BUILDER_HANDLE } from './team';
 
@@ -141,10 +142,18 @@ function isQueued(run: Run | undefined): boolean {
   return run?.workstream.state === WorkstreamState.Queued;
 }
 
-/** A run that failed and did not ship anyway (a failed run whose work shipped is judged by its pull request). */
+/**
+ * A run that failed and did not ship with its work (a failed run whose work shipped is judged by its
+ * pull request; one its batch left out is still failed).
+ */
 function isFailed(run: Run | undefined): boolean {
   return (
-    run?.workstream.state === WorkstreamState.Failed && run.batch?.state !== BatchState.Shipped
+    run?.workstream.state === WorkstreamState.Failed &&
+    (run.batch?.state !== BatchState.Shipped ||
+      leftOutOfPullRequest({
+        state: run.workstream.state,
+        noticeKey: run.workstream.notice?.key ?? null,
+      }))
   );
 }
 
