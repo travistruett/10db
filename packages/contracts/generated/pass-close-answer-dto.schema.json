@@ -74,6 +74,7 @@
                         "install",
                         "setup",
                         "setup_action",
+                        "put_back",
                         "app"
                       ]
                     },

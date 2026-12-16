@@ -1,5 +1,7 @@
 # packages/db
 
+- Project settings, repo-file, path and hazard writes tag their project events for Workbench. A link’s existing commands JSON can include a ready selector. An older link has none.
+
 - `hasLaterTurns` compares only settled turns, matching the review commit’s recorded turn.
 
 - `changeMessageNotes` and the task thread use one write. Refusal of a stale, repeated or misplaced

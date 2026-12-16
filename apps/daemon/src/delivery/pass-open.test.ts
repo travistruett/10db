@@ -40,6 +40,8 @@ import {
   getProject,
   seedAccount,
   getTask,
+  getTaskKeptWork,
+  setTaskKeptWork,
   getWorkstream,
   insertWorkstream,
   schema,
@@ -52,7 +54,7 @@ import { waitFor } from '../../test/fixtures';
 import { openPassInCopy } from '../../test/open-pass-in-copy';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { silentLogger } from '../log';
-import { readPassApp } from '../project-file';
+import { passAppProject, readPassApp } from '../project-file';
 import { worktreeLockReason } from './worktree-cut';
 import {
   joinPass,
@@ -396,7 +398,6 @@ describe('a pass opens in its own copy', () => {
       address: () => null,
       verify: () => Promise.resolve(null),
       copyLog: () => Promise.resolve(''),
-      useDraft: () => undefined,
     },
     setup: { abandon: () => Promise.resolve() },
     onboarding: {
@@ -436,6 +437,47 @@ describe('a pass opens in its own copy', () => {
       readFileSync(join(h.repo, 'scratch.txt'), 'utf8'),
     ].join('\n--\n');
   }
+
+  it('holds the copy until Try Again restores the saved page after a read failure', async () => {
+    harness();
+    const people = page('People: UI work', ['people']);
+    const base = h.git$('rev-parse', 'HEAD');
+    const saved = h.commit('src/people/page.tsx', 'kept work');
+    h.state.write((w) => {
+      setTaskKeptWork(w, people.id, { keptSha: saved, keptBaseSha: base, claims: [] });
+    });
+    let unreadable = true;
+    const runs = createPassCopyRuns(
+      {
+        ...h.ctx,
+        putBack: ({ repo, taskId }) => {
+          if (unreadable) return Promise.reject(new Error('cannot read the saved commit'));
+          const kept = getTaskKeptWork(h.store.db, taskId);
+          const path = 'src/people/page.tsx';
+          mkdirSync(join(repo, 'src/people'), { recursive: true });
+          writeFileSync(join(repo, path), h.git$('show', `${kept?.keptSha ?? ''}:${path}`));
+          return Promise.resolve({ applied: [path], left: [] });
+        },
+      },
+      copyDeps,
+    );
+    const { pass } = await openPass(
+      h.ctx,
+      { projectId: h.project.id, name: 'Restore', taskIds: [people.id] },
+      { ...LEASE, copies: runs },
+    );
+    await waitFor(() => !runs.active(pass.id));
+    const failed = copyOf(pass.id);
+    expect(failed.state).toBe(PassCopyState.Failed);
+    expect(getTaskKeptWork(h.store.db, people.id)?.keptSha).toBe(saved);
+    unreadable = false;
+    retryPassCopy(h.ctx, runs, pass.id);
+    await waitFor(() => !runs.active(pass.id));
+    expect(copyOf(pass.id)).toMatchObject({ state: PassCopyState.Ready, folder: failed.folder });
+    expect(readFileSync(join(failed.folder ?? '', 'src/people/page.tsx'), 'utf8')).toBe(
+      'kept work',
+    );
+  });
 
   it("cuts a copy at origin's base and leaves Your folder, on another branch with edits, as it was", async () => {
     harness();
@@ -637,28 +679,15 @@ describe('a pass opens in its own copy', () => {
     });
     let draft: ProjectFileActions | null = file;
     const onboarding = { ...copyDeps.onboarding, passDraft: () => draft };
-    const used: (ProjectFileActions | null)[] = [];
-    const runs = createPassCopyRuns(h.ctx, {
-      ...copyDeps,
-      onboarding,
-      apps: {
-        ...copyDeps.apps,
-        useDraft: (_, usedFile) => {
-          used.push(usedFile);
-        },
-      },
-    });
-    /** The drafts a restart hands the ready pass's app. */
-    const restored = (): (ProjectFileActions | null)[] => {
-      const given: (ProjectFileActions | null)[] = [];
+    const runs = createPassCopyRuns(h.ctx, { ...copyDeps, onboarding });
+    const restored = (): (ProjectFileActions | undefined)[] => {
+      const given: (ProjectFileActions | undefined)[] = [];
       resumeReadyPasses(h.state.db, {
-        apps: {
-          useDraft: (_, restoredFile) => {
-            given.push(restoredFile);
-          },
+        pickUp: () => undefined,
+        verify: (id) => {
+          const project = getProject(h.state.db, h.project.id);
+          given.push(passAppProject(h.state.db, id, project).repoFile?.actions);
         },
-        runs: { pickUp: () => undefined, verify: () => undefined },
-        onboarding,
       });
       return given;
     };
@@ -675,11 +704,9 @@ describe('a pass opens in its own copy', () => {
 
     // Replacing the proved draft cannot change what a crashed start resumes or tears down.
     draft = replacement;
-    used.length = 0;
     h.state.write((w) => patchPassCopy(w, pass.id, { state: PassCopyState.Starting }));
     runs.start(pass.id);
     await waitFor(settled);
-    expect(used).toEqual([file]);
     expect(restored()).toEqual([file]);
     expect(passCopyFacts(h.store.db, pass.id).teardownCommand).toBe('make down-a');
 

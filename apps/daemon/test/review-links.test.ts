@@ -48,6 +48,9 @@ import { z } from 'zod';
 import { ManualClock } from '../src/clock';
 import { createTaskThread } from '../src/conversation';
 import { createEventBus, type EventBus } from '../src/events';
+import { systemClock } from '../src/clock';
+import { createBrowserHost, createGuestPageCheck, launchChromium } from '../src/pictures';
+import { createLedgerSweep, systemProcessTable } from '../src/sandbox';
 import { silentLogger } from '../src/log';
 import { createInboxService } from '../src/inbox';
 import { createDoorHost, type DoorHost } from '../src/review-door';
@@ -109,7 +112,29 @@ const server = createServer((request, response) => {
     response.end('<!doctype html><html><head><title>Guest</title></head><body><h1>Settings</h1></body></html>');
     return;
   }
-  if (request.url === '/missing') {
+  if (request.url === '/lost') {
+    response.writeHead(200, {'content-type':'text/html; charset=utf-8'});
+    response.end('<!doctype html><body><h1>Loading</h1><script>requestAnimationFrame(() => document.querySelector("h1").textContent = "Page not found")</script></body>');
+    return;
+  }
+  if (request.url === '/sign-in') {
+    response.writeHead(200, {'set-cookie': 'visiting=yes; Path=/'});
+    response.end('signed in');
+    return;
+  }
+  if (request.url === '/private') {
+    if (request.headers.cookie?.includes('visiting=yes')) response.writeHead(302, { location: '/settings' });
+    else response.writeHead(401, {'x-frame-options': 'DENY'});
+    response.end();
+    return;
+  }
+  // The app's HTML route differs from its generic liveness response.
+  if (request.url === '/missing' && request.headers.accept?.includes('text/html')) {
+    response.writeHead(302, { location: '/missing/', 'set-cookie': 'checking=yes; Path=/' });
+    response.end();
+    return;
+  }
+  if (request.url === '/missing/' && request.headers.cookie?.includes('checking=yes')) {
     response.writeHead(404, { 'content-type': 'text/plain' });
     response.end('not found');
     return;
@@ -237,7 +262,25 @@ describe('review links', () => {
       client,
       endLinks: () => made.links?.endAll() ?? Promise.resolve(),
     });
+    const files = join(root, 'browser-ledgers');
+    mkdirSync(files, { recursive: true });
+    const sweep = browserPath ? createLedgerSweep(files, { table: systemProcessTable }) : null;
+    const browser =
+      browserPath && sweep
+        ? createBrowserHost({
+            dataDir: w.h.dataDir,
+            ledgers: { sweep, root: files },
+            processes: { table: systemProcessTable },
+            clock: systemClock,
+            logger: silentLogger,
+            launch: launchChromium,
+            ensure: () => Promise.resolve(browserPath),
+          })
+        : null;
     const guest = createGuestPreview({
+      checkPage: browser
+        ? createGuestPageCheck(browser, silentLogger)
+        : () => Promise.resolve(null),
       state: deps.state,
       git: deps.git,
       gate: createGateRunner({ sandbox: null, logger: silentLogger }),
@@ -316,6 +359,8 @@ describe('review links', () => {
       stop: async () => {
         await links.stop();
         await guest.stop();
+        await browser?.close();
+        sweep?.stop();
         await tunnel.stop();
       },
     };
@@ -442,11 +487,26 @@ describe('review links', () => {
     expect([served.status, served.body]).toEqual([200, guestOf(made)]);
 
     const missing = await share(on, ReviewLinkExpiry.Week, '/missing');
-    await until(
-      'the missing route fails',
-      () => stateOf(missing.link.id) === ReviewLinkState.Failed,
+    await until('the missing route fails', () =>
+      [ReviewLinkState.Failed, ReviewLinkState.Ready].some(
+        (state) => stateOf(missing.link.id) === state,
+      ),
     );
+    expect(stateOf(missing.link.id)).toBe(ReviewLinkState.Failed);
     expect(row(missing.link.id).failure).toContain('/missing');
+    expect(row(missing.link.id).failure).toContain('404');
+    if (browserPath) {
+      // A single-page app can serve a successful index document even for a missing page.
+      const lost = await share(on, ReviewLinkExpiry.Week, '/lost');
+      await until('the browser checks the rendered route', () =>
+        [ReviewLinkState.Failed, ReviewLinkState.Ready].some(
+          (state) => stateOf(lost.link.id) === state,
+        ),
+      );
+      expect(stateOf(lost.link.id)).toBe(ReviewLinkState.Failed);
+      expect(row(lost.link.id).failure).toContain('/lost');
+      expect(row(lost.link.id).failure).toContain('not found');
+    }
 
     // The door dies under the live link: its restart serves it again from the rows.
     const ledger = readFileSync(join(root, 'ledger', 'review-door.json'), 'utf8');
@@ -473,8 +533,11 @@ describe('review links', () => {
     expect(generation(made.link.id).state).toBe(ReviewGenerationState.Ended);
 
     // A second link expires on the Mac's clock, with no request made to end it.
-    if (browserPath) setGuest({ guestAdapter: GuestAdapter.parse({ picker: 'off' }) });
-    const second = await share(on, ReviewLinkExpiry.Day);
+    setGuest({
+      guestLoginCommand: 'echo "$TENDB_APP_URL/sign-in"',
+      guestAdapter: GuestAdapter.parse({ picker: 'off', framing: 'app' }),
+    });
+    const second = await share(on, ReviewLinkExpiry.Day, '/private');
     await until(
       'the second link is ready',
       () => stateOf(second.link.id) === ReviewLinkState.Ready,
@@ -487,7 +550,7 @@ describe('review links', () => {
       await until('the plain note arrives', () => on.links.get(second.link.id).openNotes === 1);
       expect(on.links.notes(second.link.id)).toMatchObject([
         {
-          route: '/settings',
+          route: '/private',
           openingRouteOnly: true,
           pick: null,
           text: 'Please rename the heading.',
@@ -750,6 +813,18 @@ describe('review links', () => {
     if (one === undefined || two === undefined) throw new Error('two notes expected');
     const taskId = w.settings.id;
     const input = { text: 'Please use these notes.', pictures: [] };
+    // A refusal of the last notes must put the same card back without a second notification.
+    const refused = createTaskThread({
+      state: w.h.state,
+      dataDir: w.h.dataDir,
+      feedbackForMessage,
+      pages: { deliver: () => Promise.reject(new ConflictError('Page is busy')) },
+    });
+    await expect(
+      refused.postTaskMessage(taskId, input, { reviewNoteIds: [one, two] }),
+    ).rejects.toThrow('Page is busy');
+    expect(card().id).toBe(first.id);
+    expect(opened).toEqual([first.id]);
     const forward = { reviewNoteIds: [one], redo: true };
     // The runner can refuse a send after a newer note has arrived. Restore just what this write closed.
     const rejecting = createTaskThread({

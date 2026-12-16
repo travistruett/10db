@@ -1,5 +1,7 @@
 # apps/daemon/src/mcp
 
+- CommitRecorded includes the project id so an open Workbench scan can follow that project.
+
 - The lane `commit` tool refuses a secret file (a `.env*` other than a template, or one on or under the
   sandbox's secret list), named or inside a named folder, and writes no object for it: `Git.commit` and
   `commitOnBranch` refuse by default (`git/AGENTS.md`). A run's step end never counts a secret as left

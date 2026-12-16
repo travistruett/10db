@@ -42,7 +42,7 @@ import {
   type Git,
 } from '../git';
 import type { Logger } from '../log';
-import { loginOutputTail, parseLoginUrl } from '../pictures';
+import { loginOutputTail, parseLoginUrl, type GuestPageCheck } from '../pictures';
 import {
   freePort,
   openPreviewLedger,
@@ -59,7 +59,7 @@ import {
   systemListeningSockets,
   type BindCheckDeps,
 } from './bind-check';
-import { routeHealth, selectedRouteHealth, signInCookies } from './guest-http';
+import { cookieOf, routeHealth, selectedRouteHealth, signInCookies } from './guest-http';
 import { GuestPhase, guestRun, logTail } from './guest-run';
 import { reviewRef } from './review-commit';
 
@@ -112,6 +112,7 @@ const KILL_WAIT_MS = 10_000;
 const RESTART_AFTER_MS = 2_000;
 
 export interface GuestPreviewDeps {
+  readonly checkPage: GuestPageCheck;
   readonly state: StateStore;
   readonly git: Pick<Git, 'addDetachedWorktree' | 'removeWorktree' | 'deleteKeptRef'>;
   /** The unslotted gate runner. */
@@ -559,13 +560,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
       run.exited = true;
     });
     while (!gen.abort.signal.aborted && !stopped()) {
-      const answer = await routeHealth({
-        port: server.port,
-        route: ctx.link.route,
-        framingApp: ctx.link.adapter.framing === 'app',
-        shellOrigin: shellOriginOf(ctx),
-      });
-      if (answer !== null) return answer.problem;
+      if (await routeHealth(server.port, ctx.link.route, gen.abort.signal)) return null;
       if (run.exited) return 'The guest server exited before it answered.';
       if (Date.now() >= deadline)
         return `The guest server did not answer ${ctx.link.route} below 500 within 60 seconds.`;
@@ -620,7 +615,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
         `The guest sign-in command printed no address on ${appUrl}.`,
         loginOutputTail(printed),
       );
-    const cookies = await signInCookies(port, address);
+    const cookies = await signInCookies(port, address, gen.abort.signal);
     if (!cookies.ok) return failed(cookies.why);
     return { ok: true, value: cookies.cookies };
   }
@@ -686,6 +681,15 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
       signal: gen.abort.signal,
     });
     if (!selected.ok) return fail(failed(selected.why));
+    const pageProblem = await deps.checkPage({
+      port,
+      route: ctx.link.route,
+      readySelector: ctx.link.commands.readySelector ?? null,
+      cookies: signedIn.value.flatMap((value) => cookieOf(value) ?? []),
+      signal: gen.abort.signal,
+    });
+    if (pageProblem !== null)
+      return fail(failed(`The selected guest route ${ctx.link.route} ${pageProblem}.`));
     if (!write(gen, { cookies: [...signedIn.value] })) return fail(failed('The link has ended.'));
     gen.serving = true;
     armBindCheck(gen);

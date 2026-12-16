@@ -4,6 +4,7 @@ import {
   EventType,
   InboxItemDto,
   PassCopyState,
+  VerifyStep,
   PassOpenedDto,
   PicturesStatusDto,
   ProjectDto,
@@ -13,7 +14,7 @@ import {
   TaskDto,
   TaskScreensDto,
 } from '@10db/contracts';
-import { getProject, latestEventSeq, patchPassCopy } from '@10db/db';
+import { getPass, getProject, latestEventSeq, patchPassCopy } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -149,7 +150,20 @@ const COPY_APP = 'http://127.0.0.1:8801';
 /** A pass page is shot only at its own copy's app, so the copy comes up with one. */
 function copyReady(passId: PassId, projectId: ProjectId): void {
   daemon.state.write((ctx) => {
-    patchPassCopy(ctx, passId, { state: PassCopyState.Ready, appUrl: AppUrl.parse(COPY_APP) });
+    patchPassCopy(ctx, passId, {
+      state: PassCopyState.Ready,
+      appUrl: AppUrl.parse(COPY_APP),
+      verdict: {
+        failed: VerifyStep.PageNotFound,
+        route: '/settings',
+        elapsedMs: 3,
+        at: daemon.state.now(),
+        problem: null,
+        sha: null,
+        exitCode: null,
+        tail: '',
+      },
+    });
     ctx.emit({
       type: EventType.PassChanged,
       entityType: 'pass',
@@ -162,6 +176,8 @@ function copyReady(passId: PassId, projectId: ProjectId): void {
 describe("a task's pictures over HTTP", () => {
   it('lists them, serves one as a private PNG, and answers 404 once it is pruned', async () => {
     const p = await project();
+    // The pass serves its own app. A missing Settings page must not stop the People picture.
+    await api().patch(`/projects/${p.id}`, ProjectDto, { appUrl: null });
     const task = await api().post(`/projects/${p.id}/tasks`, TaskDto, {
       title: 'People: UI work',
       acceptanceCriteria: ['x'],
@@ -171,6 +187,9 @@ describe("a task's pictures over HTTP", () => {
       name: 'Polish',
       taskIds: [task.id],
     });
+    await waitFor(
+      () => getPass(daemon.state.db, opened.pass.id).copy.state === PassCopyState.Ready,
+    );
     copyReady(opened.pass.id, p.id);
     const listed = await waitForAsync(async () => {
       const screens = await api().get(`/tasks/${task.id}/screens`, TaskScreensDto);
@@ -180,6 +199,7 @@ describe("a task's pictures over HTTP", () => {
     expect(listed.screens.map((s) => [s.kind, s.route, s.width, s.height])).toEqual([
       ['before', '/people', 1440, 900],
     ]);
+    expect(cam.shots.at(-1)).toMatchObject({ appUrl: COPY_APP, route: '/people' });
     const id = listed.screens[0]?.id ?? '';
 
     const res = await get(`/screens/${id}`);

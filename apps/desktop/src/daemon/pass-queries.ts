@@ -29,6 +29,7 @@ import {
   PassTurnFileDiffDto,
 } from '@10db/contracts';
 import {
+  keepPreviousData,
   queryOptions,
   useMutation,
   useQuery,
@@ -168,6 +169,8 @@ export function usePassStart(projectId: ProjectId, enabled: boolean) {
   return useQuery({
     enabled,
     queryKey: [...passKeys.start(projectId), proved],
+    // ProjectWorkbench is keyed by project. Keep its ticks and opener mounted during a proof refresh.
+    placeholderData: keepPreviousData,
     queryFn: async () =>
       readJson(
         await client.projects[':projectId']['pass-start'].$get({

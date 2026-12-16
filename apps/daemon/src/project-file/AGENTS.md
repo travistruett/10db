@@ -54,3 +54,5 @@ the file and records it on the project
   `pass-app:<pass id>` app setting before setup or start side effects. Every pass app, sign-in and picture read
   goes through that snapshot; teardown keeps every command an explicit reconfiguration may have started. The
   record is identity-bound to the pass, copy and start commit, and is deleted only once the copy is gone.
+  Preview Command and the ready selector are pinned too. Deduplicate cleanup by commit and trimmed
+  command, including the legacy pass fields.

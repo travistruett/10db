@@ -44,15 +44,14 @@ Designed: promotion, Held and Draining (R3).
   folder), `builtAt`, the port and host, the cookies. The commands, Docker and adapter are the link row's,
   stored at Create. The build gets the project's rules; start, sign-in and teardown get none
   (`guest-run.ts`), and each command's group goes in a ledger (`preview/preview-ledger.ts`).
-  - Liveness is the link's route answering below 500 within 60 s (`guest-http.ts`, its own probe); with
-    `framing: app`, an `X-Frame-Options` or a `frame-ancestors` that doesn't admit the link's shell origin fails
-    it with that reason. The shell origin, here and in the guest's environment, is `reviewShellOrigin` of the
-    connected router's address (`routerAddress`), so a loopback router's scheme and port match. Then the bind check, then the sign-in: `guestLoginCommand`'s output (a 0600 log,
-    removed once read) through `parseLoginUrl`, that address fetched on the guest's own port, at most 5
-    redirects on its origin, each `Set-Cookie` kept without `Domain`, the last of each name, and checked
-    with the door's `DoorCookies` rule, since one bad entry would stop every later table write. After sign-in,
-    the selected route must answer below 300 with those cookies; at most 5 redirects may stay on the guest's
-    origin. The same serve path runs this check for an initial build and a recovered guest.
+  - A response below 500 within 60 seconds is only a liveness check. The bind check and optional
+    guest sign-in come next. The sign-in address is read from a private log that is removed immediately.
+    Only cookies accepted by the door can be used. The selected page is then requested as HTML with the
+    login cookies. Follow at most five same-origin redirects and account for cookies set along the way.
+    A final document response is required, and with `framing: app` it must allow the review shell's
+    origin. The picture browser then opens the route with the guest cookies in a clean context. It
+    checks the pinned ready selector when configured and rejects blank pages, common missing-page
+    headings and login detours. Both checks run before serving on the initial build and on recovery.
   - A failure stops the server and removes the worktree, not the ref; an abort (`end`, `stop`) leaves the
     worktree to `end` or to the next build. The caller (`review-links/`) sets the generation Live or Failed.
     A throw anywhere in a build, a start or a sign-in is a failure of that step, never a rejection: a

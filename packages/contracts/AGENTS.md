@@ -1,5 +1,7 @@
 # packages/contracts
 
+- `PassCopyStep.PutBack` keeps a failed restore retryable in place. The header and capture service share the verdict rule. `ProjectAppStatusDto.copyStartAvailable` includes a usable proved draft.
+
 - `WorkbenchSetupDto.current` and the proposal share one input revision. Include it with Apply, Add or
   Dismiss as `ProjectPatch.workbenchRevision`. Changing the project’s account is a separate action.
 

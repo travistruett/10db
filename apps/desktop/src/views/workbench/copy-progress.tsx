@@ -41,7 +41,10 @@ export interface CopyProgressProps {
 
 /** A failure before the app is started: its own sentence says all there is to say. */
 const isOwnSentence = (step: PassCopyStep | null): boolean =>
-  step === PassCopyStep.Cut || step === PassCopyStep.Install || step === PassCopyStep.SetupAction;
+  step === PassCopyStep.Cut ||
+  step === PassCopyStep.Install ||
+  step === PassCopyStep.SetupAction ||
+  step === PassCopyStep.PutBack;
 
 /**
  * The start page's card while a pass's copy is made ready (spec §8): a line for each state reached with the

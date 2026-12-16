@@ -101,6 +101,7 @@ export const PassCopyStep = {
   Install: 'install',
   Setup: 'setup',
   SetupAction: 'setup_action',
+  PutBack: 'put_back',
   App: 'app',
 } as const;
 export type PassCopyStep = (typeof PassCopyStep)[keyof typeof PassCopyStep];

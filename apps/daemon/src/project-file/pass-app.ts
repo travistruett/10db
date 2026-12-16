@@ -31,13 +31,13 @@ const PassAppIdentity = z.strictObject({
 
 const PassAppTeardown = z.strictObject({
   sha: z.string().min(1),
-  command: z.string().min(1),
+  command: z.string().trim().min(1),
 });
 
 export const PassAppRecord = z.discriminatedUnion('state', [
   PassAppIdentity.extend({
     state: z.literal('waiting'),
-    teardowns: z.array(PassAppTeardown).max(16),
+    teardowns: z.array(PassAppTeardown),
   }),
   PassAppIdentity.extend({
     state: z.literal('resolved'),
@@ -45,7 +45,9 @@ export const PassAppRecord = z.discriminatedUnion('state', [
     actions: ProjectFileActions,
     copy: CopyProfile.nullable(),
     settings: AppCommandSettings,
-    teardowns: z.array(PassAppTeardown).max(16),
+    previewCommand: z.string().nullable(),
+    readySelector: z.string().nullable(),
+    teardowns: z.array(PassAppTeardown),
   }),
 ]);
 export type PassAppRecord = z.infer<typeof PassAppRecord>;
@@ -82,8 +84,11 @@ export function preservedPassAppTeardowns(
           return parsed.success ? [parsed.data] : [];
         })
       : [];
-  if (facts.teardownCommand !== null && facts.teardownSha !== null)
-    teardowns.push({ sha: facts.teardownSha, command: facts.teardownCommand });
+  const legacy = PassAppTeardown.safeParse({
+    sha: facts.teardownSha,
+    command: facts.teardownCommand,
+  });
+  if (legacy.success) teardowns.push(legacy.data);
   return teardowns.filter(
     (value, index, all) =>
       all.findIndex((other) => other.sha === value.sha && other.command === value.command) ===
@@ -147,6 +152,8 @@ export function passAppProject(db: DbReader, passId: PassId, project: ProjectDto
     ...project,
     ...overlayProjectFile(record.settings, snapshot),
     appUrl: record.folderUrl,
+    previewCommand: record.previewCommand,
+    readySelector: record.readySelector,
     repoFile: { ...snapshot, settings: record.settings },
   };
 }

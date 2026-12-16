@@ -10,3 +10,5 @@ export {
   /** @public */
   type GuestPreview,
 } from './guest-preview';
+
+export { cookieOf } from './guest-http';

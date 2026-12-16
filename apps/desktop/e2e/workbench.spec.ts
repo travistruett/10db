@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { ANSWERER_HEADER, Answerer, AreaDef, WorkbenchSetupDto } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, AreaDef, VerifyStep, WorkbenchSetupDto } from '@10db/contracts';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
@@ -475,22 +475,37 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   const blocked = page.getByText('Pictures blocked: The dev login command failed (exit 2)');
   await expect(blocked).toBeVisible();
   // The copy's clock is the daemon's, so a reopened Workbench keeps it.
-  const phaseAt = async (): Promise<string | null> =>
+  const liveCopy = async () =>
     z
-      .array(z.object({ pass: z.object({ copy: z.object({ phaseAt: z.string().nullable() }) }) }))
+      .array(
+        z.object({
+          pass: z.object({
+            copy: z.object({
+              phaseAt: z.string().nullable(),
+              verdict: z.object({ failed: z.string().nullable() }).nullable(),
+            }),
+          }),
+        }),
+      )
       .parse(
         await (await request.get(`${daemonUrl}/passes?live=true`, { headers: auth })).json(),
-      )[0]?.pass.copy.phaseAt ?? null;
-  const opened = await phaseAt();
+      )[0]?.pass.copy;
+  const opened = (await liveCopy())?.phaseAt ?? null;
   expect(opened).not.toBeNull();
   await page.reload();
   await expect(blocked).toBeVisible();
-  expect(await phaseAt()).toBe(opened);
+  expect((await liveCopy())?.phaseAt ?? null).toBe(opened);
   // Fixing the login and pressing Try Again checks the app again: the pictures are no longer blocked.
   expect((await login(null)).ok()).toBe(true);
   await page.getByRole('button', { name: 'Try Again', exact: true }).click();
   await expect(blocked).toHaveCount(0);
-  // The check ended with a new verdict, not a stuck "Checking pictures…".
+  // Wait for a settled result. The initial invalidation also clears the old failure.
+  await expect
+    .poll(async () => {
+      const verdict = (await liveCopy())?.verdict;
+      return verdict != null && verdict.failed !== VerifyStep.SignInCommand;
+    })
+    .toBe(true);
   await expect(page.getByText('Checking pictures…')).toHaveCount(0);
 
   // On the Board a page waiting on its first message is in no line: its drawer says where it runs,
@@ -1007,6 +1022,8 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     { projectId, taskId: null, pick, crop: PICTURE.toString('base64') },
   );
   const settings = page.getByRole('region', { name: 'Settings' });
+  // The copy has its own command and no folder address. The pass needs the same localhost approval.
+  await page.getByRole('button', { name: 'Allow Localhost', exact: true }).click();
   // The desktop app opens a page in its Preview first; the browser and the link are in the menu. The
   // page's actions are on the pane's own bar: the window's title row holds only the title and state.
   const titleRow = page.locator('[data-title-row]');
@@ -1295,7 +1312,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   // Later specs read Factory across projects, so nothing of this pass is left running.
   await page.goto('/workbench');
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Discard Pass/ }).click();
+  await page.getByRole('menuitem', { name: /^Discard Pass/ }).press('Enter');
   await page
     .getByRole('dialog', { name: 'Discard Pass' })
     .getByRole('button', { name: 'Discard Pass' })

@@ -1,6 +1,7 @@
 import { copyStartCommand, ReviewRouterState, type ProjectDto } from '@10db/contracts';
 import { Anchor, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import { useAppStatuses } from '../../daemon/onboarding-queries';
 import { useReviewRouter } from '../../daemon/review-link-queries';
 import { GridLine } from '../../shell/line-grid';
 import { SettingsSectionKey } from '../settings/sections';
@@ -31,7 +32,8 @@ export function PrerequisiteLines({
   readonly starting?: boolean;
 }) {
   const router = useReviewRouter();
-  const runnable = copyStartCommand(project) !== null;
+  const status = useAppStatuses().data?.find((row) => row.projectId === project.id);
+  const runnable = status?.copyStartAvailable ?? copyStartCommand(project) !== null;
   const needsBuild = project.guestBuildCommand === null || project.guestStartCommand === null;
   const connected = router.data?.state === ReviewRouterState.Connected;
   return (

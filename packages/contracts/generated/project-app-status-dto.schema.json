@@ -39,6 +39,9 @@
     },
     "setUpBefore": {
       "type": "boolean"
+    },
+    "copyStartAvailable": {
+      "type": "boolean"
     }
   },
   "required": [

@@ -1,6 +1,5 @@
-import { VerifyStep, type AppVerdict } from '@10db/contracts';
+import { passVerdictBlocksEveryRoute, VerifyStep, type AppVerdict } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { passVerdictBlocksEveryRoute } from './pass-verdict';
 
 const verdict = (failed: VerifyStep): AppVerdict => ({
   failed,

@@ -362,10 +362,28 @@ describe('useEventStream', () => {
   it("invalidates only the changed project's Workbench proposal", () => {
     const projectId = mintId('Project');
     const keys = invalidationsFor(
-      daemonEvent({ type: 'project.changed', entityType: 'project', entityId: projectId }),
+      daemonEvent({
+        type: 'project.changed',
+        entityType: 'project',
+        entityId: projectId,
+        data: { workbench: true },
+      }),
     );
     expect(keys).toContainEqual(queryKeys.workbenchSetup(projectId));
     expect(keys).not.toContainEqual(queryKeys.workbenchSetup(mintId('Project')));
+    const evaluation = daemonEvent({
+      type: 'project.changed',
+      entityType: 'project',
+      entityId: projectId,
+    });
+    expect(invalidationsFor(evaluation)).not.toContainEqual(queryKeys.workbenchSetup(projectId));
+    const commit = daemonEvent({
+      type: 'commit.recorded',
+      entityType: 'workstream',
+      entityId: mintId('Workstream'),
+      data: { projectId },
+    });
+    expect(invalidationsFor(commit)).toContainEqual(queryKeys.workbenchSetup(projectId));
   });
 
   it('builds ws and wss stream URLs', () => {

@@ -1,5 +1,7 @@
 # apps/daemon
 
+- The browser lifecycle case also uses the guarded picture browser to reject an HTTP 200 page that renders a missing route. The HTTP pictures case verifies a pass-only address and a healthy sibling page.
+
 - `test/pass-world.ts` joins the People task by default. `people: 'create'` starts it from a page.
   `people: 'park'` leaves it on the Board for cases needing only Settings in the pass.
 

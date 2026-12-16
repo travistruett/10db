@@ -15,6 +15,7 @@ import {
   reviewNotesFence,
   type CardResolution,
   type InboxItemDto,
+  type InboxItemId,
 } from '@10db/contracts';
 import {
   closeReviewNotes,
@@ -143,12 +144,16 @@ export function settleFeedbackCard(
   ctx: WriteContext,
   link: ReviewLinkRow,
   resolution: string,
-): void {
+): InboxItemId | null {
   const open = openCardOf(ctx, link);
-  if (open === null) return;
+  if (open === null) return null;
   const notes = listOpenReviewNotes(ctx.tx, link.id).length;
-  if (notes === 0) resolve(ctx, open, resolution);
-  else recount(ctx, open, link, notes);
+  if (notes > 0) {
+    recount(ctx, open, link, notes);
+    return null;
+  }
+  resolve(ctx, open, resolution);
+  return open.id;
 }
 
 /** Recount each affected card in the write that keeps or removes its page message. */
@@ -156,9 +161,27 @@ export function feedbackForMessage(
   ctx: WriteContext,
   link: ReviewLinkRow,
   action: 'send' | 'restore',
-): void {
-  if (action === 'send') settleFeedbackCard(ctx, link, "Sent to the page's agent");
-  else raiseFeedbackCard(ctx, link);
+  closed?: InboxItemId,
+): InboxItemId | null {
+  if (action === 'send') return settleFeedbackCard(ctx, link, "Sent to the page's agent");
+  if (closed !== undefined) {
+    const previous = getInboxItem(ctx.tx, closed);
+    if (openCardOf(ctx, link) === null) {
+      // This send closed the last note. Reopen its card without emitting a new notification.
+      const { [CARD_RESOLUTION]: _resolution, ...detail } = previous.detail ?? {};
+      const updated = detailOf(ctx, link, listOpenReviewNotes(ctx.tx, link.id).length);
+      updateInboxItem(ctx, closed, {
+        state: InboxState.Open,
+        detail: { ...detail, ...updated },
+        title: titleOf(updated),
+      });
+      return null;
+    }
+    // A later arrival already has its own open card. Keep one and correct the history of this send.
+    resolve(ctx, previous, 'Sending failed. The notes returned to Feedback.');
+  }
+  raiseFeedbackCard(ctx, link);
+  return null;
 }
 
 /** `InboxService.answer`'s hook for a Feedback card: Make Task or Dismiss, in the answer's write. */

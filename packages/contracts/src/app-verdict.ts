@@ -42,6 +42,19 @@ export const AppVerdict = z.object({
 });
 export type AppVerdict = z.infer<typeof AppVerdict>;
 
+/** A pass checks the first route. Only shared app and sign-in failures prevent checking sibling pages. */
+export function passVerdictBlocksEveryRoute(verdict: AppVerdict | null): boolean {
+  const failed = verdict?.failed;
+  return (
+    failed === VerifyStep.AppStart ||
+    failed === VerifyStep.AppTimeout ||
+    failed === VerifyStep.AppAnswer ||
+    failed === VerifyStep.SignInCommand ||
+    failed === VerifyStep.SignInOrigin ||
+    failed === VerifyStep.SignInRedirect
+  );
+}
+
 /** A verdict in a sentence for the builder. It names no command, address or token: the verdict holds none. */
 export function verdictSentence(verdict: AppVerdict): string {
   const page = verdict.route ?? 'the first page';

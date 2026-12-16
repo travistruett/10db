@@ -262,7 +262,12 @@ export function setProjectFile(
     .set({ projectFile: snapshot, updatedAt: ctx.now })
     .where(eq(schema.projects.id, id))
     .run();
-  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
+  ctx.emit({
+    type: EventType.ProjectChanged,
+    entityType: 'project',
+    entityId: id,
+    data: { workbench: true },
+  });
 }
 
 /** Points a project at where its repository is now. A path another project has is refused. */
@@ -280,7 +285,12 @@ export function setProjectRepoPath(ctx: WriteContext, id: ProjectId, repoPath: s
     .set({ repoPath, updatedAt: ctx.now })
     .where(eq(schema.projects.id, id))
     .run();
-  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
+  ctx.emit({
+    type: EventType.ProjectChanged,
+    entityType: 'project',
+    entityId: id,
+    data: { workbench: true },
+  });
 }
 
 /** Sets or clears the project's icon; the caller has already kept its bytes under the sha. */
@@ -633,7 +643,12 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
       .where(eq(schema.conversations.projectId, id))
       .run();
   if (areaSplits !== undefined) retagSplitTasks(ctx, id, areaSplits);
-  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
+  ctx.emit({
+    type: EventType.ProjectChanged,
+    entityType: 'project',
+    entityId: id,
+    data: { workbench: true },
+  });
   return getProject(ctx.tx, id);
 }
 
@@ -649,7 +664,12 @@ export function autoEnableDocker(ctx: WriteContext, id: ProjectId): ProjectDto |
     .set({ sandboxDocker: true, updatedAt: ctx.now })
     .where(eq(schema.projects.id, id))
     .run();
-  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
+  ctx.emit({
+    type: EventType.ProjectChanged,
+    entityType: 'project',
+    entityId: id,
+    data: { workbench: true },
+  });
   return getProject(ctx.tx, id);
 }
 

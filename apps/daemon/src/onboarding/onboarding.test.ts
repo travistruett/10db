@@ -215,6 +215,10 @@ describe('Prove through the real runtime and a real repository', () => {
     await second.onboarding.recover();
     await until(() => ended.includes(OnboardingState.Proved), 'the proof');
 
+    expect(
+      second.onboarding.statuses().find((status) => status.projectId === h.project.id)
+        ?.copyStartAvailable,
+    ).toBe(true);
     const run = second.onboarding.get(h.project.id);
     if (run === null) throw new Error('no run');
     expect(run.proof?.worked.cleanUp).toBe('nothing left after teardown');

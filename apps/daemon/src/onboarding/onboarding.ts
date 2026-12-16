@@ -18,6 +18,7 @@ import {
   OnboardingCommitKind,
   OnboardingRowState,
   OnboardingState,
+  copyStartCommand,
   OnboardingStep,
   OnboardingStopReason,
   OnboardingWhy,
@@ -57,7 +58,7 @@ import type { Git } from '../git';
 import type { Logger } from '../log';
 import { githubRepoOf, PrState } from '../github';
 import { loginOutputTail, maskedProse } from '../pictures';
-import { PROPOSAL_BRANCH } from '../project-file';
+import { PROPOSAL_BRANCH, withDraftFile } from '../project-file';
 import {
   abandonDraftCommit,
   draftFileText,
@@ -1305,8 +1306,13 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       return listActiveProjects(deps.state.db).map((project) => {
         const record = readRecord(deps.state.db, project.id);
         const health = readAppPreviewHealth(deps.state.db, project.id).state;
+        const effective =
+          record?.state === OnboardingState.Proved && onlyTheFile(record)
+            ? withDraftFile(project, record.draft, record.profile)
+            : project;
         return {
           projectId: project.id,
+          copyStartAvailable: copyStartCommand(effective) !== null,
           running: live.has(project.id),
           state: record?.state ?? null,
           health,

@@ -24,7 +24,6 @@ import {
   getTaskKeptWork,
   listLivePasses,
   listPassTasks,
-  insertSystemNotice,
   passCopyFacts,
   passOfBatch,
   patchBatch,
@@ -34,6 +33,7 @@ import {
   type DbReader,
   type PassCopyPatch,
 } from '@10db/db';
+import { failsSignIn } from '../app-verify';
 import type { CopySetup } from '../copy-setup';
 import { existsAsEntry } from '../git';
 import { githubRepoOf } from '../github';
@@ -319,28 +319,6 @@ function inCutQueue<T>(
   });
 }
 
-/**
- * Gives a pass back the proved draft its copy ran, which only the daemon that started it held. A copy that
- * recorded it ran none gets none. The saved pass-app record pins the exact proved draft and actions.
- */
-function giveDraftBack(
-  db: DbReader,
-  apps: Pick<PassApps, 'useDraft'>,
-  pass: Pick<PassDto, 'id' | 'projectId'>,
-): void {
-  const record = readPassApp(db, pass.id);
-  if (record?.state === 'resolved') {
-    if (record.draft) apps.useDraft(pass.id, record.actions);
-    return;
-  }
-  if (record?.state === 'waiting') return;
-  const legacy = passCopyFacts(db, pass.id).ranDraft;
-  if (legacy !== true) return;
-  throw new InvalidError(
-    `Pass "${getPass(db, pass.id).name}" ran a draft this version cannot recover safely. Try Again to configure its copy.`,
-  );
-}
-
 function settingsOf(project: ProjectDto) {
   return (
     project.repoFile?.settings ?? {
@@ -400,6 +378,8 @@ function resolvedPassApp(
     actions: project.repoFile?.actions ?? {},
     copy: project.repoFile?.copy ?? null,
     settings: settingsOf(project),
+    previewCommand: project.previewCommand,
+    readySelector: project.readySelector,
     teardowns,
   };
 }
@@ -445,7 +425,7 @@ export async function preparePassCopy(
   // A restart can come between the app's start and the end of the put-back, and the check follows it.
   if (state === PassCopyState.PuttingBack) {
     try {
-      giveDraftBack(db, deps.apps, read());
+      passAppProject(db, passId, getProject(db, read().projectId));
     } catch (error) {
       fail(PassCopyStep.App, errorText(error), [], '');
       return;
@@ -506,7 +486,6 @@ export async function preparePassCopy(
     let terminalNoApp = false;
     if (recorded?.state === 'resolved') {
       effective = passAppProject(db, passId, saved);
-      deps.apps.useDraft(passId, recorded.draft ? recorded.actions : null);
       terminalNoApp = effective.appUrl === null && copyStartCommand(effective) === null;
     } else {
       const gate = workItOutGate(deps.onboarding, saved);
@@ -529,10 +508,10 @@ export async function preparePassCopy(
             teardownSha: getPass(w.tx, passId).startSha,
           });
         });
-        deps.apps.useDraft(passId, gate.kind === 'draft' ? gate.file : null);
       }
     }
     if (effective !== null) {
+      waits.forWorkItOut = false;
       // The app runtime already enforces the project's loopback switch. Surface its existing actionable
       // wait before any setup or start, including a file-only copy command with no folder app address.
       if (
@@ -586,7 +565,7 @@ export async function preparePassCopy(
       // A Discard that came meanwhile stops the put-back: what it applied stays with the task.
       if (!live()) return;
       if (getTaskKeptWork(db, task.id) === null) continue;
-      // The pass is open either way, so a put-back that fails is logged, not thrown.
+      // Conflicts are reported by putBack. An interrupted restore must finish before the first turn.
       try {
         const put = await ctx.putBack({ repo: folder, taskId: task.id });
         ctx.logger.info(
@@ -598,13 +577,14 @@ export async function preparePassCopy(
           { passId, taskId: task.id, err: errorText(error) },
           'saved work not put back',
         );
-        ctx.state.write((w) => {
-          insertSystemNotice(
-            w,
-            task.id,
-            `10db could not restore this page's saved work because something unexpected went wrong. The saved work is still kept; use Try Again before starting another turn.`,
-          );
-        });
+        if (!live()) return;
+        fail(
+          PassCopyStep.PutBack,
+          `10db couldn't restore saved work for “${task.title}”. Try Again to restore it in this copy.`,
+          [],
+          loginOutputTail(errorText(error)),
+        );
+        return;
       }
     }
     if (!live()) return;
@@ -654,7 +634,6 @@ export async function pickUpPassCopy(
   if (gate.kind === 'wait') return;
   const effective =
     gate.kind === 'draft' ? withDraftFile(project, gate.file, gate.profile) : project;
-  deps.apps.useDraft(passId, gate.kind === 'draft' ? gate.file : null);
   const nothingToCheck = gate.kind === 'no_app' && project.appUrl === null;
   // One write, so a restart finds the wait still there or knows which file the copy runs from.
   ctx.state.write((w) => {
@@ -755,20 +734,40 @@ export interface PassCopyRuns {
 
 export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): PassCopyRuns {
   const running = new Map<PassId, { controller: AbortController; done: Promise<void> }>();
-  /** A run that threw leaves its copy `failed` at the step it was on, so Try Again is offered. */
+  /** After Ready, a failed check leaves page edits available. Earlier failures resume their step. */
   const failRun = (passId: PassId, error: unknown): void => {
     try {
       const pass = getPass(ctx.state.db, passId);
       if (pass.state !== PassState.Open) return;
       const at = pass.copy.state;
+      if (at === PassCopyState.Ready) {
+        ctx.state.write((w) => {
+          writeCopy(w, passId, {
+            verdict: {
+              failed: VerifyStep.AppStart,
+              problem: maskedProse(`The check stopped: ${errorText(error)}`),
+              exitCode: null,
+              tail: '',
+              route: null,
+              elapsedMs: 0,
+              sha: null,
+              at: ctx.clock.now().toISOString(),
+            },
+            wait: null,
+          });
+        });
+        return;
+      }
       const step =
         at === PassCopyState.Making
           ? PassCopyStep.Cut
           : at === PassCopyState.SettingUp
             ? PassCopyStep.Setup
-            : at === PassCopyState.Starting || at === PassCopyState.PuttingBack
-              ? PassCopyStep.App
-              : null;
+            : at === PassCopyState.PuttingBack
+              ? PassCopyStep.PutBack
+              : at === PassCopyState.Starting
+                ? PassCopyStep.App
+                : null;
       if (step === null) return;
       ctx.state.write((w) => {
         writeCopy(w, passId, {
@@ -830,28 +829,7 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
         })
         .catch((error: unknown) => {
           ctx.logger.error({ passId, err: errorText(error) }, 'pass copy answer failed');
-          try {
-            ctx.state.write((w) => {
-              writeCopy(w, passId, {
-                verdict: {
-                  failed: VerifyStep.Picture,
-                  problem: maskedProse(`The check stopped: ${errorText(error)}`),
-                  exitCode: null,
-                  tail: '',
-                  route: null,
-                  elapsedMs: 0,
-                  sha: null,
-                  at: ctx.clock.now().toISOString(),
-                },
-                wait: null,
-              });
-            });
-          } catch (writeError) {
-            ctx.logger.error(
-              { passId, err: errorText(writeError) },
-              'pass copy failure not recorded',
-            );
-          }
+          failRun(passId, error);
         });
     },
     stop,
@@ -878,26 +856,12 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
  */
 export function resumeReadyPasses(
   db: DbReader,
-  deps: {
-    readonly apps: Pick<PassApps, 'useDraft'>;
-    readonly runs: Pick<PassCopyRuns, 'pickUp' | 'verify'>;
-    readonly onboarding: Pick<PassOnboarding, 'passDraft'>;
-    readonly onInvalid?: (passId: PassId, problem: string) => void;
-  },
+  runs: Pick<PassCopyRuns, 'pickUp' | 'verify'>,
 ): void {
   for (const pass of listLivePasses(db)) {
     if (pass.copy.state !== PassCopyState.Ready) continue;
-    if (pass.copy.wait?.kind === PassCopyWaitKind.WorkItOut) {
-      deps.runs.pickUp(pass.id);
-      continue;
-    }
-    try {
-      giveDraftBack(db, deps.apps, pass);
-    } catch (error) {
-      deps.onInvalid?.(pass.id, errorText(error));
-      continue;
-    }
-    deps.runs.verify(pass.id);
+    if (pass.copy.wait?.kind === PassCopyWaitKind.WorkItOut) runs.pickUp(pass.id);
+    else runs.verify(pass.id);
   }
 }
 
@@ -940,14 +904,13 @@ export function retryPassCopy(
     ctx.state.write((w) => {
       writePassApp(w, passId, waitingPassApp(w.tx, passId));
       writeCopy(w, passId, {
-        state: PassCopyState.Starting,
         verdict: null,
-        wait: null,
+        wait: { kind: PassCopyWaitKind.WorkItOut, since: ctx.clock.now().toISOString(), ask: null },
         problem: null,
         tail: null,
       });
     });
-    runs.start(passId);
+    runs.pickUp(passId);
     return;
   }
   // A copy whose app waits on Work It Out has no setup session to run: 10db's own run goes again.
@@ -956,6 +919,18 @@ export function retryPassCopy(
     return;
   }
   if (state === PassCopyState.Ready && (verdict?.failed != null || wait?.ask != null)) {
+    // Only an explicit retry of a failed sign-in adopts the builder's corrected login setting.
+    if (answer === undefined && verdict?.failed != null && failsSignIn(verdict.failed)) {
+      ctx.state.write((w) => {
+        const record = readPassApp(w.tx, passId);
+        if (record?.state !== 'resolved') return;
+        const { devLoginCommand } = settingsOf(getProject(w.tx, pass.projectId));
+        writePassApp(w, passId, {
+          ...record,
+          settings: { ...record.settings, devLoginCommand },
+        });
+      });
+    }
     runs.verify(passId, answer);
     return;
   }
@@ -972,12 +947,14 @@ export function retryPassCopy(
   // again; so does one that failed at a setup session of an earlier release, whose app now waits on
   // Work It Out instead.
   const again =
-    waiting ||
-    pass.copy.failedStep === PassCopyStep.App ||
-    pass.copy.failedStep === PassCopyStep.SetupAction ||
-    pass.copy.failedStep === PassCopyStep.Setup
-      ? PassCopyState.Starting
-      : PassCopyState.Making;
+    pass.copy.failedStep === PassCopyStep.PutBack
+      ? PassCopyState.PuttingBack
+      : waiting ||
+          pass.copy.failedStep === PassCopyStep.App ||
+          pass.copy.failedStep === PassCopyStep.SetupAction ||
+          pass.copy.failedStep === PassCopyStep.Setup
+        ? PassCopyState.Starting
+        : PassCopyState.Making;
   ctx.state.write((w) => {
     if (
       state === PassCopyState.Failed &&

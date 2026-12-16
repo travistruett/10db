@@ -1,5 +1,8 @@
 # apps/daemon/src/pictures
 
+- `atPictureSite` uses the ready pass address when choosing routes even if the project has no folder address. The capture and header share `passVerdictBlocksEveryRoute`. A repaired sign-in wakes sibling pictures even if the first route still fails.
+- Review links use `createGuestPageCheck` on this same guarded browser. Each load has its own context, the link's cookies and its pinned ready selector. No screenshot is stored.
+
 - `pictures/`'s browser (`decisions/2026-11-10-task-pictures-come-from-a-pinned-chromium-and-stay-on-the-mac.md`): only
   `pictures/playwright.ts`, `pictures/playwright-camera.ts`, `pictures/story-player.ts` and `lane-browser/playwright-driver.ts` touch `playwright-core`, and only `playwright.ts`
   loads it (a dynamic import). The browser is Chrome for Testing's headless shell at `BROWSER_PIN`

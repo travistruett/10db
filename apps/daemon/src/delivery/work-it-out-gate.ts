@@ -50,14 +50,19 @@ export function workItOutGate(
   },
   project: {
     readonly id: ProjectId;
-    readonly repoFile?: { readonly problem: string | null } | null | undefined;
+    readonly repoFile?:
+      | { readonly problem: string | null; readonly copy: CopyProfile | null }
+      | null
+      | undefined;
     readonly previewCommand: string | null;
     readonly appStartCommand: string | null;
   },
 ): WorkItOutGate {
   const run = onboarding.get(project.id);
   if (run?.state === OnboardingState.NoApp)
-    return project.previewCommand !== null || project.appStartCommand !== null
+    return project.previewCommand !== null ||
+      project.appStartCommand !== null ||
+      (project.repoFile?.problem === null && project.repoFile.copy !== null)
       ? { kind: 'start' }
       : { kind: 'no_app' };
   const draft = onboarding.passDraft(project.id);

@@ -24,12 +24,15 @@
 - A `failed` pass copy raises one Ask card (`pass-copy-write.ts`, key `pass-copy-failed:<pass id>`) naming
   the step and output tail; `writeCopy` withdraws it on any other state, so every state change goes through it.
 - A pass copy's failed step decides where Try Again goes (`retryPassCopy`): `app`, `setup_action` and `setup`
-  restart the app, else the copy is made again; no setup session runs for a copy. `setup_action` is the
+  restart the app. A `put_back` failure retries the interrupted restore in the existing copy. Other
+  failures retry the cut or install. No setup session runs for a copy. `setup_action` is the
   `10db.json` setup action run before the app (`failStart`, from `PassAppUp.setupAction`).
 - **A pass whose app isn't worked out waits on Work It Out** (`work-it-out-gate.ts`, before `apps.ensure`; the
   rule order is in its doc and test). A waiting copy is `ready` with wait `work_it_out` and picks its app up
   (`pickUp`, on `onboarding.changed`, `project.changed` and at start-up); with an app address a `no_app` run
-  still verifies and asks pictures. A restart gives a draft back unless `copy_ran_draft` is false (`giveDraftBack`).
+  still verifies and asks pictures. A runnable copy profile takes precedence over an earlier no-app result.
+  When the builder fixes a saved login after sign-in failed, Try Again updates only that setting
+  on the pass record. An automatic restart never picks up the change.
 - `stalled-auto-merge.ts` merges what auto-merge left: `decisions/2026-12-03-10db-merges-a-pull-request-auto-merge-left-open.md`.
 - Read a lane tip with `laneTip`, not `branchTip`:
   `decisions/2026-12-04-a-done-lane-runs-branch-is-deleted-and-its-tip-kept-under-refs-10db.md`.

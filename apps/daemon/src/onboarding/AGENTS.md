@@ -1,5 +1,7 @@
 # onboarding
 
+- An app status includes the effective copy start, including a proved file-only draft and its copy profile. Keep the decision in sync with pass startup.
+
 What 10db works out of a project's app when it is added: one run per project, kept as the app-setting
 `onboarding:<projectId>` (`run-record.ts`, zod `OnboardingRecord`) and read by the window as `OnboardingRunDto`.
 

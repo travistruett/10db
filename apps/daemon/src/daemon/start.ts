@@ -50,7 +50,6 @@ import {
   BatchId,
   BatchState,
   PassCopyState,
-  PassCopyStep,
   PassCopyWaitKind,
   PassState,
   QueueWaitKind,
@@ -316,7 +315,6 @@ import {
   moveRetiredLandings,
   createPassCopyRuns,
   resumeReadyPasses,
-  writeCopy,
   openPass,
   retryPassCopy,
   readPnpmVersion,
@@ -583,6 +581,7 @@ import {
   createBrowserHost,
   createBrowserLaunches,
   createPlaywrightCamera,
+  createGuestPageCheck,
   createSignedInLoad,
   createSignInReporter,
   createSignInRepairStarter,
@@ -5581,6 +5580,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // sandbox, its processes in a ledger as the preview's are. The start reaped what an earlier daemon
   // left; resuming starts each live link's server again once the links listen for a lost one.
   const guestPreview = createGuestPreview({
+    checkPage: browserHost
+      ? createGuestPageCheck(browserHost, logger)
+      : () => Promise.resolve('needs the picture browser. Enable pictures and try again'),
     state,
     git,
     gate: gateRunner,
@@ -5937,23 +5939,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const port = (server.address() as AddressInfo).port;
   listenPort = port;
   listening.resolve(port);
-  resumeReadyPasses(state.db, {
-    apps: passApps,
-    runs: passCopies,
-    onboarding,
-    onInvalid: (passId, problem) => {
-      state.write((w) => {
-        writeCopy(w, passId, {
-          state: PassCopyState.Failed,
-          failedStep: PassCopyStep.App,
-          problem,
-          tried: [],
-          tail: '',
-          wait: null,
-        });
-      });
-    },
-  });
+  resumeReadyPasses(state.db, passCopies);
   // A move the restart interrupted finishes now that the server answers; its starts were held meanwhile.
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;

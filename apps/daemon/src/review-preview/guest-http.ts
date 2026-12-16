@@ -21,8 +21,9 @@ function get(
   port: number,
   path: string,
   cookie: string | null,
-  signal?: AbortSignal,
+  options: { signal?: AbortSignal; document?: boolean } = {},
 ): Promise<Answer | null> {
+  const { signal } = options;
   return new Promise((resolve) => {
     let settled = false;
     const finish = (answer: Answer | null): void => {
@@ -41,6 +42,7 @@ function get(
         timeout: REQUEST_TIMEOUT_MS,
         headers: {
           host: `127.0.0.1:${String(port)}`,
+          ...(options.document ? { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } : {}),
           ...(cookie === null ? {} : { cookie }),
         },
       },
@@ -106,18 +108,25 @@ export function framingProblem(headers: IncomingHttpHeaders, shellOrigin: string
   return null;
 }
 
-/** One look at the link's route: null while nothing answers below 500, else the framing problem or none. */
-export async function routeHealth(input: {
-  readonly port: number;
-  readonly route: string;
-  readonly framingApp: boolean;
-  readonly shellOrigin: string;
-}): Promise<{ readonly problem: string | null } | null> {
-  const answer = await get(input.port, input.route, null);
-  if (answer === null || answer.status >= 500) return null;
-  return {
-    problem: input.framingApp ? framingProblem(answer.headers, input.shellOrigin) : null,
-  };
+/** An unauthenticated 401 or a sign-in page says only that the server is listening. */
+export async function routeHealth(
+  port: number,
+  route: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const answer = await get(port, route, null, { signal });
+  return answer !== null && answer.status < 500;
+}
+
+function sendCookies(kept: Map<string, string>): string | null {
+  return [...kept.values()].map((value) => value.split(';')[0] ?? '').join('; ') || null;
+}
+
+function keepCookies(kept: Map<string, string>, values: readonly string[]): void {
+  for (const value of values) {
+    const cookie = hostOnly(value);
+    kept.set(cookie.split('=')[0] ?? '', cookie);
+  }
 }
 
 export type SelectedRouteHealth = { readonly ok: true } | { readonly ok: false; why: string };
@@ -132,15 +141,14 @@ export async function selectedRouteHealth(input: {
   readonly signal: AbortSignal;
 }): Promise<SelectedRouteHealth> {
   const origin = `http://127.0.0.1:${String(input.port)}`;
-  const cookie = input.cookies.map((value) => value.split(';')[0] ?? '').join('; ');
+  const kept = new Map<string, string>();
+  keepCookies(kept, input.cookies);
   let url = new URL(input.route, origin);
   for (let hop = 0; ; hop += 1) {
-    const answer = await get(
-      input.port,
-      `${url.pathname}${url.search}`,
-      cookie === '' ? null : cookie,
-      input.signal,
-    );
+    const answer = await get(input.port, `${url.pathname}${url.search}`, sendCookies(kept), {
+      signal: input.signal,
+      document: true,
+    });
     if (answer === null)
       return {
         ok: false,
@@ -166,10 +174,16 @@ export async function selectedRouteHealth(input: {
           ok: false,
           why: `The selected guest route ${input.route} redirected more than ${String(MAX_REDIRECTS)} times after sign-in.`,
         };
+      keepCookies(kept, headerValues(answer.headers['set-cookie']));
       url = next;
       continue;
     }
-    if (answer.status < 200 || answer.status >= 300)
+    if (
+      answer.status < 200 ||
+      answer.status >= 300 ||
+      answer.status === 204 ||
+      answer.status === 205
+    )
       return {
         ok: false,
         why: `The selected guest route ${input.route} answered ${String(answer.status)} after sign-in.`,
@@ -177,6 +191,14 @@ export async function selectedRouteHealth(input: {
     const framing = input.framingApp ? framingProblem(answer.headers, input.shellOrigin) : null;
     return framing === null ? { ok: true } : { ok: false, why: framing };
   }
+}
+
+/** A `Set-Cookie` value cut to its `name=value`; null when it has no name. */
+export function cookieOf(setCookie: string): { name: string; value: string } | null {
+  const pair = setCookie.split(';')[0] ?? '';
+  const at = pair.indexOf('=');
+  if (at < 1) return null;
+  return { name: pair.slice(0, at).trim(), value: pair.slice(at + 1).trim() };
 }
 
 /** A `Set-Cookie` value without its `Domain` attribute, so the door sets it on the link's own host. */
@@ -205,20 +227,20 @@ export type SignInCookies =
  * redirects that stay on it, and keeps each cookie it sets, host-only, the last of each name. The
  * cookies must pass the door's own rule, which refuses the whole table for one bad entry.
  */
-export async function signInCookies(port: number, address: string): Promise<SignInCookies> {
+export async function signInCookies(
+  port: number,
+  address: string,
+  signal: AbortSignal,
+): Promise<SignInCookies> {
   const origin = `http://127.0.0.1:${String(port)}`;
   const kept = new Map<string, string>();
   let url = urlOf(address);
   if (url === null)
     return { ok: false, why: "The guest sign-in printed an address that can't be read." };
   for (let hop = 0; ; hop += 1) {
-    const jar = [...kept.values()].map((value) => value.split(';')[0] ?? '').join('; ');
-    const answer = await get(port, `${url.pathname}${url.search}`, jar === '' ? null : jar);
+    const answer = await get(port, `${url.pathname}${url.search}`, sendCookies(kept), { signal });
     if (answer === null) return { ok: false, why: 'The guest sign-in address did not answer.' };
-    for (const value of headerValues(answer.headers['set-cookie'])) {
-      const cookie = hostOnly(value);
-      kept.set(cookie.split('=')[0] ?? '', cookie);
-    }
+    keepCookies(kept, headerValues(answer.headers['set-cookie']));
     const location = answer.headers.location;
     if (REDIRECTS.has(answer.status) && location !== undefined) {
       const next = urlOf(location, url);

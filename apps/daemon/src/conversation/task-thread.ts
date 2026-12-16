@@ -5,6 +5,8 @@ import {
   TASK_MESSAGE_MAX_CHARS,
   TASK_MESSAGE_PICTURES_MAX,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
+  type InboxItemId,
+  type ReviewLinkId,
   type ReviewNoteId,
   type TaskId,
   type TaskMessageDto,
@@ -85,7 +87,8 @@ export function createTaskThread(deps: {
     ctx: WriteContext,
     link: ReviewLinkRow,
     action: 'send' | 'restore',
-  ) => void;
+    closed?: InboxItemId,
+  ) => InboxItemId | null;
 }): TaskThread {
   const { state } = deps;
   return {
@@ -100,6 +103,7 @@ export function createTaskThread(deps: {
       else if (reviewNoteIds.length > 0)
         throw new ConflictError('This page is no longer in a UI Workbench pass.');
       else if (redo) throw new ConflictError(`${task.title} is in no UI Workbench pass to redo`);
+      const closed = new Map<ReviewLinkId, InboxItemId>();
       const feedback = (ctx: WriteContext, action: 'send' | 'restore') => {
         if (!pass || reviewNoteIds.length === 0) return;
         for (const link of changeMessageNotes(
@@ -107,8 +111,10 @@ export function createTaskThread(deps: {
           { taskId, passId: pass.id },
           reviewNoteIds,
           action,
-        ))
-          deps.feedbackForMessage(ctx, link, action);
+        )) {
+          const card = deps.feedbackForMessage(ctx, link, action, closed.get(link.id));
+          if (card !== null) closed.set(link.id, card);
+        }
       };
       const { message, answered } = keepBuilderMessage(input, {
         limits: {

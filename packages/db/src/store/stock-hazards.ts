@@ -72,7 +72,12 @@ export function addStockHazardCommands(ctx: WriteContext): void {
       .set({ hazards, updatedAt: ctx.now })
       .where(eq(schema.projects.id, project.id))
       .run();
-    ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: project.id });
+    ctx.emit({
+      type: EventType.ProjectChanged,
+      entityType: 'project',
+      entityId: project.id,
+      data: { workbench: true },
+    });
   }
   setAppSetting(ctx, STOCK_HAZARD_REVISION_KEY, latest);
 }

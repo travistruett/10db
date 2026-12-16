@@ -202,5 +202,7 @@ export const ProjectAppStatusDto = z.strictObject({
   health: z.enum(AppPreviewHealthState),
   /** The app has been set up at least once, whatever the latest run does. */
   setUpBefore: z.boolean(),
+  /** Effective copy start, including a proved file-only draft, for the setup screen. */
+  copyStartAvailable: z.boolean().optional(),
 });
 export type ProjectAppStatusDto = z.infer<typeof ProjectAppStatusDto>;

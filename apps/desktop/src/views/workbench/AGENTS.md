@@ -1,5 +1,7 @@
 # apps/desktop/src/views/workbench
 
+- Setup reads the effective copy start from app status. A picture failure on one page names that route. Only shared app or sign-in failure blocks pictures across the pass.
+
 - `WorkbenchScreen` checks app status once before showing Start Pass. Its retry leaves any live pass
   accessible. Apply, Add and Dismiss all take the current lists and revision from the same proposal.
   The preview and sharing lines distinguish saved local settings from what a reviewer needs.

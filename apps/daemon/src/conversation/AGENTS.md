@@ -3,6 +3,7 @@
 - `task-thread.ts` accepts review notes only for the page's open pass. The builder message holds the
   selected ids. It closes them and updates their cards in the same write. A runner refusal restores
   only those ids if that write actually removes the undelivered message. A retained message stands.
+  Pass the identities of any cards resolved on Send to compensation so a refusal can reopen them.
 
 - `conversation/` (sessions spec §6.1) is what every conversation shares, whoever owns it (a chat, a Plan or a task's
   thread): the picture limits of each account (`picture-limits.ts`), the image budget a live session holds

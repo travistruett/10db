@@ -2,6 +2,7 @@ import {
   AppStartChoice,
   PassCopyState,
   PassCopyWaitKind,
+  passVerdictBlocksEveryRoute,
   verdictSentence,
   type AppAnswer,
   type PassDto,
@@ -81,11 +82,14 @@ export function PicturesLine({
       </Text>
     );
   if (verdict.failed === null) return null;
+  const shared = passVerdictBlocksEveryRoute(verdict);
   return (
     <Stack gap={4}>
       <Group gap="xs" wrap="nowrap" align="center">
         <Text size="xs" c="red" role="status" lineClamp={2}>
-          {`Pictures blocked: ${verdictSentence(verdict)}`}
+          {shared
+            ? `Pictures blocked: ${verdictSentence(verdict)}`
+            : `Picture for ${verdict.route ?? 'the first page'} failed. ${verdictSentence(verdict)}`}
         </Text>
         <Button
           size="compact-xs"
@@ -95,7 +99,7 @@ export function PicturesLine({
             void run();
           }}
         >
-          Try Again
+          {shared ? 'Try Again' : 'Recheck Page'}
         </Button>
       </Group>
       {refusal === null ? null : (

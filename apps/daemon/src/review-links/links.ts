@@ -898,6 +898,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
             secretHash: secret.hash,
             passwordSet: password !== null,
             commands: {
+              readySelector: project.readySelector,
               build: project.guestBuildCommand ?? '',
               start: project.guestStartCommand ?? '',
               teardown: project.guestTeardownCommand,

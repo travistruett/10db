@@ -18,7 +18,6 @@ import {
   type PassCopyWait,
   type PassId,
   type ProjectDto,
-  type ProjectFileActions,
   type ProjectId,
 } from '@10db/contracts';
 import {
@@ -40,7 +39,7 @@ import {
   type AppVerifier,
 } from '../app-verify';
 import type { Clock } from '../clock';
-import { passAppProject, withDraftFile } from '../project-file';
+import { passAppProject } from '../project-file';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { areaMatches } from '../guard';
@@ -151,11 +150,6 @@ export interface PassApps {
   verify(passId: PassId, signal: AbortSignal): Promise<AppVerdict | null>;
   restart(passId: PassId): Promise<void>;
   stop(passId: PassId): Promise<void>;
-  /**
-   * A proved draft this pass runs in place of the project's file until the pass ends; null clears it. Every
-   * later start and check of the pass's app reads it before `project.repoFile`.
-   */
-  useDraft(passId: PassId, file: ProjectFileActions | null): void;
   /** The pass's app address while it answers. */
   address(passId: PassId): AppUrl | null;
   /**
@@ -318,18 +312,9 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const setupsDone = new Set<string>();
   /** The name of the 10db.json setup action each pass's copy is running now. */
   const setupsRunning = new Map<PassId, string>();
-  /** The draft `10db.json` each pass runs in place of the project's file, until the pass's copy goes. */
-  const drafts = new Map<PassId, ProjectFileActions>();
-  /** The project as the pass runs it: its draft file, when it has one, laid over the project's. */
-  const projectOf = (passId: PassId, projectId: ProjectId): ProjectDto => {
-    const project = getProject(db, projectId);
-    const draft = drafts.get(passId);
-    return passAppProject(
-      db,
-      passId,
-      draft === undefined ? project : withDraftFile(project, draft),
-    );
-  };
+  /** Startup, restart and verification always resolve the same saved choice for this pass. */
+  const projectOf = (passId: PassId, projectId: ProjectId): ProjectDto =>
+    passAppProject(db, passId, getProject(db, projectId));
   /** One start, restart or stop of a pass at a time. */
   const chains = new Map<PassId, Promise<unknown>>();
   /** What each pass's starts in the chain run under, so a stop ends them before it waits its turn. */
@@ -504,14 +489,14 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
    * Saves the command a served copy ran, once it was healthy, as the project's preview command, with one
    * Activity line; the value it replaces is in the line's body, behind Show More, so nothing is lost.
    */
-  function saveServeCommand(projectId: ProjectId, command: string): void {
-    const project = getProject(db, projectId);
+  function saveServeCommand(project: ProjectDto, command: string): void {
     if (project.previewCommand === command) return;
     const before =
       project.previewCommand === null
         ? 'The project had no preview command.'
         : `The preview command it replaced: ${project.previewCommand}`;
     deps.state.write((ctx) => {
+      if (getProject(ctx.tx, project.id).previewCommand !== project.previewCommand) return;
       patchProject(ctx, project.id, { previewCommand: command });
       postNotice(ctx, {
         tier: CardTier.Notice,
@@ -993,7 +978,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       return STOPPED;
     }
     entry.healthy = true;
-    if (plan.kind === 'served' && plan.save !== undefined) saveServeCommand(project.id, plan.save);
+    if (plan.kind === 'served' && plan.save !== undefined) saveServeCommand(project, plan.save);
     // A restarted daemon may leave the app on another port: clients are told the new address. A copy
     // that was ready says its app answers again either way, so a picture asked while it was down (a
     // page's before) is asked again now.
@@ -1101,12 +1086,9 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     const current = (): boolean => verifies.get(passId) === mine;
     const began = now();
     const pass = getPass(db, passId);
-    const project = projectOf(passId, pass.projectId);
-    const folder = pass.copy.folder;
-    const route = firstRoutedPage({ areas: passAreas(passId, project) });
-    /** A verdict for an exit the verifier did not reach: `picture`, with the words the builder reads. */
+    let route: AppVerdict['route'] = null;
     const stoppedAt = (problem: string): AppVerdict => ({
-      failed: VerifyStep.Picture,
+      failed: route === null ? VerifyStep.AppStart : VerifyStep.Picture,
       problem: maskedProse(problem),
       exitCode: null,
       tail: '',
@@ -1116,9 +1098,12 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       at: deps.clock.now().toISOString(),
     });
     try {
-      if (folder === null) return null;
+      const project = projectOf(passId, pass.projectId);
+      const folder = pass.copy.folder;
       const { copyId } = passCopyFacts(db, passId);
-      if (copyId === null) return null;
+      if (folder === null || copyId === null)
+        return settle(stoppedAt('This pass has no copy to check.'));
+      route = firstRoutedPage({ areas: passAreas(passId, project) });
       const sha = await deps.git.head(folder).catch(() => null);
       // A project with no app to show has nothing after the app to check.
       if (project.appUrl === null && copyStartCommand(project) === null)
@@ -1194,7 +1179,6 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         (pass.copy.state === PassCopyState.Retiring || pass.copy.state === PassCopyState.Gone)
       ) {
         forgetCopyStorageState(deps.dataDir, pass.projectId, copyId);
-        drafts.delete(passId);
       }
     });
   }
@@ -1215,10 +1199,6 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       }
     },
     stop,
-    useDraft(passId, file) {
-      if (file === null) drafts.delete(passId);
-      else drafts.set(passId, file);
-    },
     async stopAll() {
       const held = new Set([...entries.keys(), ...wanted.keys(), ...chains.keys()]);
       await Promise.all([...held].map((passId) => stop(passId)));

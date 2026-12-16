@@ -1,5 +1,7 @@
 # End-to-end flows
 
+- After sign-in repair wait for a settled copy verdict. The old error disappearing can also mean the check just started.
+
 - The Workbench pick flow checks selected notes against the task thread and the remaining Inbox card.
   The seeded Ready snapshot exercises choosing an existing share and replacing its address. The first
   browser job also opens a freshly issued URL through the built Worker in the daemon review link test.

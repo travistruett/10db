@@ -309,13 +309,25 @@ const SessionContextData = z.object({ workstreamId: WorkstreamId, percentage: z.
 
 /** Every query an event makes stale. */
 export function invalidationsFor(event: DaemonEvent): readonly QueryKey[] {
+  // Evaluation progress and icon changes also use project.changed. Neither affects a setup scan.
   const changedProject =
-    event.entityType === 'project' ? ProjectId.safeParse(event.entityId).data : undefined;
+    event.type === 'commit.recorded'
+      ? ProjectId.safeParse(event.data['projectId']).data
+      : event.type === 'project.changed' && event.data['workbench'] === true
+        ? ProjectId.safeParse(event.entityId).data
+        : undefined;
+  const proved =
+    event.entityType === 'onboarding' ? ProjectId.safeParse(event.entityId).data : undefined;
   return [
     ...(PER_CALL_INVALIDATIONS[event.type] ?? INVALIDATIONS[event.entityType] ?? []),
     ...(EVENT_INVALIDATIONS[event.type] ?? []),
+    ...(proved !== undefined ? [passKeys.start(proved)] : []),
     ...(changedProject !== undefined
-      ? [queryKeys.workbenchSetup(changedProject), passKeys.start(changedProject)]
+      ? [
+          queryKeys.workbenchSetup(changedProject),
+          passKeys.start(changedProject),
+          onboardingKeys.statuses,
+        ]
       : []),
   ];
 }
