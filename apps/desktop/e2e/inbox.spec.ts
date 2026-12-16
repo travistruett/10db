@@ -8,7 +8,7 @@ import {
   type Browser,
   type Page,
 } from '@playwright/test';
-import { ANSWERER_HEADER, Answerer, ToolName } from '@10db/contracts';
+import { AccountKind, ANSWERER_HEADER, Answerer, ToolName } from '@10db/contracts';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
@@ -16,7 +16,7 @@ import { openNewPlan } from './new-plan-session';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
 import { selectProject } from './select-project';
-import { fakeTauriShell } from './tauri-window';
+import { fakeTauriShell, type TauriCall } from './tauri-window';
 import { freeLoopbackPort, startTlsStandIn, type TlsStandIn } from './tls-standin';
 
 // Core flow 3: the builder answers Inbox cards from the keyboard. The questions are written into the
@@ -61,6 +61,42 @@ async function resolveOwnCards(request: APIRequestContext): Promise<void> {
       data: choice === undefined ? { choice: 'dismissed' } : { choice: choice.label, record: null },
     });
     expect(answered.ok()).toBe(true);
+  }
+}
+
+/** The accounts the laptop's window signs in and adds on its host, by label; no other spec uses these. */
+const REMOTE_ACCOUNTS = {
+  claude: 'Laptop Claude',
+  codex: 'Laptop ChatGPT',
+  keyed: 'Laptop Key',
+} as const;
+
+/** Adds a login account on the host and returns its id. */
+async function createAccount(
+  request: APIRequestContext,
+  kind: AccountKind,
+  label: string,
+): Promise<string> {
+  const made = await request.post(`${daemonUrl}/accounts`, {
+    headers: auth,
+    data: { kind, label },
+  });
+  expect(made.ok()).toBe(true);
+  return z.object({ account: z.object({ id: z.string() }) }).parse(await made.json()).account.id;
+}
+
+/** Ends any sign-in the laptop's accounts hold and archives them, since later specs count accounts. */
+async function archiveRemoteAccounts(request: APIRequestContext): Promise<void> {
+  const labels: readonly string[] = Object.values(REMOTE_ACCOUNTS);
+  const listed = z
+    .array(z.looseObject({ id: z.string(), label: z.string(), archived: z.boolean() }))
+    .parse(
+      await (await request.get(`${daemonUrl}/accounts`, { headers: auth, maxRetries: 2 })).json(),
+    );
+  for (const account of listed.filter((a) => labels.includes(a.label) && !a.archived)) {
+    // Does nothing when no sign-in waits, the usual case here.
+    await request.delete(`${daemonUrl}/accounts/${account.id}/connect`, { headers: auth });
+    await request.post(`${daemonUrl}/accounts/${account.id}/archive`, { headers: auth });
   }
 }
 
@@ -1734,6 +1770,82 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect(laptop.getByText('Tasks at Once on mac').first()).toBeVisible();
     await shot('remote-capacity');
 
+    // A sign-in started here runs on the host, so its drawer says where to finish it and nothing opens on this Mac.
+    const claudeId = await createAccount(
+      request,
+      AccountKind.ClaudeSubscription,
+      REMOTE_ACCOUNTS.claude,
+    );
+    await createAccount(request, AccountKind.CodexSignin, REMOTE_ACCOUNTS.codex);
+    await laptop.goto('/settings/accounts');
+    const accounts = laptop.getByRole('table', { name: 'Accounts' });
+    const nothingOpened = async () => {
+      // Read before any navigation, which starts the record again.
+      const calls = await laptop.evaluate(
+        () => (window as unknown as { tauriCalls: TauriCall[] }).tauriCalls,
+      );
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.filter((call) => call.cmd === 'plugin:opener|open_url')).toEqual([]);
+      expect(laptopContext.pages()).toHaveLength(1);
+    };
+    await accounts.getByRole('button', { name: `Open ${REMOTE_ACCOUNTS.claude}` }).click();
+    const claude = laptop.getByRole('dialog', { name: REMOTE_ACCOUNTS.claude });
+    await expect(
+      claude.getByText('This opens a browser on mac. Finish it there (Screen Sharing).'),
+    ).toBeVisible();
+    await claude.getByRole('button', { name: 'Connect', exact: true }).click();
+    const claudeWaits = claude.getByText(/^Waiting for you to sign in on mac\./);
+    await expect(claudeWaits).toBeVisible();
+    await nothingOpened();
+    await shot('remote-claude-sign-in');
+    // It ends on the host, and the open drawer hears of it with no reload.
+    const loadsBeforeEnd = loads;
+    expect(
+      (await request.delete(`${daemonUrl}/accounts/${claudeId}/connect`, { headers: auth })).ok(),
+    ).toBe(true);
+    await expect(claudeWaits).toBeHidden();
+    await claude.getByRole('button', { name: 'Check Sign-In' }).click();
+    await claude.getByRole('button', { name: 'Confirm' }).click();
+    await expect(claude).toHaveAccessibleName(`${REMOTE_ACCOUNTS.claude} · builder@example.com`);
+    await claude.getByRole('button', { name: 'Close' }).click();
+    await expect(
+      accounts.getByRole('row', { name: new RegExp(REMOTE_ACCOUNTS.claude) }).getByText('Ready'),
+    ).toBeVisible();
+    expect(loads).toBe(loadsBeforeEnd);
+    // A ChatGPT plan's page calls back to a port on the host: the drawer gives the forward and the link to copy.
+    await accounts.getByRole('button', { name: `Open ${REMOTE_ACCOUNTS.codex}` }).click();
+    const codex = laptop.getByRole('dialog', { name: REMOTE_ACCOUNTS.codex });
+    await expect(codex.getByText('Sign in on mac', { exact: true })).toBeVisible();
+    await expect(codex.getByText(`ssh -N -L 1455:localhost:1455 ${fqdn}`)).toBeVisible();
+    await codex.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(codex.getByRole('button', { name: 'Copy Sign-In Link' })).toBeVisible();
+    await nothingOpened();
+    await shot('remote-chatgpt-sign-in');
+    await codex.getByRole('button', { name: 'Cancel' }).click();
+    await expect(codex.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
+    await codex.getByRole('button', { name: 'Close' }).click();
+    await expect(codex).toBeHidden();
+    // A key is typed here and kept there. Saving one would write the login Keychain, so its request is dropped.
+    await laptop.route(/\/accounts\/[^/]+\/secret$/, (route) => route.abort());
+    await laptop.getByRole('button', { name: 'Add Account' }).click();
+    const addForm = laptop.getByRole('dialog', { name: 'Add Account' });
+    await addForm.getByLabel('Kind').click();
+    await laptop.getByRole('option', { name: 'Anthropic API key' }).click();
+    await addForm.getByRole('textbox', { name: 'Label' }).fill(REMOTE_ACCOUNTS.keyed);
+    await addForm.getByRole('textbox', { name: 'Monthly Cap (USD)' }).fill('50');
+    await addForm.getByRole('button', { name: 'Create' }).click();
+    await expect(addForm).toBeHidden();
+    const keyed = laptop.getByRole('dialog', { name: REMOTE_ACCOUNTS.keyed });
+    await expect(keyed.getByText("Kept in mac's login Keychain. Never shown again.")).toBeVisible();
+    await shot('remote-keyed-account');
+    await keyed.getByLabel('API key', { exact: true }).fill('not-a-key');
+    await keyed.getByRole('button', { name: 'Save Secret' }).click();
+    await expect(keyed.getByRole('alert')).toContainText("Couldn't reach the daemon");
+    const secretsSent = seen.filter((sent) => sent.url.endsWith('/secret'));
+    expect(secretsSent.length).toBeGreaterThan(0);
+    expect(secretsSent.filter((sent) => !sent.url.startsWith(`${hostUrl}/accounts/`))).toEqual([]);
+    await laptop.unroute(/\/accounts\/[^/]+\/secret$/);
+
     // A Plan chat on the host sees a screen the window draws. This Mac's own page goes away, as it would take
     // the request; the window's frame opens at the host's address with no token and reads over the window's.
     await page.goto('about:blank');
@@ -1805,6 +1917,8 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     standIn = undefined;
     await expect(mobile.getByText("Can't reach your Mac")).toBeVisible({ timeout: 30_000 });
   } finally {
+    // A failure here must not hide the test's own, nor keep the browsers open.
+    await archiveRemoteAccounts(request).catch(() => undefined);
     await laptopBrowser?.close();
     await laptopStandIn?.close();
     await browser?.close();
