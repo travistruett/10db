@@ -113,8 +113,8 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
 - The `onRunning` resend is wired in `start()`, but `test/review-links.test.ts` drives the resend through the
   one-minute tick: its idle `cloudflared` can't fire `onRunning`.
 - `test/review-links.test.ts` runs links through the same road with a pass's page, the unsandboxed gate and a
-  small Node server as the guest: Ready, a door restart, Revoke, expiry, a daemon restart mid-build and while
-  Ready, a Revoke mid-build, a failed build and Disconnect.
+  small Node server as the guest: the assigned `PORT`, selected-route refusal, Ready, a door restart, Revoke,
+  expiry, a daemon restart mid-build and while Ready, a Revoke mid-build, a failed build and Disconnect.
 - `test/review-road.test.ts` runs Connect, Test and Disconnect against the router's stand-in (its own
   process), the real door and the tunnel's supervisor with an idle process for `cloudflared`, and holds the
   router's proxy guards through it. `test/review-road.live.test.ts` repeats it against a deployed router with

@@ -18,6 +18,8 @@ never hand-write a parallel interface.
   imports `node:*` (the UI bundles it), and holds no I/O.
 - Pure domain rules shared by the daemon and the UI live here too: the workstream state machine
   (`workflow.ts`) and the vocabularies (`states.ts`).
+- `review-fragment.ts` is the dependency-free browser leaf for the review link fragment codec. The review
+  shell's builder resolves its package-root import to that leaf so it does not bundle the schemas and Zod.
 - `visible-line.ts`: `visibleLine` shows agent text on one line (a line feed as `⏎`, every other hidden
   character as `\u{hex}`), `visibleBlock` does the same but keeps line feeds, for a command's own code block
   (`CommandBlock`), and `commandParagraph` is a card's labelled `Command:` paragraph; the daemon's permission

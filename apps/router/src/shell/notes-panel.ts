@@ -147,7 +147,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     );
     add.disabled = drafts.length >= SEND_NOTES_MAX;
     sendButton.disabled = sending;
-    sendButton.textContent = sending ? 'Sending…' : `Send to ${builder}`;
+    sendButton.textContent = sending ? 'Sending…' : 'Send feedback';
   }
 
   function renderSent(): void {

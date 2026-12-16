@@ -17,8 +17,20 @@ interface Answer {
   readonly headers: IncomingHttpHeaders;
 }
 
-function get(port: number, path: string, cookie: string | null): Promise<Answer | null> {
+function get(
+  port: number,
+  path: string,
+  cookie: string | null,
+  signal?: AbortSignal,
+): Promise<Answer | null> {
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (answer: Answer | null): void => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      resolve(answer);
+    };
     const req = request(
       {
         host: '127.0.0.1',
@@ -34,16 +46,22 @@ function get(port: number, path: string, cookie: string | null): Promise<Answer 
       },
       (res) => {
         res.resume();
-        resolve({ status: res.statusCode ?? 0, headers: res.headers });
+        finish({ status: res.statusCode ?? 0, headers: res.headers });
       },
     );
+    const onAbort = (): void => {
+      req.destroy();
+      finish(null);
+    };
     req.on('timeout', () => {
       req.destroy();
-      resolve(null);
+      finish(null);
     });
     req.on('error', () => {
-      resolve(null);
+      finish(null);
     });
+    if (signal?.aborted === true) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
     req.end();
   });
 }
@@ -100,6 +118,65 @@ export async function routeHealth(input: {
   return {
     problem: input.framingApp ? framingProblem(answer.headers, input.shellOrigin) : null,
   };
+}
+
+export type SelectedRouteHealth = { readonly ok: true } | { readonly ok: false; why: string };
+
+/** Loads the selected route as the signed-in reviewer will, through bounded same-origin redirects. */
+export async function selectedRouteHealth(input: {
+  readonly port: number;
+  readonly route: string;
+  readonly cookies: readonly string[];
+  readonly framingApp: boolean;
+  readonly shellOrigin: string;
+  readonly signal: AbortSignal;
+}): Promise<SelectedRouteHealth> {
+  const origin = `http://127.0.0.1:${String(input.port)}`;
+  const cookie = input.cookies.map((value) => value.split(';')[0] ?? '').join('; ');
+  let url = new URL(input.route, origin);
+  for (let hop = 0; ; hop += 1) {
+    const answer = await get(
+      input.port,
+      `${url.pathname}${url.search}`,
+      cookie === '' ? null : cookie,
+      input.signal,
+    );
+    if (answer === null)
+      return {
+        ok: false,
+        why: input.signal.aborted
+          ? 'The selected guest route check was stopped.'
+          : `The selected guest route ${input.route} did not answer after sign-in.`,
+      };
+    const location = answer.headers.location;
+    if (REDIRECTS.has(answer.status)) {
+      if (location === undefined)
+        return {
+          ok: false,
+          why: `The selected guest route ${input.route} answered ${String(answer.status)} without a location after sign-in.`,
+        };
+      const next = urlOf(location, url);
+      if (next === null || next.origin !== origin)
+        return {
+          ok: false,
+          why: `The selected guest route ${input.route} redirected outside the guest after sign-in.`,
+        };
+      if (hop >= MAX_REDIRECTS)
+        return {
+          ok: false,
+          why: `The selected guest route ${input.route} redirected more than ${String(MAX_REDIRECTS)} times after sign-in.`,
+        };
+      url = next;
+      continue;
+    }
+    if (answer.status < 200 || answer.status >= 300)
+      return {
+        ok: false,
+        why: `The selected guest route ${input.route} answered ${String(answer.status)} after sign-in.`,
+      };
+    const framing = input.framingApp ? framingProblem(answer.headers, input.shellOrigin) : null;
+    return framing === null ? { ok: true } : { ok: false, why: framing };
+  }
 }
 
 /** A `Set-Cookie` value without its `Domain` attribute, so the door sets it on the link's own host. */

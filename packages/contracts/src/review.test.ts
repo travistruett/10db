@@ -14,11 +14,22 @@ import {
   doorSigningInput,
   formatDoorHeader,
   parseDoorHeader,
+  readReviewFragment,
+  reviewFragment,
 } from './review';
 
 const LABEL = 'abcdefgh234567abcdijklmnop';
 const SESSION = 'qrstuvwx23456777';
 const MAC = 'a'.repeat(64);
+
+describe("a review link's fragment", () => {
+  it('writes the named form and reads named and already-issued raw fragments', () => {
+    expect(reviewFragment('secret value')).toBe('#s=secret%20value');
+    expect(readReviewFragment('#s=secret%20value')).toBe('secret value');
+    expect(readReviewFragment('#already_issued-secret')).toBe('already_issued-secret');
+    expect(readReviewFragment('')).toBe('');
+  });
+});
 
 function send(notes: number, text = 'The button is too small.') {
   return {

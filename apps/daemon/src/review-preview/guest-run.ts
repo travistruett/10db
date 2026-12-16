@@ -1,5 +1,4 @@
 import {
-  APP_URL_VARIABLE,
   GUEST_ID_VARIABLE,
   REVIEW_GENERATION_VARIABLE,
   REVIEW_SHELL_ORIGIN_VARIABLE,
@@ -170,10 +169,8 @@ function startRun(input: GuestRunInput, timeoutMs: number): Promise<GateResult> 
       [GUEST_ID_VARIABLE]: input.linkId,
       [REVIEW_GENERATION_VARIABLE]: String(input.generation),
       [REVIEW_SHELL_ORIGIN_VARIABLE]: input.shellOrigin,
-      ...(input.port === null
-        ? {}
-        : { [APP_URL_VARIABLE]: `http://127.0.0.1:${String(input.port)}` }),
     },
+    ...(input.port === null ? {} : { appPort: input.port }),
     rules: input.phase === GuestPhase.Build ? input.projectRules : [],
     checkouts: input.checkouts,
     signal: input.signal,

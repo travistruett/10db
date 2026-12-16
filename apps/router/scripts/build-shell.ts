@@ -9,6 +9,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROUTER = fileURLToPath(new URL('..', import.meta.url));
 const SHELL = join(ROUTER, 'src', 'shell');
+const REVIEW_FRAGMENT = fileURLToPath(
+  new URL('../../../packages/contracts/src/review-fragment.ts', import.meta.url),
+);
 export const SHELL_ASSETS_FILE = join(ROUTER, 'dist', 'shell', 'assets.js');
 
 export async function buildShellModule(): Promise<string> {
@@ -22,6 +25,7 @@ export async function buildShellModule(): Promise<string> {
       platform: 'browser',
       target: 'es2022',
       minify: true,
+      alias: { '@10db/contracts': REVIEW_FRAGMENT },
       write: false,
       logLevel: 'silent',
     }),

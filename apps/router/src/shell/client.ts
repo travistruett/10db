@@ -1,3 +1,4 @@
+import { readReviewFragment } from '@10db/contracts';
 import { notesPanel } from './notes-panel';
 import { previewFrame } from './preview-frame';
 import { enter, state, ticket, type Answer, type ShellView } from './shell-calls';
@@ -18,7 +19,7 @@ const GATE_UNREACHABLE = "Couldn't reach the review router. Open the link you we
 const GATE_REFUSED = "Couldn't open this preview. Open the link you were sent again.";
 
 // The secret is taken from the fragment, and the fragment cleared, before any request.
-const secret = new URLSearchParams(location.hash.slice(1)).get('s') ?? '';
+const secret = readReviewFragment(location.hash);
 history.replaceState(null, '', location.pathname);
 
 const appOrigin =

@@ -8,6 +8,7 @@ import {
   ReviewLabel,
   ReviewLinkExpiry,
   ReviewLinkState,
+  reviewFragment,
   reviewShellOrigin,
   ShareRefusalCode,
   UpstreamError,
@@ -32,7 +33,6 @@ import {
 import {
   closeReviewNotes,
   endReviewLink,
-  getAccount,
   getPerson,
   getProject,
   getReviewLink,
@@ -192,17 +192,6 @@ function capReached(): ConflictError {
   return new ConflictError(
     `${String(LINK_CAP)} review links are live on this Mac already. Revoke one, then share again.`,
   );
-}
-
-/** The builder's name as the reviewer sees it: the project's account's payer, else its label. */
-function builderName(state: StateStore, project: ProjectDto): string {
-  try {
-    const account = getAccount(state.db, project.accountId);
-    const name = (account.payer.trim() || account.label.trim()).slice(0, 80);
-    return name === '' ? 'The builder' : name;
-  } catch {
-    return 'The builder';
-  }
 }
 
 export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
@@ -874,7 +863,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         secretHash: secret.hash,
         password,
         expiresAt,
-        names: { builder: builderName(state, project), reviewer: body.name },
+        names: { builder: 'The builder', reviewer: body.name },
       });
       // The router's answer is used only once it is this install's, under this install's domain.
       const label = ReviewLabel.safeParse(made.label);
@@ -886,7 +875,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         if (label.success) await abandon(current, label.data);
         throw new UpstreamError("The router answered with a link that isn't this Mac's.");
       }
-      const url = `${reviewShellOrigin(current.address, made.hostname)}/#${secret.secret}`;
+      const url = `${reviewShellOrigin(current.address, made.hostname)}/${reviewFragment(secret.secret)}`;
       let stored: ReviewLinkRow;
       try {
         stored = state.write((ctx) => {
@@ -967,10 +956,17 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     },
     shareCheck(taskId) {
       const judged = judge(taskId);
-      const task = getTask(state.db, taskId);
-      const building = listReviewLinks(state.db, task.projectId)
-        .filter((l) => l.taskId === taskId && l.state === ReviewLinkState.Creating)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      const building =
+        'refusal' in judged
+          ? undefined
+          : listReviewLinks(state.db, judged.project.id)
+              .filter(
+                (link) =>
+                  link.taskId === taskId &&
+                  link.passId === judged.passId &&
+                  link.state === ReviewLinkState.Creating,
+              )
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       return {
         refusal: 'refusal' in judged ? judged.refusal : null,
         building: building?.id ?? null,
@@ -993,7 +989,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           return setReviewLinkSecret(ctx, id, {
             secretHash: secret.hash,
             epoch: link.epoch + 1,
-            url: `${reviewShellOrigin(current.address, link.hostname)}/#${secret.secret}`,
+            url: `${reviewShellOrigin(current.address, link.hostname)}/${reviewFragment(secret.secret)}`,
           });
         },
         (link) => ({ epoch: link.epoch, secretHash: link.secretHash }),
