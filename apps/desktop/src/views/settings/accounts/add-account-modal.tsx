@@ -21,6 +21,7 @@ import {
   toAccountInput,
   type AccountFormValues,
 } from './account-form-values';
+import { useLoginKeychain } from './login-keychain';
 
 const KIND_OPTIONS = SUPPORTED_ACCOUNT_KINDS.map((kind) => ({
   value: kind,
@@ -54,6 +55,7 @@ function AddAccountForm({
   const queryClient = useQueryClient();
   const judge = useJudgeStatus();
   const patchJudge = usePatchJudge();
+  const keychain = useLoginKeychain();
   // Null until the builder touches the box: it then follows whether decisions run on an account yet.
   const [runDecisions, setRunDecisions] = useState<boolean | null>(null);
   const [made, setMade] = useState<{ readonly id: AccountId; readonly problem: string } | null>(
@@ -155,7 +157,7 @@ function AddAccountForm({
               name={KEY_FIELD}
               label="OpenRouter Key"
               placeholder="sk-or-..."
-              description="Stored in your login Keychain, never in 10db's database. It can't be shown again."
+              description={`Stored in ${keychain}, never in 10db's database. It can't be shown again.`}
               autoComplete="new-password"
               spellCheck={false}
               autoCapitalize="off"

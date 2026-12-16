@@ -13,6 +13,7 @@ import { sendAccountSecret } from '../../../daemon/account-secret';
 import { DaemonRequestError } from '../../../daemon/client';
 import { useDaemon } from '../../../daemon/provider';
 import { ConnectionStatus, ConnectionTone } from '../connection-status';
+import { useLoginKeychain } from './login-keychain';
 
 /** All the form keeps: where the request is, never the secret itself. */
 type SecretFormState =
@@ -54,6 +55,7 @@ function secretLabel(kind: SupportedAccountKind): string {
 export function SecretForm({ account }: { readonly account: AccountDto }) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
+  const keychain = useLoginKeychain();
   const [state, setState] = useState<SecretFormState>({ kind: 'idle' });
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -102,7 +104,7 @@ export function SecretForm({ account }: { readonly account: AccountDto }) {
             type="password"
             name="secret"
             label={secretLabel(account.kind)}
-            description="Kept in your login Keychain. Never shown again."
+            description={`Kept in ${keychain}. Never shown again.`}
             autoComplete="new-password"
             spellCheck={false}
             autoCapitalize="off"
@@ -115,9 +117,7 @@ export function SecretForm({ account }: { readonly account: AccountDto }) {
             {account.secretSet ? 'Replace Secret' : 'Save Secret'}
           </Button>
         </Group>
-        {state.kind === 'saved' ? (
-          <Text size="sm">Secret saved to your login Keychain.</Text>
-        ) : null}
+        {state.kind === 'saved' ? <Text size="sm">Secret saved to {keychain}.</Text> : null}
         {state.kind === 'failed' ? (
           <Alert color="red" role="alert">
             {state.message}
