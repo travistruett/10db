@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   AccountKind,
-  AppUrl,
   ConversationOwnerKind,
   ConversationProfile,
   ConversationState,
@@ -16,7 +15,6 @@ import {
   OnboardingState,
   OnboardingWhy,
   PassCopyState,
-  PassCopyWaitKind,
   ProjectFileActions,
   WHOLE_PROJECT_PAGE,
   WorkstreamState,
@@ -36,6 +34,7 @@ import {
   listTaskThread,
   madeByPass,
   patchPassCopy,
+  passCopyFacts,
   patchProject,
   patchTask,
   getProject,
@@ -44,6 +43,7 @@ import {
   getWorkstream,
   insertWorkstream,
   schema,
+  setAppSetting,
   transitionWorkstream,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
@@ -52,6 +52,7 @@ import { waitFor } from '../../test/fixtures';
 import { openPassInCopy } from '../../test/open-pass-in-copy';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { silentLogger } from '../log';
+import { readPassApp } from '../project-file';
 import { worktreeLockReason } from './worktree-cut';
 import {
   joinPass,
@@ -560,10 +561,21 @@ describe('a pass opens in its own copy', () => {
 
   it("stops at the Setup step when 10db.json's setup action fails, and Try Again runs it again with no setup session", async () => {
     harness();
+    h.state.write((w) => patchProject(w, h.project.id, { sandboxLoopback: true }));
     const people = page('People: UI work', ['people']);
+    const first = ProjectFileActions.parse({
+      app: { name: 'Start', command: 'make app-a' },
+      teardown: { name: 'Stop', command: 'make down-a' },
+    });
+    const replacement = ProjectFileActions.parse({
+      app: { name: 'Start', command: 'make app-b' },
+      teardown: { name: 'Stop', command: 'make down-b' },
+    });
+    let draft = first;
     let starts = 0;
     const runs = createPassCopyRuns(h.ctx, {
       ...copyDeps,
+      onboarding: { ...copyDeps.onboarding, passDraft: () => draft },
       apps: {
         ...copyDeps.apps,
         ensure: () => {
@@ -598,18 +610,32 @@ describe('a pass opens in its own copy', () => {
     expect(failedCards()[0]?.title).toContain('the Setup action step');
     expect(failedCards()[0]?.body).toContain('no lockfile');
 
+    draft = replacement;
     retryPassCopy(h.ctx, runs, opened.pass.id);
     await waitFor(() => copyOf(opened.pass.id).state === 'ready');
 
     expect(starts).toBe(2);
     expect(failedCards()).toHaveLength(0);
+    expect(readPassApp(h.store.db, opened.pass.id)).toMatchObject({
+      state: 'resolved',
+      actions: replacement,
+      teardowns: [{ command: 'make down-a' }, { command: 'make down-b' }],
+    });
   });
 
-  it('gives a draft back after a restart only to a pass that ran one', async () => {
+  it('pins the proved draft and its teardown across replacement and restart', async () => {
     harness();
+    h.state.write((w) => patchProject(w, h.project.id, { sandboxLoopback: true }));
     const people = page('People: UI work', ['people']);
-    const file = ProjectFileActions.parse({});
-    let draft: ProjectFileActions | null = null;
+    const file = ProjectFileActions.parse({
+      app: { name: 'Start', command: 'make app-a' },
+      teardown: { name: 'Stop', command: 'make down-a' },
+    });
+    const replacement = ProjectFileActions.parse({
+      app: { name: 'Start', command: 'make app-b' },
+      teardown: { name: 'Stop', command: 'make down-b' },
+    });
+    let draft: ProjectFileActions | null = file;
     const onboarding = { ...copyDeps.onboarding, passDraft: () => draft };
     const used: (ProjectFileActions | null)[] = [];
     const runs = createPassCopyRuns(h.ctx, {
@@ -644,40 +670,47 @@ describe('a pass opens in its own copy', () => {
     const settled = () => copyOf(pass.id).state === 'ready' && !runs.active(pass.id);
     await waitFor(settled);
 
-    // A later run proved a draft; this pass started from the base file.
-    draft = file;
-    expect(restored()).toEqual([]);
+    expect(restored()).toEqual([file]);
+    expect(passCopyFacts(h.store.db, pass.id).teardownCommand).toBe('make down-a');
 
+    // Replacing the proved draft cannot change what a crashed start resumes or tears down.
+    draft = replacement;
+    used.length = 0;
     h.state.write((w) => patchPassCopy(w, pass.id, { state: PassCopyState.Starting }));
     runs.start(pass.id);
     await waitFor(settled);
-    expect(restored()).toEqual([file]);
-
-    // A restart that catches the put-back gives it back before the app is checked.
-    used.length = 0;
-    h.state.write((w) => patchPassCopy(w, pass.id, { state: PassCopyState.PuttingBack }));
-    runs.start(pass.id);
-    await waitFor(settled);
     expect(used).toEqual([file]);
+    expect(restored()).toEqual([file]);
+    expect(passCopyFacts(h.store.db, pass.id).teardownCommand).toBe('make down-a');
 
-    // A pick-up records what it ran the same way.
-    draft = null;
-    const wait = { kind: PassCopyWaitKind.WorkItOut, since: '2026-12-11T00:00:00.000Z', ask: null };
-    h.state.write((w) => patchPassCopy(w, pass.id, { wait }));
-    runs.pickUp(pass.id);
+    // Try Again on a damaged legacy pin explicitly resolves today's proved file, retaining the old cleanup.
+    const facts = passCopyFacts(h.store.db, pass.id);
+    h.state.write((w) => {
+      setAppSetting(w, `pass-app:${pass.id}`, {
+        version: 1,
+        passId: pass.id,
+        copyId: facts.copyId,
+        startSha: getPass(w.tx, pass.id).startSha,
+        folderUrl: null,
+        state: 'resolved',
+        draft: true,
+        actions: {},
+        copy: null,
+        settings: 'damaged',
+        teardowns: [{ sha: getPass(w.tx, pass.id).startSha, command: 'make down-a' }],
+      });
+    });
+    retryPassCopy(h.ctx, runs, pass.id);
     await waitFor(settled);
-    draft = file;
-    expect(restored()).toEqual([]);
+    expect(readPassApp(h.store.db, pass.id)).toMatchObject({
+      state: 'resolved',
+      actions: replacement,
+      teardowns: [{ command: 'make down-a' }, { command: 'make down-b' }],
+    });
   });
 
-  it('checks the app and asks the pictures again when Work It Out finds no app for a project with an app address', async () => {
+  it('records a terminal no-app result when Work It Out finds no app and no folder address', async () => {
     harness();
-    h.state.write((w) =>
-      patchProject(w, h.project.id, {
-        appUrl: AppUrl.parse('http://127.0.0.1:41234'),
-        sandboxLoopback: true,
-      }),
-    );
     const people = page('People: UI work', ['people']);
     let found: OnboardingRunDto | null = null;
     const checked: PassId[] = [];
@@ -703,6 +736,15 @@ describe('a pass opens in its own copy', () => {
     );
     await waitFor(() => copyOf(pass.id).state === 'ready' && !runs.active(pass.id));
     expect(copyOf(pass.id).wait?.kind).toBe('work_it_out');
+
+    // A restart after the durable wait was chosen but before put-back finished keeps that decision.
+    h.state.write((w) =>
+      patchPassCopy(w, pass.id, { state: PassCopyState.PuttingBack, wait: null }),
+    );
+    runs.start(pass.id);
+    await waitFor(() => copyOf(pass.id).state === 'ready' && !runs.active(pass.id));
+    expect(copyOf(pass.id).wait?.kind).toBe('work_it_out');
+    expect(checked).toEqual([]);
 
     found = OnboardingRunDto.parse({
       projectId: h.project.id,
@@ -730,7 +772,8 @@ describe('a pass opens in its own copy', () => {
     await waitFor(() => !runs.active(pass.id));
 
     expect(copyOf(pass.id).wait).toBeNull();
-    expect(checked).toEqual([pass.id]);
-    expect(asked).toEqual([pass.id]);
+    expect(checked).toEqual([]);
+    expect(asked).toEqual([]);
+    expect(copyOf(pass.id).verdict).toMatchObject({ failed: null, route: null });
   });
 });

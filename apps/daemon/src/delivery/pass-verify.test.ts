@@ -2,11 +2,13 @@ import {
   AppTargetKind,
   AppUrl,
   HoldFor,
+  OnboardingState,
   PassCopyState,
+  ProjectFileActions,
   VerifyStep,
   VerifyThrough,
 } from '@10db/contracts';
-import { getPass, patchPassCopy, patchProject } from '@10db/db';
+import { getPass, passCopyFacts, patchPassCopy, patchProject } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
@@ -15,7 +17,7 @@ import { silentLogger } from '../log';
 import type { PageCamera, SignInDeps } from '../pictures';
 import { createPassApps, type PassStart, type RunningPassApps } from '../preview';
 import { createGateRunner } from '../verify';
-import { createPassCopyRuns, openPass, type PassCopyRuns } from './index';
+import { createPassCopyRuns, openPass, retryPassCopy, type PassCopyRuns } from './index';
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -91,7 +93,57 @@ function copyRuns(apps: RunningPassApps): PassCopyRuns {
 }
 
 describe("a pass's copy is ready once its app answers", () => {
-  it('stays ready with the sign-in verdict, checks again on Try Again without a new start, writes a verdict when the check throws, and checks after a restart', async () => {
+  it('runs a proved file-only app without a folder address and pins its teardown', async () => {
+    h = createDeliveryHarness({
+      areas: [{ name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' }],
+    });
+    h.teammatePush('main', 'src/notes.md', 'notes\n');
+    const task = h.addTask('Settings: work', { areas: ['settings'] });
+    const admitted: PassStart[] = [];
+    const apps = passAppsOver({ shoot: noPage }, admitted);
+    const draft = ProjectFileActions.parse({
+      app: {
+        name: 'Start',
+        command: "printf 'http://127.0.0.1:41234\\n'",
+      },
+      teardown: { name: 'Stop', command: 'make copy-down' },
+    });
+    const runs = createPassCopyRuns(h.ctx, {
+      apps,
+      setup: { abandon: () => Promise.resolve() },
+      onboarding: {
+        get: () => ({ state: OnboardingState.Proved, profile: null }),
+        start: () => {
+          throw new Error('already proved');
+        },
+        retry: () => {
+          throw new Error('already proved');
+        },
+        isWorkedOut: () => true,
+        passDraft: () => draft,
+      },
+    });
+
+    const opened = await openPass(
+      h.ctx,
+      { projectId: h.project.id, name: 'Settings pass', taskIds: [task.id] },
+      { leaseMs: 60_000, putBack: () => Promise.resolve({ applied: [], left: [] }), copies: runs },
+    );
+    await waitFor(
+      () => getPass(h.store.db, opened.pass.id).copy.state === PassCopyState.NeedsLocalhost,
+    );
+    expect(admitted).toHaveLength(0);
+    h.state.write((w) => patchProject(w, h.project.id, { sandboxLoopback: true }));
+    retryPassCopy(h.ctx, runs, opened.pass.id);
+    await waitFor(() => getPass(h.store.db, opened.pass.id).copy.verdict !== null);
+
+    expect(admitted).toHaveLength(1);
+    expect(getPass(h.store.db, opened.pass.id).copy.appUrl).toBe('http://127.0.0.1:41234');
+    expect(passCopyFacts(h.store.db, opened.pass.id).teardownCommand).toBe('make copy-down');
+    await apps.stopAll();
+  });
+
+  it('stays ready with the sign-in verdict, keeps its pinned login on Try Again, and checks after a restart', async () => {
     h = createDeliveryHarness({
       areas: [{ name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' }],
     });
@@ -129,12 +181,12 @@ describe("a pass's copy is ready once its app answers", () => {
     expect(blocked.copy.phaseAt).not.toBeNull();
     expect(admitted).toHaveLength(1);
 
-    // Try Again checks again, and the app is not started again.
+    // Try Again checks the pinned login again, not a newer project setting, and does not restart the app.
     h.state.write((w) => patchProject(w, h.project.id, { devLoginCommand: null }));
     runs.verify(passId);
-    await waitFor(() => verdictOf()?.failed === VerifyStep.Picture);
-    // The page could not be loaded at all: the check's own throw is still a verdict, in words.
-    expect(verdictOf()?.problem).toBe('The check stopped: boom');
+    await waitFor(() => !runs.active(passId));
+    expect(verdictOf()?.failed).toBe(VerifyStep.SignInCommand);
+    expect(verdictOf()?.problem).toBe('The dev login command failed (exit 2)');
     expect(admitted).toHaveLength(1);
 
     // A daemon that restarts checks every ready pass again.

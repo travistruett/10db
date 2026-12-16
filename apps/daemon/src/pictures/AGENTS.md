@@ -155,6 +155,9 @@
   (`screens/dev-ui-origins.ts`) names, 10db's own UI in a pass copy included, is handed the daemon's connection
   and may read it; the daemon's CORS check and `/health` read the same set at each request, and a closed pass's
   or another project's copy is never in it.
+  Pass picture, rehearsal, replay and Preview reads use `passAppProject`, so their target and copy sign-in
+  command stay on the pass's immutable app record. A failed page verdict blocks only that route; true shared
+  failures still block every route.
 - A separate copy's own app (`decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`): a project whose
   copies serve an app turns on Copies Run Their Own App (`copiesRunApp`), and its `appStartCommand` then runs in
   copies too (`copyStartCommand`, every copy path's one reader). `resolveSite` (`pictures.ts`) gives every picture of a

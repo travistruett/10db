@@ -14,7 +14,7 @@ function gate(options: {
 }) {
   return workItOutGate(
     {
-      get: () => (options.state === undefined ? null : { state: options.state }),
+      get: () => (options.state === undefined ? null : { state: options.state, profile: null }),
       isWorkedOut: () => options.workedOut ?? false,
       passDraft: () => options.draft ?? null,
     },
@@ -35,6 +35,7 @@ describe('what a pass does about an app that is not worked out', () => {
     expect(gate({ state: OnboardingState.Proved, draft, workedOut: true })).toEqual({
       kind: 'draft',
       file: draft,
+      profile: null,
     });
     expect(gate({ state: OnboardingState.Proved, workedOut: true })).toEqual({
       kind: 'wait',

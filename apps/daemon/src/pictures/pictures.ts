@@ -78,6 +78,7 @@ import {
   type TaskPreviewOpenDto,
 } from '@10db/contracts';
 import { HARNESS_TRAITS } from '../environment';
+import { passAppProject } from '../project-file';
 import { pictureSignInFoldKey, signInSetupTaskOf, startSignInRepair } from '../inbox';
 import {
   findOpenByFoldKey,
@@ -222,6 +223,7 @@ import { SignInRepairVerdict, signInRepairLine, signInRepairVerdict } from './si
 import { cutToApp, forgetStorageState, readStorageState, type StorageState } from './storage-state';
 import { composeRoutes, type ComposedRoute } from './composite';
 import { decodePicture } from './picture-diff';
+import { passVerdictBlocksEveryRoute } from './pass-verdict';
 import { GIF_HEIGHT, GIF_MAX_BYTES, GIF_WIDTH, stepGif } from './story-frames';
 import { liveSetAside, taskVerdicts, type TaskVerdicts } from './verdict';
 
@@ -934,7 +936,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
       );
     };
     const row = getTaskPageReport(db, reportId);
-    const project = getProject(db, request.projectId);
+    const savedProject = getProject(db, request.projectId);
+    const project =
+      request.passId === null ? savedProject : passAppProject(db, request.passId, savedProject);
     const task = getTask(db, request.taskId);
     if (row.story === null || row.storyAt === null) {
       fail('the story was taken away');
@@ -1025,7 +1029,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
       // Only a waiter still waiting: a drop or a stop may have ended it.
       if (replayWaiters.delete(request)) waiter.end(result);
     };
-    const project = getProject(db, request.projectId);
+    const savedProject = getProject(db, request.projectId);
+    const project =
+      request.passId === null ? savedProject : passAppProject(db, request.passId, savedProject);
     const task = getTask(db, request.taskId);
     const port = await awaitPort(signal);
     if (port === null || aborted()) return;
@@ -2010,7 +2016,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const aborted = (): boolean => signal.aborted;
     // A pass whose app's check is blocked takes no pictures: they come back once a check passes.
     const blocked = passId === null ? null : (findPass(db, passId)?.copy.verdict ?? null);
-    if (blocked !== null && blocked.failed !== null)
+    if (passVerdictBlocksEveryRoute(blocked))
       return { ok: false, why: `Pictures blocked: ${verdictSentence(blocked)}`, warn: false };
     const site = await resolveSite(kind, task.id, passId, project, port, signal);
     if (aborted()) return stopped;
@@ -2027,7 +2033,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     let storageState = readStorageState(deps.dataDir, project.id, site.copy?.copyId ?? null);
     // A login only a copy runs signs nothing in at the folder's app.
     const login =
-      site.copy === null ? folderCommand(project.devLoginCommand) : project.devLoginCommand;
+      site.copy === null ? folderCommand(project.devLoginCommand) : copySignInCommand(project);
     if (storageState === null && login !== null) {
       if (!siteStands(site, project.id, port, task.id, passId))
         return { ok: false, why: 'the app address changed', warn: false };
@@ -2047,7 +2053,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const request = asked;
     // Read as a call: an await may abort it between two reads.
     const stopped = (): boolean => signal.aborted;
-    const project = getProject(db, request.projectId);
+    const savedProject = getProject(db, request.projectId);
+    const project =
+      request.passId === null ? savedProject : passAppProject(db, request.passId, savedProject);
     const task = getTask(db, request.taskId);
     if (request.kind === ScreenKind.After) {
       if (!afterWindow.has(task.id)) afterWindow.set(task.id, deps.state.now());
@@ -2893,8 +2901,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     )
       return;
     const task = getTask(db, taskId);
-    const project = getProject(db, task.projectId);
-    if (project.appUrl === null) return;
+    const project = passAppProject(db, passId, getProject(db, task.projectId));
+    if (project.appUrl === null && copyStartCommand(project) === null) return;
     ask({ kind: ScreenKind.Turn, projectId: project.id, passId, taskId, turnId });
   }
 
@@ -3595,10 +3603,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
         readonly copy: TaskCopy | null;
         readonly site: PictureSite | undefined;
       } {
-    const project = getProject(db, projectId);
+    const savedProject = getProject(db, projectId);
     // A live pass works in its own copy, so the Preview window signs in there; Your folder's app is
     // the shared one.
     const open = findOpenPass(db, projectId);
+    const project = open === undefined ? savedProject : passAppProject(db, open.id, savedProject);
     const copy = open === undefined ? null : copyOfPass(db, open.id);
     // A pass with a copy that is not up yet has no app to sign in to: Your folder's is not its own.
     if (open !== undefined && copy === null && passCopyFacts(db, open.id).copyId !== null)

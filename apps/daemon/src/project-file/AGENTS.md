@@ -50,3 +50,7 @@ the file and records it on the project
   it, so a caller passes the project with its `repoFile`; the folder's commands never read it. A profile's
   `teardown` is `copyTeardownCommand`, and a profile turns copies running the app on
   (`decisions/2026-12-08-10db-names-starts-and-removes-a-copys-compose-stack.md`).
+- A pass resolves its effective Settings, actions, copy profile and folder address once into the validated
+  `pass-app:<pass id>` app setting before setup or start side effects. Every pass app, sign-in and picture read
+  goes through that snapshot; teardown keeps every command an explicit reconfiguration may have started. The
+  record is identity-bound to the pass, copy and start commit, and is deleted only once the copy is gone.
