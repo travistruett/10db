@@ -47,6 +47,9 @@
         }
       ]
     },
+    "unavailable": {
+      "type": "boolean"
+    },
     "connections": {
       "type": "array",
       "items": {
@@ -87,6 +90,7 @@
   "required": [
     "revision",
     "current",
+    "unavailable",
     "connections"
   ],
   "additionalProperties": false

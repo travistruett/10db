@@ -117,6 +117,21 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
       help="10db compares the issue ID stored on each task with the issue in Linear. An unavailable issue can still have blockers. This check leaves both the task and the issue unchanged."
     >
       <Stack gap="sm" p="sm">
+        {saved.unavailable ? (
+          <Alert color="yellow" title="Saved connection unavailable">
+            <Group justify="space-between">
+              <Text size="sm">Replace the connection below or disconnect to resume MCP reads.</Text>
+              <Button
+                size="compact-sm"
+                variant="default"
+                loading={saving}
+                onClick={() => void runSave({ action: 'disconnect' })}
+              >
+                Disconnect
+              </Button>
+            </Group>
+          </Alert>
+        ) : null}
         {saved.current === null ? null : (
           <Group justify="space-between" align="flex-start">
             <div>

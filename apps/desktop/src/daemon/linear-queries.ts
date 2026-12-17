@@ -20,13 +20,16 @@ export const linearPostKeys = {
 /** The task lists of every project: a link changes whether a card shows as unlinked. */
 const TASK_LISTS = ['tasks'] as const;
 
-const linearReadsKey = (projectId: ProjectId) => ['linear-reads', projectId] as const;
+export const linearReadKeys = {
+  all: ['linear-reads'] as const,
+  of: (projectId: ProjectId) => ['linear-reads', projectId] as const,
+};
 
 /** Saved Linear read metadata. Reading it never touches the Keychain or Linear. */
 export function useLinearReads(projectId: ProjectId) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: linearReadsKey(projectId),
+    queryKey: linearReadKeys.of(projectId),
     queryFn: async () =>
       readJson(
         await client.projects[':projectId'].integrations.linear.reads.$get({
@@ -53,7 +56,10 @@ export function useLinearReadActions(projectId: ProjectId) {
         }),
         LinearReadsDto,
       );
-      queryClient.setQueryData(linearReadsKey(projectId), saved);
+      // Another builder window may have advanced the revision while this response was in flight.
+      queryClient.setQueryData<LinearReadsDto>(linearReadKeys.of(projectId), (current) =>
+        current !== undefined && current.revision > saved.revision ? current : saved,
+      );
       return saved;
     },
     check: async (revision: number): Promise<LinearReadCheckDto | null> => {
@@ -63,9 +69,9 @@ export function useLinearReadActions(projectId: ProjectId) {
         }),
         LinearReadCheckDto,
       );
-      const current = queryClient.getQueryData<LinearReadsDto>(linearReadsKey(projectId));
+      const current = queryClient.getQueryData<LinearReadsDto>(linearReadKeys.of(projectId));
       if (checked.revision === revision && current?.revision === revision) return checked;
-      void queryClient.invalidateQueries({ queryKey: linearReadsKey(projectId) });
+      void queryClient.invalidateQueries({ queryKey: linearReadKeys.of(projectId) });
       return null;
     },
   };

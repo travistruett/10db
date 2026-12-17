@@ -3,7 +3,8 @@
 - `read-client.ts` queries Linear for visible workflows, linked UUIDs and bounded snapshots. A missing
   UUID differs from an incomplete page. `read-service.ts` verifies workspace and viewer before each use.
   `linear.reads` journals Keychain accounts before writes. One revision-checked save activates the key,
-  binds the project and retires unused accounts. Startup and edits retry cleanup. See
+  binds the project and retires unused accounts. Startup and edits retry cleanup. An unusable binding
+  blocks fallback until disconnected. Only committed changes emit the settings event. See
   `decisions/2026-12-16-linear-can-read-linked-issues-directly.md`.
 
 - `import.ts` (`createLinearImport`) is From Linear (a named Linear project is drafted as one goal of its issues): `POST /projects/:id/integrations/linear/import` opens a Plan session on the project's account whose brief names no team or workspace ("Import Linear issues as tasks. Ask me which issues…"). A project is not linked to a Linear team: it uses its account's Linear sign-in (`docs/architecture/decisions/2026-11-22-linear-needs-no-link.md`). It refuses only on a definite `LinearVia.None` for the account (the row's hint); an unchecked account goes ahead. `GET /projects/:id/integrations` carries `linear: { on, note, convention?, blockedBy }` and `PUT` on the same path writes `linear-reporter.<projectId>` (off drops the project's pending rows). A part 2 `linear.<projectId>` value is left unread.

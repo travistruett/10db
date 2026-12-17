@@ -1,3 +1,9 @@
+import {
+  LinearReadIdentity,
+  LinearReadState,
+  LinearReadTeam,
+  type LinearReadIssue,
+} from '@10db/contracts';
 import { z } from 'zod';
 import { SNAPSHOT_RELATIONS, type LinearSnapshot } from './snapshot';
 
@@ -6,31 +12,6 @@ const ACTION_TIMEOUT_MS = 15_000;
 const MAX_REQUESTS = 100;
 const ISSUE_BATCH_SIZE = 20;
 const SNAPSHOT_COMMENT_LIMIT = 50;
-
-export interface LinearReadIdentity {
-  workspaceId: string;
-  workspaceName: string;
-  viewerId: string;
-  viewerName: string;
-}
-
-export interface LinearReadState {
-  id: string;
-  name: string;
-  type: string;
-  position: number;
-}
-export interface LinearReadTeam {
-  id: string;
-  name: string;
-  states: LinearReadState[];
-}
-export interface LinearReadIssue {
-  id: string;
-  identifier: string;
-  teamId: string;
-  state: LinearReadState;
-}
 
 export interface LinearReadClient {
   identity(): Promise<LinearReadIdentity>;
@@ -60,23 +41,25 @@ export class LinearReadError extends Error {
 }
 
 const PageInfo = z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() });
-const State = z.object({
-  id: z.string().min(1),
-  name: z.string(),
-  type: z.string(),
-  position: z.number(),
-});
+// Accept additional Linear properties while validating every public field before saving a key.
+const State = z.object(LinearReadState.shape);
 const StateWithArchive = State.extend({ archivedAt: z.string().nullable() });
 
 const IdentityData = z.object({
-  viewer: z.object({ id: z.string().min(1), name: z.string() }),
-  organization: z.object({ id: z.string().min(1), name: z.string() }),
+  viewer: z.object({
+    id: LinearReadIdentity.shape.viewerId,
+    name: LinearReadIdentity.shape.viewerName,
+  }),
+  organization: z.object({
+    id: LinearReadIdentity.shape.workspaceId,
+    name: LinearReadIdentity.shape.workspaceName,
+  }),
 });
 
 const TeamStates = z.object({ nodes: z.array(StateWithArchive), pageInfo: PageInfo });
 const TeamsData = z.object({
   teams: z.object({
-    nodes: z.array(z.object({ id: z.string().min(1), name: z.string(), states: TeamStates })),
+    nodes: z.array(z.object({ ...LinearReadTeam.shape, states: TeamStates })),
     pageInfo: PageInfo,
   }),
 });
@@ -514,7 +497,12 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
                 { team: team.id, after: stateAfter },
                 TeamStatesData,
               );
-              if (statePage.team === null || statePage.team.id !== team.id)
+              if (statePage.team === null)
+                throw new LinearReadError(
+                  'incomplete',
+                  'The Linear team is unavailable to this key.',
+                );
+              if (statePage.team.id !== team.id)
                 throw new LinearReadError('identity', 'Linear returned a different team.');
               states.push(...statePage.team.states.nodes);
               stateAfter = cursorOf(statePage.team.states.pageInfo);
@@ -571,7 +559,12 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
           { issue: issueId },
           SnapshotIssueData,
         );
-        if (issueData.issue === null || issueData.issue.id !== issueId)
+        if (issueData.issue === null)
+          throw new LinearReadError(
+            'incomplete',
+            'The linked Linear issue is unavailable to this key.',
+          );
+        if (issueData.issue.id !== issueId)
           throw new LinearReadError('identity', 'Linear returned a different issue.');
         if (issueData.issue.team.organization.id !== workspaceId)
           throw new LinearReadError('identity', 'Linear returned a different workspace.');

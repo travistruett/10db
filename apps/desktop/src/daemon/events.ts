@@ -56,7 +56,7 @@ import { folderKeys } from './project-folder-queries';
 import { queryKeys, writeWorkstreamContext } from './queries';
 import { createRunPatcher, patchRunsFrom, runsOf } from './run-live';
 import { shapeKeys } from './shape-queries';
-import { linearPostKeys } from './linear-queries';
+import { linearPostKeys, linearReadKeys } from './linear-queries';
 import { designCheckKeys, projectCommandsKeys, screenKeys } from './screen-queries';
 import { skipKeys } from './skip-queries';
 import { attachmentKeys } from './task-attachment-queries';
@@ -218,6 +218,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     reportKeys.all,
   ],
   app_setting: [
+    linearReadKeys.all,
     queryKeys.keepAwake,
     queryKeys.offsiteBackup,
     queryKeys.agentSkill,

@@ -44,6 +44,8 @@ export type LinearReadConnection = z.infer<typeof LinearReadConnection>;
 export const LinearReadsDto = z.strictObject({
   revision: z.number().int().nonnegative(),
   current: LinearReadConnection.nullable(),
+  /** A binding exists but no usable connection remains. Only an explicit disconnect restores MCP. */
+  unavailable: z.boolean(),
   connections: z.array(LinearReadConnection),
 });
 export type LinearReadsDto = z.infer<typeof LinearReadsDto>;

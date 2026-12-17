@@ -2,6 +2,7 @@
 
 - `daemon/linear-queries.ts` sends a Linear personal key directly to the builder's daemon. Only the
   public connection metadata belongs in the query cache. Never cache a key as mutation variables.
+  Settings events invalidate every project's connection list because the saved keys are shared.
 
 - `daemon/review-link-queries.ts` owns Remote Access status for Settings and Workbench. Commits and changes
   tagged for Workbench refresh the affected project's setup and start preview. Onboarding refreshes

@@ -141,7 +141,16 @@ describe('Linear read settings', () => {
       throw new Error('unexpected credential');
     };
     const keys = trackedKeychain();
-    const service = createLinearReadService({ state, keychain: keys.keychain, send });
+    const bus = createEventBus();
+    const changes: string[] = [];
+    bus.subscribe((event) => {
+      if (event.entityType === 'app_setting') changes.push(event.entityId);
+    });
+    const service = createLinearReadService({
+      state: createStateStore(store, bus),
+      keychain: keys.keychain,
+      send,
+    });
     service.start();
     expect(getAppSetting(state.db, 'linear.reads')).toBeUndefined();
 
@@ -172,6 +181,7 @@ describe('Linear read settings', () => {
     keys.failRemove = false;
     createLinearReadService({ state, keychain: keys.keychain, send }).start();
     expect([...keys.secrets.values()]).toEqual([]);
+    expect(changes).toEqual(['linear.reads', 'linear.reads']);
 
     const malformed = {
       revision: 2,
@@ -203,6 +213,28 @@ describe('Linear read settings', () => {
     expect(invalidSnapshot?.kind).toBe('missing');
     if (invalidSnapshot?.kind === 'missing')
       expect(invalidSnapshot.reason).toMatch(/cannot read the saved/u);
+  });
+
+  it('keeps an unusable project binding off the MCP fallback until disconnected', async () => {
+    const keys = trackedKeychain();
+    const service = createLinearReadService({
+      state,
+      keychain: keys.keychain,
+      send: () => Promise.resolve(identityResponse({ ...IDENTITY, workspaceName: '' })),
+    });
+    state.write((ctx) => {
+      setAppSetting(ctx, 'linear.reads', {
+        revision: 1,
+        connections: [],
+        projects: { [project.id]: 'missing' },
+        pendingDeletion: [],
+      });
+    });
+    expect(service.getLinearReads(project.id)).toMatchObject({ unavailable: true, current: null });
+    await expect(service.snapshot(task.id)).resolves.toMatchObject({ kind: 'missing' });
+    await expect(service.checkLinearReads(project.id)).rejects.toThrow(/unavailable/u);
+    await service.setLinearReads(project.id, { action: 'disconnect', revision: 1 });
+    await expect(service.snapshot(task.id)).resolves.toBeNull();
   });
 
   it('checks exact links, rejects a changed viewer and drops a snapshot made stale by relinking', async () => {
@@ -311,6 +343,14 @@ describe('Linear read settings', () => {
     if (directSnapshot?.kind === 'read')
       expect(directSnapshot.text).toContain('# AMP-101: Read exactly');
 
+    identity = { ...IDENTITY, workspaceName: '' };
+    await expect(
+      service.setLinearReads(project.id, { revision: 1, action: 'connect', apiKey: 'lin_api_bad' }),
+    ).rejects.toMatchObject({ code: 'upstream' });
+    expect(service.getLinearReads(project.id)).toMatchObject({
+      revision: 1,
+      current: { workspaceName: IDENTITY.workspaceName },
+    });
     identity = { ...IDENTITY, viewerId: 'viewer-other', viewerName: 'Someone else' };
     await expect(service.checkLinearReads(project.id)).rejects.toThrow(
       /different workspace or viewer/u,

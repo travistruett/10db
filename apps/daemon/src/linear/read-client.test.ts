@@ -255,8 +255,9 @@ describe('Linear read client', () => {
     expect(requests[0]?.query).toContain('relations(first: 5)');
   });
 
-  it('rejects a snapshot from another workspace', async () => {
+  it('distinguishes an unavailable issue from a snapshot in another workspace', async () => {
     const { send } = fakeLinear([
+      { body: { data: { issue: null } } },
       {
         body: {
           data: {
@@ -280,8 +281,13 @@ describe('Linear read client', () => {
       },
     ]);
 
-    await expect(
-      createLinearReadClient(send, 'lin_api_test').snapshot('issue-1', 'workspace-expected'),
-    ).rejects.toMatchObject({ code: 'identity' });
+    const client = createLinearReadClient(send, 'lin_api_test');
+    await expect(client.snapshot('issue-1', 'workspace-expected')).rejects.toMatchObject({
+      code: 'incomplete',
+      message: 'The linked Linear issue is unavailable to this key.',
+    });
+    await expect(client.snapshot('issue-1', 'workspace-expected')).rejects.toMatchObject({
+      code: 'identity',
+    });
   });
 });

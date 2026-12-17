@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   ConflictError,
+  EventType,
   ExternalKind,
   LinearReadConnection,
   LinearReadIdentity,
@@ -105,7 +106,8 @@ function settingForRead(db: DbReader): LinearReadsSetting {
 function connectionOf(setting: LinearReadsSetting, projectId: ProjectId): SavedConnection | null {
   const id = setting.projects[projectId];
   if (id === undefined) return null;
-  return setting.connections.find((connection) => connection.id === id) ?? null;
+  const found = setting.connections.find((connection) => connection.id === id);
+  return found && !setting.pendingDeletion.includes(found.account) ? found : null;
 }
 
 function publicConnection(connection: SavedConnection): LinearReadConnection {
@@ -123,7 +125,10 @@ function dtoOf(setting: LinearReadsSetting, projectId: ProjectId): LinearReadsDt
   return LinearReadsDto.parse({
     revision: setting.revision,
     current: current === null ? null : publicConnection(current),
-    connections: setting.connections.map(publicConnection),
+    unavailable: current === null && setting.projects[projectId] !== undefined,
+    connections: setting.connections
+      .filter((c) => !setting.pendingDeletion.includes(c.account))
+      .map(publicConnection),
   });
 }
 
@@ -189,7 +194,13 @@ function captureConnection(state: StateStore, projectId: ProjectId): CapturedCon
   getProject(state.db, projectId);
   const setting = settingForRead(state.db);
   const connection = connectionOf(setting, projectId);
-  if (connection === null || setting.pendingDeletion.includes(connection.account)) return null;
+  if (connection === null) {
+    if (setting.projects[projectId] !== undefined)
+      throw new ConflictError(
+        'The saved Linear connection is unavailable. Replace it or disconnect in Settings.',
+      );
+    return null;
+  }
   return { revision: setting.revision, projectId, connection };
 }
 
@@ -337,6 +348,11 @@ export function createLinearReadService(deps: {
             projects,
           };
           setAppSetting(ctx, SETTING_KEY, saved);
+          ctx.emit({
+            type: EventType.SettingsChanged,
+            entityType: 'app_setting',
+            entityId: SETTING_KEY,
+          });
           return saved;
         });
         cleanup();
@@ -373,6 +389,11 @@ export function createLinearReadService(deps: {
           projects,
         };
         setAppSetting(ctx, SETTING_KEY, saved);
+        ctx.emit({
+          type: EventType.SettingsChanged,
+          entityType: 'app_setting',
+          entityId: SETTING_KEY,
+        });
         return saved;
       });
       cleanup();
