@@ -1,5 +1,9 @@
 # apps/desktop/src/views/settings
 
+- `project-linear-reads.tsx` shows a saved identity until a live check succeeds. The results group a
+  team's own stages by workflow type and compare recorded links with the issues visible to the key.
+  These controls act immediately. The page's Save bar still owns the reporter and its optional rules.
+
 - Review Links and Workbench use `useReviewRouter`. Connecting or disconnecting updates the same cache.
 
 - Kind drawer (`kind-drawer.tsx`): Implied by is a `TagsInput` whose suggestions are the stock hazard names and every project's area and hazard names (a name typed freely is kept); Skills is a `MultiSelect` of the harness's craft skills (`SKILL_NAMES`). The playbook row drawer (`playbook-row-drawer.tsx`) has Ships, "With Its Goal" or "Alone", saved at once with the rest of the row.

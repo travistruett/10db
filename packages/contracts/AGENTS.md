@@ -1,5 +1,8 @@
 # packages/contracts
 
+- `linear-reads.ts` separates revision-checked credential edits from public connection metadata and
+  live comparisons. State types remain open strings so a new Linear category can still be displayed.
+
 - `PassCopyStep.PutBack` keeps a failed restore retryable in place. The header and capture service share the verdict rule. `ProjectAppStatusDto.copyStartAvailable` includes a usable proved draft.
 
 - `WorkbenchSetupDto.current` and the proposal share one input revision. Include it with Apply, Add or

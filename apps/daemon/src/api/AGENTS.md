@@ -1,5 +1,8 @@
 # apps/daemon/src/api
 
+- The project's `integrations/linear/reads` routes are for builder clients. Saving a key or selecting
+  a connection and checking issues require the builder header. No reply includes the key.
+
 - `POST /tasks/:taskId/thread` accepts repeated `reviewNoteId` parts and, with notes, `redo=true`.
   A stale selection conflicts as a whole. Conversation and ordinary task messages are unchanged.
 

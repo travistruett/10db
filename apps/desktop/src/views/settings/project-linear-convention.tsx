@@ -48,7 +48,7 @@ function withCell(
 function readWords(read: LinearConventionRead | null, confirmed: boolean): string {
   if (read === null) return "10db hasn't read this project's docs for a convention yet.";
   if (read.kind === LinearConventionReadKind.None)
-    return `10db couldn't read a convention from the docs: ${read.why} Fill in the table to set one.`;
+    return `10db couldn't read a convention from the docs. ${read.why} Leave rows blank to use the defaults for updates.`;
   return confirmed
     ? `Last read from ${read.source}.`
     : `Read from ${read.source}. Not used until you confirm it.`;

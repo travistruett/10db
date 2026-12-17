@@ -1,5 +1,8 @@
 # apps/daemon/src/daemon
 
+- `start.ts` runs Linear key cleanup and routes a linked build's snapshot to the selected read connection
+  before considering the reporter. Other Linear operations keep their existing transport.
+
 - `passStart` includes a proved single-file draft and its profile when checking the copy start command.
   Workbench setup returns the area and exclusion lists used to derive its revision.
 

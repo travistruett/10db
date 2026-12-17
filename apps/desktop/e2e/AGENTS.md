@@ -1,5 +1,8 @@
 # End-to-end flows
 
+- The loop opens Linear settings without a credential. It checks that direct reads are optional before
+  editing the project's existing reporting convention.
+
 - After sign-in repair wait for a settled copy verdict. The old error disappearing can also mean the check just started.
 
 - The Workbench pick flow checks selected notes against the task thread and the remaining Inbox card.
