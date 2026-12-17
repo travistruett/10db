@@ -1,8 +1,9 @@
-import type {
-  LinearReadCheckDto,
-  LinearReadConnection,
-  LinearReadState,
-  ProjectId,
+import {
+  LinearStatusType,
+  type LinearReadCheckDto,
+  type LinearReadConnection,
+  type LinearReadState,
+  type ProjectId,
 } from '@10db/contracts';
 import {
   Alert,
@@ -35,7 +36,12 @@ function stateGroups(states: readonly LinearReadState[]): {
     group.push(state);
     groups.set(state.type, group);
   }
-  return [...groups].map(([type, grouped]) => ({ type, states: grouped }));
+  const order = new Map<string, number>(
+    Object.values(LinearStatusType).map((type, i) => [type, i]),
+  );
+  return [...groups]
+    .sort(([a], [b]) => (order.get(a) ?? order.size) - (order.get(b) ?? order.size))
+    .map(([type, grouped]) => ({ type, states: grouped }));
 }
 
 /** Settings › This Project › Linear: a project-opted read credential and its factual live check. */
@@ -43,6 +49,7 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
   const reads = useLinearReads(projectId);
   const actions = useLinearReadActions(projectId);
   const [apiKey, setApiKey] = useState('');
+  const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [checked, setChecked] = useState<LinearReadCheckDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +69,7 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
 
   const saved = reads.data;
   const currentCheck = checked?.revision === saved.revision ? checked : null;
+  const missing = currentCheck?.links.filter((link) => link.issue === null).length ?? 0;
   const otherConnections = saved.connections.filter(
     (connection) => connection.id !== saved.current?.id,
   );
@@ -78,6 +86,7 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
       await actions.save({ revision: saved.revision, ...input });
       setApiKey('');
       setSelected(null);
+      setEditing(false);
     } catch (failure) {
       setError(
         failure instanceof Error ? failure.message : 'The Linear connection could not be saved.',
@@ -102,22 +111,13 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
   };
 
   return (
-    <SettingsCard title="Direct Linear Reads">
-      <Stack gap="sm">
-        <Text size="sm">
-          Add a team-limited Read key. 10db can check only teams and issues that key can see;
-          missing issues say nothing about blockers or readiness.
-        </Text>
-        <Text size="xs" c="dimmed">
-          Issue updates, imports and status moves still use the project&apos;s Linear MCP
-          connection. This key gives 10db named read-only checks and build snapshots only.
-        </Text>
-
-        {saved.current === null ? (
-          <Text size="sm" c="dimmed">
-            No direct read connection is selected.
-          </Text>
-        ) : (
+    <SettingsCard
+      title="Direct Linear Reads"
+      description="Check linked issues and include them in builds. 10db discovers each team’s workflow automatically."
+      help="10db compares the issue ID stored on each task with the issue in Linear. An unavailable issue can still have blockers. This check leaves both the task and the issue unchanged."
+    >
+      <Stack gap="sm" p="sm">
+        {saved.current === null ? null : (
           <Group justify="space-between" align="flex-start">
             <div>
               <Group gap="xs">
@@ -129,7 +129,7 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
                 </Badge>
               </Group>
               <Text size="xs" c="dimmed">
-                Viewer: {saved.current.viewerName}
+                {saved.current.viewerName}
               </Text>
             </div>
             <Group gap="xs">
@@ -140,7 +140,20 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
                 disabled={saving}
                 onClick={() => void check()}
               >
-                Check Read Access
+                Check Linked Issues
+              </Button>
+              <Button
+                size="compact-sm"
+                variant="default"
+                disabled={saving || checking}
+                onClick={() => {
+                  setEditing(!editing);
+                  setApiKey('');
+                  setSelected(null);
+                  setError(null);
+                }}
+              >
+                {editing ? 'Cancel' : 'Change'}
               </Button>
               <Button
                 size="compact-sm"
@@ -156,54 +169,66 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
           </Group>
         )}
 
-        <Group align="flex-end" wrap="nowrap">
-          <PasswordInput
-            label={saved.current === null ? 'Linear Read key' : 'Replace with a new Read key'}
-            placeholder="lin_api_…"
-            value={apiKey}
-            onChange={(event) => {
-              setApiKey(event.currentTarget.value);
-            }}
-            autoComplete="off"
-            flex={1}
-          />
-          <Button
-            size="compact-sm"
-            loading={saving}
-            disabled={apiKey.trim() === '' || checking}
-            onClick={() => void runSave({ action: 'connect', apiKey })}
-          >
-            {saved.current === null ? 'Add Key' : 'Replace Key'}
-          </Button>
-        </Group>
+        {saved.current === null || editing ? (
+          <Stack gap="xs">
+            <Text size="sm">
+              In Linear, go to Settings → Account → Security &amp; Access. Create a personal API key
+              with Read access only for this project’s teams.
+            </Text>
+            <Group align="flex-end" wrap="nowrap">
+              <PasswordInput
+                label={saved.current === null ? 'Linear Read key' : 'Replace with a new Read key'}
+                placeholder="lin_api_…"
+                disabled={saving || checking}
+                value={apiKey}
+                onChange={(event) => {
+                  setApiKey(event.currentTarget.value);
+                }}
+                autoComplete="off"
+                flex={1}
+              />
+              <Button
+                size="sm"
+                loading={saving}
+                disabled={apiKey.trim() === '' || checking}
+                onClick={() => void runSave({ action: 'connect', apiKey: apiKey.trim() })}
+              >
+                {saved.current === null ? 'Add Key' : 'Replace Key'}
+              </Button>
+            </Group>
 
-        {otherConnections.length === 0 ? null : (
-          <Group align="flex-end" wrap="nowrap">
-            <Select
-              label="Use an existing connection"
-              placeholder="Choose workspace and viewer"
-              data={otherConnections.map((connection) => ({
-                value: connection.id,
-                label: connectionLabel(connection),
-              }))}
-              value={selected}
-              onChange={setSelected}
-              flex={1}
-            />
-            <Button
-              size="compact-sm"
-              variant="default"
-              loading={saving}
-              disabled={selected === null || checking}
-              onClick={() => {
-                if (selected !== null) void runSave({ action: 'select', connectionId: selected });
-              }}
-            >
-              Use Connection
-            </Button>
-          </Group>
-        )}
-
+            {otherConnections.length === 0 ? null : (
+              <Group align="flex-end" wrap="nowrap">
+                <Select
+                  label="Use an existing connection"
+                  placeholder="Choose workspace and viewer"
+                  data={otherConnections.map((connection) => ({
+                    value: connection.id,
+                    label: connectionLabel(connection),
+                  }))}
+                  value={selected}
+                  onChange={setSelected}
+                  flex={1}
+                />
+                <Button
+                  size="compact-sm"
+                  variant="default"
+                  loading={saving}
+                  disabled={selected === null || checking}
+                  onClick={() => {
+                    if (selected !== null)
+                      void runSave({ action: 'select', connectionId: selected });
+                  }}
+                >
+                  Use Connection
+                </Button>
+              </Group>
+            )}
+          </Stack>
+        ) : null}
+        <Text size="xs" c="dimmed">
+          10db stores the key in your Mac’s Keychain. Imports and updates still use MCP.
+        </Text>
         {error === null ? null : (
           <Alert color="red" title="Linear read failed">
             {error}
@@ -213,18 +238,21 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
         {currentCheck === null ? null : (
           <Stack gap="md">
             <Stack gap="xs">
-              <Text size="sm" fw={600}>
-                Visible workflows
-              </Text>
+              {currentCheck.teams.length === 0 ? (
+                <Text size="sm">This key can’t see any teams.</Text>
+              ) : null}
               {currentCheck.teams.map((team) => (
                 <Stack key={team.id} gap={2}>
-                  <Text size="sm" fw={500}>
-                    {team.name}
+                  <Text size="sm" fw={600}>
+                    {team.name} workflow
                   </Text>
                   {stateGroups(team.states).map((group) => (
-                    <Text key={group.type} size="xs" c="dimmed">
-                      {group.type}: {group.states.map((state) => state.name).join(' → ')}
-                    </Text>
+                    <Group key={group.type} gap="sm" wrap="nowrap">
+                      <Text size="xs" c="dimmed" w={96} tt="capitalize">
+                        {group.type}
+                      </Text>
+                      <Text size="sm">{group.states.map((state) => state.name).join(' → ')}</Text>
+                    </Group>
                   ))}
                 </Stack>
               ))}
@@ -233,33 +261,40 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
               <Text size="sm" fw={600}>
                 Linked issues
               </Text>
-              <RaisedPanel>
-                <Table.ScrollContainer minWidth={520}>
-                  <Table>
-                    <Table.Thead>
-                      <Table.Tr>
-                        <Table.Th>Task link</Table.Th>
-                        <Table.Th>Live issue</Table.Th>
-                        <Table.Th>Current state</Table.Th>
-                      </Table.Tr>
-                    </Table.Thead>
-                    <Table.Tbody>
-                      {currentCheck.links.map((link) => (
-                        <Table.Tr key={link.taskId}>
-                          <Table.Td>{link.key}</Table.Td>
-                          <Table.Td>{link.issue?.identifier ?? 'Missing'}</Table.Td>
-                          <Table.Td>{link.issue?.state.name ?? 'Unknown'}</Table.Td>
+              {currentCheck.links.length === 0 ? (
+                <Text size="sm" c="dimmed">
+                  This project has no linked issues.
+                </Text>
+              ) : (
+                <RaisedPanel>
+                  <Table.ScrollContainer minWidth={520}>
+                    <Table>
+                      <Table.Thead>
+                        <Table.Tr>
+                          <Table.Th>Task link</Table.Th>
+                          <Table.Th>Live issue</Table.Th>
+                          <Table.Th>Current state</Table.Th>
                         </Table.Tr>
-                      ))}
-                    </Table.Tbody>
-                  </Table>
-                </Table.ScrollContainer>
-              </RaisedPanel>
-              <Text size="xs" c="dimmed">
-                {currentCheck.links.filter((link) => link.issue === null).length} missing. A missing
-                issue may be outside this key&apos;s teams; it is not evidence that work is clear or
-                blocked.
-              </Text>
+                      </Table.Thead>
+                      <Table.Tbody>
+                        {currentCheck.links.map((link) => (
+                          <Table.Tr key={link.taskId}>
+                            <Table.Td>{link.key}</Table.Td>
+                            <Table.Td>{link.issue?.identifier ?? 'Unavailable'}</Table.Td>
+                            <Table.Td>{link.issue?.state.name ?? '—'}</Table.Td>
+                          </Table.Tr>
+                        ))}
+                      </Table.Tbody>
+                    </Table>
+                  </Table.ScrollContainer>
+                </RaisedPanel>
+              )}
+              {missing === 0 ? null : (
+                <Text size="xs" c="dimmed">
+                  {missing} of {currentCheck.links.length} unavailable. This key may lack access to
+                  those issues.
+                </Text>
+              )}
             </Stack>
           </Stack>
         )}

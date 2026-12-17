@@ -586,7 +586,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // name no Linear convention, so the card says so; the builder fills in a row, saves, and it stays after a reload.
   await page.goto('/settings/linear');
   await expect(page.getByText('Direct Linear Reads', { exact: true })).toBeVisible();
-  await expect(page.getByText('No direct read connection is selected.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add Key', exact: true })).toBeDisabled();
   await expect(page.getByLabel('Linear Read key')).toBeVisible();
   await expect(page.getByText(/couldn't read a convention from the docs/u)).toBeVisible();
   await page.getByRole('textbox', { name: 'When it lands Status' }).fill('In Review');
