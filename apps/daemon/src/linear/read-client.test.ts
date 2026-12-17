@@ -178,6 +178,83 @@ describe('Linear read client', () => {
     ).rejects.toBeInstanceOf(LinearReadError);
   });
 
+  it('reads one consistent snapshot with a nullable bot author and oldest comments first', async () => {
+    const { send, requests } = fakeLinear([
+      {
+        body: {
+          data: {
+            issue: {
+              id: 'issue-1',
+              identifier: 'AMP-1',
+              title: 'Keep identity exact',
+              description: 'Issue description',
+              team: { id: 'team-1', organization: { id: 'workspace-1' } },
+              state: { id: 'state-1', name: 'Open', type: 'unstarted', position: 0 },
+              labels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+              comments: {
+                nodes: [
+                  {
+                    id: 'comment-later',
+                    body: 'Later comment',
+                    createdAt: '2026-12-16T12:00:00.000Z',
+                    user: null,
+                    botActor: { name: null },
+                  },
+                  {
+                    id: 'comment-earlier',
+                    body: 'Earlier comment',
+                    createdAt: '2026-12-16T10:00:00.000Z',
+                    user: { displayName: 'Builder' },
+                    botActor: null,
+                  },
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+              inverseRelations: {
+                nodes: [
+                  {
+                    id: 'relation-1',
+                    type: 'blocks',
+                    issue: {
+                      id: 'issue-2',
+                      identifier: 'AMP-2',
+                      title: 'Dependency',
+                      description: 'Dependency description',
+                      state: { name: 'Started', type: 'started' },
+                    },
+                  },
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+              relations: {
+                nodes: [],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          },
+        },
+      },
+    ]);
+
+    const snapshot = await createLinearReadClient(send, 'lin_api_test').snapshot(
+      'issue-1',
+      'workspace-1',
+    );
+
+    expect(snapshot.kind).toBe('read');
+    if (snapshot.kind !== 'read') throw new Error('expected snapshot text');
+    expect(snapshot.text.indexOf('Earlier comment')).toBeLessThan(
+      snapshot.text.indexOf('Later comment'),
+    );
+    expect(snapshot.text).toContain('### Unknown · 2026-12-16T12:00:00.000Z');
+    expect(snapshot.text).toContain('Dependency description');
+    expect(snapshot.text).toContain('Relation visibility is limited by this Linear key');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.query).toContain('comments(first: 50)');
+    expect(requests[0]?.query).toContain('inverseRelations(first: 5)');
+    expect(requests[0]?.query).toContain('relations(first: 5)');
+  });
+
   it('rejects a snapshot from another workspace', async () => {
     const { send } = fakeLinear([
       {
@@ -191,6 +268,12 @@ describe('Linear read client', () => {
               team: { id: 'team-1', organization: { id: 'workspace-other' } },
               state: { id: 'state-1', name: 'Open', type: 'unstarted', position: 0 },
               labels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+              comments: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+              inverseRelations: {
+                nodes: [],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+              relations: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
             },
           },
         },

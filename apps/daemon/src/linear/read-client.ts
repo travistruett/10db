@@ -98,6 +98,14 @@ const IssuesData = z.object({
   }),
 });
 
+const RelatedIssue = z.object({
+  id: z.string().min(1),
+  identifier: z.string().min(1),
+  title: z.string(),
+  description: z.string().nullable(),
+  state: z.object({ name: z.string(), type: z.string() }),
+});
+
 const SnapshotIssueData = z.object({
   issue: z
     .object({
@@ -114,14 +122,6 @@ const SnapshotIssueData = z.object({
         nodes: z.array(z.object({ id: z.string().min(1), name: z.string() })),
         pageInfo: PageInfo,
       }),
-    })
-    .nullable(),
-});
-
-const CommentsData = z.object({
-  issue: z
-    .object({
-      id: z.string().min(1),
       comments: z.object({
         nodes: z.array(
           z.object({
@@ -129,36 +129,15 @@ const CommentsData = z.object({
             body: z.string(),
             createdAt: z.string(),
             user: z.object({ displayName: z.string() }).nullable(),
-            botActor: z.object({ name: z.string() }).nullable(),
+            botActor: z.object({ name: z.string().nullable() }).nullable(),
           }),
         ),
         pageInfo: PageInfo,
       }),
-    })
-    .nullable(),
-});
-
-const RelatedIssue = z.object({
-  id: z.string().min(1),
-  identifier: z.string().min(1),
-  title: z.string(),
-  state: z.object({ name: z.string(), type: z.string() }),
-});
-const IncomingRelationsData = z.object({
-  issue: z
-    .object({
-      id: z.string().min(1),
       inverseRelations: z.object({
         nodes: z.array(z.object({ id: z.string().min(1), type: z.string(), issue: RelatedIssue })),
         pageInfo: PageInfo,
       }),
-    })
-    .nullable(),
-});
-const OutgoingRelationsData = z.object({
-  issue: z
-    .object({
-      id: z.string().min(1),
       relations: z.object({
         nodes: z.array(
           z.object({ id: z.string().min(1), type: z.string(), relatedIssue: RelatedIssue }),
@@ -291,14 +270,6 @@ const SNAPSHOT_ISSUE_QUERY = /* GraphQL */ `
           endCursor
         }
       }
-    }
-  }
-`;
-
-const SNAPSHOT_COMMENTS_QUERY = /* GraphQL */ `
-  query LinearReadSnapshotComments($issue: String!) {
-    issue(id: $issue) {
-      id
       comments(first: 50) {
         nodes {
           id
@@ -316,14 +287,6 @@ const SNAPSHOT_COMMENTS_QUERY = /* GraphQL */ `
           endCursor
         }
       }
-    }
-  }
-`;
-
-const SNAPSHOT_INCOMING_QUERY = /* GraphQL */ `
-  query LinearReadSnapshotIncoming($issue: String!) {
-    issue(id: $issue) {
-      id
       inverseRelations(first: 5) {
         nodes {
           id
@@ -332,6 +295,7 @@ const SNAPSHOT_INCOMING_QUERY = /* GraphQL */ `
             id
             identifier
             title
+            description
             state {
               name
               type
@@ -343,14 +307,6 @@ const SNAPSHOT_INCOMING_QUERY = /* GraphQL */ `
           endCursor
         }
       }
-    }
-  }
-`;
-
-const SNAPSHOT_OUTGOING_QUERY = /* GraphQL */ `
-  query LinearReadSnapshotOutgoing($issue: String!) {
-    issue(id: $issue) {
-      id
       relations(first: 5) {
         nodes {
           id
@@ -359,6 +315,7 @@ const SNAPSHOT_OUTGOING_QUERY = /* GraphQL */ `
             id
             identifier
             title
+            description
             state {
               name
               type
@@ -382,9 +339,9 @@ interface RequestBudget {
 function retryAfter(headers: Headers): string | null {
   const value = headers.get('retry-after');
   if (value === null) return null;
-  if (/^\d{1,9}$/u.test(value)) return `${value} seconds`;
+  if (/^\d{1,9}$/u.test(value)) return `${String(Number(value))} seconds`;
   const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? null : value;
+  return Number.isNaN(parsed) ? null : new Date(parsed).toUTCString();
 }
 
 function quotaError(headers: Headers): LinearReadError {
@@ -426,51 +383,54 @@ function action<T>(run: (budget: RequestBudget) => Promise<T>): Promise<T> {
   });
 }
 
-function snapshotText(input: {
-  readonly issue: z.infer<typeof SnapshotIssueData>['issue'] & {};
-  readonly comments: z.infer<typeof CommentsData>['issue'] & {};
-  readonly incoming: z.infer<typeof IncomingRelationsData>['issue'] & {};
-  readonly outgoing: z.infer<typeof OutgoingRelationsData>['issue'] & {};
-}): string {
-  const labels = input.issue.labels.nodes.map(({ name }) => name);
+function snapshotText(issue: NonNullable<z.infer<typeof SnapshotIssueData>['issue']>): string {
+  const labels = issue.labels.nodes.map(({ name }) => name);
   const lines = [
     'LINEAR ISSUE SNAPSHOT',
     '',
-    `# ${input.issue.identifier}: ${input.issue.title}`,
-    `Status: ${input.issue.state.name} (${input.issue.state.type})`,
+    `# ${issue.identifier}: ${issue.title}`,
+    `Status: ${issue.state.name} (${issue.state.type})`,
     `Labels: ${labels.length === 0 ? 'none' : labels.join(', ')}`,
   ];
-  if (input.issue.labels.pageInfo.hasNextPage) lines.push('[truncated: more labels]');
-  lines.push('', '## Description', input.issue.description ?? '(none)', '', '## Comments');
-  if (input.comments.comments.nodes.length === 0) lines.push('(none)');
-  for (const comment of input.comments.comments.nodes) {
+  if (issue.labels.pageInfo.hasNextPage) lines.push('[truncated: more labels]');
+  lines.push('', '## Description', issue.description ?? '(none)', '', '## Comments');
+  if (issue.comments.nodes.length === 0) lines.push('(none)');
+  for (const comment of issue.comments.nodes.toSorted((left, right) =>
+    left.createdAt.localeCompare(right.createdAt),
+  )) {
     const author = comment.user?.displayName ?? comment.botActor?.name ?? 'Unknown';
     lines.push('', `### ${author} · ${comment.createdAt}`, comment.body);
   }
-  if (input.comments.comments.pageInfo.hasNextPage)
+  if (issue.comments.pageInfo.hasNextPage)
     lines.push('', `[truncated: more than ${String(SNAPSHOT_COMMENT_LIMIT)} comments]`);
 
   const related: { heading: string; issue: z.infer<typeof RelatedIssue> }[] = [];
-  for (const relation of input.incoming.inverseRelations.nodes)
+  for (const relation of issue.inverseRelations.nodes)
     related.push({
       heading: relation.type === 'blocks' ? 'Blocked by' : 'Related',
       issue: relation.issue,
     });
-  for (const relation of input.outgoing.relations.nodes)
+  for (const relation of issue.relations.nodes)
     related.push({
       heading: relation.type === 'blocks' ? 'Blocking' : 'Related',
       issue: relation.relatedIssue,
     });
-  lines.push('', '## Relations');
-  if (related.length === 0) lines.push('(none)');
-  for (const relation of related.slice(0, SNAPSHOT_RELATIONS))
+  lines.push(
+    '',
+    '## Relations',
+    'Relation visibility is limited by this Linear key; inaccessible issues are not shown.',
+  );
+  if (related.length === 0) lines.push('(none visible to this key)');
+  for (const relation of related.slice(0, SNAPSHOT_RELATIONS)) {
     lines.push(
       `- ${relation.heading}: ${relation.issue.identifier} — ${relation.issue.title} — ${relation.issue.state.name} (${relation.issue.state.type})`,
     );
+    lines.push(`  Description: ${relation.issue.description ?? '(none)'}`);
+  }
   if (
     related.length > SNAPSHOT_RELATIONS ||
-    input.incoming.inverseRelations.pageInfo.hasNextPage ||
-    input.outgoing.relations.pageInfo.hasNextPage
+    issue.inverseRelations.pageInfo.hasNextPage ||
+    issue.relations.pageInfo.hasNextPage
   )
     lines.push(`[truncated: more than ${String(SNAPSHOT_RELATIONS)} relations]`);
   return lines.join('\n');
@@ -615,40 +575,7 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
           throw new LinearReadError('identity', 'Linear returned a different issue.');
         if (issueData.issue.team.organization.id !== workspaceId)
           throw new LinearReadError('identity', 'Linear returned a different workspace.');
-
-        const commentsData = await request(
-          budget,
-          SNAPSHOT_COMMENTS_QUERY,
-          { issue: issueId },
-          CommentsData,
-        );
-        if (commentsData.issue === null || commentsData.issue.id !== issueId)
-          throw new LinearReadError('identity', 'Linear returned a different issue.');
-        const incomingData = await request(
-          budget,
-          SNAPSHOT_INCOMING_QUERY,
-          { issue: issueId },
-          IncomingRelationsData,
-        );
-        if (incomingData.issue === null || incomingData.issue.id !== issueId)
-          throw new LinearReadError('identity', 'Linear returned a different issue.');
-        const outgoingData = await request(
-          budget,
-          SNAPSHOT_OUTGOING_QUERY,
-          { issue: issueId },
-          OutgoingRelationsData,
-        );
-        if (outgoingData.issue === null || outgoingData.issue.id !== issueId)
-          throw new LinearReadError('identity', 'Linear returned a different issue.');
-        return {
-          kind: 'read',
-          text: snapshotText({
-            issue: issueData.issue,
-            comments: commentsData.issue,
-            incoming: incomingData.issue,
-            outgoing: outgoingData.issue,
-          }),
-        };
+        return { kind: 'read', text: snapshotText(issueData.issue) };
       }),
   };
 }
