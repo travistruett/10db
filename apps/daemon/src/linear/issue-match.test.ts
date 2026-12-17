@@ -11,10 +11,33 @@ const found = (over: Record<string, unknown> = {}) =>
   })}`;
 /** What Linear answered the run's `list_issues`. */
 const SEEN = ['[{"id":"iss-56","identifier":"AMP-56","title":"Search"}]'];
+const mcpIssue = {
+  id: 'AMP-56',
+  uuid: '6cfd4cc9-8c77-4d12-a865-5192eca01649',
+  url: 'https://linear.app/ampsio/issue/AMP-56',
+};
 
 describe('readMatchAnswer', () => {
   const rows: [string, string | undefined, readonly string[], string | null][] = [
     ['a confident issue Linear showed', found(), SEEN, 'AMP-56'],
+    [
+      'a Linear MCP page with the key in id and the issue id in uuid',
+      found({ issueId: mcpIssue.uuid }),
+      [JSON.stringify({ issues: [mcpIssue] })],
+      'AMP-56',
+    ],
+    [
+      'a contradictory key alongside a matching uuid',
+      found({ issueId: mcpIssue.uuid }),
+      [JSON.stringify({ ...mcpIssue, identifier: 'AMP-57' })],
+      null,
+    ],
+    [
+      'a contradictory uuid beside an otherwise matching id and identifier',
+      found(),
+      [JSON.stringify({ ...mcpIssue, identifier: 'AMP-56', id: 'iss-56' })],
+      null,
+    ],
     [
       'the same in a code fence',
       `${MATCH_FIRST_LINE}\n\`\`\`json\n${found().split('\n')[1] ?? ''}\n\`\`\``,
