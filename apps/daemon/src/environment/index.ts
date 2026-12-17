@@ -1,7 +1,12 @@
 export { projectAgentOf, signInAgentOf, type AccountAgent } from './account-agent';
 export { readAccountSecretAsync, type AccountSecret } from './account-secret';
 export { KeychainService, keychainServiceFor, serviceHasOneOwner } from './keychain-service';
-export { accountItemLabel, KeychainLabel, slackBotLabel } from './keychain-labels';
+export {
+  accountItemLabel,
+  KeychainLabel,
+  linearReadKeyLabel,
+  slackBotLabel,
+} from './keychain-labels';
 export { planKeychainTidy } from './keychain-tidy-plan';
 export {
   AA_KEY_ACCOUNT,

@@ -8,6 +8,7 @@ export { reporterHooks, type ReporterLaunch, type ReporterPrepared } from './rep
 export { reporterConversations } from './reporter-conversation';
 export { answerReporterCard } from './reporter-inbox';
 export { snapshotSection, type LinearSnapshot } from './snapshot';
+export { createLinearReadService, type LinearReadServices } from './read-service';
 export { linearLinkOf, tasksWithoutLinearLink } from './task-link';
 export {
   createLinearStartGate,
