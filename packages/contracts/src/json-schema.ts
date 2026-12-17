@@ -346,6 +346,7 @@ import {
 } from './slack';
 import { ConnectServiceDto } from './connect-service';
 import { LinearSignInsDto } from './linear-sign-ins';
+import { LinearReadCheckDto, LinearReadsDto, LinearReadsInput } from './linear-reads';
 import { FigmaPressInput, FigmaSignInsDto } from './figma';
 import {
   LinearLinkRequest,
@@ -730,6 +731,9 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'project-slack-sharing-dto': ProjectSlackSharingDto,
   'project-slack-sharing-input': ProjectSlackSharingInput,
   'linear-sign-ins-dto': LinearSignInsDto,
+  'linear-read-check-dto': LinearReadCheckDto,
+  'linear-reads-dto': LinearReadsDto,
+  'linear-reads-input': LinearReadsInput,
   'connect-service-dto': ConnectServiceDto,
   'figma-sign-ins-dto': FigmaSignInsDto,
   'figma-press-input': FigmaPressInput,

@@ -1,4 +1,13 @@
-import { LinearLinkResult, TaskDto, TaskLinearDto, type TaskId } from '@10db/contracts';
+import {
+  LinearLinkResult,
+  LinearReadCheckDto,
+  LinearReadsDto,
+  TaskDto,
+  TaskLinearDto,
+  type LinearReadsInput,
+  type ProjectId,
+  type TaskId,
+} from '@10db/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { readJson } from './client';
 import { useDaemon } from './provider';
@@ -10,6 +19,57 @@ export const linearPostKeys = {
 
 /** The task lists of every project: a link changes whether a card shows as unlinked. */
 const TASK_LISTS = ['tasks'] as const;
+
+const linearReadsKey = (projectId: ProjectId) => ['linear-reads', projectId] as const;
+
+/** Saved Linear read metadata. Reading it never touches the Keychain or Linear. */
+export function useLinearReads(projectId: ProjectId) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: linearReadsKey(projectId),
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].integrations.linear.reads.$get({
+          param: { projectId },
+        }),
+        LinearReadsDto,
+      ),
+  });
+}
+
+/**
+ * Credential edits bypass TanStack's mutation cache, so a key is held only by the input field and this request.
+ * A check result is returned only while this project's cached revision is still the one it checked.
+ */
+export function useLinearReadActions(projectId: ProjectId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return {
+    save: async (input: LinearReadsInput): Promise<LinearReadsDto> => {
+      const saved = await readJson(
+        await client.projects[':projectId'].integrations.linear.reads.$put({
+          param: { projectId },
+          json: input,
+        }),
+        LinearReadsDto,
+      );
+      queryClient.setQueryData(linearReadsKey(projectId), saved);
+      return saved;
+    },
+    check: async (revision: number): Promise<LinearReadCheckDto | null> => {
+      const checked = await readJson(
+        await client.projects[':projectId'].integrations.linear.reads.check.$post({
+          param: { projectId },
+        }),
+        LinearReadCheckDto,
+      );
+      const current = queryClient.getQueryData<LinearReadsDto>(linearReadsKey(projectId));
+      if (checked.revision === revision && current?.revision === revision) return checked;
+      void queryClient.invalidateQueries({ queryKey: linearReadsKey(projectId) });
+      return null;
+    },
+  };
+}
 
 /** A task's Linear issue and the updates it owes or has made there, newest first. */
 export function useTaskLinearPosts(taskId: TaskId) {

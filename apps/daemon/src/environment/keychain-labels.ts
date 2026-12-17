@@ -29,6 +29,10 @@ function labelText(name: string): string {
 export const slackBotLabel = (workspaceName: string): string =>
   `10db: Slack bot (${labelText(workspaceName)})`;
 
+/** The label of an immutable Linear read key and the identity it was verified for. */
+export const linearReadKeyLabel = (workspaceName: string, viewerName: string): string =>
+  `10db: Linear read key (${labelText(workspaceName).slice(0, 40)} / ${labelText(viewerName).slice(0, 40)})`;
+
 function kindWords(kind: AccountKind): string {
   switch (kind) {
     case AccountKind.ClaudeSubscription:

@@ -19,6 +19,9 @@ export const BUILDER_ONLY_SETTINGS = {
   'POST /settings/trust/mcp-servers/approve': "the builder's own MCP servers sessions may load",
   'POST /settings/trust/mcp-sign-ins': 'an MCP server sessions may sign in to',
   'POST /settings/connect/:service': 'a service sessions may reach',
+  'PUT /projects/:projectId/integrations/linear/reads': 'the Linear credential 10db may read with',
+  'POST /projects/:projectId/integrations/linear/reads/check':
+    "a live read of the project's Linear issues",
   'PUT /projects/:projectId/trust': "a project's trust switches",
   'PUT /projects/:projectId/repo-mcp-servers/:name':
     "a project's own MCP servers sessions may load",

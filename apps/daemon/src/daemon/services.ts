@@ -218,6 +218,7 @@ import {
   linearStartHolds,
   linkableTask,
   tasksWithoutLinearLink,
+  type LinearReadServices,
   worksFromLinear,
 } from '../linear';
 import { dropPair } from '../mcp';
@@ -661,6 +662,10 @@ export function createServices(deps: {
   /** Settings › Trust's MCP sign-ins. */
   readonly mcpSignIns: McpSignIns;
   readonly linearSignIns: { list(): Promise<LinearSignInsDto> };
+  readonly linearReads: Pick<
+    LinearReadServices,
+    'getLinearReads' | 'setLinearReads' | 'checkLinearReads'
+  >;
   readonly connector: ServiceConnector;
   readonly figmaSignIns: { list(): Promise<FigmaSignInsDto> };
 }): ApiServices & TaskRemovalServices & TaskLookupServices {
@@ -1726,6 +1731,9 @@ export function createServices(deps: {
     ...deps.trust,
     mcpSignIns: () => deps.mcpSignIns.list(),
     linearSignIns: () => deps.linearSignIns.list(),
+    getLinearReads: (projectId) => deps.linearReads.getLinearReads(projectId),
+    setLinearReads: (projectId, input) => deps.linearReads.setLinearReads(projectId, input),
+    checkLinearReads: (projectId) => deps.linearReads.checkLinearReads(projectId),
     connectService: (service, projectId) => deps.connector.connect(service, projectId),
     figmaSignIns: () => deps.figmaSignIns.list(),
     startMcpSignIn: (input) => deps.mcpSignIns.start(input),

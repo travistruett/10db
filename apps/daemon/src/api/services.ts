@@ -318,6 +318,9 @@ import type {
   FigmaPressInput,
   FigmaSignInsDto,
   LinearSignInsDto,
+  LinearReadCheckDto,
+  LinearReadsDto,
+  LinearReadsInput,
   ConnectableService,
   ConnectServiceDto,
   TaskLinearDto,
@@ -1511,6 +1514,9 @@ export interface ApiServices extends PlanRecordServices {
   ): Promise<ProjectIntegrationsDto>;
   /** How each agent account reaches Linear, from what is already read; it starts no probe. */
   linearSignIns(): Promise<LinearSignInsDto>;
+  getLinearReads(projectId: ProjectId): LinearReadsDto;
+  setLinearReads(projectId: ProjectId, input: LinearReadsInput): Promise<LinearReadsDto>;
+  checkLinearReads(projectId: ProjectId): Promise<LinearReadCheckDto>;
   /** Adds, approves and signs in a service's server for the project's account; ConflictError says which step can't run. */
   connectService(service: ConnectableService, projectId: ProjectId): Promise<ConnectServiceDto>;
   figmaSignIns(): Promise<FigmaSignInsDto>;
