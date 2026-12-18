@@ -55,20 +55,16 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 
 ## Notes on particular specs
 
-- `workbench.spec.ts` runs after `window-csp.spec.ts`, and ends by discarding its pass, because later specs read
-  Factory across projects.
 - The session flows are four files, split by flow so no one file sets a CI job's floor (one file took about six
   minutes on CI): `sessions-branch.spec.ts`, `sessions-plan.spec.ts`, `sessions-radar.spec.ts` (the Radar flow, from
   a Check question to a report, its findings and a topic on a rhythm) and `sessions.spec.ts`. Each adds its own
   projects and stands alone. They share `escape-menu.ts`, `session-rows.ts`
   and `session-fixtures.ts`; a new session test goes in the file of its flow, and a file that nears three minutes is
   split again.
-- `sessions.spec.ts` ends by cancelling the task it started, because later specs read Factory across projects. Its
-  File as Tasks step is typed words, not a menu item. A script book names a task by title with `$task:<title>`.
+- `sessions.spec.ts`'s File as Tasks step is typed words, not a menu item. A script book names a task by title
+  with `$task:<title>`.
 - `sessions-plan.spec.ts` cancels the runs it started (`POST /workstreams/:id/cancel`) before it archives, and
   archives every plan session it leaves open; its `archive()` waits for the screen to leave the session.
-- `inbox.spec.ts` and `inbox-phone.spec.ts` answer every card they left open when they end, but their projects
-  `e2e-inbox` and `e2e-inbox-phone` stay, so later specs that read every project (Factory) see them.
 - **A flow that needs the desktop app** (a Preview's picks) uses `tauri-window.ts`, which stands in for Tauri's IPC:
   it answers `daemon_connection` with the e2e daemon, records the commands the UI sends and emits the shell's
   events. `workbench.spec.ts`'s pick test uses it, and `inbox-phone.spec.ts`'s second window its `fakeTauriShell`.
@@ -90,17 +86,23 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   "settings, overview"). A new view or feature adds no scan, no second width or theme, and no resize or theme switch
   to feed one; a scan that blocks a change may be removed. `expectAccessible` runs inside a `test.step` titled
   `axe: <label>`, so the report times each scan.
-- **Two workers, each with its own daemon and UI server, one UI build.** A run has `E2E_WORKERS` (2) Playwright workers; `playwright.config.ts`
-  starts a daemon and a UI server per worker (`vite preview` of the one UI build `prepare.ts` makes: `--mode development`, the only mode whose build asks its server for the daemon, with `NODE_ENV=production`, so the bundle holds React's production build and StrictMode's double render never runs, as in the shipped app; with the page headers `window-csp.spec.ts` checks; the build holds no address or token, and the page asks its preview server for its worker's daemon through `scripts/e2e-preview-connection.ts`) (ports `E2E_DAEMON_PORT[_n]` and `E2E_UI_PORT[_n]`, data dir,
+- **Two workers, each with its own UI server, and a daemon per spec file, one UI build.** A run has `E2E_WORKERS` (2) Playwright workers; `playwright.config.ts`
+  starts only a UI server per worker (`vite preview` of the one UI build `prepare.ts` makes: `--mode development`, the only mode whose build asks its server for the daemon, with `NODE_ENV=production`, so the bundle holds React's production build and StrictMode's double render never runs, as in the shipped app; with the page headers `window-csp.spec.ts` checks; the build holds no address or token, and the page asks its preview server for its worker's daemon through `scripts/e2e-preview-connection.ts`) (ports `E2E_DAEMON_PORT[_n]` and `E2E_UI_PORT[_n]`, data dir,
   worktree root and fake-Tailscale state under `worker-<n>/` of the run's folder), and `paths.ts` and `daemon-url.ts`
-  read `TEST_PARALLEL_INDEX` so `E2E_REPO`, `E2E_DATA` and `daemonUrl` name the worker's own. Files, not tests, go to workers in name order (`fullyParallel` is off), so a spec never shares a
-  daemon with a spec running at the same time, and no spec may read what another file left. `E2E_WORKERS=1` runs one
-  daemon when debugging; `--workers` must not exceed it.
+  read `TEST_PARALLEL_INDEX` so `E2E_REPO`, `E2E_DATA` and `daemonUrl` name the worker's own. The config has one
+  Playwright project per spec file, and a worker belongs to one project, so each file gets its own worker. That
+  worker's automatic fixture (`startFileDaemon` in `file-daemon.ts`, wired in `routed-test.ts`) empties the worker's
+  folders, copies the templates in, starts the daemon on the worker's port and waits for `/health`, and stops it
+  with SIGTERM when the file ends. Each spec file therefore has its own daemon, started from the templates, and no
+  order between files is stated or relied on (`fullyParallel` is off, so a file's tests run in order on one worker). A
+  failed test discards its worker, so the rest of the file runs on a fresh daemon: a file whose later tests need an
+  earlier test's state is a serial block (`test.describe.configure({ mode: 'serial' })`), so the rest skips
+  instead of cascading. `E2E_WORKERS=1` runs one worker when debugging; `--workers` must not exceed it.
 - **The daemons run the built bundle, from templates.** `prepare.ts` builds the daemon once (`pnpm --filter @10db/daemon build`
   into `<run folder>/daemon`, after `dist-app/` so the bundle carries `app/`), and every worker runs
   `node daemon.mjs`, the artifact that ships, with no tsx. The bundle finds its SQLite addon, migrations and harness
   beside itself, so `TENDB_SQLITE_BINDING` stays blank. The environment block is `daemon-env.ts`, shared by the
-  workers' daemons and the one `prepare.ts` starts. That one runs once on an empty data folder, so migrations run once
+  files' daemons and the one `prepare.ts` starts. That one runs once on an empty data folder, so migrations run once
   and not per worker: `prepare.ts` waits for `/health`, stops it with SIGTERM and waits for its exit (a daemon that
   is killed leaves its lock behind, so the template is not used), and makes one git repository. Both are written under
   a `.tmp` name and renamed into place, then copied into each `worker-<n>/` as `data/` and `repo/`. The template
@@ -111,7 +113,7 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   there, and never add `--shard` on top of a group. A flow that adds minutes folds into one that exists. No workflow
   runs the specs on a macOS runner (`docs/architecture/decisions/2026-12-07-webkit-e2e-no-longer-runs-on-macos-runners.md`):
   macOS's WebKit is checked by running the e2e step on a Mac (`GATE_STEPS=e2e bash scripts/gate.sh`).
-- **The e2e daemon never reads the whole machine.** `playwright.config.ts` starts it with `TENDB_MONITORS=off`: with
+- **The e2e daemon never reads the whole machine.** `daemon-env.ts` sets `TENDB_MONITORS=off` for it: with
   the real load average, a 3-core macOS runner (or a Mac running other lanes) counts as overloaded after 90 seconds,
   and every lane, gate and pass started after that waits until the test times out. A spec that tests a monitor sets
   `on` for a daemon of its own. The leftover check follows the same rule: it gives `lsof` only the pids `ps` says the
@@ -128,11 +130,8 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   doesn't set its own: a request can reuse a keep-alive socket the daemon closed after its 5 s timeout, and Playwright
   retries only ECONNRESET. A reset on a stale socket means the daemon never read the request, so a write is safe to
   resend too. `route.fetch` has no fixture and passes `maxRetries: 2` itself. `request-retries.test.ts` checks both.
-- **Specs on a worker share its daemon.** `first-run.spec.ts` is the first spec by name, in a full run and in the
-  first file group, so it is one of the first files the workers take and meets a daemon with no project: the first run shows only while the daemon has none. The Board shows the first project by name, so the project it makes,
-  `e2e-first-run`, sorts after `e2e`, which `loop.spec.ts` (through `POST /projects`, before it opens the page) and
-  the specs after it open. Every spec adds its own project, and ends with nothing open that a later spec would read:
-  Factory lists every project.
+- **A file's daemon starts with no project.** The template holds none, so `first-run.spec.ts` meets the first run
+  and every other spec adds its own project (`POST /projects` before it opens the page, or the Add a project flow).
 - **A keyboard drag's move and drop keys are sent again until they show.** dnd-kit's sensor listens for them only from a timer that the pick-up starts, so a key sent before the timer fires is lost (`loop.spec.ts`). The pick-up is handled on the card itself and is sent once.
 - **A reload or a page load waits for the write before it.** The Board moves a card before the daemon has the
   move, and a load cancels a request still on its way, so the spec waits for the write's response
