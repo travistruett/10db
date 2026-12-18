@@ -8244,6 +8244,25 @@ export function createRunner(opts: RunnerOptions): Runner {
     const heldNote = heldGateLogPath(gateLogDir(opts.dataDir), id, run);
     // The deadline the full command was last started with; the floor until it starts.
     let timeoutMs = opts.limits.gateTimeoutMs;
+    // Set once a timed-out gate's record is written ahead of its slot being freed, so it is written once.
+    let recordedEarly = false;
+    const emitGateFinished = (ctx: WriteContext, ran: GateResult, aborted = ran.aborted): void => {
+      ctx.emit({
+        type: EventType.GateFinished,
+        entityType: 'workstream',
+        entityId: id,
+        data: {
+          run,
+          projectId: project.id,
+          command: gateCommand,
+          exitCode: ran.exitCode,
+          durationMs: ran.durationMs,
+          aborted,
+          timedOut: ran.timedOut,
+          timeoutMs,
+        },
+      });
+    };
     const request: GateRequest = {
       beforeStart: async () => {
         opts.gateWaits?.endGate(id);
@@ -8314,6 +8333,15 @@ export function createRunner(opts: RunnerOptions): Runner {
             data: { run, ...slotFacts },
           });
         });
+      },
+      // A gate that timed out is recorded before its slot is freed: the gate queued behind it reads the
+      // raised deadline as it starts, which is before the record written after the run.
+      onFinished: (ran) => {
+        if (!gateStarted || !ran.timedOut || ran.aborted) return;
+        opts.state.write((ctx) => {
+          emitGateFinished(ctx, ran);
+        });
+        recordedEarly = true;
       },
       onSpawn: (pid) => {
         recording = identify(pid).then((gatePidStart) => {
@@ -8427,6 +8455,8 @@ export function createRunner(opts: RunnerOptions): Runner {
               return Promise.resolve(!gateAbort.signal.aborted);
             },
             onStarted: () => undefined,
+            // The rerun is not the full command: its timeout is not the command's to record.
+            onFinished: () => undefined,
           };
           opts.logger.info(
             { workstreamId: id, command },
@@ -8461,22 +8491,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         gatePidStart: null,
         lastActivityAt: ctx.now,
       });
-      if (gateStarted)
-        ctx.emit({
-          type: EventType.GateFinished,
-          entityType: 'workstream',
-          entityId: id,
-          data: {
-            run,
-            projectId: project.id,
-            command: gateCommand,
-            exitCode: fullRun.exitCode,
-            durationMs: fullRun.durationMs,
-            aborted: result.aborted,
-            timedOut: fullRun.timedOut,
-            timeoutMs,
-          },
-        });
+      if (gateStarted && !recordedEarly) emitGateFinished(ctx, fullRun, result.aborted);
     });
     if (ctl.stopReason === 'cancelled') {
       cancelNow(id, ctl.fence);

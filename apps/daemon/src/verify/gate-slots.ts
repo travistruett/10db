@@ -272,7 +272,10 @@ export function limitGates(runner: GateRunner, options: LimitGatesOptions): Gate
           await request.onFinished?.(result);
         } catch (error) {
           options.logger.warn(
-            { logPath: request.logPath, err: error instanceof Error ? error.message : String(error) },
+            {
+              logPath: request.logPath,
+              err: error instanceof Error ? error.message : String(error),
+            },
             'a gate caller could not record its result before the slot was freed',
           );
         }
