@@ -137,6 +137,11 @@ export interface PrBodyTask {
   readonly state: WorkstreamState;
   /** The builder chose Ship without it: its commits were reverted, so its work is not in the pull request. */
   readonly leftOut?: boolean;
+  /**
+   * A run that did not finish (failed or cancelled) made commits that are on the pull request's branch. Without
+   * it such a task has no work here, so the body does not explain it.
+   */
+  readonly commitsIn?: boolean;
 }
 
 /**
@@ -313,13 +318,14 @@ export function bodyWithMeasurements(
 const word = (state: WorkstreamState): string => state.toLowerCase();
 
 /**
- * Each task's description and criteria go in full: they name the decisions and open items the change
- * rests on, which is the why a reviewer needs.
+ * Each task with work in the pull request gets its description and criteria in full: they name the
+ * decisions and open items the change rests on, which is the why a reviewer needs.
  */
 function whatAndWhy(tasks: readonly PrBodyTask[]): string {
-  // A task left out has no work here to explain; "Not done" names it.
+  // A task left out, or one that did not finish and committed nothing, has no work here to explain;
+  // "Not done" names it.
   const blocks = tasks
-    .filter((t) => t.leftOut !== true)
+    .filter((t) => t.leftOut !== true && (t.state === WorkstreamState.Done || t.commitsIn === true))
     .map((task) => {
       const parts = [`### ${task.title}`];
       if (task.description.trim() !== '') parts.push(task.description.trim());
@@ -337,7 +343,10 @@ function whatAndWhy(tasks: readonly PrBodyTask[]): string {
         'Not done:',
         '',
         ...notDone.map((t) => {
-          if (t.leftOut !== true) return `- ${t.title} (${word(t.state)})`;
+          if (t.leftOut !== true)
+            return t.commitsIn === true
+              ? `- ${t.title} (${word(t.state)}, but its commits are in this pull request)`
+              : `- ${t.title} (${word(t.state)})`;
           return t.state === WorkstreamState.Done
             ? `- ${t.title} (${word(t.state)}, but its commits were reverted and not restored, so it is left out of this pull request)`
             : `- ${t.title} (${word(t.state)}, left out of this pull request)`;
