@@ -108,7 +108,6 @@ export {
   readRepoFileBytesIn,
   RepoConfigFileError,
   REPO_CONFIG_MAX_BYTES,
-  type RepoConfigReader,
   type RepoFileBytes,
 } from './repo-config-file';
 export { streamEventLogFields } from './stream-log';
