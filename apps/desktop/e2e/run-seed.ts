@@ -9,8 +9,12 @@ import { SEED_BUNDLE_DIR } from './paths';
  * input. Throws when the seed fails; returns what it printed.
  */
 export function runSeed(name: string, target: string, json: string): string {
-  return execFileSync(process.execPath, [join(SEED_BUNDLE_DIR, 'bin', `${name}.mjs`), target, json], {
-    stdio: ['ignore', 'pipe', 'inherit'],
-    encoding: 'utf8',
-  });
+  return execFileSync(
+    process.execPath,
+    [join(SEED_BUNDLE_DIR, 'bin', `${name}.mjs`), target, json],
+    {
+      stdio: ['ignore', 'pipe', 'inherit'],
+      encoding: 'utf8',
+    },
+  );
 }
