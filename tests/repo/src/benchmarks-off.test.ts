@@ -9,7 +9,7 @@ describe('daemons that are not the installed app', () => {
   const OFF = /TENDB_BENCHMARKS(\s*[:=]\s*['"]?|:-)off\b/;
 
   it.each([
-    ['the e2e web server', 'apps/desktop/e2e/playwright.config.ts'],
+    ['the e2e daemons', 'apps/desktop/e2e/daemon-env.ts'],
     ['pnpm dev', 'scripts/dev.sh'],
     ['the live acceptance daemon', 'apps/daemon/scripts/live-acceptance.ts'],
   ])('%s turns the benchmark sync off', (_name, path) => {
@@ -22,7 +22,7 @@ describe('daemons that are not the installed app', () => {
   const CATALOGUE_SNAPSHOT = /TENDB_CATALOGUE_SNAPSHOT\s*[:=]/;
 
   it.each([
-    ['the e2e web server', 'apps/desktop/e2e/playwright.config.ts'],
+    ['the e2e daemons', 'apps/desktop/e2e/daemon-env.ts'],
     ['the live acceptance daemon', 'apps/daemon/scripts/live-acceptance.ts'],
   ])('%s turns the catalogue fetch off and names a snapshot file', (_name, path) => {
     expect(readRepoFile(path)).toMatch(CATALOGUE_OFF);
@@ -53,7 +53,7 @@ describe('daemons that are not the installed app', () => {
   const JUDGE_OFF = /TENDB_JUDGE(\s*[:=]\s*['"]?|:-)off\b/;
 
   it.each([
-    ['the e2e web server', 'apps/desktop/e2e/playwright.config.ts'],
+    ['the e2e daemons', 'apps/desktop/e2e/daemon-env.ts'],
     ['pnpm dev', 'scripts/dev.sh'],
     ['the live acceptance daemon', 'apps/daemon/scripts/live-acceptance.ts'],
   ])('%s turns the judge off', (_name, path) => {
@@ -64,7 +64,7 @@ describe('daemons that are not the installed app', () => {
   const SLACK_OFF = /TENDB_SLACK(\s*[:=]\s*['"]?|:-)off\b/;
 
   it.each([
-    ['the e2e web server', 'apps/desktop/e2e/playwright.config.ts'],
+    ['the e2e daemons', 'apps/desktop/e2e/daemon-env.ts'],
     ['pnpm dev', 'scripts/dev.sh'],
     ['the live acceptance daemon', 'apps/daemon/scripts/live-acceptance.ts'],
   ])('%s turns Slack off', (_name, path) => {
