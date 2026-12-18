@@ -16,7 +16,7 @@ import {
 import { createServer, type Server } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { CopyId, mintId } from '@10db/contracts';
+import { CopyId, mintId, OnboardingStep } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { templatesRoot } from '../src/delivery';
 import { createGit } from '../src/git';
@@ -925,12 +925,19 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     // A command that tolerates a failed download exits 0: only the sandbox's refusal tells.
     const command = 'curl -s -m 5 -o /dev/null https://registry-1.docker.io/v2/ || true';
     hosts.allowForCopy(copyId, []);
+    hosts.step(copyId, OnboardingStep.Setup);
     const first = await watched.run({ ...(await requestFor(command)), copyId });
     expect(first.exitCode, first.tail).toBe(0);
-    expect(hosts.release(copyId)).toContain('registry-1.docker.io');
+    // A refusal is kept under the step the proof was at when the command ran.
+    expect(hosts.release(copyId).get(OnboardingStep.Setup)?.hosts).toContain(
+      'registry-1.docker.io',
+    );
 
     hosts.allowForCopy(copyId, ['registry-1.docker.io']);
+    hosts.step(copyId, OnboardingStep.Setup);
     await watched.run({ ...(await requestFor(command)), copyId });
-    expect(hosts.release(copyId)).not.toContain('registry-1.docker.io');
+    expect(hosts.release(copyId).get(OnboardingStep.Setup)?.hosts ?? []).not.toContain(
+      'registry-1.docker.io',
+    );
   }, 60_000);
 });
