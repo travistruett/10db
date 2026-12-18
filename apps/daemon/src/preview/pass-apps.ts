@@ -153,10 +153,12 @@ export interface PassApps {
   /** The pass's app address while it answers. */
   address(passId: PassId): AppUrl | null;
   /**
-   * The last lines its app command has printed so far, masked; empty when no command is running for the pass
-   * or it has printed nothing.
+   * The pass's note (`copyNote`), then the last lines its app command has printed so far, masked; with no
+   * note, empty when no command is running for the pass or it has printed nothing.
    */
   copyLog(passId: PassId): Promise<string>;
+  /** Sets what `copyLog` says above the command's output, such as a file the cut left out; null clears it. */
+  copyNote(passId: PassId, note: string | null): void;
 }
 
 /** Where a pass's copy command output is read from: its running log's path, or what it printed once it returned. */
@@ -305,6 +307,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const entries = new Map<PassId, Entry>();
   /** What copy-setup's own check of the handed commands is printing, by pass. */
   const setupLogs = new Map<PassId, CopyLogSource>();
+  /** What the cut said of each pass's copy, masked; kept apart because a command's output replaces `setupLogs`. */
+  const copyNotes = new Map<PassId, string>();
   /**
    * The 10db.json setup actions that ran to the end in each pass's copy, by pass and command, so a
    * restart of the app does not run one again in this daemon run.
@@ -1183,6 +1187,16 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     });
   }
 
+  /** The masked last lines the pass's command or setup check has printed; empty when there are none. */
+  function printedFor(passId: PassId): Promise<string> {
+    const entry = entries.get(passId);
+    if (entry?.logPath != null) return maskedLogTail(entry.logPath);
+    if (entry?.lastTail != null) return Promise.resolve(entry.lastTail);
+    const setup = setupLogs.get(passId);
+    if (setup === undefined) return Promise.resolve('');
+    return 'path' in setup ? maskedLogTail(setup.path) : Promise.resolve(setup.tail);
+  }
+
   return {
     ensure,
     verify,
@@ -1211,13 +1225,13 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       const entry = entries.get(passId);
       return entry?.healthy === true ? (entry.served?.ledger?.file ?? null) : null;
     },
-    copyLog(passId) {
-      const entry = entries.get(passId);
-      if (entry?.logPath != null) return maskedLogTail(entry.logPath);
-      if (entry?.lastTail != null) return Promise.resolve(entry.lastTail);
-      const setup = setupLogs.get(passId);
-      if (setup === undefined) return Promise.resolve('');
-      return 'path' in setup ? maskedLogTail(setup.path) : Promise.resolve(setup.tail);
+    async copyLog(passId) {
+      const printed = await printedFor(passId);
+      return [copyNotes.get(passId) ?? '', printed].filter((part) => part !== '').join('\n');
+    },
+    copyNote(passId, note) {
+      if (note === null) copyNotes.delete(passId);
+      else copyNotes.set(passId, maskedTail(note));
     },
     setupLog(passId, log) {
       if (log === null) setupLogs.delete(passId);
