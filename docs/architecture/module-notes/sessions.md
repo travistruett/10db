@@ -44,3 +44,15 @@ After `turn/start` the session reads notifications through `codex-mapping.ts` (`
 ## Entry counts of an open read base on Codex
 
 Each thread start on a lane sandbox logs `codex sandbox entries` with `filesystemEntries` (`laneFilesystemEntries`) and the open-read scope, so the daemon log shows how near a profile is to macOS's sandbox compiler limit; `test/chat-write-codex.live.test.ts`'s lc4 registers 20 extra projects and records the count. In `machine` scope the count grows by one per secret file found in a registered project, not per project: built through `createLaneSandbox` on an empty home, 1, 21 and 41 projects with one `.env` each gave 115, 135 and 155 entries (a nested `.env.d/a/b/secret` adds none, as only the globs cover it). Whether a count that size compiles is what lc4's live run shows. A registered checkout lying directly in a skill root changes the count by session (`sandbox/AGENTS.md`). A session without `openReads` that reads nothing in the checkout gets one entry for the root and one deny for the checkout. An open-read session reads every registered checkout, so none is denied and the root opens folder by folder, about one entry per skill, whichever project it belongs to; so does a session of the checkout's own project. Whether Codex's compiler takes that with ~200 skills is unmeasured.
+
+## The live tests
+
+Tests inject a scripted `query`; only `claude-adapter.live.test.ts` runs real Claude Code, behind
+`TENDB_LIVE_CLAUDE=1` (on the plan login, or with `TENDB_LIVE_API_KEY=1` on a keyed account whose key comes
+from `ANTHROPIC_API_KEY` and stays in memory); `test/codex.live.test.ts` runs the real `codex` binary against a
+fake Responses server behind `TENDB_LIVE_CODEX=1`, in a checkout outside `/tmp`. Both run the pin, or the
+release `TENDB_LIVE_RELEASE_CLAUDE` / `TENDB_LIVE_RELEASE_CODEX` names (`ensureLiveAgent`, checked against the
+registry's checksum). The gate never runs them; `.github/workflows/agent-cli-check.yml` runs both on npm's
+newest releases every 6 hours on macOS and publishes the verdicts the daemon holds a failed release back by
+(`decisions/2026-12-08-ci-tries-each-agent-cli-release-before-10db-adopts-it.md`). Keep the two files' names in
+step with that workflow's matrix.
