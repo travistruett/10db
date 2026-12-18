@@ -1,6 +1,7 @@
 # The builder allows a project's network hosts ahead of a card
 
 - **Date:** 2026-10-29
+- **Amended by:** `decisions/2026-10-29-network-hosts-from-package-files.md`, for when a wildcard takes effect
 
 ## Decision
 

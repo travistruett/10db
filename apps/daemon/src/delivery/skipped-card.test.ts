@@ -10,6 +10,8 @@ import {
 import {
   createTestStore,
   insertSession,
+  insertTask,
+  insertWorkstream,
   listInbox,
   recordDoubtBlocked,
   recordSkip,
@@ -22,7 +24,12 @@ import { seedWorkstream } from '../../test/fixtures';
 import { createEventBus, createStateStore } from '../events';
 import { BY_ANSWER, CardTier, createInboxService, decidedByBuilder } from '../inbox';
 import { silentLogger } from '../log';
-import { closeFinishedSkippedCards, raiseSkippedCard, SkippedChoice } from './skipped-card';
+import {
+  closeFinishedSkippedCards,
+  raiseSkippedCard,
+  runSkippedCalls,
+  SkippedChoice,
+} from './skipped-card';
 
 let close: () => void = () => undefined;
 afterEach(() => {
@@ -184,5 +191,44 @@ describe('the skipped-calls item of a run', () => {
     );
 
     expect(listInbox(world.store.db, { states: [InboxState.Open] })).toEqual([]);
+  });
+
+  // Value: protects=Run These Now on a task whose stored criteria hold one that only names a process;
+  // fails_when=the refusal for authored criteria also parses the copy, so the builder's approval throws;
+  // why_new=escaped bug found in review; no_claim=the follow-up's run
+  it('copies a stored process criterion into the follow-up', () => {
+    const world = createTestStore();
+    close = world.close;
+    const { project } = seedWorkstream(world.store);
+    const process = 'Run the related checks, type checks, lint and independent review';
+    const follow = world.store.write((ctx) => {
+      const task = insertTask(ctx, project.id, {
+        title: 'Beta',
+        acceptanceCriteria: [process],
+        areas: ['api'],
+      });
+      const source = insertWorkstream(ctx, task.id, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'FAILED' })
+        .where(eq(schema.workstreams.id, source.id))
+        .run();
+      recordSkip(ctx, {
+        workstreamId: source.id,
+        sessionId: null,
+        toolName: 'WebFetch',
+        toolUseId: 'toolu_1',
+        callKey: 'call-1',
+        summary: 'fetch https://example.com',
+        kind: SkipKind.WebOrMcp,
+        limit: null,
+        reason: 'the web is off',
+        source: SkipSource.AutoMode,
+      });
+      return runSkippedCalls(ctx, source.id);
+    }).value;
+    expect(follow.acceptanceCriteria).toContain(process);
   });
 });

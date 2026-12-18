@@ -1,6 +1,8 @@
 # The builder installs main's unsigned GitHub build with `make install-app`
 
 - **Date:** 2026-10-29
+- **Amended by:** `decisions/2026-10-29-previous-app-zipped-outside-applications.md`, for where the previous app is kept
+- **Amended by:** `decisions/2026-11-02-install-takes-the-newest-finished-build.md`, for which build it installs
 
 ## Decision
 

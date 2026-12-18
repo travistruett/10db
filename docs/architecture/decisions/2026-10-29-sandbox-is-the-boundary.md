@@ -2,6 +2,8 @@
 
 - **Date:** 2026-10-29
 - **Amends:** R10 in `docs/architecture/03-trust-boundaries.md` §6
+- **Amended by:** `decisions/2026-10-31-ci-decides-when-the-base-has-required-checks.md`, for item 3, which it builds
+- **Amended by:** `decisions/2026-11-12-10db-trusts-the-developer-and-contains-the-agent.md`, for trusting the sandbox on every surface
 
 ## Decision
 

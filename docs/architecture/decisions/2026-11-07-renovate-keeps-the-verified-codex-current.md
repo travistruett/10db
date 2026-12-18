@@ -1,6 +1,8 @@
 # Renovate keeps the verified Codex current, and lane entries are keyed by real path
 
 - **Date:** 2026-11-07
+- **Amended by:** `decisions/2026-11-08-10db-runs-pinned-copies-of-codex-and-claude-code.md`, for where the pin lives and how Codex is installed
+- **Amended by:** `decisions/2026-12-04-10db-updates-its-agent-clis-within-a-major-by-registry-checksum.md`, for who adopts a minor or patch release
 
 ## Decision
 

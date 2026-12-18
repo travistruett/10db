@@ -1,6 +1,8 @@
 # A planning effort's whole record lives on its Plan, in 10db's database, never in a repository
 
 - **Date:** 2026-11-12
+- **Amended by:** `decisions/2026-11-19-plan-becomes-part-of-sessions.md`, for the refusals on an imported Plan
+- **Amended by:** `decisions/2026-12-11-an-imported-plan-is-not-rehearsed.md`, for what is still refused on an imported Plan
 
 ## Decision
 

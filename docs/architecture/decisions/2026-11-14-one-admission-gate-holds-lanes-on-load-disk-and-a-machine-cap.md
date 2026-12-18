@@ -3,6 +3,7 @@
 - **Date:** 2026-11-14
 - **Supersedes:** the overload and clear levels of
   `decisions/2026-10-30-hold-work-while-the-mac-is-overloaded.md` (its card, its holds and its sampling stand)
+- **Amended by:** `decisions/2026-12-08-the-load-guard-holds-at-a-quarter-above-the-cores.md`, for the overload and clear levels
 
 ## Decision
 

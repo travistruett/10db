@@ -5,11 +5,13 @@ import {
   InboxKind,
   InboxState,
   BatchState,
+  CriterionClass,
   HoldCause,
   LEFT_OUT_NOTICE_KEY,
   mintId,
   OWNED_MEASURE_NOTE,
   WorkstreamState,
+  type AcceptanceCriterionResult,
   type AcceptanceDetail,
   type BatchId,
   type InboxItemDto,
@@ -103,6 +105,10 @@ function landRun(
   others: string[] = [],
   sentBack = false,
   member: { batchId: BatchId; leftOut: boolean } | null = null,
+  /** The commits the run made; none means its change was empty. */
+  commitShas: readonly string[] = ['c0ffee0123456789'],
+  /** The results the acceptance check read, in place of the one not met and the unclear others. */
+  results: readonly AcceptanceCriterionResult[] | null = null,
 ): WorkstreamId {
   const run = base.write((ctx) =>
     insertWorkstream(ctx, taskId, {
@@ -111,7 +117,7 @@ function landRun(
     }),
   ).value;
   const detail: AcceptanceDetail = {
-    criteria: [
+    criteria: results?.slice() ?? [
       { criterion, verdict: AcceptanceVerdict.NotMet, note: 'not met' },
       ...others.map((c) => ({ criterion: c, verdict: AcceptanceVerdict.Unclear, note: 'unclear' })),
     ],
@@ -128,7 +134,7 @@ function landRun(
       exitCode: null,
       summary: 'Acceptance',
       logPath: null,
-      commitShas: [],
+      commitShas: [...commitShas],
       detail,
     }),
   );
@@ -332,6 +338,94 @@ describe('the sweep of changes that landed', () => {
     for (const id of chain().slice(0, 3))
       expect(getTask(state.db, id).acceptanceCriteria).not.toContain(LANE);
     expect(getTask(state.db, task.id).acceptanceCriteria).toEqual([HANDS]);
+  });
+
+  // Value: protects=a criterion no lane can prove (the builder's, or one whose proof is outside the checkout)
+  // never files a task or card and reaches the checklist; fails_when=such a criterion files
+  // an Attempt task or card, or the outside one loses the lane's drafted text; why_new=the landing sweep
+  // decides what is retried (core); no_claim=the placement of every wording is right
+  it('puts the builder and outside criteria on no task, no card: steps carry the drafted text', () => {
+    const BROWSER = 'By hand in Chromium and WebKit, the pill shows';
+    const SPEC = 'The brainstorm-chat spec gives the count caps';
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Show the pill',
+        acceptanceCriteria: [BROWSER, SPEC],
+        areas: ['api'],
+      }),
+    ).value;
+    const notMet = (criterion: string): AcceptanceCriterionResult => ({
+      criterion,
+      verdict: AcceptanceVerdict.NotMet,
+      note: 'not met',
+    });
+    const run = landRun(task.id, BROWSER, [], false, null, undefined, [
+      notMet(BROWSER),
+      {
+        ...notMet(SPEC),
+        class: CriterionClass.Outside,
+        drafted: 'Open the brainstorm-chat spec and read the caps table against the code',
+      },
+    ]);
+    expect(sweep(run)).toEqual({ steps: 2, followUps: 0, cards: 0 });
+    expect(sweep(run)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+    const steps = listQaChecklist(state.db, { projectId: project.id, goalId: null }).map(
+      (s) => s.step,
+    );
+    expect(steps).toHaveLength(2);
+    expect(steps.some((s) => s.includes('Chromium'))).toBe(true);
+    expect(steps.some((s) => s.includes('Open the brainstorm-chat spec'))).toBe(true);
+    expect(followUpChainOf(state.db, task.id)).toHaveLength(1);
+    expect(unprovenCards()).toEqual([]);
+  });
+
+  // Value: protects=one code criterion is retried even beside a measurement the lane could not take;
+  // fails_when=the measurement blocks the fix task or rides in its criteria; why_new=the landing sweep decides
+  // what is retried (core); no_claim=the measurement is ever taken
+  it('files one fix task naming only the code criterion when a measurement sits beside it', () => {
+    const MEASURE = 'the PR shows lsof and ps spawns per minute before and after';
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Cut spawns',
+        acceptanceCriteria: [LANE, MEASURE],
+        areas: ['api'],
+      }),
+    ).value;
+    const run = landRun(task.id, LANE, [MEASURE]);
+    expect(sweep(run)).toEqual({ steps: 1, followUps: 1, cards: 0 });
+    const fixId = followUpChainOf(state.db, task.id)[1];
+    if (fixId === undefined) throw new Error('no fix task');
+    expect(getTask(state.db, fixId).acceptanceCriteria).toEqual([LANE]);
+    expect(
+      listQaChecklist(state.db, { projectId: project.id, goalId: null }).map((s) => s.step),
+    ).toEqual([`Take the measurement yourself: ${MEASURE}`]);
+    expect(unprovenCards()).toEqual([]);
+  });
+
+  // Value: protects=a fix task whose run changed nothing ends its chain; fails_when=an empty fix run files
+  // round 3 or loses its criteria; why_new=the landing sweep decides what is retried (core); no_claim=a fix
+  // that changed something is proven
+  it('ends the chain when a fix task ran and changed nothing: no further round, a checklist step', () => {
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Answer 404',
+        acceptanceCriteria: [LANE],
+        areas: ['api'],
+      }),
+    ).value;
+    expect(sweep(landRun(task.id, LANE))).toEqual({ steps: 0, followUps: 1, cards: 0 });
+    const fixId = followUpChainOf(state.db, task.id)[1];
+    if (fixId === undefined) throw new Error('no fix task');
+    const empty = landRun(fixId, LANE, [], false, null, []);
+    expect(sweep(empty)).toEqual({ steps: 1, followUps: 0, cards: 0 });
+    expect(followUpChainOf(state.db, task.id)).toHaveLength(2);
+    expect(unprovenCards()).toEqual([]);
+    expect(
+      listQaChecklist(state.db, { projectId: project.id, goalId: null }).map((s) => s.step),
+    ).toEqual([`Couldn't prove: ${LANE}`]);
   });
 
   // Value: protects=a measurement criterion is credited only by 10db's numbers at landing;

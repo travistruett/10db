@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-30
 - **Amends:** `decisions/2026-11-28-a-watchpoint-hold-is-derived-from-readings-and-answers-not-stored.md` (when a read acts and so holds)
+- **Amended by:** `decisions/2026-12-01-a-clean-contracts-change-is-shown-not-asked.md`, for the Contracts starter, now Show
 
 ## Decision
 
