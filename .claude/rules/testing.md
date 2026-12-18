@@ -10,8 +10,10 @@ make each one guard something that matters.
     fails for it.
   - Nothing else earns a test by existing: not a behavior, a state-table row, an acceptance criterion
     or a review finding. State tables and criteria are design and review tools, not a test list.
-- **A user-visible feature extends a core e2e flow** (`apps/desktop/e2e`) through the real daemon and
-  app. It adds no rendered-component test.
+- **A user-visible feature extends the e2e journey it belongs to** (`apps/desktop/e2e`: a spec file is
+  one journey on its own daemon) while that file stays under about 90 s on CI in the pull request test
+  report, else it starts a new file. A test stays inside the default 120 s limit, cut into stages if it
+  can't, never given a longer one. A feature adds no accessibility scan and no rendered-component test.
 - **Count is a cost. Extend before you add**; removing a test that guards neither core nor an
   escaped bug is welcome. CI caps new non-core unit tests at max(3, one per 200 added code lines);
   past it, open the pull request with `Test-budget: <reason>`. The pre-push hook shows the count.

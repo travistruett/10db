@@ -10,10 +10,15 @@ tests are few; this suite is where a broken journey shows
 
 ## The core flows
 
-At most about thirteen, each a whole journey. A new spec is a new flow only when a builder's journey is missing
-here; otherwise it extends one of these. A page that only draws something, a layout at some width, a scheme, or
-a count at scale is not a flow, and gets no spec: when a real bug escapes, the regression test goes on the
-cheapest rung that catches it, or into the flow it broke.
+A spec file is one journey on its own daemon; the table lists them. A user-visible feature extends the journey
+it belongs to while that file stays under about 90 s on CI in the pull request test report, else it starts a new
+file, listed in the table. A test stays inside the default 120 s limit (`playwright.config.ts`); one that
+cannot is cut into stages (a serial block, as `inbox-phone.spec.ts` is) and never given a longer limit. The
+report shows e2e seconds per spec, and a rise is a cost the pull request explains, not a failure
+(`docs/architecture/decisions/2026-12-18-the-test-report-shows-e2e-seconds-per-spec.md`). Tests still set to
+longer limits are being cut, so the rule binds every test a change adds or touches. A page that only draws
+something, a layout at some width, a scheme, or a count at scale is not a journey, and gets no spec: when a real
+bug escapes, the regression test goes on the cheapest rung that catches it, or into the journey it broke.
 
 | #   | Flow                                          | What it proves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Spec                                                                                                                         |
 | --- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -70,8 +75,8 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   minutes on CI): `sessions-branch.spec.ts`, `sessions-plan.spec.ts`, `sessions-radar.spec.ts` (the Radar flow, from
   a Check question to a report, its findings and a topic on a rhythm) and `sessions.spec.ts`. Each adds its own
   projects and stands alone. They share `escape-menu.ts`, `session-rows.ts`
-  and `session-fixtures.ts`; a new session test goes in the file of its flow, and a file that nears three minutes is
-  split again.
+  and `session-fixtures.ts`; a new session test goes in the file of its flow, and a file past about 90 s on CI is
+  split, by the rule above.
 - `sessions.spec.ts`'s File as Tasks step is typed words, not a menu item. A script book names a task by title
   with `$task:<title>`.
 - `sessions-plan.spec.ts` cancels the runs it started (`POST /workstreams/:id/cancel`) before it archives, and
@@ -121,7 +126,7 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   daemon with none. Nothing in the data folder may name its own path, or the copy would point at the template.
 - **Run time stays about where it was.** CI runs two jobs, each a file group (`E2E_FILE_GROUP`, `first` or `rest`).
   `file-groups.ts` lists the first group; every other spec, a new one included, runs in the second, so rebalance
-  there, and never add `--shard` on top of a group. A flow that adds minutes folds into one that exists. No workflow
+  there, and never add `--shard` on top of a group. A feature that adds seconds follows the 90 s rule above. No workflow
   runs the specs on a macOS runner (`docs/architecture/decisions/2026-12-07-webkit-e2e-no-longer-runs-on-macos-runners.md`):
   macOS's WebKit is checked by running the e2e step on a Mac (`GATE_STEPS=e2e bash scripts/gate.sh`).
 - **The e2e daemon never reads the whole machine.** `daemon-env.ts` sets `TENDB_MONITORS=off` for it: with

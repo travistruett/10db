@@ -14,7 +14,7 @@ exists, write `model: unknown`.
 
 Check: every spec requirement in scope maps to a task; interfaces named in one task match their
 use in later tasks; each test a task adds is one `.claude/rules/testing.md` allows (core behavior or
-an escaped bug, or an extended core e2e flow), and can fail for the defect it targets; no step is
+an escaped bug, or an extended e2e journey), and can fail for the defect it targets; no step is
 a placeholder; the order of tasks builds working software at each step; risks the spec names have
 an owner; each feature says how it behaves on every account kind 10db supports (Claude plan, Claude
 through Bedrock or an API key, ChatGPT/Codex plan), and none refuses a provider outright (`AGENTS.md`,

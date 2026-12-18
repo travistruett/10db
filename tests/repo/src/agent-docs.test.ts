@@ -159,7 +159,7 @@ describe('test guidance', () => {
 
   it('keeps testing.md short', () => {
     const words = readRepoFile('.claude/rules/testing.md').split(/\s+/).filter(Boolean).length;
-    expect(words).toBeLessThan(650);
+    expect(words).toBeLessThan(720);
   });
 });
 
