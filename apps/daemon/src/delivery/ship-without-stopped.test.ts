@@ -86,7 +86,12 @@ describe('a batch whose last run was stopped by its review', () => {
     // The second review is asked for. A retry that never ran leaves the first rejection the newest, so the
     // batch keeps waiting.
     runSecondReviews(
-      { state: h.state, retryForReview: () => undefined, log: silentLogger },
+      {
+        state: h.state,
+        retryForReview: () => undefined,
+        raiseCard: () => undefined,
+        log: silentLogger,
+      },
       batch.id,
     );
     h.shipper.checkBatch(batch.id);

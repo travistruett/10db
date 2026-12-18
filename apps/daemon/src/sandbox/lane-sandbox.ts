@@ -15,6 +15,7 @@ import {
 } from './command-env';
 import { coreBudgetEnv, CoreBudgetVariable, projectCeilings, type CoreBudget } from './core-budget';
 import { dockerAccess, dockerEnvNames } from './docker-access';
+import { createDirectoryListings } from './directory-listings';
 import { deniedEnvNames } from './env-allowlist';
 import { createLaneEnvFile, removeLaneEnvFile } from './env-file';
 import { ownedStacks, type ComposeStack } from './compose-stacks';
@@ -358,7 +359,10 @@ export interface LaneSandbox {
 /** The daemon's logger, as far as the sandbox tells it what it could not do. */
 export interface SandboxLog {
   warn(fields: object, message: string): void;
-  /** Names each container and process a session's end stopped; left out, only the failures are told. */
+  /**
+   * Names each container and process a session's end stopped, and times a chat's secret walks; left out,
+   * only the failures are told.
+   */
   info?(fields: object, message: string): void;
 }
 
@@ -545,7 +549,9 @@ function setupJudge(
 }
 
 /** Builds each lane session's sandbox: one profile, one temp dir and one file-tool context. */
-export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
+export function createLaneSandbox(given: LaneSandboxDeps): LaneSandbox {
+  // One for every session, so each start lists again only the folders that changed since the last.
+  const deps = { ...given, listDirectory: given.listDirectory ?? createDirectoryListings() };
   const tmpRoot = deps.tmpRoot ?? laneTempRoot();
   const { filesRoot } = deps;
   // Every session samples together: one `ps` serves them all.
@@ -569,6 +575,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
       const roots: SessionRoots = { temp: input.tempRoot ?? tmpRoot, files: filesRoot };
       // The session's own root is one lanes write, whether or not the daemon listed it.
       const laneRoots = [...new Set([...laneRootsOf({ ...deps, tmpRoot }), roots.temp])];
+      const accessStarted = performance.now();
       const access = await projectAccess(
         { ...deps, tmpRoot, laneWritableRoots: laneRoots },
         {
@@ -580,6 +587,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           ...(input.repository === false ? { repository: false } : {}),
         },
       );
+      const accessMs = Math.round(performance.now() - accessStarted);
       const { checkout, toolchain, readList } = access;
       const protectedList = access.protectedReads;
       const secretFiles = [...access.checkoutSecrets, ...toolchain.secretFiles];
@@ -843,12 +851,14 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             ...toolchain.reads,
             ...readList,
           ];
+          const walksStarted = performance.now();
           const found = await openReadsFor({
             checkout,
             projects: input.openReads.projects,
             home: deps.home,
             scope: input.openReads.scope,
             needed,
+            list: deps.listDirectory,
           });
           if (found.kind === 'closed') openReadsClosed = found.why;
           else {
@@ -862,6 +872,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
                 regions: [...protectedList, ...sandboxRoots, ...found.reads.closedRegions],
                 // A store the session's own reads name stays open: Docker's client reads its config.
                 reads: docker?.reads ?? [],
+                list: deps.listDirectory,
               });
               settings = buildLaneProfile({
                 ...profile,
@@ -874,6 +885,16 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
               openReadsClosed = error.message;
             }
           }
+          deps.log?.info?.(
+            {
+              projectId: input.project.id,
+              projects: input.openReads.projects.length,
+              // The checkout's own secret walk, with the git dirs and the toolchain read beside it.
+              accessMs,
+              openReadsMs: Math.round(performance.now() - walksStarted),
+            },
+            "looked for secret files before an attended chat's start",
+          );
           if (openReads === null)
             deps.log?.warn(
               { projectId: input.project.id, why: openReadsClosed },

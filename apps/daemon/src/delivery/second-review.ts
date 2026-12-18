@@ -27,7 +27,11 @@ import type { Logger } from '../log';
 // Ship Anyway is offered only when that second review rejects the work too. When it does, the batch does not wait
 // for it: once the rest has settled it ships without the run (`leavesOutBySelf`), and the run's card says so.
 //
-// `runSecondReviews` runs from `daemon/start.ts` after the failing write's own card is raised. It records the
+// A run whose second review is due (`secondReviewDueFor`) raises no card in its failing write: it posts one task
+// notice, and the card comes once the second review has rejected the work, or from `runSecondReviews` when the
+// review cannot start (that card does not offer Ship Anyway).
+//
+// `runSecondReviews` runs from `daemon/start.ts` after the failing write. It records the
 // request (`second_review.<id>` in `app_settings`) and calls `starter.retry(id, undefined, { reviewOnly: true })`:
 // only the rejecting step runs again, with its send-back count kept, so a repeated rejection fails the run at once.
 // The failed card then offers Ship Anyway (`batchCardFields(..., shipAnyway)`); until then it does not, and every
@@ -94,6 +98,20 @@ export function secondReviewsDue<
   return members.filter((m) => rejectedByReview(m) && !requested(m.id));
 }
 
+/**
+ * Whether the run's second review is about to start: the run is in a batch whose second reviews are due and it
+ * is one of them. Read in the failing write, after the run is stored as failed, to hold its card back.
+ */
+export function secondReviewDueFor(
+  db: DbReader,
+  run: Pick<WorkstreamDto, 'id'> & { readonly batchId: BatchId | null },
+): boolean {
+  if (run.batchId === null) return false;
+  return secondReviewsDue(listWorkstreams(db, { batchId: run.batchId }), (id) =>
+    secondReviewRequested(db, id),
+  ).some((due) => due.id === run.id);
+}
+
 /** The refusal of a Ship Anyway that would ship work whose second review has not rejected it yet. */
 export function shipAnywayRefusal(
   db: DbReader,
@@ -114,12 +132,14 @@ export function shipAnywayRefusal(
 
 /**
  * Sends each due run back to its review, once. The record is written first, so a retry that is refused is not
- * tried again, and the builder's card keeps offering its other answers.
+ * tried again. The run's card was held back for the review, so a review that cannot start raises it here.
  */
 export function runSecondReviews(
   deps: {
     readonly state: StateStore;
     readonly retryForReview: (id: WorkstreamId) => void;
+    /** Raises the failed card the failing write held back; it never offers Ship Anyway, as no review rejected the work again. */
+    readonly raiseCard: (id: WorkstreamId) => void;
     readonly log: Logger;
   },
   batchId: BatchId,
@@ -136,6 +156,11 @@ export function runSecondReviews(
       deps.retryForReview(run.id);
     } catch (error) {
       deps.log.warn({ err: error, workstreamId: run.id }, 'could not start the second review');
+      try {
+        deps.raiseCard(run.id);
+      } catch (raiseError) {
+        deps.log.warn({ err: raiseError, workstreamId: run.id }, 'could not raise the failed card');
+      }
     }
   }
 }

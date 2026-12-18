@@ -6,14 +6,17 @@ import { apiClient } from './api-client';
 import { createTempRepo, tempDir } from './fixtures';
 
 let data: { path: string; cleanup(): void };
+let worktrees: { path: string; cleanup(): void };
 let repo: { path: string; cleanup(): void };
 let daemon: RunningDaemon;
 beforeEach(async () => {
   data = tempDir('task model setting');
+  worktrees = tempDir('task model setting worktrees');
   repo = createTempRepo();
   daemon = await startDaemon({
     sandbox: null,
     dataDir: data.path,
+    worktreeRoot: worktrees.path,
     port: 0,
     adapter: new FakeAdapter({}),
     logLevel: 'warn',
@@ -26,6 +29,7 @@ afterEach(async () => {
   await daemon.stop();
   repo.cleanup();
   data.cleanup();
+  worktrees.cleanup();
 });
 
 const api = () => apiClient(daemon.url, daemon.token);
