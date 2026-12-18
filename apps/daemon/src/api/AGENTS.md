@@ -1,5 +1,8 @@
 # apps/daemon/src/api
 
+- The project's `integrations/linear/reads` routes are for builder clients. Saving a key or selecting
+  a connection and checking issues require the builder header. No reply includes the key.
+
 - `src/api/` is typechecked by the desktop app too (it imports `AppType`). Code there must not import
   `node:*` modules or `@10db/db`; receive services through the `ApiServices` interface (passed in `ApiDeps`).
 - The skill's token reaches only the routes in `AGENT_SKILL_ALLOWED` (`agent-skill-access.ts`). A new route goes

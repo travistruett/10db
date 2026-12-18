@@ -105,12 +105,24 @@ function answerJson(text: string): unknown {
   }
 }
 
-/** An issue as Linear's tools return it: its own id, its key, and its url when the tool gives one. */
-const ShownIssue = z.object({
-  id: z.string().min(1),
-  identifier: z.string().min(1),
-  url: z.string().optional(),
-});
+/** Linear MCP uses id for the key and uuid for the stable id. Older replies use the GraphQL names.
+ * Accept one layout per object so a contradictory identifier or uuid can't corroborate a link. */
+const ShownIssue = z.union([
+  z.object({
+    id: z.string().min(1),
+    identifier: z.string().min(1),
+    uuid: z.never().optional(),
+    url: z.string().optional(),
+  }),
+  z
+    .object({
+      id: z.string().regex(/^[A-Za-z][A-Za-z0-9]*-\d+$/),
+      uuid: z.uuid(),
+      identifier: z.never().optional(),
+      url: z.string().optional(),
+    })
+    .transform(({ id, uuid, url }) => ({ identifier: id, id: uuid, url })),
+]);
 type ShownIssue = z.infer<typeof ShownIssue>;
 
 /** How deep into a Linear answer the issues are looked for; a page of issues sits two or three levels down. */

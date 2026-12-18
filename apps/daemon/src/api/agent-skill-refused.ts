@@ -54,6 +54,9 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'PUT /benchmarks/key',
   'DELETE /benchmarks/key',
   'PUT /slack/token',
+  'GET /projects/:projectId/integrations/linear/reads',
+  'PUT /projects/:projectId/integrations/linear/reads',
+  'POST /projects/:projectId/integrations/linear/reads/check',
   // The review router, which lets people outside this Mac reach a review link.
   'GET /review-router',
   'POST /review-router/connect',

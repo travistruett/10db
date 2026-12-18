@@ -1,5 +1,8 @@
 # apps/daemon/src/daemon
 
+- `start.ts` runs Linear key cleanup and routes a linked build's snapshot to the selected read connection
+  before considering the reporter. Other Linear operations keep their existing transport.
+
 - On restore refusal, release the lock and await the log's close before exiting. Flushing a log that
   has yet to open can replace exit 4 with a crash and send the shell into a restart loop.
 

@@ -16,7 +16,7 @@ export const SECTION_BYLINES: Readonly<Partial<Record<SettingsSectionKey, string
   [SettingsSectionKey.Areas]: 'The parts of this project, and the files that are risky to change.',
   [SettingsSectionKey.Watchpoints]: 'Files whose changes you judge yourself.',
   [SettingsSectionKey.RoutingRules]: 'Who answers each kind of question; the first match wins.',
-  [SettingsSectionKey.Linear]: "Whether this project's work reports to Linear.",
+  [SettingsSectionKey.Linear]: 'Read linked issues for builds and choose how 10db updates them.',
   [SettingsSectionKey.Team]: "Who does this project's work. Use Global follows All Projects.",
   [SettingsSectionKey.Harness]:
     'Which harness runs this project, who pays, and its settings. Applies next session.',

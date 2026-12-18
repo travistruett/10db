@@ -1,5 +1,9 @@
 # apps/desktop
 
+- `daemon/linear-queries.ts` sends a Linear personal key directly to the builder's daemon. Only the
+  public connection metadata belongs in the query cache. Never cache a key as mutation variables.
+  Settings events invalidate every project's connection list because the saved keys are shared.
+
 The 10db window: React 19 + Mantine 9 UI built by Vite, inside a Tauri 2 shell (`src-tauri/`).
 The UI never touches the database; it talks to the daemon over loopback HTTP and WebSocket. The daemon's share listener, behind `tailscale serve`, is for other devices'
 tokens; the app still uses the main listener.

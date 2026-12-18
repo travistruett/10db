@@ -100,6 +100,7 @@ import {
   SlackTokenInput,
   LinearLinkRequest,
   LinearReporterSettings,
+  LinearReadsInput,
   ConnectableService,
   ConnectServiceInput,
   ProjectIntegrationsInput,
@@ -3058,6 +3059,32 @@ export function createApp(deps: ApiDeps) {
         ),
     )
     .get('/settings/sign-ins/linear', async (c) => c.json(await deps.services.linearSignIns()))
+    .get('/projects/:projectId/integrations/linear/reads', (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
+      return c.json(deps.services.getLinearReads(ProjectId.parse(c.req.param('projectId'))));
+    })
+    .put(
+      '/projects/:projectId/integrations/linear/reads',
+      async (c, next) => {
+        if (!fromBuilder(c.var.principal)) return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
+        await next();
+        return undefined;
+      },
+      validator('json', (value) => LinearReadsInput.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.setLinearReads(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+          ),
+        ),
+    )
+    .post('/projects/:projectId/integrations/linear/reads/check', async (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
+      return c.json(
+        await deps.services.checkLinearReads(ProjectId.parse(c.req.param('projectId'))),
+      );
+    })
     .get('/settings/sign-ins/figma', async (c) => c.json(await deps.services.figmaSignIns()))
     .get(
       '/slack/members',

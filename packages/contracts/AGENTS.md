@@ -1,5 +1,8 @@
 # packages/contracts
 
+- `linear-reads.ts` separates revision-checked credential edits from public connection metadata and
+  live comparisons. State types remain open strings so a new Linear category can still be displayed.
+
 zod schemas are the single source of truth for everything that crosses a process boundary: the
 HTTP API, the event stream, MCP tool inputs and outputs. TypeScript types are `z.infer` of them;
 never hand-write a parallel interface.

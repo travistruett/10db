@@ -7,6 +7,7 @@ import { SettingsSectionKey } from './sections';
 import { useDraft } from './settings-drafts';
 import { SettingRow, SettingsCard } from './setting-row';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
+import { ProjectLinearReads } from './project-linear-reads';
 
 /**
  * Settings › This Project › Linear: whether a task made from a Linear issue keeps the issue updated, and the
@@ -38,6 +39,7 @@ export function ProjectLinear({ project }: { readonly project: ProjectDto }) {
     );
   return (
     <Stack>
+      <ProjectLinearReads projectId={project.id} />
       <SettingsCard
         title="Issue Updates"
         action={

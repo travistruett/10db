@@ -185,6 +185,7 @@ import {
   createConventionReader,
   createLinearReconciler,
   createLinearReporter,
+  createLinearReadService,
   createLinearStartGate,
   loopLinkHolderOf,
   queueIssueCheck,
@@ -1371,6 +1372,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'catalogue' }),
   });
   const judgeKeychain = opts.keychain ?? unavailableKeychain;
+  const linearReads = createLinearReadService({
+    state,
+    keychain: judgeKeychain,
+    send: outbound,
+  });
+  linearReads.start();
   const decisionModels = createDecisionModelList({ fetch: outbound, clock });
   const readJudgeCredential = createJudgeCredentialReader({
     state,
@@ -3372,7 +3379,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       : {}),
     identifyProcess: (pid) => processes.identify(pid),
     // The reporter is made after the runner; a lane starts only once both exist.
-    linearSnapshot: (taskId) => linearReporter.snapshot(taskId),
+    linearSnapshot: async (taskId) =>
+      (await linearReads.snapshot(taskId)) ?? linearReporter.snapshot(taskId),
     ...(opts.laneBrief === undefined ? {} : { laneBrief: opts.laneBrief }),
   });
   runner = createdRunner;
@@ -4963,6 +4971,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     precedents,
     mcpSignIns,
     linearSignIns,
+    linearReads,
     connector,
     figmaSignIns,
     judge: createJudgeServices({

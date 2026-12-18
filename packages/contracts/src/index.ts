@@ -143,6 +143,7 @@ export * from './shape-view';
 export * from './connect-service';
 export * from './copy-setup';
 export * from './linear-sign-ins';
+export * from './linear-reads';
 export * from './figma';
 export * from './linear-posts';
 export * from './linear-loop';
