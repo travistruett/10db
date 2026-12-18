@@ -78,8 +78,9 @@
 - `pr-landing.ts` follows merged roots while DONE runs, including CI fixes, lack landing evidence.
 - Only a Teardown Command makes a PR worktree a separate copy (`insertBatch`, `copyIdForBatch`).
   Use `retireCopy` to save pictures and run pinned teardown serially per batch before removal.
-  Unless the runtime holds it, QA may start the app there (`qaAppCommandFor`, `copyAppPort`)
-  (`decisions/2026-12-07-a-qa-step-starts-the-app-in-a-pull-request-copy.md`).
+  The runtime holds a QA step's app there; only a step it was not asked for may start it
+  (`qaAppCommandFor`, `copyAppPort`, `decisions/2026-12-08-a-qa-lane-reaches-the-runtimes-app.md`,
+  `decisions/2026-12-07-a-qa-step-starts-the-app-in-a-pull-request-copy.md`).
   `decisions/2026-12-06-a-pull-request-batchs-worktree-is-a-separate-copy.md`,
   `decisions/2026-12-06-a-pull-request-copy-needs-a-teardown-command.md`,
   `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`,
