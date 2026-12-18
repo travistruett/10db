@@ -6,6 +6,7 @@ import { ANSWERER_HEADER, Answerer, ToolName } from '@10db/contracts';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR } from './paths';
+import { runSeed } from './run-seed';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
 import { selectProject } from './select-project';
@@ -121,24 +122,18 @@ test('answering a question with a digit and Enter selects the next row and lower
   request,
 }) => {
   for (const title of ['Keep the cache?', 'Retry the sync?', 'Show the banner?']) {
-    execFileSync(
-      'pnpm',
-      [
-        'exec',
-        'tsx',
-        'scripts/seed-question-card.ts',
-        resolve(E2E_DATA, '10db.sqlite'),
-        JSON.stringify({
-          projectId,
-          title,
-          body: 'Seeded for the answer check.',
-          options: [
-            { label: 'Yes', description: '' },
-            { label: 'No', description: '' },
-          ],
-        }),
-      ],
-      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    runSeed(
+      'seed-question-card',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        title,
+        body: 'Seeded for the answer check.',
+        options: [
+          { label: 'Yes', description: '' },
+          { label: 'No', description: '' },
+        ],
+      }),
     );
   }
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -176,16 +171,10 @@ test('answering a question with a digit and Enter selects the next row and lower
 
   // Three identical flags are one row, and one in the daemon's total and the badge.
   const totalBefore = await openTotal(request);
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-inbox-cards.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, count: 3, state: 'open', grouped: 1 }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-inbox-cards',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, count: 3, state: 'open', grouped: 1 }),
   );
   expect(await openTotal(request)).toBe(totalBefore + 1);
   await page.goto(inboxUrl('&kind=flag'));
@@ -229,26 +218,20 @@ test('questions a run already went ahead on share one row that no badge counts, 
   const totalBefore = await openTotal(request);
 
   for (const n of [1, 2, 3]) {
-    execFileSync(
-      'pnpm',
-      [
-        'exec',
-        'tsx',
-        'scripts/seed-assumed-question.ts',
-        resolve(E2E_DATA, '10db.sqlite'),
-        JSON.stringify({
-          projectId,
-          taskTitle: `Settle assumed question ${String(n)}`,
-          area: 'greeting',
-          question: `Assumed e2e: which notice period for case ${String(n)}?`,
-          options: ['Thirty days', 'Sixty days'],
-          assumed: 'Thirty days',
-          undo: 'change the constant back',
-          // A landed run holds no lane, so the seeded runs never starve later specs of this project's lanes.
-          landed: true,
-        }),
-      ],
-      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    runSeed(
+      'seed-assumed-question',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        taskTitle: `Settle assumed question ${String(n)}`,
+        area: 'greeting',
+        question: `Assumed e2e: which notice period for case ${String(n)}?`,
+        options: ['Thirty days', 'Sixty days'],
+        assumed: 'Thirty days',
+        undo: 'change the constant back',
+        // A landed run holds no lane, so the seeded runs never starve later specs of this project's lanes.
+        landed: true,
+      }),
     );
   }
 
@@ -284,34 +267,28 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   page,
 }) => {
   const title = 'Your call: Greet by name';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title,
-        body: 'Seeded for the product-call check.',
-        productCall: true,
-        acceptance: {
-          criteria: [
-            {
-              criterion: 'The greeting names the user',
-              verdict: 'not_met',
-              note: 'read as not met',
-            },
-            { criterion: 'It falls back to "there"', verdict: 'unclear', note: 'read as unclear' },
-            { criterion: 'It is one line', verdict: 'met', note: 'read as met' },
-          ],
-          unasked: 'It also logs the name.',
-          sentBack: false,
-        },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title,
+      body: 'Seeded for the product-call check.',
+      productCall: true,
+      acceptance: {
+        criteria: [
+          {
+            criterion: 'The greeting names the user',
+            verdict: 'not_met',
+            note: 'read as not met',
+          },
+          { criterion: 'It falls back to "there"', verdict: 'unclear', note: 'read as unclear' },
+          { criterion: 'It is one line', verdict: 'met', note: 'read as met' },
+        ],
+        unasked: 'It also logs the name.',
+        sentBack: false,
+      },
+    }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl('&kind=acceptance'));
@@ -339,21 +316,15 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   // Keep Trying (Spend More Attempts), Change the Task and Give Up (Drop It). Only the builder answers it.
   const unproven =
     'Landed, but "The greeting names the user" on Greet by name is unproven after 3 attempts';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title: unproven,
-        body: 'Seeded for the unproven check.',
-        unproven: { criteria: ['The greeting names the user'], attempts: 3 },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title: unproven,
+      body: 'Seeded for the unproven check.',
+      unproven: { criteria: ['The greeting names the user'], attempts: 3 },
+    }),
   );
   await page.goto(inboxUrl(''));
   const unprovenRow = rowsOf(page).filter({ hasText: unproven });
@@ -377,42 +348,36 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
   page,
 }) => {
   const title = "10db couldn't confirm this is done: Say hello";
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title,
-        body: 'Seeded for the brief check.',
-        options: [
-          { label: 'accept', description: 'The work is right as it is.', undo: 'no' },
-          {
-            label: 'send_back',
-            description: 'Files a task to fix what is missing.',
-            undo: 'yes',
-            needsNote: true,
-          },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title,
+      body: 'Seeded for the brief check.',
+      options: [
+        { label: 'accept', description: 'The work is right as it is.', undo: 'no' },
+        {
+          label: 'send_back',
+          description: 'Files a task to fix what is missing.',
+          undo: 'yes',
+          needsNote: true,
+        },
+      ],
+      acceptance: {
+        criteria: [
+          { criterion: 'The greeting names the user', verdict: 'unclear', note: 'unclear' },
         ],
-        acceptance: {
-          criteria: [
-            { criterion: 'The greeting names the user', verdict: 'unclear', note: 'unclear' },
-          ],
-          unasked: null,
-          sentBack: false,
-        },
-        brief: {
-          happened: 'The work shipped, but 10db could not confirm one check.',
-          yours: 'Only you can say whether it counts as done.',
-          did: ['Read the change against its one check.'],
-          ifLeft: 'It stays in your Inbox; nothing else waits on it.',
-        },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+        unasked: null,
+        sentBack: false,
+      },
+      brief: {
+        happened: 'The work shipped, but 10db could not confirm one check.',
+        yours: 'Only you can say whether it counts as done.',
+        did: ['Read the change against its one check.'],
+        ifLeft: 'It stays in your Inbox; nothing else waits on it.',
+      },
+    }),
   );
   for (const size of [
     { width: 1280, height: 900, pick: true },
@@ -446,31 +411,25 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
   // A permission card keeps the call it allows in view beside its brief, with no Details to open. Spec
   // teardown answers it.
   const folder = '/Users/builder/Projects/other-project/docs';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title: 'Allow Read?',
-        body: folder,
-        options: [
-          { label: 'allow_once', description: 'Allow this call once' },
-          { label: 'deny', description: 'Deny; your note is passed to the agent' },
-        ],
-        permission: { toolName: 'Read', summary: folder },
-        brief: {
-          happened: 'The session asked to read a folder outside what it may read without asking.',
-          yours: 'Only you can open it.',
-          did: ['Held the call: it has not run.'],
-          ifLeft: 'The task pauses with this card open.',
-        },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title: 'Allow Read?',
+      body: folder,
+      options: [
+        { label: 'allow_once', description: 'Allow this call once' },
+        { label: 'deny', description: 'Deny; your note is passed to the agent' },
+      ],
+      permission: { toolName: 'Read', summary: folder },
+      brief: {
+        happened: 'The session asked to read a folder outside what it may read without asking.',
+        yours: 'Only you can open it.',
+        did: ['Held the call: it has not run.'],
+        ifLeft: 'The task pauses with this card open.',
+      },
+    }),
   );
   for (const size of [
     { width: 1280, height: 900, pick: true },
@@ -491,30 +450,24 @@ test('an agent answers an acceptance card for the builder only once they let it 
   request,
 }) => {
   const title = "10db couldn't confirm this is done: Wave goodbye";
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title,
-        body: 'Seeded for delegation.',
-        options: [
-          { label: 'accept', description: 'The work is right as it is' },
-          { label: 'drop', description: 'Take the criterion off the task' },
-          { label: 'send_back', description: 'Send it back with a note' },
-        ],
-        acceptance: {
-          criteria: [{ criterion: 'It waves', verdict: 'not_met', note: 'read as not met' }],
-          unasked: null,
-          sentBack: false,
-        },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title,
+      body: 'Seeded for delegation.',
+      options: [
+        { label: 'accept', description: 'The work is right as it is' },
+        { label: 'drop', description: 'Take the criterion off the task' },
+        { label: 'send_back', description: 'Send it back with a note' },
+      ],
+      acceptance: {
+        criteria: [{ criterion: 'It waves', verdict: 'not_met', note: 'read as not met' }],
+        unasked: null,
+        sentBack: false,
+      },
+    }),
   );
   const open = OpenCards.parse(
     await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
@@ -568,35 +521,29 @@ test('a lane edit to a guardrail file shows its diff, and Revert puts the commit
   const file = join(root, WORKFLOW);
   writeFileSync(file, 'on: pull_request\n');
   const title = 'A task edited your CI workflows';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title,
-        body: WORKFLOW,
-        options: [
-          { label: 'Keep', description: 'Stop flagging this exact content at this path' },
-          { label: 'Revert', description: 'Put back the committed file' },
-        ],
-        stray: {
-          root,
-          path: WORKFLOW,
-          diff: {
-            shown: 'text',
-            text: `--- a/${WORKFLOW}\n+++ b/${WORKFLOW}\n@@ -1 +1 @@\n-on: push\n+on: pull_request`,
-            cut: false,
-            lines: 5,
-            isNew: false,
-          },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title,
+      body: WORKFLOW,
+      options: [
+        { label: 'Keep', description: 'Stop flagging this exact content at this path' },
+        { label: 'Revert', description: 'Put back the committed file' },
+      ],
+      stray: {
+        root,
+        path: WORKFLOW,
+        diff: {
+          shown: 'text',
+          text: `--- a/${WORKFLOW}\n+++ b/${WORKFLOW}\n@@ -1 +1 @@\n-on: push\n+on: pull_request`,
+          cut: false,
+          lines: 5,
+          isNew: false,
         },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+      },
+    }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl('&kind=flag'));
@@ -708,31 +655,25 @@ async function seedOutOfMovesProject(request: APIRequestContext): Promise<string
     data: { title: OOM_TASK, acceptanceCriteria: ['it greets'], areas: ['greeting'] },
   });
   expect(task.ok()).toBe(true);
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-worktree-batches.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId: id,
-        worktreeRoot: E2E_DIR,
-        open: [
-          {
-            taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
-            title: OOM_BATCH,
-            state: 'DONE',
-            worktree: false,
-            branch: OOM_BRANCH,
-            baseSha,
-            repo: 'e2e/out-of-moves',
-          },
-        ],
-        shipped: [],
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-worktree-batches',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId: id,
+      worktreeRoot: E2E_DIR,
+      open: [
+        {
+          taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
+          title: OOM_BATCH,
+          state: 'DONE',
+          worktree: false,
+          branch: OOM_BRANCH,
+          baseSha,
+          repo: 'e2e/out-of-moves',
+        },
+      ],
+      shipped: [],
+    }),
   );
   return id;
 }
@@ -822,16 +763,10 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   page,
 }) => {
   const title = 'Greet in the e2e again';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-stall-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, title }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-stall-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, title }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
@@ -862,17 +797,7 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
 test('a gate that crashed in two runs is one card with both lines, its first answer is Run Gate Again, and answering closes it', async ({
   page,
 }) => {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-gate-crash-cause.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
-  );
+  runSeed('seed-gate-crash-cause', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ projectId }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
   const row = rowsOf(page).filter({
@@ -900,16 +825,10 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
 }) => {
   const title = 'Held on a blocked call';
   const dependentTitle = 'Waits behind the held call';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-held-run.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, title, dependentTitle }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-held-run',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, title, dependentTitle }),
   );
   // The Board shows the remembered project, else the first by name; other specs in the shard add projects.
   await selectProject(page, projectId);
@@ -1071,16 +990,10 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
 }) => {
   const title = 'Greet in the e2e, waiting for a lane';
   const openBefore = await openTotal(request);
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-status-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, title }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-status-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, title }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
@@ -1128,22 +1041,16 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
       data: { title: HELD_TASK, acceptanceCriteria: ['it greets'], areas: ['greeting'] },
     });
     expect(task.ok()).toBe(true);
-    execFileSync(
-      'pnpm',
-      [
-        'exec',
-        'tsx',
-        'scripts/seed-held-look-card.ts',
-        resolve(E2E_DATA, '10db.sqlite'),
-        JSON.stringify({
-          projectId,
-          taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
-          batchTitle: 'Greet in the held e2e batch',
-          prUrl: HELD_PR,
-          watchpoint: { key: 'migrations', label: 'Migrations' },
-        }),
-      ],
-      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    runSeed(
+      'seed-held-look-card',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
+        batchTitle: 'Greet in the held e2e batch',
+        prUrl: HELD_PR,
+        watchpoint: { key: 'migrations', label: 'Migrations' },
+      }),
     );
     await page.goto(inboxUrl(''));
     const row = rowsOf(page).filter({ hasText: `Migrations: ${HELD_TASK}` });
@@ -1194,30 +1101,24 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
 test('a stop skipping card says what each command does and what to press, and Save Answers closes it', async ({
   page,
 }) => {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-precedent-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        kinds: [
-          {
-            programKey: 'make test-frontend-e2e',
-            calls: ['one', 'two', 'three'].map((n) => `make test-frontend-e2e SPEC=${n}`),
-            skipped: true,
-          },
-          {
-            programKey: 'docker cp',
-            calls: ['a', 'b', 'c'].map((n) => `docker cp ./${n}.sql dev-db-1:/tmp/${n}.sql`),
-            skipped: false,
-          },
-        ],
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-precedent-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      kinds: [
+        {
+          programKey: 'make test-frontend-e2e',
+          calls: ['one', 'two', 'three'].map((n) => `make test-frontend-e2e SPEC=${n}`),
+          skipped: true,
+        },
+        {
+          programKey: 'docker cp',
+          calls: ['a', 'b', 'c'].map((n) => `docker cp ./${n}.sql dev-db-1:/tmp/${n}.sql`),
+          skipped: false,
+        },
+      ],
+    }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
@@ -1261,16 +1162,10 @@ test('with Answer From Records on, a repeat question lands in Resolved naming th
     ],
   };
   const ask = (repeated: boolean): void => {
-    execFileSync(
-      'pnpm',
-      [
-        'exec',
-        'tsx',
-        'scripts/seed-question-card.ts',
-        resolve(E2E_DATA, '10db.sqlite'),
-        JSON.stringify({ ...question, repeated }),
-      ],
-      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    runSeed(
+      'seed-question-card',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ ...question, repeated }),
     );
   };
   await page.setViewportSize({ width: 1280, height: 900 });

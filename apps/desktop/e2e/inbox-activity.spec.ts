@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
-import { DESKTOP_DIR, E2E_DATA, E2E_DIR } from './paths';
+import { E2E_DATA, E2E_DIR } from './paths';
+import { runSeed } from './run-seed';
 import { test } from './routed-test';
 import { auth } from './shape-project';
 
@@ -110,31 +111,25 @@ async function seedProject(request: APIRequestContext): Promise<string> {
   expect(task.ok()).toBe(true);
   // Starting a real batch needs a GitHub origin and a signed-in gh, so the batch is written into the idle
   // daemon's database, on the branch and base commit a start would have cut.
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-worktree-batches.ts',
-      join(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId: id,
-        worktreeRoot: E2E_DIR,
-        open: [
-          {
-            taskId: Created.parse(await task.json()).id,
-            title: BATCH_TITLE,
-            // Held, so no lane picks it up and fails it into a card of its own.
-            state: 'HELD',
-            worktree: false,
-            branch: BRANCH,
-            baseSha: head(),
-          },
-        ],
-        shipped: [],
-      }),
-    ],
-    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-worktree-batches',
+    join(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId: id,
+      worktreeRoot: E2E_DIR,
+      open: [
+        {
+          taskId: Created.parse(await task.json()).id,
+          title: BATCH_TITLE,
+          // Held, so no lane picks it up and fails it into a card of its own.
+          state: 'HELD',
+          worktree: false,
+          branch: BRANCH,
+          baseSha: head(),
+        },
+      ],
+      shipped: [],
+    }),
   );
   return id;
 }
@@ -292,21 +287,15 @@ test('the Inbox pins a rolling Report row; it opens full width and leaving it ma
   const before = await reportCounts(request, 'since_read');
   const risky = await createTask(request, 'Drop the legacy column');
   const additive = await createTask(request, 'Add the greeting table');
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-watchpoint-readings.ts',
-      join(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        readings: [
-          { taskId: risky, change: 'risky', path: 'db/migrations/0002_drop_legacy.sql' },
-          { taskId: additive, change: 'additive', path: 'db/migrations/0001_greeting.sql' },
-        ],
-      }),
-    ],
-    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-watchpoint-readings',
+    join(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      readings: [
+        { taskId: risky, change: 'risky', path: 'db/migrations/0002_drop_legacy.sql' },
+        { taskId: additive, change: 'additive', path: 'db/migrations/0001_greeting.sql' },
+      ],
+    }),
   );
   const after = await reportCounts(request, 'since_read');
   expect(after.worthKnowing).toBe(before.worthKnowing + 1);
@@ -389,16 +378,10 @@ test('a decision and its undo show in Settings › Decisions › Rules, in the p
   page,
   request,
 }) => {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-claim-deadlock-decision.ts',
-      join(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, line: DECISION_LINE }),
-    ],
-    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-claim-deadlock-decision',
+    join(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, line: DECISION_LINE }),
   );
   const decided = DECIDED_ROWS.parse(
     await (
@@ -443,16 +426,10 @@ test('a decision and its undo show in Settings › Decisions › Rules, in the p
     ).since;
   expect(await attention()).toBeNull();
   const secondLine = `${DECISION_LINE} again`;
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-claim-deadlock-decision.ts',
-      join(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, line: secondLine }),
-    ],
-    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-claim-deadlock-decision',
+    join(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, line: secondLine }),
   );
   const again = DECIDED_ROWS.parse(
     await (

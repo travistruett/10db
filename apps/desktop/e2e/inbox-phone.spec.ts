@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { resolve, join } from 'node:path';
 import {
   chromium,
@@ -15,6 +14,7 @@ import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
 import { openNewPlan } from './new-plan-session';
+import { runSeed } from './run-seed';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
 import { fakeTauriShell, type TauriCall } from './tauri-window';
@@ -165,24 +165,18 @@ const Shared = z.looseObject({ state: z.string() });
 
 /** Writes one open question card into the project, as a lane's `ask_human` would. */
 function seedQuestion(questionTitle: string): void {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title: questionTitle,
-        body: 'Seeded for the phone check.',
-        options: [
-          { label: 'Yes', description: '' },
-          { label: 'No', description: '' },
-        ],
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title: questionTitle,
+      body: 'Seeded for the phone check.',
+      options: [
+        { label: 'Yes', description: '' },
+        { label: 'No', description: '' },
+      ],
+    }),
   );
 }
 

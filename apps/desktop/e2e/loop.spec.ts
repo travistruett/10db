@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { z } from 'zod';
 import { E2E_DATA, E2E_DIR, E2E_REPO, E2E_TOKEN } from './paths';
+import { runSeed } from './run-seed';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
 import { test } from './routed-test';
@@ -806,21 +807,15 @@ test('records a decision, shows the lane screenshot, and closes the Inbox Look c
   // A lane's browser_screenshot would leave one picture and its evidence on the task; the e2e daemon runs
   // no browser, so they are seeded. The drawer shows the picture under its note, with the page it came from.
   const LANE_NOTE = 'The greeting page after saving';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-lane-screen.ts',
-      E2E_DATA,
-      JSON.stringify({
-        workstreamId: run?.id,
-        url: 'http://127.0.0.1:4455/greeting',
-        title: 'Greeting',
-        note: LANE_NOTE,
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-lane-screen',
+    E2E_DATA,
+    JSON.stringify({
+      workstreamId: run?.id,
+      url: 'http://127.0.0.1:4455/greeting',
+      title: 'Greeting',
+      note: LANE_NOTE,
+    }),
   );
   await page.goto('/board');
   await expectView(page, 'Board');
