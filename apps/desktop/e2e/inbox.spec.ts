@@ -249,6 +249,82 @@ test('answering a question with a digit and Enter selects the next row and lower
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+test('questions a run already went ahead on share one row that no badge counts, and each is answered from it', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await toolsAreInstalled(page);
+  await page.goto(inboxUrl(''));
+  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
+  const count = async (): Promise<number> =>
+    Number(
+      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
+    );
+  // The badge also counts 10db's own cards, which arrive as its system check settles: read it once it has.
+  let before = await count();
+  await expect
+    .poll(
+      async () => {
+        const previous = before;
+        before = await count();
+        return before === previous;
+      },
+      { intervals: [1500] },
+    )
+    .toBe(true);
+  const totalBefore = await openTotal(request);
+
+  for (const n of [1, 2, 3]) {
+    execFileSync(
+      'pnpm',
+      [
+        'exec',
+        'tsx',
+        'scripts/seed-assumed-question.ts',
+        resolve(E2E_DATA, '10db.sqlite'),
+        JSON.stringify({
+          projectId,
+          taskTitle: `Settle assumed question ${String(n)}`,
+          area: 'greeting',
+          question: `Assumed e2e: which notice period for case ${String(n)}?`,
+          options: ['Thirty days', 'Sixty days'],
+          assumed: 'Thirty days',
+          undo: 'change the constant back',
+        }),
+      ],
+      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    );
+  }
+
+  // Three assumed questions are one row that names the count, and neither the daemon's total nor the badge moves.
+  await page.goto(inboxUrl(''));
+  const assumed = rowsOf(page).filter({ hasText: '10db went ahead on 3 questions' });
+  await expect(assumed).toHaveCount(1);
+  expect(await openTotal(request)).toBe(totalBefore);
+  expect(await count()).toBe(before);
+
+  // Opening it lists each question with its answers, starting on the option the run took.
+  await assumed.click();
+  const questions = page.getByText(/Assumed e2e: which notice period/);
+  await expect(questions).toHaveCount(3);
+  await expect(page.getByRole('radio', { name: /Keep: Thirty days/ })).toHaveCount(3);
+  await expect(page.getByRole('radio', { name: /Sixty days/ })).toHaveCount(3);
+
+  // Answering one takes it out of the row, which keeps the others.
+  await page.getByRole('button', { name: 'Send Answer' }).first().click();
+  await expect(questions).toHaveCount(2);
+  await expect(rowsOf(page).filter({ hasText: '10db went ahead on 2 questions' })).toHaveCount(1);
+
+  // The rest are answered so no later test reads them.
+  await page.getByRole('button', { name: 'Send Answer' }).first().click();
+  await expect(questions).toHaveCount(1);
+  await page.getByRole('button', { name: 'Send Answer' }).first().click();
+  await expect(questions).toHaveCount(0);
+  await expect(rowsOf(page).filter({ hasText: /10db went ahead/ })).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('a product call reads as the builder’s call, and an unproven out of moves card names its attempts', async ({
   page,
 }) => {
