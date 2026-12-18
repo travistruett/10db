@@ -234,7 +234,7 @@ describe('commit', () => {
           }),
           row.name,
         )
-        .rejects.toThrow(new RegExp(`${secret.replace(/\./g, '\\.')} is a secret file`));
+        .rejects.toThrow(`${secret} is a secret file`);
       expect.soft(stored(blob), row.name).toBe(false);
     }
 

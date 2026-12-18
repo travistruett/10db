@@ -32,9 +32,29 @@ export type GateCheckDetail = z.infer<typeof GateCheckDetail>;
 
 const PHASE_NAME = /^[\w-]{1,64}$/;
 const PASS_LINE = /^GATE PASS (.*) \((\d+)s\)$/;
-const FAIL_LINE = /^GATE FAIL: (.*?) — logs in [^;]*?(?:; (.*))? \((\d+)s\)$/;
+const FAIL_PREFIX = 'GATE FAIL: ';
+const LOGS_SEPARATOR = ' — logs in ';
+const TOTAL_TIME = / \(\d+s\)$/;
 const TIMED = /^(\S+) (\d+)s$/;
 const SKIPPED = /^(\S+) skipped(?: \(.*\))?$/;
+
+/**
+ * The failed names and the breakdown of `GATE FAIL: <names> — logs in <folder>; <breakdown> (<n>s)`, or
+ * null when the line is not one or has no breakdown. Read by position: a project's own code can print
+ * the line, and one pattern over both separators backtracks on a long malformed one.
+ */
+function failLine(line: string): { failed: string[]; breakdown: string } | null {
+  const total = TOTAL_TIME.exec(line);
+  if (!line.startsWith(FAIL_PREFIX) || total === null) return null;
+  const body = line.slice(FAIL_PREFIX.length, total.index);
+  const logs = body.indexOf(LOGS_SEPARATOR);
+  if (logs === -1) return null;
+  const rest = body.slice(logs + LOGS_SEPARATOR.length);
+  const end = rest.indexOf(';');
+  if (end === -1 || rest[end + 1] !== ' ') return null;
+  const names = body.slice(0, logs).split(' ');
+  return { failed: names.filter((n) => n !== ''), breakdown: rest.slice(end + 2) };
+}
 
 /**
  * The phases of the last summary line 10db's own gate prints (`scripts/gate.sh`), or null when there
@@ -43,17 +63,16 @@ const SKIPPED = /^(\S+) skipped(?: \(.*\))?$/;
  */
 export function phasesOf(output: string): CheckPhase[] | null {
   const lines = output.split('\n').map((line) => line.trim());
-  const line = lines.findLast((l) => l.startsWith('GATE PASS ') || l.startsWith('GATE FAIL: '));
+  const line = lines.findLast((l) => l.startsWith('GATE PASS ') || l.startsWith(FAIL_PREFIX));
   if (line === undefined) return null;
   let breakdown: string | undefined;
   let failed: string[] = [];
   const pass = PASS_LINE.exec(line);
   if (pass) breakdown = pass[1];
   else {
-    const fail = FAIL_LINE.exec(line);
-    if (!fail) return null;
-    failed = (fail[1] ?? '').split(' ').filter((n) => n !== '');
-    breakdown = fail[2];
+    const fail = failLine(line);
+    if (fail === null) return null;
+    ({ failed, breakdown } = fail);
   }
   if (breakdown === undefined || breakdown.trim() === '') return null;
   const phases: CheckPhase[] = [];
