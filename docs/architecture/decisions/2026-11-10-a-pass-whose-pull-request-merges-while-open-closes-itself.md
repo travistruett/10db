@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-10
 - **Amends:** `decisions/2026-11-09-close-pass-shows-its-lists-and-stops-agents-only-on-confirm.md`
+- **Amended by:** `decisions/2026-11-29-a-pass-with-nowhere-to-merge-lands-like-a-local-copy.md`, for the fast-forward of the return branch
 
 ## Decision
 

@@ -2,6 +2,10 @@
 
 - **Date:** 2026-10-27
 - **Amends:** decision 13 (its "worktrees come later, per task"), and decision 122 for worktree-mode projects
+- **Amended by:** `decisions/2026-10-29-workspace-per-task.md`, for where a task works being chosen per task
+- **Amended by:** `decisions/2026-12-02-a-commit-directly-project-may-default-to-separate-copies.md`, for a worktree default no longer needing pull request delivery
+- **Amended by:** `decisions/2026-12-03-unattended-work-runs-in-separate-copies-by-default.md`, for copies being the default
+- **Amended by:** `decisions/2026-12-10-tasks-started-together-share-a-pull-request.md`, for one batch per task
 
 ## Decision
 

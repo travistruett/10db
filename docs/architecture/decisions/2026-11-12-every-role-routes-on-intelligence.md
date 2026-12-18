@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-12
 - **Supersedes:** decisions 57 and 66; amends decision 56
+- **Amended by:** `decisions/2026-11-30-each-default-cell-names-a-tier-and-an-effort.md`, for the playbook's default cells
 
 ## Decision
 

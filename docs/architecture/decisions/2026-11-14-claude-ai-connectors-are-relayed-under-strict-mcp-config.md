@@ -1,6 +1,8 @@
 # Claude.ai connectors are relayed under strict MCP config
 
 - **Date:** 2026-11-14
+- **Amended by:** `decisions/2026-12-10-a-connector-off-in-claude-code-stays-off.md`, for a connector the builder turned off
+- **Amended by:** `decisions/2026-12-14-an-account-without-connectors-says-why.md`, for accounts that get no connectors
 
 ## Decision
 

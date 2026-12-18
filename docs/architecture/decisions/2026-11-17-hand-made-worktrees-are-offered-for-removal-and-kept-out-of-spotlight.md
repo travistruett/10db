@@ -1,6 +1,8 @@
 # The builder's hand-made worktrees are offered for removal once merged, and kept out of Spotlight on one answer
 
 - **Date:** 2026-11-17
+- **Amended by:** `decisions/2026-11-24-hand-made-worktrees-live-in-a-noindex-folder.md`, for the marker file
+- **Amended by:** `decisions/2026-11-27-a-stuck-run-restarts-once-and-worktree-leftovers-are-saved-then-removed.md`, for removal by a rule
 
 ## Decision
 
