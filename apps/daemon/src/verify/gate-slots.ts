@@ -262,11 +262,21 @@ export function limitGates(runner: GateRunner, options: LimitGatesOptions): Gate
         if (waitedMs > 0 || facts.gatesRunning > 0)
           options.logger.info({ logPath: request.logPath, ...facts }, 'gate got a slot');
         request.onSlot?.(facts);
-        return await runner.run(
+        const result = await runner.run(
           options.coreBudget === undefined
             ? request
             : { ...request, coreBudget: options.coreBudget() },
         );
+        // Before the slot is freed: the gate behind this one reads what the caller records here.
+        try {
+          await request.onFinished?.(result);
+        } catch (error) {
+          options.logger.warn(
+            { logPath: request.logPath, err: error instanceof Error ? error.message : String(error) },
+            'a gate caller could not record its result before the slot was freed',
+          );
+        }
+        return result;
       } finally {
         slot.release();
       }
