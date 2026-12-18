@@ -4,13 +4,7 @@ import {
   DeferredProof,
   deferredProof,
   NewTaskInput,
-<<<<<<< 221cf0f0fe9ca8a64be69b556d8c2689a022dbca
-||||||| 700d2c3f2
-  TaskPatch,
-=======
   TaskId,
-  TaskPatch,
->>>>>>> 086ae9ee0bb1a001b404b4883428bd78702b444d
   type TaskKind,
 } from '@10db/contracts';
 import type { z } from 'zod';
