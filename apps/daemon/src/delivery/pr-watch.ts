@@ -73,6 +73,7 @@ import {
 } from './pass-watch';
 import { requiredOf, storedRequired } from './required-record';
 import {
+  clearBaseBrought,
   clearCiStop,
   deleteCiOutOfMoves,
   endFixesOfEndedPullRequests,
@@ -733,6 +734,8 @@ export function createPrWatch(input: {
         required?.state === 'pending')
     )
       clearCiStop(write, root.id);
+    // Checks that pass end the base's merge for good: a later failure is a new one.
+    if (required?.state === 'passing') clearBaseBrought(write, root.id);
   }
 
   /**
@@ -1804,6 +1807,36 @@ export function createPrWatch(input: {
   }
 
   /**
+   * Asks the shipper to merge the base into a pull request whose branch lacks it, so GitHub tests a
+   * fresh merge (a rerun of a failed job keeps the old one). Resolves whether it was asked: false when
+   * the branch holds the base (or GitHub did not say), the pull request is not one 10db lands, or the
+   * landing line moves it in its turn.
+   */
+  async function bringBaseIn(root: BatchDto, signal: AbortSignal): Promise<boolean> {
+    const { repo, prUrl, branch } = root;
+    if (
+      landing === undefined ||
+      !root.autoMerge ||
+      repo === null ||
+      prUrl === null ||
+      branch === null ||
+      lineWillMove(root)
+    )
+      return false;
+    const reads = await ctx.gh.watchPullRequests(
+      {
+        repo,
+        urls: [prUrl],
+        compares: new Map([[prUrl, { base: root.baseBranch, head: branch }]]),
+      },
+      ghCall(ctx, signal),
+    );
+    const read = reads.get(prUrl);
+    const behind = read === undefined || 'error' in read ? null : read.behindBy;
+    return behind !== null && behind > 0 && landing.catchUpToBase(root.id);
+  }
+
+  /**
    * One card per base branch that blocks pull requests, naming those that wait on it; withdrawn when
    * none waits any more. A base whose checks are only still running raises none, and an open card
    * then says it is being checked. `seen`: the card key and project of each branch a pull request
@@ -2289,6 +2322,8 @@ export function createPrWatch(input: {
               now: clock.now().getTime(),
               waiting,
               shares: !isBaseFix(ctx.state.db, root),
+              bringBase: bringBaseIn,
+              bringingBase: landing !== undefined && landing.lineBusyNow(root.id) !== null,
             });
         } catch (error) {
           if (controller.signal.aborted) return;
