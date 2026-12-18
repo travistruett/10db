@@ -312,7 +312,9 @@ describe('installing a new worktree’s dependencies', () => {
 
   it('refuses the cut when the install fails, naming the cause, and removes what it made', async () => {
     withPnpmProject();
-    h.pnpm.failWith(1, 'CONNECT tunnel failed, response 403');
+    // 500 words on 100 lines, the last of them the cause.
+    const noise = Array.from({ length: 99 }, (_, i) => `line ${String(i)} ${'word '.repeat(4)}`);
+    h.pnpm.failWith(1, [...noise, 'CONNECT tunnel failed, response 403'].join('\n'));
     const task = h.addTask('Alpha');
     const batch = h.starter.startTask(task.id);
     const path = pathOf(batch);
@@ -320,6 +322,11 @@ describe('installing a new worktree’s dependencies', () => {
     const card = h.only(h.cards());
     expect(card.title).toContain("couldn't install the dependencies");
     expect(card.body).toContain('CONNECT tunnel failed, response 403');
+    // Only the last five lines of the output are quoted, and the log names the rest.
+    expect(card.body).toContain('line 95 ');
+    expect(card.body).not.toContain('line 94 ');
+    expect(card.body).toContain('Full log: ');
+    expect(card.body.length).toBeLessThanOrEqual(1200);
     expect(card.body).toContain('registry');
     expect(card.body).toContain(
       'pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile',

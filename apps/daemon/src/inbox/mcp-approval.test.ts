@@ -91,6 +91,14 @@ describe('MCP approval cards', () => {
     expect(card.detail?.[MCP_APPROVAL_DETAIL]).toEqual(review());
   });
 
+  it('shows the whole of a long config, whose approval runs every argument', () => {
+    const project = seedProject(store);
+    const args = [...Array.from({ length: 200 }, (_, i) => `--root=/srv/${String(i)}`), '--last'];
+    const card = requestMcpApproval(inbox, project.id, npx({ args }));
+    expect(card.body).toContain(`Runs: npx ${args.join(' ')}\n`);
+    expect(card.body).toContain('The approval covers this exact config.');
+  });
+
   it('quotes a stdio argument only when it needs it', () => {
     const project = seedProject(store);
     const card = requestMcpApproval(

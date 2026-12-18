@@ -67,10 +67,21 @@ const CiOutOfMoves = z.object({
   note: z.string().nullable(),
   /** Drop It closed the pull request, so its close raises no card of its own. */
   dropped: z.boolean(),
+  /** The head whose failure led 10db to bring the base into the branch; null while it did not. */
+  baseBroughtFrom: z.string().nullable().default(null),
+  /** The checks still failed on the head that came of it. */
+  baseBrought: z.boolean().default(false),
 });
 type CiOutOfMoves = z.infer<typeof CiOutOfMoves>;
 
-const NONE: CiOutOfMoves = { stoppedAt: null, ignoreFixesBefore: null, note: null, dropped: false };
+const NONE: CiOutOfMoves = {
+  stoppedAt: null,
+  ignoreFixesBefore: null,
+  note: null,
+  dropped: false,
+  baseBroughtFrom: null,
+  baseBrought: false,
+};
 
 /** The root's setting; unset or unreadable reads as nothing stored. */
 export function readCiOutOfMoves(db: DbReader, rootId: BatchId): CiOutOfMoves {
@@ -120,7 +131,12 @@ export function stopCiFixing(
     setBatchNotice(
       write,
       root.id,
-      ciNotices.outOfMovesPending(root, fixes, CI_OUT_OF_MOVES_AFTER_MS / 60_000),
+      ciNotices.outOfMovesPending(
+        root,
+        fixes,
+        CI_OUT_OF_MOVES_AFTER_MS / 60_000,
+        readCiOutOfMoves(write.tx, root.id).baseBrought,
+      ),
     );
     return;
   }
@@ -129,6 +145,16 @@ export function stopCiFixing(
     root.projectId,
     prCards.ciStopped(root, reason, root.prRequired?.failing ?? [], fixes, note),
   );
+}
+
+/**
+ * Forgets that the base was brought into the branch, in the caller's write, once the checks pass: a
+ * failure after that is a new one. Nothing is written when none is stored.
+ */
+export function clearBaseBrought(write: WriteContext, rootId: BatchId): void {
+  const stored = readCiOutOfMoves(write.tx, rootId);
+  if (stored.baseBroughtFrom === null && !stored.baseBrought) return;
+  patchCiOutOfMoves(write, rootId, { baseBroughtFrom: null, baseBrought: false });
 }
 
 /**
@@ -144,7 +170,11 @@ export function clearCiStop(write: WriteContext, rootId: BatchId): void {
   clearBatchNotice(write, root.id, NOTICE_KEY.ciOutOfMoves);
   // Patched only when stored: the write that records a merge or close deletes it after this.
   if (getAppSetting(write.tx, ciOutOfMovesKey(root.id)) !== undefined)
-    patchCiOutOfMoves(write, root.id, { stoppedAt: null });
+    patchCiOutOfMoves(write, root.id, {
+      stoppedAt: null,
+      baseBroughtFrom: null,
+      baseBrought: false,
+    });
 }
 
 /**
@@ -169,6 +199,7 @@ export function raiseCiOutOfMovesWhenDue(w: WriteContext, rootId: BatchId): void
       reason,
       root.prRequired?.failing ?? [],
       ciFixesOf(w.tx, root).length,
+      readCiOutOfMoves(w.tx, root.id).baseBrought,
     ),
   );
   clearBatchNotice(w, root.id, NOTICE_KEY.ciOutOfMoves);
@@ -255,6 +286,7 @@ function dropPullRequest(ctx: DeliveryContext, root: BatchDto): void {
             reason,
             now.prRequired?.failing ?? [],
             ciFixesOf(w.tx, now).length,
+            readCiOutOfMoves(w.tx, now.id).baseBrought,
           ),
         );
       raiseIn(w, now.projectId, prCards.closeFailed(now, error));

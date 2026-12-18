@@ -2,10 +2,12 @@ import {
   InboxListState,
   InboxOutcome,
   inboxOutcome,
+  isAssumedQuestion,
   isDismissable,
   Urgency,
   type InboxItemDto,
 } from '@10db/contracts';
+import { assumedQuestionsTitle } from './assumed-questions-row';
 import { useFeedbackSentence } from './feedback-page';
 import { Badge, Button, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -200,11 +202,12 @@ export function InboxRowItem({
   const items = row.row.items;
   const [first] = items;
   const pass = row.row.passId !== null;
+  const assumed = state === InboxListState.Open && isAssumedQuestion(first);
   return (
     <Lines
       mark={state === InboxListState.Open ? <UrgencyMark urgency={first.urgency} /> : null}
-      title={first.title}
-      count={pass ? 1 : items.length}
+      title={assumed ? assumedQuestionsTitle(items.length) : first.title}
+      count={pass || assumed ? 1 : items.length}
       age={rowAge(state, first, now)}
       second={
         <>
@@ -216,6 +219,10 @@ export function InboxRowItem({
           ) : pass ? (
             <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
               {passReadyTitle(items.length)}
+            </Text>
+          ) : assumed ? (
+            <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
+              Nothing is waiting on you
             </Text>
           ) : (
             <SessionLine item={first} />

@@ -7,6 +7,7 @@ import {
   type PersonId,
 } from '@10db/contracts';
 import {
+  askedQuestionOf,
   getJudgeConfig,
   markApprovalSeen,
   markAnswered,
@@ -136,7 +137,7 @@ export async function settleConversation(deps: AgreeDeps, c: Conversation): Prom
         decision: JudgeDecision.ThreadAnswer,
         subject: card.id,
         state: JSON.stringify({
-          question: card.title,
+          question: askedQuestionOf(card).slice(0, JUDGED_TEXT),
           options: options.map((o, i) => ({ letter: letters[i], label: o.label })),
           // The newest words only, each cut: a long thread must not become an unbounded request.
           messages: c.counted

@@ -1,4 +1,4 @@
-import { EventType, type WorkstreamId } from '@10db/contracts';
+import { CARD_BODY_CUT_NOTE, CARD_BODY_MAX, EventType, type WorkstreamId } from '@10db/contracts';
 import {
   assumptionOfCard,
   getWorkstream,
@@ -33,6 +33,7 @@ const ask = {
   args: {
     opId: 'op-lane-ask-0001',
     category: 'product',
+    topic: 'Tax',
     question: 'Charge tax?',
     options: [
       { label: 'Yes', description: '' },
@@ -80,12 +81,41 @@ describe('a lane question routed to a person', () => {
     const [card] = cards;
     if (card === undefined) throw new Error('no card');
     expect(card).toMatchObject({ assignees: ['mark'], recommendation: 'Yes' });
+    expect(card.title).toBe('Went ahead: Yes · Tax: Charge tax?');
     expect(card.body).toContain('went ahead assuming Yes. To undo: Remove the tax line');
     expect(card.options.map((o) => o.label)).toEqual(['Yes', 'No']);
     expect(assumptionOfCard(engine.store.db, card.id)).toMatchObject({
       assumed: 'Yes',
       outcome: 'open',
     });
+  });
+
+  it('titles a 200-word question with its topic and first sentence, and keeps the whole question in the body', async () => {
+    // Words of an ordinary length: the question alone is longer than the ceiling on a card's body.
+    const question = `Should checkout charge tax on every order? ${'orders '.repeat(191)}end here.`;
+    expect(question.split(' ')).toHaveLength(200);
+    expect(question.length).toBeGreaterThan(CARD_BODY_MAX);
+    const long = {
+      ...ask,
+      args: {
+        ...ask.args,
+        question,
+        consequences: 'Every invoice changes.',
+        oneWayDoor: true,
+        assume: undefined,
+        undo: undefined,
+      },
+    };
+    engine = await createTestEngine({ Alpha: [[long, { do: 'turn_complete' }]] });
+    const { workstream } = engine.addTask('Alpha');
+    engine.launch(workstream.id);
+    await waitFor(() => ws(workstream.id).state === 'DONE');
+
+    const [card] = listInbox(engine.store.db, { states: ['OPEN'] });
+    if (card === undefined) throw new Error('no card');
+    expect(card.title.length).toBeLessThanOrEqual(80);
+    expect(card.title).toBe('Tax: Should checkout charge tax on every order?');
+    expect(card.body).toBe(`${question}\n${CARD_BODY_CUT_NOTE}`);
   });
 });
 
@@ -119,17 +149,19 @@ describe('a lane question the builder has answered before', () => {
 
     await run('Beta', 'two');
     expect(askResults()[1]).toMatchObject({ answer: 'No', assumed: false });
-    expect(openCards().filter((c) => c.title === 'Charge tax?')).toEqual([]);
+    expect(openCards().filter((c) => c.body.startsWith('Charge tax?'))).toEqual([]);
     const [today] = humanTouchDays(engine.store.db, engine.project.id, engine.clock.now());
     expect(today).toMatchObject({ fromRecords: 1, question: 1 });
 
     const [decision] = listDecisions(engine.store.db, { projectId: engine.project.id });
     if (decision === undefined) throw new Error('no decision');
+    // Knowledge keeps the lane's own question, not the card's "Went ahead: …" title.
+    expect(decision.question).toBe('Charge tax?');
     engine.state.write((ctx) => {
       withdrawDecision(ctx, decision.id, { by: 'builder', reason: 'Changed my mind' });
     });
     await run('Gamma', 'three');
     expect(askResults()[2]).toMatchObject({ answer: 'Yes', assumed: true });
-    expect(openCards().filter((c) => c.title === 'Charge tax?')).toHaveLength(1);
+    expect(openCards().filter((c) => c.body.startsWith('Charge tax?'))).toHaveLength(1);
   });
 });

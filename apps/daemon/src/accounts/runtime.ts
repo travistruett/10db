@@ -16,7 +16,7 @@ import {
 } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
-import type { InboxService } from '../inbox';
+import { storedBody, type InboxService } from '../inbox';
 import { capStatus } from './cap';
 import { accountFoldKey, capCard, refusedCard, usageLimitCard } from './cards';
 import { moveTargets, projectsWithWork } from './moves';
@@ -113,7 +113,7 @@ export function createAccountRuntime(opts: {
     // force and the accounts free now, so one raised earlier is rewritten.
     const options = card.options ?? [];
     if (
-      item.body !== card.body ||
+      item.body !== storedBody(card.body, card.detail) ||
       JSON.stringify(item.options) !== JSON.stringify(options) ||
       JSON.stringify(item.detail) !== JSON.stringify(card.detail)
     )
