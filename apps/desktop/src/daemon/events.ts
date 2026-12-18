@@ -1,6 +1,7 @@
 import {
   AccountLoginEndedData,
   ConversationDeltaFrame,
+  ConversationId,
   DaemonEvent,
   EventsHead,
   EventTicketDto,
@@ -307,8 +308,27 @@ const PER_CALL_INVALIDATIONS: Readonly<Partial<Record<EventType, readonly QueryK
 /** What `session.context` carries: the run and the share of its context window used. */
 const SessionContextData = z.object({ workstreamId: WorkstreamId, percentage: z.number() });
 
+/**
+ * A session's report of its background jobs or its slash commands: it changes the conversation's own state
+ * and nothing stored, so no items, chats or streams are read again for it.
+ */
+function isStateReport(event: DaemonEvent): boolean {
+  return (
+    event.type === EventType.ConversationState &&
+    (event.data['backgroundTasks'] === true || event.data['commands'] === true)
+  );
+}
+
+/** The queries an event makes stale that are read again as themselves, never with what lies under them. */
+export function exactInvalidationsFor(event: DaemonEvent): readonly QueryKey[] {
+  if (!isStateReport(event)) return [];
+  const id = ConversationId.safeParse(event.entityId);
+  return id.success ? [conversationKeys.one(id.data)] : [];
+}
+
 /** Every query an event makes stale. */
 export function invalidationsFor(event: DaemonEvent): readonly QueryKey[] {
+  if (isStateReport(event)) return [];
   // Evaluation progress and icon changes also use project.changed. Neither affects a setup scan.
   const changedProject =
     event.type === 'commit.recorded'
@@ -400,6 +420,7 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
       if (lastSeq.current !== null && event.seq <= lastSeq.current) return;
       lastSeq.current = event.seq;
       invalidations.add(invalidationsFor(event));
+      invalidations.addExact(exactInvalidationsFor(event));
       applyInboxEvent(queryClient, client, event);
       for (const run of runsOf(event)) runPatches.add(run);
       patchRunsFrom(queryClient, event);

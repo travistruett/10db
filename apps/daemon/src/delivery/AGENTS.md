@@ -17,6 +17,8 @@
   which a lane can edit; with no such ref nothing is copied. Regular files
   only, never over a file the copy has, and from the folder only a file with one hard link whose folders
   are each real and inside it, opened once by `openInRoot` (no link on the way) and copied from that file.
+  A failure to list or copy one is logged and the copy starts without it. The ignore check also reads
+  `.git/info/exclude` and `core.excludesFile`: the builder's own, so left.
 - Use `writeCopy` for every transition. Failure raises one Ask (`pass-copy-failed:<pass id>`, step
   and tail). Leaving failure withdraws it. Try Again resumes `put_back` in place with saved work
   kept, restarts app/setup/10db.json action failures, or repeats cut/install. A sign-in retry alone
