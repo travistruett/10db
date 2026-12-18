@@ -1,16 +1,9 @@
 # End-to-end flows
 
-- After sign-in repair wait for a settled copy verdict. The old error disappearing can also mean the check just started.
-
-- The Workbench pick flow checks selected notes against the task thread and the remaining Inbox card.
-  The seeded Ready snapshot exercises choosing an existing share and replacing its address.
-  The daemon link test opens the issued URL on the native CI runner. The pass flow seeds proof
-  before a project edit because the SQLite seed alone sends no daemon event.
-
 The e2e suite is the main check that the app works. Each spec drives the real daemon (fake Claude adapter,
 `script-book.json`) and the real app in WebKit from a builder's first action to a visible result. Unit and view
 tests are few; this suite is where a broken journey shows
-(decision `dec_01a1efc1-5ec6-71dd-b6c0-63324b724c28`: few unit tests, core e2e flows, tests follow bugs).
+(`docs/architecture/decisions/2026-11-18-tests-cover-core-behavior-and-escaped-bugs.md`: few unit tests, core e2e flows, tests follow bugs).
 
 ## The core flows
 

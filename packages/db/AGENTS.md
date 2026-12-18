@@ -1,17 +1,7 @@
 # packages/db
 
-- Only changes to `workbenchProjectInputs`, repo-file, path and hazard writes mark their events for a Workbench rescan. A link’s existing commands JSON can include a ready selector. An older link has none.
+Drizzle schema, migrations and repositories (`src/store/`) over SQLite in WAL mode.
 
-- `hasLaterTurns` compares only settled turns, matching the review commit’s recorded turn.
-
-- `changeMessageNotes` and the task thread use one write. Refusal of a stale, repeated or misplaced
-  selection rolls it back. A link's snapshot is fixed even if a legacy row persisted following as true.
-  The latest turn is compared with the live generation's captured turn within its own pass and task.
-
-Drizzle schema, migrations and (from M1a) repositories over SQLite in WAL mode. The daemon is the
-only process that writes the database.
-
-- `listBatchesFailedOffBranch` joins active project paths. A failed batch can outlive the queue.
 - `src/schema.ts` is the schema. Never edit a generated migration by hand.
 - **Migrations are forward-only.** After changing the schema, run
   `pnpm --filter @10db/db generate` and commit the new file under `drizzle/`; never delete or
