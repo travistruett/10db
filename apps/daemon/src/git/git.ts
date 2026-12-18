@@ -1508,6 +1508,8 @@ export const OVER_BUDGET_REFUSAL =
   'the source is over what one read may take: page code is not read';
 /** Said when `surveyTexts` can't read the repository's config to tell. */
 const UNREAD_CONFIG_REFUSAL = "the repository's config could not be read: page code is not read";
+/** Said when a git call of `surveyTexts` fails, so an empty read is not taken for an answer. */
+const UNREAD_REPOSITORY_REFUSAL = 'the repository could not be read: page code is not read';
 /** Said when `grepAt` meets a partial clone. */
 const GREP_PARTIAL_REFUSAL = 'a partial clone: not searched';
 
@@ -6562,7 +6564,7 @@ export function createGit(opts: GitOptions = {}): Git {
         return { texts, bytes: total, refused: null };
       } catch (error) {
         if (signal?.aborted === true) throw error;
-        return none(null);
+        return none(UNREAD_REPOSITORY_REFUSAL);
       }
     },
     async grepAt(path, rev, queries, maxMatches) {
