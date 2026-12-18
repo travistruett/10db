@@ -29,7 +29,7 @@ the times in the line that is already printed shows them in CI's gate step and i
 extra step, file or click. Failed steps keep their time because a step that hangs into a timeout is one
 of the cases worth seeing.
 
-The consumers keep working: AGENTS.md, CONTRIBUTING.md and the PR template look for the `GATE PASS`
+The consumers keep working: CONTRIBUTING.md looks for the `GATE PASS`
 prefix, the daemon's gate runner reads the exit code and keeps a raw tail
 (`apps/daemon/src/verify/gate-runner.ts`), and `tests/repo/src/gate.test.ts` pins the format. A separate
 timings file was turned down: the gate's tests expect `.gate/` to hold only step logs, and a file nobody

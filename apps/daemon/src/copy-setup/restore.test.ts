@@ -68,6 +68,7 @@ it("puts the pass's copy back to its start, keeps its seeded packages and leaves
       address: () => null,
       verify: () => Promise.resolve(null),
       copyLog: () => Promise.resolve(''),
+      copyNote: () => undefined,
     },
     setup: { abandon: () => Promise.resolve() },
     onboarding: {
@@ -198,6 +199,7 @@ it("cuts an abandoned setup's teardown when its run is stopped, and leaves the c
       address: () => null,
       verify: () => Promise.resolve(null),
       copyLog: () => Promise.resolve(''),
+      copyNote: () => undefined,
     },
     setup,
     onboarding: {

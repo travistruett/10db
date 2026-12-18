@@ -6,7 +6,7 @@
 
 ## Decision
 
-In a project with a Copy App Command, a task in a pull-request copy takes pictures as a task in a local copy
+In a project with an app start command that its copies run (`copyStartCommand`), a task in a pull-request copy takes pictures as a task in a local copy
 does: its after once its workstream is done, its story rehearsals and replays, `check_design`'s shots and Open
 Preview all use the copy's own app. This is the daemon's work, the same on a Claude plan, through Bedrock or an
 API key, and on a ChatGPT/Codex plan.
@@ -15,7 +15,7 @@ API key, and on a ChatGPT/Codex plan.
   or gone, there is no picture. Only a local copy's after still falls back to the shared app once it lands.
 - **Befores stay on the shared app**, as for every copy.
 - **No copy, no change.** A project with no Teardown Command has no pull-request copy
-  (`decisions/2026-12-06-a-pull-request-copy-needs-a-teardown-command.md`), and one with no Copy App Command takes
+  (`decisions/2026-12-06-a-pull-request-copy-needs-a-teardown-command.md`), and one whose copies run no app of their own takes
   no pictures of a pull-request copy's task.
 - **Teardown waits.** Before a copy's pinned teardown, retirement holds the copy's captures (`Pictures.holdCopy`).
   A SHIPPED batch waits for its tasks' pictures, retries and an Open Preview under way, for at most 6 minutes; a

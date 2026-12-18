@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AGENT_SKILL_TOKEN_FILE, SkillMailboxFile } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { connectionFrom, httpApi, TendbError } from './index';
+import { connectionFrom, httpApi } from './connection';
+import { TendbError } from './errors';
 import { sendThroughMailbox } from './mailbox-fetch';
 
 const TOKEN_PATH = `/app/${AGENT_SKILL_TOKEN_FILE}`;

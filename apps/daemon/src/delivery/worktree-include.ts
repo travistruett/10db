@@ -3,7 +3,7 @@ import { lstat, mkdir, open, rm, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { foldPathCase, realPathOf } from '../guard';
-import { openInRoot } from '../sessions';
+import { LinkInPathError, openInRoot } from '../sessions';
 import { isDirectoryInside } from './worktree-seed';
 
 export interface IncludeResult {
@@ -13,6 +13,8 @@ export interface IncludeResult {
    * file or one with a second hard link.
    */
   readonly skipped: readonly string[];
+  /** Files that could not be copied (a read or write error), each with why; the others were still copied. */
+  readonly failed: readonly { readonly file: string; readonly reason: string }[];
 }
 
 const COPY_CHUNK_BYTES = 1024 * 1024;
@@ -41,28 +43,38 @@ export async function copyIncludedFiles(input: {
   const realTo = foldPathCase(realPathOf(input.to));
   let copied = 0;
   const skipped: string[] = [];
+  const failed: { file: string; reason: string }[] = [];
   for (const file of input.files) {
     input.signal.throwIfAborted();
-    const target = join(input.to, file);
-    const source = (await exists(target)) ? null : openOwnFile(realFrom, file);
-    if (source === null) {
-      skipped.push(file);
-      continue;
-    }
     try {
-      if (
-        !(await makeParents(input.to, file, realTo)) ||
-        !(await writeNew(source, target, input.signal))
-      ) {
-        skipped.push(file);
-        continue;
-      }
-      copied += 1;
-    } finally {
-      closeSync(source.fd);
+      if (await copyOne(input, file, realFrom, realTo)) copied += 1;
+      else skipped.push(file);
+    } catch (error) {
+      // A stop is the caller's to see; any other error costs only this optional file.
+      if (input.signal.aborted) throw error;
+      failed.push({ file, reason: error instanceof Error ? error.message : String(error) });
     }
   }
-  return { copied, skipped };
+  return { copied, skipped, failed };
+}
+
+/** Copies one file; false when it is left out (see `IncludeResult.skipped`). */
+async function copyOne(
+  input: { readonly to: string; readonly signal: AbortSignal },
+  file: string,
+  realFrom: string,
+  realTo: string,
+): Promise<boolean> {
+  const target = join(input.to, file);
+  const source = (await exists(target)) ? null : openOwnFile(realFrom, file);
+  if (source === null) return false;
+  try {
+    return (
+      (await makeParents(input.to, file, realTo)) && (await writeNew(source, target, input.signal))
+    );
+  } finally {
+    closeSync(source.fd);
+  }
 }
 
 /** A checkout file held open, with the permission bits it had when it was opened. */
@@ -73,14 +85,16 @@ interface OwnFile {
 
 /**
  * Opens `file` under `realFrom` (a real path) when it is a regular file with one name and no link on
- * the way to it; null otherwise.
+ * the way to it; null otherwise, and when it is gone. Throws for one that can't be read.
  */
 function openOwnFile(realFrom: string, file: string): OwnFile | null {
   let fd: number;
   try {
     fd = openInRoot(realFrom, file);
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof LinkInPathError) return null;
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
   }
   const opened = fstatSync(fd);
   if (opened.isFile() && opened.nlink === 1) return { fd, mode: opened.mode & 0o777 };

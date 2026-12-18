@@ -27,6 +27,7 @@ function scratch(name: string): TempDir {
 async function start(placement: 'installable' | 'other_data_dir') {
   const data = scratch('skill start data');
   const home = scratch('skill start home');
+  const worktrees = scratch('skill start worktrees');
   const shipped = scratch('skill start shipped');
   writeFileSync(join(shipped.path, 'SKILL.md'), 'skill');
   writeFileSync(join(shipped.path, 'tendb.mjs'), 'cli');
@@ -34,6 +35,7 @@ async function start(placement: 'installable' | 'other_data_dir') {
   const daemon = await startDaemon({
     sandbox: null,
     dataDir: data.path,
+    worktreeRoot: worktrees.path,
     port: 0,
     adapter: new FakeAdapter({}),
     logLevel: 'warn',

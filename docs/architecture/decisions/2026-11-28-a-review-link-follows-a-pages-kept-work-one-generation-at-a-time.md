@@ -5,7 +5,7 @@
 
 ## Decision
 
-Designed, not built. The design is `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md` (§3).
+Built in part: the review commit, the guest build and server. Designed, not built: promotion, Held and Draining. The design is `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md` (§3).
 
 What stands from the amended record: a reviewer sees a production build, never the dev server; the guest
 commands and their sandbox (the build with the project's hosts; the server, teardown and sign-in with none and
