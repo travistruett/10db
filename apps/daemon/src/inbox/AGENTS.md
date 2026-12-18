@@ -2,7 +2,7 @@
 
 - Two routes list cards. `GET /inbox` (`?state=OPEN,ANSWERED`, comma-separated `InboxState`s) answers every
   card in those states, most urgent then oldest first; notifications, Shape's waiting permissions and tests read
-  it (the desktop sends `state=OPEN`). It reads all sends in a fixed few statements (`sendsForCards`,
+  it. It reads all sends in a fixed few statements (`sendsForCards`,
   `inbox-list.test.ts`). `GET /inbox/page` (`pageInbox` in `packages/db/src/store/inbox-page.ts`) answers one
   page, filtered, sorted and counted in the query; the Inbox's lists, counts, badge and the chat tab's resolved
   cards read it, as does any list that can grow without limit.
@@ -71,6 +71,7 @@
   now, one write each, with the reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
   body or option count where an ask shares the prefix. A new notice kind that replaces a card adds a row and a
   near-miss row to its table.
+- Find or close a card by its fold key, never its title, which changes with wording; the sweep's title match is a legacy fallback.
 - A card whose `closesWhen` is `by: 'event'` is a condition card (a `by: 'withdrawn'` card keeps its Dismiss, as an answered one does): `flagCard` writes `detail.closesItself`
   (`CARD_CLOSES_ITSELF`), a repeat of it with the same fold key updates it in place (one that says what the card
   already says writes nothing), and `InboxService.answer` refuses a dismiss of it with `CardClosesItselfError`

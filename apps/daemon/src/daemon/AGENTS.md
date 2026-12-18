@@ -1,11 +1,5 @@
 # apps/daemon/src/daemon
 
-- `passStart` includes a proved single-file draft and its profile when checking the copy start command.
-  Workbench setup returns the area and exclusion lists used to derive its revision.
-
-- `start.ts` gives the task thread the Feedback card writer. It runs in the same write as the message
-  and note changes, including when a refused delivery is taken back.
-
 - On restore refusal, release the lock and await the log's close before exiting. Flushing a log that
   has yet to open can replace exit 4 with a crash and send the shell into a restart loop.
 
@@ -16,10 +10,6 @@
 - The instance lock (`instance-lock.ts`, `decisions/2026-11-25-a-silent-daemon-is-killed-and-replaced.md`, amended by `decisions/2026-11-27-a-lock-holder-that-started-after-the-lock-is-a-stranger.md`) is async and judges the holder by its `ps` state and `/health`, not by `kill(pid, 0)` alone: a zombie or exiting holder is taken over, and a holder silent on `/health` for 10 s is SIGKILLed only when `daemon.json` names its pid and `ps` shows it started no later than `startedAt`. A holder `daemon.json` does not name (it is still starting, or it died before it listened) keeps the lock, unless `ps` shows it started more than 60 s after `daemon.lock` was last written: that is another process with the dead daemon's pid, common after a restart of the Mac, and the lock is taken over without signalling it. A `ps` that can't run means "unknown", so the holder keeps the lock and nothing is killed; never turn that into "dead". Its regression test needs the setuid `ps` and skips with `SANDBOXED`, so only CI and an unsandboxed run show it. `daemon.lock.sqlite` is permanent and excludes each short read, claim, revalidation and release. A read or stat error other than absence is not an absent lock, and the final identity comparison and `SIGKILL` stay in one exclusive transaction; separating them recreates the stale-takeover race.
 
 - A shutdown has a deadline (`stop-within.ts`, `STOP_DEADLINE_MS`, 60 s): `main.ts` runs `daemon.stop()` through `stopWithin`, and a stop that has not ended by then logs one line to `sidecar.log` and exits 1. Until its last step a stopping daemon still answers `/health` with its scheduler stopped, so neither the shell's health watch nor the next daemon's instance lock would replace one stuck there. The shell kills a daemon it told to stop after 30 s, so the deadline decides only when the shell is gone or the signal came from elsewhere; the next start recovers as after a crash.
-
-- A ready pass resumes by verifying its pinned configuration or picking up its pending proof. A
-  bad pin blocks pictures and leaves the edited copy ready. Try Again resolves a replacement
-  without putting work back over existing edits. Never take a newer draft on automatic restart.
 
 - The phone push sender is stopped before the database closes. Its stop leaves durable pending records for the next
   start, cancels their clocks and makes callbacks returning from Keychain or the network unable to send or mutate
