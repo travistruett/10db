@@ -1,6 +1,7 @@
 # Pull requests report what their tests cost
 
 - **Date:** 2026-11-06
+- **Amended by:** `decisions/2026-12-18-the-test-report-shows-e2e-seconds-per-spec.md`, which adds the e2e seconds per spec
 
 ## Decision
 

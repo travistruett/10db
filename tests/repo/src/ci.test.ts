@@ -119,7 +119,7 @@ describe('CI workflow', () => {
 
   it('runs the test report on pull requests only, after a failed shard too, without blocking', () => {
     const { jobs } = readWorkflow(CI);
-    expect(jobs['test-report']?.needs).toEqual(['gate-test', 'release-scope']);
+    expect(jobs['test-report']?.needs).toEqual(['gate-test', 'gate-e2e', 'release-scope']);
     expect(jobs['test-report']?.if).toContain("github.event_name == 'pull_request'");
     // It must still report when a shard failed, and a chain of needs skips without !cancelled().
     expect(jobs['test-report']?.if).toContain('!cancelled()');

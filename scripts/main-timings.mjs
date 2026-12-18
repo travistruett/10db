@@ -57,11 +57,11 @@ export function mainRuns(repository, { successOnly = false } = {}) {
   return parsedFrom(['api', url], WorkflowRuns)?.workflow_runs ?? [];
 }
 
-/** How many unexpired timing artifacts run `id` holds. */
-export function timingArtifacts(repository, id) {
+/** How many unexpired artifacts named `prefix…` run `id` holds: the unit timings unless told otherwise. */
+export function timingArtifacts(repository, id, prefix = ARTIFACT_PREFIX) {
   const url = `repos/${repository}/actions/runs/${String(id)}/artifacts?per_page=100`;
   const listed = parsedFrom(['api', url], RunArtifacts)?.artifacts ?? [];
-  return listed.filter(({ name, expired }) => name.startsWith(ARTIFACT_PREFIX) && !expired).length;
+  return listed.filter(({ name, expired }) => name.startsWith(prefix) && !expired).length;
 }
 
 /** Run `id`'s parsed timings, or null when the download fails. */
