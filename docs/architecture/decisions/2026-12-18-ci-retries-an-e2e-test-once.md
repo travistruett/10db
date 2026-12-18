@@ -16,6 +16,18 @@ It is information only and blocks nothing.
 A retry keeps the pull request moving. Every test listed under Passed only on retry is still fixed at its cause:
 it is not skipped, and its timeout is not raised.
 
+The section for a report with one flaky test, and for a report with none:
+
+```
+### Passed only on retry
+
+- `b.spec.ts` › opens the card: `Error: expect(locator).toBeVisible()`
+
+### Passed only on retry
+
+None.
+```
+
 ## Why
 
 A flake cost a whole job's rerun, 10 to 25 minutes, and sometimes a CI fix session first
