@@ -3,7 +3,7 @@ import { lstat, mkdir, open, rm, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { foldPathCase, realPathOf } from '../guard';
-import { openInRoot } from '../sessions';
+import { LinkInPathError, openInRoot } from '../sessions';
 import { isDirectoryInside } from './worktree-seed';
 
 export interface IncludeResult {
@@ -85,14 +85,16 @@ interface OwnFile {
 
 /**
  * Opens `file` under `realFrom` (a real path) when it is a regular file with one name and no link on
- * the way to it; null otherwise.
+ * the way to it; null otherwise, and when it is gone. Throws for one that can't be read.
  */
 function openOwnFile(realFrom: string, file: string): OwnFile | null {
   let fd: number;
   try {
     fd = openInRoot(realFrom, file);
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof LinkInPathError) return null;
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
   }
   const opened = fstatSync(fd);
   if (opened.isFile() && opened.nlink === 1) return { fd, mode: opened.mode & 0o777 };
