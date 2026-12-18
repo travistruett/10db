@@ -2,6 +2,8 @@
 
 - **Date:** 2026-10-29
 - **Amends:** decisions/2026-10-29-gate-with-base.md
+- **Amended by:** `decisions/2026-11-27-a-failing-ship-gate-is-fixed-by-10db-until-it-is-out-of-moves.md`, for what a second failure does
+- **Amended by:** `decisions/2026-12-02-a-gate-failure-is-charged-to-whoever-caused-it.md`, for who a failure is charged to
 
 ## Decision
 
