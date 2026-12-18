@@ -1545,12 +1545,20 @@ export function localBaseRedCard(input: {
 
 const fixesOf = (n: number): string => `${String(n)} ${n === 1 ? 'fix' : 'fixes'}`;
 
-/** What a stop card says of why 10db stopped fixing; `note` is the cut's reason for `no_cut`. */
-const CI_STOP_REASON: Record<CiStopped, (fixes: number, note: string | null) => string> = {
+/**
+ * What a stop card says of why 10db stopped fixing; `note` is the cut's reason for `no_cut`, and
+ * `base` the base branch's name once 10db had merged it into the branch for the checks to run again.
+ */
+const CI_STOP_REASON: Record<
+  CiStopped,
+  (fixes: number, note: string | null, base: string | null) => string
+> = {
   limit: (fixes) =>
     `10db tried ${fixesOf(fixes)} on this pull request. Automatic fixes are paused while the checks still fail.`,
-  no_change: (fixes) =>
-    `The last fix changed nothing, so the cause may not be in the code (a flaky check, or the base branch). 10db ran ${fixesOf(fixes)} and starts no more.`,
+  no_change: (fixes, _note, base) =>
+    base === null
+      ? `The last fix changed nothing, so the cause may not be in the code (a flaky check, or the base branch). 10db ran ${fixesOf(fixes)} and starts no more.`
+      : `The last fix changed nothing, so 10db merged ${base} into the branch for the checks to run again, and they still fail: the cause is not an old copy of ${base}. 10db ran ${fixesOf(fixes)} and starts no more.`,
   no_log: (fixes) =>
     `10db could not read a log for the failing check (it is not a GitHub Actions job, or GitHub no longer keeps its log), so it started ${fixes === 0 ? 'no fix' : 'no more fixes'}.`,
   no_cut: (fixes, note) =>
@@ -1765,6 +1773,7 @@ export const prCards = {
     failing: readonly RequiredCheckJobDto[],
     fixes: number,
     note: string | null = null,
+    baseBrought = false,
   ): Card => {
     const prUrl = root.prUrl ?? '(no pull request)';
     const link = failing[0]?.link ?? prUrl;
@@ -1781,7 +1790,7 @@ export const prCards = {
       body: [
         link,
         `Failing:\n${failing.map((c) => `- ${c.name}${c.link ? `: ${c.link}` : ' (no link)'}`).join('\n')}`,
-        CI_STOP_REASON[reason](fixes, note),
+        CI_STOP_REASON[reason](fixes, note, baseBrought ? root.baseBranch : null),
         `Pull request: ${prUrl}`,
         `${rerun ? 'Try Again reruns the failed jobs on GitHub. ' : ''}Or push a commit to ${root.branch ?? 'the branch'}. The task is Blocked on the Board until the required checks pass or start again, or the pull request merges or closes; 10db then closes this card.`,
       ].join('\n\n'),
@@ -1809,9 +1818,11 @@ export const prCards = {
     reason: CiStopped,
     failing: readonly RequiredCheckJobDto[],
     fixes: number,
+    baseBrought = false,
   ): Card => {
     const prUrl = root.prUrl ?? '(no pull request)';
     const link = failing[0]?.link ?? prUrl;
+    const why = CI_STOP_REASON[reason](fixes, null, baseBrought ? root.baseBranch : null);
     // A required job may only summarize a workflow. Show its failed siblings, but never
     // count them as required or let the report change which checks the watcher repairs.
     const runs = new Set(failing.flatMap((job) => (job.runId === null ? [] : [job.runId])));
@@ -1840,7 +1851,7 @@ export const prCards = {
       brief: {
         ...fields.brief,
         happened: clipText(title, 200),
-        did: [CI_STOP_REASON[reason](fixes, null)],
+        did: [why],
         yours: 'Add a note for the next fix, let 10db try again, or close the pull request.',
         ifLeft:
           'The pull request stays open. This card clears if the checks pass or the pull request closes.',
@@ -1849,7 +1860,7 @@ export const prCards = {
       body: [
         ...siblings.map((c) => `- ${c.name} failed in the same workflow · ${c.url ?? prUrl}`),
         ...failing.map((c) => `- Required check ${c.name} failed · ${c.link ?? prUrl}`),
-        CI_STOP_REASON[reason](fixes, null),
+        why,
         `Pull request · ${prUrl}`,
       ].join('\n\n'),
       foldKey: prCardKey.ciStopped(root.id),

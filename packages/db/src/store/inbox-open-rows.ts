@@ -4,6 +4,7 @@ import {
   inboxRowKey,
   inboxRowSort,
   InboxState,
+  isAssumedQuestion,
   isBuilderCard,
   readyPassOf,
   RoutedBy,
@@ -40,7 +41,7 @@ interface OpenRow {
 /**
  * One page of Open's rows. The light columns of every open card are read and folded into rows in order,
  * so a row is never split by a page; the page's cards are then read whole. `total` counts rows that hold a
- * card triage has placed.
+ * card triage has placed. A row of assumed questions is shown but not counted: nothing waits on the builder.
  */
 export function openRowsPage(
   db: DbReader,
@@ -96,7 +97,7 @@ export function openRowsPage(
     // Open holds the builder's decisions only: a card another decider settles is never a row here.
     if (!isBuilderCard(card)) continue;
     const key = inboxRowKey(card);
-    const counted = card.routedBy !== RoutedBy.TriagePending;
+    const counted = card.routedBy !== RoutedBy.TriagePending && !isAssumedQuestion(card);
     const matched = card.hit === 1;
     const same = byKey.get(key);
     if (same) {

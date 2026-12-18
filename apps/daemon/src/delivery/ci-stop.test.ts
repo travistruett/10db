@@ -25,19 +25,35 @@ beforeEach(() => {
   // The store's writes read the watch's clock, so a stop's time moves with the rounds.
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false, clock });
   cancelled = [];
+  broughtIn = [];
 });
 afterEach(async () => {
   for (const w of watches.splice(0)) await w.stop();
   h.close();
 });
 
+/** The base merges 10db was asked for, as the shipper's catch-up is asked to make them. */
+let broughtIn: BatchDto['id'][];
+
 /** A watch that fixes and ends fixes as the daemon's does; the runner is a fake that ends a session. */
-function watcher(): PrWatch {
+function watcher(withLanding = false): PrWatch {
   const w = createPrWatch({
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
     ciFix: true,
+    ...(withLanding
+      ? {
+          landing: {
+            catchUp: () => undefined,
+            restartCi: () => true,
+            catchUpToBase: (id: BatchDto['id']) => broughtIn.push(id) > 0,
+            retryMerge: () => undefined,
+            lineBusyNow: () => null,
+            lineBusy: () => Promise.resolve({ kind: 'free' as const }),
+          },
+        }
+      : {}),
     endFixes: {
       cancel: (id) => {
         cancelled.push(id);
@@ -244,6 +260,52 @@ describe('stopping after fixes that did not help', () => {
     // The rounds took minutes, not the 30 the card waits.
     expect(h.cards().filter((c) => c.title.includes('CI'))).toEqual([]);
     expect(hasPendingNotice(root)).toBe(true);
+  });
+
+  // Value: protects=a pull request red only for a merge of the base that has since been fixed goes
+  // green without the builder; fails_when=a fix that changed nothing stops the pull request at once,
+  // though its branch lacks the base; why_new=escaped bug (#1745 stayed red until the builder pressed
+  // Update branch); no_claim=GitHub's own run on the merged head
+  it('brings the base in after a fix that changed nothing, and stops only if the checks still fail', async () => {
+    const { batch: root } = await shipped(h);
+    const prUrl = root.prUrl ?? '';
+    h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
+    h.gh.setJobLog('78', { kind: 'ready', log: 'boom\n' });
+    h.gh.behindBy.set(prUrl, 3);
+    const w = watcher(true);
+    await failsAfterRerun(w, prUrl, () => begin(w), job('build', '76'), job('build'));
+    await finishFix(h.only(fixBatches(root)));
+
+    await round(w);
+
+    // Not stopped: the base is asked for and the watch waits for the head that comes of it.
+    expect(broughtIn).toEqual([root.id]);
+    expect(getBatch(h.store.db, root.id).ciStopped).toBeNull();
+    expect(hasPendingNotice(root)).toBe(false);
+
+    // The merge is pushed and the checks still fail on it: the one stop, saying the base was in.
+    pushedHead(root, 'merge main');
+    await failsAfterRerun(w, prUrl, () => round(w), job('build'), job('build', '78'));
+    expect(broughtIn).toEqual([root.id]);
+    expect(fixBatches(root)).toHaveLength(1);
+    expect(getBatch(h.store.db, root.id).ciStopped).toBe('no_change');
+    const stop = clock.now().getTime();
+    await roundAt(w, stop, 30);
+    expect(h.only(outOfMovesCards()).body).toContain('merged main into the branch');
+  });
+
+  it('stops at once when the branch already holds the base', async () => {
+    const { batch: root } = await shipped(h);
+    h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
+    h.gh.behindBy.set(root.prUrl ?? '', 0);
+    const w = watcher(true);
+    await failsAfterRerun(w, root.prUrl ?? '', () => begin(w), job('build', '76'), job('build'));
+    await finishFix(h.only(fixBatches(root)));
+
+    await round(w);
+
+    expect(broughtIn).toEqual([]);
+    expect(getBatch(h.store.db, root.id).ciStopped).toBe('no_change');
   });
 
   it('fixes the same head again once the builder spends more attempts', async () => {

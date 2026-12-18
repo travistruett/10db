@@ -1,7 +1,9 @@
 import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import { e2eFileSelection } from './file-groups';
+import { daemonEnv } from './daemon-env';
 import {
+  DAEMON_ENTRY,
   DEFAULT_BOOK,
   DESKTOP_DIR,
   E2E_TOKEN,
@@ -44,7 +46,8 @@ export default defineConfig({
     const dir = workerDir(index);
     return [
       {
-        command: 'pnpm --filter @10db/daemon exec tsx src/main.ts',
+        // The bundle prepare.ts built, the artifact that ships; it finds its addon, migrations and harness beside itself.
+        command: `node "${DAEMON_ENTRY}"`,
         url: `${daemonUrl}/health`,
         reuseExistingServer: false,
         timeout: 60_000,
@@ -52,48 +55,7 @@ export default defineConfig({
         stderr: 'pipe',
         // SIGTERM lets the daemon run its shutdown, which stops a gate's process group.
         gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
-        env: {
-          // Playwright merges the caller's environment in; blank values are dropped by the daemon's env
-          // parser, so nothing from the caller's shell reaches the E2E daemon.
-          TENDB_PARENT_STDIN: '',
-          TENDB_SQLITE_BINDING: '',
-          TENDB_CLAUDE_PATH: '',
-          TENDB_LIVE_BROWSER: '',
-          TENDB_LIVE_CLAUDE: '',
-          TENDB_LIVE_CODEX: '',
-          // Each gate starts a daemon with a fresh data dir; it must not spend the shared AA quota.
-          TENDB_BENCHMARKS: 'off',
-          // The catalogue is fetched from models.dev only by the installed app and `pnpm dev`.
-          TENDB_CATALOGUE: 'off',
-          // It still builds its model profiles, from the daemon's fixture catalogue.
-          TENDB_CATALOGUE_SNAPSHOT: resolve(DESKTOP_DIR, '../daemon/test/fixtures/catalogue.json'),
-          // No decision may call OpenRouter from a throwaway daemon.
-          TENDB_JUDGE: 'off',
-          // No question may reach a real person from a throwaway daemon.
-          TENDB_SLACK: 'off',
-          // No test may find, or change, the builder's own Tailscale from a throwaway daemon: it runs a fake one,
-          // which keeps its serve mapping in a file and shares nothing until a spec turns sharing on.
-          // Blank, so a caller's shell can't turn the fake off with `TENDB_TAILSCALE=off`.
-          TENDB_TAILSCALE: '',
-          TENDB_TAILSCALE_CLI: resolve(DESKTOP_DIR, 'e2e/fake-tailscale.mjs'),
-          // Each daemon's fake keeps its own serve mapping, so one worker's sharing never shows in another's.
-          E2E_FAKE_TAILSCALE_STATE: resolve(dir, 'fake-tailscale-serve.json'),
-          // None of the monitors that read the whole machine. A CI runner has little free disk, and a Mac running
-          // other lanes sits above twice its cores for minutes: either would start no lane, gate or pass for the
-          // rest of the run. Set here, so a caller's shell can't turn them on.
-          TENDB_MONITORS: 'off',
-          TENDB_DATA_DIR: resolve(dir, 'data'),
-          // Its pass copies, and the apps run in them, stay beside the data dir in the run's own folder (the daemon
-          // refuses a root inside it), never under the builder's ~/.10db/worktrees.
-          TENDB_WORKTREE_ROOT: resolve(dir, 'worktrees'),
-          // Never the builder's own principles: a folder of the run's, empty until a spec names another.
-          TENDB_AGENT_OS_FOLDER: resolve(dir, 'agent-os'),
-          TENDB_PORT: String(ports.daemon),
-          TENDB_FAKE_SCRIPTS: book,
-          TENDB_DEV_UI_TOKEN: E2E_TOKEN,
-          TENDB_DEV_UI_ORIGIN: uiUrl,
-          TENDB_LOG_LEVEL: 'warn',
-        },
+        env: daemonEnv(dir, resolve(dir, 'data'), ports.daemon, uiUrl, book),
       },
       {
         // The built UI, not the dev server: nothing is transformed on first load or on each page load. prepare.ts

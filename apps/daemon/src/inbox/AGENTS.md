@@ -132,7 +132,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   expired AWS sign-in are `hard` (`JudgeOutage.hard`): one high-urgency card at once, even after a notice for a
   transient outage. Keys, detail and the repeat push: `docs/architecture/module-notes/inbox.md`.
 - Every card builder declares who decides it (`what-reaches-the-builder` spec §1, §3, §9; `card-decider.ts` in contracts):
-  `FlagInput.decision` is `decidedByBuilder(BuilderOwns.X)` (one of the seven things the builder owns) or a rule,
+  `FlagInput.decision` is `decidedByBuilder(BuilderOwns.X)` or a rule,
   judge or stakeholder, and `flagCard` stores it as `detail.decider` and `detail.owns`. Open (`openRowsPage`) holds
   only builder cards, a card with no stored decider is the builder's, and `shouldNotifyOpened` pushes only a builder
   card; a builder card is never folded away or expired. `tests/repo/src/card-deciders.test.ts` fails when a card

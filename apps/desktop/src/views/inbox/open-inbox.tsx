@@ -1,6 +1,7 @@
 import {
   InboxKind,
   InboxListState,
+  isAssumedQuestion,
   isDismissable,
   type DecisionRecording,
   type InboxItemDto,
@@ -206,10 +207,12 @@ export function OpenInbox({
       openWorkbench(selected.projectId);
       return;
     }
-    // A check card is answered by its own buttons, never by a key.
+    // Each assumed question is answered by its own card in the row, never by a key.
     if (
       !selectedInbox ||
       !selected ||
+      isAssumedQuestion(selected) ||
+      // A check card is answered by its own buttons, never by a key.
       selected.kind === InboxKind.Check ||
       selected.kind === InboxKind.Plan ||
       selected.kind === InboxKind.Acceptance ||
@@ -264,6 +267,7 @@ export function OpenInbox({
       selected?.kind === InboxKind.Acceptance ||
       selected?.kind === InboxKind.Watchpoint ||
       selected?.kind === InboxKind.Feedback ||
+      (selected !== null && isAssumedQuestion(selected)) ||
       previewing
         ? 0
         : (selected?.options.length ?? 0),

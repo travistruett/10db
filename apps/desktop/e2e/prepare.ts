@@ -1,7 +1,22 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DESKTOP_DIR, E2E_DIR, E2E_WORKERS, UI_BUILD_DIR, workerDir } from './paths';
+import { daemonEnv } from './daemon-env';
+import {
+  DAEMON_BUNDLE_DIR,
+  DAEMON_ENTRY,
+  DEFAULT_BOOK,
+  DESKTOP_DIR,
+  E2E_DIR,
+  E2E_WORKERS,
+  TEMPLATE_DATA_DIR,
+  TEMPLATE_DATA_DIR_TMP,
+  TEMPLATE_REPO_DIR,
+  TEMPLATE_REPO_DIR_TMP,
+  UI_BUILD_DIR,
+  workerDir,
+} from './paths';
+import { e2eWorkerPorts } from './ports';
 
 /**
  * Runs one build and resolves when it succeeds. Its output is held and printed whole when it ends, so two
@@ -55,14 +70,111 @@ const gitEnv = {
   GIT_CONFIG_GLOBAL: globalConfig,
 };
 
-/** A fresh disposable repo and an empty data directory per worker, so every run starts from nothing. */
-function prepareWorker(index: number): void {
-  const dir = workerDir(index);
-  const repo = join(dir, 'repo');
-  const data = join(dir, 'data');
+class PrepareError extends Error {
+  override readonly name = 'PrepareError';
+}
+
+/** Resolves once `check` holds; rejects at the deadline, or as soon as `check` throws. */
+async function waitUntil(
+  label: string,
+  deadlineMs: number,
+  check: () => Promise<boolean>,
+): Promise<void> {
+  const deadline = Date.now() + deadlineMs;
+  while (!(await check())) {
+    if (Date.now() >= deadline) {
+      throw new PrepareError(`${label} did not happen within ${String(deadlineMs / 1000)} s`);
+    }
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
+
+const DAEMON_HEALTH_DEADLINE_MS = 60_000;
+// Shorter than the daemon's own shutdown deadline (STOP_DEADLINE_MS, 60 s): this daemon has run nothing, so
+// it has nothing to wait for, and one that takes this long is stuck.
+const DAEMON_EXIT_DEADLINE_MS = 20_000;
+
+/**
+ * Starts the built daemon once on an empty data folder, so its migrations run here and not in every
+ * worker's daemon, and stops it again. The folder is written under a `.tmp` name and renamed into place
+ * only after the daemon has exited cleanly, so a folder under the final name is whole: a daemon that
+ * was killed leaves its lock and runtime files in it.
+ */
+async function makeTemplateData(): Promise<void> {
+  rmSync(TEMPLATE_DATA_DIR_TMP, { recursive: true, force: true });
+  mkdirSync(TEMPLATE_DATA_DIR_TMP, { recursive: true });
+  // A fresh env object: the port probe writes the ports back into what it is given.
+  const [ports] = await e2eWorkerPorts({}, 1);
+  if (ports === undefined) throw new PrepareError('No port was chosen for the template daemon');
+  const runDir = join(E2E_DIR, 'template-run');
+  const child = spawn('node', [DAEMON_ENTRY], {
+    env: {
+      ...process.env,
+      ...daemonEnv(
+        runDir,
+        TEMPLATE_DATA_DIR_TMP,
+        ports.daemon,
+        `http://localhost:${String(ports.ui)}`,
+        DEFAULT_BOOK,
+      ),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const output: Buffer[] = [];
+  child.stdout.on('data', (chunk: Buffer) => output.push(chunk));
+  child.stderr.on('data', (chunk: Buffer) => output.push(chunk));
+  // How the daemon ended, unset while it runs. An object, so the checks below read what the listeners
+  // wrote and not a narrowed initial value.
+  const state: { ended?: string } = {};
+  child.once('exit', (code, signal) => {
+    state.ended = signal ?? `exit ${String(code)}`;
+  });
+  // A daemon that can't be spawned emits no exit.
+  child.once('error', (error) => {
+    state.ended = error.message;
+  });
+
+  try {
+    await waitUntil(
+      'the template daemon answering /health',
+      DAEMON_HEALTH_DEADLINE_MS,
+      async () => {
+        if (state.ended !== undefined) {
+          throw new PrepareError(
+            `the template daemon ended before /health answered: ${state.ended}`,
+          );
+        }
+        try {
+          const response = await fetch(`http://127.0.0.1:${String(ports.daemon)}/health`, {
+            signal: AbortSignal.timeout(2_000),
+          });
+          return response.ok;
+        } catch {
+          return false;
+        }
+      },
+    );
+    child.kill('SIGTERM');
+    await waitUntil('the template daemon exiting after SIGTERM', DAEMON_EXIT_DEADLINE_MS, () =>
+      Promise.resolve(state.ended !== undefined),
+    );
+    if (state.ended !== 'exit 0') {
+      throw new PrepareError(`the template daemon did not stop cleanly: ${String(state.ended)}`);
+    }
+  } catch (error) {
+    if (state.ended === undefined) child.kill('SIGKILL');
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new PrepareError(`${reason}\n${Buffer.concat(output).toString()}`, { cause: error });
+  }
+  renameSync(TEMPLATE_DATA_DIR_TMP, TEMPLATE_DATA_DIR);
+}
+
+/** The disposable repository every worker's own is copied from, built once. */
+function makeTemplateRepo(): void {
+  const repo = TEMPLATE_REPO_DIR_TMP;
+  rmSync(repo, { recursive: true, force: true });
   mkdirSync(join(repo, 'src', 'greeting'), { recursive: true });
   mkdirSync(join(repo, 'evals'), { recursive: true });
-  mkdirSync(data, { recursive: true });
   const git = (...args: string[]): void => {
     execFileSync('git', args, { cwd: repo, env: gitEnv, stdio: 'ignore' });
   };
@@ -83,22 +195,37 @@ function prepareWorker(index: number): void {
   writeFileSync(join(repo, 'evals', 'gate.py'), 'GATE = dict(minimum_rate=0.9)\n');
   git('add', 'src/greeting/.gitkeep', 'src/greeting/README.md', 'evals/gate.py');
   git('commit', '-m', 'Initial commit');
-  console.log(`e2e repo: ${repo}`);
-  console.log(`e2e data: ${data}`);
+  renameSync(repo, TEMPLATE_REPO_DIR);
 }
 
-// The repositories do not depend on either build, so they are made while the builds run.
-const builds = Promise.allSettled([appBuild, uiBuild]);
+// The daemon bundle carries the served app, so it is built after dist-app; the template data comes from it.
+const bundled = appBuild
+  .then(() => runBuild('daemon build', ['--filter', '@10db/daemon', 'build', DAEMON_BUNDLE_DIR]))
+  .then(makeTemplateData);
+
+// The template repository depends on neither build, so it is made while they run.
 let repoError: unknown;
 try {
-  for (let index = 0; index < E2E_WORKERS; index++) prepareWorker(index);
+  makeTemplateRepo();
 } catch (error) {
   repoError = error;
 }
 
-const failures = (await builds).flatMap((result) =>
+const failures = (await Promise.allSettled([uiBuild, bundled])).flatMap((result) =>
   result.status === 'rejected' ? [result.reason as unknown] : [],
 );
 if (repoError !== undefined) failures.push(repoError);
 for (const failure of failures) console.error(failure);
 if (failures.length > 0) process.exit(1);
+
+// A copy of each template per worker, so every run starts from the same nothing.
+for (let index = 0; index < E2E_WORKERS; index++) {
+  const dir = workerDir(index);
+  const repo = join(dir, 'repo');
+  const data = join(dir, 'data');
+  mkdirSync(dir, { recursive: true });
+  cpSync(TEMPLATE_REPO_DIR, repo, { recursive: true });
+  cpSync(TEMPLATE_DATA_DIR, data, { recursive: true });
+  console.log(`e2e repo: ${repo}`);
+  console.log(`e2e data: ${data}`);
+}

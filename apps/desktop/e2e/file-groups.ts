@@ -11,6 +11,7 @@ import { z } from 'zod';
 const FIRST_GROUP = [
   'first-run',
   'inbox-activity',
+  'inbox-phone',
   'inbox',
   'network-hosts',
   'process-per-rigor',
