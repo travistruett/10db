@@ -314,6 +314,55 @@ describe('proofNeedsHands', () => {
     expect(proofNeedsHands('in a live run the toast stays for 2 seconds')).toContain('live app');
     expect(proofNeedsHands('adds the flag')).toBeNull();
   });
+
+  it('puts the wordings the sweep used to chase in the builder’s hands', () => {
+    for (const criterion of [
+      'By hand in Chromium and WebKit, the pill shows',
+      'With 4 lanes busy on this Mac, the PR shows measured load',
+      'a live session has run on it',
+      'The lc4 Codex live case has been run once and its result is in the PR',
+      'The published release carries the new binary',
+    ])
+      expect(proofNeedsHands(criterion), criterion).not.toBeNull();
+    expect(proofNeedsHands('the Chromium flag is passed to the e2e runner')).toBeNull();
+  });
+});
+
+describe('where an open criterion is placed', () => {
+  const read = (criteria: string[], over: Partial<Parameters<typeof readAcceptance>[0]> = {}) =>
+    readAcceptance({
+      criteria,
+      accepted: none,
+      first: {},
+      second: Object.fromEntries(criteria.map((c) => [c, 0.05])),
+      judgeable: null,
+      desk: null,
+      product: null,
+      firstFloor: 0.8,
+      secondFloor: 0.7,
+      measurements: null,
+      ...over,
+    });
+
+  it('classes a table criterion, a confident outside answer and a drafted line, and leaves code alone', () => {
+    const spec = 'The brainstorm-chat spec gives the count caps';
+    const process = 'Run the related checks, type checks, lint and independent review';
+    const hands = 'By hand in Chromium and WebKit, the pill shows';
+    const code = 'adds the flag';
+    const judged = 'the nightly job is scheduled by the platform';
+    const report = `Checklist: ${spec} :: Open the spec and compare the caps.`;
+    const out = read([spec, process, hands, code, judged], {
+      repo: { [code]: 0.9, [judged]: 0.1 },
+      measurements: { report, ownedScope: null },
+    });
+    expect(out.map((r) => r.class)).toEqual(['outside', 'void', 'builder', undefined, 'outside']);
+    expect(out[0]?.drafted).toBe('Open the spec and compare the caps.');
+    expect(out[1]?.drafted).toBeUndefined();
+    // No answer to the repository question keeps a criterion as code.
+    expect(read([judged]).map((r) => r.class)).toEqual([undefined]);
+    // The process and the outside ones are never unproven; the code one is.
+    expect(unprovenResults(out, false).map((r) => r.criterion)).toEqual([code]);
+  });
 });
 
 describe('unaskedDescription', () => {
