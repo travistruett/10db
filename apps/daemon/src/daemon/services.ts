@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ACTIVE_STATES,
@@ -319,7 +319,12 @@ import type { ReportService } from '../report';
 import type { StatusService } from '../status';
 import { capacitySettings, machineFacts, setCapacitySettings } from '../load';
 import type { GateSlots } from '../verify';
-import { ProjectMcpError, readRepoMcp, type RepoMcp } from '../sessions';
+import {
+  ProjectMcpError,
+  readRegisteredConfigFileIn,
+  readRepoMcp,
+  type RepoMcp,
+} from '../sessions';
 import {
   allowFoundHosts,
   allowHostsForBuilder,
@@ -974,10 +979,12 @@ export function createServices(deps: {
     },
     projectIcon: (projectId) => deps.projectIcons.read(projectId),
     async createProject(input) {
-      const config = ProjectInput.parse(input);
-      if (!existsSync(join(config.repoPath, '.git'))) {
-        throw new InvalidError(`${config.repoPath} is not a git repository`);
+      const asked = ProjectInput.parse(input);
+      if (!existsSync(join(asked.repoPath, '.git'))) {
+        throw new InvalidError(`${asked.repoPath} is not a git repository`);
       }
+      // Stored by real path: a registered path that leads elsewhere later is refused as moved.
+      const config = { ...asked, repoPath: realpathSync.native(asked.repoPath) };
       if (checkoutConflictsWithRoot(deps.worktreeRoot, config.repoPath)) {
         throw new InvalidError(
           `${config.repoPath} overlaps the worktree root ${deps.worktreeRoot}: a checkout may not contain it or lie inside it. Set TENDB_WORKTREE_ROOT to a directory elsewhere.`,
@@ -2179,7 +2186,7 @@ export function createServices(deps: {
       const project = getProject(db, projectId);
       let repo: RepoMcp;
       try {
-        repo = readRepoMcp(project.repoPath);
+        repo = readRepoMcp(project.repoPath, readRegisteredConfigFileIn);
       } catch (error) {
         throw error instanceof ProjectMcpError ? new InvalidError(error.message) : error;
       }

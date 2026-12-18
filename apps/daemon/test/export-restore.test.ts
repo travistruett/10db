@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import {
   BatchDto,
@@ -63,6 +71,13 @@ function kept<T extends { cleanup(): void }>(made: T): T {
     made.cleanup();
   });
   return made;
+}
+
+/** A link to `path`, as a builder who keeps their repositories behind one has. */
+function linkTo(path: string): string {
+  const link = join(kept(tempDir('export-link')).path, 'repo');
+  symlinkSync(path, link);
+  return link;
 }
 
 /** A Mac keeps one worktree folder across its restarts, so each data dir has one. */
@@ -295,7 +310,11 @@ describe('export and restore', () => {
     expect(held.state).toBe(WorkstreamState.Queued);
     expect(held.wait?.line).toContain(shop.repoPath);
 
-    await moved.api.put(`/projects/${shop.id}/repo-path`, ProjectDto, { repoPath: clone.path });
+    // Pointed at through a link, the project is stored at the repository's real path, and works there.
+    const pointed = await moved.api.put(`/projects/${shop.id}/repo-path`, ProjectDto, {
+      repoPath: linkTo(clone.path),
+    });
+    expect(pointed.repoPath).toBe(realpathSync.native(clone.path));
     await waitForAsync(async () => {
       const batches = await moved.api.get(`/projects/${shop.id}/batches`, z.array(BatchDto));
       return batches.some((batch) => batch.title === 'Alpha' && batch.state === 'SHIPPED');
@@ -315,7 +334,9 @@ describe('export and restore', () => {
       api.put('/settings/offsite-backup', OffsiteBackupStatus, { folder: drive });
     const sourceDir = kept(tempDir('export-source')).path;
     const source = await mac(sourceDir, { builderHome });
-    await project(source.api, 'moved', kept(createTempRepo()).path);
+    const movedRepo = kept(createTempRepo()).path;
+    const added = await project(source.api, 'moved', linkTo(movedRepo));
+    expect(added.repoPath).toBe(realpathSync.native(movedRepo));
     await chooseDrive(source.api);
     const sourceFile = join(sourceDir, '10db.sqlite');
     recordFailingOffsiteCopy(sourceFile, drive);

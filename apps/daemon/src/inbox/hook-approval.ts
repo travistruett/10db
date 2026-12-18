@@ -31,7 +31,7 @@ import {
   keepHooksOff,
   keptOffHooks,
 } from '../permissions';
-import { readProjectHooks } from '../sessions';
+import { readProjectHooks, readRegisteredConfigFileIn } from '../sessions';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import type { FlagInput, InboxService } from './service';
 import { visible } from './repo-text';
@@ -247,7 +247,8 @@ export function addKeepOffToOpenHookCards(
   for (const { id, projectId, foldKey } of listOpenByFoldKeyPrefix(state.db, FOLD_PREFIX)) {
     if (foldKey !== hookApprovalFoldKey(projectId)) continue;
     try {
-      const declared = readProjectHooks(getProject(state.db, projectId).repoPath)
+      const { repoPath } = getProject(state.db, projectId);
+      const declared = readProjectHooks(repoPath, readRegisteredConfigFileIn)
         .hooks.filter(({ review }) => !review.owned)
         .map(({ review }) => shownReview(review));
       state.write((ctx) => {

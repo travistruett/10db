@@ -11,14 +11,19 @@ import {
 } from '@10db/contracts';
 import { findOpenByFoldKey, getMcpApproval, getProject, recordMcpApproval } from '@10db/db';
 import type { StateStore } from '../events';
-import { ProjectMcpError, readRepoMcp, type RepoMcp } from '../sessions';
+import {
+  ProjectMcpError,
+  readRegisteredConfigFileIn,
+  readRepoMcp,
+  type RepoMcp,
+} from '../sessions';
 import { approvalBody, earlierMcpApproval, mcpApprovalFoldKey } from './mcp-approval';
 import type { InboxService } from './service';
 
 /** The checkout's `.mcp.json` as the builder reviews it; its own error text when it can't be read. */
 function readReview(repoPath: string): { repo: RepoMcp } | { error: string } {
   try {
-    return { repo: readRepoMcp(repoPath) };
+    return { repo: readRepoMcp(repoPath, readRegisteredConfigFileIn) };
   } catch (error) {
     if (error instanceof ProjectMcpError) return { error: error.message };
     throw error;
