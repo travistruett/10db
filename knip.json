@@ -22,6 +22,7 @@
         "scripts/*.ts",
         "e2e/*.spec.ts",
         "e2e/fake-gh.mjs",
+        "e2e/fake-ssh.mjs",
         "e2e/fake-tailscale.mjs",
         "served-public/sw.js",
         "src/views/settings/mockups/main.tsx"
