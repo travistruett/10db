@@ -20,7 +20,7 @@ import {
 import { z } from 'zod';
 import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
-import { settleAgentOsCard, withdrawAgentOsCard } from '../inbox';
+import { settleAgentOsNotice } from '../inbox';
 import { createPrinciple, supersedePrincipleRecord } from '../knowledge';
 import type { Logger } from '../log';
 import { readPrinciplesFile, type AgentOsRead } from './principles-file';
@@ -33,9 +33,9 @@ const SWEEP_MS = 60_000;
 
 export interface AgentOsSync {
   status(): AgentOsStatus;
-  /** Null returns to the default folder; the card follows the new folder at once. */
+  /** Null returns to the default folder; the check follows the new folder at once. */
   setFolder(folder: string | null): AgentOsStatus;
-  /** Compares agent-os with Knowledge now and keeps the Inbox card in step. */
+  /** Compares agent-os with Knowledge now and tells the builder of a difference they have not heard of. */
   check(): void;
   /** Takes agent-os's words for one principle: its record is superseded, or added when there is none. */
   apply(input: AgentOsApply): void;
@@ -75,10 +75,9 @@ export function createAgentOsSync(deps: {
 
   function check(): void {
     const found = read();
+    if (found.state !== AgentOsState.Found) return;
     deps.state.write((ctx) => {
-      if (found.state === AgentOsState.Found)
-        settleAgentOsCard(ctx, folder(), differences(ctx.tx, found));
-      else withdrawAgentOsCard(ctx);
+      settleAgentOsNotice(ctx, folder(), differences(ctx.tx, found));
     });
   }
 
@@ -126,9 +125,7 @@ export function createAgentOsSync(deps: {
           : undefined;
       if (principle?.statement !== statement) {
         check();
-        throw new ConflictError(
-          `agent-os no longer says that about ${topicKey}; read the card again`,
-        );
+        throw new ConflictError(`agent-os no longer says that about ${topicKey}; read it again`);
       }
       deps.state.write((ctx) => {
         const current = recorded(ctx.tx, topicKey);
