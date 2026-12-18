@@ -16,7 +16,6 @@ const Runs = z.array(
   z.looseObject({
     taskTitle: z.string(),
     state: z.string(),
-    lastActivityAt: z.unknown(),
   }),
 );
 
@@ -72,9 +71,9 @@ test('a daemon killed mid-run is started again, the app reconnects and the run i
     page.getByRole('list', { name: list }).getByRole('listitem', { name: TITLE, exact: true });
   await expect(card('In progress tasks')).toBeVisible({ timeout: STEP_MS });
 
-  // "In progress" holds a queued or starting run too, and a restart costs those nothing (or, queued, skips the
-  // hold). The kill waits for the daemon to say the session is RUNNING and has recorded its Write, the activity
-  // that stamps `lastActivityAt`, so the run is past STARTING and held at the script's `hang`.
+  // "In progress" also holds queued and starting runs, which recovery treats differently (a STARTING run is
+  // charged nothing, a queued one has no session to resume). The kill waits until the daemon reports the run
+  // RUNNING, past both. Whether the first Write landed does not matter: the second session writes the file itself.
   const findRun = async () => {
     const response = await request.get(`${daemonUrl}/workstreams`, {
       headers: auth,
@@ -85,7 +84,7 @@ test('a daemon killed mid-run is started again, the app reconnects and the run i
     .poll(
       async () => {
         const run = await findRun();
-        return run?.state === 'RUNNING' && run.lastActivityAt !== null;
+        return run?.state === 'RUNNING';
       },
       { timeout: STEP_MS },
     )
