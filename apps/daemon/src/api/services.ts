@@ -833,6 +833,8 @@ export interface ApiServices extends PlanRecordServices {
     input: {
       readonly text: string;
       readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
+      /** The files its `@` mentions name, kept on the message. */
+      readonly mentions?: readonly string[];
     },
     opts?: { readonly redo?: boolean; readonly reviewNoteIds?: readonly ReviewNoteId[] },
   ): Promise<TaskMessageDto>;
@@ -1187,6 +1189,7 @@ export interface ApiServices extends PlanRecordServices {
     id: ConversationId,
     message: {
       readonly text: string;
+      readonly mentions: readonly string[];
       readonly fileIds: readonly ConversationFileId[];
       readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
       readonly folder?: FolderWhileHeld;

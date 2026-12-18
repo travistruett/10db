@@ -14,29 +14,31 @@ export function usePageActions(taskId: TaskId, conversationId: ConversationId | 
   const stop = useStopPage(taskId);
   const redo = useRedoConversation();
   return {
-    send: async ({ text, pictures, reviewNotes = [] }) => {
+    send: async ({ text, mentions, pictures, reviewNotes = [] }) => {
       if (conversationId === null || reviewNotes.length > 0)
         await task.mutateAsync({
           text,
+          mentions,
           pictures,
           reviewNoteIds: reviewNotes.map((n) => n.note.id),
         });
-      else await post.mutateAsync({ conversationId, text, pictures: [...pictures] });
+      else await post.mutateAsync({ conversationId, text, mentions, pictures: [...pictures] });
     },
     stop: async () => {
       await stop.mutateAsync();
     },
-    redo: async ({ text, pictures, reviewNotes = [] }) => {
+    redo: async ({ text, mentions, pictures, reviewNotes = [] }) => {
       // A turn runs, so the task's conversation is there.
       if (conversationId === null) throw new Error('This page has no turn to redo');
       if (reviewNotes.length > 0)
         await task.mutateAsync({
           text,
+          mentions,
           pictures,
           reviewNoteIds: reviewNotes.map((n) => n.note.id),
           redo: true,
         });
-      else await redo.mutateAsync({ conversationId, text, pictures: [...pictures] });
+      else await redo.mutateAsync({ conversationId, text, mentions, pictures: [...pictures] });
     },
   };
 }

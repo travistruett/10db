@@ -537,7 +537,8 @@ const bodyLimiter = bodyLimit({ maxSize: MAX_BODY_BYTES });
 // A dropped file is the one body that may be larger: up to 20 MB, and a little over so the service
 // can name the limit in its refusal.
 const fileBodyLimit = bodyLimit({ maxSize: SHAPE_FILE_MAX_BYTES + 1024 });
-const TASK_THREAD_PATH = /^\/tasks\/[^/]+\/thread(\/redo)?$|^\/conversations\/[^/]+\/messages$/;
+const TASK_THREAD_PATH =
+  /^\/tasks\/[^/]+\/thread(\/redo)?$|^\/conversations\/[^/]+\/(messages|redo)$/;
 // A builder's message carries its pictures in the one request, and a little over so the service can
 // name the limit.
 const messageBodyLimit = bodyLimit({ maxSize: TASK_MESSAGE_PICTURES_MAX_BYTES + 1024 * 1024 });
@@ -574,6 +575,7 @@ const RepeatedField = z
   .transform((parts) => (parts === undefined ? [] : [parts].flat()));
 
 const TaskThreadForm = TaskMessageForm.extend({
+  mention: RepeatedField.pipe(PostConversationMessage.shape.mentions.unwrap()),
   reviewNoteId: RepeatedField.pipe(z.array(ReviewNoteId).max(REVIEW_MAIL_MAX)),
   redo: z.literal('true').optional(),
 }).refine(
@@ -1618,14 +1620,8 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/conversations/:conversationId/redo', async (c) => {
-      const message = await builderMessage(c);
-      return c.json(
-        await deps.services.redoConversation(
-          ConversationId.parse(c.req.param('conversationId')),
-          message,
-        ),
-        202,
-      );
+      const id = ConversationId.parse(c.req.param('conversationId'));
+      return c.json(await deps.services.redoConversation(id, await builderMessage(c)), 202);
     })
     .get('/conversations/:conversationId/items/:itemId/full', (c) =>
       c.json(
@@ -3302,12 +3298,13 @@ export function createApp(deps: ApiDeps) {
       '/tasks/:taskId/thread',
       validator('form', (value): TaskThreadForm => TaskThreadForm.parse(value)),
       async (c) => {
-        const { text, picture, reviewNoteId, redo } = c.req.valid('form');
+        const { text, mention, picture, reviewNoteId, redo } = c.req.valid('form');
         return c.json(
           await deps.services.postTaskMessage(
             TaskId.parse(c.req.param('taskId')),
             {
               text,
+              mentions: mention,
               pictures: await pastedPictures(picture),
             },
             { reviewNoteIds: reviewNoteId, redo: redo === 'true' },
