@@ -1,6 +1,7 @@
 # Sign Off ends the page's session, then lands its shared changes and its files, one commit each
 
 - **Date:** 2026-11-09
+- **Amended by:** `decisions/2026-11-29-a-pass-runs-in-its-own-copy.md`, for the folder's own index following (step 4)
 
 ## Decision
 
