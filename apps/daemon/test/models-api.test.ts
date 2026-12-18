@@ -24,14 +24,17 @@ const QUIET = { caffeinate: () => null, watch: false } as const;
 const EFFORTS: Effort[] = ['low', 'high'];
 
 let data: { path: string; cleanup(): void };
+let worktrees: { path: string; cleanup(): void };
 let daemon: RunningDaemon | null;
 beforeEach(() => {
   data = tempDir('models api');
+  worktrees = tempDir('models api worktrees');
   daemon = null;
 });
 afterEach(async () => {
   await daemon?.stop();
   data.cleanup();
+  worktrees.cleanup();
 });
 
 /** A daemon whose one account lists the models given, against the committed catalogue fixture. */
@@ -53,6 +56,7 @@ async function start(
   const running = await startDaemon({
     sandbox: null,
     dataDir: data.path,
+    worktreeRoot: worktrees.path,
     port: 0,
     adapter,
     logLevel: 'warn',

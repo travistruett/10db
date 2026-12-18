@@ -688,6 +688,7 @@ import { resolveSandboxRuntime, resolveServedAppDir } from '../paths';
 import {
   claimSandboxRoots,
   coreShare,
+  createDirectoryListings,
   createGateSandbox,
   createLaneSandbox,
   createLedgerSweep,
@@ -702,6 +703,7 @@ import {
   socketParkEngine,
   systemProcessTable,
   tmutilExclusion,
+  warmOpenReads,
   type BackupExclusion,
   type CoreBudget,
   type LaneProcessSetup,
@@ -2110,6 +2112,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const copyStacks = socketCopyStacks(() => dockerAccess(homedir(), launcher.projectEnv()).sockets);
   // Built once delivery and the browser exist; delivery reaches it through this.
   let appRuntime: AppRuntime | null = null;
+  // Shared by every session's secret walks, so a start lists again only the folders that changed.
+  const directoryListings = createDirectoryListings();
   // Every lane session and every gate runs in one of these; over a refused root both refuse.
   const sandboxes =
     opts.sandbox && sandboxRoots && runtime
@@ -2132,6 +2136,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               worktreeRoot,
               coreBudget,
               copyName,
+              listDirectory: directoryListings,
             }),
           gate: () =>
             createGateSandbox({
@@ -2953,6 +2958,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
           worktreeBase: worktreeRoot,
           codexLaneTempRoot: (sandboxRoots ?? namedSandboxRoots({}, homedir())).codexLanes,
+          listDirectory: directoryListings,
         });
   // A Full access chat's session: no sandbox of its own, so it needs none to start.
   const conversationPrepareFullAccess = createFullAccessPreparer({
@@ -2968,6 +2974,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
     worktreeBase: worktreeRoot,
     codexLaneTempRoot: (sandboxRoots ?? namedSandboxRoots({}, homedir())).codexLanes,
+    listDirectory: directoryListings,
   });
   // The chat's open sessions: the shape service takes a session's owed planning rules from them.
   const chatLive = createChatLiveSessions();
@@ -5984,6 +5991,28 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger.warn({ err: error }, "could not sweep 10db's temp dirs from the system temp dirs");
   });
 
+  // Every project's folders are listed once in the background, at launch and when one is added, so a chat's
+  // start checks timestamps instead of reading each tree. One project at a time, to keep the disk free.
+  const openReadsAbort = new AbortController();
+  let openReadsWarmed = Promise.resolve();
+  const warmProjects = (repoPaths: () => readonly string[]): void => {
+    openReadsWarmed = openReadsWarmed
+      .then(() =>
+        openReadsAbort.signal.aborted
+          ? undefined
+          : warmOpenReads(repoPaths(), directoryListings, openReadsAbort.signal),
+      )
+      .catch((error: unknown) => {
+        logger.warn({ err: error }, 'could not list the projects ahead of a chat');
+      });
+  };
+  const warmsOpenReads = opts.monitors === true && laneSandbox !== null;
+  if (warmsOpenReads) warmProjects(() => listProjects(state.db).map((project) => project.repoPath));
+  const unsubscribeOpenReads = bus.subscribe((event) => {
+    if (warmsOpenReads && event.type === EventType.ProjectCreated)
+      warmProjects(() => [getProject(state.db, event.entityId as ProjectId).repoPath]);
+  });
+
   // Aborted first in `shutdown()`, so no batch starts once a stop has begun; the next night resumes.
   const sessionEventsPruneAbort = new AbortController();
   const pruneSessionEvents = async (): Promise<void> => {
@@ -6092,6 +6121,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
 
   async function shutdown(): Promise<void> {
     sessionEventsPruneAbort.abort();
+    openReadsAbort.abort();
+    unsubscribeOpenReads();
     judgeLog.stop();
     bandTrial.stop();
     try {
