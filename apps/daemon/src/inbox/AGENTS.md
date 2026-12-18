@@ -178,8 +178,8 @@
   lines is a no-op, and the newest 20 lines); its body ends in "Holding up: N tasks" (`withHoldingUp`, which
   every rewrite of the body must reapply: `flagFailedRun`, `noteOnFailedCard`) and it offers Retry Dependency,
   Drop Dependency and Cancel Waiting Tasks (`withCauseOptions` leaves Retry Dependency out beside the card's own
-  Retry). `capCardBody` cuts a body before that list is appended, and before `flagCard` compares it with the
-  stored one. `flagFailedRun` carries `causeSymptoms` across a refresh. One
+  Retry). `storedBody` cuts a body before that list, and a raiser compares that with the stored one; a permission, or a
+  card with the `WHOLE_BODY` detail (its body lists what an answer runs), is never cut. `flagFailedRun` carries `causeSymptoms` across a refresh. One
   Activity notice per new symptom, none for the ended-prerequisite card. `pruneCause` drops lines whose task
   stopped waiting, and the block and answers with the last
   (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`). A failed card with waiters

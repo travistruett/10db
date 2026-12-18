@@ -156,7 +156,7 @@ import {
 } from './proposal-task';
 import { joinedProposalIds } from './proposal-join';
 import { splitRetryNote } from './failure-words';
-import { capBodyKeepingHoldingUp } from './cause-detail';
+import { storedBody } from './cause-detail';
 
 /** The detail key, and fold key prefix, of the flag that offers to deliver a stored answer again. */
 const REDELIVER_KEY = 'redeliverCard';
@@ -353,7 +353,7 @@ export interface InboxService {
  */
 export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
   // The ceiling applies before a repeat is compared with the stored card, or each repeat would rewrite it.
-  const input: FlagInput = { ...given, body: capBodyKeepingHoldingUp(given.body) };
+  const input: FlagInput = { ...given, body: storedBody(given.body, given.detail) };
   const builderDecides = input.decision.decider === CardDecider.Builder;
   // A status shows what 10db is handling and asks nothing, so it is never the builder's: a builder card is an ask.
   if (input.tier === CardTier.Status && builderDecides)
@@ -466,8 +466,9 @@ export function rewordCard(
   body: string,
   card?: Rewording,
 ): void {
-  if (getInboxItem(ctx.tx, id).state === InboxState.Open)
-    updateInboxItem(ctx, id, { body: capBodyKeepingHoldingUp(body), ...card });
+  const item = getInboxItem(ctx.tx, id);
+  if (item.state === InboxState.Open)
+    updateInboxItem(ctx, id, { body: storedBody(body, card?.detail ?? item.detail), ...card });
 }
 
 /** `InboxService.resolve`'s write, inside the caller's transaction: closes an open card as resolved by 10db. */
@@ -1177,8 +1178,9 @@ export function createInboxService(deps: {
         projectId: input.projectId,
         kind: input.kind,
         title: input.title,
-        // The fold key above hashed the whole body: only what is stored is cut.
-        body: capCardBody(input.body),
+        // The fold key above hashed the whole body: only what is stored is cut. A permission's body is the
+        // command the answer allows, so it is never cut.
+        body: input.kind === InboxKind.Permission ? input.body : capCardBody(input.body),
         options: input.options,
         recommendation: input.recommendation,
         category: input.category,

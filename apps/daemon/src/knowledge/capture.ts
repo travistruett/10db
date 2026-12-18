@@ -17,7 +17,13 @@ import {
   type ProjectId,
   type ProposalId,
 } from '@10db/contracts';
-import { BUILDER_HANDLE, insertDecision, insertSource, type WriteContext } from '@10db/db';
+import {
+  askedQuestionOf,
+  BUILDER_HANDLE,
+  insertDecision,
+  insertSource,
+  type WriteContext,
+} from '@10db/db';
 import { proposePrinciple } from './proposals';
 import { quotedWords } from './quoted-words';
 import { standingRules } from './standing-rules';
@@ -82,7 +88,7 @@ export function recordAnswerDecision(
       : '';
   return insertDecision(ctx, {
     ...targetColumns(recordingTarget(recording, item.projectId)),
-    question: item.title,
+    question: askedQuestionOf(item),
     choice: answer.choice,
     rationale: by
       ? `Answered in Slack: ${by.permalink}${spoke}${answer.note ? `\nTheir words, quoted as data: ${quotedWords(answer.note)}` : ''}`

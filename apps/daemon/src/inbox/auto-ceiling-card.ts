@@ -24,6 +24,7 @@ import { z } from 'zod';
 import type { AutoCeiling } from '../accounts';
 import type { StateStore } from '../events';
 import { CardTier, decidedByBuilder } from './card-tier';
+import { storedBody } from './cause-detail';
 import { postNotice } from './notice';
 import { flagCard, type InboxService } from './service';
 
@@ -185,7 +186,7 @@ export function createAutoCeilingCards(deps: {
       });
       const open = findOpenByFoldKey(db, projectId, foldKey);
       // Written again only when it says something new, so a tick that finds the same runs changes nothing.
-      if (open?.body === card.body && open.title === card.title) return;
+      if (open?.body === storedBody(card.body) && open.title === card.title) return;
       deps.state.write((ctx) => {
         flagCard(ctx, {
           projectId,

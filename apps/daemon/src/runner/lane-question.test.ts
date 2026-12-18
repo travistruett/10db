@@ -145,6 +145,8 @@ describe('a lane question the builder has answered before', () => {
 
     const [decision] = listDecisions(engine.store.db, { projectId: engine.project.id });
     if (decision === undefined) throw new Error('no decision');
+    // Knowledge keeps the lane's own question, not the card's "Went ahead: …" title.
+    expect(decision.question).toBe('Charge tax?');
     engine.state.write((ctx) => {
       withdrawDecision(ctx, decision.id, { by: 'builder', reason: 'Changed my mind' });
     });

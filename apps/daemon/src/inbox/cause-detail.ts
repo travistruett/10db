@@ -74,10 +74,18 @@ export function withoutHoldingUp(body: string): string {
 }
 
 /**
- * `body` cut to the card ceiling, with a "Holding up" block it already ends in kept whole: the list is the
- * card's own state, and bounded by `CAUSE_LINES_SHOWN`.
+ * The detail key of a card whose body lists what an answer runs or approves. Its body is never cut, at its
+ * raise or a later reword: the builder would approve what they can't see.
  */
-export function capBodyKeepingHoldingUp(body: string): string {
+export const WHOLE_BODY = 'wholeBody';
+
+/**
+ * `body` as a card stores it: cut to the card ceiling unless `detail` says to keep it whole. A "Holding up"
+ * block it already ends in stays: the list is the card's own state, and bounded by `CAUSE_LINES_SHOWN`. A
+ * raiser that compares its body with the stored one compares this.
+ */
+export function storedBody(body: string, detail?: Readonly<Record<string, Json>> | null): string {
+  if (detail?.[WHOLE_BODY] === true) return body;
   const at = body.lastIndexOf(HOLDING_UP);
   return at === -1 ? capCardBody(body) : `${capCardBody(body.slice(0, at))}${body.slice(at)}`;
 }

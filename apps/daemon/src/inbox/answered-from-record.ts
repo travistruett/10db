@@ -25,8 +25,8 @@ import {
 } from '@10db/contracts';
 import {
   activeClaims,
-  ASKED_QUESTION_KEY,
   ASKED_TOPIC_KEY,
+  askedQuestionOf,
   decidedQuestions,
   getProject,
   getTask,
@@ -244,14 +244,9 @@ function standingAnswer(ctx: WriteContext, question: LaneQuestion, task: TaskDto
     category: question.category,
   }).find(({ card }) => {
     const topic = card.detail?.[ASKED_TOPIC_KEY];
-    // A lane's card keeps its whole question in its detail; its title is only the first sentence.
-    const asked = card.detail?.[ASKED_QUESTION_KEY];
     return (
-      questionKey(
-        typeof asked === 'string' ? asked : card.title,
-        typeof topic === 'string' ? topic : null,
-        card.options,
-      ) === key
+      questionKey(askedQuestionOf(card), typeof topic === 'string' ? topic : null, card.options) ===
+      key
     );
   });
   if (!latest?.current) return null;

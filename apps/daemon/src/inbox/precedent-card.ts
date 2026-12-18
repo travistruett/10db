@@ -40,6 +40,7 @@ import {
 } from '@10db/db';
 import { LIMITS } from '../trust';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
+import { storedBody } from './cause-detail';
 import { postNotice } from './notice';
 import { precedentAdvice } from './precedent-advice';
 import { flagCard } from './service';
@@ -178,7 +179,7 @@ export function refreshPrecedentCard(
   ]
     .join('\n')
     .trimEnd();
-  if (existing?.title === title && existing.body === body) return;
+  if (existing?.title === title && existing.body === storedBody(body)) return;
   flagCard(ctx, {
     projectId,
     workstreamId: null,

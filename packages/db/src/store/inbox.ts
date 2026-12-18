@@ -75,6 +75,12 @@ export const ASKED_TOPIC_KEY = 'askedTopic';
 /** The detail key holding the lane's whole question, which the card's short title only starts. */
 export const ASKED_QUESTION_KEY = 'askedQuestion';
 
+/** The question a card asks, whole: a lane's own words where the card keeps them, else the card's title. */
+export function askedQuestionOf(card: Pick<InboxItemDto, 'title' | 'detail'>): string {
+  const asked = card.detail?.[ASKED_QUESTION_KEY];
+  return typeof asked === 'string' ? asked : card.title;
+}
+
 const LIVE_STATES: InboxState[] = [InboxState.Open, InboxState.Answered, InboxState.Delivering];
 
 /**

@@ -54,6 +54,19 @@ describe('the skipped-calls item of a run', () => {
         reason: 'the web is off',
         source: SkipSource.AutoMode,
       });
+      for (let n = 0; n < 30; n += 1)
+        recordSkip(ctx, {
+          workstreamId: workstream.id,
+          sessionId: null,
+          toolName: 'WebFetch',
+          toolUseId: `toolu_more_${String(n)}`,
+          callKey: `call-more-${String(n)}`,
+          summary: `fetch https://example.com/a/page/with/a/long/path/${String(n)}.html`,
+          kind: SkipKind.WebOrMcp,
+          limit: null,
+          reason: 'the web is off',
+          source: SkipSource.AutoMode,
+        });
     });
     const failed = inbox.flag({
       projectId: project.id,
@@ -79,6 +92,8 @@ describe('the skipped-calls item of a run', () => {
     expect(open.map((i) => i.id)).toEqual([failed.id]);
     expect(open[0]?.body).toContain('The gate failed 4 times');
     expect(open[0]?.body).toContain('fetch https://example.com');
+    // Run These Now approves every call listed, so a long list is never cut.
+    expect(open[0]?.body).toContain('/29.html');
     expect(open[0]?.options.map((o) => o.label)).toEqual([
       SkippedChoice.RunTheseNow,
       SkippedChoice.Dismiss,
