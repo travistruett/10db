@@ -24,6 +24,7 @@ import { ContextRing } from '../../conversation/context-ring';
 import { composerPhase } from '../../conversation/composer-phase';
 import { afterFailedSend, EMPTY_DRAFT, hasContent, type Draft } from '../../conversation/drafts';
 import { escapeHasOwner, escapeIsTaken } from '../../conversation/escape';
+import { HooksLine } from '../../conversation/hooks-line';
 import { itemEntries } from '../../conversation/item-entries';
 import { ModelMenu } from '../../conversation/model-menu';
 import { nameOf } from '../../conversation/model-menu-options';
@@ -60,7 +61,6 @@ import { useProjectFolder } from '../../daemon/project-folder-queries';
 import { useDaemon, useDaemonStatus } from '../../daemon/provider';
 import { useInboxPage } from '../../daemon/queries';
 import { useHandBack, useTakeover, useTakeoverCommand } from '../../daemon/takeover-queries';
-import { hookReview } from '../inbox/hook-approval';
 import dayjs from 'dayjs';
 import { chatEntries } from './chat-entries';
 import { proposalTitle } from './plan/proposal-text';
@@ -212,7 +212,7 @@ export function ChatTab({
     pageSize: INBOX_PAGE_SIZE_MAX,
   });
   const openTask = useOpenTask();
-  const open = useConversationCards(chat.conversationId, chat.projectId);
+  const open = useConversationCards(chat.conversationId);
   const asks = pendingAsks(open);
   const [sendError, setSendError] = useState<string | null>(null);
   const inTerminal = conversation.state === ConversationState.TakenOver;
@@ -511,15 +511,7 @@ export function ChatTab({
   };
   const seenCards = useRef(open.length);
   useEffect(() => {
-    if (open.length > seenCards.current) {
-      // The newest card is the one that arrived, and the repo's hook card is no command asking to run.
-      const arrived = open.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      say(
-        arrived !== undefined && hookReview(arrived) !== null
-          ? { kind: 'hooks' }
-          : { kind: 'asks', label: caps.label },
-      );
-    }
+    if (open.length > seenCards.current) say({ kind: 'asks', label: caps.label });
     seenCards.current = open.length;
     // `say` only reads `onAnnounce`.
     // oxlint-disable-next-line react/exhaustive-deps
@@ -815,6 +807,7 @@ export function ChatTab({
                   {...(tool === undefined ? {} : { tool })}
                 />
                 <PermissionRequest items={open} />
+                <HooksLine conversationId={chat.conversationId} projectId={chat.projectId} />
                 <BackgroundTasks
                   capabilities={caps}
                   tasks={conversation.backgroundTasks}

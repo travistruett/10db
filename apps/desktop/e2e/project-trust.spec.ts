@@ -412,8 +412,19 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   await claudeIsInstalled(page);
   await page.goto(`/sessions?chat=${chatId}`);
 
-  const card = page.getByRole('region', { name: 'Waiting for your answer' });
-  await expect(card.getByText("Run the repo's hook in this project's sessions?")).toBeVisible();
+  // The chat holds no card: one line says the session runs without the hooks, and Review opens the card.
+  const docked = page.getByRole('region', { name: 'Waiting for your answer' });
+  const line = page.getByRole('status').filter({ hasText: 'This session is running without' });
+  await expect(line).toContainText('the repo’s Stop and PreToolUse hooks');
+  await expect(line).toContainText('not about your message');
+  await expect(docked).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: /Allow All/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Review' }).click();
+  await expect(page).toHaveURL(/\/inbox/u);
+
+  // The Inbox answers it: the same card, with its four choices.
+  const card = page.getByRole('main');
+  await expect(card.getByRole('radio', { name: /Allow All/ })).toBeVisible();
   const stop = card.getByRole('button', { name: /^Stop/ });
   await expect(stop).toHaveAttribute('aria-expanded', 'false');
   await stop.click();
@@ -426,7 +437,11 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
 
   await card.getByRole('radio', { name: /Allow All/ }).click();
   await card.getByRole('button', { name: 'Send Answer' }).click();
-  await expect(card).toHaveCount(0);
+  await expect(card.getByRole('radio', { name: /Allow All/ })).toHaveCount(0);
+
+  // The answer takes the line out of the chat.
+  await page.goto(`/sessions?chat=${chatId}`);
+  await expect(page.getByRole('button', { name: 'Review' })).toHaveCount(0);
 
   // This Project › Trust lists the approved hook with what it runs, and Remove takes the approval back.
   await page.addInitScript((id: string) => {
@@ -457,14 +472,14 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
     }),
   );
   startSandboxedSession();
-  await page.goto(`/sessions?chat=${chatId}`);
-  await expect(card.getByText("The repo's hook can't run in sandboxed sessions")).toBeVisible();
+  await page.goto(`/inbox?project=${projectId}`);
+  await expect(card.getByRole('radio', { name: /Got It/ })).toBeVisible();
   await card.getByRole('button', { name: /^PostToolUse · Edit\|Write/ }).click();
   await expect(card.getByText('npx prettier --write .')).toBeVisible();
   await expect(card.getByRole('checkbox')).toHaveCount(0);
   await card.getByRole('radio', { name: /Got It/ }).click();
   await card.getByRole('button', { name: 'Send Answer' }).click();
-  await expect(card).toHaveCount(0);
+  await expect(card.getByRole('radio', { name: /Got It/ })).toHaveCount(0);
 
   // Keep Off Until Changed: the ticked hook stays out of the next sessions, and its card stops coming back.
   const quiet = 'echo kept-off >> .hook-log';
@@ -473,8 +488,8 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
     JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: quiet }] }] } }),
   );
   expect(startSandboxedSession().hooks).toBeNull();
-  await page.goto(`/sessions?chat=${chatId}`);
-  await expect(card.getByText("Run the repo's hook in this project's sessions?")).toBeVisible();
+  await page.goto(`/inbox?project=${projectId}`);
+  await expect(card.getByRole('radio', { name: /Keep Off Until Changed/ })).toBeVisible();
   await expect(card.getByText(/Keep Off Until Changed keeps the ticked hooks/)).toBeVisible();
   await card.getByRole('button', { name: /^Stop/ }).click();
   await expect(card.getByText(quiet)).toBeVisible();
@@ -486,15 +501,16 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   await card.getByRole('checkbox', { name: 'Run Stop' }).check();
   await page.screenshot({ path: testInfo.outputPath('keep-off-card.png') });
   await send.click();
-  await expect(card).toHaveCount(0);
+  await expect(card.getByRole('radio', { name: /Keep Off Until Changed/ })).toHaveCount(0);
 
   const keptOff = startSandboxedSession();
   expect(keptOff.hooks).toBeNull();
   expect(keptOff.leftOut.map((item) => item.why)).toEqual([
     'kept off until it changes (Settings › Trust)',
   ]);
-  await page.reload();
-  await expect(page.getByText("Run the repo's hook in this project's sessions?")).toHaveCount(0);
+  await page.goto(`/sessions?chat=${chatId}`);
+  await expect(page.getByRole('button', { name: 'Review' })).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: /Not Now/ })).toHaveCount(0);
 
   // This Project › Trust lists it under Kept Off; Ask Again clears only that and approves nothing.
   await page.goto('/settings/project-trust');
@@ -509,11 +525,10 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
 
   // The next session asks about it again, and still runs it only once approved.
   expect(startSandboxedSession().hooks).toBeNull();
-  await page.goto(`/sessions?chat=${chatId}`);
-  await expect(card.getByText("Run the repo's hook in this project's sessions?")).toBeVisible();
+  await page.goto(`/inbox?project=${projectId}`);
   await card.getByRole('radio', { name: /Not Now/ }).click();
   await card.getByRole('button', { name: 'Send Answer' }).click();
-  await expect(card).toHaveCount(0);
+  await expect(card.getByRole('radio', { name: /Not Now/ })).toHaveCount(0);
 
   // A keyed account has no claude.ai login, and the connectors card says why it has none.
   const made = await request.post(`${daemonUrl}/accounts`, {
