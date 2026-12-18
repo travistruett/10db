@@ -2,10 +2,14 @@ import { InvalidError } from '@10db/contracts';
 import { OUTBOUND_PATTERNS, SECRET_PATTERN_NAMES } from '../stakeholders';
 
 // The one secret check a file handed to a session passes: the key-shaped patterns of the outbound scan, as
-// gitleaks looks for keys. A `password = …` line is left out: a spec or a config sample is full of them.
+// gitleaks looks for keys. A `password = …` line and a `--password …` flag are left out: a spec, a README
+// or a config sample is full of them.
 
 const KEY_PATTERNS = OUTBOUND_PATTERNS.filter(
-  (p) => SECRET_PATTERN_NAMES.includes(p.name) && p.name !== 'credential_assignment',
+  (p) =>
+    SECRET_PATTERN_NAMES.includes(p.name) &&
+    p.name !== 'credential_assignment' &&
+    p.name !== 'credential_flag',
 );
 
 /** Lines scanned between yields, so a long file never holds the daemon's thread for long. */

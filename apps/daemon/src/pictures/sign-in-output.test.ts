@@ -44,6 +44,17 @@ describe('loginOutputTail', () => {
     expect(out).not.toMatch(/abc123|localhost|hunter2|aGVsbG8/);
   });
 
+  it.each([
+    ['mysql -pS3cret mydb', 'mysql -p*** mydb'],
+    [['curl -u ', 'me:pw https://x'].join(''), 'curl -u *** <address>'],
+    ['tool --password hunter2 --port 3000', 'tool --password *** --port 3000'],
+    ["tool --password 'two words' run", 'tool --password *** run'],
+    ['tool -p 3000', 'tool -p 3000'],
+    ['curl -u me', 'curl -u me'],
+  ])('masks only the value of a flag that holds a password: %s', (text, masked) => {
+    expect(maskedProse(text)).toBe(masked);
+  });
+
   it('keeps only the last lines', () => {
     const lines = Array.from({ length: 30 }, (_, i) => `line ${String(i)}`).join('\n');
     const out = loginOutputTail(lines).split('\n');
