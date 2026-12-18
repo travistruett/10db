@@ -29,7 +29,15 @@ interface FileDaemon {
 
 /** The folders and files of a worker slot that a daemon fills, so a new daemon starts from the templates. */
 function resetSlot(dir: string): void {
-  for (const name of ['data', 'worktrees', 'repo', 'agent-os', 'fake-tailscale-serve.json']) {
+  for (const name of [
+    'data',
+    'worktrees',
+    'repo',
+    'agent-os',
+    'fake-tailscale-serve.json',
+    'fake-gh.json',
+    'gitconfig',
+  ]) {
     rmSync(resolve(dir, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
   mkdirSync(dir, { recursive: true });

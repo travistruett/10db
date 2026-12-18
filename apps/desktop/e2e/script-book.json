@@ -1066,6 +1066,84 @@
       }
     ]
   ],
+  "Ship the widget notes": [
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": {
+          "file_path": "notes/widget.txt",
+          "content": "widget\n"
+        }
+      },
+      {
+        "do": "mcp",
+        "tool": "commit",
+        "args": {
+          "opId": "op-e2e-prd-commit",
+          "paths": ["notes/widget.txt"],
+          "message": "Add notes/widget.txt"
+        }
+      },
+      {
+        "do": "turn_complete",
+        "text": "Wrote notes/widget.txt and committed it."
+      }
+    ],
+    [
+      {
+        "do": "mcp",
+        "tool": "complete_step",
+        "args": {
+          "opId": "op-e2e-prd-review",
+          "summary": "The notes are written and committed.",
+          "verdict": "approve"
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
+  "Fix CI: build on Ship the widget notes": [
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": {
+          "file_path": "notes/ci-fix.txt",
+          "content": "fixed\n"
+        }
+      },
+      {
+        "do": "mcp",
+        "tool": "commit",
+        "args": {
+          "opId": "op-e2e-prd-fix-commit",
+          "paths": ["notes/ci-fix.txt"],
+          "message": "Fix the failing build check"
+        }
+      },
+      {
+        "do": "turn_complete",
+        "text": "Committed the CI fix."
+      }
+    ],
+    [
+      {
+        "do": "mcp",
+        "tool": "complete_step",
+        "args": {
+          "opId": "op-e2e-prd-fix-review",
+          "summary": "The fix is committed.",
+          "verdict": "approve"
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
   "Chat: You are giving a second opinion on another session's work.": [
     [
       {

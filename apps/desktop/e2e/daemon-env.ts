@@ -40,6 +40,15 @@ export function daemonEnv(
     TENDB_TAILSCALE_CLI: resolve(DESKTOP_DIR, 'e2e/fake-tailscale.mjs'),
     // Each daemon's fake keeps its own serve mapping, so one worker's sharing never shows in another's.
     E2E_FAKE_TAILSCALE_STATE: resolve(dir, 'fake-tailscale-serve.json'),
+    // No test may reach GitHub from a throwaway daemon: its gh is a stand-in that keeps one pull request in a
+    // file, and a global git config (written only by the spec that needs it) can point a github.com origin
+    // at a local bare repository.
+    TENDB_GH_PATH: resolve(DESKTOP_DIR, 'e2e/fake-gh.mjs'),
+    E2E_FAKE_GH_STATE: resolve(dir, 'fake-gh.json'),
+    GIT_CONFIG_GLOBAL: resolve(dir, 'gitconfig'),
+    // Only the daemon's fetches and pushes use it: a github.com origin reaches the local bare repository
+    // through it, while the daemon's local reads of origin's URL (the pin) still see github.com.
+    GIT_SSH_COMMAND: `node ${resolve(DESKTOP_DIR, 'e2e/fake-ssh.mjs')}`,
     // None of the monitors that read the whole machine. A CI runner has little free disk, and a Mac running
     // other lanes sits above twice its cores for minutes: either would start no lane, gate or pass for the
     // rest of the run. Set here, so a caller's shell can't turn them on.
