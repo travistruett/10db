@@ -813,25 +813,15 @@ describe('gh unavailable', () => {
     expect(card.projectId).toBe(h.project.id);
     expect(card.body).toContain('Settings › Integrations');
     expect(card.body).toContain('unknown');
+    // Signed out is the builder's to fix: it asks at once, with the answer that reads again.
+    expect(card.options.map((o) => o.label)).toEqual(['Check again']);
     // No link: the desktop's Open on GitHub would open one pull request, which says nothing about gh.
-    expect(card.detail).toEqual({
-      batchId: a.id,
-      prUrl: a.prUrl,
+    expect(card.detail).toMatchObject({
       ghCheck: true,
       openIntegrations: 'github',
-      decider: 'rule',
-      statusEscalation: {
-        afterMs: 30 * 60_000,
-        owns: 'your_hands',
-        options: [
-          {
-            label: 'Check again',
-            description: 'Read every followed pull request now, once gh works',
-          },
-        ],
-        detail: { ghCheck: true },
-      },
+      decider: 'builder',
     });
+    expect(card.detail).not.toHaveProperty('statusEscalation');
 
     await round(w);
     expect(polls()).toBe(2);
@@ -896,7 +886,13 @@ describe('gh unavailable', () => {
     await waitFor(() => getBatch(h.store.db, started.id).pr !== null);
     await w.idle();
     expect(pr(started.id)).toMatchObject({ state: 'unknown', unknownReason: 'HTTP 502' });
-    expect(h.only(h.cards()).body).toContain("gh couldn't reach GitHub: HTTP 502");
+    // A 5xx is an outage 10db keeps retrying: a status that asks only after a day, so no builder card.
+    const card = h.only(h.cards());
+    expect(card.body).toContain("gh couldn't reach GitHub: HTTP 502");
+    expect(card.detail).toMatchObject({
+      decider: 'rule',
+      statusEscalation: { afterMs: 24 * 60 * 60_000 },
+    });
   });
 });
 
