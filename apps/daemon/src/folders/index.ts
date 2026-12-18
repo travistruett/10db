@@ -3,7 +3,7 @@ export { inspectFolder, readFolderFiles } from './inspect';
 export { packageManagerOf, type FolderFiles } from './gate-candidates';
 export { CONVENTIONAL_NAMES } from './conventional-names';
 export { NAMING_MS, proposeAreas, type AreaNamer } from './propose-areas';
-export { proposeSetupAreas } from './workbench-setup';
+export { proposeSetupAreas, SetupScope, UNREAD_SOURCE } from './workbench-setup';
 export { noRouteReason } from './route-pages';
 export { withGuessedLabels } from './guessed-labels';
 export { askWithin } from './ask-within';

@@ -23,6 +23,11 @@ export async function claudeIsInstalled(page: Page): Promise<void> {
       await route.abort().catch(() => undefined);
       return;
     }
+    // A page on 10db's own dev UI holds a token that may not read `/system`: its refusal passes through.
+    if (!response.ok()) {
+      await route.fulfill({ response });
+      return;
+    }
     const body = SystemAnswer.parse(await response.json());
     for (const tool of body.tools) {
       if (tool.name === 'claude') {

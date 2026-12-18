@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-04
 - **Amends:** `decisions/2026-11-03-a-small-lane-proposal-files-itself-to-the-icebox.md`
+- **Amended by:** `decisions/2026-12-05-a-review-finding-is-blocking-or-not-and-later-blockers-name-their-cause.md`, for the follow-ups a review files through `complete_step`
 
 ## Decision
 

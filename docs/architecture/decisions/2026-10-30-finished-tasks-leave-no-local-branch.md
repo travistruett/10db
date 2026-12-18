@@ -2,6 +2,8 @@
 
 - **Date:** 2026-10-30
 - **Amends:** decisions/2026-10-29-pull-request-watch.md, decisions/2026-10-27-worktree-removal-and-sweep.md
+- **Amended by:** `decisions/2026-12-06-a-cancelled-or-abandoned-tasks-branch-is-deleted-and-its-tip-kept-under-refs-10db.md`, for an abandoned branch
+- **Amended by:** `decisions/2026-12-06-a-merged-tasks-branch-goes-even-when-it-holds-commits-the-pull-request-did-not-carry.md`, for a merged branch holding other commits
 
 ## Decision
 

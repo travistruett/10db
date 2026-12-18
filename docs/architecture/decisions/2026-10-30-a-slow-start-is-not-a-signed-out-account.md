@@ -2,6 +2,8 @@
 
 - **Date:** 2026-10-30
 - **Amends:** `decisions/2026-10-30-lane-and-gate-priority.md`
+- **Amended by:** `decisions/2026-11-03-a-start-with-no-account-is-checked-before-the-account-is-paused.md`, for when a silent start pauses the account
+- **Amended by:** `decisions/2026-12-05-an-account-read-that-fails-never-charges-or-fails-a-run.md`, for when a silent start pauses the account
 
 ## Decision
 

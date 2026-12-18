@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA } from './paths';
+import { runSeed } from './run-seed';
 import { auth } from './shape-project';
 
 // The e2e daemon runs no browser, so no real run takes the picture a proof needs: a project's run is left as one
@@ -36,21 +36,15 @@ export async function seedProof(
       { message: "the project's run ends", timeout: 180_000 },
     )
     .toBe(false);
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-onboarding-proof.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        pictureBase64: ONE_PIXEL.toString('base64'),
-        draft: {},
-        card: false,
-        branchChanges,
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-onboarding-proof',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      pictureBase64: ONE_PIXEL.toString('base64'),
+      draft: {},
+      card: false,
+      branchChanges,
+    }),
   );
 }

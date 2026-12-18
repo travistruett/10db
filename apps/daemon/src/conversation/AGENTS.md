@@ -15,8 +15,9 @@
   for the engine's sessions and a page's alike; `live-registry.ts` serves what a task conversation's
   runner-owned session streams now. A task's side (sessions spec §6.1): `task-thread.ts` takes the
   builder's message (`POST /tasks/:taskId/thread` and `POST /conversations/:id/messages` or `/redo` for
-  the task's conversation, a multipart form of a `text` part and a `picture` part per picture; up to 10
-  pictures and 40 MB together, each at most Plan's 20 MB), refused (409) while the page's pass is not
+  the task's conversation, a multipart form of a `text` part, a `mention` part per `@` file, kept on the
+  message, and a `picture` part per picture; up to 10 pictures and 40 MB together, each at most Plan's
+  20 MB), refused (409) while the page's pass is not
   open or the page is being taken out, and hands it to the runner, injected; a picture is a PNG, JPEG
   or WebP by its name's extension (a name of at most 255 characters) and its bytes must agree, kept at
   `<data dir>/tasks/<task id>/files/<sha256>.<ext>` (`task-files.ts`), mode 0600, written under a

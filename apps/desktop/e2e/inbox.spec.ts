@@ -1,29 +1,20 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import {
-  chromium,
-  expect,
-  type APIRequestContext,
-  type Browser,
-  type Page,
-} from '@playwright/test';
-import { AccountKind, ANSWERER_HEADER, Answerer, ToolName } from '@10db/contracts';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { ANSWERER_HEADER, Answerer, ToolName } from '@10db/contracts';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
-import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
-import { openNewPlan } from './new-plan-session';
+import { E2E_DATA, E2E_DIR } from './paths';
+import { runSeed } from './run-seed';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
 import { selectProject } from './select-project';
-import { fakeTauriShell, type TauriCall } from './tauri-window';
-import { freeLoopbackPort, startTlsStandIn, type TlsStandIn } from './tls-standin';
 
 // Core flow 3: the builder answers Inbox cards from the keyboard. The questions are written into the
 // idle daemon's database, into a project of their own, and answered again when the spec ends so no
-// later spec reads them. The last test answers a card from a phone paired through the share listener: a
-// stand-in for `tailscale serve` (tls-standin.ts) and a fake Tailscale CLI (fake-tailscale.mjs) stand between
-// the phone's Chromium and the daemon.
+// later spec reads them. The phone flow, which answers a card from a phone paired through the share
+// listener, is `inbox-phone.spec.ts`.
 
 const PROJECT_NAME = 'e2e-inbox';
 
@@ -53,50 +44,17 @@ async function resolveOwnCards(request: APIRequestContext): Promise<void> {
     (card) => card.projectId === projectId || card.projectId === oomProjectId,
   );
   for (const card of own) {
-    // An out-of-moves card's first answer starts more work; Drop It ends it.
-    const choice = card.options.find((option) => option.label === 'Drop It') ?? card.options[0];
+    // An out-of-moves card's first answer starts more work; Drop It ends it. A read card's Allow is the
+    // builder's alone, which this request is not; Deny is anyone's.
+    const choice =
+      card.options.find((option) => option.label === 'Drop It' || option.label === 'deny') ??
+      card.options[0];
     const answered = await request.post(`${daemonUrl}/inbox/${card.id}/answer`, {
       headers: auth,
       // A flag closes on any word; a question needs one of its options, and records nothing.
       data: choice === undefined ? { choice: 'dismissed' } : { choice: choice.label, record: null },
     });
     expect(answered.ok()).toBe(true);
-  }
-}
-
-/** The accounts the laptop's window signs in and adds on its host, by label; no other spec uses these. */
-const REMOTE_ACCOUNTS = {
-  claude: 'Laptop Claude',
-  codex: 'Laptop ChatGPT',
-  keyed: 'Laptop Key',
-} as const;
-
-/** Adds a login account on the host and returns its id. */
-async function createAccount(
-  request: APIRequestContext,
-  kind: AccountKind,
-  label: string,
-): Promise<string> {
-  const made = await request.post(`${daemonUrl}/accounts`, {
-    headers: auth,
-    data: { kind, label },
-  });
-  expect(made.ok()).toBe(true);
-  return z.object({ account: z.object({ id: z.string() }) }).parse(await made.json()).account.id;
-}
-
-/** Ends any sign-in the laptop's accounts hold and archives them, since later specs count accounts. */
-async function archiveRemoteAccounts(request: APIRequestContext): Promise<void> {
-  const labels: readonly string[] = Object.values(REMOTE_ACCOUNTS);
-  const listed = z
-    .array(z.looseObject({ id: z.string(), label: z.string(), archived: z.boolean() }))
-    .parse(
-      await (await request.get(`${daemonUrl}/accounts`, { headers: auth, maxRetries: 2 })).json(),
-    );
-  for (const account of listed.filter((a) => labels.includes(a.label) && !a.archived)) {
-    // Does nothing when no sign-in waits, the usual case here.
-    await request.delete(`${daemonUrl}/accounts/${account.id}/connect`, { headers: auth });
-    await request.post(`${daemonUrl}/accounts/${account.id}/archive`, { headers: auth });
   }
 }
 
@@ -156,11 +114,7 @@ test.beforeAll(async ({ request }) => {
 });
 
 test.afterAll(async ({ request }) => {
-  try {
-    await resolveOwnCards(request);
-  } finally {
-    await stopSharing(request);
-  }
+  await resolveOwnCards(request);
 });
 
 test('answering a question with a digit and Enter selects the next row and lowers the badge, which counts a row once', async ({
@@ -168,24 +122,18 @@ test('answering a question with a digit and Enter selects the next row and lower
   request,
 }) => {
   for (const title of ['Keep the cache?', 'Retry the sync?', 'Show the banner?']) {
-    execFileSync(
-      'pnpm',
-      [
-        'exec',
-        'tsx',
-        'scripts/seed-question-card.ts',
-        resolve(E2E_DATA, '10db.sqlite'),
-        JSON.stringify({
-          projectId,
-          title,
-          body: 'Seeded for the answer check.',
-          options: [
-            { label: 'Yes', description: '' },
-            { label: 'No', description: '' },
-          ],
-        }),
-      ],
-      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    runSeed(
+      'seed-question-card',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        title,
+        body: 'Seeded for the answer check.',
+        options: [
+          { label: 'Yes', description: '' },
+          { label: 'No', description: '' },
+        ],
+      }),
     );
   }
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -223,16 +171,10 @@ test('answering a question with a digit and Enter selects the next row and lower
 
   // Three identical flags are one row, and one in the daemon's total and the badge.
   const totalBefore = await openTotal(request);
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-inbox-cards.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, count: 3, state: 'open', grouped: 1 }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-inbox-cards',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, count: 3, state: 'open', grouped: 1 }),
   );
   expect(await openTotal(request)).toBe(totalBefore + 1);
   await page.goto(inboxUrl('&kind=flag'));
@@ -249,38 +191,104 @@ test('answering a question with a digit and Enter selects the next row and lower
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+test('questions a run already went ahead on share one row that no badge counts, and each is answered from it', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await toolsAreInstalled(page);
+  await page.goto(inboxUrl(''));
+  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
+  const count = async (): Promise<number> =>
+    Number(
+      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
+    );
+  // The badge also counts 10db's own cards, which arrive as its system check settles: read it once it has.
+  let before = await count();
+  await expect
+    .poll(
+      async () => {
+        const previous = before;
+        before = await count();
+        return before === previous;
+      },
+      { intervals: [1500] },
+    )
+    .toBe(true);
+  const totalBefore = await openTotal(request);
+
+  for (const n of [1, 2, 3]) {
+    runSeed(
+      'seed-assumed-question',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        taskTitle: `Settle assumed question ${String(n)}`,
+        area: 'greeting',
+        question: `Assumed e2e: which notice period for case ${String(n)}?`,
+        options: ['Thirty days', 'Sixty days'],
+        assumed: 'Thirty days',
+        undo: 'change the constant back',
+        // A landed run holds no lane, so the seeded runs never starve later specs of this project's lanes.
+        landed: true,
+      }),
+    );
+  }
+
+  // Three assumed questions are one row that names the count, and neither the daemon's total nor the badge moves.
+  await page.goto(inboxUrl(''));
+  const assumed = rowsOf(page).filter({ hasText: '10db went ahead on 3 questions' });
+  await expect(assumed).toHaveCount(1);
+  expect(await openTotal(request)).toBe(totalBefore);
+  expect(await count()).toBe(before);
+
+  // Opening it lists each question with its answers, starting on the option the run took.
+  await assumed.click();
+  const questions = page.getByText(/Assumed e2e: which notice period/);
+  await expect(questions).toHaveCount(3);
+  await expect(page.getByRole('radio', { name: /Keep: Thirty days/ })).toHaveCount(3);
+  await expect(page.getByRole('radio', { name: /Sixty days/ })).toHaveCount(3);
+
+  // Answering one takes it out of the row, which keeps the others.
+  await page.getByRole('button', { name: 'Send Answer' }).first().click();
+  await expect(questions).toHaveCount(2);
+  await expect(rowsOf(page).filter({ hasText: '10db went ahead on 2 questions' })).toHaveCount(1);
+
+  // The rest are answered so no later test reads them.
+  await page.getByRole('button', { name: 'Send Answer' }).first().click();
+  await expect(questions).toHaveCount(1);
+  await page.getByRole('button', { name: 'Send Answer' }).first().click();
+  await expect(questions).toHaveCount(0);
+  await expect(rowsOf(page).filter({ hasText: /10db went ahead/ })).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('a product call reads as the builder’s call, and an unproven out of moves card names its attempts', async ({
   page,
 }) => {
   const title = 'Your call: Greet by name';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title,
-        body: 'Seeded for the product-call check.',
-        productCall: true,
-        acceptance: {
-          criteria: [
-            {
-              criterion: 'The greeting names the user',
-              verdict: 'not_met',
-              note: 'read as not met',
-            },
-            { criterion: 'It falls back to "there"', verdict: 'unclear', note: 'read as unclear' },
-            { criterion: 'It is one line', verdict: 'met', note: 'read as met' },
-          ],
-          unasked: 'It also logs the name.',
-          sentBack: false,
-        },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title,
+      body: 'Seeded for the product-call check.',
+      productCall: true,
+      acceptance: {
+        criteria: [
+          {
+            criterion: 'The greeting names the user',
+            verdict: 'not_met',
+            note: 'read as not met',
+          },
+          { criterion: 'It falls back to "there"', verdict: 'unclear', note: 'read as unclear' },
+          { criterion: 'It is one line', verdict: 'met', note: 'read as met' },
+        ],
+        unasked: 'It also logs the name.',
+        sentBack: false,
+      },
+    }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl('&kind=acceptance'));
@@ -308,21 +316,15 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   // Keep Trying (Spend More Attempts), Change the Task and Give Up (Drop It). Only the builder answers it.
   const unproven =
     'Landed, but "The greeting names the user" on Greet by name is unproven after 3 attempts';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title: unproven,
-        body: 'Seeded for the unproven check.',
-        unproven: { criteria: ['The greeting names the user'], attempts: 3 },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title: unproven,
+      body: 'Seeded for the unproven check.',
+      unproven: { criteria: ['The greeting names the user'], attempts: 3 },
+    }),
   );
   await page.goto(inboxUrl(''));
   const unprovenRow = rowsOf(page).filter({ hasText: unproven });
@@ -346,42 +348,36 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
   page,
 }) => {
   const title = "10db couldn't confirm this is done: Say hello";
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title,
-        body: 'Seeded for the brief check.',
-        options: [
-          { label: 'accept', description: 'The work is right as it is.', undo: 'no' },
-          {
-            label: 'send_back',
-            description: 'Files a task to fix what is missing.',
-            undo: 'yes',
-            needsNote: true,
-          },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title,
+      body: 'Seeded for the brief check.',
+      options: [
+        { label: 'accept', description: 'The work is right as it is.', undo: 'no' },
+        {
+          label: 'send_back',
+          description: 'Files a task to fix what is missing.',
+          undo: 'yes',
+          needsNote: true,
+        },
+      ],
+      acceptance: {
+        criteria: [
+          { criterion: 'The greeting names the user', verdict: 'unclear', note: 'unclear' },
         ],
-        acceptance: {
-          criteria: [
-            { criterion: 'The greeting names the user', verdict: 'unclear', note: 'unclear' },
-          ],
-          unasked: null,
-          sentBack: false,
-        },
-        brief: {
-          happened: 'The work shipped, but 10db could not confirm one check.',
-          yours: 'Only you can say whether it counts as done.',
-          did: ['Read the change against its one check.'],
-          ifLeft: 'It stays in your Inbox; nothing else waits on it.',
-        },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+        unasked: null,
+        sentBack: false,
+      },
+      brief: {
+        happened: 'The work shipped, but 10db could not confirm one check.',
+        yours: 'Only you can say whether it counts as done.',
+        did: ['Read the change against its one check.'],
+        ifLeft: 'It stays in your Inbox; nothing else waits on it.',
+      },
+    }),
   );
   for (const size of [
     { width: 1280, height: 900, pick: true },
@@ -411,6 +407,42 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
   await page.getByRole('button', { name: /^Looks Done/ }).click();
   expect((await answered).ok()).toBe(true);
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
+
+  // A permission card keeps the call it allows in view beside its brief, with no Details to open. Spec
+  // teardown answers it.
+  const folder = '/Users/builder/Projects/other-project/docs';
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title: 'Allow Read?',
+      body: folder,
+      options: [
+        { label: 'allow_once', description: 'Allow this call once' },
+        { label: 'deny', description: 'Deny; your note is passed to the agent' },
+      ],
+      permission: { toolName: 'Read', summary: folder },
+      brief: {
+        happened: 'The session asked to read a folder outside what it may read without asking.',
+        yours: 'Only you can open it.',
+        did: ['Held the call: it has not run.'],
+        ifLeft: 'The task pauses with this card open.',
+      },
+    }),
+  );
+  for (const size of [
+    { width: 1280, height: 900, pick: true },
+    { width: 390, height: 844, pick: false },
+  ]) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.goto(inboxUrl('&kind=permission'));
+    if (size.pick) await rowsOf(page).filter({ hasText: 'Allow Read?' }).click();
+    await expect(page.getByTestId('brief-happened')).toContainText('asked to read a folder');
+    await expect(page.getByTestId('brief-if-left')).toContainText('The task pauses');
+    await expect(page.locator('pre').filter({ hasText: folder })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Details', exact: true })).toHaveCount(0);
+  }
 });
 
 test('an agent answers an acceptance card for the builder only once they let it in Settings', async ({
@@ -418,30 +450,24 @@ test('an agent answers an acceptance card for the builder only once they let it 
   request,
 }) => {
   const title = "10db couldn't confirm this is done: Wave goodbye";
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title,
-        body: 'Seeded for delegation.',
-        options: [
-          { label: 'accept', description: 'The work is right as it is' },
-          { label: 'drop', description: 'Take the criterion off the task' },
-          { label: 'send_back', description: 'Send it back with a note' },
-        ],
-        acceptance: {
-          criteria: [{ criterion: 'It waves', verdict: 'not_met', note: 'read as not met' }],
-          unasked: null,
-          sentBack: false,
-        },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title,
+      body: 'Seeded for delegation.',
+      options: [
+        { label: 'accept', description: 'The work is right as it is' },
+        { label: 'drop', description: 'Take the criterion off the task' },
+        { label: 'send_back', description: 'Send it back with a note' },
+      ],
+      acceptance: {
+        criteria: [{ criterion: 'It waves', verdict: 'not_met', note: 'read as not met' }],
+        unasked: null,
+        sentBack: false,
+      },
+    }),
   );
   const open = OpenCards.parse(
     await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
@@ -495,35 +521,29 @@ test('a lane edit to a guardrail file shows its diff, and Revert puts the commit
   const file = join(root, WORKFLOW);
   writeFileSync(file, 'on: pull_request\n');
   const title = 'A task edited your CI workflows';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title,
-        body: WORKFLOW,
-        options: [
-          { label: 'Keep', description: 'Stop flagging this exact content at this path' },
-          { label: 'Revert', description: 'Put back the committed file' },
-        ],
-        stray: {
-          root,
-          path: WORKFLOW,
-          diff: {
-            shown: 'text',
-            text: `--- a/${WORKFLOW}\n+++ b/${WORKFLOW}\n@@ -1 +1 @@\n-on: push\n+on: pull_request`,
-            cut: false,
-            lines: 5,
-            isNew: false,
-          },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      title,
+      body: WORKFLOW,
+      options: [
+        { label: 'Keep', description: 'Stop flagging this exact content at this path' },
+        { label: 'Revert', description: 'Put back the committed file' },
+      ],
+      stray: {
+        root,
+        path: WORKFLOW,
+        diff: {
+          shown: 'text',
+          text: `--- a/${WORKFLOW}\n+++ b/${WORKFLOW}\n@@ -1 +1 @@\n-on: push\n+on: pull_request`,
+          cut: false,
+          lines: 5,
+          isNew: false,
         },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+      },
+    }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl('&kind=flag'));
@@ -635,66 +655,72 @@ async function seedOutOfMovesProject(request: APIRequestContext): Promise<string
     data: { title: OOM_TASK, acceptanceCriteria: ['it greets'], areas: ['greeting'] },
   });
   expect(task.ok()).toBe(true);
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-worktree-batches.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId: id,
-        worktreeRoot: E2E_DIR,
-        open: [
-          {
-            taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
-            title: OOM_BATCH,
-            state: 'DONE',
-            worktree: false,
-            branch: OOM_BRANCH,
-            baseSha,
-            repo: 'e2e/out-of-moves',
-          },
-        ],
-        shipped: [],
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-worktree-batches',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId: id,
+      worktreeRoot: E2E_DIR,
+      open: [
+        {
+          taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
+          title: OOM_BATCH,
+          state: 'DONE',
+          worktree: false,
+          branch: OOM_BRANCH,
+          baseSha,
+          repo: 'e2e/out-of-moves',
+        },
+      ],
+      shipped: [],
+    }),
   );
   return id;
 }
+
+let oomBatchId = '';
+
+const oomBatch = async (request: APIRequestContext) => {
+  const response = await request.get(`${daemonUrl}/projects/${oomProjectId}/batches`, {
+    headers: auth,
+    maxRetries: 2,
+  });
+  const found = Batches.parse(await response.json()).find((b) => b.title === OOM_BATCH);
+  if (!found) throw new Error(`no batch "${OOM_BATCH}"`);
+  return found;
+};
+const oomFixes = async (request: APIRequestContext) => {
+  const response = await request.get(`${daemonUrl}/projects/${oomProjectId}/tasks`, {
+    headers: auth,
+    maxRetries: 2,
+  });
+  return TaskRows.parse(await response.json()).filter((t) => t.title === OOM_FIX);
+};
+
+// The ship gate's out-of-moves flow runs in stages, each a test of its own in this serial file: two fix runs on
+// the fake adapter and three gate runs, which the engine does between one stage and the next.
+test('a ship gate out of moves: shipping the batch starts the gate', async ({ request }) => {
+  oomProjectId = await seedOutOfMovesProject(request);
+  ({ id: oomBatchId } = await oomBatch(request));
+  // The gate fails in the batch's own test: 10db files a fix task and the batch reopens. The fix runs,
+  // the gate fails the same way, and 10db stops with one card.
+  const shipped = await request.post(`${daemonUrl}/batches/${oomBatchId}/ship`, { headers: auth });
+  expect(shipped.ok()).toBe(true);
+});
+
+test('a ship gate out of moves: the fix runs, the gate fails the same way and the batch fails', async ({
+  request,
+}) => {
+  await expect
+    .poll(async () => (await oomBatch(request)).state, { timeout: 110_000 })
+    .toBe('FAILED');
+  expect(await oomFixes(request)).toHaveLength(1);
+});
 
 test('a ship gate out of moves asks Keep Trying, Change the Task or Give Up, and More files another fix', async ({
   page,
   request,
 }) => {
-  // Two fix runs on the fake adapter and three gate runs.
-  test.setTimeout(240_000);
-  oomProjectId = await seedOutOfMovesProject(request);
-  const batch = async () => {
-    const response = await request.get(`${daemonUrl}/projects/${oomProjectId}/batches`, {
-      headers: auth,
-      maxRetries: 2,
-    });
-    const found = Batches.parse(await response.json()).find((b) => b.title === OOM_BATCH);
-    if (!found) throw new Error(`no batch "${OOM_BATCH}"`);
-    return found;
-  };
-  const fixes = async () => {
-    const response = await request.get(`${daemonUrl}/projects/${oomProjectId}/tasks`, {
-      headers: auth,
-      maxRetries: 2,
-    });
-    return TaskRows.parse(await response.json()).filter((t) => t.title === OOM_FIX);
-  };
-  const { id: batchId } = await batch();
-  // The gate fails in the batch's own test: 10db files a fix task and the batch reopens. The fix runs,
-  // the gate fails the same way, and 10db stops with one card.
-  const shipped = await request.post(`${daemonUrl}/batches/${batchId}/ship`, { headers: auth });
-  expect(shipped.ok()).toBe(true);
-  await expect.poll(async () => (await batch()).state, { timeout: 180_000 }).toBe('FAILED');
-  expect(await fixes()).toHaveLength(1);
-
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/inbox?project=${oomProjectId}`);
   const row = rowsOf(page).filter({ hasText: OOM_CARD });
@@ -711,18 +737,23 @@ test('a ship gate out of moves asks Keep Trying, Change the Task or Give Up, and
   await page.getByRole('radio', { name: /Keep Trying/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   // The gate runs again and fails as before; with more allowed, a second fix task reopens the batch.
-  await expect.poll(fixes, { timeout: 60_000 }).toHaveLength(2);
+  await expect.poll(() => oomFixes(request), { timeout: 60_000 }).toHaveLength(2);
+});
 
+test('a ship gate out of moves: the second fix is cancelled and the batch abandoned', async ({
+  request,
+}) => {
   // The second fix would run and fail the gate again: it is cancelled and the batch abandoned.
-  for (const fix of await fixes()) {
+  for (const fix of await oomFixes(request)) {
     if (fix.workstreamId !== undefined)
       await request.post(`${daemonUrl}/workstreams/${fix.workstreamId}/cancel`, { headers: auth });
   }
   await expect
     .poll(
       async () =>
-        (await request.post(`${daemonUrl}/batches/${batchId}/abandon`, { headers: auth })).ok() ||
-        (await batch()).state === 'ABANDONED',
+        (
+          await request.post(`${daemonUrl}/batches/${oomBatchId}/abandon`, { headers: auth })
+        ).ok() || (await oomBatch(request)).state === 'ABANDONED',
       { timeout: 30_000 },
     )
     .toBe(true);
@@ -732,16 +763,10 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   page,
 }) => {
   const title = 'Greet in the e2e again';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-stall-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, title }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-stall-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, title }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
@@ -772,17 +797,7 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
 test('a gate that crashed in two runs is one card with both lines, its first answer is Run Gate Again, and answering closes it', async ({
   page,
 }) => {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-gate-crash-cause.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
-  );
+  runSeed('seed-gate-crash-cause', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ projectId }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
   const row = rowsOf(page).filter({
@@ -810,16 +825,10 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
 }) => {
   const title = 'Held on a blocked call';
   const dependentTitle = 'Waits behind the held call';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-held-run.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, title, dependentTitle }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-held-run',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, title, dependentTitle }),
   );
   // The Board shows the remembered project, else the first by name; other specs in the shard add projects.
   await selectProject(page, projectId);
@@ -871,61 +880,74 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
     .not.toMatch(/^(HELD|MISSING)$/);
 });
 
-test('a cancelled prerequisite puts its waiting task on one card, and Drop Dependency lets it go on', async ({
+let endedProject = '';
+const endedRuns = z.array(
+  z.looseObject({ id: z.string(), taskTitle: z.string(), state: z.string() }),
+);
+const endedCreate = async (
+  request: APIRequestContext,
+  title: string,
+  extra: Record<string, unknown>,
+): Promise<string> => {
+  const made = await request.post(`${daemonUrl}/projects/${endedProject}/tasks`, {
+    headers: auth,
+    data: { title, acceptanceCriteria: [`${title} is done`], areas: ['repo'], ...extra },
+  });
+  expect(made.ok()).toBe(true);
+  return z.looseObject({ id: z.string() }).parse(await made.json()).id;
+};
+const endedStart = async (request: APIRequestContext, id: string): Promise<void> => {
+  expect((await request.post(`${daemonUrl}/tasks/${id}/start`, { headers: auth })).ok()).toBe(true);
+};
+const endedRunOf = async (request: APIRequestContext, title: string, active: boolean) =>
+  endedRuns
+    .parse(
+      await (
+        await request.get(`${daemonUrl}/workstreams?active=${String(active)}`, {
+          headers: auth,
+          maxRetries: 2,
+        })
+      ).json(),
+    )
+    .find((run) => run.taskTitle === title);
+const endedOpenCards = async (request: APIRequestContext) => {
+  const response = await request.get(`${daemonUrl}/inbox?state=OPEN`, {
+    headers: auth,
+    maxRetries: 2,
+  });
+  return OpenCards.parse(await response.json()).filter((card) => card.projectId === endedProject);
+};
+
+// A cancelled prerequisite's flow runs in stages, each a test of its own in this serial file.
+test('a cancelled prerequisite: the task waiting on it starts, and the prerequisite is cancelled', async ({
   request,
 }) => {
-  test.setTimeout(180_000);
-  const endedProject = await createProject(request, 'e2e-ended-prerequisite');
-  const headers = auth;
-  const create = async (title: string, extra: Record<string, unknown>): Promise<string> => {
-    const made = await request.post(`${daemonUrl}/projects/${endedProject}/tasks`, {
-      headers,
-      data: { title, acceptanceCriteria: [`${title} is done`], areas: ['repo'], ...extra },
-    });
-    expect(made.ok()).toBe(true);
-    return z.looseObject({ id: z.string() }).parse(await made.json()).id;
-  };
-  const start = async (id: string): Promise<void> => {
-    expect((await request.post(`${daemonUrl}/tasks/${id}/start`, { headers })).ok()).toBe(true);
-  };
-  const runs = z.array(z.looseObject({ id: z.string(), taskTitle: z.string(), state: z.string() }));
-  const runOf = async (title: string, active: boolean) =>
-    runs
-      .parse(
-        await (
-          await request.get(`${daemonUrl}/workstreams?active=${String(active)}`, {
-            headers,
-            maxRetries: 2,
-          })
-        ).json(),
-      )
-      .find((run) => run.taskTitle === title);
-  const openCards = async () => {
-    const response = await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers, maxRetries: 2 });
-    return OpenCards.parse(await response.json()).filter((card) => card.projectId === endedProject);
-  };
-
-  const prerequisite = await create('Hold the cancelled prerequisite', {});
-  await create('Use the cancelled prerequisite', {
+  endedProject = await createProject(request, 'e2e-ended-prerequisite');
+  const prerequisite = await endedCreate(request, 'Hold the cancelled prerequisite', {});
+  await endedCreate(request, 'Use the cancelled prerequisite', {
     rigor: 'light',
     dependsOn: [prerequisite],
-  }).then(start);
-  await start(prerequisite);
+  }).then((id) => endedStart(request, id));
+  await endedStart(request, prerequisite);
   await expect
-    .poll(async () => (await runOf('Hold the cancelled prerequisite', true))?.id)
+    .poll(async () => (await endedRunOf(request, 'Hold the cancelled prerequisite', true))?.id)
     .toBeTruthy();
-  const held = await runOf('Hold the cancelled prerequisite', true);
+  const held = await endedRunOf(request, 'Hold the cancelled prerequisite', true);
   const cancelled = await request.post(`${daemonUrl}/workstreams/${held?.id ?? ''}/cancel`, {
-    headers,
+    headers: auth,
   });
   expect(cancelled.ok()).toBe(true);
+});
 
+test('a cancelled prerequisite puts its waiting task on one card, and Drop Dependency answers it', async ({
+  request,
+}) => {
   // The pass runs on the cancel: one card, not a Stuck card for the waiting task.
   let card: z.infer<typeof OpenCards>[number] | undefined;
   await expect
     .poll(
       async () => {
-        card = (await openCards()).find((c) =>
+        card = (await endedOpenCards(request)).find((c) =>
           c.title.endsWith('was cancelled; 1 task waits on it'),
         );
         return card?.title;
@@ -933,7 +955,7 @@ test('a cancelled prerequisite puts its waiting task on one card, and Drop Depen
       { timeout: 15_000 },
     )
     .toContain('Hold the cancelled prerequisite');
-  expect((await openCards()).filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+  expect((await endedOpenCards(request)).filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
   expect(card?.options.map((o) => o.label)).toEqual([
     'Retry Dependency',
     'Drop Dependency',
@@ -941,16 +963,23 @@ test('a cancelled prerequisite puts its waiting task on one card, and Drop Depen
   ]);
 
   const answered = await request.post(`${daemonUrl}/inbox/${card?.id ?? ''}/answer`, {
-    headers,
+    headers: auth,
     data: { choice: 'Drop Dependency', record: null },
   });
   expect(answered.ok()).toBe(true);
   await expect
-    .poll(async () => (await openCards()).some((c) => c.id === card?.id), { timeout: 15_000 })
+    .poll(async () => (await endedOpenCards(request)).some((c) => c.id === card?.id), {
+      timeout: 15_000,
+    })
     .toBe(false);
+});
+
+test('a cancelled prerequisite: with the dependency dropped, the waiting task goes on to done', async ({
+  request,
+}) => {
   await expect
-    .poll(async () => (await runOf('Use the cancelled prerequisite', false))?.state, {
-      timeout: 120_000,
+    .poll(async () => (await endedRunOf(request, 'Use the cancelled prerequisite', false))?.state, {
+      timeout: 100_000,
     })
     .toBe('DONE');
 });
@@ -961,16 +990,10 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
 }) => {
   const title = 'Greet in the e2e, waiting for a lane';
   const openBefore = await openTotal(request);
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-status-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, title }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-status-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, title }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
@@ -1018,22 +1041,16 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
       data: { title: HELD_TASK, acceptanceCriteria: ['it greets'], areas: ['greeting'] },
     });
     expect(task.ok()).toBe(true);
-    execFileSync(
-      'pnpm',
-      [
-        'exec',
-        'tsx',
-        'scripts/seed-held-look-card.ts',
-        resolve(E2E_DATA, '10db.sqlite'),
-        JSON.stringify({
-          projectId,
-          taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
-          batchTitle: 'Greet in the held e2e batch',
-          prUrl: HELD_PR,
-          watchpoint: { key: 'migrations', label: 'Migrations' },
-        }),
-      ],
-      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    runSeed(
+      'seed-held-look-card',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
+        batchTitle: 'Greet in the held e2e batch',
+        prUrl: HELD_PR,
+        watchpoint: { key: 'migrations', label: 'Migrations' },
+      }),
     );
     await page.goto(inboxUrl(''));
     const row = rowsOf(page).filter({ hasText: `Migrations: ${HELD_TASK}` });
@@ -1084,30 +1101,24 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
 test('a stop skipping card says what each command does and what to press, and Save Answers closes it', async ({
   page,
 }) => {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-precedent-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        kinds: [
-          {
-            programKey: 'make test-frontend-e2e',
-            calls: ['one', 'two', 'three'].map((n) => `make test-frontend-e2e SPEC=${n}`),
-            skipped: true,
-          },
-          {
-            programKey: 'docker cp',
-            calls: ['a', 'b', 'c'].map((n) => `docker cp ./${n}.sql dev-db-1:/tmp/${n}.sql`),
-            skipped: false,
-          },
-        ],
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-precedent-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      kinds: [
+        {
+          programKey: 'make test-frontend-e2e',
+          calls: ['one', 'two', 'three'].map((n) => `make test-frontend-e2e SPEC=${n}`),
+          skipped: true,
+        },
+        {
+          programKey: 'docker cp',
+          calls: ['a', 'b', 'c'].map((n) => `docker cp ./${n}.sql dev-db-1:/tmp/${n}.sql`),
+          skipped: false,
+        },
+      ],
+    }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
@@ -1151,16 +1162,10 @@ test('with Answer From Records on, a repeat question lands in Resolved naming th
     ],
   };
   const ask = (repeated: boolean): void => {
-    execFileSync(
-      'pnpm',
-      [
-        'exec',
-        'tsx',
-        'scripts/seed-question-card.ts',
-        resolve(E2E_DATA, '10db.sqlite'),
-        JSON.stringify({ ...question, repeated }),
-      ],
-      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    runSeed(
+      'seed-question-card',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ ...question, repeated }),
     );
   };
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -1221,33 +1226,6 @@ test('with Answer From Records on, a repeat question lands in Resolved naming th
     expect(off.ok()).toBe(true);
   }
 });
-
-const Shared = z.looseObject({ state: z.string() });
-
-/** Writes one open question card into the project, as a lane's `ask_human` would. */
-function seedQuestion(title: string): void {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        title,
-        body: 'Seeded for the phone check.',
-        options: [
-          { label: 'Yes', description: '' },
-          { label: 'No', description: '' },
-        ],
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
-  );
-}
-
-const DeviceIds = z.array(z.looseObject({ id: z.string() }));
 
 const Notices = z.looseObject({
   rows: z.array(z.looseObject({ line: z.string(), body: z.string() })),
@@ -1346,626 +1324,5 @@ test('principles that differ from agent-os are told once in Activity, with no ca
         data: { reason: 'The e2e flow is over.' },
       });
     }
-  }
-});
-
-/**
- * Turns sharing off and revokes every device. It runs in afterAll whatever the phone test did, so a failure
- * halfway never leaves the share listener on for the specs after it; it tolerates a reply that isn't what it
- * expects, so the cleanup never hides the failure that came first.
- */
-async function stopSharing(request: APIRequestContext): Promise<void> {
-  const list = await request.get(`${daemonUrl}/devices`, { headers: auth, maxRetries: 2 });
-  const devices = DeviceIds.safeParse(list.ok() ? await list.json().catch(() => null) : null);
-  for (const device of devices.success ? devices.data : []) {
-    await request.delete(`${daemonUrl}/devices/${device.id}`, { headers: auth });
-  }
-  await request.put(`${daemonUrl}/sharing`, { headers: auth, data: { enabled: false } });
-}
-
-test("a card is answered from a phone paired from the bar's Remote access card", async ({
-  page,
-  request,
-  baseURL,
-}, testInfo) => {
-  // Measured on a busy Mac: 168 s with the phone, the laptop's window and its host-only answers, and about 25 s
-  // more for the screen the window draws; the default 120 s scaled by that.
-  test.setTimeout(270_000);
-  const fqdn = 'mac.e2e.ts.net';
-  const title = 'Ship the phone Inbox?';
-  // Left open: the Mac's page shows it once it has loaded, which is when "the answered card is gone" means something.
-  const stays = 'Hold the phone card for later?';
-  seedQuestion(title);
-  seedQuestion(stays);
-
-  let standIn: TlsStandIn | undefined;
-  let laptopStandIn: TlsStandIn | undefined;
-  let browser: Browser | undefined;
-  let laptopBrowser: Browser | undefined;
-  try {
-    // Sharing on, as the Remote Access page does: the name's certificate asked for, then Share.
-    const sharePort = await freeLoopbackPort();
-    expect((await request.post(`${daemonUrl}/sharing/certificate`, { headers: auth })).ok()).toBe(
-      true,
-    );
-    const shared = await request.put(`${daemonUrl}/sharing`, {
-      headers: auth,
-      data: { enabled: true, port: sharePort },
-    });
-    expect(shared.ok()).toBe(true);
-    await expect
-      .poll(
-        async () =>
-          Shared.parse(
-            await (
-              await request.get(`${daemonUrl}/sharing`, { headers: auth, maxRetries: 2 })
-            ).json(),
-          ).state,
-      )
-      .toBe('ready');
-    standIn = await startTlsStandIn({ fqdn, sharePort, login: 'e2e@example.com' });
-    browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${fqdn} 127.0.0.1`] });
-
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await toolsAreInstalled(page);
-    // Pairing starts from the bar's Remote access card, which says what a paired phone can do.
-    await page.goto(inboxUrl(''));
-    await page.getByRole('button', { name: 'Remote access: on' }).click();
-    const remoteCard = page.getByRole('group', { name: 'Remote access' });
-    await expect(remoteCard.getByText(/answer the Inbox/)).toBeVisible();
-    await remoteCard.getByRole('button', { name: /^Pair (a|another) phone$/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Pair a Device' });
-    // The pointer moves onto the dialog, as a person's does to read the code: the card closes, the dialog stays.
-    await dialog.hover();
-    await expect(remoteCard).toBeHidden();
-    const label = await dialog.getByLabel(/^Pairing code /).getAttribute('aria-label');
-    const code = (label ?? '').replace(/^Pairing code /, '').replace(' ', '');
-    expect(code).toMatch(/^[0-9A-Z]{8}$/);
-
-    const phone = await browser.newContext({
-      viewport: { width: 412, height: 915 },
-      isMobile: true,
-      hasTouch: true,
-      ignoreHTTPSErrors: true,
-      colorScheme: 'dark',
-      reducedMotion: 'reduce',
-      // The test says nothing about the worker, and one would cache the page between steps.
-      serviceWorkers: 'block',
-    });
-    phone.setDefaultTimeout(20_000);
-    // The runner traces this context too (`trace: retain-on-failure`), so a failure keeps the phone's trace.
-    const mobile = await phone.newPage();
-    await mobile.goto(`https://${fqdn}:${String(standIn.port)}/app/pair#code=${code}`);
-    await expect(mobile.getByRole('heading', { name: /^Paired with/ })).toBeVisible();
-    // Notifications come first once paired; with the worker blocked here, the page says why it can't offer them.
-    await expect(mobile.getByText(/This browser can’t show notifications here/)).toBeVisible();
-    // The dialog on the Mac says who paired, then closes, and the card lists the phone.
-    await expect(dialog).toBeHidden();
-    await page.getByRole('button', { name: 'Remote access: on' }).click();
-    await expect(remoteCard.getByLabel('Paired devices')).toBeVisible();
-    await page.keyboard.press('Escape');
-    const openCards = OpenCards.parse(
-      await (
-        await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth, maxRetries: 2 })
-      ).json(),
-    );
-    const answeredId = z.string().parse(openCards.find((card) => card.title === title)?.id);
-    const currentId = z.string().parse(openCards.find((card) => card.title === stays)?.id);
-    const installNotificationStandIn = ({
-      answered,
-      current,
-    }: {
-      answered: string;
-      current: string;
-    }): void => {
-      const closed: string[] = [];
-      const notifications = [answered, current].map((id) => ({
-        tag: id,
-        data: { id },
-        close: () => closed.push(id),
-      }));
-      const getNotifications = () =>
-        Promise.resolve(notifications.filter((entry) => !closed.includes(entry.tag)));
-      Object.defineProperty(navigator, 'serviceWorker', {
-        configurable: true,
-        value: {
-          getRegistration: () => Promise.resolve({ getNotifications }),
-          register: () => Promise.resolve({ getNotifications }),
-          addEventListener: () => undefined,
-          removeEventListener: () => undefined,
-        },
-      });
-      Object.defineProperty(window, '__tendbNotificationTest', {
-        configurable: true,
-        value: { closed },
-      });
-    };
-    const notificationIds = { answered: answeredId, current: currentId };
-    await phone.addInitScript(installNotificationStandIn, notificationIds);
-    await mobile.evaluate(installNotificationStandIn, notificationIds);
-    await mobile.getByRole('link', { name: 'Open Inbox' }).click();
-    // The row in the list sheet, not the card's own title, which may already be drawn under the sheet.
-    await mobile.getByRole('listbox', { name: 'Inbox' }).getByText(title).click();
-    await mobile.getByRole('radio', { name: /Yes/ }).click();
-    await mobile.getByRole('button', { name: /^Send Answer/ }).click();
-    await expect(mobile.getByText(title)).toHaveCount(0);
-    await expect
-      .poll(
-        async () =>
-          z.object({ closed: z.array(z.string()) }).parse(
-            JSON.parse(
-              await mobile.evaluate(() => {
-                const value: unknown = Reflect.get(window, '__tendbNotificationTest');
-                return JSON.stringify(value);
-              }),
-            ),
-          ).closed,
-      )
-      .toEqual([answeredId]);
-    // An old tap should explain the answer, even with a different question still open.
-    const cardUrl = (id: string) => new URL(`/app/inbox/${id}`, mobile.url()).href;
-    await mobile.goto(cardUrl(answeredId));
-    await expect(mobile.getByText('Already resolved')).toBeVisible();
-    await expect(mobile.getByText(title).first()).toBeVisible();
-    await expect(mobile.getByRole('button', { name: /^Send Answer/ })).toHaveCount(0);
-    await mobile.goto(cardUrl(currentId));
-    await expect(mobile.getByText(stays).first()).toBeVisible();
-    await expect(mobile.getByRole('button', { name: /^Send Answer/ })).toBeVisible();
-    // The Mac sees the same: once its list has loaded (the card left open is in it), the answered card is not.
-    await page.goto(inboxUrl('&kind=question'));
-    await expect(page.getByText(stays).first()).toBeVisible();
-    await expect(page.getByText(title)).toHaveCount(0);
-
-    // Another Mac's window adds this one as its host, in its own Chromium with the shell's host commands answered
-    // from here. It types this Mac's name on 4319, which the resolver rule sends to a stand-in carrying the app's
-    // origin, so nothing needs to bind 4319.
-    const appOrigin = new URL(baseURL ?? '').origin;
-    laptopStandIn = await startTlsStandIn({
-      fqdn,
-      sharePort,
-      login: 'e2e@example.com',
-      windowOrigin: appOrigin,
-    });
-    laptopBrowser = await chromium.launch({
-      args: [`--host-resolver-rules=MAP ${fqdn}:4319 127.0.0.1:${String(laptopStandIn.port)}`],
-    });
-    const laptopContext = await laptopBrowser.newContext({
-      baseURL: appOrigin,
-      viewport: { width: 1280, height: 900 },
-      ignoreHTTPSErrors: true,
-      colorScheme: 'dark',
-      reducedMotion: 'reduce',
-    });
-    laptopContext.setDefaultTimeout(20_000);
-    const laptop = await laptopContext.newPage();
-    // Installed before the window loads, so Retry's check below can pause the window's own retries.
-    await laptop.clock.install();
-    const shell = await fakeTauriShell(laptop, { url: daemonUrl, token: E2E_TOKEN });
-    // One daemon plays both Macs: the laptop's own reads under its own name, or Add Host refuses it as this Mac.
-    await laptop.route(`${daemonUrl}/sharing`, async (route) => {
-      const response = await route.fetch({ maxRetries: 2 });
-      const body = z.looseObject({}).parse(await response.json());
-      await route.fulfill({ response, json: { ...body, fqdn: 'laptop.e2e.ts.net' } });
-    });
-    // Every request and socket the window opens, with the load it came from.
-    const seen: { readonly url: string; readonly load: number }[] = [];
-    let loads = 0;
-    laptop.on('framenavigated', (frame) => {
-      if (frame === laptop.mainFrame()) loads += 1;
-    });
-    laptop.on('request', (sent) => seen.push({ url: sent.url(), load: loads }));
-    laptop.on('websocket', (socket) => seen.push({ url: socket.url(), load: loads }));
-    const hostUrl = `https://${fqdn}:4319`;
-    const daemonHost = new URL(daemonUrl).host;
-    const onThisMac = (url: string) => new URL(url).host === daemonHost;
-    const onHost = (url: string) => new URL(url).host === `${fqdn}:4319`;
-
-    const deviceIds = async () =>
-      DeviceIds.parse(
-        await (await request.get(`${daemonUrl}/devices`, { headers: auth, maxRetries: 2 })).json(),
-      ).map((device) => device.id);
-    const devicesBefore = await deviceIds();
-
-    // This Mac makes a code; the window, on its own Mac, opens Add Host in Settings › Host.
-    await page.goto('/settings/devices');
-    await page.getByRole('button', { name: 'Pair a Device' }).click();
-    const pairDialog = page.getByRole('dialog', { name: 'Pair a Device' });
-    const hostCode = (
-      (await pairDialog.getByLabel(/^Pairing code /).getAttribute('aria-label')) ?? ''
-    )
-      .replace(/^Pairing code /, '')
-      .replace(' ', '');
-    expect(hostCode).toMatch(/^[0-9A-Z]{8}$/);
-    await laptop.goto('/settings/host');
-    await laptop.getByRole('button', { name: 'Add Host' }).click();
-    const addHost = laptop.getByRole('dialog', { name: 'Add Host' });
-    // A click before the window has counted this Mac's running tasks, or with tasks running, asks first.
-    const leaveThisMac = laptop.getByRole('dialog', { name: 'Leave This Mac?' });
-    await expect(addHost.or(leaveThisMac)).toBeVisible();
-    if (await leaveThisMac.isVisible()) {
-      await leaveThisMac.getByRole('button', { name: 'Stop and Add Host' }).click();
-    }
-    await addHost.getByLabel('Host Name').fill(fqdn);
-    expect(seen.some((sent) => onThisMac(sent.url))).toBe(true);
-    expect(seen.filter((sent) => onHost(sent.url))).toEqual([]);
-    // A wrong code keeps the form, says why and saves nothing.
-    await addHost.getByLabel('Code').fill(hostCode === '00000000' ? '11111111' : '00000000');
-    await addHost.getByRole('button', { name: 'Add Host' }).click();
-    await expect(
-      addHost.getByText(`That code didn't work. Make a new one on ${fqdn}.`),
-    ).toBeVisible();
-    expect(shell.state().hosts).toEqual([]);
-    // The right one saves the host and reloads onto it.
-    const loadsBeforePairing = loads;
-    await addHost.getByLabel('Code').fill(hostCode);
-    await addHost.getByRole('button', { name: 'Add Host' }).click();
-    await expect.poll(() => shell.state().selected).toBe(hostUrl);
-    await expect.poll(() => loads).toBeGreaterThan(loadsBeforePairing);
-    await expect(laptop.getByRole('heading', { name: 'Host', exact: true })).toBeVisible();
-    await laptop.goto(inboxUrl('&kind=question'));
-    await expect(laptop.getByText(stays).first()).toBeVisible();
-    // Since the reload, every API request and the stream go to the host, and none to this Mac's own daemon.
-    const sinceHost = () => seen.filter((sent) => sent.load > loadsBeforePairing);
-    await expect
-      .poll(() => sinceHost().some((sent) => sent.url.startsWith(`wss://${fqdn}:4319/events`)))
-      .toBe(true);
-    expect(sinceHost().some((sent) => sent.url.startsWith(`${hostUrl}/inbox`))).toBe(true);
-    expect(sinceHost().filter((sent) => onThisMac(sent.url))).toEqual([]);
-    // The token stays in the shell's keeping and the page's memory: never in an address or the page's storage.
-    expect(seen.filter((sent) => sent.url.includes('tdb_'))).toEqual([]);
-    const stored = await laptop.evaluate(() =>
-      [localStorage, sessionStorage]
-        .flatMap((storage) =>
-          Array.from({ length: storage.length }, (_, index) => {
-            const key = storage.key(index) ?? '';
-            return `${key}=${storage.getItem(key) ?? ''}`;
-          }),
-        )
-        .join('\n'),
-    );
-    expect(stored).not.toContain('tdb_');
-    // Shown to the builder with the pull request, not asserted on.
-    const shot = async (name: string) => {
-      const path = testInfo.outputPath(`${name}.png`);
-      await laptop.screenshot({ path });
-      await testInfo.attach(name, { path, contentType: 'image/png' });
-    };
-
-    // The rail names the host, and its switcher lists This Mac, the host and Add Host.
-    const rail = laptop.getByRole('navigation', { name: 'Sections', exact: true });
-    await rail.getByRole('button', { name: 'Host: mac' }).click();
-    const menu = laptop.getByRole('menu');
-    await expect(menu.getByRole('menuitem', { name: 'This Mac' })).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: 'mac', exact: true })).toBeVisible();
-    await shot('switcher');
-    await menu.getByRole('menuitem', { name: 'Add Host' }).click();
-    await expect(laptop.getByRole('dialog', { name: 'Add Host' })).toBeVisible();
-    await shot('add-host-from-switcher');
-    await laptop.keyboard.press('Escape');
-    await laptop.goto('/settings/host');
-    await expect(laptop.getByText('Connected to mac')).toBeVisible();
-    await shot('settings-host');
-    // A host whose 10db speaks a newer protocol says this app is the older side.
-    const health = z
-      .looseObject({ protocolVersion: z.number() })
-      .parse(
-        await (await request.get(`${daemonUrl}/health`, { headers: auth, maxRetries: 2 })).json(),
-      );
-    const newer = { ...health, protocolVersion: health.protocolVersion + 1 };
-    await laptop.route(`${hostUrl}/health`, (route) =>
-      route.request().method() === 'GET'
-        ? route.fulfill({
-            json: newer,
-            headers: {
-              'access-control-allow-origin': appOrigin,
-              'content-type': 'application/json',
-            },
-          })
-        : route.continue(),
-    );
-    await laptop.reload();
-    await expect(laptop.getByText("This app is older than mac's 10db.")).toBeVisible();
-    // It says how to update: the command to copy, and Use This Mac, whose daemon fetches the update itself.
-    await expect(laptop.getByText('make install-app', { exact: true })).toBeVisible();
-    await expect(laptop.getByRole('button', { name: 'Copy Command' })).toBeVisible();
-    await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
-    await shot('version-mismatch');
-    await laptop.unroute(`${hostUrl}/health`);
-
-    // The switcher's This Mac reloads onto this Mac's own daemon: the rail no longer names the host, and from
-    // then on no request goes to it.
-    await laptop.goto(inboxUrl('&kind=question'));
-    await rail.getByRole('button', { name: 'Host: mac' }).click();
-    const loadsBeforeThisMac = loads;
-    await menu.getByRole('menuitem', { name: 'This Mac' }).click();
-    await expect.poll(() => shell.state().selected).toBeNull();
-    await expect.poll(() => loads).toBeGreaterThan(loadsBeforeThisMac);
-    await expect(laptop.getByText(stays).first()).toBeVisible();
-    await expect(rail.getByRole('button', { name: 'Host: This Mac' })).toBeVisible();
-    await expect(laptop.getByText('mac', { exact: true })).toHaveCount(0);
-    const sinceThisMac = () => seen.filter((sent) => sent.load > loadsBeforeThisMac);
-    expect(sinceThisMac().some((sent) => sent.url.startsWith(`${daemonUrl}/inbox`))).toBe(true);
-
-    // With the stand-in closed, a load onto the host says it is unreachable, never "Starting 10db…".
-    const standInPort = laptopStandIn.port;
-    await laptopStandIn.close();
-    laptopStandIn = undefined;
-    expect(sinceThisMac().filter((sent) => onHost(sent.url))).toEqual([]);
-    // Add Host for the paired host's name shows it, asking for no code, so the host keeps one device for this Mac.
-    await rail.getByRole('button', { name: 'Host: This Mac' }).click();
-    await menu.getByRole('menuitem', { name: 'Add Host' }).click();
-    await expect(addHost.or(leaveThisMac)).toBeVisible();
-    if (await leaveThisMac.isVisible()) {
-      await leaveThisMac.getByRole('button', { name: 'Stop and Add Host' }).click();
-    }
-    await addHost.getByLabel('Host Name').fill(fqdn);
-    await expect(addHost.getByText('Already paired with mac')).toBeVisible();
-    await expect(addHost.getByLabel('Code')).toHaveCount(0);
-    await addHost.getByRole('button', { name: 'Show mac' }).click();
-    await expect(laptop.getByRole('heading', { name: 'mac is unreachable' })).toBeVisible();
-    await expect(laptop.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
-    await expect(laptop.getByText('Starting 10db…')).toHaveCount(0);
-    await shot('host-unreachable');
-    // Back on the same port, Retry reaches the host again. The window also retries every second by itself, and
-    // a try already in flight (from the pause's jump, or a focus wake) can reach the host after it is back and
-    // connect the window, which takes the Retry button away before the click lands. So the host's /health is
-    // refused until the page itself has seen the click, which a flag set in the click's capture phase says: a
-    // try can't pass in the gap between the test saying the host is back and the click arriving. The route is
-    // in place before the clock pauses, so the try the pause's jump fires is refused too, and the clock stays
-    // paused until Retry's try has reached the host. The jump leaves room for the round trip: a pause at a time already past throws.
-    const retryClicked = await laptop.evaluateHandle(() => {
-      const flag = { value: false };
-      document.addEventListener(
-        'click',
-        () => {
-          flag.value = true;
-        },
-        { capture: true, once: true },
-      );
-      return flag;
-    });
-    let reachedHost = false;
-    await laptop.route(`${hostUrl}/health`, async (route) => {
-      if (!(await retryClicked.evaluate((flag) => flag.value)))
-        return route.abort('connectionrefused');
-      reachedHost = true;
-      return route.continue();
-    });
-    await laptop.clock.pauseAt(await laptop.evaluate(() => Date.now() + 500));
-    laptopStandIn = await startTlsStandIn({
-      fqdn,
-      sharePort,
-      login: 'e2e@example.com',
-      windowOrigin: appOrigin,
-      port: standInPort,
-    });
-    await laptop.getByRole('button', { name: 'Retry' }).click();
-    // The clock is still paused, so a /health that reached the host can only be Retry's own try. Query results
-    // reach React through a timer the paused clock holds, so the rail is read only after the clock resumes.
-    await expect.poll(() => reachedHost).toBe(true);
-    await laptop.clock.resume();
-    await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
-    // A host that went away and came back (as it does for an update) is the same paired host: no code was asked.
-    await expect(laptop.getByRole('heading', { name: /^Pair Again with / })).toHaveCount(0);
-    expect(shell.state().selected).toBe(hostUrl);
-    expect(shell.state().hosts).toHaveLength(1);
-    await laptop.unroute(`${hostUrl}/health`);
-
-    // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder
-    // panel, which would pick a path on this laptop: the path is typed, and the host's daemon inspects it.
-    await laptop.getByRole('button', { name: /^Project: / }).click();
-    await laptop.getByRole('button', { name: 'New Project' }).click();
-    const newProject = laptop.getByRole('dialog', { name: 'New Project' });
-    const folderPath = newProject.getByRole('textbox', { name: 'Folder path' });
-    await expect(newProject.getByText('A path on mac')).toBeVisible();
-    // The modal's focus trap moves focus from a timer after it opens; a fill and Enter that land first would
-    // have their focus taken, and Enter would press the close button instead.
-    await expect(folderPath).toBeFocused();
-    await folderPath.fill(join(E2E_DIR, 'no-such-checkout'));
-    await folderPath.press('Enter');
-    await expect(newProject.getByText('Nothing is at this path.')).toBeVisible();
-    expect(seen.some((sent) => sent.url.startsWith(`${hostUrl}/folders/inspect`))).toBe(true);
-    await shot('remote-new-project');
-    await laptop.keyboard.press('Escape');
-    // A chat's menu offers only Copy Command, run in a terminal on the host: no app opens on its screen.
-    const created = await request.post(`${daemonUrl}/chats`, {
-      headers: auth,
-      data: { projectId, model: null, tabPosition: 0 },
-    });
-    expect(created.ok()).toBe(true);
-    const chatId = z.looseObject({ id: z.string() }).parse(await created.json()).id;
-    await laptop.goto(`/sessions?chat=${chatId}`);
-    await laptop.getByRole('option', { selected: true }).click({ button: 'right' });
-    await expect(menu.getByRole('menuitem', { name: 'Copy Command' })).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: 'Open in Terminal' })).toHaveCount(0);
-    await menu.getByRole('menuitem', { name: 'Copy Command' }).click();
-    const copying = laptop.getByRole('dialog', { name: 'Copy Command' });
-    await expect(copying.getByText('Run it in a terminal on mac.')).toBeVisible();
-    await shot('remote-copy-command');
-    await laptop.keyboard.press('Escape');
-    expect(
-      (await request.post(`${daemonUrl}/chats/${chatId}/archive`, { headers: auth })).ok(),
-    ).toBe(true);
-    // Remote Access is the host's own: one line, and no switch that would cut this window off.
-    await laptop.goto('/settings/remote-access');
-    await expect(laptop.getByText(/^Remote Access is set on mac itself/)).toBeVisible();
-    await shot('remote-access-on-host');
-    await laptop.goto('/settings/capacity');
-    await expect(laptop.getByText('Tasks at Once on mac').first()).toBeVisible();
-    await shot('remote-capacity');
-
-    // A sign-in started here runs on the host, so its drawer says where to finish it and nothing opens on this Mac.
-    const claudeId = await createAccount(
-      request,
-      AccountKind.ClaudeSubscription,
-      REMOTE_ACCOUNTS.claude,
-    );
-    await createAccount(request, AccountKind.CodexSignin, REMOTE_ACCOUNTS.codex);
-    await laptop.goto('/settings/accounts');
-    const accounts = laptop.getByRole('table', { name: 'Accounts' });
-    const nothingOpened = async () => {
-      // Read before any navigation, which starts the record again.
-      const calls = await laptop.evaluate(
-        () => (window as unknown as { tauriCalls: TauriCall[] }).tauriCalls,
-      );
-      expect(calls.length).toBeGreaterThan(0);
-      expect(calls.filter((call) => call.cmd === 'plugin:opener|open_url')).toEqual([]);
-      expect(laptopContext.pages()).toHaveLength(1);
-    };
-    await accounts.getByRole('button', { name: `Open ${REMOTE_ACCOUNTS.claude}` }).click();
-    const claude = laptop.getByRole('dialog', { name: REMOTE_ACCOUNTS.claude });
-    await expect(
-      claude.getByText('This opens a browser on mac. Finish it there (Screen Sharing).'),
-    ).toBeVisible();
-    await claude.getByRole('button', { name: 'Connect', exact: true }).click();
-    const claudeWaits = claude.getByText(/^Waiting for you to sign in on mac\./);
-    await expect(claudeWaits).toBeVisible();
-    await nothingOpened();
-    await shot('remote-claude-sign-in');
-    // It ends on the host, and the open drawer hears of it with no reload.
-    const loadsBeforeEnd = loads;
-    expect(
-      (await request.delete(`${daemonUrl}/accounts/${claudeId}/connect`, { headers: auth })).ok(),
-    ).toBe(true);
-    await expect(claudeWaits).toBeHidden();
-    await claude.getByRole('button', { name: 'Check Sign-In' }).click();
-    await claude.getByRole('button', { name: 'Confirm' }).click();
-    await expect(claude).toHaveAccessibleName(`${REMOTE_ACCOUNTS.claude} · builder@example.com`);
-    await claude.getByRole('button', { name: 'Close' }).click();
-    await expect(
-      accounts.getByRole('row', { name: new RegExp(REMOTE_ACCOUNTS.claude) }).getByText('Ready'),
-    ).toBeVisible();
-    expect(loads).toBe(loadsBeforeEnd);
-    // A ChatGPT plan's page calls back to a port on the host: the drawer gives the forward and the link to copy.
-    await accounts.getByRole('button', { name: `Open ${REMOTE_ACCOUNTS.codex}` }).click();
-    const codex = laptop.getByRole('dialog', { name: REMOTE_ACCOUNTS.codex });
-    await expect(codex.getByText('Sign in on mac', { exact: true })).toBeVisible();
-    await expect(codex.getByText(`ssh -N -L 1455:localhost:1455 ${fqdn}`)).toBeVisible();
-    await codex.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(codex.getByRole('button', { name: 'Copy Sign-In Link' })).toBeVisible();
-    await nothingOpened();
-    await shot('remote-chatgpt-sign-in');
-    await codex.getByRole('button', { name: 'Cancel' }).click();
-    await expect(codex.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
-    await codex.getByRole('button', { name: 'Close' }).click();
-    await expect(codex).toBeHidden();
-    // A key is typed here and kept there. Saving one would write the login Keychain, so its request is dropped.
-    await laptop.route(/\/accounts\/[^/]+\/secret$/, (route) => route.abort());
-    await laptop.getByRole('button', { name: 'Add Account' }).click();
-    const addForm = laptop.getByRole('dialog', { name: 'Add Account' });
-    await addForm.getByLabel('Kind').click();
-    await laptop.getByRole('option', { name: 'Anthropic API key' }).click();
-    await addForm.getByRole('textbox', { name: 'Label' }).fill(REMOTE_ACCOUNTS.keyed);
-    await addForm.getByRole('textbox', { name: 'Monthly Cap (USD)' }).fill('50');
-    await addForm.getByRole('button', { name: 'Create' }).click();
-    await expect(addForm).toBeHidden();
-    const keyed = laptop.getByRole('dialog', { name: REMOTE_ACCOUNTS.keyed });
-    await expect(keyed.getByText("Kept in mac's login Keychain. Never shown again.")).toBeVisible();
-    await shot('remote-keyed-account');
-    await keyed.getByLabel('API key', { exact: true }).fill('not-a-key');
-    await keyed.getByRole('button', { name: 'Save Secret' }).click();
-    await expect(keyed.getByRole('alert')).toContainText("Couldn't reach the daemon");
-    const secretsSent = seen.filter((sent) => sent.url.endsWith('/secret'));
-    expect(secretsSent.length).toBeGreaterThan(0);
-    expect(secretsSent.filter((sent) => !sent.url.startsWith(`${hostUrl}/accounts/`))).toEqual([]);
-    await laptop.unroute(/\/accounts\/[^/]+\/secret$/);
-
-    // A Plan chat on the host sees a screen the window draws. This Mac's own page goes away, as it would take
-    // the request; the window's frame opens at the host's address with no token and reads over the window's.
-    await page.goto('about:blank');
-    await openNewPlan(laptop);
-    const loadsBeforeScreen = loads;
-    await laptop.getByRole('textbox', { name: 'Message' }).fill('Please see the board at 900');
-    await laptop.keyboard.press('ControlOrMeta+Enter');
-    const caption = 'I saw the board: 1 picture.';
-    // A refusal fails with its reason, not as a timeout: the daemon answers within 20 s either way.
-    const reply = laptop
-      .getByText(caption, { exact: true })
-      .or(laptop.getByText(/^I could not see it:/));
-    await expect(reply).toBeVisible({ timeout: 30_000 });
-    await expect(reply).toHaveText(caption, { timeout: 1_000 });
-    await expect(laptop.getByRole('img', { name: /The Board at 900×900/ })).toBeVisible();
-    const frames = seen.filter(
-      (sent) => sent.load >= loadsBeforeScreen && sent.url.includes('render=window'),
-    );
-    expect(frames.length).toBeGreaterThan(0);
-    expect(frames.filter((sent) => !sent.url.includes(encodeURIComponent(hostUrl)))).toEqual([]);
-    expect(seen.filter((sent) => sent.url.includes('tdb_'))).toEqual([]);
-    await shot('see-screen-from-window');
-    // Out of sight, the window refuses in its own words; the daemon's 20 s limit would give others. Headless
-    // Chromium never hides a page, so the page is told it is hidden.
-    await laptop.evaluate(() => {
-      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    await laptop.getByRole('textbox', { name: 'Message' }).fill('Please see the board at 900');
-    await laptop.keyboard.press('ControlOrMeta+Enter');
-    const refusal = laptop.getByText(/^I could not see it:/);
-    await expect(refusal).toBeVisible({ timeout: 30_000 });
-    await expect(refusal).toHaveText(
-      /^I could not see it: 10db's window is hidden, closed or minimised/,
-      { timeout: 1_000 },
-    );
-    await laptop.evaluate(() => {
-      Reflect.deleteProperty(document, 'visibilityState');
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    // Later specs open Sessions on its first session, so the chat this one made is archived.
-    const chats = z
-      .array(z.looseObject({ id: z.string(), projectId: z.string() }))
-      .parse(
-        await (
-          await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })
-        ).json(),
-      );
-    for (const chat of chats.filter((c) => c.projectId === projectId))
-      await request.post(`${daemonUrl}/chats/${chat.id}/archive`, { headers: auth });
-    await page.goto('/settings/devices');
-
-    // This Mac lists the window's Mac, and revoking it brings up Pair Again there, keeping the host's entry and its
-    // Keychain item: a 401 may come from another 10db at the host's address. One device was added, so showing the
-    // host through Add Host paired nothing again. The phone's Chromium reads as a Mac too, and both are named
-    // "Mac", so its row is found by the device it added.
-    await expect(pairDialog).toBeHidden();
-    const devicesAfter = await deviceIds();
-    const added = devicesAfter.filter((id) => !devicesBefore.includes(id));
-    expect(added).toHaveLength(1);
-    const macRow = page.locator('tbody tr').nth(devicesAfter.indexOf(added[0] ?? ''));
-    await expect(macRow).toContainText('macOS');
-    await macRow.getByRole('button', { name: /^Revoke / }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
-    await expect(laptop.getByRole('heading', { name: /^Pair Again with / })).toBeVisible();
-    await expect(laptop.getByLabel('Code')).toBeVisible();
-    await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
-    await expect(laptop.getByText(/^mac didn't accept this Mac's key\./)).toBeVisible();
-    expect(shell.state()).toMatchObject({
-      selected: hostUrl,
-      paired: [hostUrl],
-      rejected: [hostUrl],
-    });
-    expect(shell.state().hosts.map((host) => host.url)).toEqual([hostUrl]);
-    await shot('pair-again-rejected');
-    // Remove drops the host and its key and goes back to This Mac.
-    await laptop.getByRole('button', { name: 'Remove mac' }).click();
-    await expect.poll(() => shell.state().selected).toBeNull();
-    expect(shell.state()).toMatchObject({ hosts: [], paired: [], rejected: [] });
-    await expect(rail).toBeVisible();
-    // The rail always names the shown Mac, so with the host gone it names This Mac.
-    await expect(rail.getByRole('button', { name: /^Host: / })).toHaveCount(1);
-    await expect(rail.getByRole('button', { name: 'Host: This Mac' })).toBeVisible();
-
-    // The Mac goes out of the phone's reach: once it has failed for 10 s, the phone says so and what to check.
-    await standIn.close();
-    standIn = undefined;
-    await expect(mobile.getByText("Can't reach your Mac")).toBeVisible({ timeout: 30_000 });
-  } finally {
-    // A failure here must not hide the test's own, nor keep the browsers open.
-    await archiveRemoteAccounts(request).catch(() => undefined);
-    await laptopBrowser?.close();
-    await laptopStandIn?.close();
-    await browser?.close();
-    await standIn?.close();
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
   }
 });

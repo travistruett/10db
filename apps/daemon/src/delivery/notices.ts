@@ -698,13 +698,19 @@ export const ciNotices = {
   },
   /**
    * 10db stopped fixing the pull request's failing checks after `fixes` fixes, and raises its
-   * out-of-moves card `afterMinutes` later unless the checks pass or run again first.
+   * out-of-moves card `afterMinutes` later unless the checks pass or run again first. `baseBrought`:
+   * 10db had merged the base into the branch, and the checks still fail on the result.
    */
-  outOfMovesPending: (batch: BatchDto, fixes: number, afterMinutes: number): Notice => ({
+  outOfMovesPending: (
+    batch: BatchDto,
+    fixes: number,
+    afterMinutes: number,
+    baseBrought = false,
+  ): Notice => ({
     key: NOTICE_KEY.ciOutOfMoves,
     tone: 'warning',
     line: `CI still fails after ${String(fixes)} ${fixes === 1 ? 'fix' : 'fixes'}; 10db asks you in ${String(afterMinutes)} minutes`,
-    body: `10db made ${String(fixes)} ${fixes === 1 ? 'fix' : 'fixes'} for ${batch.prUrl ?? 'the pull request'} and its required checks still fail, so it starts no more. In ${String(afterMinutes)} minutes it asks you whether to keep trying, change the task, or give up and close the pull request. If the checks pass or run again before then (a rerun, or a commit someone pushed), it asks nothing.`,
+    body: `10db made ${String(fixes)} ${fixes === 1 ? 'fix' : 'fixes'} for ${batch.prUrl ?? 'the pull request'} and its required checks still fail${baseBrought ? ` even with ${batch.baseBranch} merged into the branch` : ''}, so it starts no more. In ${String(afterMinutes)} minutes it asks you whether to keep trying, change the task, or give up and close the pull request. If the checks pass or run again before then (a rerun, or a commit someone pushed), it asks nothing.`,
   }),
 };
 

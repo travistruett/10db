@@ -1828,6 +1828,10 @@ export function createServices(deps: {
       allowHostsForBuilder(deps.state, projectId, body.hosts);
       return deps.onboarding.retry(projectId);
     },
+    keepOnboardingHosts: (projectId) => {
+      getProject(db, projectId);
+      return deps.onboarding.keepJudgedHosts(projectId);
+    },
     notNowOnboarding: (projectId) => {
       getProject(db, projectId);
       deps.onboarding.notNow(projectId);
@@ -1996,12 +2000,14 @@ export function createServices(deps: {
               id,
               projectPatch.accountId,
               { cause: MoveCause.Builder },
-              { patch: projectPatch },
+              {
+                patch: projectPatch,
+                // In the move's write, so the saved areas and the drop stand or fall together.
+                inWrite: (ctx) => {
+                  if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
+                },
+              },
             );
-      if (projectPatch.areas !== undefined && projectPatch.accountId !== undefined)
-        deps.state.write((ctx) => {
-          dropPendingPageLabels(ctx, id);
-        });
       // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
       reconcileRefusedPairs(deps.state, saved, deps.log);
       // The lane pull runs after a tick, so Auto-start turned on or given more room starts at once.

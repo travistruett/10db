@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-25
 - **Spec:** `~/Agents/notes/10db/specs/2026-11-25-acceptance-checks-each-criterion-design.md`
+- **Amended by:** `decisions/2026-12-01-acceptance-and-try-it-cards-stop.md`, for the Acceptance card
 
 ## Decision
 

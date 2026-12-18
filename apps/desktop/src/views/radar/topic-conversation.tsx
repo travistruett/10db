@@ -254,7 +254,12 @@ export function TopicConversation({
               }}
               onStop={stopNow}
               onRedo={async (d) => {
-                await redo.mutateAsync({ conversationId: chat.conversationId, text: d.text });
+                await redo.mutateAsync({
+                  conversationId: chat.conversationId,
+                  text: d.text,
+                  mentions: d.mentions,
+                  pictures: d.pictures,
+                });
               }}
             />
           )}

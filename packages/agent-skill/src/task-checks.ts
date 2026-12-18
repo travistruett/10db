@@ -1,17 +1,17 @@
 import {
   AreaName,
+  AuthoredTaskPatch,
   DeferredProof,
   deferredProof,
   NewTaskInput,
   TaskId,
-  TaskPatch,
   type TaskKind,
 } from '@10db/contracts';
 import type { z } from 'zod';
 import type { KindView, ProjectView, TaskView } from './api-views';
 
 const taskDraft = NewTaskInput.strict();
-const taskPatch = TaskPatch.strict();
+const taskPatch = AuthoredTaskPatch.strict();
 
 const WHY_REQUIRED =
   'why: say in one sentence why this task matters to the builder (one line, at most 200 characters)';
@@ -125,7 +125,7 @@ export function authoringPromptWarnings(project: ProjectView): string[] {
   return project.authoringPrompts.map((p) => p.line);
 }
 
-/** Every reason a patch would not apply: TaskPatch's own rules and the live kinds. Empty when it is fine. */
+/** Every reason a patch would not apply: AuthoredTaskPatch's own rules and the live kinds. Empty when it is fine. */
 export function patchProblems(patch: unknown, kinds: readonly KindView[]): string[] {
   const out = unknownKinds(patch, kinds);
   const parsed = taskPatch.safeParse(withKindObjects(patch));

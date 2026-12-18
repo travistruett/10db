@@ -1,4 +1,4 @@
-import type { InboxOption } from '@10db/contracts';
+import { capCardBody, type InboxOption } from '@10db/contracts';
 import type { Json } from '@10db/db';
 import { z } from 'zod';
 
@@ -73,6 +73,23 @@ export function withoutHoldingUp(body: string): string {
   return at === -1 ? body : body.slice(0, at);
 }
 
+/**
+ * The detail key of a card whose body lists what an answer runs or approves. Its body is never cut, at its
+ * raise or a later reword: the builder would approve what they can't see.
+ */
+export const WHOLE_BODY = 'wholeBody';
+
+/**
+ * `body` as a card stores it: cut to the card ceiling unless `detail` says to keep it whole. A "Holding up"
+ * block it already ends in stays: the list is the card's own state, and bounded by `CAUSE_LINES_SHOWN`. A
+ * raiser that compares its body with the stored one compares this.
+ */
+export function storedBody(body: string, detail?: Readonly<Record<string, Json>> | null): string {
+  if (detail?.[WHOLE_BODY] === true) return body;
+  const at = body.lastIndexOf(HOLDING_UP);
+  return at === -1 ? capCardBody(body) : `${capCardBody(body.slice(0, at))}${body.slice(at)}`;
+}
+
 /** `body` ending in the list of what the card holds up, or as it was when nothing is attached. */
 export function withHoldingUp(body: string, detail: Readonly<Record<string, Json>> | null): string {
   const base = withoutHoldingUp(body);
@@ -129,5 +146,13 @@ export function withCauseOptions(
   detail: Readonly<Record<string, Json>> | null,
 ): InboxOption[] {
   const rest = withoutCauseOptions(options);
-  return causeSymptomsOf(detail) === null ? rest : [...CAUSE_OPTIONS, ...rest];
+  if (causeSymptomsOf(detail) === null) return rest;
+  // A failed card's own Retry already runs the failed task again, so offering Retry Dependency too would
+  // be the same answer twice. The label is the delivery card's `BatchCardChoice.Retry`; inbox never imports
+  // delivery.
+  const ownRetry = rest.some((o) => o.label === 'Retry');
+  return [
+    ...CAUSE_OPTIONS.filter((o) => !(ownRetry && o.label === CauseChoice.RetryDependency)),
+    ...rest,
+  ];
 }

@@ -1,5 +1,6 @@
-import { InboxKind, InboxListState } from '@10db/contracts';
+import { InboxKind, InboxListState, isAssumedQuestion } from '@10db/contracts';
 import { Alert, Box, Stack } from '@mantine/core';
+import { AssumedQuestionsRow } from './assumed-questions-row';
 import { CardContext } from './card-context';
 import { InboxEmpty } from './inbox-empty';
 import { InboxCard, type InboxCardProps } from './inbox-card';
@@ -52,6 +53,7 @@ function Selected({ row, card }: { readonly row: OpenRow; readonly card: OpenCar
   if (row.kind === OpenRowKind.System) return <SystemCardView card={row.card} framed={false} />;
   if (row.row.passId !== null) return <PassReadyRow items={row.row.items} />;
   const [first] = row.row.items;
+  if (isAssumedQuestion(first)) return <AssumedQuestionsRow items={row.row.items} />;
   return (
     <Box style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
       <InboxCard

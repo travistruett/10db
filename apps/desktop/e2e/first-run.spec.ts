@@ -10,6 +10,7 @@ import { expectAccessible } from './expect-accessible';
 import { FIXTURE_APP_FILES } from './fixture-app';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR } from './paths';
+import { runSeed } from './run-seed';
 import { auth, createProject, createRepository } from './shape-project';
 
 // Core flow 1: the first run through to a project on the Board. It runs before every other spec in its
@@ -127,16 +128,10 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
     .array(z.looseObject({ id: z.string(), name: z.string() }))
     .parse(await listed.json());
   const projectId = projects.find((p) => p.name === PROJECT)?.id;
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-onboarding-proof.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, pictureBase64: ONE_PIXEL_PNG.toString('base64') }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-onboarding-proof',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, pictureBase64: ONE_PIXEL_PNG.toString('base64') }),
   );
   await page.reload();
   await expect(page.getByRole('button', { name: /App setup failed for/ })).toHaveCount(0);

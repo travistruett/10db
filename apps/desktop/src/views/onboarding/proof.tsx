@@ -22,7 +22,8 @@ import {
 } from '../../daemon/onboarding-queries';
 import { pictureFrameClass } from '../../conversation';
 import { CodeSpans } from '../../shell/code-spans';
-import { allowedNames } from './allowed-names';
+import { HostNames } from './host-names';
+import { judgedHosts } from './allowed-names';
 
 /** What the proof worked out, in the order the builder reads it, as a bordered table beside the picture. */
 function Facts({ proof }: { readonly proof: NonNullable<OnboardingRunDto['proof']> }) {
@@ -104,6 +105,10 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
   const [keepHosts, setKeepHosts] = useState(true);
   if (proof === null) return null;
   const proved = run.state === OnboardingState.Proved;
+  // A run that changed nothing has no Commit to keep its hosts on; the judge's hosts wait for this click.
+  const judged = judgedHosts(run.runHosts);
+  const unchangedWithJudged =
+    run.state === OnboardingState.Committed && run.branchChanges.length === 0 && judged.length > 0;
   return (
     <Stack gap="md" data-onboarding-proof>
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg" style={{ alignItems: 'start' }}>
@@ -142,8 +147,37 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
             setKeepHosts(event.currentTarget.checked);
           }}
           label="Keep these downloads for tasks and checks"
-          description={allowedNames(run.runHosts)}
+          description={<HostNames hosts={run.runHosts} />}
         />
+      ) : null}
+      {unchangedWithJudged ? (
+        <Group gap="sm" align="center" wrap="nowrap" data-onboarding-keep-hosts>
+          <Text size="sm" style={{ minWidth: 0 }}>
+            <HostNames hosts={judged} />
+          </Text>
+          {actions.keepHosts.isSuccess ? (
+            <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
+              Kept for tasks and checks.
+            </Text>
+          ) : (
+            <Button
+              size="xs"
+              variant="default"
+              style={{ flexShrink: 0 }}
+              loading={actions.keepHosts.isPending}
+              onClick={() => {
+                actions.keepHosts.mutate();
+              }}
+            >
+              Keep these downloads for tasks and checks
+            </Button>
+          )}
+        </Group>
+      ) : null}
+      {unchangedWithJudged && actions.keepHosts.error !== null ? (
+        <Text size="xs" c="red" role="alert">
+          {actions.keepHosts.error.message}
+        </Text>
       ) : null}
       <Group justify="space-between" align="center" gap="sm" wrap="nowrap">
         <Box style={{ minWidth: 0 }}>

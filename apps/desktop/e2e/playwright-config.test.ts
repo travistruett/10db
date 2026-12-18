@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -7,11 +8,15 @@ const WebServer = z.object({
   url: z.string(),
   env: z.record(z.string(), z.string()),
 });
+const Project = z.object({
+  name: z.string(),
+  testMatch: z.string(),
+  use: z.object({ defaultBrowserType: z.literal('webkit') }),
+});
 const LoadedConfig = z.object({
-  testMatch: z.union([z.string(), z.instanceof(RegExp)]),
-  testIgnore: z.union([z.instanceof(RegExp), z.array(z.never())]),
   use: z.object({ baseURL: z.string() }),
-  webServer: z.array(WebServer).length(4),
+  projects: z.array(Project),
+  webServer: z.array(WebServer).length(2),
 });
 type LoadedConfig = z.infer<typeof LoadedConfig>;
 
@@ -49,12 +54,20 @@ async function isFree(port: number): Promise<boolean> {
   return true;
 }
 
-/** The first worker's ports, which the runner's `baseURL` names. */
+/** The first worker's ports, which the runner's `baseURL` names; the config publishes the daemon's. */
 function portsOf(config: LoadedConfig): { daemon: number; ui: number } {
   return {
-    daemon: Number(config.webServer[0]?.env['TENDB_PORT']),
+    daemon: Number(process.env['E2E_DAEMON_PORT']),
     ui: Number(new URL(config.use.baseURL).port),
   };
+}
+
+/** Every spec file in this folder, by name without the suffix. */
+function specFiles(): string[] {
+  return readdirSync(import.meta.dirname)
+    .filter((file) => file.endsWith('.spec.ts'))
+    .map((file) => file.slice(0, -'.spec.ts'.length))
+    .sort();
 }
 
 const held: Server[] = [];
@@ -85,28 +98,27 @@ describe('the E2E Playwright config', () => {
     expect(await isFree(ui)).toBe(true);
   });
 
-  it('gives each of the two workers its own daemon, UI, data dir and ports', async () => {
+  it('gives each of the two workers its own UI server and ports, and starts no daemon', async () => {
     const { webServer } = await loadConfig();
-    const daemons = webServer.filter((_, index) => index % 2 === 0);
     const ports = webServer.map((server) => new URL(server.url).port);
-    expect(new Set(ports).size).toBe(4);
-    expect(new Set(daemons.map((server) => server.env['TENDB_DATA_DIR'])).size).toBe(2);
-    expect(new Set(daemons.map((server) => server.env['TENDB_WORKTREE_ROOT'])).size).toBe(2);
+    expect(new Set(ports).size).toBe(2);
+    expect(new Set(webServer.map((server) => server.env['TENDB_E2E_DAEMON_URL'])).size).toBe(2);
+    for (const server of webServer) {
+      expect(server.url).not.toContain('/health');
+      expect(server.command).not.toContain('daemon.mjs');
+      expect(server.command).toContain('vite preview');
+    }
   });
 
-  it('points every daemon and UI reference at the chosen ports', async () => {
+  it('points every UI server at its own port and its worker daemon', async () => {
     const config = await loadConfig();
     const { daemon, ui } = portsOf(config);
-    const [daemonServer, uiServer] = config.webServer;
-    if (daemonServer === undefined || uiServer === undefined) throw new Error('No web servers');
-    const daemonUrl = `http://127.0.0.1:${String(daemon)}`;
+    const [uiServer] = config.webServer;
+    if (uiServer === undefined) throw new Error('No web servers');
     expect(config.use.baseURL).toBe(`http://localhost:${String(ui)}`);
-    expect(daemonServer.url).toBe(`${daemonUrl}/health`);
-    expect(daemonServer.env['TENDB_DEV_UI_ORIGIN']).toBe(config.use.baseURL);
-    expect(uiServer.command).toContain(`vite preview`);
     expect(uiServer.command).toContain(`--port ${String(ui)} --strictPort`);
     expect(uiServer.url).toBe(config.use.baseURL);
-    expect(uiServer.env['TENDB_E2E_DAEMON_URL']).toBe(daemonUrl);
+    expect(uiServer.env['TENDB_E2E_DAEMON_URL']).toBe(`http://127.0.0.1:${String(daemon)}`);
   });
 
   it('publishes the chosen ports, so the workers that load it again get the same ones', async () => {
@@ -127,18 +139,21 @@ describe('the E2E Playwright config', () => {
     await expect(loadConfig()).rejects.toThrow('E2E_UI_PORT');
   });
 
-  it('runs every spec unless a file group is named, and the two groups are complements', async () => {
+  it('makes one WebKit project per spec file, and the two file groups split the files', async () => {
+    const every = specFiles();
     const all = await loadConfig();
-    expect(all.testMatch).toBe('*.spec.ts');
-    expect(all.testIgnore).toEqual([]);
+    expect(all.projects.map((project) => project.name)).toEqual(every);
+    for (const project of all.projects) {
+      expect(project.testMatch).toBe(`**/${project.name}.spec.ts`);
+    }
     vi.stubEnv('E2E_FILE_GROUP', 'first');
-    const first = await loadConfig();
-    expect(first.testMatch).toBeInstanceOf(RegExp);
-    expect(first.testIgnore).toEqual([]);
+    const first = (await loadConfig()).projects.map((project) => project.name);
     vi.stubEnv('E2E_FILE_GROUP', 'rest');
-    const rest = await loadConfig();
-    expect(rest.testMatch).toBe('*.spec.ts');
-    expect(rest.testIgnore).toEqual(first.testMatch);
+    const rest = (await loadConfig()).projects.map((project) => project.name);
+    expect(first.length).toBeGreaterThan(0);
+    expect(rest.length).toBeGreaterThan(0);
+    expect(first.filter((name) => rest.includes(name))).toEqual([]);
+    expect([...first, ...rest].sort()).toEqual(every);
   });
 
   it('rejects a file group that is not one', async () => {

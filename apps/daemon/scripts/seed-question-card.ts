@@ -70,6 +70,11 @@ const Seed = z.object({
     .object({ root: z.string().min(1), path: z.string().min(1), diff: GuardrailDiffDetail })
     .nullable()
     .default(null),
+  /** A lane's call waiting on the builder, as the permission broker cards it; takes `brief`. */
+  permission: z
+    .object({ toolName: z.string().min(1), summary: z.string().min(1) })
+    .nullable()
+    .default(null),
   /** A new task's run asks this question again, through the rule that answers a repeat from the record. */
   repeated: z.boolean().default(false),
 });
@@ -90,6 +95,8 @@ const strayDetail = (stray: NonNullable<typeof seed.stray>): Record<string, Json
   foldKey: `stray-write:${seed.projectId}:${stray.path}`,
   [GUARDRAIL_DIFF_DETAIL]: stray.diff,
 });
+const briefed = (detail: Record<string, Json>): Record<string, Json> =>
+  seed.brief === null ? detail : withBrief(detail, seed.brief, seed.options);
 const acceptanceDetail = (acceptance: AcceptanceDetail) => {
   // A product-call card is declared the builder's, as `raiseProductCallCard` stores it.
   const declared = {
@@ -98,7 +105,16 @@ const acceptanceDetail = (acceptance: AcceptanceDetail) => {
       ? decisionDetail({ decider: CardDecider.Builder, owns: BuilderOwns.ProductAndTaste })
       : {}),
   };
-  return seed.brief === null ? declared : withBrief(declared, seed.brief, seed.options);
+  return briefed(declared);
+};
+/** The seeded card's kind and detail, by which of the special cards it is; a plain question by default. */
+const cardOf = (): { kind: InboxKind; detail: Record<string, Json> | null } => {
+  if (seed.stray !== null) return { kind: InboxKind.Flag, detail: strayDetail(seed.stray) };
+  if (seed.permission !== null)
+    return { kind: InboxKind.Permission, detail: briefed(seed.permission) };
+  if (seed.acceptance !== null)
+    return { kind: InboxKind.Acceptance, detail: acceptanceDetail(seed.acceptance) };
+  return { kind: InboxKind.Question, detail: null };
 };
 const { unproven } = seed;
 if (seed.repeated) {
@@ -161,24 +177,13 @@ if (seed.repeated) {
   store.write((ctx) =>
     insertInboxItem(ctx, {
       projectId: seed.projectId,
-      kind:
-        seed.stray !== null
-          ? InboxKind.Flag
-          : seed.acceptance === null
-            ? InboxKind.Question
-            : InboxKind.Acceptance,
+      ...cardOf(),
       title: seed.title,
       body: seed.body,
       options: seed.options,
       recommendation: null,
       category: QuestionCategory.Product,
       urgency: Urgency.Normal,
-      detail:
-        seed.stray !== null
-          ? strayDetail(seed.stray)
-          : seed.acceptance === null
-            ? null
-            : acceptanceDetail(seed.acceptance),
       foldKey: null,
       targets: [],
     }),

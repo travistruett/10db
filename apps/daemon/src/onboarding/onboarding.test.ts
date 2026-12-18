@@ -5,6 +5,7 @@ import {
   OnboardingStopReason,
   OnboardingWhy,
   ProjectFileActions,
+  RunHostReason,
 } from '@10db/contracts';
 import {
   getAppSetting,
@@ -94,9 +95,15 @@ const ended: string[] = [];
  * Stands in for the sandbox's proxy: a command that names one of the `hosts` fails, refused it, unless the
  * run's rules allow the host. Everything else runs as it is.
  */
-function sandboxRefusing(inner: GateRunner, hosts: string[]): GateRunner {
+function sandboxRefusing(inner: GateRunner, hosts: string[], quiet: string[]): GateRunner {
   return {
     run: async (request) => {
+      // A host a command is refused without failing for it, as a telemetry call is.
+      const unheeded = quiet.filter((host) => request.command.includes(host));
+      if (unheeded.length > 0) {
+        const result = await inner.run(request);
+        return { ...result, blockedHosts: unheeded };
+      }
       const refused = hosts.filter(
         (host) =>
           request.command.includes(host) &&
@@ -144,12 +151,16 @@ function daemon(
     readonly repair?: Repair;
     readonly refusesDocker?: (command: string) => boolean;
     readonly refused?: string[];
+    readonly refusedQuietly?: string[];
+    /** The hosts the judge lets through for a run, whichever are asked about. */
+    readonly judged?: string[];
   } = {},
 ) {
   const runHosts = createRunHosts();
   const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
     camera,
-    wrapGate: (inner) => runHosts.gate(sandboxRefusing(inner, extra.refused ?? [])),
+    wrapGate: (inner) =>
+      runHosts.gate(sandboxRefusing(inner, extra.refused ?? [], extra.refusedQuietly ?? [])),
     ...(extra.refusesDocker === undefined ? {} : { refusesDocker: extra.refusesDocker }),
   });
   const onboarding = createOnboarding({
@@ -173,6 +184,12 @@ function daemon(
       runHosts,
       baseHas: (project) => baseHasFile(h.git, project),
       removedHosts: (projectId) => removedNetworkHosts(h.store.db, projectId),
+      ...(extra.judged === undefined
+        ? {}
+        : {
+            decideUnlisted: (hosts: readonly string[]) =>
+              Promise.resolve(hosts.filter((host) => extra.judged?.includes(host))),
+          }),
       runtime,
       // The Mac's processes are not ours: nothing is listening and nothing works in the copy.
       leftovers: (copy) => leftoversOf({ lsof: () => Promise.resolve('') }, copy),
@@ -384,6 +401,7 @@ describe('Prove through the real runtime and a real repository', () => {
 
 describe('A copy refused a host', () => {
   const HUB = 'registry-1.docker.io';
+  const TELEMETRY = 'telemetry.example.com';
 
   it('allows the public download for this run only and proves again, storing no rule', async () => {
     seedFile(`echo pulling ${HUB}`);
@@ -398,6 +416,48 @@ describe('A copy refused a host', () => {
     expect(run?.runHosts.every((host) => host.family === 'Docker Hub')).toBe(true);
     // The allowance lasted the run: no stored rule names it.
     expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
+  });
+
+  it('keeps the public downloads of an unchanged run at once, and a judged host only on the builder’s Keep', async () => {
+    const JUDGED = 'cdn.example.org';
+    // The base already holds the draft, teardown included, so nothing is left to Commit.
+    h.teammatePush(
+      'main',
+      '10db.json',
+      JSON.stringify({
+        actions: {
+          setup: { name: 'Set up', command: `echo pulling ${HUB} ${JUDGED}` },
+          app: { name: 'Start the app', command: 'make up' },
+          teardown: { name: 'Remove the copy', command: 'make copy-teardown' },
+        },
+      }),
+    );
+    h.teammatePush('main', 'Dockerfile', 'FROM node\n');
+    h.git$('fetch', 'origin');
+    const { onboarding } = daemon(new FakeCamera(), null, {
+      refused: [HUB, JUDGED],
+      judged: [JUDGED],
+    });
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Committed), 'the unchanged run');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.branchChanges).toEqual([]);
+    expect(run?.runHosts.map((host) => [host.host, host.reason])).toEqual(
+      expect.arrayContaining([
+        [HUB, RunHostReason.PublicDownload],
+        [JUDGED, RunHostReason.Judge],
+      ]),
+    );
+    // The download family was kept as it ended; the judged host is no project rule yet.
+    const hosts = (): string[] => listNetworkHosts(h.store.db, h.project.id).map((e) => e.host);
+    expect(hosts()).toContain(HUB);
+    expect(hosts()).not.toContain(JUDGED);
+
+    onboarding.keepJudgedHosts(h.project.id);
+    expect(
+      listNetworkHosts(h.store.db, h.project.id).find((e) => e.host === JUDGED)?.source.kind,
+    ).toBe('setup');
   });
 
   it('fails a host no family covers at once: named for the button, never allowed, never sent to a repair', async () => {
@@ -429,6 +489,47 @@ describe('A copy refused a host', () => {
     expect(run?.runHosts).toEqual([]);
     expect(began).toBe(0);
     expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
+  });
+
+  it.each([
+    {
+      // The start is refused a host and exits 0; the sign-in step then fails on the page with no command of its own.
+      what: "a sign-in that fails before its own command runs offers none of the start's hosts",
+      file: { setup: 'true', app: `make up # ${TELEMETRY}`, signIn: undefined },
+      hosts: [],
+      toLogin: true,
+    },
+    {
+      what: 'a command refused a host it did not fail for goes to a repair, the host still offered',
+      file: { setup: 'true', app: 'make up', signIn: `echo ${TELEMETRY}` },
+      hosts: [TELEMETRY],
+      toLogin: false,
+    },
+  ])('$what', async ({ file, hosts, toLogin }) => {
+    seedFile(file.setup, file.app, file.signIn);
+    h.git$('fetch', 'origin');
+    const camera = new FakeCamera();
+    if (toLogin) {
+      // The first page sends the browser to a login route, which a project with no dev login can't pass.
+      const shoot = camera.shoot.bind(camera);
+      camera.shoot = async (input) => ({
+        ...(await shoot(input)),
+        landedUrl: `${input.appUrl}/login`,
+      });
+    }
+    const { onboarding } = daemon(camera, null, {
+      repair: repairWithoutClaude(),
+      refusedQuietly: [TELEMETRY],
+    });
+    onboarding.start(h.project.id, OnboardingWhy.WorkItOut, { repair: true });
+    await until(() => ended.includes(OnboardingState.Failed), 'the failure');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.failure?.blockedHosts).toEqual(hosts);
+    // A repair was tried for: the stand-in says it can't run here.
+    expect(run?.failure?.repairBlocked).toEqual(
+      expect.stringContaining("isn't installed and ready"),
+    );
   });
 
   it('never re-allows a host the builder removed, and shows the failure with it named', async () => {

@@ -11,7 +11,14 @@ import type { StateStore } from '../events';
 import type { FolderHold } from '../folder-hold';
 import type { Git, NetworkCall } from '../git';
 import type { Gh, GhCall } from '../github';
-import { flagCard, postNotice, rewordCard, withdrawCard, type InboxService } from '../inbox';
+import {
+  flagCard,
+  postNotice,
+  rewordCard,
+  storedBody,
+  withdrawCard,
+  type InboxService,
+} from '../inbox';
 import type { Logger } from '../log';
 import type { ComposeEngine, CopyStacks, ParkEngine } from '../sandbox';
 import type { Card, DeliveryNotice } from './cards';
@@ -202,7 +209,7 @@ export function rewriteIn(write: WriteContext, projectId: ProjectId, card: Card)
   const detail = card.detail ? { ...open.detail, ...card.detail } : undefined;
   const same =
     open.title === card.title &&
-    open.body === card.body &&
+    open.body === storedBody(card.body, detail ?? open.detail) &&
     (detail === undefined || JSON.stringify(open.detail) === JSON.stringify(detail));
   if (same) return;
   rewordCard(write, open.id, card.body, { title: card.title, ...(detail ? { detail } : {}) });

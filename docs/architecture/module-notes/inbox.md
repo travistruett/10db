@@ -34,7 +34,8 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
   open card. The card's detail keeps `causeSymptoms` (every attached fold key, so a repeat past the 20 shown
   lines is a no-op, and the newest 20 lines); its body ends in "Holding up: N tasks" (`withHoldingUp`, which
   every rewrite of the body must reapply: `flagFailedRun`, `noteOnFailedCard`) and it offers Retry Dependency,
-  Drop Dependency and Cancel Waiting Tasks. `flagFailedRun` carries `causeSymptoms` across a refresh. One
+  Drop Dependency and Cancel Waiting Tasks (`withCauseOptions` leaves Retry Dependency out beside the card's own
+  Retry). `flagFailedRun` carries `causeSymptoms` across a refresh. One
   Activity notice per new symptom, none for the ended-prerequisite card. `pruneCause` drops lines whose task
   stopped waiting, and the block and answers with the last
   (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`). A failed card with waiters

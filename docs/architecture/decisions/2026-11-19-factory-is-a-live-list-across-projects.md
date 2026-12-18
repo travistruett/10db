@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-19
 - **Amends:** `~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md` §2 ("Factory: goals running") and §8
+- **Superseded by:** `decisions/2026-11-25-factory-leads-with-needs-you-then-projects.md`
 
 ## Decision
 

@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-05
 - **Amends:** the rule that a step that reported itself blocked failed its run as `blocked`
+- **Amended by:** `decisions/2026-12-06-a-second-gate-runs-only-beside-a-light-one.md`, for a held copy freeing its slot
 
 ## Decision
 

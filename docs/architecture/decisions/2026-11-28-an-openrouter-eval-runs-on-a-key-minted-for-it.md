@@ -1,6 +1,7 @@
 # An automatic OpenRouter eval runs on a key minted for it, capped at its money and revoked when it ends
 
 - **Date:** 2026-11-28
+- **Superseded by:** `decisions/2026-11-30-a-live-eval-bills-an-account-the-builder-picks.md`
 
 ## Decision
 

@@ -1707,6 +1707,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     const title = 'Add a tenant-scoped write fence';
     const ask = {
       category: QuestionCategory.Engineering,
+      topic: 'Write fence',
       question: 'This needs a tenant-scoped write fence first. Create it?',
       options: [
         { label: 'Create prerequisite', description: 'File the fence as its own task' },

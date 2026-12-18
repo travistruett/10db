@@ -147,7 +147,7 @@ export {
   TrustChoice,
 } from './trusted-writes';
 export { blockedBySetup, failureCauseLine } from './failure-cause';
-export { CauseChoice, causeSymptomsOf } from './cause-detail';
+export { CauseChoice, causeSymptomsOf, storedBody, WHOLE_BODY } from './cause-detail';
 export {
   closeEndedPrerequisiteCard,
   ENDED_PREREQUISITE_KEY_PREFIX,

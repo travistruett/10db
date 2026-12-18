@@ -181,6 +181,7 @@ export function taskItemOf(m: {
   readonly author: TaskMessageAuthor;
   readonly kind: TaskMessageKind;
   readonly body: string;
+  readonly mentions?: readonly string[];
   readonly reviewNoteIds?: readonly ReviewNoteId[];
 }): ItemOf {
   switch (m.kind) {
@@ -190,6 +191,7 @@ export function taskItemOf(m: {
         kind: m.kind,
         body: {
           text: m.body,
+          ...(m.mentions?.length ? { mentions: [...m.mentions] } : {}),
           ...(m.reviewNoteIds?.length ? { reviewNoteIds: [...m.reviewNoteIds] } : {}),
         },
       };

@@ -75,9 +75,8 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   near-miss row to its table.
 - Find or close a card by its fold key, never its title, which changes with wording; the sweep's title match is a legacy fallback.
 - A card whose `closesWhen` is `by: 'event'` is a condition card (a `by: 'withdrawn'` card keeps its Dismiss, as an answered one does): `flagCard` writes `detail.closesItself`
-  (`CARD_CLOSES_ITSELF`), a repeat of it with the same fold key updates it in place (one that says what the card
-  already says writes nothing), and `InboxService.answer` refuses a dismiss of it with `CardClosesItselfError`
-  (409), since an option-less condition card is answered only by its closer. The Inbox offers it no Dismiss
+  (`CARD_CLOSES_ITSELF`), a repeat of it with the same fold key updates it in place (an identical
+  one writes nothing), and `InboxService.answer` refuses a dismiss of it with `CardClosesItselfError` (409). The Inbox offers it no Dismiss
   (`isDismissable` in contracts). A condition card with options still takes those answers.
   A condition card is only right when its closer cannot miss. Where the fix can be made somewhere the closer does not
   see, or the card can outlive its event (a repo MCP card, whose cause can be an environment variable or an AWS sign-in;
@@ -133,7 +132,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   expired AWS sign-in are `hard` (`JudgeOutage.hard`): one high-urgency card at once, even after a notice for a
   transient outage. Keys, detail and the repeat push: `docs/architecture/module-notes/inbox.md`.
 - Every card builder declares who decides it (`what-reaches-the-builder` spec §1, §3, §9; `card-decider.ts` in contracts):
-  `FlagInput.decision` is `decidedByBuilder(BuilderOwns.X)` (one of the seven things the builder owns) or a rule,
+  `FlagInput.decision` is `decidedByBuilder(BuilderOwns.X)` or a rule,
   judge or stakeholder, and `flagCard` stores it as `detail.decider` and `detail.owns`. Open (`openRowsPage`) holds
   only builder cards, a card with no stored decider is the builder's, and `shouldNotifyOpened` pushes only a builder
   card; a builder card is never folded away or expired. `tests/repo/src/card-deciders.test.ts` fails when a card
@@ -161,7 +160,9 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   default, and a question, proposal, permission, guardrail, sensitive path, acceptance, watchpoint or money card
   never attaches. Causes: a failed run's open failure card (`openFailedCardFor`) and the ended-prerequisite card
   (`prerequisite-ended:<id>`). Every rewrite of the card's body must reapply "Holding up: N tasks"
-  (`withHoldingUp`: `flagFailedRun`, `noteOnFailedCard`). A failed card with waiters takes no Later
+  (`withHoldingUp`: `flagFailedRun`, `noteOnFailedCard`); `storedBody` cuts a body before that list, and a raiser
+  compares that with the stored one. A permission, or a card with the `WHOLE_BODY` detail (its body lists what an
+  answer runs), is never cut. A failed card with waiters takes no Later
   (`failed-card-choices.ts`; `decisions/2026-12-13-a-failed-card-others-wait-on-takes-no-later.md`).
   The fold keys, answers and notices: `docs/architecture/module-notes/inbox.md`
   (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`).

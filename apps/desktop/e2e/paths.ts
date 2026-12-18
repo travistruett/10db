@@ -17,6 +17,24 @@ export const E2E_DIR = join(
 /** The UI build prepare.ts makes once, which every worker's preview server serves. */
 export const UI_BUILD_DIR = join(E2E_DIR, 'ui');
 
+/** The daemon bundle prepare.ts builds once (`pnpm --filter @10db/daemon build`), which every worker runs. */
+export const DAEMON_BUNDLE_DIR = join(E2E_DIR, 'daemon');
+export const DAEMON_ENTRY = join(DAEMON_BUNDLE_DIR, 'daemon.mjs');
+
+/** The seed scripts the e2e specs run (`seed-*.ts`), which prepare.ts bundles once. */
+export const SEED_SCRIPTS_DIR = resolve(DESKTOP_DIR, '../daemon/scripts');
+/** The bundled seed scripts, in `bin/`, and the SQLite addon they load, in `prebuilds/` (see prepare.ts). */
+export const SEED_BUNDLE_DIR = join(E2E_DIR, 'seeds');
+
+/**
+ * The migrated data folder and the repository every worker's own are copied from. Each is written under its
+ * `.tmp` name and renamed into place, so a folder under its final name is whole.
+ */
+export const TEMPLATE_DATA_DIR = join(E2E_DIR, 'template-data');
+export const TEMPLATE_DATA_DIR_TMP = `${TEMPLATE_DATA_DIR}.tmp`;
+export const TEMPLATE_REPO_DIR = join(E2E_DIR, 'template-repo');
+export const TEMPLATE_REPO_DIR_TMP = `${TEMPLATE_REPO_DIR}.tmp`;
+
 const WorkerEnv = z.object({
   E2E_WORKERS: z.coerce.number().int().min(1).max(8).default(2),
   // Playwright sets it in each worker process; the runner has none, which reads as the first worker.

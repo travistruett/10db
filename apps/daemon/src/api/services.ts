@@ -833,6 +833,8 @@ export interface ApiServices extends PlanRecordServices {
     input: {
       readonly text: string;
       readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
+      /** The files its `@` mentions name, kept on the message. */
+      readonly mentions?: readonly string[];
     },
     opts?: { readonly redo?: boolean; readonly reviewNoteIds?: readonly ReviewNoteId[] },
   ): Promise<TaskMessageDto>;
@@ -922,6 +924,8 @@ export interface ApiServices extends PlanRecordServices {
    * starts the next attempt; a run in flight is a conflict.
    */
   allowOnboardingHosts(projectId: ProjectId, body: OnboardingAllowHostsBody): OnboardingRunDto;
+  /** Keep on an unchanged run: the hosts the judge cleared become the project's rules. */
+  keepOnboardingHosts(projectId: ProjectId): OnboardingRunDto;
   /** Not Now on the proof: closes the project's Inbox item; the start page keeps offering the review. */
   notNowOnboarding(projectId: ProjectId): void;
   /** Stop: ends the run in flight, its copy torn down. */
@@ -1185,6 +1189,7 @@ export interface ApiServices extends PlanRecordServices {
     id: ConversationId,
     message: {
       readonly text: string;
+      readonly mentions: readonly string[];
       readonly fileIds: readonly ConversationFileId[];
       readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
       readonly folder?: FolderWhileHeld;

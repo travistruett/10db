@@ -238,6 +238,15 @@ describe('a Plan conversation asks through the permission broker', () => {
     expect(openCards()).toEqual([]);
   });
 
+  it('shows the whole of a long command it asks to allow', async () => {
+    const command = `node scripts/report.mjs ${'--row value '.repeat(200)}--write-to /tmp/last`;
+    const pending = shapeBroker(conversation())(request('Bash', { command }));
+    const card = onlyOpenCard();
+    expect(card.body).toBe(command);
+    inbox.answer(card.id, { choice: PermissionChoice.Deny });
+    await pending;
+  });
+
   it('runs a command a stored project rule covers without a card', async () => {
     const owner = conversation();
     const first = shapeBroker(owner)(request('Bash', { command: 'pnpm test' }));

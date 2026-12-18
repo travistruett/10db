@@ -64,6 +64,10 @@ export interface CodexTurnState {
    * item; read when the item completes declined.
    */
   denials: Map<string, ClaudeDenial>;
+  /** The commands with a process that run now, by item id, with the command line each was started with. */
+  running: Map<string, string>;
+  /** The ids of `running` that outlived the turn they started in; the session's background tasks. */
+  backgrounded: Set<string>;
 }
 
 /** A thread's token figures; `cached` and `cacheWrite` are both parts of `input`. */
@@ -88,6 +92,32 @@ export function createTurnState(): CodexTurnState {
     reasoning: new Map(),
     calls: new Map(),
     denials: new Map(),
+    running: new Map(),
+    backgrounded: new Set(),
+  };
+}
+
+/**
+ * A command the agent started with a process of its own (a PTY, which is what Codex keeps running after
+ * its tool call returns). A user's shell command and a write to an existing process are not tasks the
+ * session started.
+ */
+const ProcessCommand = z.looseObject({
+  type: z.literal('commandExecution'),
+  id: z.string().min(1),
+  command: z.string().min(1),
+  processId: z.string().min(1),
+  source: z.string().optional(),
+});
+const NOT_SESSION_COMMANDS: ReadonlySet<string> = new Set(['userShell', 'unifiedExecInteraction']);
+
+/** The `background_tasks` report of the commands that outlived their turn, in the order they started. */
+function backgroundReport(state: CodexTurnState): SessionEvent {
+  return {
+    type: 'background_tasks',
+    tasks: [...state.running]
+      .filter(([id]) => state.backgrounded.has(id))
+      .map(([id, description]) => ({ id, description, kind: 'shell' })),
   };
 }
 
@@ -256,6 +286,10 @@ export function mapCodexNotification(
       if (!parsed.success) return [];
       const { item, startedAtMs } = parsed.data;
       if (item.id === undefined || item.id === '') return [];
+      const started = ProcessCommand.safeParse(item);
+      if (started.success && !NOT_SESSION_COMMANDS.has(started.data.source ?? '')) {
+        state.running.set(started.data.id, started.data.command);
+      }
       const calls = codexToolCalls(item, { startedAtMs, completedAtMs: null });
       if (calls.length === 0) return [];
       state.calls.set(item.id, calls);
@@ -311,8 +345,12 @@ export function mapCodexNotification(
       state.recorded = [];
       state.turnId = null;
       state.lastText = '';
+      // A command still running as its turn ends is left to run: from here it is a background task.
+      const left = [...state.running.keys()].filter((id) => !state.backgrounded.has(id));
+      for (const id of left) state.backgrounded.add(id);
       return [
         ...taken,
+        ...(left.length === 0 ? [] : [backgroundReport(state)]),
         {
           type: 'turn_complete',
           ...result,
@@ -343,6 +381,11 @@ export function mapCodexNotification(
         return [];
       }
       const taken = MODEL_ITEMS.has(parsed.data.item.type) ? takenNow(state) : [];
+      const finishedId = parsed.data.item.id;
+      const wasBackground =
+        finishedId !== undefined && state.running.delete(finishedId)
+          ? state.backgrounded.delete(finishedId)
+          : false;
       if (message.success)
         return [
           ...taken,
@@ -362,6 +405,7 @@ export function mapCodexNotification(
           const full = codexFullOf(parsed.data.item, call);
           return { type: 'tool_call' as const, call, ...(full === null ? {} : { full }) };
         }),
+        ...(wasBackground ? [backgroundReport(state)] : []),
       ];
     }
     case 'thread/tokenUsage/updated': {

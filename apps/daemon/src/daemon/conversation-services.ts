@@ -229,6 +229,7 @@ export function createConversationServices(deps: {
           refuseTaskFiles(message.fileIds);
           const posted = await deps.task.post(owner.taskId, {
             text: message.text,
+            mentions: message.mentions,
             pictures: message.pictures,
           });
           return dtoOf(id, posted.id);
@@ -252,7 +253,7 @@ export function createConversationServices(deps: {
             id,
             {
               text: message.text,
-              mentions: [],
+              mentions: message.mentions,
               pictures: message.pictures,
               fileIds: message.fileIds,
             },
@@ -265,7 +266,7 @@ export function createConversationServices(deps: {
           refuseTaskFiles(message.fileIds);
           const posted = await deps.task.post(
             owner.taskId,
-            { text: message.text, pictures: message.pictures },
+            { text: message.text, mentions: message.mentions, pictures: message.pictures },
             { redo: true },
           );
           return dtoOf(id, posted.id);
