@@ -1,8 +1,5 @@
 # apps/daemon/src/api
 
-- `POST /tasks/:taskId/thread` accepts repeated `reviewNoteId` parts and, with notes, `redo=true`.
-  A stale selection conflicts as a whole. Conversation and ordinary task messages are unchanged.
-
 - `src/api/` is typechecked by the desktop app too (it imports `AppType`). Code there must not import
   `node:*` modules or `@10db/db`; receive services through the `ApiServices` interface (passed in `ApiDeps`).
 - The skill's token reaches only the routes in `AGENT_SKILL_ALLOWED` (`agent-skill-access.ts`). A new route goes

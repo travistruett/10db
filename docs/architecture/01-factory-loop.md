@@ -10,7 +10,7 @@
 ## Which model runs a step
 
 One function, `chooseModel` (`apps/daemon/src/routing/choose-model.ts`), decides a step's model and effort from the
-persona, the task's own setting, the patterns, the role's setting and then Automatic
+task's own setting, else the strongest of the step's requirements (its playbook cell and each kind's override)
 (`decisions/2026-11-07-one-function-chooses-a-steps-model.md`, built). Its pool is what the project's account offers,
 and a tier is filled by the account's override for it, else by price within the catalogue. The step records the setting
 that decided and a reason. At each session start `resolveStep` keeps a planned model the account still offers and
