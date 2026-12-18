@@ -592,10 +592,18 @@ const ConversationMessageForm = TaskMessageForm.extend({
   fileId: RepeatedField,
 });
 
-/** A close or remove's body: empty text is a plain call; a body that is not JSON is a 400. */
-async function releaseInput(req: Context['req']): Promise<ReleaseDependentsInput> {
+/**
+ * The JSON of a route whose body is optional, whatever its content type: an empty body is `{}`, and one
+ * that is not JSON throws, which `onError` answers as a 400.
+ */
+async function optionalJson(req: Context['req']): Promise<unknown> {
   const text = await req.text();
-  return ReleaseDependentsInput.parse(text.trim() === '' ? {} : JSON.parse(text));
+  return text.trim() === '' ? {} : JSON.parse(text);
+}
+
+/** A close or remove's body: an empty one is a plain call. */
+async function releaseInput(req: Context['req']): Promise<ReleaseDependentsInput> {
+  return ReleaseDependentsInput.parse(await optionalJson(req));
 }
 
 /** The pictures of a message's form, read whole. */
@@ -926,7 +934,7 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/radar/findings/:id/discuss', async (c) => {
       // The body is optional: a press with no project names none.
-      const body = FindingDiscussBody.parse(await c.req.json().catch(() => ({})));
+      const body = FindingDiscussBody.parse(await optionalJson(c.req));
       return deps.radar
         ? c.json({
             finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id')), body),
@@ -934,7 +942,7 @@ export function createApp(deps: ApiDeps) {
         : c.json({ error: 'not_implemented' }, 501);
     })
     .post('/radar/runs/:id/discuss', async (c) => {
-      const body = ReportDiscussBody.parse(await c.req.json().catch(() => ({})));
+      const body = ReportDiscussBody.parse(await optionalJson(c.req));
       return deps.radar
         ? c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body))
         : c.json({ error: 'not_implemented' }, 501);
@@ -1500,8 +1508,7 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/chats/:chatId/archive', async (c) => {
       // The body is optional: a session with no worktree has nothing to be warned about.
-      const text = await c.req.text();
-      const request = ArchiveRequest.parse(text === '' ? {} : (JSON.parse(text) as unknown));
+      const request = ArchiveRequest.parse(await optionalJson(c.req));
       const answer = await deps.services.archiveChat(ChatId.parse(c.req.param('chatId')), request);
       return answer.archived ? c.json(answer.chat, 200) : c.json(answer.preview, 409);
     })
@@ -2360,7 +2367,7 @@ export function createApp(deps: ApiDeps) {
       c.json(await deps.services.abandonPass(PassId.parse(c.req.param('passId')))),
     )
     .post('/passes/:passId/copy/retry', async (c) => {
-      const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));
+      const body = AppAnswerBody.parse(await optionalJson(c.req));
       deps.services.retryPassCopy(PassId.parse(c.req.param('passId')), body.answer);
       return c.body(null, 202);
     })
@@ -3573,7 +3580,7 @@ export function createApp(deps: ApiDeps) {
       c.json(deps.services.appStatuses().map((status) => ProjectAppStatusDto.parse(status))),
     )
     .post('/projects/:projectId/commands/test', async (c) => {
-      const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));
+      const body = AppAnswerBody.parse(await optionalJson(c.req));
       deps.services.testProjectCommands(ProjectId.parse(c.req.param('projectId')), body.answer);
       return c.body(null, 202);
     })
@@ -3585,7 +3592,7 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/projects/:projectId/browser-sign-in', async (c) => {
-      const body = BrowserSignInBody.parse(await c.req.json().catch(() => ({})));
+      const body = BrowserSignInBody.parse(await optionalJson(c.req));
       return c.json(
         BrowserSignInDto.parse(
           await deps.services.browserSignIn(ProjectId.parse(c.req.param('projectId')), body.route),
@@ -3598,7 +3605,7 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/tasks/:taskId/preview', async (c) => {
-      const body = TaskPreviewOpenBody.parse(await c.req.json().catch(() => ({})));
+      const body = TaskPreviewOpenBody.parse(await optionalJson(c.req));
       return c.json(
         TaskPreviewOpenDto.parse(
           await deps.services.openTaskPreview(
@@ -3615,7 +3622,7 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/projects/:projectId/app', async (c) => {
-      const body = TaskPreviewOpenBody.parse(await c.req.json().catch(() => ({})));
+      const body = TaskPreviewOpenBody.parse(await optionalJson(c.req));
       return c.json(
         TaskPreviewOpenDto.parse(
           await deps.services.openProjectApp(
@@ -3680,9 +3687,8 @@ export function createApp(deps: ApiDeps) {
       const taskId = TaskId.parse(c.req.param('taskId'));
       // Before any read, so two quick Starts of one task run their checks one after the other.
       await deps.services.settleSizing([taskId]);
-      // An empty body is a plain start, whatever its content type; a body that is not JSON is a 400.
-      const text = await c.req.text();
-      const input = StartTaskInput.parse(text.trim() === '' ? {} : JSON.parse(text));
+      // An empty body is a plain start.
+      const input = StartTaskInput.parse(await optionalJson(c.req));
       const started = deps.services.startTask(taskId, input);
       // A pull-request start answers before its branch is cut: 202, as a batch start does.
       switch (started.kind) {
@@ -4136,7 +4142,7 @@ export function createApp(deps: ApiDeps) {
         ? c.json({ error: 'rate_limited' }, 429)
         : c.json({ error: 'unauthorized' }, 401);
     }
-    // `c.req.json()` throws a SyntaxError for a body that is not JSON.
+    // `c.req.json()` and `optionalJson` throw a SyntaxError for a body that is not JSON.
     if (error instanceof SyntaxError)
       return c.json({ error: 'invalid', message: 'The body is not valid JSON' }, 400);
     deps.onUnexpectedError(error);
