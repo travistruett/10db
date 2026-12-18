@@ -63,28 +63,16 @@
     its round (`setUnprovenFollowUp`). A chain has three rounds in all (`MAX_FIX_ROUNDS`): the original attempt and at
     most two fix tasks. A fix task's own landed run is swept the same way, with its round from `fixRoundOf`, which
     counts along the whole follow-up chain: a follow-up another path filed (retry limit, Change It, skip) continues
-<<<<<<< baae5547e8eb70d4a18e7b0343ec9801b4a6871c
     the count and never restarts it. The Out of moves card lists each check with what was found (`foundNote`). A fix
     task whose run changed nothing (`changedNothing`: `NothingBuilt`, or no commits on its last acceptance read) ends
     the chain: no further round, and its Code criteria go to the checklist as "Couldn't prove: …", both in its own
     sweep and in the sweep of the run it was filed for.
-  - At the limit, or when the fix task was cancelled or its row is gone, `raiseUnprovenOutOfMoves` raises one Out of
-    moves card (`OutOfMovesKind.Unproven`, fold key `unproven:<run>:<round>`, counted over every state) so it is never
-    raised twice and never silent. Its words follow `UnprovenWhy` (`inbox/out-of-moves-card.ts`): each says the change
-||||||| 9067f8337
-    the count and never restarts it. The Out of moves card lists each check with what was found (`foundNote`).
-  - At the limit, or when the fix task was cancelled or its row is gone, `raiseUnprovenOutOfMoves` raises one Out of
-    moves card (`OutOfMovesKind.Unproven`, fold key `unproven:<run>:<round>`, counted over every state) so it is never
-    raised twice and never silent. Its words follow `UnprovenWhy` (`inbox/out-of-moves-card.ts`): each says the change
-=======
-    the count and never restarts it. The Out of moves card lists each check with what was found (`foundNote`).
   - At the limit, or when the fix task was cancelled or its row is gone, `raiseUnprovenOutOfMoves` puts the run on the
     project's one Out of moves card (`OutOfMovesKind.Unproven`, fold key `unproven:<project>`) as a row, opening the
     card when none is open. A later sweep adds its runs to the open card; a run already a row is not added again, and
     a card an older sweep raised for one run (`unprovenCardKey`, `measuredCardKey`, counted over every state) still
     counts as raised. A row answered is gone, and its checks are dropped or have a fix task, so no sweep re-adds it.
     Its words follow `UnprovenWhy` (`inbox/out-of-moves-card.ts`): each says the change
->>>>>>> a25064f102ac76ca7dec3c00e6b5cdf652a46327
     landed, only a spent budget names a count of attempts, and a cancelled or missing fix task is told as that, never
     as attempts that ran and failed. Its answers (`createUnprovenMoves`): More and Change each file one fix task, with no
     limit, since only the builder's answer reaches them, and count it as the next round, so a second cancelled fix

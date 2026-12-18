@@ -295,27 +295,6 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     ...placed.flatMap((p) => checklistStepOf(p) ?? []),
   ]);
 
-<<<<<<< baae5547e8eb70d4a18e7b0343ec9801b4a6871c
-||||||| 9067f8337
-  const everyResult = openUnprovenResults(ctx.tx, workstreamId);
-  const untimed = untimedAtLanding(ctx.tx, workstreamId);
-  if (everyResult.length === 0 && untimed.length === 0) return { ...NOTHING, steps };
-  const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
-
-  // A measurement still open at landing (10db's own numbers over the bound, one it could not time, or one the lane
-  // did not prove) opens one card, per run and landed commit, listing every open check, and files no fix task: one
-  // live thing per run. Once a fix task exists the cards are the fix path's: a cancelled fix raises its own.
-=======
-  const everyResult = openUnprovenResults(ctx.tx, workstreamId);
-  const untimed = untimedAtLanding(ctx.tx, workstreamId);
-  if (everyResult.length === 0 && untimed.length === 0) return { ...NOTHING, steps };
-  const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
-
-  // A measurement still open at landing (10db's own numbers over the bound, one it could not time, or one the lane
-  // did not prove) puts one row, listing every open check, on the project's unproven card, and files no fix task:
-  // one live thing per run. Once a fix task exists the rows are the fix path's: a cancelled fix adds its own.
-  // A card an earlier sweep raised for this run and commit alone still counts as raised.
->>>>>>> a25064f102ac76ca7dec3c00e6b5cdf652a46327
   const scope = ownedScopeOf(ctx.tx, row.projectId);
   const owned = (criterion: string): boolean => ownedMeasureOf(criterion, scope) !== null;
   const code = placed.filter((p) => p.cls === CriterionClass.Code).map((p) => p.result);
@@ -334,54 +313,23 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   if (results.length === 0 && ownedResults.length === 0 && untimed.length === 0)
     return { ...NOTHING, steps: withSteps };
 
-  // A measurement still open at landing opens one card, per run and landed commit, listing only those checks. Once a
-  // fix task exists the cards are the fix path's: a cancelled fix raises its own.
+  // A measurement still open at landing puts one row, listing only those checks, on the project's unproven card. Once
+  // a fix task exists the rows are the fix path's: a cancelled fix adds its own. A card an earlier sweep raised for
+  // this run and commit alone still counts as raised.
   let cards = 0;
   if (follow === null && (untimed.length > 0 || ownedResults.length > 0)) {
     const key = measuredCardKey(workstreamId, landing?.landedSha ?? null);
-<<<<<<< baae5547e8eb70d4a18e7b0343ec9801b4a6871c
     if (!hasCardByFoldKey(ctx.tx, row.projectId, key)) {
-      raiseUnprovenOutOfMoves(ctx, {
+      const added = raiseUnprovenOutOfMoves(ctx, {
         workstreamId,
         projectId: row.projectId,
         taskTitle: task.title,
         results: [...ownedResults, ...untimed],
         attempts: fixRoundOf(ctx.tx, task.id),
         why: untimed.length === 0 ? UnprovenWhy.Measured : UnprovenWhy.OpenAtLanding,
-        foldKey: key,
       });
-      cards = 1;
+      cards = added ? 1 : 0;
     }
-||||||| 9067f8337
-    if (hasCardByFoldKey(ctx.tx, row.projectId, key)) return { ...NOTHING, steps };
-    raiseUnprovenOutOfMoves(ctx, {
-      workstreamId,
-      projectId: row.projectId,
-      taskTitle: task.title,
-      results: [...everyResult, ...untimed],
-      attempts: fixRoundOf(ctx.tx, task.id),
-      why:
-        untimed.length === 0 && everyResult.every((r) => owned(r.criterion))
-          ? UnprovenWhy.Measured
-          : UnprovenWhy.OpenAtLanding,
-      foldKey: key,
-    });
-    return { ...NOTHING, steps, cards: 1 };
-=======
-    if (hasCardByFoldKey(ctx.tx, row.projectId, key)) return { ...NOTHING, steps };
-    const added = raiseUnprovenOutOfMoves(ctx, {
-      workstreamId,
-      projectId: row.projectId,
-      taskTitle: task.title,
-      results: [...everyResult, ...untimed],
-      attempts: fixRoundOf(ctx.tx, task.id),
-      why:
-        untimed.length === 0 && everyResult.every((r) => owned(r.criterion))
-          ? UnprovenWhy.Measured
-          : UnprovenWhy.OpenAtLanding,
-    });
-    return { ...NOTHING, steps, cards: added ? 1 : 0 };
->>>>>>> a25064f102ac76ca7dec3c00e6b5cdf652a46327
   }
   // A cancelled fix leaves its run's owned measurements with no attempt too, so they keep that card's path.
   if (results.length === 0 && (follow === null || ownedResults.length === 0))
@@ -400,16 +348,8 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       !cancelled ||
       hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, follow.round))
     )
-<<<<<<< baae5547e8eb70d4a18e7b0343ec9801b4a6871c
       return { ...NOTHING, steps: withSteps, cards };
-    raiseUnprovenOutOfMoves(ctx, {
-||||||| 9067f8337
-      return { ...NOTHING, steps };
-    raiseUnprovenOutOfMoves(ctx, {
-=======
-      return { ...NOTHING, steps };
     const added = raiseUnprovenOutOfMoves(ctx, {
->>>>>>> a25064f102ac76ca7dec3c00e6b5cdf652a46327
       workstreamId,
       projectId: row.projectId,
       taskTitle: task.title,
@@ -417,13 +357,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       attempts: follow.round,
       why: follow.taskId === null ? UnprovenWhy.FixMissing : UnprovenWhy.FixCancelled,
     });
-<<<<<<< baae5547e8eb70d4a18e7b0343ec9801b4a6871c
-    return { ...NOTHING, steps: withSteps, cards: cards + 1 };
-||||||| 9067f8337
-    return { ...NOTHING, steps, cards: 1 };
-=======
-    return { ...NOTHING, steps, cards: added ? 1 : 0 };
->>>>>>> a25064f102ac76ca7dec3c00e6b5cdf652a46327
+    return { ...NOTHING, steps: withSteps, cards: cards + (added ? 1 : 0) };
   }
 
   // A fix run that changed nothing ends its chain here, in the run's own sweep.
@@ -444,16 +378,8 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     return { ...NOTHING, steps: withSteps, followUps: 1, cards };
   }
   if (hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, round)))
-<<<<<<< baae5547e8eb70d4a18e7b0343ec9801b4a6871c
     return { ...NOTHING, steps: withSteps, cards };
-  raiseUnprovenOutOfMoves(ctx, {
-||||||| 9067f8337
-    return { ...NOTHING, steps };
-  raiseUnprovenOutOfMoves(ctx, {
-=======
-    return { ...NOTHING, steps };
   const added = raiseUnprovenOutOfMoves(ctx, {
->>>>>>> a25064f102ac76ca7dec3c00e6b5cdf652a46327
     workstreamId,
     projectId: row.projectId,
     taskTitle: task.title,
@@ -461,13 +387,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     attempts: landedAttemptsOf(ctx.tx, task.id),
     why: UnprovenWhy.RoundsSpent,
   });
-<<<<<<< baae5547e8eb70d4a18e7b0343ec9801b4a6871c
-  return { ...NOTHING, steps: withSteps, cards: cards + 1 };
-||||||| 9067f8337
-  return { ...NOTHING, steps, cards: 1 };
-=======
-  return { ...NOTHING, steps, cards: added ? 1 : 0 };
->>>>>>> a25064f102ac76ca7dec3c00e6b5cdf652a46327
+  return { ...NOTHING, steps: withSteps, cards: cards + (added ? 1 : 0) };
 }
 
 /**
