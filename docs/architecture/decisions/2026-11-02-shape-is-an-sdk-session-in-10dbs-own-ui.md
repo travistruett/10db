@@ -3,6 +3,9 @@
 - **Date:** 2026-11-02
 - **Amends:** `~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md` §12, phase 4 ("New Goal as a native
   conversation in 10db, its own terminal-like session")
+- **Amended by:** `decisions/2026-11-05-plan-runs-commands-and-project-tools-through-the-lane-broker.md`, for the session's read-only tool list
+- **Amended by:** `decisions/2026-11-19-plan-becomes-part-of-sessions.md`, for the session's profile and the Propose press
+- **Amended by:** `decisions/2026-12-11-plan-searches-the-web-itself-and-launches-the-builders-agents.md`, for web search
 
 ## Decision
 

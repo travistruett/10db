@@ -3,6 +3,7 @@
 - **Date:** 2026-11-28
 - **Supersedes:** `decisions/2026-11-27-guests-reach-a-studio-over-a-cloudflare-tunnel-on-a-listener-that-routes-no-api.md`
 - **Amends:** `decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`
+- **Amended by:** `decisions/2026-11-28-cloudflared-runs-under-its-own-seatbelt-profile-which-leaves-port-7844-open-to-any-host.md`, for the tunnel's sandbox and where its ingress is written
 
 ## Decision
 

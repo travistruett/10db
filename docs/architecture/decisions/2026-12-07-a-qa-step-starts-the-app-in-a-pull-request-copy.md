@@ -3,6 +3,7 @@
 - **Date:** 2026-12-07
 - **Amends:** `decisions/2026-12-01-frontend-work-gets-an-agent-browser-qa-step.md`,
   `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`
+- **Superseded by:** `decisions/2026-12-08-a-qa-lane-reaches-the-runtimes-app.md`
 
 ## Decision
 

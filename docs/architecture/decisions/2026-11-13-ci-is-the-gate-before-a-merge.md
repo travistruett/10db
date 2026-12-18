@@ -3,6 +3,8 @@
 - **Date:** 2026-11-13
 - **Amends:** decisions/2026-10-29-lanes-leave-the-gate-to-10db.md (root `AGENTS.md` no longer keeps "done
   means `make gate` printed `GATE PASS`" for contributors)
+- **Amended by:** `decisions/2026-11-30-every-session-leaves-the-suite-to-ci.md`, for what is run before a push
+- **Amended by:** `decisions/2026-12-03-webkit-e2e-runs-on-main-on-macos.md`, for where the WebKit e2e runs
 
 ## Decision
 
