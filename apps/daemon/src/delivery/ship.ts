@@ -515,6 +515,26 @@ export async function runGate(
   // own record raises what a later read answers if it times out.
   let timeoutMs = deps.limits.gateTimeoutMs;
   let recording: Promise<void> = Promise.resolve();
+  // The record a later gate's timeout reads: how long this command takes in this project, and
+  // whether it ran past its deadline.
+  const emitFinished = (w: WriteContext, ran: GateResult): void => {
+    w.emit({
+      type: EventType.GateFinished,
+      entityType: 'batch',
+      entityId: batch.id,
+      data: {
+        projectId: project.id,
+        command: gateCommand,
+        exitCode: ran.exitCode,
+        durationMs: ran.durationMs,
+        aborted: false,
+        timedOut: ran.timedOut,
+        timeoutMs,
+      },
+    });
+  };
+  // Set once the record is written ahead of the slot being freed, so it is written once.
+  let recordedEarly = false;
   const logPath = join(
     deps.dataDir,
     'logs',
@@ -564,6 +584,15 @@ export async function runGate(
         'ship gate is waiting for another gate to finish',
       );
     },
+    // A gate that timed out is recorded before its slot is freed: the gate queued behind it reads the
+    // raised deadline as it starts, which is before this function's own record below.
+    onFinished: (ran) => {
+      if (!ran.timedOut || ran.aborted) return;
+      deps.state.write((w) => {
+        emitFinished(w, ran);
+      });
+      recordedEarly = true;
+    },
     onSpawn: (pid) => {
       recording = (deps.identifyProcess?.(pid) ?? Promise.resolve(null)).then((gatePidStart) => {
         if (gatePidStart !== null)
@@ -601,23 +630,7 @@ export async function runGate(
         flaky: [],
         quarantined: [],
       });
-    // The record a later gate's timeout reads: how long this command takes in this project, and
-    // whether it ran past its deadline.
-    if (!result.aborted)
-      w.emit({
-        type: EventType.GateFinished,
-        entityType: 'batch',
-        entityId: batch.id,
-        data: {
-          projectId: project.id,
-          command: gateCommand,
-          exitCode: result.exitCode,
-          durationMs: result.durationMs,
-          aborted: false,
-          timedOut: result.timedOut,
-          timeoutMs,
-        },
-      });
+    if (!result.aborted && !recordedEarly) emitFinished(w, result);
   });
   // Shutdown killed the gate: record nothing; the batch stays SHIPPING and recovery re-runs it.
   if (result.aborted) return null;
