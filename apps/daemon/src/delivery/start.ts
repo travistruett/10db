@@ -113,8 +113,13 @@ import { reopenWhenWhole, reopenWorktreeBatch } from './worktree-repair';
  * `selfStarted` marks a start 10db made by itself, so its runs count toward, and are held at, the
  * project's daily ceiling; `pulled` one of those that Auto-start's lane pull made. A start the builder
  * or their agent asked for passes neither.
+ *
+ * `refusalAnswered` is set by a caller that gets a refusal of the start itself in its own answer (the
+ * HTTP route, the builder's tool), so a start refused for unfinished dependencies raises no card for
+ * it. A start nobody waits on has no answer to carry the refusal, so the card is how it is told.
  */
 export interface StartOptions extends RunOrigin {
+  readonly refusalAnswered?: boolean;
   /** A held run's place to go on from in the new batch: its steps, step and next action, not a fresh plan. */
   readonly carry?: CarriedRun;
 }
@@ -207,8 +212,20 @@ class GoalJoinStaleError extends Error {
   override readonly name = 'GoalJoinStaleError';
 }
 
-/** A start refused for tasks it depends on that are not finished; its card is raised already. */
-class UnfinishedDependenciesError extends ConflictError {}
+/**
+ * A start refused for tasks it depends on that are not finished. It carries the card the refusal
+ * would raise: whoever has no answer to give the builder raises it (`raisingRefusal`).
+ */
+class UnfinishedDependenciesError extends ConflictError {
+  readonly projectId: ProjectId;
+  readonly card: ReturnType<typeof cardForTasks>;
+
+  constructor(projectId: ProjectId, card: ReturnType<typeof cardForTasks>) {
+    super(`${card.title}. ${card.body}`);
+    this.projectId = projectId;
+    this.card = card;
+  }
+}
 
 export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   const db = ctx.state.db;
@@ -378,16 +395,17 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     } catch (error) {
       forgetOwn(tasks.map((t) => t.id));
       ctx.logger.warn({ projectId, err: error }, 'a task that left a goal join did not start');
-      // A refusal for unfinished dependencies has raised its own card already.
-      if (error instanceof UnfinishedDependenciesError) return;
+      // The start was accepted, so no answer is left to carry its refusal: a card does.
       raise(
         ctx.inbox,
         projectId,
-        forTasks(
-          startCards.notStarted(error),
-          tasks.map((t) => t.id),
-          { title: tasks[0]?.title ?? '' },
-        ),
+        error instanceof UnfinishedDependenciesError
+          ? error.card
+          : forTasks(
+              startCards.notStarted(error),
+              tasks.map((t) => t.id),
+              { title: tasks[0]?.title ?? '' },
+            ),
       );
     }
   }
@@ -744,8 +762,10 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   }
 
   function startBatch(projectId: ProjectId, raw: BatchStartInput, opts?: StartOptions): BatchDto[] {
-    return asOwn(BatchStartInput.parse(raw).taskIds, opts, () =>
-      startBatchApart(projectId, raw, undefined),
+    return raisingRefusal(opts, () =>
+      asOwn(BatchStartInput.parse(raw).taskIds, opts, () =>
+        startBatchApart(projectId, raw, undefined),
+      ),
     );
   }
 
@@ -1158,8 +1178,21 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       blocked.map((b) => b.task.id),
       request,
     );
-    raise(ctx.inbox, projectId, card);
-    throw new UnfinishedDependenciesError(`${card.title}. ${card.body}`);
+    throw new UnfinishedDependenciesError(projectId, card);
+  }
+
+  /**
+   * Runs a start; a refusal for unfinished dependencies raises its card unless the caller answers
+   * the builder with the refusal itself (`StartOptions.refusalAnswered`).
+   */
+  function raisingRefusal<T>(opts: StartOptions | undefined, start: () => T): T {
+    try {
+      return start();
+    } catch (error) {
+      if (error instanceof UnfinishedDependenciesError && opts?.refusalAnswered !== true)
+        raise(ctx.inbox, error.projectId, error.card);
+      throw error;
+    }
   }
 
   /**
@@ -1466,7 +1499,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
 
   return {
     startBatch,
-    startApart: startBatchApart,
+    startApart: (projectId, input, apart) =>
+      raisingRefusal(undefined, () => startBatchApart(projectId, input, apart)),
     startTask(taskId, opts) {
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);
@@ -1474,7 +1508,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       else lostCarry.delete(taskId);
       try {
         if (isCopyTask(project, task))
-          return asOwn([taskId], opts, () => startLocalCopy(project, task));
+          return raisingRefusal(opts, () =>
+            asOwn([taskId], opts, () => startLocalCopy(project, task)),
+          );
         const [batch] = startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, opts);
         if (!batch) throw new InvalidError(`Task ${task.title} did not start`);
         return batch;
@@ -1488,22 +1524,24 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     joiningProblem,
     copyUnfit,
     refuseStart(taskId, ending, carrying) {
-      const task = getTask(db, taskId);
-      const project = getProject(db, task.projectId);
-      checkStartable(project, task, carrying);
-      if (isCopyTask(project, task)) {
-        // A task that cannot be a copy starts in Your folder, so nothing here refuses it.
-        if (copyUnfit(project, task) === null) refuseLocalCopy(project, task);
-        return;
-      }
-      if (project.delivery !== Delivery.PullRequest) return;
-      // The steps are only built, never written or launched.
-      prepare(
-        project,
-        BatchStartInput.parse({ title: task.title, taskIds: [taskId] }),
-        [task],
-        ending,
-      );
+      raisingRefusal(undefined, () => {
+        const task = getTask(db, taskId);
+        const project = getProject(db, task.projectId);
+        checkStartable(project, task, carrying);
+        if (isCopyTask(project, task)) {
+          // A task that cannot be a copy starts in Your folder, so nothing here refuses it.
+          if (copyUnfit(project, task) === null) refuseLocalCopy(project, task);
+          return;
+        }
+        if (project.delivery !== Delivery.PullRequest) return;
+        // The steps are only built, never written or launched.
+        prepare(
+          project,
+          BatchStartInput.parse({ title: task.title, taskIds: [taskId] }),
+          [task],
+          ending,
+        );
+      });
     },
     recut,
     advanceCopyQueue,

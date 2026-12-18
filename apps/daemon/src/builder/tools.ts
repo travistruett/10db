@@ -283,7 +283,9 @@ export function createBuilderTools(
           );
         }
       }
-      const started = services.startTask(taskId, fresh === undefined ? {} : { fresh });
+      const started = services.startTask(taskId, fresh === undefined ? {} : { fresh }, {
+        refusalAnswered: true,
+      });
       return started.kind === 'workstream'
         ? { taskId, workstreamId: started.workstream.id }
         : { taskId, batchId: started.batch.id };
