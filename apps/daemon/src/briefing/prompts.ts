@@ -799,7 +799,7 @@ function withSandboxRules(
 
 /** What a lane nobody watches is told about questions, in place of the asking line. */
 const AWAY_ASKS_RULE =
-  "Nobody is watching this task, and no question waits for an answer. When a decision is not yours to make, ask with ask_human, name the option you'll go ahead with in assume and how to undo it in undo, and go ahead with it: the answer files a change only if it differs, and your handoff says what you assumed. A choice that can't be undone, or needs access you lack, is a one-way door: set oneWayDoor, finish what doesn't depend on it, commit, then call report_blocked naming that question.";
+  "Nobody is watching this task, and no question waits for an answer. When a decision is not yours to make, ask with ask_human (topic is a label of at most 40 characters; the card's title is the topic and the question's first sentence, so open the question with it), name the option you'll go ahead with in assume and how to undo it in undo, and go ahead with it: the answer files a change only if it differs, and your handoff says what you assumed. A choice that can't be undone, or needs access you lack, is a one-way door: set oneWayDoor, finish what doesn't depend on it, commit, then call report_blocked naming that question.";
 
 /** The line that tells a session to ask the builder when a decision isn't its own. */
 const ASKS_THE_BUILDER = 'When a decision is not yours to make, ask with ';
@@ -902,7 +902,9 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boo
     topics.size === 0
       ? []
       : [
-          `When a question is about one of these topics, set \`topic\` to it: ${[...topics]
+          `Every question needs a \`topic\`, a label of at most 40 characters. When a question is about one of these topics, set \`topic\` to it: ${[
+            ...topics,
+          ]
             .map(([names, list]) => `${list.join(', ')} (${names})`)
             .join('; ')}.`,
         ];

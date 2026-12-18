@@ -86,6 +86,7 @@ const BOOK: FakeScriptBook = {
         args: {
           opId: 'op-c-ask01',
           category: 'design',
+          topic: 'Corners',
           question: 'Round or square corners?',
           options: [
             { label: 'Round', description: '' },
@@ -235,7 +236,9 @@ describe('§1.3 with the fake adapter', () => {
       listInbox(daemon.state.db, { states })
         .filter((i) => i.kind === 'question' || i.kind === 'permission')
         .map((i) => [i.kind, i.title, i.recommendation]);
-    expect(asks(['RESOLVED'])).toEqual([['question', 'Round or square corners?', 'Round']]);
+    expect(asks(['RESOLVED'])).toEqual([
+      ['question', 'Went ahead: Round · Corners: Round or square corners?', 'Round'],
+    ]);
     expect(asks(['OPEN'])).toEqual([]);
   }, 60_000);
 

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   type ConversationId,
   type DecisionRule,
+  capCardBody,
   CARD_CLOSES_ITSELF,
   BuilderOwns,
   CardDecider,
@@ -155,6 +156,7 @@ import {
 } from './proposal-task';
 import { joinedProposalIds } from './proposal-join';
 import { splitRetryNote } from './failure-words';
+import { capBodyKeepingHoldingUp } from './cause-detail';
 
 /** The detail key, and fold key prefix, of the flag that offers to deliver a stored answer again. */
 const REDELIVER_KEY = 'redeliverCard';
@@ -219,6 +221,8 @@ type AskInput = AskOwner & {
   readonly foldKey?: string;
   /** The topic the lane named from the project's topics; a topic route can match it. */
   readonly topic?: string;
+  /** The lane's whole question, kept in the card's detail when its title is only the first sentence. */
+  readonly question?: string;
   /** Nothing waits on the card, so it offers no "Park the task" choice. */
   readonly noPark?: boolean;
   /** Runs in the write once a new card exists and before it is routed or drafted, so a draft can read what it adds. */
@@ -347,7 +351,9 @@ export interface InboxService {
  * `InboxService.flag`'s write, inside the caller's transaction: a caller that raises a card for a
  * change it records commits both together, or neither.
  */
-export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
+export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
+  // The ceiling applies before a repeat is compared with the stored card, or each repeat would rewrite it.
+  const input: FlagInput = { ...given, body: capBodyKeepingHoldingUp(given.body) };
   const builderDecides = input.decision.decider === CardDecider.Builder;
   // A status shows what 10db is handling and asks nothing, so it is never the builder's: a builder card is an ask.
   if (input.tier === CardTier.Status && builderDecides)
@@ -461,7 +467,7 @@ export function rewordCard(
   card?: Rewording,
 ): void {
   if (getInboxItem(ctx.tx, id).state === InboxState.Open)
-    updateInboxItem(ctx, id, { body, ...card });
+    updateInboxItem(ctx, id, { body: capBodyKeepingHoldingUp(body), ...card });
 }
 
 /** `InboxService.resolve`'s write, inside the caller's transaction: closes an open card as resolved by 10db. */
@@ -1171,7 +1177,8 @@ export function createInboxService(deps: {
         projectId: input.projectId,
         kind: input.kind,
         title: input.title,
-        body: input.body,
+        // The fold key above hashed the whole body: only what is stored is cut.
+        body: capCardBody(input.body),
         options: input.options,
         recommendation: input.recommendation,
         category: input.category,
@@ -1180,6 +1187,7 @@ export function createInboxService(deps: {
         foldKey,
         targets: target === null ? [] : [target],
         topic: input.topic ?? null,
+        question: input.question ?? null,
         passPage,
         pendingTriage: judgeCanTriage(ctx.tx),
       });

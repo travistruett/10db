@@ -25,6 +25,7 @@ import {
 } from '@10db/contracts';
 import {
   activeClaims,
+  ASKED_QUESTION_KEY,
   ASKED_TOPIC_KEY,
   decidedQuestions,
   getProject,
@@ -243,7 +244,15 @@ function standingAnswer(ctx: WriteContext, question: LaneQuestion, task: TaskDto
     category: question.category,
   }).find(({ card }) => {
     const topic = card.detail?.[ASKED_TOPIC_KEY];
-    return questionKey(card.title, typeof topic === 'string' ? topic : null, card.options) === key;
+    // A lane's card keeps its whole question in its detail; its title is only the first sentence.
+    const asked = card.detail?.[ASKED_QUESTION_KEY];
+    return (
+      questionKey(
+        typeof asked === 'string' ? asked : card.title,
+        typeof topic === 'string' ? topic : null,
+        card.options,
+      ) === key
+    );
   });
   if (!latest?.current) return null;
   if (latest.sourceKind !== SourceKind.InboxAnswer) return null;
