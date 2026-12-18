@@ -125,8 +125,21 @@ export async function seedAndInstall(
         'worktree include files copied',
       );
     }
+    if (included.failed.length > 0) {
+      ctx.logger.warn(
+        { ...whose, path, failed: included.failed },
+        'worktree include files could not be copied; the copy starts without them',
+      );
+    }
   } catch (error) {
-    return { failed: 'seed', error };
+    // The files are optional: a copy without them still starts. A stop is not a failure to name; the
+    // check below reports it.
+    if (!signal.aborted) {
+      ctx.logger.warn(
+        { ...whose, path, err: error instanceof Error ? error.message : String(error) },
+        'worktree include files could not be listed or copied; the copy starts without them',
+      );
+    }
   }
   if (signal.aborted) return { seeded, dirs, installMakes, installed: { kind: 'aborted' } };
   const results: DependencyRefresh[] = [];
