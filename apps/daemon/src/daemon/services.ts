@@ -1828,6 +1828,10 @@ export function createServices(deps: {
       allowHostsForBuilder(deps.state, projectId, body.hosts);
       return deps.onboarding.retry(projectId);
     },
+    keepOnboardingHosts: (projectId) => {
+      getProject(db, projectId);
+      return deps.onboarding.keepJudgedHosts(projectId);
+    },
     notNowOnboarding: (projectId) => {
       getProject(db, projectId);
       deps.onboarding.notNow(projectId);

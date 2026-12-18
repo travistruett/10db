@@ -5,6 +5,7 @@ import {
   OnboardingStopReason,
   OnboardingWhy,
   ProjectFileActions,
+  RunHostReason,
 } from '@10db/contracts';
 import {
   getAppSetting,
@@ -151,6 +152,8 @@ function daemon(
     readonly refusesDocker?: (command: string) => boolean;
     readonly refused?: string[];
     readonly refusedQuietly?: string[];
+    /** The hosts the judge lets through for a run, whichever are asked about. */
+    readonly judged?: string[];
   } = {},
 ) {
   const runHosts = createRunHosts();
@@ -181,6 +184,12 @@ function daemon(
       runHosts,
       baseHas: (project) => baseHasFile(h.git, project),
       removedHosts: (projectId) => removedNetworkHosts(h.store.db, projectId),
+      ...(extra.judged === undefined
+        ? {}
+        : {
+            decideUnlisted: (hosts: readonly string[]) =>
+              Promise.resolve(hosts.filter((host) => extra.judged?.includes(host))),
+          }),
       runtime,
       // The Mac's processes are not ours: nothing is listening and nothing works in the copy.
       leftovers: (copy) => leftoversOf({ lsof: () => Promise.resolve('') }, copy),
@@ -407,6 +416,48 @@ describe('A copy refused a host', () => {
     expect(run?.runHosts.every((host) => host.family === 'Docker Hub')).toBe(true);
     // The allowance lasted the run: no stored rule names it.
     expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
+  });
+
+  it('keeps the public downloads of an unchanged run at once, and a judged host only on the builder’s Keep', async () => {
+    const JUDGED = 'cdn.example.org';
+    // The base already holds the draft, teardown included, so nothing is left to Commit.
+    h.teammatePush(
+      'main',
+      '10db.json',
+      JSON.stringify({
+        actions: {
+          setup: { name: 'Set up', command: `echo pulling ${HUB} ${JUDGED}` },
+          app: { name: 'Start the app', command: 'make up' },
+          teardown: { name: 'Remove the copy', command: 'make copy-teardown' },
+        },
+      }),
+    );
+    h.teammatePush('main', 'Dockerfile', 'FROM node\n');
+    h.git$('fetch', 'origin');
+    const { onboarding } = daemon(new FakeCamera(), null, {
+      refused: [HUB, JUDGED],
+      judged: [JUDGED],
+    });
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Committed), 'the unchanged run');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.branchChanges).toEqual([]);
+    expect(run?.runHosts.map((host) => [host.host, host.reason])).toEqual(
+      expect.arrayContaining([
+        [HUB, RunHostReason.PublicDownload],
+        [JUDGED, RunHostReason.Judge],
+      ]),
+    );
+    // The download family was kept as it ended; the judged host is no project rule yet.
+    const hosts = (): string[] => listNetworkHosts(h.store.db, h.project.id).map((e) => e.host);
+    expect(hosts()).toContain(HUB);
+    expect(hosts()).not.toContain(JUDGED);
+
+    onboarding.keepJudgedHosts(h.project.id);
+    expect(
+      listNetworkHosts(h.store.db, h.project.id).find((e) => e.host === JUDGED)?.source.kind,
+    ).toBe('setup');
   });
 
   it('fails a host no family covers at once: named for the button, never allowed, never sent to a repair', async () => {

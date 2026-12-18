@@ -157,6 +157,12 @@ export interface Onboarding extends OnboardingToolHost {
    * joins the first. Throws a ConflictError saying why when it refuses.
    */
   commit(projectId: ProjectId, signal: AbortSignal): Promise<OnboardingRunDto>;
+  /**
+   * The builder's Keep on a run that proved without changing anything (so it had no Commit to ride on): the hosts
+   * the judge cleared become the project's rules with source `setup`. Throws a ConflictError when the run isn't
+   * such a run.
+   */
+  keepJudgedHosts(projectId: ProjectId): OnboardingRunDto;
   /** The file the builder's commit proposes while the base has none; null when no commit is waiting on the base. */
   proposal(projectId: ProjectId): CommittedProposal | null;
   /** The commit 10db landed in the folder for the builder's Commit; null when there is none. */
@@ -451,12 +457,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
   }
 
   /**
-   * A proof that changes nothing is committed with no click to keep the hosts it used on: the setup the
-   * builder already has needed them, so they go to the project's tasks and checks now.
-   */
-  /**
-   * An unchanged proof has no Commit to ride on, so it keeps only the public download families it used: hosts
-   * the judge cleared stay with the run, never a project rule written with no click.
+   * An unchanged proof has no Commit to ride on, so it keeps only the public download families it used: the
+   * setup the builder already has needed them. Hosts the judge cleared stay with the run until the builder's
+   * Keep (`keepJudgedHosts`), never a project rule written with no click.
    */
   function keepRunHosts(projectId: ProjectId, hosts: readonly RunHost[]): void {
     const downloads = hosts.filter((entry) => entry.reason === RunHostReason.PublicDownload);
@@ -1364,6 +1367,18 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       });
       committing.set(projectId, work);
       return work;
+    },
+    keepJudgedHosts(projectId) {
+      const record = readRecord(deps.state.db, projectId);
+      if (record === null) throw new NotFoundError('onboarding run', projectId);
+      if (record.state !== OnboardingState.Committed || record.branchChanges.length > 0)
+        throw new ConflictError('There is no unchanged setup run to keep hosts for.');
+      keepSetupHosts(
+        deps.state,
+        projectId,
+        record.runHosts.filter((entry) => entry.reason === RunHostReason.Judge).map((e) => e.host),
+      );
+      return runDto(record, deps.clock.now());
     },
     proposal(projectId) {
       const record = readRecord(deps.state.db, projectId);

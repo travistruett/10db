@@ -3537,6 +3537,13 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    .post('/projects/:projectId/onboarding/keep-hosts', (c) =>
+      c.json(
+        OnboardingRunDto.parse(
+          deps.services.keepOnboardingHosts(ProjectId.parse(c.req.param('projectId'))),
+        ),
+      ),
+    )
     .post('/projects/:projectId/onboarding/not-now', (c) => {
       deps.services.notNowOnboarding(ProjectId.parse(c.req.param('projectId')));
       return c.body(null, 204);
