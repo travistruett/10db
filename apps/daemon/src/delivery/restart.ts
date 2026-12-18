@@ -12,7 +12,7 @@ import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
 import { landingHold } from './landing-join';
 import { batchPlacement } from './placement';
-import type { BatchStarter } from './start';
+import type { BatchStarter, StartOptions } from './start';
 import type { Shipper } from './ship';
 
 export interface FailedRestarts {
@@ -35,9 +35,9 @@ export interface FailedRestarts {
    * Refuses while a run in the batch is live, and, before it abandons anything, when the start that
    * follows would be refused, so the attempt stays to be retried. A task that moved is also refused
    * when its landing holds it in a batch that works elsewhere (`landingHold`): the start would join
-   * that batch and undo the move.
+   * that batch and undo the move. `opts.refusalAnswered` leaves a refusal's card to the caller's answer.
    */
-  supersede(taskId: TaskId): BatchId | null;
+  supersede(taskId: TaskId, opts?: StartOptions): BatchId | null;
 }
 
 export function createFailedRestarts(deps: {
@@ -76,7 +76,7 @@ export function createFailedRestarts(deps: {
       // The retry closes the card that offered Retry for its failure.
       return deps.starter.retry(failed.workstream.id);
     },
-    supersede(taskId) {
+    supersede(taskId, opts) {
       const failed = failedRun(taskId);
       if (!failed) return null;
       if (placementMovedFrom(taskId, failed.batch)) {
@@ -85,7 +85,7 @@ export function createFailedRestarts(deps: {
       }
       const members = listWorkstreams(db, { batchId: failed.batch.id });
       if (members.some((w) => w.taskId !== taskId)) return failed.batch.id;
-      deps.starter.refuseStart(taskId, failed.batch.id);
+      deps.starter.refuseStart(taskId, failed.batch.id, undefined, opts);
       deps.shipper.abandon(failed.batch.id);
       // abandon cancels only unfinished runs' cards; this run is FAILED, which is terminal.
       deps.inbox.cancelForWorkstream(failed.workstream.id);

@@ -278,7 +278,12 @@ function scan(command: string, from: number, substitution: boolean): Scan {
       certain = false;
       bracesCertain = false;
     }
-    if (word !== '') {
+    // A quoted empty word (`''`) is still an argument: `git -C '' reset` takes it as the directory.
+    if (word === '' && inWord) {
+      words.push('');
+      singleWords.push(true);
+      dynamicWords.push(false);
+    } else if (word !== '') {
       // Brace expansion turns one word into several; each is judged on its own. Only an unquoted
       // brace opens an expansion, and a quoted or escaped brace, comma or dot inside one, or one in
       // a `${…}` parameter expansion, is literal text, as the shell reads it. Over the caps the
