@@ -1,13 +1,7 @@
 import { z } from 'zod';
 import { BuilderCall, MAX_BUILDER_CALLS } from './card-decider';
-<<<<<<< 7369200b1a9d6ea94fba2129ac1c9dcd01faf44f
-import { InboxOption, QUESTION_TOPIC_MAX, Title } from './entities';
-||||||| 11142b853
-import { InboxOption, Title } from './entities';
-=======
 import { refuseProcessOnly } from './criterion-class';
-import { InboxOption, Title } from './entities';
->>>>>>> 3f016521592a5a05311523dfa91f97318e1d1a7e
+import { InboxOption, QUESTION_TOPIC_MAX, Title } from './entities';
 import { WatchpointNotes } from './watchpoint-hit';
 import { WatchpointProposal } from './watchpoints';
 import { BriefKey } from './goals';
