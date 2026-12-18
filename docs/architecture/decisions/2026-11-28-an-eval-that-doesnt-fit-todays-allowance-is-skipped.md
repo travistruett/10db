@@ -3,6 +3,8 @@
 - **Date:** 2026-11-28
 - **Amends:** `decisions/2026-11-28-a-daily-eval-allowance-lets-10db-run-live-evals-unattended.md`
 
+Designed, not built.
+
 ## Decision
 
 An automatic eval whose estimate is over what is left of the project's eval allowance today is skipped, and the task

@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { WorkspaceMode, type BatchDto, type TaskDto } from '@10db/contracts';
+import { mintId, WorkspaceMode, type BatchDto, type TaskDto } from '@10db/contracts';
 import {
   getBatch,
   getTask,
@@ -23,7 +23,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { isolatedGitEnv } from '../../test/fixtures';
-import { jobKey, JobQueue } from './index';
+import { jobKey, JobQueue, seedAndInstall } from './index';
 
 // Per-task placement, T2 (~/Agents/notes/10db/specs/2026-10-29-10db-task-placement-design.md, P6, P8,
 // P9 and §6, §7): a project holds a shared batch and copies at once, and a copy never writes the
@@ -320,6 +320,28 @@ describe('seeding a new copy', () => {
     expect(installsIn(batch)).toHaveLength(1);
     // The install made what the clone would have, so there is nothing to tell.
     expect(batch.notices).toEqual([]);
+  });
+
+  it('reports a stop while the directories are listed as a stop, not a failed seed', async () => {
+    const stop = new AbortController();
+    const git = {
+      ...h.git,
+      ignoredDirectories: () => {
+        stop.abort();
+        return Promise.reject(new Error('git was stopped'));
+      },
+    };
+    const prepared = await seedAndInstall(
+      { ...h.ctx, git },
+      {
+        owner: { kind: 'chat', id: mintId('Chat') },
+        project: h.project,
+        main: h.repo,
+        path: h.repo,
+        signal: stop.signal,
+      },
+    );
+    expect(prepared).toMatchObject({ installed: { kind: 'aborted' } });
   });
 
   describe('install scripts the copy did not run', () => {

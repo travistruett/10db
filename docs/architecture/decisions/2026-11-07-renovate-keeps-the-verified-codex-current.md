@@ -4,7 +4,7 @@
 
 ## Decision
 
-`CODEX_VERIFIED_ON` (`apps/daemon/src/environment/system-check.ts`) is the Codex release 10db's Codex lanes are
+`CODEX_VERIFIED_ON` (`apps/daemon/src/environment/agent-pins.ts`) is the Codex release 10db's Codex lanes are
 verified on, and Renovate tracks it: a regex custom manager in `renovate.json` reads it against `@openai/codex` on
 npm, and its update is a PR of its own (group "Codex CLI"), outside the weekly non-major group. The PR says to
 install that release and run `TENDB_LIVE_CODEX=1` `test/codex.live.test.ts`, which CI never runs, before it

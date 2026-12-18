@@ -72,13 +72,20 @@
               "string",
               "null"
             ]
+          },
+          "parentLink": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "tool",
           "path",
           "state",
-          "target"
+          "target",
+          "parentLink"
         ]
       }
     },

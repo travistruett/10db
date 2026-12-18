@@ -53,8 +53,8 @@ superseded it, and any retire or withdrawal with its reason and source.
 indexes and rebuilds one that disagrees, logging each step. A check or rebuild that fails is logged and the daemon
 keeps serving. It raises no Inbox card, since it asks the builder nothing
 (`decisions/2026-10-31-notices-not-cards.md`). A rebuild that failed makes the list say `search.available: false`,
-and a request with `q` then answers an empty list rather than an error. The Knowledge view, not built yet, is to show
-that in one line.
+and a request with `q` then answers an empty list rather than an error. The Knowledge view shows
+that as a dimmed line.
 
 ## Why
 
