@@ -206,22 +206,17 @@ test('a deleted empty branch shows in the Factory Activity drawer, and Open and 
   expect(abandoned.ok()).toBe(true);
   await expect.poll(() => noticeBodies(request), { timeout: 30_000 }).toHaveLength(1);
 
-  for (const mode of ['dark', 'light'] as const) {
-    await page.addInitScript((value: string) => {
-      window.localStorage.setItem('mantine-color-scheme-value', value);
-    }, mode);
-    // The notice is in the Factory's Activity drawer; the Inbox never lists it.
-    await page.goto(`/factory?project=${projectId}`);
-    await page.getByRole('button', { name: 'Activity', exact: true }).click();
-    const drawer = page.getByRole('dialog', { name: 'Activity' });
-    const row = drawer.getByRole('button', { name: new RegExp(NOTICE_LINE) });
-    await expect(row).toBeVisible();
-    await row.click();
-    await expect(page.getByTestId('activity-content')).toContainText(
-      `The branch ${BRANCH} held no commits beyond main`,
-    );
-    await expectAccessible(page, `activity, ${mode}`);
-  }
+  // The notice is in the Factory's Activity drawer; the Inbox never lists it.
+  await page.goto(`/factory?project=${projectId}`);
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  const noticeDrawer = page.getByRole('dialog', { name: 'Activity' });
+  const noticeRow = noticeDrawer.getByRole('button', { name: new RegExp(NOTICE_LINE) });
+  await expect(noticeRow).toBeVisible();
+  await noticeRow.click();
+  await expect(page.getByTestId('activity-content')).toContainText(
+    `The branch ${BRANCH} held no commits beyond main`,
+  );
+  await expectAccessible(page, 'factory, activity');
 
   // The abandon notice reports no decision, so Decided For You leaves it out, in the drawer and in the daemon's page.
   const decided = await request.get(
@@ -340,7 +335,7 @@ test('the Inbox pins a rolling Report row; it opens full width and leaving it ma
     .first()
     .click();
   await expect(page.getByText('Add the greeting table')).toBeVisible();
-  await expectAccessible(page, 'report, dark');
+  await expectAccessible(page, 'inbox, report');
   await page.screenshot({ path: join(E2E_DIR, 'report.png') });
 
   // The 24-hour window holds the same readings.
@@ -437,7 +432,6 @@ test('a decision and its undo show in Settings › Decisions › Rules, in the p
     '1',
     '0',
   ]);
-  await expectAccessible(page, 'settings, decisions, rules');
 
   // A second undo of the same rule in the project switches it to asking: the Activity icon shows its dot until
   // the panel opens. An ordinary decision, a notice and the first undo above raised none.

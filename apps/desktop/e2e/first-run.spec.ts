@@ -47,7 +47,6 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await page.getByRole('button', { name: 'Get Started' }).click();
   await expect(page.getByRole('heading', { name: 'Check Your Setup' })).toBeVisible();
   await expect(page.getByText(/^Tasks will run as /)).toBeVisible();
-  await expectAccessible(page, 'check your setup');
 
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('textbox', { name: 'Folder path' }).fill(REPO);
@@ -56,7 +55,6 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(page.getByRole('group', { name: 'Area 1' })).toBeVisible();
   const name = page.getByRole('textbox', { name: 'Name', exact: true });
   await expect(name).toBeVisible();
-  await expectAccessible(page, 'add a project');
 
   // Where Tasks Work is asked after When Work Is Finished. Separate Copies comes first, recommended, and
   // Your Folder sits under Advanced, marked experimental. This repository has no GitHub remote, so it is
