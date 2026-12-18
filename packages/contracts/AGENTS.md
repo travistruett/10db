@@ -3,24 +3,14 @@
 - `linear-reads.ts` separates revision-checked credential edits from public connection metadata and
   live comparisons. State types remain open strings so a new Linear category can still be displayed.
 
-- `PassCopyStep.PutBack` keeps a failed restore retryable in place. The header and capture service share the verdict rule. `ProjectAppStatusDto.copyStartAvailable` includes a usable proved draft.
-
-- `WorkbenchSetupDto.current` and the proposal share one input revision. Include it with Apply, Add or
-  Dismiss as `ProjectPatch.workbenchRevision`. Changing the project’s account is a separate action.
-  `workbenchProjectInputs` is shared by the write check and the rescan hint.
-
-- `ReviewLinkDto.hasLaterTurns` reports later work on the same page and pass. `following` stays
-  false for fixed snapshots. `ReviewNoteDto.openingRouteOnly` qualifies an unconfirmed location. The stored builder message may carry `reviewNoteIds` as its receipt.
-
 zod schemas are the single source of truth for everything that crosses a process boundary: the
 HTTP API, the event stream, MCP tool inputs and outputs. TypeScript types are `z.infer` of them;
 never hand-write a parallel interface.
 
-- One file per concept (`health.ts`, later `events.ts`, `mcp-tools.ts`). Export the schema and its
+- One file per concept (`health.ts`, `events.ts`). Export the schema and its
   type under the same name.
 - Register every externally visible schema in `CONTRACT_SCHEMAS` (`src/json-schema.ts`).
   `pnpm --filter @10db/contracts generate` writes `generated/*.schema.json`; commit the output.
-  `make gate` fails on drift.
 - Changes are additive. Removing or narrowing a field is a protocol change: bump
   `PROTOCOL_VERSION` and record a decision.
 - This package depends on zod and uuid only. It never imports another workspace package, never

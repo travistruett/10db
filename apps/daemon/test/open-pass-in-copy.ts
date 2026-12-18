@@ -23,6 +23,7 @@ export const QUIET_COPY_DEPS: PassCopyDeps = {
     address: () => null,
     verify: () => Promise.resolve(null),
     copyLog: () => Promise.resolve(''),
+    copyNote: () => undefined,
   },
   setup: { abandon: () => Promise.resolve() },
   onboarding: {

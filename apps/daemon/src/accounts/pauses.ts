@@ -19,7 +19,7 @@ import {
 import { z } from 'zod';
 import { timerAt, type Clock, type Timer } from '../clock';
 import type { StateStore } from '../events';
-import type { InboxService } from '../inbox';
+import { storedBody, type InboxService } from '../inbox';
 import type { AccountCard } from './cards';
 import { closePauseCards } from './stale-cards';
 
@@ -221,7 +221,7 @@ export function createAccountPauses(opts: {
           ...(card.options ? { options: card.options } : {}),
         });
         // A card still open from an earlier pause folds this one in; it shows the pause in force.
-        if (armed && item.body !== card.body)
+        if (armed && item.body !== storedBody(card.body, card.detail))
           opts.inbox.reword(item.id, card.body, {
             options: card.options ?? [],
             detail: card.detail,

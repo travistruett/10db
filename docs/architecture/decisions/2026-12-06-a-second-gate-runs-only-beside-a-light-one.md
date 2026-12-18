@@ -14,7 +14,7 @@
   - it and every running gate have a measured wall time under 180 seconds (median of the command's last 10
     passing runs, the units the history is recorded in); a gate with no passing run counts as heavy, so
     unmeasured gates run alone as before;
-  - the one-minute load is under one per core (the load guard declares an overload at two).
+  - the one-minute load is under one per core (the load guard declares an overload at 1.25 times the cores).
     The first gate always runs. The cores are not a check: each gate is given its share when it starts
     (`coreShare` over the busy lanes and the gates running then), so the second gate gets half, and the first
     keeps the budget it started with. A Settings value or `TENDB_GATE_SLOTS` still wins over the default and is

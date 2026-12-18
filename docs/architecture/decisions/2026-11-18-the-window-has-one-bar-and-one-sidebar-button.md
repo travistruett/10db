@@ -4,6 +4,8 @@
 - **Amends:** `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md` §1.1 (the title row), §1.2 (the
   toggle), §1.3 (the panel's head and hiding it) and decision 6 of its list (⌘\ and a click on the open section's
   rail item)
+- **Amended by:** `decisions/2026-11-19-the-bar-divides-its-columns-with-short-lines.md`, for the traffic lights' place and where the sidebar button sits
+- **Amended by:** `decisions/2026-11-19-the-content-sits-in-a-rounded-box.md`, for the hairline under the bar
 
 ## Decision
 
@@ -16,7 +18,7 @@
   section, and does what ⇧⌘S does: on a wide window it switches the rail between labels and icons only; under
   1000 px it opens the sidebar over the content. What starts the bar right of the rail starts at 128 px or later,
   so the button keeps its place where the icons-only rail is narrower than the lights and the button together.
-- On a wide window a section's panel is always a column. It is resized (260 to 480 px, a double-click on its
+- On a wide window a section's panel is always a column. It is resized (240 to 480 px, a double-click on its
   edge back to 340), never hidden: ⌘\ does nothing there, its head has no hide button, and no hidden state is
   kept. Under 1000 px the panel is a sheet, as before.
 - A click on the open section's rail item is a plain link; it no longer shows or hides the panel.

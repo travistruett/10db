@@ -3,10 +3,11 @@
 - **Date:** 2026-12-08
 - **Amends:** `decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`,
   `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`
+- **Amended by:** `decisions/2026-12-07-one-app-command-per-intent-proven-in-a-copy.md`, for the Copy App Command it names
 
 ## Decision
 
-The Copy App Command runs with `PORT` and `TENDB_APP_URL` set in every copy, not only a pass's:
+The project's app start command, where copies run their own app (`copyStartCommand`), runs with `PORT` and `TENDB_APP_URL` set in every copy, not only a pass's:
 
 - **A pass's copy** keeps the free port 10db picked and stored (`passes.app_port`).
 - **A local or pull-request copy** gets the port its copy id names (`copyAppPort`: 20000 plus the id, as a

@@ -4,7 +4,8 @@ import { Skeleton, Text } from '@mantine/core';
 /** How many files a count covers: a skeleton while it is read, and "No files here", dimmed, when it is none. */
 export function CoverageCount({ coverage }: { readonly coverage: WatchpointCoverage | undefined }) {
   if (coverage === undefined || coverage.state === WatchpointCoverageState.Counting)
-    return <Skeleton h={12} w={64} aria-label="Counting the files" />;
+    // An img, not a status: every row has one, and a live region per row would announce them all.
+    return <Skeleton h={12} w={64} role="img" aria-label="Counting the files" />;
   if (coverage.state === WatchpointCoverageState.Unreadable)
     return (
       <Text size="xs" c="dimmed">

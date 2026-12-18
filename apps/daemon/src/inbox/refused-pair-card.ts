@@ -1,6 +1,7 @@
 import { Urgency, type ProjectId } from '@10db/contracts';
 import { findOpenByFoldKey, type DbReader, type WriteContext } from '@10db/db';
 import { CardTier, decidedByRule } from './card-tier';
+import { storedBody } from './cause-detail';
 import { flagCard, withdrawCard } from './service';
 
 /** A project has one card for the harness choices its accounts no longer allow, so a repeat is the same card. */
@@ -26,7 +27,7 @@ export function raiseRefusedPairCard(
   ].join('\n\n');
   const open = findOpenByFoldKey(ctx.tx, input.projectId, refusedPairCardKey(input.projectId));
   // An open card that already says this is left alone: a launch repeats the call.
-  if (open?.body === body) return;
+  if (open?.body === storedBody(body)) return;
   flagCard(ctx, {
     projectId: input.projectId,
     workstreamId: null,

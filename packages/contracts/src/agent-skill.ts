@@ -103,6 +103,8 @@ export const AgentSkillLink = z.object({
   state: z.enum(AgentSkillLinkState),
   /** The link's own text when it points somewhere else; null otherwise. */
   target: z.string().nullable(),
+  /** The real path of the link's parent folder when that folder is itself a link (a dotfiles repo); null otherwise. */
+  parentLink: z.string().nullable(),
 });
 export type AgentSkillLink = z.infer<typeof AgentSkillLink>;
 

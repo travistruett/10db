@@ -1,6 +1,7 @@
 # The builder sees what a reviewer found, and a retry hands it to the implementer
 
 - **Date:** 2026-10-29
+- **Amended by:** `decisions/2026-11-13-each-rigor-sets-its-review-rounds-and-fix.md`, for the send-back count on the card
 
 ## Decision
 

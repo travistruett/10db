@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CriterionClass } from './criterion-class';
 import { TaskId } from './ids';
 import { RIGOR_FIGURES_PERIODS } from './rigor-figures';
 
@@ -28,6 +29,13 @@ export const AcceptanceCriterionResult = z.object({
    * stays plain JSON for the inbox detail it is stored in.
    */
   standing: z.enum(CriterionStanding).exactOptional(),
+  /**
+   * Where an open criterion is settled (`criterion-class.ts`). Absent on a met criterion, on rows stored before
+   * classes were recorded, and where code can make it true and no table or answer said otherwise.
+   */
+  class: z.enum(CriterionClass).exactOptional(),
+  /** What the lane wrote for the builder's checklist when the proof lives outside the repository or in their hands. */
+  drafted: z.string().exactOptional(),
 });
 export type AcceptanceCriterionResult = z.infer<typeof AcceptanceCriterionResult>;
 

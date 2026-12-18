@@ -1,10 +1,11 @@
 # A guest sees a built, sandboxed preview at a commit the builder chose, never the dev server
 
 - **Date:** 2026-11-27
+- **Amended by:** `decisions/2026-11-28-a-review-link-follows-a-pages-kept-work-one-generation-at-a-time.md`, for which commit a link shows and the door's framing policy
 
 ## Decision
 
-Designed, not built. The design is `~/Agents/notes/10db/specs/2026-11-27-10db-review-links-design.md` (§5.1, §5.4).
+Built. The design is `~/Agents/notes/10db/specs/2026-11-27-10db-review-links-design.md` (§5.1, §5.4).
 
 - A review link shows a build of one commit, which the builder picks when making the link. It never proxies the
   project's dev server (`previewCommand`, `appUrl`).

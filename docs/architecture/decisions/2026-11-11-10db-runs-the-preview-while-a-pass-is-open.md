@@ -3,6 +3,7 @@
 - **Date:** 2026-11-11
 - **Amends:** `~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md` §8.2 ("10db does not start or restart
   the builder's dev server. It is the builder's own process.") and §10 (the project's fields)
+- **Amended by:** `decisions/2026-11-29-10db-serves-a-pass-copys-app-on-a-port-it-picks.md`, for where the app runs and on which address
 
 ## Decision
 

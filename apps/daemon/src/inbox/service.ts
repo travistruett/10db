@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   type ConversationId,
   type DecisionRule,
+  capCardBody,
   CARD_CLOSES_ITSELF,
   BuilderOwns,
   CardDecider,
@@ -139,7 +140,12 @@ import {
 import { applyGateHostChoice } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
-import { OUT_OF_MOVES_DETAIL, OutOfMovesDetail, OutOfMovesKind } from './out-of-moves-card';
+import {
+  OUT_OF_MOVES_DETAIL,
+  OutOfMovesDetail,
+  OutOfMovesKind,
+  unprovenCardAfter,
+} from './out-of-moves-card';
 import { applyMcpApproval } from './mcp-approval';
 import { applyHookApproval } from './hook-approval';
 import {
@@ -150,6 +156,7 @@ import {
 } from './proposal-task';
 import { joinedProposalIds } from './proposal-join';
 import { splitRetryNote } from './failure-words';
+import { storedBody } from './cause-detail';
 
 /** The detail key, and fold key prefix, of the flag that offers to deliver a stored answer again. */
 const REDELIVER_KEY = 'redeliverCard';
@@ -214,6 +221,8 @@ type AskInput = AskOwner & {
   readonly foldKey?: string;
   /** The topic the lane named from the project's topics; a topic route can match it. */
   readonly topic?: string;
+  /** The lane's whole question, which `body` opens with; kept in the card's detail, since its title is only the first sentence. */
+  readonly question?: string;
   /** Nothing waits on the card, so it offers no "Park the task" choice. */
   readonly noPark?: boolean;
   /** Runs in the write once a new card exists and before it is routed or drafted, so a draft can read what it adds. */
@@ -342,7 +351,9 @@ export interface InboxService {
  * `InboxService.flag`'s write, inside the caller's transaction: a caller that raises a card for a
  * change it records commits both together, or neither.
  */
-export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
+export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
+  // The ceiling applies before a repeat is compared with the stored card, or each repeat would rewrite it.
+  const input: FlagInput = { ...given, body: storedBody(given.body, given.detail) };
   const builderDecides = input.decision.decider === CardDecider.Builder;
   // A status shows what 10db is handling and asks nothing, so it is never the builder's: a builder card is an ask.
   if (input.tier === CardTier.Status && builderDecides)
@@ -455,8 +466,9 @@ export function rewordCard(
   body: string,
   card?: Rewording,
 ): void {
-  if (getInboxItem(ctx.tx, id).state === InboxState.Open)
-    updateInboxItem(ctx, id, { body, ...card });
+  const item = getInboxItem(ctx.tx, id);
+  if (item.state === InboxState.Open)
+    updateInboxItem(ctx, id, { body: storedBody(body, card?.detail ?? item.detail), ...card });
 }
 
 /** `InboxService.resolve`'s write, inside the caller's transaction: closes an open card as resolved by 10db. */
@@ -1166,7 +1178,12 @@ export function createInboxService(deps: {
         projectId: input.projectId,
         kind: input.kind,
         title: input.title,
-        body: input.body,
+        // The fold key above hashed the whole body: only what is stored is cut. A permission's body is the
+        // command the answer allows, so it is never cut, and a lane's question stays whole: only what follows goes.
+        body:
+          input.kind === InboxKind.Permission
+            ? input.body
+            : capCardBody(input.body, input.question),
         options: input.options,
         recommendation: input.recommendation,
         category: input.category,
@@ -1175,6 +1192,7 @@ export function createInboxService(deps: {
         foldKey,
         targets: target === null ? [] : [target],
         topic: input.topic ?? null,
+        question: input.question ?? null,
         passPage,
         pendingTriage: judgeCanTriage(ctx.tx),
       });
@@ -1317,6 +1335,9 @@ export function createInboxService(deps: {
           throw new ConflictError(`Inbox item ${id} is already ${item.state}`);
         }
         assertKnownChoice(item, answer);
+        // One row of the unproven card answered: its moves ran, and the card stays open for the other rows.
+        const rest = flagActed ? unprovenCardAfter(item, answer.picks) : null;
+        if (rest !== null) return updateInboxItem(ctx, id, rest);
         if (item.kind === InboxKind.Check) afterCommit = deps.onCheckAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Plan) afterCommit = deps.onPlanAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Acceptance)
@@ -1371,6 +1392,7 @@ export function createInboxService(deps: {
         }
         return updated;
       });
+      if (answered.state === InboxState.Open) return answered;
       afterCommit?.();
       if (parksTask(answered, answer)) {
         // The waiting sessions are stopped by the park, never handed the answer.

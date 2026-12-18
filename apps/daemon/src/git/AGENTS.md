@@ -1,8 +1,5 @@
 # apps/daemon/src/git
 
-- `survey` and `surveyTexts` accept the commit pinned by Workbench discovery. Both read that commit
-  for the entire scan, even if the checked-out branch advances.
-
 - Pass a stop signal to `Git.operation` only for local reads. The landing sweep cancels the checkout probes and diff together. Concurrent operations outside it keep running.
 
 - `fileAt` and `bytesAt` share the same regular-blob metadata read while preserving their distinct missing, mode, size and byte-result contracts.

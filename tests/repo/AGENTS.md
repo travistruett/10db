@@ -3,9 +3,6 @@
 Tests that enforce the root `AGENTS.md`'s rules. The git guard's detail lives here, beside
 `src/git-guard.test.ts`, which checks it; the root keeps the rules and the ask-first list.
 
-Keep the file reader inventory in `src/checkout-reads.test.ts` current. Restore reads its progress
-record under the daemon data directory. The export path comes from the builder.
-
 After splitting a slow suite, refresh the shard weights once the separate files have timings on
 main. Before then each new file costs one second in the split, even if it runs for a minute.
 
@@ -15,7 +12,8 @@ Between files, clear any writes to the private Git and XDG config and leave the 
 
 ## The git guard
 
-`.claude/hooks/git-guard.mjs` (Claude Code) and `.codex/rules/default.rules` (Codex) enforce the root's git
+`.claude/hooks/git-guard.mjs` (Claude Code; the entry point, which reads stdin and answers through
+`git-guard-rules.mjs`'s `hookAnswer`) and `.codex/rules/default.rules` (Codex) enforce the root's git
 rules, and the same guard runs as Codex's PreToolUse and PermissionRequest hook (`--codex`, declared in
 `.codex/config.toml`) for Codex sub-agents. The list in the root's Git section asks first, with these
 exceptions and judgments:
@@ -116,10 +114,20 @@ backstop, so whatever the hook can't judge runs: a command it can't parse, a tit
 `GH_REPO`, a pull request URL, or a `cd` or cwd in another checkout), and one after a directory change
 it can't follow (`cd "$DIR"`, `cd -`, `pushd`, `popd`).
 
-Unlike the git guard, which imports only Node's built-ins, this hook runs `commitlint.config.js` and
-the installed commitlint from the checkout, and a hook runs outside Claude Code's Bash sandbox. So an
-edit to either runs unsandboxed at the next titled `gh pr create` or `edit`. That is the price of
+Unlike the git guard, which imports only Node's built-ins and its own rules file, this hook runs
+`commitlint.config.js` and the installed commitlint from the checkout, and a hook runs outside
+Claude Code's Bash sandbox. So an edit to either runs unsandboxed at the next titled `gh pr create` or `edit`. That is the price of
 linting with the repository's own rules; 10db's sandboxed lanes load no repository settings.
 
 Codex has no mirror: a rule in `.codex/rules` matches a command's leading words against fixed strings,
 so it can't read a title or run commitlint. A Codex session learns of a bad title from the workflow.
+
+## Keeping CI and `make precheck` in step
+
+- A test here that reads a package file as text lists its path in `READ_BY_REPO_TESTS` (a root file:
+  `ROOT_READ_BY_REPO_TESTS`) in `scripts/check-changed.mjs`, or `make precheck` won't run it and the failure first
+  shows in CI.
+- Renaming or recounting required checks is a rollout (`decisions/2026-11-06-ci-splits-the-gate-into-required-jobs.md`):
+  confirm `gh pr checks` shows exactly the new names; run `make github-settings` from the branch once it is current
+  with main; merge at once; then push or edit the title of every open pull request, since a rerun replays the old
+  workflow.

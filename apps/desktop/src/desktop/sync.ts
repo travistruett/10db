@@ -5,9 +5,11 @@ import {
   ConversationId,
   EventType,
   InboxItemId,
+  InboxKind,
   LANE_STATES,
   OnboardingRunDto,
   OnboardingState,
+  ORDINARY_CARD_NOTIFY_HOLD_MS,
   type ProjectId,
   shouldNotifyOpened,
   triagedToBuilder,
@@ -147,6 +149,13 @@ export function useDesktopSync(): void {
   // silent, and the first read of the statuses tells nothing: only a change the window saw is news.
   const appStatuses = useAppStatuses().data;
   const projectList = useProjects().data;
+  // A held card's timer fires long after the render that set it, so it reads the names through a mirror.
+  const projectNames = useRef(projectList);
+  useEffect(() => {
+    projectNames.current = projectList;
+  }, [projectList]);
+  const nameOfProject = (projectId: ProjectId): string | undefined =>
+    projectNames.current?.find((project) => project.id === projectId)?.name;
   const lastState = useRef(new Map<ProjectId, OnboardingState | null>());
   const lastSettled = useRef(new Map<ProjectId, OnboardingState>());
   useEffect(() => {
@@ -258,6 +267,37 @@ export function useDesktopSync(): void {
     }
   }
 
+  // An ordinary card waits like the phone's push: it is told only if it is still open, and still worth a
+  // notification, when the hold ends. One timer per card, so an opened and a triaged event tell it once. A
+  // card an app restart loses stays in the Inbox and the badge.
+  const holds = useRef(new Map<InboxItemId, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = holds.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
+  function holdCard(id: InboxItemId): void {
+    if (holds.current.has(id)) return;
+    holds.current.set(
+      id,
+      setTimeout(() => {
+        holds.current.delete(id);
+        openCards()
+          .then(async (items) => {
+            const item = items.find((candidate) => candidate.id === id);
+            if (item !== undefined && shouldNotifyOpened(item))
+              await notifyNewCard(item, nameOfProject(item.projectId));
+          })
+          .catch((error: unknown) => {
+            console.warn('10db: could not notify about a held card', error);
+          });
+      }, ORDINARY_CARD_NOTIFY_HOLD_MS),
+    );
+  }
+
   async function notifyOpened(id: string): Promise<void> {
     const items = await openCards();
     const opened = InboxItemId.safeParse(id);
@@ -270,10 +310,17 @@ export function useDesktopSync(): void {
     const ready = readyPageOf(item);
     if (ready === null) {
       if (!shouldNotifyOpened(item)) return;
-      // A chat's card is worded for its session and its click opens the tab: still the one notification.
+      // A chat's card is worded for its session and its click opens the tab: told at once.
       const chat = await chatOfCard(item);
-      if (chat === null) await notifyNewCard(item);
-      else await notifyChatCard(chat, chat.title, item);
+      if (chat !== null) {
+        await notifyChatCard(chat, chat.title, item);
+        return;
+      }
+      if (item.kind === InboxKind.Permission) {
+        await notifyNewCard(item, nameOfProject(item.projectId));
+        return;
+      }
+      holdCard(item.id);
       return;
     }
     // Without the passes the notification names the item, not the page: it is never dropped for them.

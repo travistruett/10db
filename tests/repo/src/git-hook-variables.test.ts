@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve, sep } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   createBareRepo,
@@ -106,6 +106,19 @@ async function projectFromPath(entry: string) {
   return projectFiles(config, dirname(file));
 }
 
+// 10db sweeps the `10db-*` directories in the system temp directory at start, and a fixed or shared
+// name there is one another run can remove while this file still uses it. Every temp file here
+// lives under one directory this run makes, with a random name no sweep matches, and removes only
+// that one. It cannot sit in the checkout: the sandbox keeps `.git/hooks` there read-only, so a
+// repository made there fails to initialize.
+const runDir = mkdtempSync(join(tmpdir(), 'git-hook-variables-'));
+afterAll(() => {
+  rmSync(runDir, { recursive: true, force: true });
+});
+
+/** A path in this run's directory that does not exist yet. */
+const ownPath = (name: string): string => join(runDir, name);
+
 describe('git hook variables', () => {
   const cleanup: (ThrowawayRepo | BareRepo | string)[] = [];
   afterEach(() => {
@@ -117,7 +130,7 @@ describe('git hook variables', () => {
 
   /** A committed repository standing in for the contributor's checkout. */
   function decoy(): { repo: ThrowawayRepo; variables: Record<string, string> } {
-    const repo = createThrowawayRepo('10db-decoy');
+    const repo = createThrowawayRepo('10db-decoy', mkdtempSync(ownPath('decoy-')));
     cleanup.push(repo);
     repo.git('config', 'user.name', 'decoy owner');
     repo.git('config', 'user.email', 'owner@decoy.invalid');
@@ -138,11 +151,11 @@ describe('git hook variables', () => {
   it.skipIf(LEFTHOOK_MISSING)(
     'never reach make precheck when pre-push runs from a linked worktree',
     () => {
-      const repo = createThrowawayRepo('10db-hook-env');
+      const repo = createThrowawayRepo('10db-hook-env', mkdtempSync(ownPath('hook-env-')));
       cleanup.push(repo);
-      const origin = createBareRepo('10db-hook-env-origin');
-      const worktree = mkdtempSync(join(tmpdir(), '10db-hook-env-worktree-'));
-      const records = mkdtempSync(join(tmpdir(), '10db-hook-env-record-'));
+      const origin = createBareRepo('10db-hook-env-origin', mkdtempSync(ownPath('origin-')));
+      const worktree = mkdtempSync(ownPath('worktree-'));
+      const records = mkdtempSync(ownPath('record-'));
       const record = join(records, 'env');
       cleanup.push(origin, worktree, records);
       cpSync(resolve(repoRoot, 'lefthook.yml'), join(repo.dir, 'lefthook.yml'));
@@ -207,7 +220,7 @@ describe('git hook variables', () => {
     // git.test.ts and the watcher tests build a repository per case (about 1 s each, 80 s and
     // 26 s alone, 305 s for this test under the full gate's load) and say nothing about the
     // variables. This selection takes about 11 s.
-    const report = join(mkdtempSync(join(tmpdir(), '10db-hook-vitest-')), 'report.json');
+    const report = join(mkdtempSync(ownPath('vitest-')), 'report.json');
     cleanup.push(dirname(report));
     const run = spawnSync(
       VITEST,
@@ -267,7 +280,7 @@ describe('the test process environment', () => {
   // Git reads `$XDG_CONFIG_HOME/git/ignore` (default `~/.config/git/ignore`) even with
   // GIT_CONFIG_GLOBAL=/dev/null; Claude Code adds `**/.claude/.cc-writes/` there on the builder's Mac.
   it('is not affected by the contributor’s default excludes file', () => {
-    const home = mkdtempSync(join(tmpdir(), '10db-excludes-'));
+    const home = mkdtempSync(ownPath('excludes-'));
     try {
       mkdirSync(join(home, 'git'));
       writeFileSync(join(home, 'git', 'ignore'), '**/.claude/.cc-writes/\n');

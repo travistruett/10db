@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -89,6 +89,14 @@ describe('MCP approval cards', () => {
     expect(card.body).toContain('Reads from your environment: DOCS_TOKEN');
     expect(card.body).toContain('These look like credentials: DOCS_TOKEN');
     expect(card.detail?.[MCP_APPROVAL_DETAIL]).toEqual(review());
+  });
+
+  it('shows the whole of a long config, whose approval runs every argument', () => {
+    const project = seedProject(store);
+    const args = [...Array.from({ length: 200 }, (_, i) => `--root=/srv/${String(i)}`), '--last'];
+    const card = requestMcpApproval(inbox, project.id, npx({ args }));
+    expect(card.body).toContain(`Runs: npx ${args.join(' ')}\n`);
+    expect(card.body).toContain('The approval covers this exact config.');
   });
 
   it('quotes a stdio argument only when it needs it', () => {
@@ -545,7 +553,8 @@ describe('the hook approval card', () => {
   });
 
   it('adds Keep Off in place to an open card from before it, and only while the card still matches', () => {
-    const root = mkdtempSync(join(tmpdir(), 'hook-card-'));
+    // The real path, as projects are registered: macOS's temp folder is itself behind a link.
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'hook-card-')));
     onTestFinished(() => {
       rmSync(root, { recursive: true, force: true });
     });

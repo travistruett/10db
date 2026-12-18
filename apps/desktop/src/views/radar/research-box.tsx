@@ -67,7 +67,9 @@ export function ResearchBox({
   const customize = useCustomizeIdea();
   const length = text.trim().length;
   const tooLong = length > RESEARCH_INPUT_MAX;
-  const body = projectsOf(checked, projects);
+  // Until the project list loads, "All projects" stands for no project at all, so a send then would check every
+  // project instead of the one the rail names.
+  const body = projects.length === 0 ? null : projectsOf(checked, projects);
   const canStart = length > 0 && !tooLong && body !== null;
   // One check is one run on one account: the chip lists every account's models, and a pick carries its account.
   const { projectId: modelProject, accountId } = useRunAccount(body, null);

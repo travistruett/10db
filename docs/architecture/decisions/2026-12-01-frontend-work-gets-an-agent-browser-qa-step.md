@@ -1,6 +1,9 @@
 # Frontend work gets an agent browser QA step
 
 - **Date:** 2026-12-01
+- **Amended by:** `decisions/2026-12-08-a-qa-lane-reaches-the-runtimes-app.md`, for the QA step starting the copy's app
+- **Amended by:** `decisions/2026-12-08-a-copy-tasks-before-is-shot-in-its-own-copy-before-its-first-session.md`, for a copy task's late before
+- **Amended by:** `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`, for a pull-request copy's pictures
 
 ## Decision
 
@@ -19,9 +22,9 @@ and vagueness an agent raises.
   failure leaves the plan alone), and `withSafetyNet` inserts the step after the last review, or straight after
   the build, with one `steps-added` notice.
 - A change that is only Markdown still skips QA, including a QA step planned straight after the build.
-- The QA step is read-only, with one exception: it may run the project's copy app command, exactly and alone
+- The QA step is read-only, with one exception: it may run the project's app start command, where copies run their own app (`copyStartCommand`), exactly and alone
   (`GuardInput.appCommand`), because the lane browser reaches only servers the lane started. Every other guard
-  rule and the judge still see that command. A project with no copy app command gets no exception; its QA step
+  rule and the judge still see that command. A project whose copies run no app of their own gets no exception; its QA step
   checks by reading and lists what it could not drive. With the lane browser it signs in as the persona each criterion names (the
   project's dev-login test user when none), makes synthetic data through the app's pages, checks each
   criterion, keeps a screenshot per criterion on the task, and names each flow with `report_pages`, which a QA
@@ -39,7 +42,7 @@ and vagueness an agent raises.
 | Claude via Bedrock or key | The same: routing, persona, browser tools and evidence do not depend on the account.                     |
 | Codex (ChatGPT plan)      | The same. A tool result may drop a screenshot's image, so the brief points to `view_image` for its path. |
 
-A lane with no browser (no lane sandbox), or a project with no copy app command, still runs QA: it checks by
+A lane with no browser (no lane sandbox), or a project whose copies run no app of their own, still runs QA: it checks by
 reading, lists the criteria it could not exercise under "Not verified here", and does not reject for that. The
 app-start exception is in the shared guard, so it holds the same on Claude and Codex lanes. A task in a separate
 copy of a pull-request project takes no pictures today (pictures cover pass pages, Your-folder tasks and local

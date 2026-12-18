@@ -94,6 +94,7 @@ export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
     });
     if ('failed' in prepared)
       return failed(`The copy could not be filled: ${words(prepared.error)}`);
+    if (prepared.installed.kind === 'aborted') return failed('The copy was stopped');
     if (prepared.installed.kind === 'failed')
       return failed('The install in the copy failed', prepared.installed.tail);
     return { ok: true, journal };

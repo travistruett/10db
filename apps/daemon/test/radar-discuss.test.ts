@@ -26,7 +26,7 @@ it('Discuss on a finding or a report returns its chat, closed tab or not, and ma
       retire: () => Promise.resolve(),
       stop: () => Promise.resolve(),
     },
-    inbox: { flag: () => undefined, notice: () => undefined },
+    inbox: { notice: () => undefined },
   });
   const unused = (): never => {
     throw new Error('not used by Discuss');

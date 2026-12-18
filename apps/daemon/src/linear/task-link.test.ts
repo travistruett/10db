@@ -2,6 +2,7 @@ import { ExternalKind } from '@10db/contracts';
 import {
   cancelTask,
   createTestStore,
+  followUpSourceTask,
   insertAcceptanceFollowUp,
   insertTask,
   insertWatchpointFollowUp,
@@ -62,6 +63,23 @@ describe('linearLinkOf', () => {
     ).value;
     expect(linearLinkOf(store.db, second.id)?.chain).toEqual([accepted.id, parent.id]);
     expect(linearLinkOf(store.db, second.id)?.followUpOf?.id).toBe(parent.id);
+  });
+
+  it('names the original task once, with the round, in a follow-up of a follow-up', () => {
+    const { store, parent } = linkedTask();
+    const followUp = (sourceId: typeof parent.id) =>
+      store.write((ctx) =>
+        insertAcceptanceFollowUp(ctx, sourceId, { criteria: ['it works'], note: 'not yet' }),
+      ).value;
+    const first = followUp(parent.id);
+    const second = followUp(first.id);
+    const third = followUp(second.id);
+    expect(first.title).toBe('Meet the acceptance criteria of Parent');
+    expect(second.title).toBe('Meet the acceptance criteria of Parent (round 2)');
+    expect(third.title).toBe('Meet the acceptance criteria of Parent (round 3)');
+    expect(followUpSourceTask(store.db, third.id)).toBe(second.id);
+    expect(third.description).toContain(`"${second.title}" (${second.id})`);
+    expect(third.description).toContain(`"Parent" (${parent.id})`);
   });
 
   it('gives a follow-up of a task with no issue no link', () => {

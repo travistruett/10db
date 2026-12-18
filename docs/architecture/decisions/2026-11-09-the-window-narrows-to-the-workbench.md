@@ -1,11 +1,12 @@
 # The 10db window narrows to 420 px, the Workbench's narrow layout
 
 - **Date:** 2026-11-09
+- **Amended by:** `decisions/2026-11-17-the-shell-is-a-rail-a-panel-and-one-content-surface.md`, for how the sidebar folds in a narrow window
 
 ## Decision
 
 The main window's `minWidth` in `apps/desktop/src-tauri/tauri.conf.json` is 420 px (it was 900). The
-height floor stays at 600 px. Under 768 px every view folds the sidebar behind the header's burger. `tests/repo/src/desktop-opener.test.ts` checks the value.
+height floor stays at 600 px. Under 768 px every view folds the sidebar behind the header's burger.
 
 ## Why
 

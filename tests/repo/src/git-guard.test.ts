@@ -12,20 +12,33 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { createThrowawayRepo, type ThrowawayRepo } from './fixtures';
 import { repoRoot } from './workspace';
 
 const HOOK = resolve(repoRoot, '.claude/hooks/git-guard.mjs');
+const RULES = resolve(repoRoot, '.claude/hooks/git-guard-rules.mjs');
+
+// The rule table the hook calls, loaded in this process: most rows ask it directly. The rows that
+// prove the hook's own wiring (stdin, the off switch, `--codex`, the away file) start HOOK.
+const { hookAnswer } = z
+  .object({
+    hookAnswer: z.custom<(input: unknown, options: { codex: boolean }) => object | undefined>(
+      (value) => typeof value === 'function',
+    ),
+  })
+  .parse(await import(pathToFileURL(RULES).href));
 
 // `allow` is no output at all; `approve` is a Codex PermissionRequest answered with allow.
 type Outcome = 'allow' | 'deny' | 'ask' | 'warn' | 'approve';
 /** A command the guard judges, the outcome it must give, and a name for the case. */
 type Row = readonly [name: string, command: string, expected: Outcome];
 
-// Each test runs the hook once per row, a new node process each time: a table of 50 rows takes
-// about 6 s on an idle machine and three times that under the full gate's load. A starved Mac has
-// stretched a table past two minutes, so the cap is a ceiling for a hang, not a speed check.
+// Rows judge in this process, where a row costs the git and gh calls the rule makes and no node
+// start. A starved Mac has stretched a table past two minutes, so the cap is a ceiling for a hang,
+// not a speed check.
 const TABLE = { timeout: 600_000 };
 
 // Two throwaway repos on a feature branch: one with an empty index, one where another session has
@@ -55,19 +68,14 @@ afterAll(() => {
   dirtyRepo.remove();
 });
 
-function runHook(
-  stdin: string,
-  env: Record<string, string> = {},
-  args: readonly string[] = [],
-): { outcome: Outcome; reason: string; exit: number | null } {
-  const result = spawnSync(process.execPath, [HOOK, ...args], {
-    input: stdin,
-    encoding: 'utf8',
-    env: { PATH: process.env['PATH'] ?? '', ...env },
-    cwd: repoRoot,
-  });
-  const out = result.stdout.trim();
-  if (out === '') return { outcome: 'allow', reason: '', exit: result.status };
+interface Judged {
+  outcome: Outcome;
+  reason: string;
+}
+
+/** Maps what the hook writes to stdout (or nothing) to the outcome both runners report. */
+function judgedFrom(out: string): Judged {
+  if (out === '') return { outcome: 'allow', reason: '' };
   const parsed = JSON.parse(out) as {
     hookSpecificOutput?: {
       permissionDecision?: 'deny' | 'ask';
@@ -81,17 +89,56 @@ function runHook(
     return {
       outcome: specific.decision.behavior === 'allow' ? 'approve' : 'deny',
       reason: specific.decision.message ?? '',
-      exit: result.status,
     };
   }
   if (specific.permissionDecision) {
     return {
       outcome: specific.permissionDecision,
       reason: specific.permissionDecisionReason ?? '',
-      exit: result.status,
     };
   }
-  return { outcome: 'warn', reason: specific.additionalContext ?? '', exit: result.status };
+  return { outcome: 'warn', reason: specific.additionalContext ?? '' };
+}
+
+/** Starts the hook as Claude Code and Codex do: a node process fed the input on stdin. */
+function runHookProcess(
+  stdin: string,
+  env: Record<string, string> = {},
+  args: readonly string[] = [],
+): Judged & { exit: number | null } {
+  const result = spawnSync(process.execPath, [HOOK, ...args], {
+    input: stdin,
+    encoding: 'utf8',
+    env: { PATH: process.env['PATH'] ?? '', ...env },
+    cwd: repoRoot,
+  });
+  return { ...judgedFrom(result.stdout.trim()), exit: result.status };
+}
+
+/**
+ * Asks the rule table directly. The hook reads `process.env` and its git and gh children inherit
+ * it, so the whole environment is swapped for the row's own, as a started process would have it,
+ * and put back afterwards. The hook is synchronous, so nothing interleaves. A throw fails the row.
+ */
+function runHook(
+  stdin: string,
+  env: Record<string, string> = {},
+  args: readonly string[] = [],
+): Judged {
+  const saved = { ...process.env };
+  const replace = (next: Record<string, string | undefined>): void => {
+    for (const key of Object.keys(process.env)) Reflect.deleteProperty(process.env, key);
+    for (const [key, value] of Object.entries(next)) {
+      if (value !== undefined) process.env[key] = value;
+    }
+  };
+  replace({ PATH: saved['PATH'] ?? '', ...env });
+  try {
+    const answer = hookAnswer(JSON.parse(stdin), { codex: args.includes('--codex') });
+    return judgedFrom(answer === undefined ? '' : JSON.stringify(answer));
+  } finally {
+    replace(saved);
+  }
 }
 
 const bash = (command: string, cwd: string, extra: Record<string, unknown> = {}): string =>
@@ -113,9 +160,8 @@ const withPaths = (text: string, paths: Record<string, string>): string =>
 /** Judges every row's command from `cwd`; a failure names the row and its command. */
 function expectOutcomes(rows: readonly Row[], cwd: string): void {
   for (const [name, command, expected] of rows) {
-    const { outcome, exit } = runHook(bash(command, cwd));
+    const { outcome } = runHook(bash(command, cwd));
     expect.soft(outcome, `${name}: ${command}`).toBe(expected);
-    expect.soft(exit, `${name}: exit code`).toBe(0);
   }
 }
 
@@ -1019,12 +1065,15 @@ describe('git guard in an agent worktree beside the checkout', TABLE, () => {
   // Codex asks about every restore by prefix rule, then asks the PermissionRequest hook. In a
   // sub-agent the hook approves only the discard the Claude guard lets through.
   it('approves a Codex sub-agent discarding named files in its own worktree, and nothing else', () => {
-    const request = (command: string, cwd: string, extra: Record<string, unknown> = {}) =>
-      runHook(
-        bash(command, cwd, { hook_event_name: 'PermissionRequest', ...extra }),
-        { CLAUDE_PROJECT_DIR: checkout.dir },
-        ['--codex'],
-      ).outcome;
+    const request = (command: string, cwd: string, extra: Record<string, unknown> = {}) => {
+      const stdin = bash(command, cwd, { hook_event_name: 'PermissionRequest', ...extra });
+      const env = { CLAUDE_PROJECT_DIR: checkout.dir };
+      const started = runHookProcess(stdin, env, ['--codex']);
+      expect
+        .soft(started, `in process: ${command}`)
+        .toMatchObject(runHook(stdin, env, ['--codex']));
+      return started.outcome;
+    };
     const sub = { agent_id: 'a1' };
     expect.soft(request('git restore a.ts', agent, sub), 'own worktree').toBe('approve');
     expect
@@ -1421,7 +1470,8 @@ describe('git guard in a command that runs in another repository', TABLE, () => 
   // Codex names no project directory; the project is the checkout the guard script lives in.
   it('takes the guard’s own checkout as the project under Codex', () => {
     const codex = (cwd: string) =>
-      runHook(bash('git push origin main', cwd, { agent_id: 'a1' }), {}, ['--codex']).outcome;
+      runHookProcess(bash('git push origin main', cwd, { agent_id: 'a1' }), {}, ['--codex'])
+        .outcome;
     expect.soft(codex(other.dir), 'another repository').toBe('allow');
     expect.soft(codex(repoRoot), 'the guard’s checkout').toBe('deny');
   });
@@ -1756,9 +1806,9 @@ describe('git guard inside a subagent', TABLE, () => {
   it('gives a Codex sub-agent the same deny and leaves the Codex main session to Codex', () => {
     const project = { CLAUDE_PROJECT_DIR: clean };
     const codex = (command: string, extra: Record<string, unknown>) =>
-      runHook(bash(command, clean, extra), project, ['--codex']);
+      runHookProcess(bash(command, clean, extra), project, ['--codex']);
     for (const command of ['git push origin main', 'git reset --hard HEAD', 'git stash']) {
-      const claude = runHook(bash(command, clean, { agent_id: 'a1' }), project);
+      const claude = runHookProcess(bash(command, clean, { agent_id: 'a1' }), project);
       const { outcome, reason } = codex(command, { agent_id: 'a1', agent_type: 'worker' });
       expect.soft(outcome, `sub-agent: ${command}`).toBe('deny');
       expect.soft(reason, `sub-agent reason: ${command}`).toBe(claude.reason);
@@ -1778,7 +1828,7 @@ describe('git guard while the builder is away', TABLE, () => {
   it('denies what it would ask, names a way on, and lapses after a day', () => {
     const home = mkdtempSync(join(tmpdir(), 'guard-away-'));
     try {
-      const run = (command: string) => runHook(bash(command, clean), { HOME: home });
+      const run = (command: string) => runHookProcess(bash(command, clean), { HOME: home });
       expect.soft(run('git rebase main').outcome, 'no away file').toBe('ask');
       mkdirSync(join(home, '.10db'));
       const away = join(home, '.10db', 'away');
@@ -1813,10 +1863,13 @@ describe('git guard fails open', TABLE, () => {
       ['missing command', JSON.stringify({ tool_name: 'Bash', tool_input: {} })],
       ['cwd outside any git repo', outsideRepo],
     ] as const) {
-      expect.soft(runHook(stdin), name).toEqual({ outcome: 'allow', reason: '', exit: 0 });
+      expect.soft(runHookProcess(stdin), name).toEqual({ outcome: 'allow', reason: '', exit: 0 });
     }
     expect
-      .soft(runHook(bash('git add -A', clean), { TENDB_GIT_GUARD: 'off' }).outcome, 'kill switch')
+      .soft(
+        runHookProcess(bash('git add -A', clean), { TENDB_GIT_GUARD: 'off' }).outcome,
+        'kill switch',
+      )
       .toBe('allow');
   });
 });
@@ -1834,5 +1887,91 @@ describe('git guard when git state is unavailable', TABLE, () => {
       ],
       tmpdir(),
     );
+  });
+});
+
+// The table above runs in this process and the hook runs as one: these rows start the hook and ask
+// the table the same thing, so a wiring change that makes them differ fails here. Between them they
+// cover every outcome and each input the answer depends on: the project directory, a gh on PATH
+// with its budget, a sub-agent, Codex and the away file. The Codex PermissionRequest approval is
+// checked the same way in the worktree describe.
+describe('git guard answers the same as a process and in process', TABLE, () => {
+  let repo: ThrowawayRepo;
+  let bin: string;
+  let home: string;
+  let tip: string;
+
+  beforeAll(() => {
+    repo = createThrowawayRepo('10db-guard-parity');
+    repo.stage('a.ts', 'x\n');
+    repo.commit('seed');
+    repo.git('branch', 'merged');
+    tip = repo.gitOutput('rev-parse', 'merged');
+    bin = mkdtempSync(join(tmpdir(), '10db-guard-parity-gh-'));
+    writeFileSync(join(bin, 'gh'), '#!/bin/sh\nprintf "%s" "$FAKE_GH_OUT"\n', { mode: 0o755 });
+    home = mkdtempSync(join(tmpdir(), '10db-guard-parity-home-'));
+    mkdirSync(join(home, '.10db'));
+    writeFileSync(join(home, '.10db', 'away'), '');
+  });
+
+  afterAll(() => {
+    repo.remove();
+    rmSync(bin, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it('gives each outcome, and each input it depends on, the same answer both ways', () => {
+    const merged = JSON.stringify([
+      { headRefName: 'merged', headRefOid: tip, state: 'MERGED', number: 1 },
+    ]);
+    const rows: readonly (readonly [
+      name: string,
+      stdin: string,
+      env: Record<string, string>,
+      args: readonly string[],
+      expected: Outcome,
+    ])[] = [
+      ['allow', bash("git add a.ts && git commit -m 'x'", clean), {}, [], 'allow'],
+      ['ask', bash('git rebase main', clean), {}, [], 'ask'],
+      ['deny', bash('git add -A', clean), {}, [], 'deny'],
+      ['warn', bash('pnpm vitest run | tail -5', clean), {}, [], 'warn'],
+      [
+        'the project directory',
+        bash('git reset --hard HEAD', clean),
+        { CLAUDE_PROJECT_DIR: clean },
+        [],
+        'ask',
+      ],
+      [
+        'gh on PATH within its budget',
+        bash('git branch -D merged', repo.dir),
+        {
+          PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+          FAKE_GH_OUT: merged,
+          TENDB_GIT_GUARD_GH_BUDGET_MS: '600000',
+        },
+        [],
+        'allow',
+      ],
+      ['a sub-agent', bash('git rebase main', clean, { agent_id: 'a1' }), {}, [], 'deny'],
+      [
+        'a Codex sub-agent',
+        bash('git push origin main', clean, { agent_id: 'a1' }),
+        { CLAUDE_PROJECT_DIR: clean },
+        ['--codex'],
+        'deny',
+      ],
+      ['the Codex main session', bash('git add -A', clean), {}, ['--codex'], 'allow'],
+      ['the builder away', bash('git rebase main', clean), { HOME: home }, [], 'deny'],
+    ];
+    for (const [name, stdin, env, args, expected] of rows) {
+      const started = runHookProcess(stdin, env, args);
+      expect.soft(started.exit, `${name}: exit code`).toBe(0);
+      expect.soft(started.outcome, `${name}: outcome`).toBe(expected);
+      expect.soft(runHook(stdin, env, args), `${name}: in process`).toEqual({
+        outcome: started.outcome,
+        reason: started.reason,
+      });
+    }
   });
 });

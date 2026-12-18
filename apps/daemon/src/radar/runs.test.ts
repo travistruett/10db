@@ -26,7 +26,6 @@ let closeStore: () => void;
 let state: StateStore;
 let runs: RadarRuns;
 let project: ProjectDto;
-let flags: { title: string }[];
 let notices: { line: string }[];
 
 let clock: ManualClock;
@@ -38,7 +37,6 @@ beforeEach(() => {
   ({ store, close: closeStore } = createTestStore(() => clock.now()));
   state = createStateStore(store, createEventBus());
   project = seedProject(store);
-  flags = [];
   notices = [];
   runs = createRadarRuns({
     state,
@@ -54,9 +52,6 @@ beforeEach(() => {
       stop: () => Promise.resolve(),
     },
     inbox: {
-      flag: (input) => {
-        flags.push({ title: input.title });
-      },
       notice: (input) => {
         notices.push({ line: input.line });
       },
@@ -131,7 +126,6 @@ describe('a Radar run', () => {
     const run = runs.run(started.id);
     expect(run.state).toBe(ResearchRunState.Failed);
     expect(run.error).toBe('The run ended without filing a report');
-    expect(flags).toHaveLength(0);
     expect(notices[0]?.line).toBe('Radar run failed: The run ended without filing a report');
   });
 });

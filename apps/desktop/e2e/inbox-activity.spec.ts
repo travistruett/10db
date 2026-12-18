@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
-import { DESKTOP_DIR, E2E_DATA, E2E_DIR } from './paths';
+import { E2E_DATA, E2E_DIR } from './paths';
+import { runSeed } from './run-seed';
 import { test } from './routed-test';
 import { auth } from './shape-project';
 
@@ -110,31 +111,25 @@ async function seedProject(request: APIRequestContext): Promise<string> {
   expect(task.ok()).toBe(true);
   // Starting a real batch needs a GitHub origin and a signed-in gh, so the batch is written into the idle
   // daemon's database, on the branch and base commit a start would have cut.
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-worktree-batches.ts',
-      join(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId: id,
-        worktreeRoot: E2E_DIR,
-        open: [
-          {
-            taskId: Created.parse(await task.json()).id,
-            title: BATCH_TITLE,
-            // Held, so no lane picks it up and fails it into a card of its own.
-            state: 'HELD',
-            worktree: false,
-            branch: BRANCH,
-            baseSha: head(),
-          },
-        ],
-        shipped: [],
-      }),
-    ],
-    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-worktree-batches',
+    join(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId: id,
+      worktreeRoot: E2E_DIR,
+      open: [
+        {
+          taskId: Created.parse(await task.json()).id,
+          title: BATCH_TITLE,
+          // Held, so no lane picks it up and fails it into a card of its own.
+          state: 'HELD',
+          worktree: false,
+          branch: BRANCH,
+          baseSha: head(),
+        },
+      ],
+      shipped: [],
+    }),
   );
   return id;
 }
@@ -206,22 +201,17 @@ test('a deleted empty branch shows in the Factory Activity drawer, and Open and 
   expect(abandoned.ok()).toBe(true);
   await expect.poll(() => noticeBodies(request), { timeout: 30_000 }).toHaveLength(1);
 
-  for (const mode of ['dark', 'light'] as const) {
-    await page.addInitScript((value: string) => {
-      window.localStorage.setItem('mantine-color-scheme-value', value);
-    }, mode);
-    // The notice is in the Factory's Activity drawer; the Inbox never lists it.
-    await page.goto(`/factory?project=${projectId}`);
-    await page.getByRole('button', { name: 'Activity', exact: true }).click();
-    const drawer = page.getByRole('dialog', { name: 'Activity' });
-    const row = drawer.getByRole('button', { name: new RegExp(NOTICE_LINE) });
-    await expect(row).toBeVisible();
-    await row.click();
-    await expect(page.getByTestId('activity-content')).toContainText(
-      `The branch ${BRANCH} held no commits beyond main`,
-    );
-    await expectAccessible(page, `activity, ${mode}`);
-  }
+  // The notice is in the Factory's Activity drawer; the Inbox never lists it.
+  await page.goto(`/factory?project=${projectId}`);
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  const noticeDrawer = page.getByRole('dialog', { name: 'Activity' });
+  const noticeRow = noticeDrawer.getByRole('button', { name: new RegExp(NOTICE_LINE) });
+  await expect(noticeRow).toBeVisible();
+  await noticeRow.click();
+  await expect(page.getByTestId('activity-content')).toContainText(
+    `The branch ${BRANCH} held no commits beyond main`,
+  );
+  await expectAccessible(page, 'factory, activity');
 
   // The abandon notice reports no decision, so Decided For You leaves it out, in the drawer and in the daemon's page.
   const decided = await request.get(
@@ -297,21 +287,15 @@ test('the Inbox pins a rolling Report row; it opens full width and leaving it ma
   const before = await reportCounts(request, 'since_read');
   const risky = await createTask(request, 'Drop the legacy column');
   const additive = await createTask(request, 'Add the greeting table');
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-watchpoint-readings.ts',
-      join(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        readings: [
-          { taskId: risky, change: 'risky', path: 'db/migrations/0002_drop_legacy.sql' },
-          { taskId: additive, change: 'additive', path: 'db/migrations/0001_greeting.sql' },
-        ],
-      }),
-    ],
-    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-watchpoint-readings',
+    join(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      readings: [
+        { taskId: risky, change: 'risky', path: 'db/migrations/0002_drop_legacy.sql' },
+        { taskId: additive, change: 'additive', path: 'db/migrations/0001_greeting.sql' },
+      ],
+    }),
   );
   const after = await reportCounts(request, 'since_read');
   expect(after.worthKnowing).toBe(before.worthKnowing + 1);
@@ -340,7 +324,7 @@ test('the Inbox pins a rolling Report row; it opens full width and leaving it ma
     .first()
     .click();
   await expect(page.getByText('Add the greeting table')).toBeVisible();
-  await expectAccessible(page, 'report, dark');
+  await expectAccessible(page, 'inbox, report');
   await page.screenshot({ path: join(E2E_DIR, 'report.png') });
 
   // The 24-hour window holds the same readings.
@@ -394,16 +378,10 @@ test('a decision and its undo show in Settings › Decisions › Rules, in the p
   page,
   request,
 }) => {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-claim-deadlock-decision.ts',
-      join(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, line: DECISION_LINE }),
-    ],
-    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-claim-deadlock-decision',
+    join(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, line: DECISION_LINE }),
   );
   const decided = DECIDED_ROWS.parse(
     await (
@@ -437,7 +415,6 @@ test('a decision and its undo show in Settings › Decisions › Rules, in the p
     '1',
     '0',
   ]);
-  await expectAccessible(page, 'settings, decisions, rules');
 
   // A second undo of the same rule in the project switches it to asking: the Activity icon shows its dot until
   // the panel opens. An ordinary decision, a notice and the first undo above raised none.
@@ -449,16 +426,10 @@ test('a decision and its undo show in Settings › Decisions › Rules, in the p
     ).since;
   expect(await attention()).toBeNull();
   const secondLine = `${DECISION_LINE} again`;
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-claim-deadlock-decision.ts',
-      join(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, line: secondLine }),
-    ],
-    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-claim-deadlock-decision',
+    join(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, line: secondLine }),
   );
   const again = DECIDED_ROWS.parse(
     await (

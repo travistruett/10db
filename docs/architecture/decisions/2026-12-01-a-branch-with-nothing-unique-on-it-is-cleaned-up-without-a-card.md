@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-01
 - **Amends:** `decisions/2026-10-30-finished-tasks-leave-no-local-branch.md`
+- **Amended by:** `decisions/2026-12-06-a-cancelled-or-abandoned-tasks-branch-is-deleted-and-its-tip-kept-under-refs-10db.md`, for the abandoned-task branch card
 
 ## Decision
 

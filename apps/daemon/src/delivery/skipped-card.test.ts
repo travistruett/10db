@@ -1,5 +1,6 @@
 import {
   BuilderOwns,
+  CARD_NO_PUSH,
   InboxState,
   SkipKind,
   SkipSource,
@@ -9,6 +10,8 @@ import {
 import {
   createTestStore,
   insertSession,
+  insertTask,
+  insertWorkstream,
   listInbox,
   recordDoubtBlocked,
   recordSkip,
@@ -21,7 +24,12 @@ import { seedWorkstream } from '../../test/fixtures';
 import { createEventBus, createStateStore } from '../events';
 import { BY_ANSWER, CardTier, createInboxService, decidedByBuilder } from '../inbox';
 import { silentLogger } from '../log';
-import { closeFinishedSkippedCards, raiseSkippedCard, SkippedChoice } from './skipped-card';
+import {
+  closeFinishedSkippedCards,
+  raiseSkippedCard,
+  runSkippedCalls,
+  SkippedChoice,
+} from './skipped-card';
 
 let close: () => void = () => undefined;
 afterEach(() => {
@@ -53,6 +61,19 @@ describe('the skipped-calls item of a run', () => {
         reason: 'the web is off',
         source: SkipSource.AutoMode,
       });
+      for (let n = 0; n < 30; n += 1)
+        recordSkip(ctx, {
+          workstreamId: workstream.id,
+          sessionId: null,
+          toolName: 'WebFetch',
+          toolUseId: `toolu_more_${String(n)}`,
+          callKey: `call-more-${String(n)}`,
+          summary: `fetch https://example.com/a/page/with/a/long/path/${String(n)}.html`,
+          kind: SkipKind.WebOrMcp,
+          limit: null,
+          reason: 'the web is off',
+          source: SkipSource.AutoMode,
+        });
     });
     const failed = inbox.flag({
       projectId: project.id,
@@ -78,6 +99,8 @@ describe('the skipped-calls item of a run', () => {
     expect(open.map((i) => i.id)).toEqual([failed.id]);
     expect(open[0]?.body).toContain('The gate failed 4 times');
     expect(open[0]?.body).toContain('fetch https://example.com');
+    // Run These Now approves every call listed, so a long list is never cut.
+    expect(open[0]?.body).toContain('/29.html');
     expect(open[0]?.options.map((o) => o.label)).toEqual([
       SkippedChoice.RunTheseNow,
       SkippedChoice.Dismiss,
@@ -90,6 +113,51 @@ describe('the skipped-calls item of a run', () => {
     // A done task's calls nobody ran are in its drawer, which offers Run These Now.
     expect(closeFinishedSkippedCards(world.store.db, inbox)).toBe(1);
     expect(listInbox(world.store.db, { states: [InboxState.Open] })).toEqual([]);
+  });
+
+  it('raises a card that lists only calls without a push, naming each by its tool and path', async () => {
+    const world = createTestStore();
+    close = world.close;
+    const state = createStateStore(world.store, createEventBus());
+    const { workstream } = seedWorkstream(world.store);
+    world.store.write((ctx) => {
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'DONE' })
+        .where(eq(schema.workstreams.id, workstream.id))
+        .run();
+      recordSkip(ctx, {
+        workstreamId: workstream.id,
+        sessionId: null,
+        toolName: 'Read',
+        toolUseId: 'toolu_1',
+        callKey: 'call-1',
+        summary: 'Read {"file_path":"/etc/hosts","limit":20,"offset":4}',
+        kind: SkipKind.ReadOutside,
+        limit: null,
+        reason: 'outside the checkout',
+        source: SkipSource.AutoMode,
+      });
+    });
+
+    await raiseSkippedCard(
+      {
+        state,
+        git: { head: () => Promise.resolve('abc'), changedFilesSince: () => Promise.resolve([]) },
+        log: silentLogger,
+      },
+      workstream.id,
+    );
+
+    const [card] = listInbox(world.store.db, { states: [InboxState.Open] });
+    expect(card?.body).toContain('- Read /etc/hosts (outside the checkout)');
+    expect(card?.body).not.toContain('"limit"');
+    expect(card?.detail?.[CARD_NO_PUSH]).toBe(true);
+    expect(card?.detail?.['listsConfig']).toBeUndefined();
+    expect(card?.options.map((o) => o.label)).toEqual([
+      SkippedChoice.RunTheseNow,
+      SkippedChoice.Dismiss,
+    ]);
   });
 
   it('leaves no card open on a finished task when a doubt its lane needed has nothing to run', async () => {
@@ -138,5 +206,44 @@ describe('the skipped-calls item of a run', () => {
     );
 
     expect(listInbox(world.store.db, { states: [InboxState.Open] })).toEqual([]);
+  });
+
+  // Value: protects=Run These Now on a task whose stored criteria hold one that only names a process;
+  // fails_when=the refusal for authored criteria also parses the copy, so the builder's approval throws;
+  // why_new=escaped bug found in review; no_claim=the follow-up's run
+  it('copies a stored process criterion into the follow-up', () => {
+    const world = createTestStore();
+    close = world.close;
+    const { project } = seedWorkstream(world.store);
+    const process = 'Run the related checks, type checks, lint and independent review';
+    const follow = world.store.write((ctx) => {
+      const task = insertTask(ctx, project.id, {
+        title: 'Beta',
+        acceptanceCriteria: [process],
+        areas: ['api'],
+      });
+      const source = insertWorkstream(ctx, task.id, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'FAILED' })
+        .where(eq(schema.workstreams.id, source.id))
+        .run();
+      recordSkip(ctx, {
+        workstreamId: source.id,
+        sessionId: null,
+        toolName: 'WebFetch',
+        toolUseId: 'toolu_1',
+        callKey: 'call-1',
+        summary: 'fetch https://example.com',
+        kind: SkipKind.WebOrMcp,
+        limit: null,
+        reason: 'the web is off',
+        source: SkipSource.AutoMode,
+      });
+      return runSkippedCalls(ctx, source.id);
+    }).value;
+    expect(follow.acceptanceCriteria).toContain(process);
   });
 });

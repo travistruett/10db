@@ -8,8 +8,9 @@
 Settings › Models and benchmarks draws Intelligence against cost per task, ringing for each role the model the
 router itself chooses.
 
-- **The picks are the daemon's.** `GET /models/picks?account=<id>` runs `chooseModel` for each role at its
-  starting need (`ROLE_NEED`) on that account, Automatic, for a task with no risk tags and a project with no
+- **The picks are the daemon's.** `GET /models/picks?account=<id>&rigor=<rigor>` (Standard when `rigor` is left
+  out) runs `chooseModel` for each role of that rigor's row, and at its starting need (`ROLE_NEED`) for a role the
+  rigor does not run, on that account, Automatic, for a task with no risk tags and a project with no
   settings of its own: the global role settings and patterns, the role's default persona and the account's tier
   overrides apply. Role settings and patterns of a project, risk floors and budget ceilings are left out, and
   the panel says so. The desktop never routes.

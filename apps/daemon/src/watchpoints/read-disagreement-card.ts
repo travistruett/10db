@@ -15,7 +15,7 @@ import {
   setAppSetting,
   type WriteContext,
 } from '@10db/db';
-import { BY_ANSWER, CardTier, decidedByBuilder, flagCard } from '../inbox';
+import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, storedBody } from '../inbox';
 import { readActs, readAllowed, readAllowedKey, watchpointReadAgreement } from './read-agreement';
 
 /** The detail key that marks the card as the project's question about letting the judge's read act. */
@@ -73,7 +73,7 @@ export function raiseReadDisagreement(ctx: WriteContext, projectId: ProjectId): 
   ].join('\n');
   const open = findOpenByFoldKey(ctx.tx, projectId, readDisagreementFoldKey(projectId));
   // A card that already says this is left alone: every reading of the project passes here.
-  if (open?.title === title && open.body === body) return;
+  if (open?.title === title && open.body === storedBody(body)) return;
   flagCard(ctx, {
     projectId,
     workstreamId: null,

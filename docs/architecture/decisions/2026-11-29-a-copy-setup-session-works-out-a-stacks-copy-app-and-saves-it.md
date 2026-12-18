@@ -1,15 +1,16 @@
 # A copy setup session works out how a stack project's copy runs, and saves it to the project's settings
 
 - **Date:** 2026-11-29
+- **Amended by:** `decisions/2026-12-07-one-app-command-per-intent-proven-in-a-copy.md`, for the separate Copy App Command setting
 
 ## Decision
 
 Spec: `~/Agents/notes/10db/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §5.3.
 
 - Before a pass's first `ready`, when a stack is seen (a compose service holding the web package, an
-  `appStartCommand`, or a served app that answers but fails health) and the project has no Copy App Command, one
+  `appStartCommand`, or a served app that answers but fails health) and the project has no app start command that copies run (`copyStartCommand`), one
   lane of a setup task runs in the pass's copy on the project's account, before any page lane runs there. It
-  also runs at a later pass's open when a saved Copy App Command fails there, from that failure. Never once a pass
+  also runs at a later pass's open when a saved app start command that copies run (`copyStartCommand`) fails there, from that failure. Never once a pass
   is `ready`.
 - It tries, in order: the frontend against the builder's running stack; a database of the copy's own on the
   builder's database server through the repository's copy-aware targets; a stack of the copy's own under its own
@@ -21,7 +22,7 @@ Spec: `~/Agents/notes/10db/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-des
   `cannot_set_up_copy` takes plain sentences, and a line that reads as a command is replaced before it is stored.
 - After the session 10db runs the last teardown that exited 0, restores the copy to its start (every untracked
   file removed, ignored ones too, but the seeded directories), and only then runs the handed app command once in
-  that fresh copy. Healthy, it saves `copyAppCommand`; `copyTeardownCommand` only when the builder set none;
+  that fresh copy. Healthy, it saves the app start command with Copies Run Their Own App on (`appStartCommand`, `copiesRunApp`); `copyTeardownCommand` only when the builder set none;
   `devLoginCommand` only when it still signs in at the project's own address. Not healthy, nothing is saved and
   the copy is `failed`; only Try Again starts the setup again. The setup lane gets `PORT`, so a saved command
   names `$PORT`. At most 20 minutes or 8 app tries. A joining task's saved work is put back only after all this.

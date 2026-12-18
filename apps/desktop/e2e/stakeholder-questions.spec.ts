@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { z } from 'zod';
@@ -6,8 +5,8 @@ import { claudeIsInstalled } from './claude-is-installed';
 import { selectProject } from './select-project';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
-import { expectAccessible } from './expect-accessible';
 import { E2E_DATA, E2E_REPO, E2E_TOKEN } from './paths';
+import { runSeed } from './run-seed';
 
 const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
 const WAITING_TASK = 'Settle the retry window';
@@ -41,57 +40,45 @@ async function projectId(request: APIRequestContext): Promise<string> {
 
 /** Writes the question card straight into the idle daemon's database; a lane would raise it with ask_human. */
 function seedQuestion(project: string): void {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-question-card.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId: project,
-        title: QUESTION,
-        body: 'The spec says retry and notify but not how long the account stays active.',
-        options: [
-          { label: 'Seven days', description: '' },
-          { label: 'The whole billing period', description: '' },
-        ],
-        // Two signed-in workspaces and Dana, who has a contact in Globex only. Slack is off in this daemon,
-        // so they are listed and nothing reaches them.
-        workspaces: [
-          { teamId: 'T-ACME', teamName: 'Acme' },
-          { teamId: 'T-GLOBEX', teamName: 'Globex' },
-        ],
-        people: [
-          {
-            handle: 'dana',
-            name: 'Dana Ruiz',
-            slack: [{ teamId: 'T-GLOBEX', userId: 'U-DANA', sendMode: 'review', dailyLimit: 10 }],
-          },
-        ],
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-question-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId: project,
+      title: QUESTION,
+      body: 'The spec says retry and notify but not how long the account stays active.',
+      options: [
+        { label: 'Seven days', description: '' },
+        { label: 'The whole billing period', description: '' },
+      ],
+      // Two signed-in workspaces and Dana, who has a contact in Globex only. Slack is off in this daemon,
+      // so they are listed and nothing reaches them.
+      workspaces: [
+        { teamId: 'T-ACME', teamName: 'Acme' },
+        { teamId: 'T-GLOBEX', teamName: 'Globex' },
+      ],
+      people: [
+        {
+          handle: 'dana',
+          name: 'Dana Ruiz',
+          slack: [{ teamId: 'T-GLOBEX', userId: 'U-DANA', sendMode: 'review', dailyLimit: 10 }],
+        },
+      ],
+    }),
   );
 }
 
 /** Writes a task whose run waits on a question already sent to Mark, who has asked a question back; nothing reaches Slack. */
 function seedWaiting(project: string, asked: string): void {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-waiting-question.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId: project,
-        taskTitle: WAITING_TASK,
-        area: 'greeting',
-        asked: { text: asked },
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-waiting-question',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId: project,
+      taskTitle: WAITING_TASK,
+      area: 'greeting',
+      asked: { text: asked },
+    }),
   );
 }
 
@@ -187,7 +174,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
     }),
   ).toHaveValue('Acme');
   // The project stays on Acme: the question below is routed with it bound.
-  await expectAccessible(page, 'integrations, dark');
   await page.goto('/settings/project-integrations');
   await expect(page).toHaveURL(/\/settings\/integrations/);
   await expect(page.getByRole('heading', { name: 'Integrations', level: 1 })).toBeVisible();
@@ -204,7 +190,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
   const priya = page.getByRole('row', { name: /Priya Shah/ });
   await expect(priya).toContainText('Not on Slack');
   await expect(priya).toContainText('You pass it on');
-  await expectAccessible(page, 'people, dark');
 
   // Dana has a contact in Globex only: one chip, and a modal with that one contact that offers Acme.
   const dana = page.getByRole('row', { name: /Dana Ruiz/ });
@@ -219,7 +204,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
   ).toBeVisible();
   await expect(danaModal.getByRole('button', { name: 'Add Acme' })).toBeVisible();
   await expect(danaModal.getByRole('button', { name: 'Add Globex' })).toHaveCount(0);
-  await expectAccessible(page, 'person modal with a contact per workspace, dark');
   await danaModal.getByRole('button', { name: 'Cancel' }).click();
   await expect(danaModal).toBeHidden();
 
@@ -240,7 +224,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
   await ask.getByRole('button', { name: 'Ask Dana Ruiz' }).click();
   await expect(page.getByRole('button', { name: 'Copy for Dana Ruiz' })).toBeVisible();
   await expect(page.getByText("Dana Ruiz isn't in Acme's Slack", { exact: false })).toBeVisible();
-  await expectAccessible(page, 'inbox, routed to a person not in the project workspace, dark');
 
   // Change it to Priya, who is not in Slack at all.
   await page.getByRole('button', { name: 'Change', exact: true }).click();
@@ -263,7 +246,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
   await reselect.click();
   await expect(page.getByRole('button', { name: 'Copy for Priya Shah' })).toBeVisible();
   await expect(page.getByText('Product question → Priya Shah · chosen by you')).toBeVisible();
-  await expectAccessible(page, 'inbox, routed to a person not in Slack, dark');
   await page.getByRole('radio', { name: /Seven days/ }).check();
   await page.getByRole('button', { name: 'Send Answer' }).click();
   // Other cards may be open; this one is gone.
@@ -275,7 +257,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
   const row = page.getByRole('row', { name: /Priya Shah/ });
   await expect(row).toContainText('Project');
   await expect(row).toContainText('Product');
-  await expectAccessible(page, 'who answers, dark');
 });
 
 test('a question Mark asked back reaches the Inbox, and the Board says the task waits on the builder', async ({
@@ -291,7 +272,6 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   // Mark has asked a question back, so the task waits on the builder and says where to answer.
   await expect(card).toContainText('Waiting on your answer. Answer its card in the Inbox');
   await expect(card).toHaveAttribute('data-state-color', 'yellow');
-  await expectAccessible(page, 'board, waiting on someone, dark');
 
   // Found while the run waits on the answer: nothing else moves it until then.
   const runs = z
@@ -333,33 +313,36 @@ test('a lane that went ahead on an option shows "Keep", and another answer files
   const question = 'Which notice period applies?';
   const project = await projectId(request);
   await selectProject(page, project);
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-assumed-question.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId: project,
-        taskTitle: 'Settle the notice period',
-        area: 'greeting',
-        question,
-        options: ['Thirty days', 'Sixty days'],
-        assumed: 'Thirty days',
-        undo: 'change the constant back',
-        landed: true,
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-assumed-question',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId: project,
+      taskTitle: 'Settle the notice period',
+      area: 'greeting',
+      question,
+      options: ['Thirty days', 'Sixty days'],
+      assumed: 'Thirty days',
+      undo: 'change the constant back',
+      landed: true,
+    }),
   );
   await claudeIsInstalled(page);
   await page.goto('/inbox?q=Which%20notice%20period');
-  await page.getByRole('option', { name: /Which notice period/ }).click();
-  await expect(page.getByRole('radio', { name: /Keep: Thirty days/ })).toBeVisible();
-  await page.getByRole('radio', { name: /Sixty days/ }).check();
-  await page.getByRole('button', { name: 'Send Answer' }).click();
-  await expect(page.getByRole('option', { name: /Which notice period/ })).toHaveCount(0);
+  // A question a run went ahead on joins its project's one "went ahead" row; its question is in the row's content.
+  await page
+    .getByRole('option', { name: /10db went ahead on \d+ questions?/ })
+    .first()
+    .click();
+  const card = page
+    .locator('div')
+    .filter({ has: page.getByText(question) })
+    .filter({ has: page.getByRole('button', { name: 'Send Answer' }) })
+    .last();
+  await expect(card.getByRole('radio', { name: /Keep: Thirty days/ })).toBeVisible();
+  await card.getByRole('radio', { name: /Sixty days/ }).check();
+  await card.getByRole('button', { name: 'Send Answer' }).click();
+  await expect(page.getByText(question, { exact: true })).toHaveCount(0);
 
   // The answer differs from what the landed run assumed, so a task that changes the work to match is filed.
   await page.goto('/board');

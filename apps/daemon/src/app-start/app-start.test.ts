@@ -1,7 +1,8 @@
 import { createServer, type Server } from 'node:http';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { patchProject, findOpenByFoldKey } from '@10db/db';
+import { EventType, InboxState } from '@10db/contracts';
+import { listEventsAfter, listInbox, patchProject } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { tempDir, waitFor, type TempDir } from '../../test/fixtures';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
@@ -12,7 +13,7 @@ import { createAppStart, type AppStart, type AppStartDeps } from './app-start';
 
 // A project's start command brings its stack up when a picture or the dev login finds the app address
 // down: once, after Docker Desktop is opened when no engine answers, and a failed start leaves one
-// card and is not run again. Real project, database, gate runner, child process and local server.
+// Activity line and is not run again. Real project, database, gate runner, child process and local server.
 
 let w: PassWorld;
 let dir: TempDir;
@@ -89,7 +90,10 @@ function start(extra: Partial<AppStartDeps> = {}): AppStart {
 
 const starts = (marks: string): number =>
   existsSync(marks) ? readFileSync(marks, 'utf8').split('\n').filter(Boolean).length : 0;
-const card = () => findOpenByFoldKey(w.h.store.db, w.h.project.id, `app-start:${w.h.project.id}`);
+const notices = () =>
+  listEventsAfter(w.h.store.db, 0, 10_000)
+    .filter((e) => e.type === EventType.NoticePosted)
+    .map((e) => e.data as { line: string; body: string });
 
 describe('bringing a project’s dev stack up for a picture or a sign-in', () => {
   it('runs the start command once while the address is down and goes on once it answers', async () => {
@@ -131,21 +135,23 @@ describe('bringing a project’s dev stack up for a picture or a sign-in', () =>
     expect(opened.at).toBe(1);
   });
 
-  it('leaves one card for a start that fails and does not run it again', async () => {
+  it('tells Activity once of a start that fails, raises no card and does not run it again', async () => {
     const { marks } = await world((m) => `echo run >> '${m}'; echo boom; exit 3`);
     const answer = await start().ensureUp(w.h.project.id);
     expect(answer.up).toBe(false);
     expect(starts(marks)).toBe(1);
-    const open = card();
-    expect(open?.body).toContain('exited 3');
-    expect(open?.body).toContain('boom');
-    // Asked again, at once and in parallel: the same answer, no second run, still one card.
+    const [told] = notices();
+    expect(told?.line).toContain('app did not start');
+    expect(told?.body).toContain('exited 3');
+    expect(told?.body).toContain('boom');
+    // Asked again, at once and in parallel: the same answer, no second run, still one notice.
     const again = await Promise.all([
       appStart?.ensureUp(w.h.project.id),
       appStart?.ensureUp(w.h.project.id),
     ]);
     expect(again.every((a) => a?.up === false)).toBe(true);
     expect(starts(marks)).toBe(1);
-    expect(card()?.id).toBe(open?.id);
+    expect(notices()).toHaveLength(1);
+    expect(listInbox(w.h.store.db, { states: [InboxState.Open] })).toEqual([]);
   });
 });

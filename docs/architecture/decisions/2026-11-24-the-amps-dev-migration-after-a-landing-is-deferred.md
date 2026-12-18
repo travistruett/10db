@@ -1,6 +1,7 @@
 # The amps_dev migration after a landing is deferred from the pilot
 
 - **Date:** 2026-11-24
+- **Superseded by:** `decisions/2026-11-27-a-landing-that-brings-migrations-runs-the-declared-migrate-command.md`
 
 ## Decision
 

@@ -126,6 +126,7 @@ describe('loadEnv', () => {
   it.each([
     ['a short dev token', { TENDB_DEV_UI_TOKEN: 'short-secret-value' }, 'TENDB_DEV_UI_TOKEN'],
     ['a relative claude path', { TENDB_CLAUDE_PATH: 'bin/claude' }, 'TENDB_CLAUDE_PATH'],
+    ['a relative gh path', { TENDB_GH_PATH: 'bin/gh' }, 'TENDB_GH_PATH'],
     ['a relative worktree root', { TENDB_WORKTREE_ROOT: 'worktrees' }, 'TENDB_WORKTREE_ROOT'],
     [
       'a relative catalogue snapshot',

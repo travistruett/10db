@@ -22,6 +22,7 @@ export type EnvDaemonOptions = Pick<
   | 'slack'
   | 'tailscaleOff'
   | 'tailscaleCli'
+  | 'ghPath'
   | 'monitors'
   | 'disk'
   | 'load'
@@ -77,6 +78,7 @@ export function daemonOptionsFromEnv(env: DaemonEnv, bundled: boolean): EnvDaemo
     slack: slackOnFromEnv(env),
     ...(env.TENDB_TAILSCALE === 'off' ? { tailscaleOff: true } : {}),
     ...(env.TENDB_TAILSCALE_CLI === undefined ? {} : { tailscaleCli: env.TENDB_TAILSCALE_CLI }),
+    ...(env.TENDB_GH_PATH === undefined ? {} : { ghPath: env.TENDB_GH_PATH }),
     ...(env.TENDB_SLACK_API === undefined
       ? {}
       : { fetch: slackApiAt(env.TENDB_SLACK_API, outboundFetch) }),

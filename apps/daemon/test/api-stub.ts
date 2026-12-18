@@ -379,6 +379,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     openOnboardingAsTask: track('openOnboardingAsTask'),
     commitOnboarding: track('commitOnboarding'),
     allowOnboardingHosts: track('allowOnboardingHosts'),
+    keepOnboardingHosts: track('keepOnboardingHosts'),
     notNowOnboarding: track('notNowOnboarding'),
     stopOnboarding: track('stopOnboarding'),
     speedUpOnboarding: track('speedUpOnboarding'),

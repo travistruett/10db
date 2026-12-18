@@ -13,6 +13,7 @@ export * from './project-file';
 export * from './onboarding';
 export * from './batch-workflow';
 export * from './deferred-proof';
+export * from './criterion-class';
 export * from './measured-proof';
 export * from './auto-ceiling';
 export * from './batches';

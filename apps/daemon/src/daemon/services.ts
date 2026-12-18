@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ACTIVE_STATES,
@@ -320,7 +320,12 @@ import type { ReportService } from '../report';
 import type { StatusService } from '../status';
 import { capacitySettings, machineFacts, setCapacitySettings } from '../load';
 import type { GateSlots } from '../verify';
-import { ProjectMcpError, readRepoMcp, type RepoMcp } from '../sessions';
+import {
+  ProjectMcpError,
+  readRegisteredConfigFileIn,
+  readRepoMcp,
+  type RepoMcp,
+} from '../sessions';
 import {
   allowFoundHosts,
   allowHostsForBuilder,
@@ -979,10 +984,12 @@ export function createServices(deps: {
     },
     projectIcon: (projectId) => deps.projectIcons.read(projectId),
     async createProject(input) {
-      const config = ProjectInput.parse(input);
-      if (!existsSync(join(config.repoPath, '.git'))) {
-        throw new InvalidError(`${config.repoPath} is not a git repository`);
+      const asked = ProjectInput.parse(input);
+      if (!existsSync(join(asked.repoPath, '.git'))) {
+        throw new InvalidError(`${asked.repoPath} is not a git repository`);
       }
+      // Stored by real path: a registered path that leads elsewhere later is refused as moved.
+      const config = { ...asked, repoPath: realpathSync.native(asked.repoPath) };
       if (checkoutConflictsWithRoot(deps.worktreeRoot, config.repoPath)) {
         throw new InvalidError(
           `${config.repoPath} overlaps the worktree root ${deps.worktreeRoot}: a checkout may not contain it or lie inside it. Set TENDB_WORKTREE_ROOT to a directory elsewhere.`,
@@ -1079,7 +1086,7 @@ export function createServices(deps: {
       // longer runs, so it starts over in its new placement, unless its landing holds it there, which
       // supersede refuses saying so.
       let left: BatchId | null = null;
-      if (input?.fresh || restarts.placementMoved(taskId)) left = restarts.supersede(taskId);
+      if (input?.fresh || restarts.placementMoved(taskId)) left = restarts.supersede(taskId, opts);
       else {
         const retried = restarts.continueRun(taskId);
         if (retried) {
@@ -1829,6 +1836,10 @@ export function createServices(deps: {
       allowHostsForBuilder(deps.state, projectId, body.hosts);
       return deps.onboarding.retry(projectId);
     },
+    keepOnboardingHosts: (projectId) => {
+      getProject(db, projectId);
+      return deps.onboarding.keepJudgedHosts(projectId);
+    },
     notNowOnboarding: (projectId) => {
       getProject(db, projectId);
       deps.onboarding.notNow(projectId);
@@ -1997,12 +2008,14 @@ export function createServices(deps: {
               id,
               projectPatch.accountId,
               { cause: MoveCause.Builder },
-              { patch: projectPatch },
+              {
+                patch: projectPatch,
+                // In the move's write, so the saved areas and the drop stand or fall together.
+                inWrite: (ctx) => {
+                  if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
+                },
+              },
             );
-      if (projectPatch.areas !== undefined && projectPatch.accountId !== undefined)
-        deps.state.write((ctx) => {
-          dropPendingPageLabels(ctx, id);
-        });
       // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
       reconcileRefusedPairs(deps.state, saved, deps.log);
       // The lane pull runs after a tick, so Auto-start turned on or given more room starts at once.
@@ -2187,7 +2200,7 @@ export function createServices(deps: {
       const project = getProject(db, projectId);
       let repo: RepoMcp;
       try {
-        repo = readRepoMcp(project.repoPath);
+        repo = readRepoMcp(project.repoPath, readRegisteredConfigFileIn);
       } catch (error) {
         throw error instanceof ProjectMcpError ? new InvalidError(error.message) : error;
       }

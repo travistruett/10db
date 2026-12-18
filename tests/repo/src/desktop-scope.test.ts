@@ -120,12 +120,27 @@ describe('scripts/desktop-scope.mjs', () => {
     if (daemonRun === undefined || repoRun === undefined) {
       throw new Error('the desktop job has no daemon or repo vitest step');
     }
+    const args = daemonRun.slice(daemonPrefix.length).trim().split(/\s+/);
+    // The Seatbelt files are taken by one substring filter, with the one that needs the builder's own
+    // toolchains excluded, so none is named: each stands for a file under test/.
+    const seatbeltFilter = '.seatbelt.test.ts';
+    const excludes = args
+      .map((arg, index) =>
+        args[index - 1] === '--exclude' ? arg.replace(/^'|'$/g, '') : undefined,
+      )
+      .filter((arg) => arg !== undefined);
+    expect(excludes).toEqual(['**/gate-toolchains.seatbelt.test.ts']);
+    expect(args).toContain(seatbeltFilter);
+    const named = args.filter((arg) => arg.endsWith(seatbeltFilter) && arg !== seatbeltFilter);
+    expect(named).toEqual([]);
+    const filters = args.filter(
+      (arg, index) => arg !== '--exclude' && args[index - 1] !== '--exclude',
+    );
     // A directory argument stands for every file under it.
-    const daemonPaths = daemonRun
-      .slice(daemonPrefix.length)
-      .trim()
-      .split(/\s+/)
-      .map((arg) => `apps/daemon/${arg.endsWith('.ts') ? arg : `${arg}/probe.ts`}`);
+    const daemonPaths = filters.map(
+      (arg) =>
+        `apps/daemon/${arg === seatbeltFilter ? 'test/probe.seatbelt.test.ts' : arg.endsWith('.ts') ? arg : `${arg}/probe.ts`}`,
+    );
     const repoPaths = repoRun.split(/\s+/).filter((arg) => arg.startsWith('tests/'));
     const paths = [...daemonPaths, ...repoPaths];
     expect(repoPaths).toHaveLength(1);

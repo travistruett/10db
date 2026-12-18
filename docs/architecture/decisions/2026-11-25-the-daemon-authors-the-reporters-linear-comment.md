@@ -1,6 +1,9 @@
 # The daemon authors the reporter's Linear comment
 
 - **Date:** 2026-11-25
+- **Amended by:** `decisions/2026-11-25-the-daemon-uploads-a-tasks-pictures-to-linear-and-says-why-it-has-none.md`, for who uploads the pictures
+- **Amended by:** `decisions/2026-11-26-the-agent-asks-linear-for-the-upload-address-and-the-daemon-sends-the-picture.md`, for the guard now allowing one named `prepare_file_upload`
+- **Amended by:** `decisions/2026-11-26-the-linear-status-move-rides-on-the-reporters-comment.md`, for `pick_linear_status`, which is gone
 
 ## Decision
 

@@ -26,9 +26,12 @@ cited file exists. What a decision chose is never edited after it merges: a chan
 including a choice narrowed by a new exclusion or a reason added, go in a later file that amends or supersedes
 it.
 
-Two edits in place are allowed after a merge:
+Three edits in place are allowed after a merge:
 
 - Fixing a broken link.
+- Adding one `- **Superseded by:**` or `- **Amended by:**` line under the Date line, naming the later file in the
+  form `` `decisions/<file>.md` `` (`Superseded by` when the later record replaces the whole of this one, `Amended
+  by` when it changes part, with the part after a comma). It is a pointer forward and changes no choice.
 - Correcting a statement of fact about the code, when the record names what the code does (a refused option, a
   limit, a path, a name) and the code now differs or the record misstated it. The correction makes the record
   match the code as merged; it does not change the choice or the reasons. Do it in the pull request that

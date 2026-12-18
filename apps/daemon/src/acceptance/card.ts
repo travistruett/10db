@@ -5,6 +5,7 @@ import {
   AcceptanceVerdict,
   BuilderOwns,
   CardDecider,
+  CriterionClass,
   CriterionStanding,
   DeferredProof,
   decisionDetail,
@@ -35,6 +36,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
+import { placeCriterion } from './place';
 
 /**
  * What a product call offers: the builder's own words for the three answers. The Inbox card shows these as
@@ -75,6 +77,18 @@ export function noteDeferredCriteria(
   const day = ctx.now.slice(0, 10);
   for (const r of input.results) {
     if (r.verdict === AcceptanceVerdict.Met) continue;
+    if ((r.class ?? placeCriterion(r.criterion)) === CriterionClass.Void) {
+      postNotice(ctx, {
+        tier: CardTier.Notice,
+        projectId: input.projectId,
+        taskId: input.taskId,
+        key: `void-criterion:${input.taskId}:${r.criterion}`,
+        tone: 'info',
+        line: `Not asked: ${r.criterion}`,
+        body: `"${input.taskTitle}" has a criterion that names a process 10db runs itself (or code that no longer exists), so no change can make it true. It is marked void and asks nothing of you.`,
+      });
+      continue;
+    }
     const pattern = deferredProof(r.criterion);
     const kind =
       pattern ?? (r.standing === CriterionStanding.Unprovable ? DeferredProof.Unprovable : null);

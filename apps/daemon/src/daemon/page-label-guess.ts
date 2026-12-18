@@ -10,7 +10,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
-import { proposeSetupAreas, withGuessedLabels } from '../folders';
+import { proposeSetupAreas, SetupScope, UNREAD_SOURCE, withGuessedLabels } from '../folders';
 import type { Git } from '../git';
 import type { Logger } from '../log';
 
@@ -66,8 +66,9 @@ export function seedPendingPageLabels(state: StateStore): void {
  * Gives the pages of each pending project that have no label the label the Workbench setup guesses
  * from the app's nav, then takes the project off the list. A label the builder set is never
  * replaced, and a project whose areas the builder saved meanwhile is left as saved. A project whose
- * repository can't be read stays pending for the next start. Reads git's object store only, as the
- * setup does.
+ * repository or page files can't be read stays pending for the next start; one whose row the patch
+ * refuses is taken off after one try. Reads the file list, routers and navs from git's object store
+ * only, not the history the full setup reads.
  */
 export async function guessPendingPageLabels(
   deps: PageLabelGuessDeps,
@@ -82,7 +83,24 @@ export async function guessPendingPageLabels(
     if (project !== undefined && unlabelled) {
       const open = listTasks(deps.state.db, id).filter((t) => t.status === TaskStatus.Open);
       try {
-        proposed = (await proposeSetupAreas({ git: deps.git }, project, open, signal)).proposed;
+        const setup = await proposeSetupAreas(
+          { git: deps.git },
+          project,
+          open,
+          signal,
+          undefined,
+          SetupScope.Labels,
+        );
+        // A read that failed or was refused answers with no labels: asking again can succeed.
+        const unread = setup.skipped.find((s) => s.name === UNREAD_SOURCE);
+        if (unread !== undefined) {
+          deps.logger.warn(
+            { projectId: id, reason: unread.reason },
+            'page labels not guessed: the source was not read',
+          );
+          continue;
+        }
+        proposed = setup.proposed;
       } catch (error) {
         if (signal?.aborted === true) throw error;
         deps.logger.warn({ err: error, projectId: id }, 'page labels not guessed');
@@ -101,7 +119,15 @@ export async function guessPendingPageLabels(
         dropPendingPageLabels(ctx, id);
       });
     } catch (error) {
+      // The project's stored row is refused for a reason no later start changes: it is not asked again.
       deps.logger.warn({ err: error, projectId: id }, 'page labels not saved');
+      try {
+        deps.state.write((ctx) => {
+          dropPendingPageLabels(ctx, id);
+        });
+      } catch {
+        // Still listed: the next start tries again.
+      }
     }
   }
 }

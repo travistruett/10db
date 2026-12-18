@@ -5,6 +5,10 @@
   Plan no browser; the Workbench's task pictures are taken by a browser the daemon drives, with no session at
   its controls); beside `decisions/2026-11-08-10db-runs-pinned-copies-of-codex-and-claude-code.md`, whose
   install and check it reuses
+- **Amended by:** `decisions/2026-11-12-a-pass-pull-request-can-show-before-and-after-pictures.md`, for pictures on a pull request
+- **Amended by:** `decisions/2026-11-20-design-review-shows-the-app-to-the-sessions-model.md`, for design review sending the app to the model
+- **Amended by:** `decisions/2026-11-23-a-projects-pictures-can-go-to-its-slack-channel.md`, for pictures sent to Slack
+- **Amended by:** `decisions/2026-11-24-lane-screenshots-go-to-the-lanes-model.md`, for a lane's own screenshot going to its model
 
 ## Decision
 

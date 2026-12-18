@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-09
 - **Amends:** `decisions/2026-11-09-abandon-pass-puts-unsigned-pages-back.md`
+- **Amended by:** `decisions/2026-11-29-a-pass-with-nowhere-to-merge-lands-like-a-local-copy.md`, for when an Abandon is refused
 
 ## Decision
 

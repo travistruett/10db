@@ -3,8 +3,9 @@
 - **Date:** 2026-11-29
 - **Amends:** `decisions/2026-11-11-10db-runs-the-preview-while-a-pass-is-open.md` (where, and on which
   address), `decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md` (a pass page's
-  pictures, its before included, come from the pass's copy; the copy app command is handed `PORT`),
+  pictures, its before included, come from the pass's copy; the project's app start command, where copies run their own app (`copyStartCommand`), is handed `PORT`),
   `decisions/2026-11-24-a-checkouts-env-file-answers-a-stat-but-not-a-read.md` (for the copy app run only)
+- **Amended by:** `decisions/2026-12-07-one-app-command-per-intent-proven-in-a-copy.md`, for what the copy runs
 
 ## Decision
 
@@ -12,7 +13,7 @@ Spec: `~/Agents/notes/10db/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-des
 
 - The preview module runs one app per live pass, in the pass's copy, at `http://127.0.0.1:<port>` on a free
   port 10db picks (the guest preview's `freePort`, preferring `passes.app_port`).
-- What runs: the project's Copy App Command when set (it starts the app and prints the address); else a served
+- What runs: the project's app start command, where copies run their own app (`copyStartCommand`), when set (it starts the app and prints the address); else a served
   command 10db owns: the preview command when it names `PORT`, else one inferred from the web package's dev
   script by a pure table over files at the start commit (Vite, Next, Astro, Nuxt, webpack, react-scripts, or
   `PORT` alone), saved to the preview command with a line in Activity; else no app.

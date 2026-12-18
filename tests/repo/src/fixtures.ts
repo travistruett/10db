@@ -188,9 +188,12 @@ export interface BareRepo {
   remove(): void;
 }
 
-/** Creates an empty bare repository. Call `remove` when the test is done. */
-export function createBareRepo(prefix: string): BareRepo {
-  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
+/**
+ * Creates an empty bare repository, in a new temporary directory or at `at`, which must not exist
+ * yet. Call `remove` when the test is done.
+ */
+export function createBareRepo(prefix: string, at?: string): BareRepo {
+  const dir = at ?? mkdtempSync(join(tmpdir(), `${prefix}-`));
   const env = isolatedGitEnvironment();
   const git = (...args: string[]) =>
     execFileSync('git', ['--git-dir', dir, ...args], { env, encoding: 'utf8' }).trim();

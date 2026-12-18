@@ -42,6 +42,7 @@ const BOOK: FakeScriptBook = {
         args: {
           opId: 'op-b-ask01',
           category: 'design',
+          topic: 'Greeting',
           question: 'Which greeting?',
           options: [
             { label: 'Hello', description: '' },

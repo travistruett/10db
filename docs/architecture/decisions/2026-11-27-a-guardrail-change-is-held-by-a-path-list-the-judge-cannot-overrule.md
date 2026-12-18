@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-27
 
-Status: designed, not built. The plan is `~/Agents/notes/10db/plans/2026-11-27-guardrail-changes-reach-the-builder.md`.
+Status: built. The plan is `~/Agents/notes/10db/plans/2026-11-27-guardrail-changes-reach-the-builder.md`.
 
 ## Decision
 

@@ -10,8 +10,5 @@ the frame decides by the window's width (`useShellBand`), because the frame deci
 
 ## Why
 
-The rail and panel take 52 to 312 px of the window, so a rule tuned to the window switches at the wrong width.
-Plan already measured its container (`split-pane.tsx`).
-
-Tests draw a view at a chosen width with `observeWidthsOf` (`src/test/sized-observer.ts`), since jsdom does no
-layout.
+The rail (60 or 200 px) and panel (240 to 480 px) take part of the window, so a rule tuned to the window switches at
+the wrong width.
