@@ -26,13 +26,19 @@ import { cardsResolvedByEvent, resolveStaleCards, type InboxService } from '../i
 import type { Logger } from '../log';
 import type { StatusService } from '../status';
 import { GATE_TIMEOUT_CAP_MS } from '../verify';
-import { CardTier, decidedByRule, STATUS_ESCALATES_AFTER_MS } from '../inbox';
+import { CardTier, decidedByBuilder, decidedByRule, type FlagInput } from '../inbox';
 import {
   DRAIN_HOLD_CAP_MS,
   COPY_WAIT_MAX_MS,
   drainNotBefore,
   SELF_UPDATE_INSTALLED_AT_KEY,
 } from './update-window';
+import {
+  extendStreak,
+  NO_INSTALL_BEFORE_ASKING_MS,
+  SELF_UPDATE_FAILURES_KEY,
+  streakAsks,
+} from './update-failures';
 import { carriesUrgentFix } from './urgent-fix';
 
 /**
@@ -420,35 +426,73 @@ interface Attempt {
   readonly commit: string;
 }
 
+/**
+ * The card of a failed update. A status in Activity while 10db can still get past the failure: the next
+ * commit of main installs on its own, and one install that takes closes the card. It asks the builder
+ * (`asks`) once failures have repeated (`streakAsks`), and a status the builder never saw turns into the
+ * ask after a day (`escalates`), unless the failure was about asking GitHub, which only GitHub's own
+ * recovery fixes.
+ */
 function failureCard(input: {
   readonly commit: string;
   readonly running: string;
   readonly step: string;
   readonly message: string;
-}) {
+  readonly asks: boolean;
+  readonly escalates: boolean;
+}): Omit<FlagInput, 'projectId' | 'workstreamId'> {
   const label = STEP_LABELS[input.step] ?? input.step;
-  return {
+  const options = [
+    {
+      label: TRY_AGAIN,
+      description: "Install main's newest finished build now, as the updater does",
+    },
+  ];
+  const card = {
     title: `Updating 10db failed: ${label}`,
     body: [
       `10db tried to install the newest finished build of main (${short(input.commit)}) and failed while ${label}. The app is still running ${short(input.running)}; if it was replaced, make rollback-app puts the previous one back.`,
       input.message,
-      `It will not try again by itself until main has a newer commit. If this is still here in half an hour it offers Try Again. To try now, press Update at the top right of 10db, or run make install-app.`,
+      input.asks
+        ? `It will not try again by itself until main has a newer commit. Try Again installs the newest finished build now; or press Update at the top right of 10db, or run make install-app.`
+        : `It will not try again by itself until main has a newer commit, which usually installs. If installs keep failing, or none takes for a day, this card asks you to Try Again. To try now, press Update at the top right of 10db, or run make install-app.`,
     ].join('\n\n'),
     foldKey: `self-update:${input.commit}`,
     refresh: true,
-    escalation: {
-      afterMs: STATUS_ESCALATES_AFTER_MS,
-      owns: BuilderOwns.OutOfMoves,
-      options: [
-        {
-          label: TRY_AGAIN,
-          description: "Install main's newest finished build now, as the updater does",
-        },
-      ],
-    },
+    urgency: Urgency.Normal,
     detail: { [SELF_UPDATE_CARD_DETAIL]: true },
     closesWhen: { by: 'event', when: { event: 'update_installed', commit: input.commit } },
   } as const;
+  if (input.asks)
+    return {
+      ...card,
+      tier: CardTier.Ask,
+      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+      brief: {
+        happened: `Installing the newest build of main failed while ${label}, and earlier installs failed too.`,
+        yours: 'Whether to try again now is yours: 10db retries only when main has a newer commit.',
+        did: [
+          `Kept running ${short(input.running)}.`,
+          'Installs the next newer build of main by itself.',
+        ],
+        ifLeft: 'The app stays on this build until main has a newer commit that installs.',
+      },
+      options,
+    };
+  return {
+    ...card,
+    tier: CardTier.Status,
+    decision: decidedByRule(),
+    ...(input.escalates
+      ? {
+          escalation: {
+            afterMs: NO_INSTALL_BEFORE_ASKING_MS,
+            owns: BuilderOwns.OutOfMoves,
+            options,
+          },
+        }
+      : {}),
+  };
 }
 
 function isApplying(value: unknown): value is Attempt {
@@ -792,8 +836,15 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   let fetching = false;
 
   function fail(runningCommit: string, attempt: Attempt, step: string, message: string): void {
-    state.write((ctx) => {
+    // A failure of the look at GitHub says nothing about installing, so it is no install failing again.
+    const askingGitHub = LOOKING_STEPS.has(step);
+    const now = deps.clock.now().getTime();
+    const asks = state.write((ctx) => {
       setAppSetting(ctx, SELF_UPDATE_FAILED_KEY, attempt.head);
+      if (askingGitHub) return false;
+      const streak = extendStreak(getAppSetting(ctx.tx, SELF_UPDATE_FAILURES_KEY), now);
+      setAppSetting(ctx, SELF_UPDATE_FAILURES_KEY, streak);
+      return streakAsks(streak, now);
     });
     logger.error({ ...attempt, step, message }, 'could not update the app');
     // Whatever the Inbox does, Settings says it: with no project there is no card to carry it.
@@ -805,14 +856,17 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     const projectId = deps.cardProject();
     // A card needs a project to sit under; with none registered the log is all there is to say.
     if (projectId === null) return;
-    const card = failureCard({ commit: attempt.commit, running: runningCommit, step, message });
     inbox.flag({
       projectId,
       workstreamId: null,
-      tier: CardTier.Status,
-      urgency: Urgency.Normal,
-      decision: decidedByRule(),
-      ...card,
+      ...failureCard({
+        commit: attempt.commit,
+        running: runningCommit,
+        step,
+        message,
+        asks,
+        escalates: !askingGitHub,
+      }),
     });
   }
 
@@ -1370,6 +1424,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         state.write((ctx) => {
           setAppSetting(ctx, SELF_UPDATE_INSTALLED_AT_KEY, deps.clock.now().getTime());
           setAppSetting(ctx, SELF_UPDATE_UPDATED_TO_KEY, marker.commit);
+          // Failures in a row end with an install that took.
+          deleteAppSetting(ctx, SELF_UPDATE_FAILURES_KEY);
         });
         // An install that took leaves every earlier failure behind, whichever build it was for.
         resolveStaleCards(state.db, inbox, null, (when) =>
