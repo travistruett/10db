@@ -294,6 +294,8 @@ test('questions a run already went ahead on share one row that no badge counts, 
           options: ['Thirty days', 'Sixty days'],
           assumed: 'Thirty days',
           undo: 'change the constant back',
+          // A landed run holds no lane, so the seeded runs never starve later specs of this project's lanes.
+          landed: true,
         }),
       ],
       { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },

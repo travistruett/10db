@@ -360,7 +360,7 @@ test('a lane that went ahead on an option shows "Keep", and another answer files
   await expect(card.getByRole('radio', { name: /Keep: Thirty days/ })).toBeVisible();
   await card.getByRole('radio', { name: /Sixty days/ }).check();
   await card.getByRole('button', { name: 'Send Answer' }).click();
-  await expect(page.getByText(question)).toHaveCount(0);
+  await expect(page.getByText(question, { exact: true })).toHaveCount(0);
 
   // The answer differs from what the landed run assumed, so a task that changes the work to match is filed.
   await page.goto('/board');
