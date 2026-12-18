@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BuilderCall, MAX_BUILDER_CALLS } from './card-decider';
+import { refuseProcessOnly } from './criterion-class';
 import { InboxOption, Title } from './entities';
 import { WatchpointNotes } from './watchpoint-hit';
 import { WatchpointProposal } from './watchpoints';
@@ -201,7 +202,7 @@ const NO_PAGE_STORY_MAX = 300;
 export const FollowUpInput = z.object({
   title: Title.describe('The outcome, as what is true when it is done.'),
   description: z.string().min(1).describe('What you saw, where, and why it matters.'),
-  acceptanceCriteria: z.array(z.string().min(1)).default([]),
+  acceptanceCriteria: refuseProcessOnly(z.array(z.string().min(1))).default([]),
 });
 export type FollowUpInput = z.infer<typeof FollowUpInput>;
 
@@ -214,8 +215,7 @@ export const RemainingWorkInput = z.object({
     .describe(
       'What is left to do, what this task already covers, and where the next session should start.',
     ),
-  acceptanceCriteria: z
-    .array(z.string().min(1))
+  acceptanceCriteria: refuseProcessOnly(z.array(z.string().min(1)))
     .default([])
     .describe('What must be true for this remaining section to count as done.'),
 });
