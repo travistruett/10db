@@ -989,6 +989,11 @@ export interface DaemonOptions {
   readonly tailscaleOff?: boolean;
   /** The Tailscale CLI to run (`TENDB_TAILSCALE_CLI`), in place of the search for the installed one. */
   readonly tailscaleCli?: string;
+  /**
+   * The gh to run (`TENDB_GH_PATH`), an absolute path, in place of the search of the install prefixes. It
+   * counts only while it is an existing executable file; otherwise the search runs.
+   */
+  readonly ghPath?: string;
   /** The built served app the share listener serves at `/app/`; absent when this build carries none. */
   readonly appDir?: string | null;
   readonly fetch?: typeof fetch;
@@ -1144,7 +1149,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // never a PATH, and only one that can be told to read no attributes.
   const gitBin = await resolveGit();
   // gh from the same prefixes; a missing one fails each gh call as not installed, as the system check says.
-  let ghBin = resolveGh();
+  let ghBin = resolveGh(opts.ghPath);
   // Read on every call, so a gh installed after startup (found again on Check Again) is the one run.
   const ghTools: GhTools = {
     get gh() {
@@ -4544,7 +4549,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     spawn: opts.githubLoginSpawn ?? spawnGhLogin({ git: gitBin }),
     resolveGh: () => {
-      ghBin = resolveGh();
+      ghBin = resolveGh(opts.ghPath);
       return ghBin;
     },
     readLogin: () =>
