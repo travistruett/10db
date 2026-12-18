@@ -549,6 +549,11 @@ describe('shell commands', () => {
         command: 'git -C ../other commit -m x',
         decision: 'deny',
       },
+      {
+        name: 'reset after git -C with an empty directory, which git ignores',
+        command: "git -C '' reset --hard",
+        decision: 'deny',
+      },
       { name: 'commit after cd', command: "cd src && git commit -m 'x'", decision: 'deny' },
       { name: 'reset inside bash -c', command: 'bash -c "git reset --hard"', decision: 'deny' },
       {
