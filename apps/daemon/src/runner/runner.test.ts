@@ -6581,11 +6581,13 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
       const [fix] = engine.runner.gateAwaited();
       assert(fix);
       expect(await scheduler.tick()).toBe(1);
-      // Let each step release the lane before ticking again. The held run keeps the folder throughout.
-      await waitFor(() => !engine.runner.isRunning(fix));
+      // Let each step release the lane before ticking again. The held run keeps the folder throughout, so
+      // `idle` cannot say when the fix run is done, and a whole session with git work in it outlasts the
+      // default deadline on a loaded machine.
+      await waitFor(() => !engine.runner.isRunning(fix), 60_000);
       expect(ws(fix).state).toBe('QUEUED');
       expect(await scheduler.tick()).toBe(1);
-      await waitFor(() => !engine.runner.isRunning(fix));
+      await waitFor(() => !engine.runner.isRunning(fix), 60_000);
       expect(ws(fix).state).toBe('DONE');
 
       // Only the held gate's poll needs the clock. Its initial file read can still be finishing.
