@@ -1,13 +1,5 @@
 # apps/daemon/src/pass
 
-- The preview checks `copyStartCommand` on the project with a runnable proved file overlaid. A copy
-  profile or start command can supply the preview without a folder address.
-- Startup still restores saved work left on a ready copy by an older daemon. A new restore
-  error keeps the copy failed until Try Again.
-
-- In `close.test.ts` keep a real two-page Local close. The other Local landing cases park People
-  on the Board, avoiding an unrelated turn and take-out on every moving-base and recovery case.
-
 - A pass lane's commit tool refuses a named secret file before anything is kept (`keepNamedPaths`, and
   `keepCommitToolPaths` before any hold keeps its change; `Git.secretPaths`). Turn-end keeps leave secrets
   out (`Git.keepWork`), and the hand-edit fold (`foldHandEdits`), `sharedPathsDiffering` and the take-out's
@@ -45,6 +37,10 @@
 - `open-in-editor.ts` (`POST /passes/:passId/open-in-editor`, `decisions/2026-11-29-open-in-editor-opens-a-passs-copy-in-the-builders-editor.md`): `openPassInEditor` refuses (409) while the copy is `making`, `retiring` or `gone`, then runs `open -a <app> <copy folder>` through `createFolderOpener` (`takeover`'s `RunOpen`; a failure is a 502 naming the app and Settings › Sessions). `chooseEditor` reads the setting at each open: a named editor, else `createEditorLookup`'s Launch Services handler for `public.source-code` or `public.plain-text` (`plutil` on the secure preferences plist, parsed through zod) when it is one of the list, else the first of the list that Spotlight (one `mdfind` by its bundle ids) or an Applications folder holds, else Finder. No prompt is shown. With a body `{ path, line? }` (`PassOpenInEditorRequest`) it opens one file of the copy: `fileInCopy` refuses (400) an absolute path, a `..` step, or one that resolves outside the copy (the one test, `open-in-editor.test.ts`), and `openCommand` opens Cursor, VS Code and Windsurf through their own command line (`<app>/Contents/Resources/app/bin/code <copy> --goto <file>:<line>`, the copy as the workspace), or their URL scheme when that is missing, and any other editor with `open -a` on the file. A turn's files carry `deleted` (`Git.deletedPaths`) and `firstLine` (`turns.ts`'s `firstChangedLines`; a patch is read 256 KB at a time, again for the files it did not reach).
 - A pass whose copy never reached `ready` (`passes.copy_ever_ready`) is one of the copy's runs, not a pass with work in it (spec §3, §4.1, §11 rows K, T, U). `close.ts` refuses Close Pass for it with a 409; `abandon.ts` (`AbandonDeps.stopCopy`, `retireCopy`) stops its run and the setup inside it, takes each page out with `leaveUnstartedPass` (`take-out.ts`: run cancelled, no files to put back, saved work kept with its task, so its answer names no page as discarded), writes `ABANDONED` and removes the copy, and touches nothing of Your folder; a message to its page waits on the thread, since the scheduler's launch holds the page until `ready` (`scheduler/pass-launch.ts`). A pass opened before copies has `copy_id` null and `gone`, and works as it did.
 - `startDaemon` takes `folderOpener` (default `createFolderOpener()`); `main.ts` hands the fake-adapter daemon `recordingFolderOpener`, which writes `<app>\t<folder>` (and `\t<file>:<line>` for a file) per open to `<data dir>/open-in-editor.log` and launches nothing, so the e2e never opens an app on the builder's Mac.
+- Startup still restores saved work left on a ready copy by an older daemon. A new restore
+  error keeps the copy failed until Try Again.
+- In `close.test.ts` keep a real two-page Local close. The other Local landing cases park People
+  on the Board, avoiding an unrelated turn and take-out on every moving-base and recovery case.
 - A test in `src/pass` wraps what only arranges it in `timedSetup` (`test/setup-timing.ts`), never one call inside
   another, so the pull request's test report can set setup against behaviour. `test/pass-world.ts` already wraps
   its world, its open and its close, and puts the pages' files on `main` as one commit.

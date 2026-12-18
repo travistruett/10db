@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-01
 - **Amends:** `decisions/2026-12-01-frontend-work-gets-an-agent-browser-qa-step.md`. Its lane browser reached
-  only servers the lane started, so a QA step with no copy app command checked by reading. A QA step in the
+  only servers the lane started, so a QA step whose project's copies run no app of their own checked by reading. A QA step in the
   builder's folder now also reaches the project's app address, signed in.
 
 ## Decision
@@ -23,7 +23,7 @@ today's rule. The port is still refused in these cases:
 - no listener is on loopback;
 - the process that accepts the probe connection is not one of the `lsof` listeners.
 
-Nothing else gains reach. Implement and Review steps, copies (with or without a copy app command), worktrees
+Nothing else gains reach. Implement and Review steps, copies (whether or not they run an app of their own), worktrees
 and pass sessions keep the rules they had. The app is fixed when the session starts. In code:
 `lane-browser/builder-app.ts` (`builderAppFor`), `LaneBrowserSession.builderApp`, and the builder-app rule in
 `portVerdict` (`lane-reach.ts`).
@@ -80,7 +80,7 @@ Both stay on the local dev stack, which is not live, so no hard limit is crossed
 
 Our two main projects could not be driven by QA.
 
-- Ampsio's tasks run in the builder's folder, and the project has no copy app command. Its app is a Compose
+- Ampsio's tasks run in the builder's folder, and the project's copies run no app of their own. Its app is a Compose
   stack whose source is bind-mounted, so the running app at `http://localhost:8800` already serves a
   Your-folder lane's edits. The lane browser refused it, because the lane did not start it.
 - Ampsio signs in through WorkOS, which a browser limited to loopback can't complete. Pictures already sign in
@@ -97,5 +97,5 @@ Turned down:
 - **Letting the lane reach the daemon for 10db's own UI**, as pictures do with the read-only dev UI token. It is
   its own decision. Until it is made, 10db's QA reaches `:1420`, finds the UI without its daemon, and lists those
   criteria under "Not verified here".
-- **Giving a Your-folder QA step the copy app command.** It would start a second stack on names every such lane
+- **Giving a Your-folder QA step the project's app start command, where copies run their own app (`copyStartCommand`).** It would start a second stack on names every such lane
   shares, beside the builder's own.

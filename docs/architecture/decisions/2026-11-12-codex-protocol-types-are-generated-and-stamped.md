@@ -19,7 +19,7 @@
     schema writes a Rust `Option` that serde sends as null.
   - `STAMP`: the Codex version and a sha256 over every other file in the folder.
   - It refuses to write any file over 1 MB, the pre-commit hygiene limit, and writes nothing then.
-- The folder is checked in and never edited by hand. Prettier, ESLint and knip ignore it, and the repo's
+- The folder is checked in and never edited by hand. Oxfmt, Oxlint and knip ignore it, and the repo's
   model-name scan skips it.
 - The daemon's `drift` script (`scripts/codex-stamp-check.ts`), and so `make gate`, checks only that `STAMP`
   names `CODEX_VERIFIED_ON` and that its hash matches the folder. It never runs the binary.

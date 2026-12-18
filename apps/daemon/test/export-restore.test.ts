@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import {
   BatchDto,
@@ -63,6 +71,13 @@ function kept<T extends { cleanup(): void }>(made: T): T {
     made.cleanup();
   });
   return made;
+}
+
+/** A link to `path`, as a builder who keeps their repositories behind one has. */
+function linkTo(path: string): string {
+  const link = join(kept(tempDir('export-link')).path, 'repo');
+  symlinkSync(path, link);
+  return link;
 }
 
 /** A Mac keeps one worktree folder across its restarts, so each data dir has one. */
@@ -248,15 +263,13 @@ describe('export and restore', () => {
         : undefined;
     }, 30_000);
     const before = await board(source.api, shop.id);
-    const historyBefore = read(
-      join(sourceDataDir, '10db.sqlite'),
-      'SELECT id, state, updated_at AS updatedAt FROM workstreams ORDER BY id',
-    );
+    // The runs' history. A running run renews its lease while the export is made and that moves its
+    // `updated_at`, so only a finished run's time is compared.
+    const history = `SELECT id, state, CASE WHEN state = '${WorkstreamState.Done}' THEN updated_at END AS settledAt FROM workstreams ORDER BY id`;
+    const historyBefore = read(join(sourceDataDir, '10db.sqlite'), history);
 
     const exported = await exportFrom(source.api);
-    expect(
-      read(exported.file, 'SELECT id, state, updated_at AS updatedAt FROM workstreams ORDER BY id'),
-    ).toEqual(historyBefore);
+    expect(read(exported.file, history)).toEqual(historyBefore);
     expect(exported.leftOut).toEqual([...EXPORT_LEAVES_OUT]);
     expect(readdirSync(exported.dir)).toEqual([exported.file.slice(exported.dir.length + 1)]);
     // Nothing of this Mac goes along: no record of its git folders, no conversation it keeps.
@@ -295,7 +308,11 @@ describe('export and restore', () => {
     expect(held.state).toBe(WorkstreamState.Queued);
     expect(held.wait?.line).toContain(shop.repoPath);
 
-    await moved.api.put(`/projects/${shop.id}/repo-path`, ProjectDto, { repoPath: clone.path });
+    // Pointed at through a link, the project is stored at the repository's real path, and works there.
+    const pointed = await moved.api.put(`/projects/${shop.id}/repo-path`, ProjectDto, {
+      repoPath: linkTo(clone.path),
+    });
+    expect(pointed.repoPath).toBe(realpathSync.native(clone.path));
     await waitForAsync(async () => {
       const batches = await moved.api.get(`/projects/${shop.id}/batches`, z.array(BatchDto));
       return batches.some((batch) => batch.title === 'Alpha' && batch.state === 'SHIPPED');
@@ -315,7 +332,9 @@ describe('export and restore', () => {
       api.put('/settings/offsite-backup', OffsiteBackupStatus, { folder: drive });
     const sourceDir = kept(tempDir('export-source')).path;
     const source = await mac(sourceDir, { builderHome });
-    await project(source.api, 'moved', kept(createTempRepo()).path);
+    const movedRepo = kept(createTempRepo()).path;
+    const added = await project(source.api, 'moved', linkTo(movedRepo));
+    expect(added.repoPath).toBe(realpathSync.native(movedRepo));
     await chooseDrive(source.api);
     const sourceFile = join(sourceDir, '10db.sqlite');
     recordFailingOffsiteCopy(sourceFile, drive);

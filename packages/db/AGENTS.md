@@ -1,17 +1,7 @@
 # packages/db
 
-- Only changes to `workbenchProjectInputs`, repo-file, path and hazard writes mark their events for a Workbench rescan. A link’s existing commands JSON can include a ready selector. An older link has none.
+Drizzle schema, migrations and repositories (`src/store/`) over SQLite in WAL mode.
 
-- `hasLaterTurns` compares only settled turns, matching the review commit’s recorded turn.
-
-- `changeMessageNotes` and the task thread use one write. Refusal of a stale, repeated or misplaced
-  selection rolls it back. A link's snapshot is fixed even if a legacy row persisted following as true.
-  The latest turn is compared with the live generation's captured turn within its own pass and task.
-
-Drizzle schema, migrations and (from M1a) repositories over SQLite in WAL mode. The daemon is the
-only process that writes the database.
-
-- `listBatchesFailedOffBranch` joins active project paths. A failed batch can outlive the queue.
 - `src/schema.ts` is the schema. Never edit a generated migration by hand.
 - **Migrations are forward-only.** After changing the schema, run
   `pnpm --filter @10db/db generate` and commit the new file under `drizzle/`; never delete or
@@ -38,7 +28,7 @@ only process that writes the database.
   `base_gate_verdicts` is pruned too: `recordBaseGateVerdict` keeps the newest 200 per project and gate command
   by the commit's date (`committed_at`), never by when the row was written. `gate_failure_runs` is one mutable row
   per run, keyed by `workstream_id`.
-- Every state change writes its row and appends its event in one transaction (M1a adds the helper). `composeKnowledgeText` is an exception: it composes stored Knowledge text at daemon start and appends no event (see Knowledge repositories in `docs/architecture/db-storage.md`).
+- Every state change writes its row and appends its event in one transaction. `composeKnowledgeText` is an exception: it composes stored Knowledge text at daemon start and appends no event (see Knowledge repositories in `docs/architecture/db-storage.md`).
 - Full-text search lives in one module so the storage engine can change later.
 - Tests use a real database file in a temp directory, never `:memory:`, so WAL and file paths are
   exercised. `createTestStore` copies a migrated template instead of migrating each store: about 2 ms

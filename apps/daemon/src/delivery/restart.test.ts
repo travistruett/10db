@@ -19,6 +19,7 @@ import {
   listWorkstreams,
   patchTask,
   schema,
+  setTaskStatus,
   transitionBatch,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -117,6 +118,32 @@ describe('a task whose latest run failed in an open batch', () => {
     await h.jobs.idle();
     expect(fresh.id).not.toBe(batchId);
     expect(getBatch(h.store.db, fresh.id).state).toBe('OPEN');
+  });
+
+  it('refuses to start over while a prerequisite is unfinished, raising a card only for a caller with no answer to give', async () => {
+    // Alpha's prerequisite was done when it started and has been opened again since.
+    const gamma = h.addTask('Gamma', { areas: ['ui'] });
+    h.state.write((w) => {
+      setTaskStatus(w, gamma.id, 'done');
+    });
+    const alpha = h.addTask('Alpha', { dependsOn: [gamma.id] });
+    const batch = h.only(
+      h.starter.startBatch(h.project.id, { title: 'Alpha', taskIds: [alpha.id] }),
+    );
+    await h.jobs.idle();
+    h.settle(h.only(listWorkstreams(h.store.db, { batchId: batch.id })).id, 'FAILED');
+    h.state.write((w) => {
+      setTaskStatus(w, gamma.id, 'open');
+    });
+    const batchId = batch.id;
+    const needs = () => h.cards().filter((c) => c.title.includes('depend on unfinished work'));
+
+    expect(() => restarts.supersede(alpha.id, { refusalAnswered: true })).toThrow(ConflictError);
+    expect(needs()).toEqual([]);
+    expect(getBatch(h.store.db, batchId).state).not.toBe('ABANDONED');
+
+    expect(() => restarts.supersede(alpha.id)).toThrow(ConflictError);
+    expect(needs()).toHaveLength(1);
   });
 
   it('leaves a batch that holds other work, and the failed card, as they are when the task starts over', async () => {

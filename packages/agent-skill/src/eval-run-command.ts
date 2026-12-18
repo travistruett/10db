@@ -13,6 +13,7 @@ import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { onlyProjectByRef, projectWithId } from './project-ref';
+import { send, sentUnread } from './sent-action';
 
 const RUN_USAGE = `usage: ${usageOf('eval-run')}`;
 const RUNS_USAGE = `usage: ${usageOf('eval-runs')}`;
@@ -124,15 +125,16 @@ export async function evalRunCommand(args: readonly string[], deps: CommandDeps)
     previewHash: preview.previewHash,
     ...(parsedArgs.cap === undefined ? {} : { capUsd: parsedArgs.cap }),
   };
-  let answer: unknown;
+  let run: EvalLiveRunDto | undefined;
   try {
-    answer = await deps.api('POST', `${base}/runs`, body);
+    run = await send(deps, 'POST', `${base}/runs`, EvalLiveRunDto, body);
   } catch (e) {
     const refusal = refusalOf(e);
     if (refusal !== undefined) throw new TendbError(`${NOTHING_STARTED} ${refusal}`);
     throw e;
   }
-  const run = parse(EvalLiveRunDto, answer, `POST ${base}/runs`);
+  if (run === undefined)
+    return sentUnread(deps, `eval-run of ${suite}`, `run eval-runs ${project.id} ${suite}`);
   deps.out(`Started live run ${run.id} of ${suite} on ${run.accountLabel ?? 'no account'}.`);
   deps.out(
     billing.estimateUsd === null
