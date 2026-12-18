@@ -68,7 +68,7 @@ const WHOLE_BADGE = {
 
 function UsageCell({ account }: { readonly account: AccountDto }) {
   const usage = useAccountUsage(account.id);
-  if (usage.isPending) return <Skeleton h={20} w={96} aria-label="Loading usage" />;
+  if (usage.isPending) return <Skeleton h={20} w={96} role="status" aria-label="Loading usage" />;
   if (usage.isError)
     return (
       <Text size="sm" c="dimmed">

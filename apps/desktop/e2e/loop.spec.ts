@@ -680,8 +680,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const promptsHere = page.getByRole('radiogroup', { name: 'When Prompts matches' });
   // A row that follows All Projects shows All Projects' choice; there is no separate Default.
   await expect(promptsHere.getByRole('radio', { name: 'Ask' })).toBeChecked();
-  // Each row counts its files from a read that lands after the page; axe flags the skeleton shown until then.
-  await expect(page.locator('.mantine-Skeleton-root[data-visible="true"]')).toHaveCount(0);
   await expectAccessible(page, 'project watchpoints, sorted, dark');
   // Rows keep their place while the level changes in your order, so the rest of the page works unsorted.
   await page.getByRole('switch', { name: 'Sort by Loudness' }).locator('xpath=..').click();
