@@ -16,7 +16,7 @@
   section, and does what ⇧⌘S does: on a wide window it switches the rail between labels and icons only; under
   1000 px it opens the sidebar over the content. What starts the bar right of the rail starts at 128 px or later,
   so the button keeps its place where the icons-only rail is narrower than the lights and the button together.
-- On a wide window a section's panel is always a column. It is resized (260 to 480 px, a double-click on its
+- On a wide window a section's panel is always a column. It is resized (240 to 480 px, a double-click on its
   edge back to 340), never hidden: ⌘\ does nothing there, its head has no hide button, and no hidden state is
   kept. Under 1000 px the panel is a sheet, as before.
 - A click on the open section's rail item is a plain link; it no longer shows or hides the panel.

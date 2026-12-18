@@ -5,7 +5,7 @@
 ## Decision
 
 The main window's `minWidth` in `apps/desktop/src-tauri/tauri.conf.json` is 420 px (it was 900). The
-height floor stays at 600 px. Under 768 px every view folds the sidebar behind the header's burger. `tests/repo/src/desktop-opener.test.ts` checks the value.
+height floor stays at 600 px. Under 768 px every view folds the sidebar behind the header's burger.
 
 ## Why
 

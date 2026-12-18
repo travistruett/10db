@@ -1,7 +1,5 @@
 # onboarding
 
-- An app status includes the effective copy start, including a proved file-only draft and its copy profile. Keep the decision in sync with pass startup.
-
 What 10db works out of a project's app when it is added: one run per project, kept as the app-setting
 `onboarding:<projectId>` (`run-record.ts`, zod `OnboardingRecord`) and read by the window as `OnboardingRunDto`.
 
@@ -43,6 +41,8 @@ What 10db works out of a project's app when it is added: one run per project, ke
   keeps the tip under `refs/10db/abandoned/`. `recover` runs after the runtime's sweep: noticing starts again, proving
   proves again at the same `sha`.
 - Sentences go through `maskedProse`, never an env value.
+- Keep `copyStartAvailable` (`onboarding.ts`) in step with pass startup (`passStart` in `daemon/services.ts`): both
+  count a proved file-only draft with its copy profile.
 - **The Inbox item and Not Now.** `inbox/onboarding-card.ts` raises one card per project (`foldKey` `onboarding:<id>`,
   `refresh`) from the service's `ended` for `proved` and `failed` only, and closes it for any other end or a forgotten
   project. Its `detail.opens` (`to: 'onboarding'`) opens the Workbench start page's checklist. `POST …/not-now` records

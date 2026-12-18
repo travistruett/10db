@@ -1,5 +1,6 @@
 import {
   Approval,
+  CARD_NO_PUSH,
   CARD_RESOLUTION,
   type BatchDto,
   type CardResolution,
@@ -171,8 +172,38 @@ function clearedBy(kind: SkipKind): string {
 /** Agent-written text as one line of the item: a newline can't start a line of its own. */
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
+/** The input fields that say where a call reaches, best first. */
+const REACH_FIELDS = ['file_path', 'notebook_path', 'path', 'url', 'host'] as const;
+
+/**
+ * A call as its tool and the path or host it reaches. A tool without a deciding field is summarised as its name
+ * and JSON input (`call-summary.ts`); the card keeps the name and that one field, and the task's drawer keeps
+ * the whole call. The JSON may be cut, so the field is read from its text, not parsed.
+ */
+function withoutArguments(skip: SkippedActionDto): string {
+  const text = skip.summary;
+  const rest = text.startsWith(`${skip.toolName} `)
+    ? text.slice(skip.toolName.length + 1).trimStart()
+    : null;
+  if (rest === null || !(rest.startsWith('{') || rest.startsWith('['))) return text;
+  for (const field of REACH_FIELDS) {
+    const found = new RegExp(`"${field}":\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(rest)?.[1];
+    if (found === undefined) continue;
+    let value = found;
+    try {
+      // The text is a JSON string literal's body: unescape it as JSON does.
+      const parsed: unknown = JSON.parse(`"${found}"`);
+      if (typeof parsed === 'string') value = parsed;
+    } catch {
+      // Cut mid-escape: the raw text still names the place.
+    }
+    return `${skip.toolName} ${value}`;
+  }
+  return skip.toolName;
+}
+
 const named = (skip: SkippedActionDto): string =>
-  oneLine(skip.kind === SkipKind.Host ? `reach ${skip.summary}` : skip.summary);
+  oneLine(skip.kind === SkipKind.Host ? `reach ${skip.summary}` : withoutArguments(skip));
 
 /** A card body with the eval suites the run's change touched closing it. */
 function withEvals(db: DbReader, workstreamId: WorkstreamId, body: string): string {
@@ -410,7 +441,9 @@ export async function raiseSkippedCard(
       detail: {
         [SKIPPED_DETAIL]: workstreamId,
         skipIds,
-        ...(listsConfig ? { [CONFIG_DETAIL]: true } : {}),
+        // Only config waiting on the builder's approval is worth a push; skipped calls are in the task's
+        // drawer too, which offers Run These Now.
+        ...(listsConfig ? { [CONFIG_DETAIL]: true } : { [CARD_NO_PUSH]: true }),
       },
       foldKey: `skipped:${workstreamId}:${through ?? 'none'}:${configHead ?? 'none'}`,
     };

@@ -1,4 +1,5 @@
 import {
+  ASSUMED_OPTION_DETAIL,
   AnsweredFrom,
   BatchId,
   BatchState,
@@ -243,6 +244,8 @@ function readFor(db: DbReader, event: DaemonEvent): LinearEventRead {
     const item = getInboxItem(db, itemId.data);
     // A card answered from a record was never open: no run waits on it.
     if (AnsweredFrom.safeParse(item.detail?.[CARD_ANSWERED_FROM]).success) return {};
+    // A question the lane went ahead on is not holding the run: Linear is not told it is waiting.
+    if (item.detail?.[ASSUMED_OPTION_DETAIL] !== undefined) return {};
     return {
       inbox: {
         title: item.title,

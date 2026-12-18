@@ -65,6 +65,7 @@ const BOOK: FakeScriptBook = {
 let repo: TempDir;
 let data: TempDir;
 let temporary: TempDir;
+let worktrees: TempDir;
 let child: ChildProcess | null = null;
 
 function launchDaemon(): ChildProcess {
@@ -79,6 +80,8 @@ function launchDaemon(): ChildProcess {
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       TENDB_DATA_DIR: data.path,
+      // Never the builder's ~/.10db/worktrees.
+      TENDB_WORKTREE_ROOT: worktrees.path,
       // Never the builder's own principles, whose card would sit in this Inbox.
       TENDB_AGENT_OS_FOLDER: join(data.path, 'agent-os'),
       TENDB_PORT: '0',
@@ -156,6 +159,7 @@ beforeAll(() => {
   repo = createTempRepo();
   data = tempDir('crash');
   temporary = tempDir('crash-temp');
+  worktrees = tempDir('crash-worktrees');
   // The child fetches no catalogue, and a task has no model to run on without profiles: they are in its
   // database before it starts.
   const seeding = openDatabase(join(data.path, '10db.sqlite'));
@@ -173,6 +177,7 @@ afterAll(async () => {
   repo.cleanup();
   data.cleanup();
   temporary.cleanup();
+  worktrees.cleanup();
 });
 
 describe('kill -9 mid-step', () => {

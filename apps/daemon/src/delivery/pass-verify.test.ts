@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   AppTargetKind,
   AppUrl,
@@ -93,11 +95,13 @@ function copyRuns(apps: RunningPassApps): PassCopyRuns {
 }
 
 describe("a pass's copy is ready once its app answers", () => {
-  it('runs a proved file-only app without a folder address and pins its teardown', async () => {
+  it('runs a proved file-only app without a folder address, pins its teardown and names the optional file it could not copy', async () => {
     h = createDeliveryHarness({
       areas: [{ name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' }],
     });
-    h.teammatePush('main', 'src/notes.md', 'notes\n');
+    h.teammatePush('main', '.gitignore', '.env\n');
+    h.teammatePush('main', '.worktreeinclude', '.env\n');
+    writeFileSync(join(h.repo, '.env'), 'KEY=1\n', { mode: 0o000 });
     const task = h.addTask('Settings: work', { areas: ['settings'] });
     const admitted: PassStart[] = [];
     const apps = passAppsOver({ shoot: noPage }, admitted);
@@ -133,6 +137,7 @@ describe("a pass's copy is ready once its app answers", () => {
       () => getPass(h.store.db, opened.pass.id).copy.state === PassCopyState.NeedsLocalhost,
     );
     expect(admitted).toHaveLength(0);
+    expect((await apps.copyLog(opened.pass.id)).match(/Could not copy \.env/g)).toHaveLength(1);
     h.state.write((w) => patchProject(w, h.project.id, { sandboxLoopback: true }));
     retryPassCopy(h.ctx, runs, opened.pass.id);
     await waitFor(() => getPass(h.store.db, opened.pass.id).copy.verdict !== null);

@@ -66,13 +66,19 @@ export function createAgentSkill(deps: {
     const parsed = StoredEnabled.safeParse(getAppSetting(deps.state.db, AGENT_SKILL_SETTING));
     return parsed.success ? parsed.data : true;
   };
-  const shippedVersion = (): string | null =>
-    placement.shippedDir === null ? null : readSkillVersion(placement.shippedDir);
+  // Read once: the daemon enforces this version, so Settings and GET /agent-skill report it too.
+  const version = placement.shippedDir === null ? null : readSkillVersion(placement.shippedDir);
+  const shippedVersion = (): string | null => version;
 
   const apply = (): void => {
     if (placement.kind !== 'installable') return;
     try {
       if (enabled()) {
+        if (readSkillVersion(placement.shippedDir) !== version) {
+          lastError =
+            'The shipped skill changed on disk since 10db started; restart 10db to install it.';
+          return;
+        }
         const result = installAgentSkill(home, placement.shippedDir);
         lastError = result.error?.message ?? null;
         if (result.error)

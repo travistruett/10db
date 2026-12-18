@@ -100,6 +100,8 @@ export interface WorktreeStepsInput {
   readonly afterAdd?: () => void;
   /** Told how the dependencies come as their work begins (`seedAndInstall`). */
   readonly onWay?: (way: PassCopyDependencies) => void;
+  /** Told once which optional include files the copy starts without (`seedAndInstall`). */
+  readonly onLeftOut?: (note: string) => void;
 }
 
 /**
@@ -144,6 +146,7 @@ export async function makeWorktree(
     path,
     signal,
     ...(input.onWay === undefined ? {} : { onWay: input.onWay }),
+    ...(input.onLeftOut === undefined ? {} : { onLeftOut: input.onLeftOut }),
   });
   if ('failed' in prepared) return { kind: 'seed_failed', error: prepared.error };
   const { seeded: seed, installMakes, dirs, installed } = prepared;
