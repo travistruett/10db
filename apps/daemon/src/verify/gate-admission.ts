@@ -24,8 +24,8 @@ export interface MachineLoad {
 export const HEAVY_GATE_SECONDS = 180;
 
 /**
- * A second gate starts only below this load per core. The load guard declares an overload at twice the
- * cores, so a second gate is never started into the territory where the guard would hold new work.
+ * A second gate starts only below this load per core. The load guard declares an overload at 1.25 times
+ * the cores, so a second gate is never started into the territory where the guard would hold new work.
  */
 export const ADMIT_LOAD_PER_CORE = 1;
 

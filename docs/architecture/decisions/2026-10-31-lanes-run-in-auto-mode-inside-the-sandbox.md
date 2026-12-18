@@ -46,7 +46,7 @@ what must still reach 10db is decided before the classifier. In order:
      not read as a classifier escalation (row k).
 3. **The sandbox's ask rules** (`permissions.ask`) for the `.claude` paths reach `canUseTool` in auto mode (row h).
 4. **A host a Bash command reaches that the project does not list** is refused by the sandbox proxy with no card
-   (row d). The builder accepted this. The lane briefing tells lanes to ask the builder with `AskUserQuestion`.
+   (row d). The builder accepted this. The lane briefing tells lanes to ask the builder with `ask_human`.
 5. **Claude Code's classifier** decides everything else: the plain reads, searches, test runs and builds that
    used to wait on an "Allow Bash?" or "Allow Monitor?" card. The tools that used to card and now go to it, and
    are accepted: Skill, BashOutput, KillShell, Task and NotebookRead.
@@ -127,7 +127,7 @@ What the rows changed in the design:
 
 - Row d: a new host reached by a Bash command is refused by the proxy with no card. The builder accepted
   that on 2026-10-31 (one host card in the two days measured); the briefing tells the lane to ask with
-  `AskUserQuestion`. WebFetch, WebSearch, Monitor's `ws` and MCP tools do not pass through the proxy, so the
+  `ask_human`. WebFetch, WebSearch, Monitor's `ws` and MCP tools do not pass through the proxy, so the
   hook asks about them instead.
 - Row e: the gate and CPU rules are `hard_deny`, with `$defaults` first.
 - Row f: the classifier's model is not set; nothing showed `CLAUDE_CODE_AUTO_MODE_MODEL` taking effect.
