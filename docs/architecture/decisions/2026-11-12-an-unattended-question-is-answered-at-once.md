@@ -1,6 +1,7 @@
 # An unattended lane's question is answered at once, and `ask_human` may raise no Inbox item
 
 - **Date:** 2026-11-12
+- **Superseded by:** `decisions/2026-12-05-a-lane-question-becomes-a-recorded-assumption.md`
 
 ## Decision
 

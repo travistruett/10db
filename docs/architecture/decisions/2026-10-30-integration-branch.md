@@ -1,6 +1,7 @@
 # Tasks land in an integration branch; one pull request into main runs CI
 
 - **Date:** 2026-10-30
+- **Superseded by:** `decisions/2026-11-02-merge-queue.md`
 
 ## Decision
 

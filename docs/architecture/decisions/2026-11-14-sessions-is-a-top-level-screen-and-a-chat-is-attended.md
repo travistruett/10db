@@ -1,6 +1,8 @@
 # Sessions is a top-level screen, and a chat is attended with every builder tool
 
 - **Date:** 2026-11-14
+- **Amended by:** `decisions/2026-11-14-plan-and-sessions-run-on-codex-without-claude-only-subagents.md`, for chats on a ChatGPT plan
+- **Amended by:** `decisions/2026-11-15-a-chat-writes-under-the-folder-hold-and-10dbs-writers-keep-it-alone.md`, for the chat's writes in Your folder
 
 ## Decision
 

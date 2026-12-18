@@ -1,6 +1,7 @@
 # An unattended judge call waits longer and is tried once more on a timeout
 
 - **Date:** 2026-11-25
+- **Amended by:** `decisions/2026-12-06-the-second-opinion-tries-a-rate-limit-again.md`, for the second opinion's tries
 
 ## Decision
 

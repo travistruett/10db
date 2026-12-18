@@ -50,12 +50,23 @@
   - Each hands-only criterion the task names (`tryItStep`) goes on the QA checklist (`addQaChecklistSteps`), unless the
     run already has a stored Try it card (fold key `try-it:<run>`). Stored Try it cards stay answerable
     (`applyAcceptanceAnswer`, delegation kind `try_it`), but none is raised.
-  - The criteria the last acceptance row left unproven that the task still names and the builder has not accepted file
+  - Each open result is placed first (`place.ts`, `CriterionClass`): the read stores `class` (and the lane's
+    `drafted` line, from `Checklist: <criterion> :: <how>` via `checklistTextOf`), else the closed tables place it
+    (deferred, process = Void, hands = Builder, outside-repository = Outside), else the judge's `repo` question
+    ("can a change to this repository's files make this true?", asked only for a not-met or unclear criterion no table
+    places; no answer keeps Code). Builder and Outside go to the checklist (Outside with the drafted text), Void gets
+    one Activity notice at acceptance (`noteDeferredCriteria`), and none raises a card or a task. A measurement
+    10db can't time and the lane didn't record is a Builder step; only an owned or untimed one keeps the measured card.
+    `unprovenResults` counts only Code, so a process criterion is never unproven.
+  - The Code criteria the last acceptance row left unproven that the task still names and the builder has not accepted file
     one fix task (`insertAcceptanceFollowUp`, with the note "Attempt n of 3 …"), recorded in `unproven_follow_ups` with
     its round (`setUnprovenFollowUp`). A chain has three rounds in all (`MAX_FIX_ROUNDS`): the original attempt and at
     most two fix tasks. A fix task's own landed run is swept the same way, with its round from `fixRoundOf`, which
     counts along the whole follow-up chain: a follow-up another path filed (retry limit, Change It, skip) continues
-    the count and never restarts it. The Out of moves card lists each check with what was found (`foundNote`).
+    the count and never restarts it. The Out of moves card lists each check with what was found (`foundNote`). A fix
+    task whose run changed nothing (`changedNothing`: `NothingBuilt`, or no commits on its last acceptance read) ends
+    the chain: no further round, and its Code criteria go to the checklist as "Couldn't prove: …", both in its own
+    sweep and in the sweep of the run it was filed for.
   - At the limit, or when the fix task was cancelled or its row is gone, `raiseUnprovenOutOfMoves` puts the run on the
     project's one Out of moves card (`OutOfMovesKind.Unproven`, fold key `unproven:<project>`) as a row, opening the
     card when none is open. A later sweep adds its runs to the open card; a run already a row is not added again, and

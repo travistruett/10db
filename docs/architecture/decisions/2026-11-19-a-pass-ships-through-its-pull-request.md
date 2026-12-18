@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-19
 - **Amends:** `decisions/2026-11-19-discard-page-deletes-its-changes.md`, for the pass's own actions
+- **Amended by:** `decisions/2026-11-29-a-pass-with-nowhere-to-merge-lands-like-a-local-copy.md`, for how a pass with nowhere to merge lands
 
 ## Decision
 

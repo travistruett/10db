@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-10
 - **Amends:** `decisions/2026-10-29-gate-with-base.md`, `decisions/2026-10-28-gate-slots.md`
+- **Amended by:** `decisions/2026-11-29-a-pass-runs-in-its-own-copy.md`, for where the gate runs at the close
 
 ## Decision
 

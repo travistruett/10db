@@ -2,6 +2,7 @@ import { AcceptanceVerdict, type AcceptanceCriterionResult } from './acceptance'
 import { DeferredProof, deferredProof } from './deferred-proof';
 import { PhaseStatus } from './gate-check';
 import { LandingRoute, type LandingDetail } from './landing-record';
+import { withoutTrailing } from './trailing-character';
 
 /**
  * Criteria that ask for a measured quantity: numbers, before and after, timings, counts, sizes. One is met only
@@ -255,12 +256,13 @@ const undressed = (line: string): string =>
 
 /** A criterion as a record names it, apart from quoting, emphasis, spacing and a closing full stop. */
 const named = (criterion: string): string =>
-  criterion
-    .replace(/["'`*“”‘’]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/\.+$/, '')
-    .toLowerCase();
+  withoutTrailing(
+    criterion
+      .replace(/["'`*“”‘’]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    '.',
+  ).toLowerCase();
 
 type Block = Partial<Record<MeasurementField, string>>;
 
@@ -303,6 +305,22 @@ function recordOf(block: Block): MeasurementRecord {
   return missing.length > 0
     ? { kind: MeasurementKind.Incomplete, missing }
     : { kind: MeasurementKind.Measured, values, method, where };
+}
+
+const CHECKLIST_LINE = /^checklist\s*:\s*(.+?)\s*::\s*(.+)$/i;
+
+/**
+ * What `text` (a step's report) says the builder does to check `criterion`, from a line
+ * `Checklist: <criterion> :: <one sentence>`: the last such line for it, or null when none.
+ */
+export function checklistTextOf(text: string, criterion: string): string | null {
+  const wanted = named(criterion);
+  for (const raw of text.split(/\r?\n/).reverse()) {
+    const match = CHECKLIST_LINE.exec(undressed(raw));
+    const [, said, how] = match ?? [];
+    if (said !== undefined && how !== undefined && named(said) === wanted) return how.trim();
+  }
+  return null;
 }
 
 /** What `text` (a step's report or notes) records for `criterion`: its last record of it, or null when none. */

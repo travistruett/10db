@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { globsOverlap } from './glob-overlap';
+import { withoutTrailing } from './trailing-character';
 
 /**
  * What an area is to the project's app. A `page` is a screen the builder looks at, held by one task
@@ -220,7 +221,7 @@ export function pageAreaOfRoute(route: string, areas: readonly RoledArea[]): str
   let best: { readonly name: string; readonly length: number } | null = null;
   for (const area of areas) {
     if (area.role !== AreaRole.Page || area.route === undefined) continue;
-    const prefix = area.route.replace(/\/+$/, '');
+    const prefix = withoutTrailing(area.route, '/');
     const shows = path === prefix || path.startsWith(`${prefix}/`);
     if (shows && (best === null || prefix.length > best.length))
       best = { name: area.name, length: prefix.length };

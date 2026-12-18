@@ -1,6 +1,8 @@
 import {
   AcceptanceVerdict,
   asksForMeasurement,
+  checklistTextOf,
+  CriterionClass,
   CriterionStanding,
   DeferredProof,
   deferredProof,
@@ -14,7 +16,7 @@ import {
   UNREAD_NOTE,
   type AcceptanceCriterionResult,
 } from '@10db/contracts';
-import { proofNeedsHands } from './hands';
+import { placeCriterion } from './place';
 
 /** Under one half a criterion could read both met and not met at once. */
 const FLOOR_MIN = 0.5;
@@ -118,6 +120,11 @@ export function readAcceptance(input: {
   desk: Probabilities;
   /** Whether settling each criterion needs a product or taste call only the builder makes; null when not asked. */
   product: Probabilities;
+  /**
+   * Whether a change to this repository's files can make each criterion true; null when not asked. Read only for
+   * a criterion no table places: a confident no places it outside the repository.
+   */
+  repo?: Probabilities;
   firstFloor: number;
   secondFloor: number;
   /**
@@ -134,7 +141,7 @@ export function readAcceptance(input: {
   const asked = new Set(
     secondQuestions(input.criteria, input.accepted, input.first, input.firstFloor),
   );
-  return input.criteria.map((criterion) => {
+  const read = (criterion: string): AcceptanceCriterionResult => {
     if (input.accepted.has(criterion))
       return result(criterion, AcceptanceVerdict.Met, ACCEPTED_NOTE);
     // A duration of the landing's own check is timed by 10db when the change lands, so no lane or judge reads it.
@@ -182,7 +189,36 @@ export function readAcceptance(input: {
       UNCLEAR_NOTE,
       pattern ?? productStanding(input.product, criterion, f2),
     );
-  });
+  };
+  return input.criteria.map((criterion) =>
+    placed(read(criterion), input.repo?.[criterion], f2, input.measurements?.report ?? null),
+  );
+}
+
+/**
+ * `r` with the class that settles it when it is open: the closed tables first, then the judge's repository answer
+ * (a confident no, for a criterion no table places). A criterion no answer places is left as code. The checklist
+ * text the lane drafted rides along for a class that goes on the checklist.
+ */
+function placed(
+  r: AcceptanceCriterionResult,
+  repo: number | undefined,
+  floor: number,
+  report: string | null,
+): AcceptanceCriterionResult {
+  if (r.verdict !== AcceptanceVerdict.NotMet && r.verdict !== AcceptanceVerdict.Unclear) return r;
+  const byTable = placeCriterion(r.criterion);
+  const placedClass =
+    byTable ??
+    (deferredProof(r.criterion) === null && repo !== undefined && 1 - repo >= floor
+      ? CriterionClass.Outside
+      : null);
+  if (placedClass === null) return r;
+  const drafted =
+    placedClass === CriterionClass.Void || report === null
+      ? null
+      : checklistTextOf(report, r.criterion);
+  return drafted === null ? { ...r, class: placedClass } : { ...r, class: placedClass, drafted };
 }
 
 function unprovableByPattern(criterion: string): CriterionStanding | undefined {
@@ -196,7 +232,7 @@ function unprovableByPattern(criterion: string): CriterionStanding | undefined {
  * can try. Those become a deferred notice or a checklist step, so no product call is asked about them.
  */
 export function builderOnlyOrDeferred(criterion: string): boolean {
-  return deferredProof(criterion) !== null || proofNeedsHands(criterion) !== null;
+  return deferredProof(criterion) !== null || placeCriterion(criterion) !== null;
 }
 
 function productStanding(
@@ -222,7 +258,9 @@ export type AcceptanceMove = (typeof AcceptanceMove)[keyof typeof AcceptanceMove
  * - a criterion left to the pull request's checks or to later (`deferredProof`): no round and no builder can prove
  *   it before the merge;
  * - one with a standing (unprovable, or a product call that is asked at once);
- * - one only the builder can prove (`proofNeedsHands`), which goes on the checklist when the change lands.
+ * - one the tables or the judge place anywhere but in this repository's code (`placeCriterion`, the result's own
+ *   `class`): the builder's goes on the checklist when the change lands, one proved outside the checkout goes there
+ *   too, and a process is void.
  */
 export function unprovenResults(
   results: readonly AcceptanceCriterionResult[],
@@ -232,7 +270,7 @@ export function unprovenResults(
     (r) =>
       deferredProof(r.criterion) === null &&
       r.standing === undefined &&
-      proofNeedsHands(r.criterion) === null &&
+      (r.class ?? placeCriterion(r.criterion) ?? CriterionClass.Code) === CriterionClass.Code &&
       (r.verdict === AcceptanceVerdict.NotMet ||
         (r.verdict === AcceptanceVerdict.Unclear && !reviewFollows)),
   );

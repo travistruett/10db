@@ -2,6 +2,8 @@
 
 - **Date:** 2026-12-02
 - **Amends:** `decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`
+- **Amended by:** `decisions/2026-12-12-slack-shows-a-changed-pages-before-and-after-beside-its-story.md`, for posting a changed page's before and after
+- **Amended by:** `decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`, for a route with no before
 
 ## Decision
 

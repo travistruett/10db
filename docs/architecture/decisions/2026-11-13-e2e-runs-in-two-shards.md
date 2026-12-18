@@ -3,6 +3,7 @@
 - **Date:** 2026-11-13
 - **Amends:** decisions/2026-11-06-ci-splits-the-gate-into-required-jobs.md (`gate-e2e` becomes `gate-e2e-1` and
   `gate-e2e-2`)
+- **Amended by:** `decisions/2026-12-14-e2e-jobs-run-two-file-groups.md`, for how the two jobs split the files
 
 ## Decision
 
