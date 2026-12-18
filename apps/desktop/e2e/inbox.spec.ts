@@ -411,6 +411,48 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
   await page.getByRole('button', { name: /^Looks Done/ }).click();
   expect((await answered).ok()).toBe(true);
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
+
+  // A permission card keeps the call it allows in view beside its brief, with no Details to open. Spec
+  // teardown answers it.
+  const folder = '/Users/builder/Projects/other-project/docs';
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-question-card.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        title: 'Allow Read?',
+        body: folder,
+        options: [
+          { label: 'allow_once', description: 'Allow this call once' },
+          { label: 'deny', description: 'Deny; your note is passed to the agent' },
+        ],
+        permission: { toolName: 'Read', summary: folder },
+        brief: {
+          happened: 'The session asked to read a folder outside what it may read without asking.',
+          yours: 'Only you can open it.',
+          did: ['Held the call: it has not run.'],
+          ifLeft: 'The task pauses with this card open.',
+        },
+      }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  for (const size of [
+    { width: 1280, height: 900, pick: true },
+    { width: 390, height: 844, pick: false },
+  ]) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.goto(inboxUrl('&kind=permission'));
+    if (size.pick) await rowsOf(page).filter({ hasText: 'Allow Read?' }).click();
+    await expect(page.getByTestId('brief-happened')).toContainText('asked to read a folder');
+    await expect(page.getByTestId('brief-if-left')).toContainText('The task pauses');
+    await expect(page.locator('code').filter({ hasText: folder })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Details' })).toHaveCount(0);
+  }
 });
 
 test('an agent answers an acceptance card for the builder only once they let it in Settings', async ({

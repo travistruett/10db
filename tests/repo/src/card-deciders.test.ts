@@ -60,11 +60,17 @@ const NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
 /** Builders that insert a card of their own instead of a flag literal; each must call `withBrief`. */
 const BRIEFED_WITHOUT_FLAG: readonly string[] = [
   'apps/daemon/src/acceptance/card.ts',
+  'apps/daemon/src/inbox/permission-broker.ts',
   'apps/daemon/src/inbox/read-request.ts',
   'apps/daemon/src/knowledge/proposals.ts',
   'apps/daemon/src/watchpoints/proposal.ts',
   'apps/daemon/src/mcp/tools.ts',
 ];
+
+/** Permission cards not yet converted to open with a brief, as the number each file raises. */
+const PERMISSION_NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
+  'apps/daemon/src/chat/tools.ts': 1,
+};
 
 describe('every card builder declares its decider', () => {
   it('finds a builder that declares none and passes one that does', () => {
@@ -130,6 +136,20 @@ describe('every card builder declares its decider', () => {
       (file) => !/\bwithBrief\(/.test(readFileSync(`${repoRoot}/${file}`, 'utf8')),
     );
     expect(missing, 'files that raise a builder card and never call withBrief').toEqual([]);
+
+    // A file that raises several permission cards writes a brief for each, not one for the first.
+    const unbriefed: Record<string, number> = {};
+    for (const file of globSync(SOURCE, { cwd: repoRoot })) {
+      if (file.endsWith('.test.ts')) continue;
+      const source = readFileSync(`${repoRoot}/${file}`, 'utf8');
+      const raised = source.match(/\bkind: (?:'permission'|InboxKind\.Permission)/g)?.length ?? 0;
+      const briefed = source.match(/\bwithBrief\(/g)?.length ?? 0;
+      if (raised > briefed) unbriefed[file] = raised - briefed;
+    }
+    expect(
+      unbriefed,
+      'permission cards with no `withBrief`, by file (fix the card, not this list)',
+    ).toEqual(PERMISSION_NOT_YET_BRIEFED);
   });
 
   it('finds a status that names the builder as its decider', () => {
