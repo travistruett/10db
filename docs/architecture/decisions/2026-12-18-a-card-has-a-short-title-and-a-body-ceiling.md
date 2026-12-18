@@ -1,0 +1,23 @@
+# A card has a short title and a body ceiling
+
+- **Date:** 2026-12-18
+
+## Decision
+
+- A lane question's card title is `<topic>: <first sentence>` cut to 80 characters (`cardTitleFor`); the body
+  starts with the whole question. `ask_human` requires `topic`, at most 40 characters. An assumed question's title
+  starts "Went ahead: " and names the option taken.
+- A card's macOS notification title names its project; its body is the card's title cut to 120 characters.
+- A stored card body is cut to 1,200 characters, ending "… more on the task" (`capCardBody`), where the card is
+  raised or reworded (`flagCard`, `raiseQuestion`, `rewordCard`). A "Holding up" list is appended after the cut.
+- A card that quotes command output keeps its last 5 non-empty lines and the log's path.
+- A card with a brief does not repeat the brief's happened line or its option descriptions in its body.
+- A failed card that tasks wait on offers its own Retry once; Retry Dependency is left out when the card has one.
+
+## Why
+
+The week's Inbox review found cards whose title was a whole paragraph, bodies of several screens and install
+output pasted whole, so the builder read before they could judge. The numbers are the house style of that
+review: a title fits a list row, a notification fits a banner, and a body fits a screen with the full text on
+the task or in the log. A repeat-answer match must not merge two questions sharing a first sentence, so the
+whole question is also kept in the card's detail (`askedQuestion`).
