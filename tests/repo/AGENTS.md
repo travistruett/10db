@@ -15,7 +15,7 @@ Between files, clear any writes to the private Git and XDG config and leave the 
 
 ## The git guard
 
-`.claude/hooks/git-guard.mjs` (Claude Code) and `.codex/rules/default.rules` (Codex) enforce the root's git
+`.claude/hooks/git-guard.mjs` (Claude Code; the entry point, which reads stdin and answers through `git-guard-rules.mjs`'s `hookAnswer`) and `.codex/rules/default.rules` (Codex) enforce the root's git
 rules, and the same guard runs as Codex's PreToolUse and PermissionRequest hook (`--codex`, declared in
 `.codex/config.toml`) for Codex sub-agents. The list in the root's Git section asks first, with these
 exceptions and judgments:
@@ -116,7 +116,7 @@ backstop, so whatever the hook can't judge runs: a command it can't parse, a tit
 `GH_REPO`, a pull request URL, or a `cd` or cwd in another checkout), and one after a directory change
 it can't follow (`cd "$DIR"`, `cd -`, `pushd`, `popd`).
 
-Unlike the git guard, which imports only Node's built-ins, this hook runs `commitlint.config.js` and
+Unlike the git guard, which imports only Node's built-ins and its own rules file, this hook runs `commitlint.config.js` and
 the installed commitlint from the checkout, and a hook runs outside Claude Code's Bash sandbox. So an
 edit to either runs unsandboxed at the next titled `gh pr create` or `edit`. That is the price of
 linting with the repository's own rules; 10db's sandboxed lanes load no repository settings.
