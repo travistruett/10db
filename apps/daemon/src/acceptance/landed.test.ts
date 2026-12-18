@@ -10,6 +10,7 @@ import {
   mintId,
   OWNED_MEASURE_NOTE,
   WorkstreamState,
+  type AcceptanceCriterionResult,
   type AcceptanceDetail,
   type BatchId,
   type TaskId,
@@ -101,6 +102,10 @@ function landRun(
   others: string[] = [],
   sentBack = false,
   member: { batchId: BatchId; leftOut: boolean } | null = null,
+  /** The commits the run made; none means its change was empty. */
+  commitShas: readonly string[] = ['c0ffee0123456789'],
+  /** The results the acceptance check read, in place of the one not met and the unclear others. */
+  results: readonly AcceptanceCriterionResult[] | null = null,
 ): WorkstreamId {
   const run = base.write((ctx) =>
     insertWorkstream(ctx, taskId, {
@@ -109,7 +114,7 @@ function landRun(
     }),
   ).value;
   const detail: AcceptanceDetail = {
-    criteria: [
+    criteria: results?.slice() ?? [
       { criterion, verdict: AcceptanceVerdict.NotMet, note: 'not met' },
       ...others.map((c) => ({ criterion: c, verdict: AcceptanceVerdict.Unclear, note: 'unclear' })),
     ],
@@ -126,7 +131,7 @@ function landRun(
       exitCode: null,
       summary: 'Acceptance',
       logPath: null,
-      commitShas: [],
+      commitShas: [...commitShas],
       detail,
     }),
   );
