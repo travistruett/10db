@@ -30,8 +30,9 @@ import {
   INBOX_OPTION_LABEL_MAX,
   commandParagraph,
   visibleLine,
+  withBrief,
 } from '@10db/contracts';
-import { getInboxItem, listPermissionRules, updateInboxItem } from '@10db/db';
+import { getInboxItem, listPermissionRules, updateInboxItem, type Json } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import { builderCommandLine, type BuilderRefusal, type BuilderRun, type Git } from '../git';
@@ -97,6 +98,7 @@ import {
   limitOptions,
   NOTE_NEEDED_DETAIL,
 } from './limit-card';
+import { permissionBrief, WhenLeft, type PermissionSubject } from './permission-brief';
 import { readCardFoldKeyFor, secretReadCardFoldKey } from './read-card-fold';
 import { ParkedError, type InboxService } from './service';
 
@@ -481,6 +483,18 @@ function editDetail(req: ToolRequest, ask: Ask | null): Record<string, string | 
   return path === null ? {} : { path, [EXACT_WRITE_KEY]: true };
 }
 
+/** What the brief says the call is. A call with no judged path is named by its tool, never by a path it claims. */
+function subjectOf(req: ToolRequest, ask: Ask | null): PermissionSubject {
+  if (ask?.chatOnce !== undefined) return { kind: 'outside' };
+  if (ask?.onceOnly === true) return { kind: 'loop' };
+  if (req.toolName === 'Bash' || req.toolName === 'Monitor') return { kind: 'command' };
+  const [path, ...more] = ask?.realPaths ?? [];
+  if (path !== undefined && isReadTool(req.toolName))
+    return { kind: 'read', paths: [path, ...more], secret: ask?.secret === true };
+  if (path !== undefined && isEditTool(req.toolName)) return { kind: 'edit', path };
+  return { kind: 'tool', name: req.toolName };
+}
+
 /** Decides every canUseTool call: stored rules first, then a card for the builder. Never an LLM. */
 export function createPermissionBroker(
   deps: {
@@ -753,6 +767,33 @@ export function createPermissionBroker(
           : ctx.workstreamId === null
             ? null
             : readCardFoldKeyFor(deps.state.db, ctx.projectId, ask.realPaths);
+    // The service refuses a choice the card does not offer, so a once-only card stores no rule.
+    const offered =
+      grant === null
+        ? options
+        : options.flatMap((o) =>
+            o.label === PermissionChoice.Deny ? [serverOption(grant), o] : [o],
+          );
+    const detail: Record<string, Json> = {
+      toolName: req.toolName,
+      summary,
+      // What Always in this project quotes, as the hook judge names the call when it matches it.
+      ...(judged && !onceOnly ? { [GRANT_CALL_DETAIL]: grantCall } : {}),
+      ...(grant === null ? {} : { [MCP_TOOL_GRANT_DETAIL]: grant }),
+      ...editDetail(req, ask),
+      ...(chatOnce ? { [UNSANDBOXED_DETAIL]: true } : {}),
+      ...(ask?.why === undefined || ask.why === '' ? {} : { [CARD_WHY_DETAIL]: ask.why }),
+      ...(ask?.consequence === undefined ? {} : { [CARD_CONSEQUENCE_DETAIL]: ask.consequence }),
+      ...(req.escalated ? { [ESCALATED_KEY]: true } : {}),
+      ...(ask?.secret === true ? { [SECRET_READ_KEY]: true } : {}),
+      ...(noted?.limit == null ? {} : { [LIMIT_DETAIL]: noted.limit }),
+      ...(noteNeeded ? { [NOTE_NEEDED_DETAIL]: true } : {}),
+    };
+    const brief = permissionBrief({
+      subject: subjectOf(req, ask),
+      judged,
+      whenLeft: cardGoesWith(req) ? WhenLeft.ClosesWithCall : WhenLeft.Parks,
+    });
     const { item, answer } = deps.inbox.ask({
       projectId: ctx.projectId,
       ...owner,
@@ -761,31 +802,11 @@ export function createPermissionBroker(
       ...(readFold === null ? {} : { foldKey: readFold }),
       title: ask?.title ?? (noted === undefined ? `Allow ${req.toolName}?` : limitCardTitle(noted)),
       body: noted === undefined ? (ask?.body ?? summary) : summary,
-      // The service refuses a choice the card does not offer, so a once-only card stores no rule.
-      options:
-        grant === null
-          ? options
-          : options.flatMap((o) =>
-              o.label === PermissionChoice.Deny ? [serverOption(grant), o] : [o],
-            ),
+      options: offered,
       recommendation: null,
       category: QuestionCategory.Access,
       urgency: Urgency.Normal,
-      detail: {
-        toolName: req.toolName,
-        summary,
-        // What Always in this project quotes, as the hook judge names the call when it matches it.
-        ...(judged && !onceOnly ? { [GRANT_CALL_DETAIL]: grantCall } : {}),
-        ...(grant === null ? {} : { [MCP_TOOL_GRANT_DETAIL]: grant }),
-        ...editDetail(req, ask),
-        ...(chatOnce ? { [UNSANDBOXED_DETAIL]: true } : {}),
-        ...(ask?.why === undefined || ask.why === '' ? {} : { [CARD_WHY_DETAIL]: ask.why }),
-        ...(ask?.consequence === undefined ? {} : { [CARD_CONSEQUENCE_DETAIL]: ask.consequence }),
-        ...(req.escalated ? { [ESCALATED_KEY]: true } : {}),
-        ...(ask?.secret === true ? { [SECRET_READ_KEY]: true } : {}),
-        ...(noted?.limit == null ? {} : { [LIMIT_DETAIL]: noted.limit }),
-        ...(noteNeeded ? { [NOTE_NEEDED_DETAIL]: true } : {}),
-      },
+      detail: withBrief(detail, brief, offered),
       signal: ctx.signal,
       // An edit's result depends on the file it lands on. Folded with another lane's, both lanes would read the
       // file on the one answer, before either writes, and the second write would match neither record.
@@ -864,6 +885,14 @@ export function createPermissionBroker(
       await takeFoundHostsReading(deps, ctx.projectId);
       // A project file that needs the host is a reason to allow it, not a grant.
       const file = foundHostFile(deps.state.db, ctx.projectId, host);
+      const options = permissionOptions(true).filter(
+        (o) => o.label !== PermissionChoice.AllowWorkstream,
+      );
+      const brief = permissionBrief({
+        subject: { kind: 'host', host },
+        judged: false,
+        whenLeft: ctx.workstreamId === null ? WhenLeft.ClosesWithSession : WhenLeft.HoldsNothing,
+      });
       const { item, answer } = deps.inbox.ask({
         projectId: ctx.projectId,
         ...owner,
@@ -871,13 +900,11 @@ export function createPermissionBroker(
         kind: 'permission',
         title: `Allow network access to ${host}?`,
         body: file === null ? HOST_CARD_BODY : `${foundHostReason(file, host)}\n${HOST_CARD_BODY}`,
-        options: permissionOptions(true).filter(
-          (o) => o.label !== PermissionChoice.AllowWorkstream,
-        ),
+        options,
         recommendation: file === null ? null : PermissionChoice.AllowProject,
         category: QuestionCategory.Access,
         urgency: Urgency.Normal,
-        detail: { toolName: NETWORK_TOOL, summary: host },
+        detail: withBrief({ toolName: NETWORK_TOOL, summary: host }, brief, options),
         signal: ctx.signal,
       });
       // A conversation's host card goes when the conversation stops waiting: no lane resumes on it.
@@ -1093,18 +1120,24 @@ export function createPermissionBroker(
     const line = builderCommandLine(call.argv);
     if (ctx.unattended !== undefined)
       return skipUnattended(req, { summary: line, kind: SkipKind.PassGit }, ctx.unattended);
+    const called = call.argv.slice(0, call.argv[0] === 'gh' ? 3 : 2).join(' ');
+    const brief = permissionBrief({
+      subject: { kind: 'git', call: called },
+      judged: req.escalated,
+      whenLeft: ctx.workstreamId === null ? WhenLeft.ClosesWithCall : WhenLeft.Parks,
+    });
     const { item, answer } = deps.inbox.ask({
       projectId: ctx.projectId,
       ...owner,
       sessionId: ctx.sessionId,
       kind: 'permission',
-      title: `Allow ${call.argv.slice(0, call.argv[0] === 'gh' ? 3 : 2).join(' ')}?`,
+      title: `Allow ${called}?`,
       body: `${line}\n\n${passGitCardBody(call)}`,
       options: ONCE_OPTIONS,
       recommendation: null,
       category: QuestionCategory.Access,
       urgency: Urgency.Normal,
-      detail: { toolName: req.toolName, summary: line },
+      detail: withBrief({ toolName: req.toolName, summary: line }, brief, ONCE_OPTIONS),
       signal: ctx.signal,
       escalated: req.escalated,
     });
