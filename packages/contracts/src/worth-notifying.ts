@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ASSUMED_OPTION_DETAIL } from './assumptions';
 import { isBuilderCard } from './card-decider';
 import type { InboxItemDto } from './entities';
 import { InboxItemId } from './ids';
@@ -17,12 +18,14 @@ export const ORDINARY_CARD_NOTIFY_HOLD_MS = 4 * 60_000;
 /**
  * Whether a card that just opened is worth a notification: a builder card (every one is, whatever its urgency
  * says), not one triage is still placing, and not one that went straight out to someone, since neither needs
- * the builder. The desktop's notification and the phone's push both read this, so the two cannot disagree.
+ * the builder, and not a question whose lane went ahead on an option. The desktop's notification and the phone's push both read this, so the two cannot disagree.
  */
 export function shouldNotifyOpened(item: InboxItemDto): boolean {
   if (!isBuilderCard(item)) return false;
   // A cause that reopened soon after it closed is on the board but never pushed again.
   if (item.detail?.[CARD_NO_PUSH] === true) return false;
+  // A question the lane already went ahead on holds nothing: it stays in the Inbox to be answered, quietly.
+  if (item.detail?.[ASSUMED_OPTION_DETAIL] !== undefined) return false;
   if (item.routedBy === RoutedBy.TriagePending) return false;
   const send = item.send;
   if (send?.state === SendState.Sent || send?.state === SendState.Sending) return false;
