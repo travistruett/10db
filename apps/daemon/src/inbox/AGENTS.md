@@ -159,62 +159,11 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   `causeFor` (in its write); null means it raises its own card. Only `SymptomKind`s with
   `ATTACHABLE_SYMPTOMS` true attach, and `cause.test.ts` is that table: a new kind of card keeps its own card by
   default, and a question, proposal, permission, guardrail, sensitive path, acceptance, watchpoint or money card
-<<<<<<< 666b252b1dc8f176db4be820dce27d9779c9bc6f
-  never attaches. Causes: a failed run's open failure card (`openFailedCardFor`), and the ended-prerequisite card
-  (`prerequisite-ended:<id>`, `ended-prerequisite-card.ts`) for a cancelled prerequisite or a failed one with no
-  open card. The card's detail keeps `causeSymptoms` (every attached fold key, so a repeat past the 20 shown
-  lines is a no-op, and the newest 20 lines); its body ends in "Holding up: N tasks" (`withHoldingUp`, which
-  every rewrite of the body must reapply: `flagFailedRun`, `noteOnFailedCard`) and it offers Retry Dependency,
-  Drop Dependency and Cancel Waiting Tasks (`withCauseOptions` leaves Retry Dependency out beside the card's own
-  Retry). `storedBody` cuts a body before that list, and a raiser compares that with the stored one; a permission, or a
-  card with the `WHOLE_BODY` detail (its body lists what an answer runs), is never cut. `flagFailedRun` carries `causeSymptoms` across a refresh. One
-  Activity notice per new symptom, none for the ended-prerequisite card. `pruneCause` drops lines whose task
-  stopped waiting, and the block and answers with the last
-  (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`). A failed card with waiters
-  takes no Later (`failed-card-choices.ts`; `decisions/2026-12-13-a-failed-card-others-wait-on-takes-no-later.md`).
-- **A project's gate-crash card** (`gate-crash-cause.ts`, `gate-crash-reports.ts`, `gate-crash-sweep.ts`,
-  `gate-crash-answers.ts`; `decisions/2026-12-02-a-gate-that-keeps-crashing-is-one-card-per-project.md`) is keyed
-  `cause:gate-infra:<projectId>`, one per project. The runner's and the shipper's timed crash hold call
-  `GateCrashes.crashed`, which opens the card with that run's line or adds one; `planAttach`/`causeFor` route
-  `SymptomKind.GateCrash` to it. Every rewrite rebuilds title and body from the detail (`causeSymptoms`,
-  `crashLabel`, `openedAt`). `closeGateCrashCause` is the one close (the sweep after two passing gates of the
-  project since `openedAt`, or an answer) and remembers `cause_closed.<key>`: a reopen within 24 hours sets
-  `noPush`. Run Gate Again (`Runner.releaseHeldGates`) maps a crash hold's abort to settled only while no stop is
-  requested; `Shipper.releaseHeldGates` does the same for a ship gate held on others' files or a crash rerun
-  (`delivery/ship-gate-release.ts`, which never releases a ship whose own signal is aborted). There is
-  no folder cause.
-- A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }` (`flagFailedRun`, from the
-  run's `batchId`), and `resolveOverBatchCards` (`delivery/stale-cards.ts`, at start and on every `batch.updated`)
-  closes it, and the batch's `branch_ready` and `batch_shipped` cards, once the batch is over; a FAILED batch's not-shipped card stays.
-||||||| a25064f10
-  never attaches. Causes: a failed run's open failure card (`openFailedCardFor`), and the ended-prerequisite card
-  (`prerequisite-ended:<id>`, `ended-prerequisite-card.ts`) for a cancelled prerequisite or a failed one with no
-  open card. The card's detail keeps `causeSymptoms` (every attached fold key, so a repeat past the 20 shown
-  lines is a no-op, and the newest 20 lines); its body ends in "Holding up: N tasks" (`withHoldingUp`, which
-  every rewrite of the body must reapply: `flagFailedRun`, `noteOnFailedCard`) and it offers Retry Dependency,
-  Drop Dependency and Cancel Waiting Tasks. `flagFailedRun` carries `causeSymptoms` across a refresh. One
-  Activity notice per new symptom, none for the ended-prerequisite card. `pruneCause` drops lines whose task
-  stopped waiting, and the block and answers with the last
-  (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`). A failed card with waiters
-  takes no Later (`failed-card-choices.ts`; `decisions/2026-12-13-a-failed-card-others-wait-on-takes-no-later.md`).
-- **A project's gate-crash card** (`gate-crash-cause.ts`, `gate-crash-reports.ts`, `gate-crash-sweep.ts`,
-  `gate-crash-answers.ts`; `decisions/2026-12-02-a-gate-that-keeps-crashing-is-one-card-per-project.md`) is keyed
-  `cause:gate-infra:<projectId>`, one per project. The runner's and the shipper's timed crash hold call
-  `GateCrashes.crashed`, which opens the card with that run's line or adds one; `planAttach`/`causeFor` route
-  `SymptomKind.GateCrash` to it. Every rewrite rebuilds title and body from the detail (`causeSymptoms`,
-  `crashLabel`, `openedAt`). `closeGateCrashCause` is the one close (the sweep after two passing gates of the
-  project since `openedAt`, or an answer) and remembers `cause_closed.<key>`: a reopen within 24 hours sets
-  `noPush`. Run Gate Again (`Runner.releaseHeldGates`) maps a crash hold's abort to settled only while no stop is
-  requested; `Shipper.releaseHeldGates` does the same for a ship gate held on others' files or a crash rerun
-  (`delivery/ship-gate-release.ts`, which never releases a ship whose own signal is aborted). There is
-  no folder cause.
-- A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }` (`flagFailedRun`, from the
-  run's `batchId`), and `resolveOverBatchCards` (`delivery/stale-cards.ts`, at start and on every `batch.updated`)
-  closes it, and the batch's `branch_ready` and `batch_shipped` cards, once the batch is over; a FAILED batch's not-shipped card stays.
-=======
   never attaches. Causes: a failed run's open failure card (`openFailedCardFor`) and the ended-prerequisite card
   (`prerequisite-ended:<id>`). Every rewrite of the card's body must reapply "Holding up: N tasks"
-  (`withHoldingUp`: `flagFailedRun`, `noteOnFailedCard`). A failed card with waiters takes no Later
+  (`withHoldingUp`: `flagFailedRun`, `noteOnFailedCard`); `storedBody` cuts a body before that list, and a raiser
+  compares that with the stored one. A permission, or a card with the `WHOLE_BODY` detail (its body lists what an
+  answer runs), is never cut. A failed card with waiters takes no Later
   (`failed-card-choices.ts`; `decisions/2026-12-13-a-failed-card-others-wait-on-takes-no-later.md`).
   The fold keys, answers and notices: `docs/architecture/module-notes/inbox.md`
   (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`).
@@ -226,7 +175,6 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }`, and
   `resolveOverBatchCards` (`delivery/stale-cards.ts`) closes it, and the batch's `branch_ready` and `batch_shipped`
   cards, once the batch is over; a FAILED batch's not-shipped card stays.
->>>>>>> 89f8ab9193c66b093c4984746a77ecf7fba2b015
 - A stopped Ship without it's card (`left-out:<batchId>`) belongs to the batch. A taken Retry settles it
   (`settleRetriedLeftOutCard`); a card holding a revert stays (`keptRevertOf`).
 - A review card (`Acceptance` or `Watchpoint`) goes to Resolved once its run's batch is `SHIPPED` for 24 hours and
@@ -242,19 +190,9 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   same write posts a `delegated-answer:<cardId>` notice. A Read card is delegable only when plain (`delegableKindOf`).
   The API reads a call as the builder's only through `api/answerer.ts`. Unproven criteria go back for proof by rule with no card while the fix budget lasts (`acceptance/AGENTS.md`). A held Look card's Merge is the builder's alone too, refused in the answering write by `applyWatchpointAnswer` (`watchpoints/AGENTS.md`).
 - A stray-write card could still be owned by a Failed run whose task is open (Retry), so it stays until the task finishes or is abandoned.
-<<<<<<< 666b252b1dc8f176db4be820dce27d9779c9bc6f
-- A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, on one line led by its name (`Claude Code: …`, `Codex: …`) through `visibleLine` and closed with a full stop, and the warning for that agent (Claude: it can read and write anywhere the builder can; Codex: the same except what 10db's profile names, with its network on the allowlist); the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card, so the desktop shows the command in a block of its own and nothing in it can pass for 10db's text. The loop and pnpm cards, which show only their body in the Inbox, end with `commandParagraph(command)`: the command labelled, on one line with every hidden character shown, after 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` remembers the exact tool and command in the broker's closure, so it ends with the session and is never a rule or a decision. Every yes calls `mayRun` again; a refusal denies. A conversation's denial text (`chatDenialMessage`) invites another way instead of saying not to retry. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts, since the call that raised each ended with the daemon.
-- A remembered `allow_chat` call lasts for the turn, and only until the chat changes something or the checkout moves (decision `decisions/2026-11-26-a-chats-remembered-yes-outside-the-sandbox-lasts-for-the-turn.md`): the broker stores the session's change count (`sandbox.unsandboxed.changes(toolUseId)`, from `chat/hooks.ts`, which leaves out a Codex escalation's own sandboxed attempt) and `checkoutState` under the key of the call and its cwd. `remembers` is false while something that can write the checkout shares it.
-- The card names the agent that asks (`sandbox.unsandboxed.agent`, `card-reason.ts`). A Codex chat's sandbox escalation reaches the same `chatOnce` ask as a flagged `Bash` call (`sessions/codex-escalation.ts`).
-||||||| a25064f10
-- A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, on one line led by its name (`Claude Code: …`, `Codex: …`) through `visibleLine` and closed with a full stop, and the warning for that agent (Claude: it can read and write anywhere the builder can; Codex: the same except what 10db's profile names, with its network on the allowlist); the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card, so the desktop shows the command in a block of its own and nothing in it can pass for 10db's text. The loop and pnpm cards, which show only their body in the Inbox, end with `commandParagraph(command)`: the command labelled, on one line with every hidden character shown, after 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` remembers the exact tool and command in the broker's closure, so it ends with the session and is never a rule or a decision. Every yes calls `mayRun` again; a refusal denies. A conversation's denial text (`chatDenialMessage`) invites another way instead of saying not to retry. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts, since the call that raised each ended with the daemon.
-- A remembered `allow_chat` call lasts for the turn, and only until the chat changes something or the checkout moves (decision `decisions/2026-11-26-a-chats-remembered-yes-outside-the-sandbox-lasts-for-the-turn.md`): the broker stores the session's change count (`sandbox.unsandboxed.changes(toolUseId)`, from `chat/hooks.ts`, which leaves out a Codex escalation's own sandboxed attempt and also moves at the turn's end and when another chat joins) and the checkout's state (`checkoutState`: HEAD and the changed and untracked files) under the key of the call and its cwd. A changed count or state asks again, and so does a state that can't be read; a yes given while the state can't be read is not remembered. `remembers` is false while something that can write the checkout shares it; a waiting chat and a closed pass waiting for its merge don't count.
-- The card names the agent that asks (`sandbox.unsandboxed.agent`: "Claude Code: …", "Codex: …", `card-reason.ts`, and the `allow_chat` option's text). A Codex chat's sandbox escalation reaches the same `chatOnce` ask as a flagged `Bash` call (`sessions/codex-escalation.ts`).
-=======
 - A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, led by its name, and 10db's warning; the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card so the desktop shows it in its own block, where it can't pass for 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` ends with the session and is never a rule or a decision. Every yes calls `mayRun` again; a refusal denies. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts. Wording and denial text: `docs/architecture/module-notes/inbox.md`.
 - A remembered `allow_chat` call lasts for the turn, and only until the chat changes something or the checkout moves (decision `decisions/2026-11-26-a-chats-remembered-yes-outside-the-sandbox-lasts-for-the-turn.md`). A changed count or state asks again, and so does a state that can't be read; a yes given while the state can't be read is not remembered. `remembers` is false while something that can write the checkout shares it.
 - The card names the agent that asks (`sandbox.unsandboxed.agent`). A Codex chat's sandbox escalation reaches the same `chatOnce` ask as a flagged `Bash` call (`sessions/codex-escalation.ts`).
->>>>>>> 89f8ab9193c66b093c4984746a77ecf7fba2b015
 - `out-of-moves-card.ts` uses `detail.outOfMoves`. The shipper raises the gate's (`outside` only for a base that failed twice, never for
   another task's files, files nobody owns or a crash; a separate copy's card answers too, unless its landing may have
   written the folder), the stall sweep a stalled run's (`stalls/card.ts`), and the runner and recovery a run's. A
