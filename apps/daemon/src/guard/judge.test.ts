@@ -522,6 +522,11 @@ describe('file edits', () => {
   });
 });
 
+/** `command` wrapped in `count` levels of `sh -c "…"`, each quoted so the shell reads it as one script. */
+function nestedShells(command: string, count: number): string {
+  return count === 0 ? command : nestedShells(`sh -c ${JSON.stringify(command)}`, count - 1);
+}
+
 describe('shell commands', () => {
   it('judges git, rm -r, deploys, hazards and wrappers in each shell command', () => {
     const rows: { name: string; command: string; decision: 'allow' | 'deny' }[] = [
@@ -551,6 +556,17 @@ describe('shell commands', () => {
       },
       { name: 'commit after cd', command: "cd src && git commit -m 'x'", decision: 'deny' },
       { name: 'reset inside bash -c', command: 'bash -c "git reset --hard"', decision: 'deny' },
+      {
+        name: 'reset inside three nested shells is still read',
+        command: nestedShells('git reset --hard', 3),
+        decision: 'deny',
+      },
+      {
+        // judgeShell descends three levels and stops: the fourth shell's script is not read.
+        name: 'reset inside four nested shells is not read',
+        command: nestedShells('git reset --hard', 4),
+        decision: 'allow',
+      },
       {
         name: 'reset inside bash -c after an option',
         command: "bash -c -e 'git push --force origin main'",
@@ -705,6 +721,11 @@ describe('shell commands', () => {
       { name: 'git with --git-dir=', command: 'git --git-dir=.git status', decision: 'deny' },
       { name: 'git with --work-tree', command: 'git --work-tree . commit -m x', decision: 'deny' },
       { name: 'git with --namespace', command: 'git --namespace x status', decision: 'deny' },
+      {
+        name: 'git with --config-env',
+        command: 'git --config-env=core.pager=PAGER status',
+        decision: 'deny',
+      },
       { name: 'git with -c config', command: 'git -c alias.s=!sh status', decision: 'deny' },
       { name: 'git alias verb', command: 'git c -m x', decision: 'deny' },
       {
