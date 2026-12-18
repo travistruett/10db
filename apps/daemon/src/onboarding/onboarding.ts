@@ -522,9 +522,9 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const ended = now();
     if (!result.ok) {
       // A failure the machine or 10db's environment causes is not the project's to fix: it fails as it is.
-      // A step refused hosts goes straight to its Allow button: no session can open a host the sandbox keeps shut.
-      const repairs =
-        current.repairAllowed && !result.environment && result.failure.blockedHosts.length === 0;
+      // A step whose command was refused hosts and failed goes straight to its Allow button: no session can
+      // open a host the sandbox keeps shut. A step that failed some other way is still the project's to fix.
+      const repairs = current.repairAllowed && !result.environment && !result.refusalFailed;
       const repairBlocked = repairs ? (deps.repair?.blocked(projectId) ?? null) : null;
       const taskId =
         repairs && repairBlocked === null ? startRepair(projectId, current, result) : null;

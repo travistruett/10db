@@ -63,6 +63,12 @@ export type Proved =
       readonly tookOver: boolean;
       /** Set when the project's files can't fix it: the machine or 10db's own environment (no browser, no Docker). */
       readonly environment: boolean;
+      /**
+       * Set when the failed step's own command was refused a host and then failed: the refusal is the likely
+       * cause, which no session can lift, so the failure goes to its Allow button instead of a repair. A
+       * step refused a host that went on to exit 0 (telemetry) and failed some other way is not.
+       */
+      readonly refusalFailed: boolean;
     };
 
 export interface Prover {
@@ -333,6 +339,7 @@ export function createProver(deps: ProverDeps): Prover {
       verdict,
       tookOver,
       environment: dockerRefused || deps.browserRefused?.() === true,
+      refusalFailed: false,
     });
 
     say(OnboardingStep.Copy, OnboardingRowState.Running);
@@ -366,6 +373,8 @@ export function createProver(deps: ProverDeps): Prover {
           onPhase: (phase) => {
             phases.last = phase;
             if (phase === AppPhase.Cut) watching = watch.before();
+            // The runs from here on are this step's: a step that fails before its command runs has none.
+            if (placed.copy !== null) deps.runHosts.step(placed.copy.copyId, phaseStep(phase));
             if (phase === AppPhase.Wait) {
               input.onWait(waitOf());
               return;
@@ -377,6 +386,7 @@ export function createProver(deps: ProverDeps): Prover {
           onPlaced: (copy) => {
             placed.copy = copy;
             deps.runHosts.allowForCopy(copy.copyId, allowed);
+            deps.runHosts.step(copy.copyId, phaseStep(phases.last));
           },
         },
         signal,
@@ -473,18 +483,20 @@ export function createProver(deps: ProverDeps): Prover {
       result = failed(current, error instanceof Error ? error.message : String(error), '', null);
     }
 
-    const refused = placed.copy === null ? [] : deps.runHosts.release(placed.copy.copyId);
-    // Only a step that runs a command was refused by it, and only hosts the project could be given are offered.
-    if (result !== null && !result.ok)
+    const refused = placed.copy === null ? null : deps.runHosts.release(placed.copy.copyId);
+    // Only the failed step's own commands were refused its hosts, and only hosts the project could be given
+    // are offered.
+    if (result !== null && !result.ok) {
+      const own = COMMAND_STEPS.has(result.failure.step)
+        ? refused?.get(result.failure.step)
+        : undefined;
+      const blockedHosts = (own?.hosts ?? []).filter((host) => concrete(host));
       result = {
         ...result,
-        failure: {
-          ...result.failure,
-          blockedHosts: COMMAND_STEPS.has(result.failure.step)
-            ? refused.filter((host) => concrete(host))
-            : [],
-        },
+        failure: { ...result.failure, blockedHosts },
+        refusalFailed: blockedHosts.length > 0 && own?.failed === true,
       };
+    }
     lease?.release();
     // The copy exists even when its hold failed, so it is retired either way.
     if (states.get(OnboardingStep.CleanUp) !== OnboardingRowState.Running)
