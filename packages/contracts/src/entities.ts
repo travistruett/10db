@@ -1623,11 +1623,13 @@ export function cardTitleFor(topic: string, text: string): string {
 
 /**
  * `body` cut to at most `CARD_BODY_MAX` characters, at a line or word boundary, ending in
- * `CARD_BODY_CUT_NOTE` when it was cut.
+ * `CARD_BODY_CUT_NOTE` when it was cut. `opening` is the text the body starts with that is never cut: one
+ * longer than the ceiling stays whole, and only what follows it goes.
  */
-export function capCardBody(body: string): string {
-  if (body.length <= CARD_BODY_MAX) return body;
+export function capCardBody(body: string, opening = ''): string {
+  if (body.length <= CARD_BODY_MAX || body === opening) return body;
   const room = CARD_BODY_MAX - CARD_BODY_CUT_NOTE.length;
+  if (opening.length >= room) return `${opening}\n${CARD_BODY_CUT_NOTE}`;
   const head = body.slice(0, room);
   const boundary = Math.max(head.lastIndexOf('\n'), head.lastIndexOf(' '));
   return `${(boundary > room / 2 ? head.slice(0, boundary) : head).trimEnd()}${CARD_BODY_CUT_NOTE}`;

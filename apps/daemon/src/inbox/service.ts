@@ -221,7 +221,7 @@ type AskInput = AskOwner & {
   readonly foldKey?: string;
   /** The topic the lane named from the project's topics; a topic route can match it. */
   readonly topic?: string;
-  /** The lane's whole question, kept in the card's detail when its title is only the first sentence. */
+  /** The lane's whole question, which `body` opens with; kept in the card's detail, since its title is only the first sentence. */
   readonly question?: string;
   /** Nothing waits on the card, so it offers no "Park the task" choice. */
   readonly noPark?: boolean;
@@ -1179,8 +1179,11 @@ export function createInboxService(deps: {
         kind: input.kind,
         title: input.title,
         // The fold key above hashed the whole body: only what is stored is cut. A permission's body is the
-        // command the answer allows, so it is never cut.
-        body: input.kind === InboxKind.Permission ? input.body : capCardBody(input.body),
+        // command the answer allows, so it is never cut, and a lane's question stays whole: only what follows goes.
+        body:
+          input.kind === InboxKind.Permission
+            ? input.body
+            : capCardBody(input.body, input.question),
         options: input.options,
         recommendation: input.recommendation,
         category: input.category,

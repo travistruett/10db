@@ -10,6 +10,8 @@
 - A card's macOS notification title names its project; its body is the card's title cut to 120 characters.
 - A stored card body is cut to 1,200 characters, ending "… more on the task" (`capCardBody`), where the card is
   raised or reworded (`flagCard`, `raiseQuestion`, `rewordCard`). A "Holding up" list is appended after the cut.
+- A lane's question is never cut, though it may run to 2,000 characters (the `ask_human` limit): past the ceiling,
+  only the lines after it go. The builder can't answer a question they can't read to the end.
 - A body that lists what an answer runs or approves is never cut: a permission card, an MCP server's approval and a
   run's skipped calls (the `WHOLE_BODY` detail). Nobody should approve a command they can't see the end of.
 - A card that quotes command output keeps its last 5 non-empty lines and the log's path.

@@ -1,4 +1,4 @@
-import { EventType, type WorkstreamId } from '@10db/contracts';
+import { CARD_BODY_CUT_NOTE, CARD_BODY_MAX, EventType, type WorkstreamId } from '@10db/contracts';
 import {
   assumptionOfCard,
   getWorkstream,
@@ -91,10 +91,20 @@ describe('a lane question routed to a person', () => {
   });
 
   it('titles a 200-word question with its topic and first sentence, and keeps the whole question in the body', async () => {
-    const question = `Should checkout charge tax on every order? ${'data '.repeat(194)}ends here.`;
+    // Words of an ordinary length: the question alone is longer than the ceiling on a card's body.
+    const question = `Should checkout charge tax on every order? ${'orders '.repeat(191)}end here.`;
+    expect(question.split(' ')).toHaveLength(200);
+    expect(question.length).toBeGreaterThan(CARD_BODY_MAX);
     const long = {
       ...ask,
-      args: { ...ask.args, question, oneWayDoor: true, assume: undefined, undo: undefined },
+      args: {
+        ...ask.args,
+        question,
+        consequences: 'Every invoice changes.',
+        oneWayDoor: true,
+        assume: undefined,
+        undo: undefined,
+      },
     };
     engine = await createTestEngine({ Alpha: [[long, { do: 'turn_complete' }]] });
     const { workstream } = engine.addTask('Alpha');
@@ -105,7 +115,7 @@ describe('a lane question routed to a person', () => {
     if (card === undefined) throw new Error('no card');
     expect(card.title.length).toBeLessThanOrEqual(80);
     expect(card.title).toBe('Tax: Should checkout charge tax on every order?');
-    expect(card.body.startsWith(question)).toBe(true);
+    expect(card.body).toBe(`${question}\n${CARD_BODY_CUT_NOTE}`);
   });
 });
 
