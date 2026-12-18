@@ -34,6 +34,7 @@ import {
   type FileAccessContext,
   type LaneSandbox,
   type LaneSession,
+  type ListDirectory,
 } from '../sandbox';
 import {
   leftOutNote,
@@ -152,6 +153,8 @@ export interface SessionReadDeps {
   readonly worktreeBase: string;
   /** Where a ChatGPT session's temp dir is made, apart from Claude sessions', as a ChatGPT lane's is. */
   readonly codexLaneTempRoot: string;
+  /** Lists a directory for a relay's secret walks, shared with the lane sandbox; a plain read by default. */
+  readonly listDirectory?: ListDirectory;
 }
 
 /** What a session's reads share: the project's servers as the config reads them, and the setup and the builder's servers planned. */
@@ -380,6 +383,7 @@ async function judgingContext(
   session: LaneSession,
   input: ShapePrepareInput,
   world: { readonly projects: readonly string[]; readonly checkouts: readonly string[] },
+  list: ListDirectory | undefined,
 ): Promise<FileAccessContext> {
   const found = await openReadsFor({
     checkout: session.fileAccess.checkout,
@@ -387,6 +391,7 @@ async function judgingContext(
     home: session.fileAccess.home,
     scope: readsScope(input.harness),
     needed: [session.fileAccess.home, ...world.checkouts, session.tmpDir],
+    ...(list === undefined ? {} : { list }),
   });
   return found.kind === 'open'
     ? { ...session.fileAccess, openReads: found.reads }
@@ -551,10 +556,15 @@ export function createShapePreparer(
       let tracked = false;
       const importAccess =
         input.relayOnly === true
-          ? await judgingContext(sandboxed, input, {
-              projects: listProjects(state.db).map((candidate) => candidate.repoPath),
-              checkouts: allCheckouts(state.db),
-            })
+          ? await judgingContext(
+              sandboxed,
+              input,
+              {
+                projects: listProjects(state.db).map((candidate) => candidate.repoPath),
+                checkouts: allCheckouts(state.db),
+              },
+              deps.listDirectory,
+            )
           : undefined;
       // A chat's instructions expand their `@` imports, judged by the file access its own tools have; a relay's
       // is the judging-only context, since its session has no sandbox of its own. Other sessions' texts

@@ -8,6 +8,7 @@ import { tempDir, waitForAsync, type TempDir } from './fixtures';
 const DAEMON_DIR = resolve(import.meta.dirname, '..');
 
 let data: TempDir;
+let worktrees: TempDir;
 let child: ChildProcess | null = null;
 // The child's stderr so far: the daemon's exit handlers say why they exited there, and a failed
 // assertion prints it.
@@ -15,6 +16,7 @@ let childStderr = '';
 
 beforeEach(() => {
   data = tempDir('parent-death');
+  worktrees = tempDir('parent-death-worktrees');
   writeFileSync(join(data.path, 'book.json'), '{}');
   childStderr = '';
 });
@@ -22,6 +24,7 @@ afterEach(() => {
   child?.kill('SIGKILL');
   child = null;
   data.cleanup();
+  worktrees.cleanup();
 });
 
 function launch(extraEnv: Record<string, string>): ChildProcess {
@@ -36,6 +39,8 @@ function launch(extraEnv: Record<string, string>): ChildProcess {
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       TENDB_DATA_DIR: data.path,
+      // Never the builder's ~/.10db/worktrees.
+      TENDB_WORKTREE_ROOT: worktrees.path,
       TENDB_PORT: '0',
       TENDB_LOG_LEVEL: 'warn',
       // A throwaway daemon never fetches models.dev.

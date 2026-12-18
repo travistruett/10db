@@ -1,9 +1,10 @@
 import { existsSync, realpathSync, type Dirent } from 'node:fs';
-import { readdir, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import type { PermissionRuleDto, ProjectDto } from '@10db/contracts';
 import { pinnedToolsRoot } from '../environment';
 import { foldPathCase, isEnvTemplateName, isSecretFileName } from '../guard';
+import { listDirectory, type ListDirectory } from './directory-listings';
 import { MISE_SYSTEM_DIRS } from './mise-config';
 import { isSandboxDomain, isSandboxPath, SandboxProfileError } from './profile';
 import { isEqualOrUnder, protectedReads } from './protected-reads';
@@ -76,6 +77,8 @@ export interface ProjectAccessDeps {
   ) => Promise<{ readonly gitDir: string; readonly commonDir: string }>;
   /** The install prefixes probed for node; tests pass their own. */
   readonly systemPrefixes?: readonly string[];
+  /** Lists a directory for the checkout's secret walk: one that remembers, for a session; a plain read by default. */
+  readonly listDirectory?: ListDirectory;
 }
 
 export interface ProjectAccessInput {
@@ -100,9 +103,8 @@ const NETWORK_TOOL = 'SandboxNetworkAccess';
 export const UNWALKED_DIRECTORIES: ReadonlySet<string> = new Set(['node_modules', '.git']);
 /** Listing errors that mean the directory is gone, so it can hide no secret file. */
 const VANISHED: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR']);
-
-export type ListDirectory = (dir: string) => Promise<Dirent[]>;
-const listDirectory: ListDirectory = (dir) => readdir(dir, { withFileTypes: true });
+/** How many directories a walk lists at once, so a large tree isn't read one answer at a time. */
+const LISTED_TOGETHER = 32;
 
 function errorCode(error: unknown): string | null {
   return error instanceof Error && 'code' in error && typeof error.code === 'string'
@@ -171,13 +173,13 @@ export async function envFilesIn(
   const found = new Set<string>();
   const templates = new Set<string>();
   const pending = [root];
-  for (let dir = pending.pop(); dir !== undefined; dir = pending.pop()) {
-    let entries: Dirent[];
+  const walk = async (dir: string): Promise<void> => {
+    let entries: readonly Dirent[];
     try {
       entries = await list(dir);
     } catch (error) {
       const code = errorCode(error);
-      if (code !== null && VANISHED.has(code)) continue;
+      if (code !== null && VANISHED.has(code)) return;
       throw new SandboxProfileError(
         'secretFiles',
         `a directory in the checkout can't be listed: ${relative(root, dir) || '.'}`,
@@ -195,7 +197,8 @@ export async function envFilesIn(
         else for (const secret of linked) found.add(secret);
       }
     }
-  }
+  };
+  while (pending.length > 0) await Promise.all(pending.splice(-LISTED_TOGETHER).map(walk));
   return { secrets: [...found].sort(), templates: [...templates].sort() };
 }
 
@@ -303,7 +306,7 @@ export async function projectAccess(
   input: ProjectAccessInput,
 ): Promise<ProjectAccess> {
   const checkout = realCheckoutOf(input.project.repoPath);
-  const checkoutSecrets = await secretFilesIn(checkout);
+  const checkoutSecrets = await secretFilesIn(checkout, deps.listDirectory);
   // A folder that is not a repository has no git dirs of its own; `<checkout>/.git` is still denied.
   const { gitDir, commonDir } =
     input.repository === false
