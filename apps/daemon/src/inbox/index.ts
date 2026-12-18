@@ -189,6 +189,8 @@ export {
   OutOfMovesKind,
   outOfMovesEscalation,
   outOfMovesFields,
+  unprovenCardFields,
+  UnprovenRow,
   UnprovenWhy,
   type OutOfMovesMoves,
 } from './out-of-moves-card';
