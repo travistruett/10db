@@ -3,14 +3,13 @@ import {
   type ConversationId,
   type DecisionRecording,
   type InboxItemDto,
-  type ProjectId,
 } from '@10db/contracts';
 import { Box, Button, Group, Stack } from '@mantine/core';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox, useInbox } from '../daemon/queries';
 import { cardAnswer, recommended } from '../views/inbox/card-answer';
-import { hookReview, KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from '../views/inbox/hook-approval';
+import { KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from '../views/inbox/hook-approval';
 import { InboxCard } from '../views/inbox/inbox-card';
 import { AskCard } from './ask-card';
 import { defaultRecording } from '../views/inbox/record-decision';
@@ -26,22 +25,17 @@ const CONVERSATION_DETAIL_KEY = 'conversationId';
 const CARD_KINDS: ReadonlySet<string> = new Set([InboxKind.Permission, InboxKind.Question]);
 
 /**
- * The open permission and question cards this conversation's session is waiting on, and its project's hook
- * card: the session started without those hooks, so the chat is where the builder sees why.
+ * The open permission and question cards this conversation's session is waiting on. The project's hook card
+ * is not one of them: the session runs without those hooks, and the Inbox answers it (`HooksLine`).
  */
-export function useConversationCards(
-  conversationId: ConversationId | null,
-  projectId: ProjectId | null,
-): InboxItemDto[] {
+export function useConversationCards(conversationId: ConversationId | null): InboxItemDto[] {
   const inbox = useInbox();
   if (conversationId === null) return [];
   return (inbox.data ?? []).filter(
     (item) =>
       item.state === 'OPEN' &&
-      ((CARD_KINDS.has(item.kind) && item.detail?.[CONVERSATION_DETAIL_KEY] === conversationId) ||
-        (item.kind === InboxKind.Flag &&
-          item.projectId === projectId &&
-          hookReview(item) !== null)),
+      CARD_KINDS.has(item.kind) &&
+      item.detail?.[CONVERSATION_DETAIL_KEY] === conversationId,
   );
 }
 

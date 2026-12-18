@@ -4,7 +4,6 @@
 export type SessionEvent =
   | { readonly kind: 'replied'; readonly label: string; readonly text: string }
   | { readonly kind: 'asks'; readonly label: string }
-  | { readonly kind: 'hooks' }
   | { readonly kind: 'stopped' }
   | { readonly kind: 'paused'; readonly resumes: string | null }
   | { readonly kind: 'needs_you'; readonly title: string; readonly project: string }
@@ -29,8 +28,6 @@ export function sessionAnnouncement(event: SessionEvent): string | null {
     }
     case 'asks':
       return `${event.label} asks to run a command. Answer it above the message box.`;
-    case 'hooks':
-      return 'A card about the repo’s hooks waits for you above the message box.';
     case 'stopped':
       return 'The session stopped';
     case 'paused':
