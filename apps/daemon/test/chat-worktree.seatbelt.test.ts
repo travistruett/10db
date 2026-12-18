@@ -36,6 +36,8 @@ type SessionProject = Parameters<LaneSandbox['forSession']>[0]['project'];
 /**
  * Runs `command` in `cwd` under the session's profile, in real srt and Seatbelt: "ok" when it exits 0, else
  * "denied". Claude Code opens its working directory for writing itself; the profile's denials close the rest.
+ * The refused rows and their controls pass a write root wider than a real lane's on purpose, so that only
+ * the deny list can refuse them.
  */
 function probeUnder(
   root: string,
