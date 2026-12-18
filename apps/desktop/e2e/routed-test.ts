@@ -1,5 +1,5 @@
 import { test as base } from '@playwright/test';
-import { startFileDaemon } from './file-daemon';
+import { startFileDaemon, type FileDaemon } from './file-daemon';
 import { withResetRetries } from './retrying-request';
 
 /**
@@ -17,14 +17,14 @@ import { withResetRetries } from './retrying-request';
  * - A request context that retries a reset connection on every call, so an API request that reuses a
  *   keep-alive socket the daemon closed does not fail the spec.
  */
-export const test = base.extend<object, { fileDaemon: undefined }>({
+export const test = base.extend<object, { fileDaemon: FileDaemon }>({
   fileDaemon: [
     // Playwright reads a fixture's dependencies from the first parameter, which must be a destructuring pattern.
     // oxlint-disable-next-line no-empty-pattern -- the daemon needs no other fixture
     async ({}, use) => {
       const daemon = await startFileDaemon();
       try {
-        await use(undefined);
+        await use(daemon);
       } finally {
         await daemon.stop();
       }

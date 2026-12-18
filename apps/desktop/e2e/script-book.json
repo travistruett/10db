@@ -1066,6 +1066,56 @@
       }
     ]
   ],
+  "Recover the notes": [
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": {
+          "file_path": "notes/recovered.txt",
+          "content": "recovered\n"
+        }
+      },
+      { "do": "hang" }
+    ],
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": {
+          "file_path": "notes/recovered.txt",
+          "content": "recovered\n"
+        }
+      },
+      {
+        "do": "mcp",
+        "tool": "commit",
+        "args": {
+          "opId": "op-e2e-restart-commit",
+          "paths": ["notes/recovered.txt"],
+          "message": "Add notes/recovered.txt"
+        }
+      },
+      {
+        "do": "turn_complete",
+        "text": "Wrote notes/recovered.txt and committed it."
+      }
+    ],
+    [
+      {
+        "do": "mcp",
+        "tool": "complete_step",
+        "args": {
+          "opId": "op-e2e-restart-review",
+          "summary": "The notes are written and committed.",
+          "verdict": "approve"
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
   "Ship the widget notes": [
     [
       {
