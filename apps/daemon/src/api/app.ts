@@ -2317,7 +2317,9 @@ export function createApp(deps: ApiDeps) {
         const input = c.req.valid('json');
         await deps.services.settleSizing(input.taskIds);
         return c.json(
-          deps.services.startBatch(ProjectId.parse(c.req.param('projectId')), input),
+          deps.services.startBatch(ProjectId.parse(c.req.param('projectId')), input, {
+            refusalAnswered: true,
+          }),
           202,
         );
       },
@@ -3683,7 +3685,8 @@ export function createApp(deps: ApiDeps) {
       // An empty body is a plain start, whatever its content type; a body that is not JSON is a 400.
       const text = await c.req.text();
       const input = StartTaskInput.parse(text.trim() === '' ? {} : JSON.parse(text));
-      const started = deps.services.startTask(taskId, input);
+      // A refusal of the start itself goes back in this answer, so it needs no card.
+      const started = deps.services.startTask(taskId, input, { refusalAnswered: true });
       // A pull-request start answers before its branch is cut: 202, as a batch start does.
       switch (started.kind) {
         case 'workstream':
