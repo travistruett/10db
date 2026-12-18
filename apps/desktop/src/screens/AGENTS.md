@@ -6,4 +6,4 @@
   (`parseRenderParams` takes an `https://<name>.ts.net:4319` address only with it) and no token. The frame posts
   `needs-token` to its parent; `drawScreen` answers only its own frame, to the app's origin, with the window's
   token, and `RenderApp` reads with `screenRead`, which `daemon/client.ts` sends as `Tendb-Screen-Read: 1`. The
-  token never enters the frame's address, storage or a refusal. `e2e/inbox.spec.ts`'s second window checks it.
+  token never enters the frame's address, storage or a refusal. `e2e/inbox-phone.spec.ts`'s second window checks it.
