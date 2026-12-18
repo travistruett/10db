@@ -168,9 +168,15 @@ export interface BatchStarter {
    * writes nothing (a refusal's card is raised as the start's own would be). Starting over checks this
    * before it abandons the failed attempt's batch, so a refused start leaves that batch as it was. A
    * held run's answer checks it before it commits with `carrying` the run the start carries on, so a
-   * refused carry leaves the run held on its card.
+   * refused carry leaves the run held on its card. `opts.refusalAnswered` leaves the card to the caller's
+   * answer, as it does for `startTask`.
    */
-  refuseStart(taskId: TaskId, ending: BatchId | undefined, carrying?: WorkstreamId): void;
+  refuseStart(
+    taskId: TaskId,
+    ending: BatchId | undefined,
+    carrying?: WorkstreamId,
+    opts?: StartOptions,
+  ): void;
   /**
    * Why this task cannot be a separate copy, or null: its process has no review step, its areas name the
    * `deps` hazard, it lands off the base, or the project has no gate command or has copies off. A start
@@ -1523,8 +1529,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     refuseIfJoining,
     joiningProblem,
     copyUnfit,
-    refuseStart(taskId, ending, carrying) {
-      raisingRefusal(undefined, () => {
+    refuseStart(taskId, ending, carrying, opts) {
+      raisingRefusal(opts, () => {
         const task = getTask(db, taskId);
         const project = getProject(db, task.projectId);
         checkStartable(project, task, carrying);
