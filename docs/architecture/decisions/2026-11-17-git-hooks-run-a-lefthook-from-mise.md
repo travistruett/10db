@@ -40,6 +40,6 @@
   `pnpm exec` would again write a checkout's path into the shared hooks, and the copy would stay a
   lane-writable binary the hooks could fall back to.
 - **Version.** 2.2.2 is the version the repository already ran; Renovate's mise manager bumps it from here.
-- **What stays.** The hooks' jobs still run the checkout's own Prettier, ESLint and commitlint through
+- **What stays.** The hooks' jobs still run the checkout's own `vp fmt --check`, `vp lint` and commitlint through
   `pnpm exec`, as before. The pre-push `make precheck` and CI's policy job are unchanged; neither needs
   lefthook once `prepare` is gone.

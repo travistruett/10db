@@ -37,8 +37,9 @@
   card is a notice now; it is in Activity."
 - **Built in S1:** the three fields on every raiser, `postNotice`, the activity read and route, the notices the
   raisers post, and the sweep. **Designed, not built:** the closers and answers §5 of the spec names for S2 and S4
-  (each card that waits for one carries a `// S2:` or `// S4:` note), the status line, no-Dismiss for condition
-  cards, and the repo test that fails on a builder the sort table doesn't name (S3).
+  (the `// S2:` and `// S4:` notes that marked the cards waiting for one are gone), the status line and no-Dismiss
+  for condition cards. The repo test that fails on a card builder with no declared decider is
+  `tests/repo/src/card-deciders.test.ts` (`decisions/2026-11-27-every-card-builder-declares-its-decider.md`).
 
 ## Why
 

@@ -5,7 +5,7 @@
 
 ## Decision
 
-The six `gate-test-<n>` jobs in `.github/workflows/ci.yml` run on the `ubuntu-24.04` runner itself, with no job
+The four `gate-test-<n>` jobs in `.github/workflows/ci.yml` run on the `ubuntu-24.04` runner itself, with no job
 container. `gate-e2e` still runs in Microsoft's Playwright image for the locked Playwright version, pinned by digest,
 as uid 1001 under `--init`. `tests/repo/src/ci.test.ts` checks both.
 

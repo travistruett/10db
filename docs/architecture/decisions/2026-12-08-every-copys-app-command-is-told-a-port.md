@@ -6,7 +6,7 @@
 
 ## Decision
 
-The Copy App Command runs with `PORT` and `TENDB_APP_URL` set in every copy, not only a pass's:
+The project's app start command, where copies run their own app (`copyStartCommand`), runs with `PORT` and `TENDB_APP_URL` set in every copy, not only a pass's:
 
 - **A pass's copy** keeps the free port 10db picked and stored (`passes.app_port`).
 - **A local or pull-request copy** gets the port its copy id names (`copyAppPort`: 20000 plus the id, as a

@@ -15,8 +15,7 @@ the plugin's scope.
 `openAppPage(appUrl, route)` in `apps/desktop/src/desktop/tauri.ts` is the one function that calls the command.
 Before it does, it requires the app address to be a loopback `http(s)` origin and the address to open to have
 exactly that origin, which holds a window to the selected project's own address; otherwise it rejects with
-`AppPageRefusedError`. A repo test checks that the capability names no `http` address and that the command is
-registered.
+`AppPageRefusedError`. `apps/desktop/src/desktop/opener-scope.test.ts` checks the one non-https entry; the build's ACL registers the command.
 
 ## Why
 
