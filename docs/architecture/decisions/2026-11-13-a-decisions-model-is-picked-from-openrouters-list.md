@@ -3,6 +3,7 @@
 - **Date:** 2026-11-13
 - **Amends:** `decisions/2026-10-31-openrouter-makes-routine-decisions.md` (which endpoint a model is called on, and
   how a decision's model is set)
+- **Amended by:** `decisions/2026-11-25-every-openrouter-decision-model-is-asked-on-one-endpoint.md`, for the endpoint TypeSafe's models are called on
 
 ## Decision
 

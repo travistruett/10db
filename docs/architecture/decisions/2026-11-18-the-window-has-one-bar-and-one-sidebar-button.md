@@ -4,6 +4,8 @@
 - **Amends:** `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md` §1.1 (the title row), §1.2 (the
   toggle), §1.3 (the panel's head and hiding it) and decision 6 of its list (⌘\ and a click on the open section's
   rail item)
+- **Amended by:** `decisions/2026-11-19-the-bar-divides-its-columns-with-short-lines.md`, for the traffic lights' place and where the sidebar button sits
+- **Amended by:** `decisions/2026-11-19-the-content-sits-in-a-rounded-box.md`, for the hairline under the bar
 
 ## Decision
 

@@ -2,6 +2,8 @@
 
 - **Date:** 2026-11-13
 - **Amends:** `decisions/2026-11-02-shape-session-and-convert.md` (the session's lifecycle)
+- **Amended by:** `decisions/2026-11-19-plan-becomes-part-of-sessions.md`, for Plan's own `ExploreOwnerHooks` owner
+- **Amended by:** `decisions/2026-12-11-plan-searches-the-web-itself-and-launches-the-builders-agents.md`, for the researcher option
 
 ## Decision
 

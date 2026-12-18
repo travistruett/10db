@@ -2,6 +2,7 @@
 
 - **Date:** 2026-10-30
 - **Amends:** `decisions/2026-10-28-gate-slots.md`
+- **Amended by:** `decisions/2026-10-30-lanes-at-utility-priority.md`, for the lane priority
 
 ## Decision
 

@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-09
 - **Amends:** `decisions/2026-11-09-a-taken-out-tasks-workstream-is-cancelled.md`
+- **Amended by:** `decisions/2026-12-07-saved-work-goes-back-whole-or-not-at-all.md`, for the file-by-file put-back
 
 ## Decision
 

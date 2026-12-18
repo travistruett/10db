@@ -1,6 +1,7 @@
 # Later review rounds check only earlier findings, and file new ones as follow-up tasks
 
 - **Date:** 2026-10-30
+- **Amended by:** `decisions/2026-12-05-a-review-finding-is-blocking-or-not-and-later-blockers-name-their-cause.md`, for the round brief and the follow-up filing
 
 ## Decision
 

@@ -3,6 +3,7 @@
 - **Date:** 2026-11-12
 - **Amends:** `decisions/2026-11-08-the-inbox-holds-what-needs-the-builder.md`, and the goals spec
   (`~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md`) §9 and §12
+- **Amended by:** `decisions/2026-12-05-a-lane-question-becomes-a-recorded-assumption.md`, for a lane's routed question, which no longer parks its session
 
 ## Decision
 

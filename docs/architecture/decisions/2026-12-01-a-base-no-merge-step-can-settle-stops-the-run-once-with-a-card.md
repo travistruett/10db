@@ -3,6 +3,7 @@
 - **Date:** 2026-12-01
 - **Amends:** `2026-11-30-a-claim-refused-for-a-base-conflict-sends-the-run-to-its-merge-step.md` (its "a conflict git
   can't lay out as markers stays a notice and the run carries on")
+- **Amended by:** `decisions/2026-12-07-every-text-content-conflict-goes-to-a-session.md`, for a binary or oversized file
 
 ## Decision
 

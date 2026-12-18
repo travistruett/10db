@@ -2,6 +2,8 @@
 
 - **Date:** 2026-11-09
 - **Amends:** `decisions/2026-10-29-per-copy-hazards-and-waiting-claims.md`; sits beside the task-placement spec
+- **Amended by:** `decisions/2026-11-09-a-board-start-puts-kept-work-back.md`, for starting such a task outside a pass
+- **Amended by:** `decisions/2026-12-07-saved-work-goes-back-whole-or-not-at-all.md`, for the file-by-file put-back
 
 ## Decision
 

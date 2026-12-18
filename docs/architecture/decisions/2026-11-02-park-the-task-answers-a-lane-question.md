@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-02
 - **Amends:** `decisions/2026-10-31-notices-not-cards.md` (a cancelled run keeps one notice, the parked one)
+- **Amended by:** `decisions/2026-12-05-a-lane-question-becomes-a-recorded-assumption.md`, for an assumable lane question, which offers no "Park the task"
 
 ## Decision
 

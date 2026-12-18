@@ -2,6 +2,8 @@
 
 - **Date:** 2026-11-17
 - **Supersedes:** `decisions/2026-11-17-the-shell-is-a-rail-a-panel-and-one-content-surface.md`
+- **Superseded by:** `decisions/2026-11-18-the-window-has-one-bar-and-one-sidebar-button.md`
+- **Superseded by:** `decisions/2026-11-19-the-content-sits-in-a-rounded-box.md`
 
 ## Decision
 

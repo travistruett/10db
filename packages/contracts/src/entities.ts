@@ -12,6 +12,7 @@ import { AppUrl } from './app-url';
 import { ProjectRepoFileDto } from './project-file';
 import { AuthoringPrompt, HoldCause } from './assumptions';
 import { CriterionMark } from './criterion-marks';
+import { processOnlyProblem, refuseProcessOnly } from './criterion-class';
 import { AUTO_CEILING_DEFAULTS, AUTO_START_PER_DAY_DEFAULT } from './auto-ceiling';
 import { ModelSetting } from './catalogue';
 import { BranchName, PrTitlePrefix } from './git-names';
@@ -1185,9 +1186,13 @@ export type TaskConfig = z.output<typeof TaskInput>;
 /**
  * What a create request carries: a `TaskInput` whose areas may be left out or empty. The daemon fills
  * them (the judge's pick, else the project's catch-all) before the task is stored, so a stored task
- * always has at least one.
+ * always has at least one. A criterion that only names a process is refused here and not in `TaskInput`,
+ * which the store also parses copies of older tasks with.
  */
-export const NewTaskInput = TaskInput.extend({ areas: z.array(Name).default(() => []) });
+export const NewTaskInput = TaskInput.extend({
+  acceptanceCriteria: refuseProcessOnly(TaskInput.shape.acceptanceCriteria),
+  areas: z.array(Name).default(() => []),
+});
 export type NewTaskInput = z.input<typeof NewTaskInput>;
 
 /** Why Auto-start passes over a task linked to a Linear issue, by 10db's last read of that issue. */
@@ -1368,6 +1373,16 @@ export const TaskPatch = TaskPatchFields.extend({
     error: 'Change at least one field',
   });
 export type TaskPatch = z.infer<typeof TaskPatch>;
+
+/**
+ * A patch an agent writes (the 10db-task CLI, the builder's `edit_task`): a criterion that only names a process is
+ * refused. `TaskPatch` takes one, because an Undo and the task drawer send a task's stored criteria back.
+ */
+export const AuthoredTaskPatch = TaskPatch.superRefine((patch, ctx) => {
+  const problem = processOnlyProblem(patch.acceptanceCriteria ?? []);
+  if (problem !== null)
+    ctx.addIssue({ code: 'custom', path: ['acceptanceCriteria'], message: problem });
+});
 
 /** What the runner does the next time the workstream gets a lane. */
 export const NextAction = z.discriminatedUnion('kind', [

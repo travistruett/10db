@@ -3,6 +3,8 @@
 - **Date:** 2026-11-25
 - **Amends:** `decisions/2026-11-25-the-daemon-authors-the-reporters-linear-comment.md` (its "nothing else from the
   agent": the pictures are now added by 10db)
+- **Amended by:** `decisions/2026-11-26-the-agent-asks-linear-for-the-upload-address-and-the-daemon-sends-the-picture.md`, for who asks Linear for the upload address
+- **Amended by:** `decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`, for which pairs it posts
 
 ## Decision
 

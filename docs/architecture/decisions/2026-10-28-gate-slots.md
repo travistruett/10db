@@ -1,6 +1,7 @@
 # One gate runs at a time on the machine
 
 - **Date:** 2026-10-28
+- **Amended by:** `decisions/2026-12-06-a-second-gate-runs-only-beside-a-light-one.md`, for the number of gate slots
 
 ## Decision
 
