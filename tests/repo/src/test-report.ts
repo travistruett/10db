@@ -303,9 +303,21 @@ export function renderSetupSplit(
   ].join('\n');
 }
 
+const PlaywrightResult = z.object({
+  duration: z.number().nonnegative(),
+  error: z.object({ message: z.string().optional() }).optional(),
+});
+
 const PlaywrightSpec = z.object({
   file: z.string(),
-  tests: z.array(z.object({ results: z.array(z.object({ duration: z.number().nonnegative() })) })),
+  title: z.string(),
+  tests: z.array(
+    z.object({
+      /** `flaky` is a test whose first attempt failed and a later one passed. */
+      status: z.string().optional(),
+      results: z.array(PlaywrightResult),
+    }),
+  ),
 });
 
 interface PlaywrightSuite {
@@ -343,6 +355,64 @@ export function parseSpecSeconds(json: unknown): Map<string, number> {
   const milliseconds = new Map<string, number>();
   specMilliseconds(PlaywrightReport.parse(json).suites, milliseconds);
   return new Map([...milliseconds].map(([file, spent]) => [file, rounded(spent / 1000)]));
+}
+
+/** A test that failed and then passed on its retry. */
+export interface RetriedTest {
+  readonly file: string;
+  readonly title: string;
+  /** The first line of the first attempt's error, or null when the report holds none. */
+  readonly error: string | null;
+}
+
+// Playwright colours its error text for a terminal.
+// eslint-disable-next-line no-control-regex -- the escape character is what is stripped
+const ANSI_ESCAPE = /\u001b\[[0-9;]*m/g;
+
+function retriedTests(suites: readonly PlaywrightSuite[], into: RetriedTest[]): void {
+  for (const { specs = [], suites: inner = [] } of suites) {
+    for (const { file, title, tests } of specs) {
+      for (const { status, results } of tests) {
+        if (status !== 'flaky') continue;
+        const message = results.find(({ error }) => error !== undefined)?.error?.message;
+        const first = message?.replace(ANSI_ESCAPE, '').split('\n')[0]?.trim();
+        into.push({ file, title, error: first === undefined || first === '' ? null : first });
+      }
+    }
+    retriedTests(inner, into);
+  }
+}
+
+/** Every test in one Playwright json report that failed and then passed on a retry. */
+export function parseRetriedTests(json: unknown): RetriedTest[] {
+  const found: RetriedTest[] = [];
+  retriedTests(PlaywrightReport.parse(json).suites, found);
+  return found;
+}
+
+/**
+ * The tests that passed only on a retry, with their spec file and the first line of their first
+ * error; it says so when there are none. A retry keeps the pull request moving, and each test
+ * listed is still fixed at its cause.
+ */
+export function renderRetriedTests(retried: readonly RetriedTest[]): string {
+  const sorted = [...retried].sort((a, b) =>
+    a.file < b.file ? -1 : a.file > b.file ? 1 : a.title < b.title ? -1 : 1,
+  );
+  return [
+    '',
+    '### Passed only on retry',
+    '',
+    ...(sorted.length === 0
+      ? ['None.']
+      : sorted.map(
+          ({ file, title, error }) =>
+            `- ${codeSpan(file)} › ${title.replaceAll('\n', ' ')}: ${error === null ? 'no error text in the report' : codeSpan(error)}`,
+        )),
+    '',
+    'CI retries a failed e2e test once. A test listed here is still fixed at its cause. This blocks nothing.',
+    '',
+  ].join('\n');
 }
 
 /** The seconds of several reports, one per shard, added up by file. */

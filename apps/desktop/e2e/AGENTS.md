@@ -87,9 +87,12 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 
 ## Rules for the specs
 
-- **No skipped flows.** A flow that is slow or flaky in WebKit is fixed at its cause, not skipped or retried in Playwright (`retries: 0`). Main's one CI rerun
-  (`decisions/2026-12-07-main-reruns-failed-e2e-once.md`) only keeps a flake from blocking the install, and the flake
-  is still fixed. A flow or a kind of run that can't be made reliable at a reasonable cost is removed, in a pull request that says what
+- **No skipped flows.** A flow that is slow or flaky in WebKit is fixed at its cause, not skipped. CI retries a failed
+  e2e test once (`retries: 1` when `CI` is set, 0 otherwise), which is safe because each spec file has its own daemon
+  (`decisions/2026-12-18-ci-retries-an-e2e-test-once.md`). A retry keeps the pull request moving; every test the
+  test report lists under Passed only on retry is still fixed at its cause, and no timeout is raised to hide it.
+  Main's one CI rerun (`decisions/2026-12-07-main-reruns-failed-e2e-once.md`) only keeps a flake from blocking the
+  install, and the flake is still fixed. A flow or a kind of run that can't be made reliable at a reasonable cost is removed, in a pull request that says what
   it guarded and what still covers that.
 - **A flow runs the real thing.** The daemon and app are real; only the Claude adapter is the fake, and only the
   network and the platform's own windows (Keychain, Terminal) are cut off. A spec seeds a database row or calls the

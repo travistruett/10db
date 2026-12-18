@@ -32,7 +32,9 @@ export default defineConfig({
   testDir: '.',
   fullyParallel: false,
   workers: E2E_WORKERS,
-  retries: 0,
+  // One retry on CI only: each spec file has its own daemon, so a retried test starts clean. A test that
+  // passes only on retry is listed in the pull request's test report and is still fixed at its cause.
+  retries: process.env['CI'] ? 1 : 0,
   forbidOnly: true,
   timeout: 120_000,
   expect: { timeout: 20_000 },

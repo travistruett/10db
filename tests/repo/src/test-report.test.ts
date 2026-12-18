@@ -1,11 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { mergeSpecSeconds, parseSpecSeconds, renderSpecSeconds } from './test-report';
+import {
+  mergeSpecSeconds,
+  parseRetriedTests,
+  parseSpecSeconds,
+  renderRetriedTests,
+  renderSpecSeconds,
+} from './test-report';
 
 /** The part of Playwright's json report the builder reads: a spec's tests, each with its attempts. */
 function spec(file: string, ...attempts: number[][]) {
   return {
     file,
+    title: 'a test',
     tests: attempts.map((durations) => ({ results: durations.map((duration) => ({ duration })) })),
+  };
+}
+
+/** A spec whose test failed with `message`, then passed on its retry: the report marks it `flaky`. */
+function flakySpec(file: string, title: string, message: string) {
+  return {
+    file,
+    title,
+    tests: [
+      {
+        status: 'flaky',
+        results: [{ duration: 1000, error: { message } }, { duration: 500 }],
+      },
+    ],
   };
 }
 
@@ -48,5 +69,32 @@ describe('e2e seconds per spec', () => {
 
     expect(renderSpecSeconds(current, null)).toContain('| **Total** | — | 9.0 s | — |');
     expect(renderSpecSeconds(new Map(), baseline)).toBe('');
+  });
+
+  it('lists a test that failed and then passed under Passed only on retry, and says none otherwise', () => {
+    const withFlake = report(
+      spec('a.spec.ts', [1000]),
+      flakySpec(
+        'b.spec.ts',
+        'opens the card',
+        '\u001b[31mError: expect(locator).toBeVisible()\u001b[0m\n\nCall log:',
+      ),
+    );
+    const retried = parseRetriedTests(withFlake);
+    expect(retried).toEqual([
+      {
+        file: 'b.spec.ts',
+        title: 'opens the card',
+        error: 'Error: expect(locator).toBeVisible()',
+      },
+    ]);
+    expect(renderRetriedTests(retried)).toContain(
+      '- `b.spec.ts` › opens the card: `Error: expect(locator).toBeVisible()`',
+    );
+
+    const none = renderRetriedTests(parseRetriedTests(report(spec('a.spec.ts', [1000]))));
+    expect(none).toContain('### Passed only on retry');
+    expect(none).toContain('None.');
+    expect(none).not.toContain('b.spec.ts');
   });
 });
