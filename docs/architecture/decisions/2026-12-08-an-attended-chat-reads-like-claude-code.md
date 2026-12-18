@@ -63,7 +63,8 @@ a future release that lists a glob it doesn't enforce, which the start check can
 - **Walking only the session's project** was turned down: a sibling project's `.env` is the secret a chat is
   likeliest to reach once `/` is open.
 - Cost if wrong: a credential store missed is readable to a chat's commands (the judge still watches for probing);
-  one line closes it. A walk adds a start cost per registered project, measured in the pull request.
+  one line closes it. A walk adds a start cost per registered project: a timestamp check of each folder, and a
+  listing of those that changed (`decisions/2026-12-17-a-chat-start-lists-only-the-folders-that-changed.md`).
 
 ## Imports
 
