@@ -311,9 +311,11 @@ jobs:
       - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
       # tests/repo/src/codex-rules.test.ts skips itself where `codex` is missing, so install the release
       # the daemon pins: without it the rows for .codex/rules/default.rules would run only on a Mac.
+      # No lockfile holds it, so zizmor's adhoc-packages audit is ignored on this step: the version is
+      # exact, no install script runs, and this job's token is read-only and not kept by the checkout.
       - name: Install the pinned Codex CLI
         id: codex
-        run: |
+        run: | # zizmor: ignore[adhoc-packages]
           version="$(sed -n "s/^export const CODEX_VERIFIED_ON = '\([^']*\)';.*/\1/p" apps/daemon/src/environment/agent-pins.ts)"
           if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::CODEX_VERIFIED_ON \"$version\" in agent-pins.ts is not a plain x.y.z version."
