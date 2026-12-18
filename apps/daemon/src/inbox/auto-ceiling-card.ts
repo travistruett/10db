@@ -125,13 +125,9 @@ export function autoCeilingCard(input: {
   const another = anotherCeiling(today, project);
   const carryEffect = `starts the waiting runs now and lets 10db do another ${another} by itself today`;
   const waitEffect = 'leaves the waiting runs waiting until local midnight, then they start';
-  const body = [
-    passed(today, project),
-    `Waiting: ${input.waiting.map((run) => run.title).join('; ')}.`,
-    `${AutoCeilingChoice.Carry} ${carryEffect}.`,
-    `${AutoCeilingChoice.Wait} ${waitEffect}.`,
-    'Runs you or your agent start are never held.',
-  ].join(' ');
+  // The limit reached and the reset are the brief's, and what each answer does is the options': the body
+  // says only what they don't, which runs are held.
+  const body = `Waiting: ${input.waiting.map((run) => run.title).join('; ')}.`;
   const sentence = (effect: string): string =>
     `${effect.charAt(0).toUpperCase()}${effect.slice(1)}`;
   return {

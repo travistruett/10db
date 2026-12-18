@@ -4,6 +4,7 @@ import {
   QueueWaitKind,
   TaskStatus,
   WorkstreamState,
+  type InboxOption,
   type QueueWait,
   type TaskId,
   type WorkstreamId,
@@ -93,7 +94,7 @@ function shippingBatch() {
 }
 
 /** A failed task with its failure card, a task queued behind it, and a sweep that sees the wait. */
-function behindFailedTask() {
+function behindFailedTask(own: readonly InboxOption[] = []) {
   const project = seedProject(store);
   const make = (title: string, dependsOn: TaskId[] = []) =>
     state.write((ctx) => {
@@ -119,7 +120,7 @@ function behindFailedTask() {
     flagFailedRun(
       ctx,
       { id: failed.run.id, taskId: failed.task.id, projectId: project.id },
-      { body: 'The run failed.' },
+      { body: 'The run failed.', options: own },
     );
   });
   const wait: QueueWait = {
@@ -195,6 +196,18 @@ describe('a task queued behind a failed one', () => {
     sweep.sweep();
     expect(open().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
     expect(open().filter((c) => c.title.endsWith('failed; 1 task waits on it'))).toHaveLength(1);
+  });
+
+  it('offers one Retry when the failure card has its own', () => {
+    const { sweep, failure } = behindFailedTask([
+      { label: 'Retry', description: 'Run the failed task again' },
+    ]);
+    sweep.sweep();
+    expect(failure()?.options.map((o) => o.label)).toEqual([
+      'Drop Dependency',
+      'Cancel Waiting Tasks',
+      'Retry',
+    ]);
   });
 });
 
