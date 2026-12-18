@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect } from '@playwright/test';
@@ -7,6 +6,7 @@ import { claudeIsInstalled } from './claude-is-installed';
 import { daemonUrl } from './daemon-url';
 import { test } from './routed-test';
 import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
+import { runSeed } from './run-seed';
 import { createProject } from './shape-project';
 
 /** A gate report as ampsio commits one: one model passes, the other misses a gate. */
@@ -153,21 +153,15 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   // Standing approvals: a kind the builder made routine is listed with its calls, Remove moves it to Not
   // Routine, and Approve there makes it routine again. The e2e daemon has no Decisions account, which the page says.
   const KIND = '`make t` with arguments like the examples';
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-precedent.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        programKey: 'make t',
-        kind: KIND,
-        examples: ['make t TESTS=a.test.ts'],
-      }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-precedent',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      programKey: 'make t',
+      kind: KIND,
+      examples: ['make t TESTS=a.test.ts'],
+    }),
   );
   await page.reload();
   const main = page.getByRole('main');
@@ -401,20 +395,10 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   });
   /** Starts a sandboxed session's hooks on the checkout, and answers what that session would start with. */
   const startSandboxedSession = () => {
-    const out = execFileSync(
-      'pnpm',
-      [
-        'exec',
-        'tsx',
-        'scripts/seed-hook-card.ts',
-        resolve(E2E_DATA, '10db.sqlite'),
-        JSON.stringify({ projectId, checkout }),
-      ],
-      {
-        cwd: resolve(import.meta.dirname, '../../daemon'),
-        stdio: ['ignore', 'pipe', 'inherit'],
-        encoding: 'utf8',
-      },
+    const out = runSeed(
+      'seed-hook-card',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, checkout }),
     );
     return SessionHooks.parse(JSON.parse(out.trim().split('\n').at(-1) ?? 'null'));
   };

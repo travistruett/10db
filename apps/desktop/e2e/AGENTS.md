@@ -167,5 +167,9 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 - **Seeding scripts** in `apps/daemon/scripts/seed-*.ts` write to the idle daemon's database for a state a lane
   would raise (a question card, a waiting question); they are the one place another process writes it. A seed
   script imports what it needs from a module's entry point (`../src/inbox`, `../src/onboarding`), so an export it
-  alone uses (`readRecord`, `runDto`, `writeRecord`, `onboardingCardInput`) is allowed.
+  alone uses (`readRecord`, `runDto`, `writeRecord`, `onboardingCardInput`) is allowed. A spec starts one only
+  through `runSeed` (`run-seed.ts`): `prepare.ts` bundles every seed with esbuild on each run, and node runs the
+  bundle, which finds the SQLite addon in `prebuilds/` beside `bin/`. A seed that reads a file beside its own
+  module, as the daemon's workers do, would not find it there. Starting one through `pnpm exec tsx` cost 1.6 s
+  or more; the bundle starts in 0.3 s.
 - `E2E_DAEMON_PORT` and `E2E_UI_PORT` fix the ports while debugging; `E2E_BOOK` points the daemon at another script book.
