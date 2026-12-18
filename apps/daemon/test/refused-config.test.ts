@@ -35,6 +35,8 @@ function run(extraEnv: Record<string, string>): Promise<{ code: number | null; s
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       TENDB_DATA_DIR: data.path,
+      // Beside the data dir, never the builder's ~/.10db/worktrees; the cases below override it.
+      TENDB_WORKTREE_ROOT: join(elsewhere.path, 'worktrees'),
       TENDB_PORT: '0',
       TENDB_LOG_LEVEL: 'warn',
       TENDB_MONITORS: 'off',
