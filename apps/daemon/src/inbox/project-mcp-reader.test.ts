@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { McpVerdict, type ProjectDto } from '@10db/contracts';
 import { createTestStore, recordMcpApproval, seedProject, type Store } from '@10db/db';
@@ -32,7 +32,8 @@ const logger: Logger = {
 beforeEach(() => {
   ({ store, close } = createTestStore());
   repo = tempDir('project-mcp-reader');
-  project = seedProject(store, { repoPath: repo.path });
+  // The real path, as projects are registered: macOS's temp folder is itself behind a link.
+  project = seedProject(store, { repoPath: realpathSync.native(repo.path) });
   flags = [];
   logs = [];
   const real = createInboxService({

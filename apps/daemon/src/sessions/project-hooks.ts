@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { type HookReview, TENDB_CLAUDE_HOOK_EVENTS } from '@10db/contracts';
 import { z } from 'zod';
-import { readRepoConfigFileIn, RepoConfigFileError } from './repo-config-file';
+import {
+  readRepoConfigFileIn,
+  RepoConfigFileError,
+  type RepoConfigReader,
+} from './repo-config-file';
 
 const SETTINGS_FILE = join('.claude', 'settings.json');
 
@@ -66,12 +70,16 @@ const none = (problem: string): ProjectHooks => ({ hooks: [], problem });
 
 /**
  * The hooks a checkout's `.claude/settings.json` declares, one per hook object, each with its own hash. A file
- * that is missing gives none; one that can't be read or isn't a settings file gives none and says why.
+ * that is missing gives none; one that can't be read or isn't a settings file gives none and says why. A
+ * project's registered path is read with `readRegisteredConfigFileIn`.
  */
-export function readProjectHooks(checkout: string): ProjectHooks {
+export function readProjectHooks(
+  checkout: string,
+  read: RepoConfigReader = readRepoConfigFileIn,
+): ProjectHooks {
   let text: string | null;
   try {
-    text = readRepoConfigFileIn(checkout, SETTINGS_FILE);
+    text = read(checkout, SETTINGS_FILE);
   } catch (error) {
     if (!(error instanceof RepoConfigFileError)) throw error;
     return none(`${SETTINGS_FILE} could not be read (${error.message})`);

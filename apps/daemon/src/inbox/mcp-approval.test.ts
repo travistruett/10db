@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -545,7 +545,8 @@ describe('the hook approval card', () => {
   });
 
   it('adds Keep Off in place to an open card from before it, and only while the card still matches', () => {
-    const root = mkdtempSync(join(tmpdir(), 'hook-card-'));
+    // The real path, as projects are registered: macOS's temp folder is itself behind a link.
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'hook-card-')));
     onTestFinished(() => {
       rmSync(root, { recursive: true, force: true });
     });
