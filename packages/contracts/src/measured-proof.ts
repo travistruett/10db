@@ -305,6 +305,22 @@ function recordOf(block: Block): MeasurementRecord {
     : { kind: MeasurementKind.Measured, values, method, where };
 }
 
+const CHECKLIST_LINE = /^checklist\s*:\s*(.+?)\s*::\s*(.+)$/i;
+
+/**
+ * What `text` (a step's report) says the builder does to check `criterion`, from a line
+ * `Checklist: <criterion> :: <one sentence>`: the last such line for it, or null when none.
+ */
+export function checklistTextOf(text: string, criterion: string): string | null {
+  const wanted = named(criterion);
+  for (const raw of text.split(/\r?\n/).reverse()) {
+    const match = CHECKLIST_LINE.exec(undressed(raw));
+    const [, said, how] = match ?? [];
+    if (said !== undefined && how !== undefined && named(said) === wanted) return how.trim();
+  }
+  return null;
+}
+
 /** What `text` (a step's report or notes) records for `criterion`: its last record of it, or null when none. */
 export function measurementOf(text: string, criterion: string): MeasurementRecord | null {
   const wanted = named(criterion);

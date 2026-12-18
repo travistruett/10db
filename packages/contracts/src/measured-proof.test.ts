@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AcceptanceVerdict } from './acceptance';
 import type { LandingDetail } from './landing-record';
 import {
+  checklistTextOf,
   gateBoundOf,
   landingCredited,
   ownedMeasureMet,
@@ -131,5 +132,20 @@ describe('a measurement 10db owns', () => {
     expect(landingCredited({ landing: landing(null, false), runVerified: true })).toBe(false);
     expect(landingCredited({ landing: landing(null), runVerified: false })).toBe(false);
     expect(landingCredited({ landing: null, runVerified: true })).toBe(false);
+  });
+});
+
+describe('the checklist line a lane drafts', () => {
+  it('reads the last line for the criterion, ignoring dressing and quotes', () => {
+    const report = [
+      'Done.',
+      '- Checklist: "The spec gives the caps" :: old text',
+      '**Checklist:** The spec gives the caps. :: Open the spec and compare its caps with the table.',
+      'Checklist: another criterion :: not this',
+    ].join('\n');
+    expect(checklistTextOf(report, 'The spec gives the caps')).toBe(
+      'Open the spec and compare its caps with the table.',
+    );
+    expect(checklistTextOf(report, 'unnamed')).toBeNull();
   });
 });

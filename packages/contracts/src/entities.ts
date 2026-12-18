@@ -12,6 +12,7 @@ import { AppUrl } from './app-url';
 import { ProjectRepoFileDto } from './project-file';
 import { AuthoringPrompt, HoldCause } from './assumptions';
 import { CriterionMark } from './criterion-marks';
+import { refuseProcessOnly } from './criterion-class';
 import { AUTO_CEILING_DEFAULTS, AUTO_START_PER_DAY_DEFAULT } from './auto-ceiling';
 import { ModelSetting } from './catalogue';
 import { BranchName, PrTitlePrefix } from './git-names';
@@ -1162,7 +1163,7 @@ export const TaskInput = z.object({
   title: Title,
   why: Why.default(''),
   description: z.string().default(''),
-  acceptanceCriteria: z.array(z.string().min(1)).min(1),
+  acceptanceCriteria: refuseProcessOnly(z.array(z.string().min(1)).min(1)),
   areas: z.array(Name).min(1),
   dependsOn: z.array(TaskId).default([]),
   /** The builder's rigor for the task; null leaves it to the project's default and the task's kinds. */
@@ -1343,7 +1344,7 @@ export const TaskPatchFields = z.object({
   /** An empty string clears it. */
   why: Why,
   description: z.string(),
-  acceptanceCriteria: z.array(z.string().min(1)).min(1),
+  acceptanceCriteria: refuseProcessOnly(z.array(z.string().min(1)).min(1)),
   rigor: z.enum(Rigor).nullable(),
   kinds: z.array(TaskKind),
   /** Keys of kinds the builder took off the task. */
