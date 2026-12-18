@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BuilderCall, MAX_BUILDER_CALLS } from './card-decider';
-import { InboxOption, Title } from './entities';
+import { refuseProcessOnly } from './criterion-class';
+import { InboxOption, QUESTION_TOPIC_MAX, Title } from './entities';
 import { WatchpointNotes } from './watchpoint-hit';
 import { WatchpointProposal } from './watchpoints';
 import { BriefKey } from './goals';
@@ -201,7 +202,7 @@ const NO_PAGE_STORY_MAX = 300;
 export const FollowUpInput = z.object({
   title: Title.describe('The outcome, as what is true when it is done.'),
   description: z.string().min(1).describe('What you saw, where, and why it matters.'),
-  acceptanceCriteria: z.array(z.string().min(1)).default([]),
+  acceptanceCriteria: refuseProcessOnly(z.array(z.string().min(1))).default([]),
 });
 export type FollowUpInput = z.infer<typeof FollowUpInput>;
 
@@ -214,8 +215,7 @@ export const RemainingWorkInput = z.object({
     .describe(
       'What is left to do, what this task already covers, and where the next session should start.',
     ),
-  acceptanceCriteria: z
-    .array(z.string().min(1))
+  acceptanceCriteria: refuseProcessOnly(z.array(z.string().min(1)))
     .default([])
     .describe('What must be true for this remaining section to count as done.'),
 });
@@ -284,9 +284,11 @@ export const McpToolInputs = {
     options: z.array(InboxOption).min(2).max(4),
     topic: z
       .string()
-      .max(120)
-      .optional()
-      .describe("One of the project's topics from your briefing, when the question is about one"),
+      .min(1)
+      .max(QUESTION_TOPIC_MAX)
+      .describe(
+        "A short label for what the question is about, at most 40 characters: one of the project's topics from your briefing when it is about one. The card's title starts with it",
+      ),
     recommendation: z.string().optional(),
     urgency: z.enum(Urgency).default(Urgency.Normal),
     consequences: z.string().optional(),

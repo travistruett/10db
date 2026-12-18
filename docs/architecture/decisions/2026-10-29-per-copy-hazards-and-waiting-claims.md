@@ -3,6 +3,7 @@
 - **Date:** 2026-10-29
 - **Amends:** W9 of `~/Agents/notes/10db/specs/2026-10-27-10db-worktree-mode-design.md` ("hazard claims stay
   project-wide") and `decisions/2026-10-27-worktree-claims-scope.md`
+- **Amended by:** `decisions/2026-11-27-a-claim-deadlock-is-broken-by-the-later-asker-yielding.md`, for the claim deadlock card
 
 ## Decision
 

@@ -26,7 +26,7 @@ import {
   setAppSetting,
   type Json,
 } from '@10db/db';
-import { CardTier, decidedByBuilder, decidedByRule } from '../inbox';
+import { CardTier, decidedByBuilder, decidedByRule, storedBody } from '../inbox';
 import {
   SlackError,
   SlackFailure,
@@ -484,7 +484,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       title: `The pictures of "${task.title}" did not reach Slack`,
       body,
       foldKey,
-      ...(repeat && open?.body === body ? {} : { refresh: true }),
+      ...(repeat && open?.body === storedBody(body) ? {} : { refresh: true }),
     });
   }
 

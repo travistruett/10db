@@ -24,7 +24,7 @@
 - `providerOf` is a table from account kind to adapter id (the `Provider` vocabulary). The routed adapter is a
   registry keyed by it. A new agent is one `Provider` value, one row and one adapter.
 - The daemon reads a capability where it once compared a provider; the runner's read-back reads `readBack`.
-- The desktop never imports `providerOf` or `Provider` (ESLint). Every new view that names an agent shows
+- The desktop never imports `providerOf` or `Provider` (Oxlint, `vite.config.ts`). Every new view that names an agent shows
   `capabilities.label`. Some account settings still choose words by account kind (`views/settings/accounts/`).
   The rule doesn't reach those, and a follow-up task moves them onto capabilities.
 - Claude Code stays on the Agent SDK directly and Codex on `codex app-server` directly. Another agent comes through

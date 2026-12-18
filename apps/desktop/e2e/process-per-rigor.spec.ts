@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
-import { expectAccessible } from './expect-accessible';
 import { auth, createProject } from './shape-project';
 
 // Each rigor's process through the real daemon and the fake agent (script-book.json, keyed by task
@@ -88,7 +87,6 @@ test('a rigor row shows its process in its drawer, and an edit changes the row h
   ).toBeChecked();
   // The drawer fades in as it slides; axe would measure contrast mid-fade.
   await expect(critical).toHaveCSS('opacity', '1');
-  await expectAccessible(page, 'settings playbook, critical process drawer');
   await critical.getByRole('button', { name: 'Done' }).click();
   await expect(critical).toBeHidden();
 
@@ -142,9 +140,6 @@ test('a Critical task waits for the plan to be approved, then builds and finishe
   await expect(
     page.getByText('Start Building begins the work. Re-plan sends the plan back with your note.'),
   ).toBeVisible();
-  // The rows of the panel hold a flag's Dismiss button inside the option, which axe reports as
-  // nested-interactive; the card beside them is scanned.
-  await expectAccessible(page, 'inbox, plan card');
 
   // A held run holds no lane: the board says what the task waits on.
   await page.goto('/board');

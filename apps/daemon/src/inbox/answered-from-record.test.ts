@@ -182,6 +182,14 @@ describe("answering a lane's question from the builder's decision", () => {
         return {};
       },
     ],
+    [
+      'a question of 200 words',
+      () => {
+        const title = `${QUESTION.title} ${'readers '.repeat(192)}end.`;
+        decide({ title });
+        return { title };
+      },
+    ],
   ])('answers %s', (_name, arrange) => {
     const changes = arrange();
     const decisionId = latestDecision();
@@ -194,6 +202,8 @@ describe("answering a lane's question from the builder's decision", () => {
     expect(out.note).toContain('«Sortable»');
     const card = getInboxItem(state.db, out.inboxId);
     expect(card.state).toBe(InboxState.Resolved);
+    expect(card.title).toMatch(/^reports: which date format should the report use\??$/i);
+    expect(card.body).toBe(changes.title ?? QUESTION.title);
     expect(card.answer).toEqual({ choice: 'ISO', answerer: Answerer.Rule });
     expect(builderOwnsOf(card)).toBeNull();
     expect(card.detail?.[CARD_ANSWERED_FROM]).toEqual({ decisionId });

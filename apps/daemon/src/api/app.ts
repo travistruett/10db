@@ -537,7 +537,8 @@ const bodyLimiter = bodyLimit({ maxSize: MAX_BODY_BYTES });
 // A dropped file is the one body that may be larger: up to 20 MB, and a little over so the service
 // can name the limit in its refusal.
 const fileBodyLimit = bodyLimit({ maxSize: SHAPE_FILE_MAX_BYTES + 1024 });
-const TASK_THREAD_PATH = /^\/tasks\/[^/]+\/thread(\/redo)?$|^\/conversations\/[^/]+\/messages$/;
+const TASK_THREAD_PATH =
+  /^\/tasks\/[^/]+\/thread(\/redo)?$|^\/conversations\/[^/]+\/(messages|redo)$/;
 // A builder's message carries its pictures in the one request, and a little over so the service can
 // name the limit.
 const messageBodyLimit = bodyLimit({ maxSize: TASK_MESSAGE_PICTURES_MAX_BYTES + 1024 * 1024 });
@@ -574,6 +575,7 @@ const RepeatedField = z
   .transform((parts) => (parts === undefined ? [] : [parts].flat()));
 
 const TaskThreadForm = TaskMessageForm.extend({
+  mention: RepeatedField.pipe(PostConversationMessage.shape.mentions.unwrap()),
   reviewNoteId: RepeatedField.pipe(z.array(ReviewNoteId).max(REVIEW_MAIL_MAX)),
   redo: z.literal('true').optional(),
 }).refine(
@@ -592,10 +594,18 @@ const ConversationMessageForm = TaskMessageForm.extend({
   fileId: RepeatedField,
 });
 
-/** A close or remove's body: empty text is a plain call; a body that is not JSON is a 400. */
-async function releaseInput(req: Context['req']): Promise<ReleaseDependentsInput> {
+/**
+ * The JSON of a route whose body is optional, whatever its content type: an empty body is `{}`, and one
+ * that is not JSON throws, which `onError` answers as a 400.
+ */
+async function optionalJson(req: Context['req']): Promise<unknown> {
   const text = await req.text();
-  return ReleaseDependentsInput.parse(text.trim() === '' ? {} : JSON.parse(text));
+  return text.trim() === '' ? {} : JSON.parse(text);
+}
+
+/** A close or remove's body: an empty one is a plain call. */
+async function releaseInput(req: Context['req']): Promise<ReleaseDependentsInput> {
+  return ReleaseDependentsInput.parse(await optionalJson(req));
 }
 
 /** The pictures of a message's form, read whole. */
@@ -656,6 +666,12 @@ const RecentChatsQuery = z.strictObject({
 /** The conversation a `/conversations/:id…` path names, when it does. */
 const CONVERSATION_PATH = /^\/conversations\/([^/]+)/;
 
+/** What a token held by code an agent may edit is told of a conversation it may not read. */
+const CONVERSATION_WITHHELD = {
+  error: 'forbidden',
+  message: 'This conversation is shown only in the 10db app',
+} as const;
+
 /** What a paired device does about push; `push/` implements it (this file is typechecked by the desktop). */
 export interface PushRoutes {
   key(): Promise<PushKeyDto>;
@@ -668,7 +684,8 @@ export function createApp(deps: ApiDeps) {
    * A token held by code an agent may edit (a screen's, the dev UI's) reads a conversation only where it
    * has a plan: what Plan's screen read before its transcript moved, never a task's thread, its tool
    * output or a chat with no plan. A path that names no conversation, or one 10db lacks (which answers 404), passes;
-   * an ownership that can't be read refuses.
+   * an ownership that can't be read refuses. The refusal is `CONVERSATION_WITHHELD`, which the view shows
+   * where the conversation would be.
    */
   const shapeOwnedOrNone = (path: string): boolean => {
     const raw = CONVERSATION_PATH.exec(path)?.[1];
@@ -743,20 +760,21 @@ export function createApp(deps: ApiDeps) {
     const principal = c.var.principal;
     if (OPEN_PATHS.has(c.req.path)) return next();
     // The dev UI's token: the page is code a pass's agents may be editing, so it only reads.
-    if (principal.kind === 'dev_ui')
-      return deps.devUi?.mayRead(c.req.method, c.req.path) === true && shapeOwnedOrNone(c.req.path)
-        ? next()
-        : c.json(
-            { error: 'forbidden', message: 'The dev UI reads only: act in the 10db app' },
-            403,
-          );
+    if (principal.kind === 'dev_ui') {
+      if (deps.devUi?.mayRead(c.req.method, c.req.path) !== true)
+        return c.json(
+          { error: 'forbidden', message: 'The dev UI reads only: act in the 10db app' },
+          403,
+        );
+      return shapeOwnedOrNone(c.req.path) ? next() : c.json(CONVERSATION_WITHHELD, 403);
+    }
     // A render token (Shape spec §5.5) belongs to one screen being drawn: it reads what a screen
     // shows and nothing else, so no write, no digest and no command can be reached with it.
-    if (principal.kind === 'render')
-      return deps.screens?.mayRead(c.req.method, c.req.path) === true &&
-        shapeOwnedOrNone(c.req.path)
-        ? next()
-        : c.json({ error: 'forbidden', message: 'A screen is drawn read-only' }, 403);
+    if (principal.kind === 'render') {
+      if (deps.screens?.mayRead(c.req.method, c.req.path) !== true)
+        return c.json({ error: 'forbidden', message: 'A screen is drawn read-only' }, 403);
+      return shapeOwnedOrNone(c.req.path) ? next() : c.json(CONVERSATION_WITHHELD, 403);
+    }
     // The skill's token reaches only the routes its commands call, judged by the routes Hono matched.
     if (principal.kind === 'agent_skill' && !agentSkillMay(matchedRoutes(c)))
       return c.json(AGENT_SKILL_REFUSAL, 403);
@@ -926,7 +944,7 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/radar/findings/:id/discuss', async (c) => {
       // The body is optional: a press with no project names none.
-      const body = FindingDiscussBody.parse(await c.req.json().catch(() => ({})));
+      const body = FindingDiscussBody.parse(await optionalJson(c.req));
       return deps.radar
         ? c.json({
             finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id')), body),
@@ -934,7 +952,7 @@ export function createApp(deps: ApiDeps) {
         : c.json({ error: 'not_implemented' }, 501);
     })
     .post('/radar/runs/:id/discuss', async (c) => {
-      const body = ReportDiscussBody.parse(await c.req.json().catch(() => ({})));
+      const body = ReportDiscussBody.parse(await optionalJson(c.req));
       return deps.radar
         ? c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body))
         : c.json({ error: 'not_implemented' }, 501);
@@ -1500,8 +1518,7 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/chats/:chatId/archive', async (c) => {
       // The body is optional: a session with no worktree has nothing to be warned about.
-      const text = await c.req.text();
-      const request = ArchiveRequest.parse(text === '' ? {} : (JSON.parse(text) as unknown));
+      const request = ArchiveRequest.parse(await optionalJson(c.req));
       const answer = await deps.services.archiveChat(ChatId.parse(c.req.param('chatId')), request);
       return answer.archived ? c.json(answer.chat, 200) : c.json(answer.preview, 409);
     })
@@ -1611,14 +1628,8 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/conversations/:conversationId/redo', async (c) => {
-      const message = await builderMessage(c);
-      return c.json(
-        await deps.services.redoConversation(
-          ConversationId.parse(c.req.param('conversationId')),
-          message,
-        ),
-        202,
-      );
+      const id = ConversationId.parse(c.req.param('conversationId'));
+      return c.json(await deps.services.redoConversation(id, await builderMessage(c)), 202);
     })
     .get('/conversations/:conversationId/items/:itemId/full', (c) =>
       c.json(
@@ -2317,7 +2328,9 @@ export function createApp(deps: ApiDeps) {
         const input = c.req.valid('json');
         await deps.services.settleSizing(input.taskIds);
         return c.json(
-          deps.services.startBatch(ProjectId.parse(c.req.param('projectId')), input),
+          deps.services.startBatch(ProjectId.parse(c.req.param('projectId')), input, {
+            refusalAnswered: true,
+          }),
           202,
         );
       },
@@ -2360,7 +2373,7 @@ export function createApp(deps: ApiDeps) {
       c.json(await deps.services.abandonPass(PassId.parse(c.req.param('passId')))),
     )
     .post('/passes/:passId/copy/retry', async (c) => {
-      const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));
+      const body = AppAnswerBody.parse(await optionalJson(c.req));
       deps.services.retryPassCopy(PassId.parse(c.req.param('passId')), body.answer);
       return c.body(null, 202);
     })
@@ -3288,17 +3301,24 @@ export function createApp(deps: ApiDeps) {
         ),
     )
     // A task's thread (Workbench spec §4.3): the builder's message and the pictures pasted with it, as
-    // `POST /conversations/:id/messages` takes it for the task's conversation.
+    // `POST /conversations/:id/messages` takes it for the task's conversation. It stays beside that route
+    // because only this one:
+    // - takes a reviewer's note ids, and closes the notes in the same write as the message;
+    // - takes the Board's Try It notes, for a task that may be in no pass and have no conversation: it
+    //   makes the conversation;
+    // - takes the first message of a page that was opened with no conversation.
+    // It can go once the conversation routes take note ids and Try It's notes have an intake of their own.
     .post(
       '/tasks/:taskId/thread',
       validator('form', (value): TaskThreadForm => TaskThreadForm.parse(value)),
       async (c) => {
-        const { text, picture, reviewNoteId, redo } = c.req.valid('form');
+        const { text, mention, picture, reviewNoteId, redo } = c.req.valid('form');
         return c.json(
           await deps.services.postTaskMessage(
             TaskId.parse(c.req.param('taskId')),
             {
               text,
+              mentions: mention,
               pictures: await pastedPictures(picture),
             },
             { reviewNoteIds: reviewNoteId, redo: redo === 'true' },
@@ -3528,6 +3548,13 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    .post('/projects/:projectId/onboarding/keep-hosts', (c) =>
+      c.json(
+        OnboardingRunDto.parse(
+          deps.services.keepOnboardingHosts(ProjectId.parse(c.req.param('projectId'))),
+        ),
+      ),
+    )
     .post('/projects/:projectId/onboarding/not-now', (c) => {
       deps.services.notNowOnboarding(ProjectId.parse(c.req.param('projectId')));
       return c.body(null, 204);
@@ -3573,7 +3600,7 @@ export function createApp(deps: ApiDeps) {
       c.json(deps.services.appStatuses().map((status) => ProjectAppStatusDto.parse(status))),
     )
     .post('/projects/:projectId/commands/test', async (c) => {
-      const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));
+      const body = AppAnswerBody.parse(await optionalJson(c.req));
       deps.services.testProjectCommands(ProjectId.parse(c.req.param('projectId')), body.answer);
       return c.body(null, 202);
     })
@@ -3585,7 +3612,7 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/projects/:projectId/browser-sign-in', async (c) => {
-      const body = BrowserSignInBody.parse(await c.req.json().catch(() => ({})));
+      const body = BrowserSignInBody.parse(await optionalJson(c.req));
       return c.json(
         BrowserSignInDto.parse(
           await deps.services.browserSignIn(ProjectId.parse(c.req.param('projectId')), body.route),
@@ -3598,7 +3625,7 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/tasks/:taskId/preview', async (c) => {
-      const body = TaskPreviewOpenBody.parse(await c.req.json().catch(() => ({})));
+      const body = TaskPreviewOpenBody.parse(await optionalJson(c.req));
       return c.json(
         TaskPreviewOpenDto.parse(
           await deps.services.openTaskPreview(
@@ -3615,7 +3642,7 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/projects/:projectId/app', async (c) => {
-      const body = TaskPreviewOpenBody.parse(await c.req.json().catch(() => ({})));
+      const body = TaskPreviewOpenBody.parse(await optionalJson(c.req));
       return c.json(
         TaskPreviewOpenDto.parse(
           await deps.services.openProjectApp(
@@ -3680,10 +3707,10 @@ export function createApp(deps: ApiDeps) {
       const taskId = TaskId.parse(c.req.param('taskId'));
       // Before any read, so two quick Starts of one task run their checks one after the other.
       await deps.services.settleSizing([taskId]);
-      // An empty body is a plain start, whatever its content type; a body that is not JSON is a 400.
-      const text = await c.req.text();
-      const input = StartTaskInput.parse(text.trim() === '' ? {} : JSON.parse(text));
-      const started = deps.services.startTask(taskId, input);
+      // An empty body is a plain start.
+      const input = StartTaskInput.parse(await optionalJson(c.req));
+      // A refusal of the start itself goes back in this answer, so it needs no card.
+      const started = deps.services.startTask(taskId, input, { refusalAnswered: true });
       // A pull-request start answers before its branch is cut: 202, as a batch start does.
       switch (started.kind) {
         case 'workstream':
@@ -4136,7 +4163,7 @@ export function createApp(deps: ApiDeps) {
         ? c.json({ error: 'rate_limited' }, 429)
         : c.json({ error: 'unauthorized' }, 401);
     }
-    // `c.req.json()` throws a SyntaxError for a body that is not JSON.
+    // `c.req.json()` and `optionalJson` throw a SyntaxError for a body that is not JSON.
     if (error instanceof SyntaxError)
       return c.json({ error: 'invalid', message: 'The body is not valid JSON' }, 400);
     deps.onUnexpectedError(error);

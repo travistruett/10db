@@ -3,6 +3,10 @@
 - **Date:** 2026-10-31
 - **Amends:** factory spec §7 for routing only (a model may now skip a review step); permissions stay as
   the decision that lanes run in auto mode inside the sandbox (2026-10-31) says.
+- **Amended by:** `decisions/2026-11-13-each-rigor-sets-its-review-rounds-and-fix.md`, for the review decision, which is retired
+- **Amended by:** `decisions/2026-11-13-a-decisions-model-is-picked-from-openrouters-list.md`, for which endpoint a model is called on
+- **Amended by:** `decisions/2026-11-21-decisions-run-on-any-api-account.md`, for OpenRouter being the only account
+- **Amended by:** `decisions/2026-11-21-openrouter-runs-agents-on-codex.md`, for the OpenRouter key in the Keychain
 
 ## Decision
 

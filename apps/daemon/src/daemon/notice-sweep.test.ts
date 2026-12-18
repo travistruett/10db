@@ -23,8 +23,23 @@ describe('noticeTypeOf', () => {
       'radar-run-failed',
     ],
     [
-      'a Radar report with findings stays an ask',
+      'an old Radar report-ready card is a notice',
       card('Report ready: caching', 'radar-report:run_1'),
+      'radar-report-ready',
+    ],
+    [
+      'an old agent-os difference card is a notice',
+      card('agent-os and Knowledge differ on 2 principles', 'agent-os-differs'),
+      'agent-os-differs',
+    ],
+    [
+      'an old app-start card is a notice',
+      card("shop's app did not start", 'app-start:prj_1'),
+      'app-start-failed',
+    ],
+    [
+      'the App setup failed card stays an ask',
+      card('App setup failed for shop: setup', 'onboarding:prj_1'),
       null,
     ],
     [

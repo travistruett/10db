@@ -3,10 +3,11 @@
 - **Date:** 2026-11-28
 - **Supersedes:** `decisions/2026-11-27-guests-reach-a-studio-over-a-cloudflare-tunnel-on-a-listener-that-routes-no-api.md`
 - **Amends:** `decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`
+- **Amended by:** `decisions/2026-11-28-cloudflared-runs-under-its-own-seatbelt-profile-which-leaves-port-7844-open-to-any-host.md`, for the tunnel's sandbox and where its ingress is written
 
 ## Decision
 
-Designed, not built. The design is `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md` (§2, §3.2, §4.1,
+Built. The design is `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md` (§2, §3.2, §4.1,
 §5, §6).
 
 - **A router on Cloudflare is the front door and the mailbox.** It is a Worker and one SQLite-backed Durable

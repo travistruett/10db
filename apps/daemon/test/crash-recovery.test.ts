@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   DaemonEvent,
@@ -19,7 +19,15 @@ import { readRuntimeInfo } from '../src/daemon';
 import { createEventBus, createStateStore } from '../src/events';
 import type { FakeScriptBook } from '../src/sessions';
 import { apiClient } from './api-client';
-import { createTempRepo, isolatedGitEnv, tempDir, waitForAsync, type TempDir } from './fixtures';
+import {
+  createTempRepo,
+  isolatedGitEnv,
+  SANDBOXED,
+  tempDir,
+  waitForAsync,
+  type TempDir,
+} from './fixtures';
+import { alive } from './orphan-gate';
 import { seedProfiles } from './seed-profiles';
 
 const DAEMON_DIR = resolve(import.meta.dirname, '..');
@@ -60,11 +68,27 @@ const BOOK: FakeScriptBook = {
       { do: 'turn_complete' },
     ],
   ],
+  Yankee: [
+    [
+      {
+        do: 'tool',
+        toolName: 'Write',
+        input: { file_path: 'src/y/one.txt', content: 'one\n' },
+      },
+      {
+        do: 'mcp',
+        tool: 'commit',
+        args: { opId: 'op-y-00001', paths: ['src/y/one.txt'], message: 'Add one' },
+      },
+      { do: 'turn_complete' },
+    ],
+  ],
 };
 
 let repo: TempDir;
 let data: TempDir;
 let temporary: TempDir;
+let worktrees: TempDir;
 let child: ChildProcess | null = null;
 
 function launchDaemon(): ChildProcess {
@@ -79,6 +103,8 @@ function launchDaemon(): ChildProcess {
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       TENDB_DATA_DIR: data.path,
+      // Never the builder's ~/.10db/worktrees.
+      TENDB_WORKTREE_ROOT: worktrees.path,
       // Never the builder's own principles, whose card would sit in this Inbox.
       TENDB_AGENT_OS_FOLDER: join(data.path, 'agent-os'),
       TENDB_PORT: '0',
@@ -156,6 +182,7 @@ beforeAll(() => {
   repo = createTempRepo();
   data = tempDir('crash');
   temporary = tempDir('crash-temp');
+  worktrees = tempDir('crash-worktrees');
   // The child fetches no catalogue, and a task has no model to run on without profiles: they are in its
   // database before it starts.
   const seeding = openDatabase(join(data.path, '10db.sqlite'));
@@ -173,6 +200,7 @@ afterAll(async () => {
   repo.cleanup();
   data.cleanup();
   temporary.cleanup();
+  worktrees.cleanup();
 });
 
 describe('kill -9 mid-step', () => {
@@ -272,5 +300,158 @@ describe('kill -9 mid-step', () => {
       // longest they may take (HANG_GUARD_MS each), so it is never what a loaded machine hits first.
     },
     3 * HANG_GUARD_MS + 60_000,
+  );
+
+  // The daemon records and ends the gate group by its start time from `ps`, which is setuid: no sandbox can
+  // run it.
+  it.skipIf(SANDBOXED)(
+    'ends the gate group, re-queues the run to verify again and leaves no gate evidence',
+    async () => {
+      const gateRepo = createTempRepo();
+      const gateDir = tempDir('crash-gate');
+      const fifo = join(gateDir.path, 'never-written');
+      const started = join(gateDir.path, 'started');
+      const script = join(gateDir.path, 'gate.sh');
+      // A reader of a FIFO nobody writes blocks without polling, so the gate stays running until it is
+      // killed. The pids it records are the shell's and its reader's.
+      writeFileSync(
+        script,
+        [
+          'cat < "$1" > /dev/null &',
+          'echo "$$ $!" > "$2.tmp"',
+          'mv "$2.tmp" "$2"',
+          'wait',
+          '',
+        ].join('\n'),
+      );
+      execFileSync('mkfifo', [fifo]);
+      const pidsOf = (): number[] | undefined => {
+        try {
+          const pids = readFileSync(started, 'utf8').trim().split(' ').map(Number);
+          return pids.length === 2 && pids.every((n) => Number.isInteger(n) && n > 0)
+            ? pids
+            : undefined;
+        } catch {
+          return undefined;
+        }
+      };
+      const gatePidOf = (workstreamId: string) => {
+        const db = new Database(join(data.path, '10db.sqlite'), { readonly: true });
+        try {
+          const row = z
+            .object({ gate_pid: z.number().nullable() })
+            .parse(db.prepare('SELECT gate_pid FROM workstreams WHERE id = ?').get(workstreamId));
+          return row.gate_pid ?? undefined;
+        } finally {
+          db.close();
+        }
+      };
+      let running: ChildProcess | null = null;
+      let leftOver: number[] = [];
+      try {
+        // The daemon the first case left running serves this one too; a case run alone starts its own.
+        if (child === null || child.exitCode !== null || child.signalCode !== null) {
+          child = launchDaemon();
+        }
+        const first = child;
+        running = first;
+        let api = await connect(first);
+        const project = await api.post('/projects', ProjectDto, {
+          name: 'crash-gate',
+          repoPath: gateRepo.path,
+          gateCommand: `sh '${script}' '${fifo}' '${started}'`,
+          workspaceMode: 'shared',
+          defaultRigor: 'light',
+          areas: [{ name: 'y', globs: ['src/y/**'] }],
+        });
+        const task = await api.post(`/projects/${project.id}/tasks`, TaskDto, {
+          title: 'Yankee',
+          acceptanceCriteria: ['one file'],
+          areas: ['y'],
+        });
+        const ws = await api.post(`/tasks/${task.id}/start`, WorkstreamDto);
+        // The gate is running once it has written its pids and the run has recorded its process group.
+        const firstPids = await waitForProgress(first, async () => {
+          const pids = pidsOf();
+          if (pids === undefined || gatePidOf(ws.id) === undefined) {
+            await currentWorkstream(api, ws.id);
+            return undefined;
+          }
+          return pids;
+        });
+        leftOver = firstPids;
+        expect(firstPids.every(alive)).toBe(true);
+
+        const killed = new Promise((r) => first.once('exit', r));
+        first.kill('SIGKILL');
+        await killed;
+        // Killing the daemon leaves its gate behind: only recovery can end it.
+        expect(firstPids.every(alive)).toBe(true);
+        rmSync(started);
+
+        const second = launchDaemon();
+        child = second;
+        running = second;
+        api = await connect(second);
+        // The gate starts again once recovery has re-queued the run to verify.
+        const secondPids = await waitForProgress(second, async () => {
+          const pids = pidsOf();
+          if (pids === undefined) await currentWorkstream(api, ws.id);
+          return pids;
+        });
+        leftOver = [...firstPids, ...secondPids];
+        expect(secondPids).not.toEqual(firstPids);
+        expect(firstPids.some(alive)).toBe(false);
+
+        const mine = await currentWorkstream(api, ws.id);
+        expect(mine?.state).toBe(WorkstreamState.Verifying);
+        // The kill cost one recovery attempt; the run was not failed with a card.
+        expect(mine?.recoveryAttempts).toBe(1);
+        const events = await api.get('/events?after=0&limit=5000', z.array(DaemonEvent));
+        expect(
+          events.some(
+            (e) =>
+              e.type === 'workstream.changed' &&
+              e.entityId === ws.id &&
+              e.data['to'] === 'QUEUED' &&
+              e.data['reason'] === 'daemon restarted',
+          ),
+        ).toBe(true);
+        expect(events.some((e) => e.type === 'recovery.step' && e.entityId === ws.id)).toBe(true);
+        // The killed gate never finished, so it left no evidence.
+        const db = new Database(join(data.path, '10db.sqlite'), { readonly: true });
+        try {
+          const gates = z
+            .object({ n: z.number() })
+            .parse(
+              db
+                .prepare(
+                  "SELECT count(*) AS n FROM evidence WHERE workstream_id = ? AND kind = 'gate'",
+                )
+                .get(ws.id),
+            );
+          expect(gates.n).toBe(0);
+        } finally {
+          db.close();
+        }
+      } finally {
+        // The second gate blocks for good, so it is ended after the daemon that would record its result.
+        if (running !== null && running.exitCode === null && running.signalCode === null) {
+          const exited = once(running, 'exit');
+          running.kill('SIGKILL');
+          await exited;
+        }
+        for (const pid of leftOver) {
+          try {
+            process.kill(pid, 'SIGKILL');
+          } catch {
+            // Already gone.
+          }
+        }
+        gateRepo.cleanup();
+        gateDir.cleanup();
+      }
+    },
+    4 * HANG_GUARD_MS + 60_000,
   );
 });

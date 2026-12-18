@@ -1,8 +1,5 @@
 # apps/desktop/src/shell
 
-- In the Workbench `LineGrid`, long status text wraps inside the available space so its links and
-  the model picker keep separate hit areas.
-
 The window's frame and the parts every view shares. Design: `DESIGN.md` (Navigation, Page header, Surfaces,
 Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
 
@@ -143,8 +140,6 @@ jsdom has no layout, so a component that draws into the frame or measures itself
 `src/test/`:
 
 - `frame.tsx`: `FrameSlots` wraps a component with a title row, a panel and a drawer layer.
-- `sized-observer.ts`: `observeWidthsOf(width)` makes every `ResizeObserver` report `width`, and
-  `resetObservedWidth` restores the real one after the test. Use it for a view that measures its container.
 - `RaisedPanel` (`raised-panel.tsx`) is the page-level surface of level 1 (DESIGN.md, Elevation): a
   `<Paper variant="raised">`, flush and clipped for a table drawn transparent inside it, `padded` for a chart.
   The variant itself is drawn by `paper.module.css` from `theme.ts`'s two elevation tokens.

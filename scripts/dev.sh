@@ -42,6 +42,9 @@ if [ "${TENDB_FAKE_SLACK:-off}" = on ]; then
   export TENDB_SLACK=on TENDB_SLACK_API="http://127.0.0.1:$FAKE_SLACK_PORT"
 fi
 export TENDB_DATA_DIR="${TENDB_DATA_DIR:-$PWD/.dev/data}"
+# A dev daemon's worktrees stay in .dev too, never in the installed app's ~/.10db/worktrees. Beside the data
+# dir, not in it: the daemon refuses a worktree root under its data dir.
+export TENDB_WORKTREE_ROOT="${TENDB_WORKTREE_ROOT:-$PWD/.dev/worktrees}"
 export VITE_DAEMON_URL="${VITE_DAEMON_URL:-http://127.0.0.1:$TENDB_PORT}"
 echo "10db dev: UI $TENDB_DEV_UI_ORIGIN, daemon http://127.0.0.1:$TENDB_PORT"
 override=$(node scripts/dev-ports.mjs --tauri-config "$TENDB_UI_PORT" "$(pwd -P)")

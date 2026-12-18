@@ -799,7 +799,7 @@ function withSandboxRules(
 
 /** What a lane nobody watches is told about questions, in place of the asking line. */
 const AWAY_ASKS_RULE =
-  "Nobody is watching this task, and no question waits for an answer. When a decision is not yours to make, ask with ask_human, name the option you'll go ahead with in assume and how to undo it in undo, and go ahead with it: the answer files a change only if it differs, and your handoff says what you assumed. A choice that can't be undone, or needs access you lack, is a one-way door: set oneWayDoor, finish what doesn't depend on it, commit, then call report_blocked naming that question.";
+  "Nobody is watching this task, and no question waits for an answer. When a decision is not yours to make, ask with ask_human (topic is a label of at most 40 characters; the card's title is the topic and the question's first sentence, so open the question with it), name the option you'll go ahead with in assume and how to undo it in undo, and go ahead with it: the answer files a change only if it differs, and your handoff says what you assumed. A choice that can't be undone, or needs access you lack, is a one-way door: set oneWayDoor, finish what doesn't depend on it, commit, then call report_blocked naming that question.";
 
 /** The line that tells a session to ask the builder when a decision isn't its own. */
 const ASKS_THE_BUILDER = 'When a decision is not yours to make, ask with ';
@@ -902,7 +902,9 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boo
     topics.size === 0
       ? []
       : [
-          `When a question is about one of these topics, set \`topic\` to it: ${[...topics]
+          `Every question needs a \`topic\`, a label of at most 40 characters. When a question is about one of these topics, set \`topic\` to it: ${[
+            ...topics,
+          ]
             .map(([names, list]) => `${list.join(', ')} (${names})`)
             .join('; ')}.`,
         ];
@@ -1355,6 +1357,20 @@ function measurementSection(
   ];
 }
 
+/**
+ * What a build or QA step is told to write for an acceptance criterion that only the builder (by hand, a browser or
+ * machine it lacks, a live or paid run) or an outside source (a spec, plan or note beyond the checkout) can prove:
+ * one line `checklistTextOf` reads, which becomes the builder's QA checklist step. Nothing for a task with no criteria.
+ */
+function checklistSection(role: StepRole, criteria: readonly string[]): string[] {
+  if ((role !== StepRole.Implement && role !== StepRole.Qa) || criteria.length === 0) return [];
+  return [
+    '',
+    "A criterion only the builder can prove (by hand, in a browser or on a machine you lack, a live or paid run) or whose proof lives outside this checkout (a spec, plan or note) cannot be met by a change: do not try to. For each, write one line in your final message, which becomes a step on the builder's checklist:",
+    '`Checklist: <the criterion, word for word> :: <one sentence on how the builder checks it>`',
+  ];
+}
+
 /** What every driving QA step is told about the flows it names, and about naming none. */
 const NAME_EACH_FLOW =
   "name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, its steps reaching the screen that changed (the tab, dialog or editor, not only its page) and ending with a wait_for that names what shows the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, that last state first; a flow that only looked around or could not reach the change is not named. A change only in shared code or the backend can still show on a page; moved or renamed files alone change nothing on screen. When nothing on screen differs, say why in complete_step's nothingChanged; when it differs but no story can show it, say why in noPageStory.";
@@ -1493,6 +1509,7 @@ function stepSection(input: PromptInput): string[] {
     );
   lines.push(
     ...measurementSection(step.role, input.task.acceptanceCriteria, input.ownedScope ?? null),
+    ...checklistSection(step.role, input.task.acceptanceCriteria),
   );
   const firstRound = !input.earlierResults.some((r) => r.verdict === Verdict.Reject);
   if (step.role === StepRole.Review && firstRound && input.testValue)

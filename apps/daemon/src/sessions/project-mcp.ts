@@ -11,7 +11,12 @@ import { AwsCredentialsError, type AwsCredentialsExporter } from '../environment
 import { describeIssues } from './config-issues';
 import { MCP_HOSTS_FILE, McpHostsFileError, readMcpHosts } from './mcp-hosts-file';
 import { McpServerName } from './mcp-server-name';
-import { readRepoConfigFileIn, RepoConfigFileError } from './repo-config-file';
+import {
+  readRegisteredConfigFileIn,
+  readRepoConfigFileIn,
+  RepoConfigFileError,
+  type RepoConfigReader,
+} from './repo-config-file';
 
 /** 10db's own MCP server in every managed session. A repo server with this name never replaces it. */
 export const TENDB_MCP_SERVER = '10db';
@@ -139,9 +144,9 @@ export class ProjectMcpError extends Error {
   override readonly name = 'ProjectMcpError';
 }
 
-function readMcpFile(repoPath: string, path: string): string | null {
+function readMcpFile(repoPath: string, path: string, read: RepoConfigReader): string | null {
   try {
-    return readRepoConfigFileIn(repoPath, PROJECT_MCP_FILE);
+    return read(repoPath, PROJECT_MCP_FILE);
   } catch (error) {
     if (error instanceof RepoConfigFileError)
       throw new ProjectMcpError(`${path} could not be read (${error.message})`);
@@ -248,9 +253,12 @@ function reservedName(name: string): boolean {
   return name.startsWith(TENDB_MCP_SERVER) || name.includes('__');
 }
 
-function readHosts(repoPath: string): ReadonlyMap<string, readonly string[]> {
+function readHosts(
+  repoPath: string,
+  read: RepoConfigReader,
+): ReadonlyMap<string, readonly string[]> {
   try {
-    return readMcpHosts(repoPath);
+    return readMcpHosts(repoPath, read);
   } catch (error) {
     if (error instanceof McpHostsFileError) throw new ProjectMcpError(error.message);
     throw error;
@@ -279,12 +287,16 @@ function strayHosts(
 /**
  * The repo's `.mcp.json`, parsed and reviewed with the hosts `.10db/mcp-hosts.json` names, but not yet
  * approved or expanded. A missing file means no servers, or no hosts. An unreadable or invalid file
- * throws, so it is never silently ignored.
+ * throws, so it is never silently ignored. A project's registered path is read with
+ * `readRegisteredConfigFileIn`.
  */
-export function readRepoMcp(repoPath: string): RepoMcp {
+export function readRepoMcp(
+  repoPath: string,
+  read: RepoConfigReader = readRepoConfigFileIn,
+): RepoMcp {
   const path = join(repoPath, PROJECT_MCP_FILE);
-  const text = readMcpFile(repoPath, path);
-  const hosts = readHosts(repoPath);
+  const text = readMcpFile(repoPath, path, read);
+  const hosts = readHosts(repoPath, read);
   if (text === null) return { servers: [], warnings: strayHosts(hosts, []) };
   const file = parseMcpFile(path, text);
   const servers: RepoMcpServer[] = [];
@@ -313,14 +325,14 @@ export function readRepoMcp(repoPath: string): RepoMcp {
 }
 
 /**
- * A hash of what the repo's MCP config says: `.mcp.json` and the hosts file beside it, as they read now.
- * A file that can't be read counts as its reason, so a repaired one changes the hash. The cards about the
- * config name the hash they were raised on, and close when it differs.
+ * A hash of what the MCP config at a project's registered path says: `.mcp.json` and the hosts file beside it,
+ * as they read now. A file that can't be read counts as its reason, so a repaired one changes the hash. The
+ * cards about the config name the hash they were raised on, and close when it differs.
  */
 export function repoMcpHash(repoPath: string): string {
   const read = (relative: string): string => {
     try {
-      return readRepoConfigFileIn(repoPath, relative) ?? '';
+      return readRegisteredConfigFileIn(repoPath, relative) ?? '';
     } catch (error) {
       return `unreadable: ${error instanceof Error ? error.message : String(error)}`;
     }

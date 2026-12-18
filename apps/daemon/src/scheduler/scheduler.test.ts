@@ -921,6 +921,52 @@ describe('scheduler', () => {
       expect(held(old.workstream.id)).toEqual([]);
     });
 
+    it('keeps the finished run holding its claims when a take-over finds another claim taken, and launches on the next tick once it frees', async () => {
+      const old = queue({}, ['api', 'ui']);
+      const rival = add(old.project, ['ui']);
+      claim(old.workstream.id, old.project, 'api');
+      moveWorkstream(old.workstream.id, 'STARTING');
+      moveWorkstream(old.workstream.id, 'FAILED');
+      moveWorkstream(rival.workstream.id, 'STARTING');
+      running.add(rival.workstream.id);
+      const next = state.write((ctx) =>
+        insertWorkstream(ctx, old.task.id, {
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        }),
+      );
+      const released: string[] = [];
+      bus.subscribe((event) => {
+        if (event.type === 'claim.released') released.push(event.entityId);
+      });
+      // The rival takes `ui` after the tick read the claims and before the launch's write: the take-over
+      // has released the old run's `api` by then and finds `ui` held by a run it may not take from.
+      let taken = false;
+      const kept = {
+        ready: () => {
+          if (!taken) {
+            taken = true;
+            claim(rival.workstream.id, old.project, 'ui');
+          }
+          return true;
+        },
+      };
+      const s = scheduler(undefined, undefined, kept);
+
+      expect(await s.tick()).toBe(0);
+      expect(launched).toEqual([]);
+      expect(getWorkstream(store.db, next.id).state).toBe('QUEUED');
+      expect(held(old.workstream.id)).toEqual(['api']);
+      expect(held(rival.workstream.id)).toEqual(['ui']);
+      expect(held(next.id)).toEqual([]);
+      expect(released).toEqual([]);
+
+      state.write((ctx) => releaseClaims(ctx, rival.workstream.id));
+      expect(await s.tick()).toBe(1);
+      expect(launched.map((l) => l.id)).toEqual([next.id]);
+      expect(held(next.id)).toEqual(['api', 'folder', 'ui']);
+      expect(held(old.workstream.id)).toEqual([]);
+    });
+
     it('launches a run parked on a claim holding it once it frees, and says once in the Inbox when the wait passes an hour', async () => {
       const a = queue({}, ['api']);
       const holder = add(a.project, ['ui']);

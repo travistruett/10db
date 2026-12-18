@@ -1,12 +1,5 @@
 # apps/desktop
 
-- `daemon/review-link-queries.ts` owns Remote Access status for Settings and Workbench. Commits and changes
-  tagged for Workbench refresh the affected project's setup and start preview. Onboarding refreshes
-  the start preview. Eval progress and icons do not trigger a repository scan.
-
-- The review queries group snapshot details separately from note and address reads. A pass turn
-  can date a snapshot while its address and the recipient's feedback stay the same.
-
 The 10db window: React 19 + Mantine 9 UI built by Vite, inside a Tauri 2 shell (`src-tauri/`).
 The UI never touches the database; it talks to the daemon over loopback HTTP and WebSocket. The daemon's share listener, behind `tailscale serve`, is for other devices'
 tokens; the app still uses the main listener.
@@ -57,30 +50,21 @@ tokens; the app still uses the main listener.
   rule passes every modal's; a modal passes `closeButtonProps` only to name it differently.
 - Dark by default; every view must work in light mode too.
 - The React Compiler is on; don't hand-write `useMemo`/`useCallback` for render performance.
-- Tests: few (dec_01a1efc1). The core e2e flows (`e2e/AGENTS.md`) are the check. A view or component no flow
+- Tests: few (`docs/architecture/decisions/2026-11-18-tests-cover-core-behavior-and-escaped-bugs.md`). The core e2e flows (`e2e/AGENTS.md`) are the check. A view or component no flow
   opens keeps one render test (Testing Library + MSW, hitting the daemon URL through MSW, never a real daemon).
   Pure code gets a test only as a tricky rule table or parser, and a bug that escapes gets its regression test.
 - The window has no title bar (`titleBarStyle: Overlay`): the traffic lights sit on the sidebar's top row, on the
   title row's 44 px height (`trafficLightPosition`), and elements marked
   `data-tauri-drag-region` move the window. The native window's theme follows the app's color scheme
   (`setWindowTheme`), not the system's.
-- `pnpm dev:window` (`scripts/dev-window.sh`, the `10db-dev-window` skill) does all of the below in one command on a
-  worktree's own data, with a demo project, and stops it all when the window closes.
-- `pnpm --filter @10db/desktop dev:shell` runs the Tauri shell against the daemon and Vite server that
-  `pnpm dev` already runs. It sets `TENDB_EXTERNAL_DAEMON=1`, which makes the shell skip its sidecar.
-  Run `pnpm --filter @10db/desktop sidecar` once first: `tauri-build` checks the sidecar files exist.
-  `src-tauri/tauri.dev.conf.json` (passed by `dev:shell` only, never by a release build) gives that shell its own
-  identifier (`app.10db.desktop.dev`) and product name ("10db Dev"), so it runs beside the installed release app
-  instead of being folded into it by the single-instance plugin. `dev:shell` also defaults `TENDB_DATA_DIR` to the
-  checkout's `.dev/data`, so the dev window never reads the release app's `~/Library/Application Support/10db`.
-  The data directory comes from `TENDB_DATA_DIR`, not from the identifier. `tests/repo` fails if the two configs
-  share an identifier or product name.
+- `pnpm --filter @10db/desktop dev:shell` and `src-tauri/tauri.dev.conf.json` (never in a release build) give the dev
+  window its own identifier and product name, so the single-instance plugin doesn't fold it into the installed app, and
+  default `TENDB_DATA_DIR` to `.dev/data`, so it never reads the release app's data. `tests/repo` fails if the two Tauri
+  configs share an identifier or product name. How to run each: `docs/development.md` (and the `10db-dev-window` skill).
 
 ## Views
 
-Each view's notes are in its own `src/views/<view>/AGENTS.md` (and a module's in `src/<module>/AGENTS.md`).
-Read the ones for what you touch. A view's notes go there, not here, and only what the root `AGENTS.md` asks a
-note for. This file keeps what crosses views.
+This file keeps what crosses views.
 
 - `src-tauri/`: the Tauri shell: the Preview window, the main window's navigation guard, the daemon supervisor, and the app and menu-bar icons (`app-icon.svg`, `tray-icon.svg`) (`src-tauri/AGENTS.md`)
 - `e2e/`: the core flows and the rules for their specs (`e2e/AGENTS.md`)
@@ -118,33 +102,14 @@ note for. This file keeps what crosses views.
   under it moves (Settings › Overview's rows and summary strip are the pattern).
   `src/shell/count-badge.tsx` is every count: muted, or `tone` attention, in the theme's primary colour, when it
   needs the builder.
-- Factory and preview: the installed release app is the factory; it manages the 10db repo and runs its tasks.
-  `pnpm dev` (its own `.dev/data`) with `dev:shell` or the UI URL it prints is the preview: it renders the
-  checkout with live reload and never runs tasks. While a task holds the checkout (Your folder / shared mode),
-  don't hand-edit it; work in a worktree under `../10db-worktrees.noindex/`.
-- `pnpm dev:factory` (`scripts/factory-ui.ts`) runs Vite over the installed app's daemon instead: it reads that
-  daemon's `daemon.json` and `ui-token` from `~/Library/Application Support/10db`, checks over `/health` that it
-  answers the Vite origin over CORS and takes the token (`GET /projects`), and runs Vite with `--no-cors`,
-  `TENDB_FACTORY_DATA_DIR` and `VITE_DAEMON_FACTORY=1` (`factory-vite.ts`). The page asks the dev server for the
-  address and token on every connect (`GET /__tendb/factory-connection`, `vite.config.ts`), read fresh from the data
-  directory, so a restarted 10db is followed with no Vite restart: the provider re-resolves on every failed try. Only a
-  same-origin fetch is answered, and CORS off keeps other localhost pages from reading it. The daemon accepts
-  the page only when 10db started with `TENDB_DEV_UI_ORIGIN=http://localhost:1420`, which the supervisor passes
-  through (`decisions/2026-10-29-dev-ui-over-the-factory.md`). `pnpm dev:factory:enable` and `:disable`
-  (`scripts/set-factory-opt-in.ts`, plan in `factory-opt-in.ts`) set and unset it with `launchctl`; they never quit
-  or open 10db, because quitting stops running work. `scripts/*.test.ts` run in node, in their own vitest project
-  (`scripts/vitest.config.ts`).
-- `pnpm --filter @10db/desktop e2e` drives the Vite app in Playwright's WebKit, the WKWebView engine,
-  against the real daemon on the fake adapter. It is not the Tauri window. `make live-acceptance` runs the daemon as a plain node process with the browser UI, so the Tauri window (sidecar, tray, close-to-tray, webview) has no scripted coverage and is checked by hand.
-  `make setup` installs the browser. Each run picks free ports for its daemon and Vite server
-  (`e2e/ports.ts`) and passes the Vite origin to the daemon as `TENDB_DEV_UI_ORIGIN`, so parallel
-  gates don't share fixed ports. The ports are probed free on 127.0.0.1 and released before the
-  servers bind them, so another process can take one in between; the run then fails at startup
-  (`reuseExistingServer: false`, Vite's `--strictPort`) rather than reaching another server. Set
-  `E2E_DAEMON_PORT` and `E2E_UI_PORT` to fix them while debugging.
-  `pnpm dev` and `pnpm dev:window` keep Vite on 1420 and the daemon on 4317 when they are free, else pick others
-  (`scripts/dev-ports.mjs` at the root), so read the URLs they print rather than assuming a port. `dev:factory`
-  stays on 1420.
+- `pnpm dev:factory:enable` and `:disable` (`scripts/set-factory-opt-in.ts`) never quit or open 10db, because quitting
+  stops running work. The daemon accepts the dev page only when 10db started with
+  `TENDB_DEV_UI_ORIGIN=http://localhost:1420` (`decisions/2026-10-29-dev-ui-over-the-factory.md`). How to run
+  the dev window, the preview and the factory UI: `docs/development.md`. `scripts/*.test.ts` run in node, in their own
+  vitest project (`scripts/vitest.config.ts`).
+- `pnpm --filter @10db/desktop e2e` runs the core flows in Playwright's WebKit against the real daemon on the fake
+  adapter: not the Tauri window, which has no scripted coverage and is checked by hand (`make live-acceptance` runs the
+  daemon as a plain node process with the browser UI). Its rules: `e2e/AGENTS.md`. `pnpm dev` and `pnpm dev:window` keep
+  Vite on 1420 and the daemon on 4317 when free, else pick others (`scripts/dev-ports.mjs`): read the URLs they print.
 - Tests that need the native panel answer Tauri's IPC (`mockIPC` for `plugin:dialog|open`) rather than mocking `choose-folder`: the test setup imports the app, so a module mock registers after the real module loaded.
-- The e2e specs are a small set of core flows, listed with what each proves in `e2e/AGENTS.md`. Read it before adding or changing a spec: a page, a layout or a scheme is not a flow.
-- The UI names no harness in a comparison (`10db/no-harness-branch` rejects `=== 'claude'` and `'codex'`, as `vite.config.ts` rejects `Provider` imports): a label is `HARNESS_LABEL[harness]`, anything else is an exhaustive table or switch keyed by harness or account kind, or a field the daemon's DTO carries (`signInOpens`).
+- Harness comparisons: as in `apps/daemon/AGENTS.md`; a label is `HARNESS_LABEL[harness]`.

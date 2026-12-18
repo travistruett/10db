@@ -3,13 +3,14 @@
 - **Date:** 2026-11-13
 - **Amends:** decisions/2026-11-06-ci-splits-the-gate-into-required-jobs.md (`gate-e2e` becomes `gate-e2e-1` and
   `gate-e2e-2`)
+- **Amended by:** `decisions/2026-12-14-e2e-jobs-run-two-file-groups.md`, for how the two jobs split the files
 
 ## Decision
 
 CI's `gate-e2e` job is a matrix of two shards, `gate-e2e-1` and `gate-e2e-2`, each a required check in
 `.github/rulesets/main-protection.json`. Each runs `scripts/gate.sh` with `GATE_STEPS=e2e` and
 `GATE_E2E_ARGS=--shard=<n>/2`, which the gate hands to `playwright test`, so each shard starts its own daemon and
-Vite server with a fresh data dir. Playwright still runs one worker per shard, and files in name order.
+Vite server with a fresh data dir. Playwright runs two workers per shard (`E2E_WORKERS`), and files in name order.
 `first-run.spec.ts` needs a daemon with no project and is the first file by name, so it runs first in shard 1;
 every other spec adds its own project. A local `make gate` runs every spec in one run, as before.
 

@@ -2,6 +2,7 @@ import {
   BatchFailure,
   BatchState,
   BuilderOwns,
+  CARD_NO_PUSH,
   CardDecider,
   clipText,
   type CardBrief,
@@ -60,6 +61,19 @@ import {
 } from '../inbox';
 import { INSTALL_SUMMARY, type DependencyRefresh } from './worktree-dependencies';
 
+/** The lines of command output a card quotes; the log it names holds the rest. */
+const CARD_OUTPUT_LINES = 5;
+
+/** The last `count` non-empty lines of `text`, trailing spaces dropped. */
+function lastLines(text: string, count: number): string {
+  return text
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== '')
+    .slice(-count)
+    .join('\n');
+}
+
 /** A notice a delivery step posts; the project is the caller's, passed beside it. */
 export type DeliveryNotice = Omit<NoticeInput, 'projectId'>;
 
@@ -94,6 +108,12 @@ export interface Card {
 export type CardText = Pick<Card, 'title' | 'body' | 'foldKey' | 'detail'> & {
   /** Set when time or 10db can clear the cause (a busy folder, a network read, an interrupted start). */
   readonly clearsItself?: true;
+  /**
+   * Set with `clearsItself` when the cause closes the card as soon as it is gone and nothing the
+   * builder could answer speeds that up (a prerequisite that has not started): the status never
+   * becomes the builder's ask, however long it stands.
+   */
+  readonly neverAsks?: true;
   /**
    * Set when the cause is in the named tasks alone (their dependencies, the branch they land in), so
    * another task of the project would start; `forTasks` keeps it in `START_REFUSED_OF_THESE_TASKS`.
@@ -185,6 +205,9 @@ export type WorktreeOffer =
       /** The base branch to switch to when the place is gone. */
       readonly base?: string;
     };
+
+/** The detail of a card the Inbox lists but never pushes a notification for. */
+const NO_PUSH: Record<string, Json> = { [CARD_NO_PUSH]: true };
 
 /** The options and detail a card carries to offer `offer`; `detail` adds to the card's own. */
 export function worktreeOffer(
@@ -430,6 +453,7 @@ export const startCards = {
     title: 'Not started: tasks depend on unfinished work',
     body: `${blocked.map((b) => `- ${b.task.title} needs ${b.deps.map((d) => d.title).join(', ')}`).join('\n')}\n\nStart them together, or finish those tasks first.`,
     clearsItself: true,
+    neverAsks: true,
     ofTheseTasks: true,
   }),
   /** `where` and `depWhere` are the placements in words ("Your folder", "a separate copy"). */
@@ -490,7 +514,7 @@ export const worktreeCards = {
     failure: Extract<DependencyRefresh, { readonly kind: 'failed' }>,
   ): CardText => ({
     title: `${NOT_STARTED}: 10db couldn't install the dependencies for "${batch.title}"`,
-    body: `${failure.timedOut ? 'The install timed out.' : `The install exited with ${String(failure.exitCode)}.`} Its output ended:\n\n${failure.tail.trim()}\n\nA new worktree's node_modules is copied from the checkout, which can hold older packages than the branch's lockfile names, so 10db runs ${INSTALL_SUMMARY} in the worktree under the gate's sandbox. The sandbox reaches only the hosts the project allows: if the output shows a blocked connection (a 403 or a tunnel error from the proxy), allow the package registry's host in the project's network settings. Full log: ${failure.logPath}. The worktree was removed. Fix the cause, then try again.`,
+    body: `${failure.timedOut ? 'The install timed out.' : `The install exited with ${String(failure.exitCode)}.`} Its output ended:\n\n${lastLines(failure.tail, CARD_OUTPUT_LINES)}\n\n10db runs ${INSTALL_SUMMARY} in the gate's sandbox, which reaches only the hosts the project allows: for a blocked connection (a 403 or a tunnel error), allow the package registry's host in the project's network settings. Full log: ${failure.logPath}. The worktree was removed. Fix the cause, then try again.`,
   }),
   missing: (batch: BatchDto, path: string, outcome: 'waits' | 'failed'): Card => {
     const branch = batch.branch ?? '(not cut)';
@@ -591,7 +615,7 @@ export const worktreeCards = {
         : `it holds uncommitted changes:\n${listPaths(paths)}${alsoIgnored(ignored)}`
     }\n\n10db never throws away uncommitted work. Copy what you need, then answer Remove worktree, or remove it yourself with ${worktreeRemovalCommand(main, path)}.`,
     foldKey: keptWorktreeKey.orphanChanges(path),
-    ...worktreeOffer({ kind: 'orphan', path }),
+    ...worktreeOffer({ kind: 'orphan', path }, NO_PUSH),
   }),
   /** `main` is the project's main checkout, where the removal command runs. */
   orphanIgnored: (main: string, path: string, paths: readonly string[]): Card => ({
@@ -602,7 +626,7 @@ export const worktreeCards = {
     title: `10db kept ${path}: it holds git-ignored files`,
     body: `Nothing uses this worktree any more, but it holds git-ignored files 10db didn't put there, such as a hand-made .env:\n${listPaths(paths)}\n\nCopy what you need, then answer Remove worktree, or remove it yourself with ${worktreeRemovalCommand(main, path)}.`,
     foldKey: keptWorktreeKey.orphanIgnored(path),
-    ...worktreeOffer({ kind: 'orphan', path }),
+    ...worktreeOffer({ kind: 'orphan', path }, NO_PUSH),
   }),
   leftBehind: (batch: BatchDto, path: string): Card => ({
     tier: CardTier.Ask,
@@ -788,7 +812,7 @@ export function forTasks(
 ): Card {
   const ids = [...taskIds];
   const these = ids.length > 1 ? 'these tasks' : 'this task';
-  const { clearsItself, ofTheseTasks, ...text } = card;
+  const { clearsItself, neverAsks, ofTheseTasks, ...text } = card;
   const refused: Card = {
     ...text,
     foldKey: card.foldKey ?? `start-refused:${[...ids].sort().join(',')}:${card.title}`,
@@ -821,22 +845,25 @@ export function forTasks(
   };
   // The builder pressed Start, so a refusal only they can fix reaches them at once; one that time or
   // 10db can clear is a status first.
-  return clearsItself === true ? deferredAsk(refused) : refused;
+  return clearsItself === true ? deferredAsk(refused, neverAsks !== true) : refused;
 }
 
 /**
- * A card the builder only needs to answer if its cause stands: a status in Activity now, and the same
- * card as the builder's ask, with its answers, once it has stood for `STATUS_ESCALATES_AFTER_MS`. A card
- * that is not a builder's, or has no answers to offer, is returned as it was.
+ * A card the builder only needs to answer if its cause stands: a status in Activity now, and, when
+ * `escalates`, the same card as the builder's ask, with its answers, once it has stood for
+ * `STATUS_ESCALATES_AFTER_MS`. A card that is not a builder's, or has no answers to offer, is returned as
+ * it was.
  */
-function deferredAsk(card: Card): Card {
+function deferredAsk(card: Card, escalates: boolean): Card {
   if (card.decision.decider !== CardDecider.Builder || !card.options?.length) return card;
   const { options, ...rest } = card;
   return {
     ...rest,
     tier: CardTier.Status,
     decision: decidedByRule(),
-    escalation: { afterMs: STATUS_ESCALATES_AFTER_MS, owns: card.decision.owns, options },
+    ...(escalates
+      ? { escalation: { afterMs: STATUS_ESCALATES_AFTER_MS, owns: card.decision.owns, options } }
+      : {}),
   };
 }
 
@@ -1125,7 +1152,7 @@ export const shipCards = {
     const what =
       steps.length > 0
         ? stepsText(steps)
-        : `The ${check} failed (exit ${String(gate.exitCode)}) and 10db couldn't read which tests.\n\nLast output:\n${gateTailLines(gate.tail.slice(-GATE_TAIL_CHARS))}\n\nFull log: ${gate.logPath}`;
+        : `The ${check} failed (exit ${String(gate.exitCode)}) and 10db couldn't read which tests.\n\nLast output:\n${lastLines(gateTailLines(gate.tail.slice(-GATE_TAIL_CHARS)), CARD_OUTPUT_LINES)}\n\nFull log: ${gate.logPath}`;
     return {
       failure: BatchFailure.GateFailed,
       card: shipCard(batch, {
@@ -1531,12 +1558,20 @@ export function localBaseRedCard(input: {
 
 const fixesOf = (n: number): string => `${String(n)} ${n === 1 ? 'fix' : 'fixes'}`;
 
-/** What a stop card says of why 10db stopped fixing; `note` is the cut's reason for `no_cut`. */
-const CI_STOP_REASON: Record<CiStopped, (fixes: number, note: string | null) => string> = {
+/**
+ * What a stop card says of why 10db stopped fixing; `note` is the cut's reason for `no_cut`, and
+ * `base` the base branch's name once 10db had merged it into the branch for the checks to run again.
+ */
+const CI_STOP_REASON: Record<
+  CiStopped,
+  (fixes: number, note: string | null, base: string | null) => string
+> = {
   limit: (fixes) =>
     `10db tried ${fixesOf(fixes)} on this pull request. Automatic fixes are paused while the checks still fail.`,
-  no_change: (fixes) =>
-    `The last fix changed nothing, so the cause may not be in the code (a flaky check, or the base branch). 10db ran ${fixesOf(fixes)} and starts no more.`,
+  no_change: (fixes, _note, base) =>
+    base === null
+      ? `The last fix changed nothing, so the cause may not be in the code (a flaky check, or the base branch). 10db ran ${fixesOf(fixes)} and starts no more.`
+      : `The last fix changed nothing, so 10db merged ${base} into the branch for the checks to run again, and they still fail: the cause is not an old copy of ${base}. 10db ran ${fixesOf(fixes)} and starts no more.`,
   no_log: (fixes) =>
     `10db could not read a log for the failing check (it is not a GitHub Actions job, or GitHub no longer keeps its log), so it started ${fixes === 0 ? 'no fix' : 'no more fixes'}.`,
   no_cut: (fixes, note) =>
@@ -1578,9 +1613,15 @@ const catchUpEscalation: StatusEscalation = {
   detail: { [GH_CHECK_DETAIL]: true },
 };
 
+/**
+ * How long an outage of GitHub or of the network stands as a status before it asks the builder: gh
+ * retries every round, so a short one clears itself and only a long one is worth their look.
+ */
+export const GH_OUTAGE_ESCALATES_AFTER_MS = 24 * 60 * 60_000;
+
 /** The answer a gh card that waited too long offers. */
 const ghEscalation: StatusEscalation = {
-  afterMs: STATUS_ESCALATES_AFTER_MS,
+  afterMs: GH_OUTAGE_ESCALATES_AFTER_MS,
   owns: BuilderOwns.YourHands,
   options: [
     {
@@ -1590,6 +1631,55 @@ const ghEscalation: StatusEscalation = {
   ],
   detail: { [GH_CHECK_DETAIL]: true },
 };
+
+/** GitHub's words when a limit is spent: a 403 that is no refusal of the account. */
+const GH_RATE_LIMITED = /rate limit|abuse/i;
+
+/**
+ * Whether gh fails because only the builder can fix it: signed out, not installed, or refused (a 403
+ * that is not a spent rate limit). A network error, a timeout or a 5xx clears itself, and 10db retries.
+ */
+export function ghNeedsBuilder(error: unknown): boolean {
+  if (!(error instanceof GhError)) return false;
+  switch (error.kind) {
+    case 'signed_out':
+    case 'not_installed':
+      return true;
+    case 'failed':
+      return /HTTP 40[13]\b/.test(error.message) && !GH_RATE_LIMITED.test(error.message);
+    case 'timeout':
+    case 'aborted':
+    case 'unreachable':
+      return false;
+  }
+}
+
+/** The gh card as the builder's ask: raised at once, withdrawn when gh works again. */
+function ghAsk(title: string, body: string): Card {
+  return {
+    tier: CardTier.Ask,
+    urgency: Urgency.Normal,
+    closesWhen: { by: 'withdrawn', when: 'gh works again (pr-watch)' },
+    decision: decidedByBuilder(BuilderOwns.YourHands),
+    brief: {
+      happened:
+        'gh cannot read your pull requests: it is signed out, missing or refused by GitHub.',
+      yours: 'Only you can sign gh in or install it; 10db cannot do that for you.',
+      did: [
+        'Marked the status of shipped pull requests as unknown.',
+        'Keeps checking every round and closes this card by itself when gh works.',
+      ],
+      ifLeft:
+        "The status of shipped pull requests stays unknown here, so a merged or failing one isn't noticed.",
+    },
+    foldKey: prCardKey.ghUnavailable,
+    refresh: true,
+    title,
+    body: `${body} Until then the status of shipped pull requests stays unknown here. Nothing else is affected, and 10db keeps checking until gh works.`,
+    options: ghEscalation.options,
+    detail: { ...OPEN_GITHUB_CARD, ...ghEscalation.detail },
+  };
+}
 
 /** What the pull request watch tells the builder about a shipped pull request. */
 export const prCards = {
@@ -1696,6 +1786,7 @@ export const prCards = {
     failing: readonly RequiredCheckJobDto[],
     fixes: number,
     note: string | null = null,
+    baseBrought = false,
   ): Card => {
     const prUrl = root.prUrl ?? '(no pull request)';
     const link = failing[0]?.link ?? prUrl;
@@ -1712,7 +1803,7 @@ export const prCards = {
       body: [
         link,
         `Failing:\n${failing.map((c) => `- ${c.name}${c.link ? `: ${c.link}` : ' (no link)'}`).join('\n')}`,
-        CI_STOP_REASON[reason](fixes, note),
+        CI_STOP_REASON[reason](fixes, note, baseBrought ? root.baseBranch : null),
         `Pull request: ${prUrl}`,
         `${rerun ? 'Try Again reruns the failed jobs on GitHub. ' : ''}Or push a commit to ${root.branch ?? 'the branch'}. The task is Blocked on the Board until the required checks pass or start again, or the pull request merges or closes; 10db then closes this card.`,
       ].join('\n\n'),
@@ -1740,9 +1831,11 @@ export const prCards = {
     reason: CiStopped,
     failing: readonly RequiredCheckJobDto[],
     fixes: number,
+    baseBrought = false,
   ): Card => {
     const prUrl = root.prUrl ?? '(no pull request)';
     const link = failing[0]?.link ?? prUrl;
+    const why = CI_STOP_REASON[reason](fixes, null, baseBrought ? root.baseBranch : null);
     // A required job may only summarize a workflow. Show its failed siblings, but never
     // count them as required or let the report change which checks the watcher repairs.
     const runs = new Set(failing.flatMap((job) => (job.runId === null ? [] : [job.runId])));
@@ -1771,7 +1864,7 @@ export const prCards = {
       brief: {
         ...fields.brief,
         happened: clipText(title, 200),
-        did: [CI_STOP_REASON[reason](fixes, null)],
+        did: [why],
         yours: 'Add a note for the next fix, let 10db try again, or close the pull request.',
         ifLeft:
           'The pull request stays open. This card clears if the checks pass or the pull request closes.',
@@ -1780,7 +1873,7 @@ export const prCards = {
       body: [
         ...siblings.map((c) => `- ${c.name} failed in the same workflow · ${c.url ?? prUrl}`),
         ...failing.map((c) => `- Required check ${c.name} failed · ${c.link ?? prUrl}`),
-        CI_STOP_REASON[reason](fixes, null),
+        why,
         `Pull request · ${prUrl}`,
       ].join('\n\n'),
       foldKey: prCardKey.ciStopped(root.id),
@@ -2009,36 +2102,31 @@ export const prCards = {
       [GH_CHECK_DETAIL]: true,
     },
   }),
-  /** The gh card without its detail: what an open one is rewritten with when gh fails another way. */
+  /**
+   * The gh card without its detail: what an open one is rewritten with when gh fails another way. Only
+   * the builder can fix gh when it is signed out, refused or missing, so those ask at once; a network
+   * error or a GitHub 5xx is a status that 10db keeps retrying (`ghNeedsBuilder`).
+   */
   ghUnavailableText: (error: unknown): Card => {
-    const kind = error instanceof GhError ? error.kind : null;
     const until =
-      'Until then the status of shipped pull requests stays unknown here. Nothing else is affected, and 10db keeps checking until gh works. If it is still down in half an hour this card asks you to check again.';
+      'Until then the status of shipped pull requests stays unknown here. Nothing else is affected, and 10db keeps checking until gh works. If it is still down in a day this card asks you to check again.';
     const foldKey = prCardKey.ghUnavailable;
+    const kind = error instanceof GhError ? error.kind : null;
     if (kind === 'signed_out')
-      return {
-        tier: CardTier.Status,
-        urgency: Urgency.Normal,
-        closesWhen: { by: 'withdrawn', when: 'gh works again (pr-watch)' },
-        decision: decidedByRule(),
-        foldKey,
-        escalation: ghEscalation,
-        title: 'Pull request status unknown: gh is signed out',
-        body: `10db reads your pull requests' checks and merge state with gh. ${SIGN_IN_IN_SETTINGS} ${until}`,
-        detail: OPEN_GITHUB_CARD,
-      };
+      return ghAsk(
+        'Pull request status unknown: gh is signed out',
+        `10db reads your pull requests' checks and merge state with gh. ${SIGN_IN_IN_SETTINGS}`,
+      );
     if (kind === 'not_installed')
-      return {
-        tier: CardTier.Status,
-        urgency: Urgency.Normal,
-        closesWhen: { by: 'withdrawn', when: 'gh works again (pr-watch)' },
-        decision: decidedByRule(),
-        foldKey,
-        escalation: ghEscalation,
-        title: 'Pull request status unknown: gh is not installed',
-        body: `10db reads your pull requests' checks and merge state with gh. Install the GitHub CLI (brew install gh). ${SIGN_IN_IN_SETTINGS} ${until}`,
-        detail: OPEN_GITHUB_CARD,
-      };
+      return ghAsk(
+        'Pull request status unknown: gh is not installed',
+        `10db reads your pull requests' checks and merge state with gh. Install the GitHub CLI (brew install gh). ${SIGN_IN_IN_SETTINGS}`,
+      );
+    if (ghNeedsBuilder(error))
+      return ghAsk(
+        'Pull request status unknown: GitHub refused gh',
+        `10db reads your pull requests' checks and merge state with gh, and GitHub refused it: ${detailOf(error)}\n\n${SIGN_IN_IN_SETTINGS} Check that the account gh uses can read the repository.`,
+      );
     return {
       tier: CardTier.Status,
       urgency: Urgency.Normal,

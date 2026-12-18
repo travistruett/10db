@@ -5,6 +5,7 @@ import {
   type InboxOption,
   type JudgeCallId,
 } from '@10db/contracts';
+import { askedQuestionOf } from '@10db/db';
 import type { Judge } from '../judge';
 import type { Logger } from '../log';
 import { stakeholderOptions } from './compose';
@@ -96,7 +97,7 @@ export async function classifyReply(
     const answer = await deps.judge.choose({
       decision: JudgeDecision.ReplyKind,
       state: JSON.stringify({
-        question: input.card.title.slice(0, JUDGED_TEXT),
+        question: askedQuestionOf(input.card).slice(0, JUDGED_TEXT),
         options: options.map((o) => o.label.slice(0, JUDGED_TEXT)),
         author: input.author.slice(0, JUDGED_TEXT),
         reply: input.words.slice(0, JUDGED_TEXT),

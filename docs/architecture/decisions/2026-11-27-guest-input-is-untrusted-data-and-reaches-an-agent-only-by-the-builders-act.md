@@ -2,10 +2,12 @@
 
 - **Date:** 2026-11-27
 - **Amends:** `decisions/2026-11-25-a-preview-window-reaches-10db-only-through-five-checked-commands.md`
+- **Amended by:** `decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`, for how a note reaches the daemon (the router's mailbox, not an outbox)
+- **Amended by:** `decisions/2026-11-28-a-reviewers-notes-may-reach-an-agent-when-triage-is-on-and-nothing-reviewer-driven-goes-live-without-publish.md`, for a model reading notes before the builder acts
 
 ## Decision
 
-Designed, not built. The design is `~/Agents/notes/10db/specs/2026-11-27-10db-review-links-design.md` (§3.3, §5.3,
+Built. The design is `~/Agents/notes/10db/specs/2026-11-27-10db-review-links-design.md` (§3.3, §5.3,
 §5.7, §7).
 
 - A guest sends text only (notes, picks, a user agent), at most about 64 KB a Send, and it is data. The guest

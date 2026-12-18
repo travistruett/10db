@@ -68,6 +68,8 @@ interface Row {
   readonly fixes?: readonly BatchDto[];
   readonly head?: string | null;
   readonly ignoreFixesBefore?: string;
+  /** The head 10db asked the base to be merged into the branch at. */
+  readonly baseBroughtFrom?: string;
 }
 
 const decide = (row: Row) =>
@@ -77,6 +79,7 @@ const decide = (row: Row) =>
     row.fixes ?? [],
     row.head === undefined ? HEAD : row.head,
     row.ignoreFixesBefore ?? null,
+    row.baseBroughtFrom ?? null,
   );
 
 const RUNNING_FIX_STATES = ['CUTTING', 'OPEN', 'SHIPPING', 'FAILED'] as const;
@@ -123,12 +126,23 @@ describe('ciFailureAction', () => {
   it('stops with its reason: no change, the limit, no log, or an earlier stop', () => {
     expect(maxCiFixes).toBe(2);
     const rows: (Row & { reason: string })[] = [
-      { name: 'a closed fix for this head', fixes: [fixOf(HEAD, 'CLOSED')], reason: 'no_change' },
-      { name: 'a shipped fix for this head', fixes: [fixOf(HEAD, 'SHIPPED')], reason: 'no_change' },
+      {
+        name: 'a closed fix for this head, the base already asked for at it',
+        fixes: [fixOf(HEAD, 'CLOSED')],
+        baseBroughtFrom: HEAD,
+        reason: 'no_change',
+      },
+      {
+        name: 'a shipped fix for this head, the base already asked for at it',
+        fixes: [fixOf(HEAD, 'SHIPPED')],
+        baseBroughtFrom: HEAD,
+        reason: 'no_change',
+      },
       {
         name: 'a fix for this head since more attempts',
         fixes: [fixOf(HEAD, 'CLOSED', SINCE)],
         ignoreFixesBefore: MORE_AT,
+        baseBroughtFrom: HEAD,
         reason: 'no_change',
       },
       {
@@ -147,5 +161,21 @@ describe('ciFailureAction', () => {
     for (const row of rows) {
       expect.soft(decide(row), row.name).toEqual({ kind: 'stop', reason: row.reason });
     }
+  });
+
+  it('brings the base in once after a fix that changed nothing, and stops if the checks still fail', () => {
+    const made = [fixOf(HEAD, 'CLOSED')];
+    // The failure may be a merge of the base that has moved on: bring it in, whatever else failed.
+    expect(decide({ name: 'first', fixes: made })).toEqual({ kind: 'bring_base' });
+    // The merge's head fails too: the cause is not the base, whatever fixes were made.
+    expect(decide({ name: 'after', fixes: made, head: OTHER, baseBroughtFrom: HEAD })).toEqual({
+      kind: 'stop',
+      reason: 'no_change',
+      baseBrought: true,
+    });
+    // A fix still running waits, and a head no fix was made for is fixed, before any of this.
+    expect(
+      decide({ name: 'running', fixes: [fixOf(HEAD, 'OPEN')], baseBroughtFrom: HEAD }),
+    ).toEqual({ kind: 'wait' });
   });
 });

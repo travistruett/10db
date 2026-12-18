@@ -713,7 +713,7 @@ describe('the new-machine setup checklist', () => {
       'make setup',
       'INSTALL_RUST=yes|no',
       'mise install && lefthook install && pnpm install',
-      'v26.11.1',
+      'node --version',
       'GATE PASS',
       'pnpm dev',
       'http://localhost:1420',

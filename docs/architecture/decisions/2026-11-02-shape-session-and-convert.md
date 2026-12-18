@@ -2,6 +2,10 @@
 
 - **Date:** 2026-11-02
 - **Amends:** `decisions/2026-11-02-shape-is-an-sdk-session-in-10dbs-own-ui.md` (how the session and Convert are built in slice 1)
+- **Amended by:** `decisions/2026-11-02-landings-share-a-batch.md`, for how Convert writes landings
+- **Amended by:** `decisions/2026-11-03-convert-writes-principles-confirmed-and-stores-questions-under-their-goal-or-task.md`, for principles and questions
+- **Amended by:** `decisions/2026-11-05-plan-runs-commands-and-project-tools-through-the-lane-broker.md`, for the session's commands and project tools
+- **Amended by:** `decisions/2026-11-19-plan-becomes-part-of-sessions.md`, for the session's profile and the Propose press
 
 ## Decision
 

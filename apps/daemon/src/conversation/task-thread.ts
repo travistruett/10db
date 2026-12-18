@@ -57,7 +57,11 @@ export interface TaskThread {
    */
   postTaskMessage(
     taskId: TaskId,
-    input: { readonly text: string; readonly pictures: readonly PastedFile[] },
+    input: {
+      readonly text: string;
+      readonly pictures: readonly PastedFile[];
+      readonly mentions?: readonly string[];
+    },
     opts?: { readonly redo?: boolean; readonly reviewNoteIds?: readonly ReviewNoteId[] },
   ): Promise<TaskMessageDto>;
 }
@@ -135,7 +139,12 @@ export function createTaskThread(deps: {
               latest !== undefined && latest.readyAt !== null && latest.answeredAt === null;
             if (answers) markPassTurnAnswered(ctx, latest.id);
             return {
-              message: insertBuilderMessage(ctx, taskId, { body, files, reviewNoteIds }),
+              message: insertBuilderMessage(ctx, taskId, {
+                body,
+                files,
+                mentions: input.mentions ?? [],
+                reviewNoteIds,
+              }),
               answered: answers ? latest.id : null,
             };
           }),

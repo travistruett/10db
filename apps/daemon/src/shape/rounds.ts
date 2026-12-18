@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   ConflictError,
   InvalidError,
+  processOnlyProblem,
   ShapeProposalBody,
   ShapeProposalState,
   ShapeState,
@@ -222,6 +223,18 @@ function parsedBody(kind: ShapeProposalKind, body: unknown): Record<string, unkn
 const sourcesOf = (body: Record<string, unknown>): ConversationItemId[] =>
   Array.isArray(body['sourceMessageIds']) ? (body['sourceMessageIds'] as ConversationItemId[]) : [];
 
+/** An error for each task of a unit whose criteria hold one that only names a process. */
+function processCriteria(unit: Unit): string[] {
+  const { tasks } = unit.body;
+  const of = unit.kind === 'goal' && Array.isArray(tasks) ? tasks.map(asRecord) : [unit.body];
+  return of.flatMap((body) => {
+    const criteria = unit.kind === 'change_task' ? body['acceptanceCriteria'] : body['criteria'];
+    const problem = processOnlyProblem(Array.isArray(criteria) ? criteria.map(String) : []);
+    const key = typeof body['key'] === 'string' ? body['key'] : unit.key;
+    return problem === null ? [] : [`${key}, criteria: ${problem}`];
+  });
+}
+
 /**
  * One round: merge the draft with what is pinned and stored, validate the result, and either answer
  * every error (writing nothing) or write it. Converted rows never change; a dropped key is refused,
@@ -287,6 +300,8 @@ export function reconcileDraft(
         ? { body: unit.body, keptTasks: [] }
         : withPins(unit.body, asRecord(stored.body), stored.pinned);
     keptTasks.push(...pinnedBody.keptTasks.map((task) => `${unit.key}.tasks.${task}`));
+    // The draft's own words are checked, not the merged ones: a pinned row may hold an older criterion.
+    errors.push(...processCriteria(unit));
     merged.push({ ...unit, body: withStoredSources(pinnedBody.body, stored) });
   }
 

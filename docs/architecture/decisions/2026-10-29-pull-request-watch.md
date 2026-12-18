@@ -1,6 +1,7 @@
 # 10db watches each shipped pull request's checks and merge
 
 - **Date:** 2026-10-29
+- **Amended by:** `decisions/2026-12-04-github-reads-are-batched-conditional-and-paced.md`, for how it reads
 
 ## Decision
 
@@ -97,10 +98,10 @@ _Built:_ the daemon reads every shipped batch's pull request and keeps what it r
   the event log every 2 minutes. The desktop sees the new `checkedAt` with the next change or on its next
   fetch.
 
-_Designed, not built:_ shipping waits for CI, and gates run as pre-checks; the decision "CI decides"
+_Built:_ shipping waits for CI, and gates run as pre-checks; the decision "CI decides"
 (`decisions/2026-10-29-sandbox-is-the-boundary.md`) says work is done when CI is green and the pull request
 merges, and this decision only records and shows that state. The Board and Factory badges that use `pr`, and
-reopening tasks when a pull request closes, are follow-ups.
+reopening tasks when a pull request closes, are built (`decisions/2026-10-30-done-means-merged.md`).
 
 ## Why
 

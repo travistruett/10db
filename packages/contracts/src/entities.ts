@@ -12,6 +12,7 @@ import { AppUrl } from './app-url';
 import { ProjectRepoFileDto } from './project-file';
 import { AuthoringPrompt, HoldCause } from './assumptions';
 import { CriterionMark } from './criterion-marks';
+import { processOnlyProblem, refuseProcessOnly } from './criterion-class';
 import { AUTO_CEILING_DEFAULTS, AUTO_START_PER_DAY_DEFAULT } from './auto-ceiling';
 import { ModelSetting } from './catalogue';
 import { BranchName, PrTitlePrefix } from './git-names';
@@ -1185,9 +1186,13 @@ export type TaskConfig = z.output<typeof TaskInput>;
 /**
  * What a create request carries: a `TaskInput` whose areas may be left out or empty. The daemon fills
  * them (the judge's pick, else the project's catch-all) before the task is stored, so a stored task
- * always has at least one.
+ * always has at least one. A criterion that only names a process is refused here and not in `TaskInput`,
+ * which the store also parses copies of older tasks with.
  */
-export const NewTaskInput = TaskInput.extend({ areas: z.array(Name).default(() => []) });
+export const NewTaskInput = TaskInput.extend({
+  acceptanceCriteria: refuseProcessOnly(TaskInput.shape.acceptanceCriteria),
+  areas: z.array(Name).default(() => []),
+});
 export type NewTaskInput = z.input<typeof NewTaskInput>;
 
 /** Why Auto-start passes over a task linked to a Linear issue, by 10db's last read of that issue. */
@@ -1368,6 +1373,16 @@ export const TaskPatch = TaskPatchFields.extend({
     error: 'Change at least one field',
   });
 export type TaskPatch = z.infer<typeof TaskPatch>;
+
+/**
+ * A patch an agent writes (the 10db-task CLI, the builder's `edit_task`): a criterion that only names a process is
+ * refused. `TaskPatch` takes one, because an Undo and the task drawer send a task's stored criteria back.
+ */
+export const AuthoredTaskPatch = TaskPatch.superRefine((patch, ctx) => {
+  const problem = processOnlyProblem(patch.acceptanceCriteria ?? []);
+  if (problem !== null)
+    ctx.addIssue({ code: 'custom', path: ['acceptanceCriteria'], message: problem });
+});
 
 /** What the runner does the next time the workstream gets a lane. */
 export const NextAction = z.discriminatedUnion('kind', [
@@ -1601,6 +1616,38 @@ export type InboxOption = z.infer<typeof InboxOption>;
 export function clipText(text: string, room: number): string {
   if (text.length <= room) return text;
   return `${text.slice(0, Math.max(0, room - 1)).trimEnd()}…`;
+}
+
+/** The longest title a lane's question card shows. */
+export const CARD_TITLE_MAX = 80;
+
+/** The longest topic label a lane names for its question. */
+export const QUESTION_TOPIC_MAX = 40;
+
+/** A stored card body is cut here, ending in `CARD_BODY_CUT_NOTE`. */
+export const CARD_BODY_MAX = 1200;
+export const CARD_BODY_CUT_NOTE = '… more on the task';
+
+/** "<topic>: <first sentence of text>", cut to `CARD_TITLE_MAX` characters. */
+export function cardTitleFor(topic: string, text: string): string {
+  const flat = text.trim().replace(/\s+/g, ' ');
+  const end = flat.search(/[.?!](?:\s|$)/);
+  const sentence = end === -1 ? flat : flat.slice(0, end + 1);
+  return clipText(`${topic}: ${sentence}`, CARD_TITLE_MAX);
+}
+
+/**
+ * `body` cut to at most `CARD_BODY_MAX` characters, at a line or word boundary, ending in
+ * `CARD_BODY_CUT_NOTE` when it was cut. `opening` is the text the body starts with that is never cut: one
+ * longer than the ceiling stays whole, and only what follows it goes.
+ */
+export function capCardBody(body: string, opening = ''): string {
+  if (body.length <= CARD_BODY_MAX || body === opening) return body;
+  const room = CARD_BODY_MAX - CARD_BODY_CUT_NOTE.length;
+  if (opening.length >= room) return `${opening}\n${CARD_BODY_CUT_NOTE}`;
+  const head = body.slice(0, room);
+  const boundary = Math.max(head.lastIndexOf('\n'), head.lastIndexOf(' '));
+  return `${(boundary > room / 2 ? head.slice(0, boundary) : head).trimEnd()}${CARD_BODY_CUT_NOTE}`;
 }
 
 /** Recording an answer as a decision at a target; an area scope names its area, any other scope none. */

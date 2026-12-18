@@ -2,7 +2,10 @@ import type { InboxItemId } from '@10db/contracts';
 import {
   ASSUMED_OPTION_DETAIL,
   AreaRole,
+  CARD_TITLE_MAX,
+  cardTitleFor,
   CardDecider,
+  clipText,
   CheckpointKind,
   ClaimKind,
   currentStep,
@@ -907,10 +910,12 @@ export function createToolHandlers(
         workstreamId,
         sessionId,
         kind: 'question',
-        title: input.question,
+        // The title is the topic and the first sentence; the whole question opens the body.
+        title: cardTitleFor(input.topic, input.question),
+        question: input.question,
         options,
         category: input.category,
-        ...(input.topic === undefined ? {} : { topic: input.topic }),
+        topic: input.topic,
         urgency: input.urgency,
         detail: null,
       } as const;
@@ -938,7 +943,7 @@ export function createToolHandlers(
           taskId: away.taskId,
           workstreamId,
           category: input.category,
-          topic: input.topic ?? null,
+          topic: input.topic,
           question: input.question,
           options: options.map((option) => option.label),
           assumed: taken,
@@ -953,7 +958,7 @@ export function createToolHandlers(
             sessionId,
             category: input.category,
             title: input.question,
-            topic: input.topic ?? null,
+            topic: input.topic,
             options,
             urgency: input.urgency,
             context: consequences.filter((line) => line !== undefined),
@@ -1013,7 +1018,12 @@ export function createToolHandlers(
           };
           const raised = deps.inbox.raiseQuestion(ctx, {
             ...card,
+            title:
+              taken === null
+                ? card.title
+                : clipText(`Went ahead: ${taken} · ${card.title}`, CARD_TITLE_MAX),
             body: [
+              input.question,
               ...consequences,
               ...(spec === null
                 ? []
@@ -1069,7 +1079,7 @@ export function createToolHandlers(
       const signal = deps.sessionSignal(sessionId) ?? new AbortController().signal;
       const { item, answer } = deps.inbox.ask({
         ...card,
-        body: consequences.join('\n'),
+        body: [input.question, ...consequences].join('\n'),
         recommendation: input.recommendation ?? null,
         signal,
       });

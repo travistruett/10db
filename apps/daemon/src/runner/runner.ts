@@ -354,6 +354,7 @@ import {
   judgeGateFailure,
   recordBaseVerdict,
   syncBaseRedCards,
+  secondReviewDueFor,
   secondReviewRequested,
   shipAnywayOffered,
   diffOfRanges,
@@ -992,6 +993,12 @@ export interface Runner {
   ): Promise<StallRestartResult>;
   /** Whether a `restartStalled` call for the run has not returned. */
   isRestarting(id: WorkstreamId): boolean;
+  /**
+   * Raises the failed card of a run a reviewer rejected at its round limit, which the failing write held back
+   * for a second review that then could not start. The card does not offer Ship anyway. A run in any other
+   * state or failure raises nothing.
+   */
+  raiseRejectedCard(id: WorkstreamId): void;
   /**
    * Reads the acceptance of a loop run that landed with no usable read, from its own commits (the base to the
    * newest commit its evidence names, never the lane branch, which may be gone). `read`: a new Acceptance row was
@@ -2086,7 +2093,30 @@ export function createRunner(opts: RunnerOptions): Runner {
     outOfMoves = false,
     told?: FailureWords,
     stopped: Pick<Failure, 'askedByJudge' | 'timedOutOnly' | 'failedChecks'> = {},
+    secondReviewNeverRan = false,
   ): void {
+    // A rejection that 10db's second review is about to look at again raises no card: the review would close
+    // it at once and a second rejection would raise it again. One notice says why, and the card comes only
+    // once that review has rejected the work or could not start (`raiseRejectedCard`).
+    if (
+      kind === WorkstreamFailure.RejectedAtLimit &&
+      !secondReviewNeverRan &&
+      secondReviewDueFor(db, row)
+    ) {
+      const title = getTask(db, row.taskId).title;
+      opts.state.write((ctx) => {
+        postNotice(ctx, {
+          tier: CardTier.Notice,
+          projectId: row.projectId,
+          taskId: row.taskId,
+          key: `second-review:${row.id}`,
+          tone: 'info',
+          line: `Reviewing "${title}" a second time`,
+          body: `${reason}\n\nThe rest of its batch has settled, so 10db is reviewing the work again before it asks you. Your card comes only if that review rejects it too.`,
+        });
+      });
+      return;
+    }
     const askedByJudge = stopped.askedByJudge === true;
     const timedOutOnly = stopped.timedOutOnly === true;
     const step = currentStep(row);
@@ -2112,7 +2142,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       undefined,
       shipAnywayOffered(
         { state: S.Failed, failureKind: kind ?? null },
-        secondReviewRequested(db, row.id),
+        // A review that never ran has not rejected the work again, though its request is on record.
+        secondReviewRequested(db, row.id) && !secondReviewNeverRan,
       ),
       // A run that never sent a prompt has no work to ship, with or without it, and a run 10db's own
       // setup stopped has nothing to ship or send back either: only Retry and Later fit.
@@ -2206,6 +2237,56 @@ export function createRunner(opts: RunnerOptions): Runner {
           : {}),
       });
     });
+  }
+
+  /** What a reviewer's rejection puts on the failed card and in the failure's words. */
+  function rejectionOf(
+    step: WorkstreamStep,
+    result: NonNullable<WorkstreamStep['result']>,
+  ): { review: ReviewCardDetail; words: FailureWords } {
+    const blocking = blockingFindings(result);
+    return {
+      words: reviewWords({
+        role: step.role,
+        findings: blocking.map((f) => ({
+          location: f.location,
+          text: findingBody({ severity: 'BLOCKING', ...f }),
+        })),
+      }),
+      review: {
+        role: step.role,
+        personaName: step.personaName,
+        at: result.at,
+        findings: blocking.map((f) => ({
+          severity: 'BLOCKING',
+          location: f.location,
+          text: f.text,
+        })),
+        structured: blocking,
+        summary: result.summary,
+      },
+    };
+  }
+
+  /**
+   * The failed card of a run a reviewer rejected at its round limit, raised late: its second review could
+   * not start, so nothing has looked at the work again and Ship anyway stays unoffered.
+   */
+  function raiseRejectedCard(id: WorkstreamId): void {
+    const row = getWorkstreamRow(db, id);
+    if (row.state !== S.Failed || row.failureKind !== WorkstreamFailure.RejectedAtLimit) return;
+    const step = currentStep(row);
+    const rejection = step.result ? rejectionOf(step, step.result) : undefined;
+    flagFailed(
+      row,
+      row.failureReason ?? 'A reviewer rejected the work',
+      rejection?.review,
+      row.failureKind,
+      false,
+      rejection?.words,
+      {},
+      true,
+    );
   }
 
   /**
@@ -3635,6 +3716,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           const commits = await ownCommitCount(row);
           // An older row's rejection may carry no parsable finding; it still has the blocker the reviewer wrote.
           const blocking = result ? Math.max(1, blockingFindings(result).length) : 1;
+          const rejection = result ? rejectionOf(step, result) : undefined;
           fail(
             id,
             ctl.fence,
@@ -3650,32 +3732,9 @@ export function createRunner(opts: RunnerOptions): Runner {
                     step.sentBack === 0
                       ? `The ${step.role} step rejected the work with ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'}, and this task allows no fix round`
                       : `The ${step.role} step still reports ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'}, after the work was sent back for changes ${String(step.sentBack)} time${step.sentBack === 1 ? '' : 's'} in this attempt`,
-                  ...(result
-                    ? {
-                        words: reviewWords({
-                          role: step.role,
-                          findings: blockingFindings(result).map((f) => ({
-                            location: f.location,
-                            text: findingBody({ severity: 'BLOCKING', ...f }),
-                          })),
-                        }),
-                      }
-                    : {}),
+                  ...(rejection ? { words: rejection.words } : {}),
                 },
-            result
-              ? {
-                  role: step.role,
-                  personaName: step.personaName,
-                  at: result.at,
-                  findings: blockingFindings(result).map((f) => ({
-                    severity: 'BLOCKING',
-                    location: f.location,
-                    text: f.text,
-                  })),
-                  structured: blockingFindings(result),
-                  summary: result.summary,
-                }
-              : undefined,
+            rejection?.review,
           );
           return 'stop';
         }
@@ -6241,6 +6300,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     // thinking and its calls are the conversation's items, stored by the library as they finish.
     let items: { readonly recorder: ItemRecorder; readonly unserve: () => void } | null = null;
     // A copy's setup session streams into its task's conversation too: the calls it ran are read back from it.
+    // Any other lane records none: its task's conversation, where it has one, holds messages but not what
+    // the lane's sessions said or ran.
     if (pass || setupLane) {
       const conversationId = opts.state.write((ctx) => ensureTaskConversation(ctx, task.id).id);
       const recorder = createItemRecorder({
@@ -8244,6 +8305,25 @@ export function createRunner(opts: RunnerOptions): Runner {
     const heldNote = heldGateLogPath(gateLogDir(opts.dataDir), id, run);
     // The deadline the full command was last started with; the floor until it starts.
     let timeoutMs = opts.limits.gateTimeoutMs;
+    // Set once a timed-out gate's record is written ahead of its slot being freed, so it is written once.
+    let recordedEarly = false;
+    const emitGateFinished = (ctx: WriteContext, ran: GateResult, aborted = ran.aborted): void => {
+      ctx.emit({
+        type: EventType.GateFinished,
+        entityType: 'workstream',
+        entityId: id,
+        data: {
+          run,
+          projectId: project.id,
+          command: gateCommand,
+          exitCode: ran.exitCode,
+          durationMs: ran.durationMs,
+          aborted,
+          timedOut: ran.timedOut,
+          timeoutMs,
+        },
+      });
+    };
     const request: GateRequest = {
       beforeStart: async () => {
         opts.gateWaits?.endGate(id);
@@ -8314,6 +8394,15 @@ export function createRunner(opts: RunnerOptions): Runner {
             data: { run, ...slotFacts },
           });
         });
+      },
+      // A gate that timed out is recorded before its slot is freed: the gate queued behind it reads the
+      // raised deadline as it starts, which is before the record written after the run.
+      onFinished: (ran) => {
+        if (!gateStarted || !ran.timedOut || ran.aborted) return;
+        opts.state.write((ctx) => {
+          emitGateFinished(ctx, ran);
+        });
+        recordedEarly = true;
       },
       onSpawn: (pid) => {
         recording = identify(pid).then((gatePidStart) => {
@@ -8427,6 +8516,8 @@ export function createRunner(opts: RunnerOptions): Runner {
               return Promise.resolve(!gateAbort.signal.aborted);
             },
             onStarted: () => undefined,
+            // The rerun is not the full command: its timeout is not the command's to record.
+            onFinished: () => undefined,
           };
           opts.logger.info(
             { workstreamId: id, command },
@@ -8461,22 +8552,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         gatePidStart: null,
         lastActivityAt: ctx.now,
       });
-      if (gateStarted)
-        ctx.emit({
-          type: EventType.GateFinished,
-          entityType: 'workstream',
-          entityId: id,
-          data: {
-            run,
-            projectId: project.id,
-            command: gateCommand,
-            exitCode: fullRun.exitCode,
-            durationMs: fullRun.durationMs,
-            aborted: result.aborted,
-            timedOut: fullRun.timedOut,
-            timeoutMs,
-          },
-        });
+      if (gateStarted && !recordedEarly) emitGateFinished(ctx, fullRun, result.aborted);
     });
     if (ctl.stopReason === 'cancelled') {
       cancelNow(id, ctl.fence);
@@ -9850,6 +9926,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       return call;
     },
     isRestarting: (id) => restarting.has(id),
+    raiseRejectedCard,
     async rereadAcceptance(id, signal) {
       try {
         return await rereadNow(id, signal);

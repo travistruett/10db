@@ -1,7 +1,5 @@
 # apps/daemon/src/mcp
 
-- CommitRecorded includes the project id so an open Workbench scan can follow that project.
-
 - The lane `commit` tool refuses a secret file (a `.env*` other than a template, or one on or under the
   sandbox's secret list), named or inside a named folder, and writes no object for it: `Git.commit` and
   `commitOnBranch` refuse by default (`git/AGENTS.md`). A run's step end never counts a secret as left
@@ -167,6 +165,10 @@
   judge's `proposal_match` choosing a `declined_N` candidate (`findProposalRepeat`, which compares only those when the
   proposal joins no open work). The match is made across the two kinds, so a reworded change to the task's settings is
   held by an earlier Not Now on a new task, and the other way round. Different work is raised as before.
+- `ask_human` requires `topic` (at most 40 characters). The card's title is `cardTitleFor(topic, question)`, 80
+  characters at most, and its body starts with the whole question; an assumed one is titled "Went ahead: <option> · …".
+  The whole question is also kept in the card's `askedQuestion` detail. Code that needs the question (the repeat-answer
+  match, the recorded decision, the pending answer, the judge) reads `askedQuestionOf(card)`, never the title (`decisions/2026-12-18-a-card-has-a-short-title-and-a-body-ceiling.md`).
 - `ask_human` in a lane (`deps.awayFor` set) never waits (`decisions/2026-12-05-a-lane-question-becomes-a-recorded-assumption.md`).
   An assumable question needs `assume` (an option label) and `undo`, else it throws `InvalidError` with the fix. One
   write raises the card (`InboxService.raiseQuestion`, the insert `ask` also makes, with `foldPerLane` and `noPark`; its `afterCommit` starts triage and the Slack send), records the assumption

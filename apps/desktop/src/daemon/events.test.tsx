@@ -9,6 +9,7 @@ import { daemonEvent, workstreamDto } from '../test/fixtures';
 import {
   EVENT_INVALIDATIONS,
   eventStreamUrl,
+  exactInvalidationsFor,
   INVALIDATIONS,
   invalidationsFor,
   useEventStream,
@@ -357,6 +358,28 @@ describe('useEventStream', () => {
     expect(ofSession('session.activity')).toEqual([]);
     expect(ofSession('session.context')).toEqual([]);
     expect(ofSession('session.started')).toContainEqual(['tasks']);
+  });
+
+  it("reads only the conversation's own state again for a background or command report", () => {
+    const conversationId = mintId('Conversation');
+    for (const data of [{ backgroundTasks: true }, { commands: true }]) {
+      const report = daemonEvent({
+        type: 'conversation.state',
+        entityType: 'conversation',
+        entityId: conversationId,
+        data,
+      });
+      expect(invalidationsFor(report)).toEqual([]);
+      expect(exactInvalidationsFor(report)).toEqual([['conversations', conversationId]]);
+    }
+    const turn = daemonEvent({
+      type: 'conversation.state',
+      entityType: 'conversation',
+      entityId: conversationId,
+      data: { state: 'RUNNING' },
+    });
+    expect(invalidationsFor(turn)).toContainEqual(['conversations']);
+    expect(exactInvalidationsFor(turn)).toEqual([]);
   });
 
   it("invalidates only the changed project's Workbench proposal", () => {

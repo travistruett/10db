@@ -12,6 +12,7 @@ import {
 } from '@10db/contracts';
 import {
   activeClaims,
+  askedQuestionOf,
   directPrerequisites,
   findPersonByHandle,
   getHandoff,
@@ -112,7 +113,7 @@ export function buildContextPack(
     handoff,
     pendingAnswer: answered?.answer
       ? {
-          question: answered.title,
+          question: askedQuestionOf(answered),
           answer: answered.answer.choice,
           note: answered.answer.note ?? null,
           answeredBy: answerer(db, answered.answer.answeredBy),

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { ASSUMED_OPTION_DETAIL } from './assumptions';
 import { InboxItemDto } from './entities';
 import { mintId } from './ids';
 import { PushPayload, PushSubscriptionInput, isPushServiceEndpoint, pushPayloadOf } from './push';
 import { InboxKind, InboxState, QuestionCategory, Urgency } from './states';
+import { shouldNotifyOpened } from './worth-notifying';
 
 function card(overrides: Record<string, unknown> = {}): InboxItemDto {
   return InboxItemDto.parse({
@@ -43,6 +45,20 @@ describe('pushPayloadOf', () => {
     expect(JSON.stringify(payload)).not.toMatch(/SECRET|rm -rf|\/Users|token|ssh|evil/);
     // A card with no task says fixed words, never its own title.
     expect(pushPayloadOf(item, null)?.headline).toBe('A card needs you');
+  });
+});
+
+describe('shouldNotifyOpened', () => {
+  it('stays quiet for a question the lane went ahead on, and notifies for one it did not', () => {
+    const assumed = card({
+      kind: InboxKind.Question,
+      detail: { [ASSUMED_OPTION_DETAIL]: 'Allow once' },
+    });
+    const unassumed = card({ kind: InboxKind.Question, detail: {} });
+    expect(shouldNotifyOpened(assumed)).toBe(false);
+    expect(pushPayloadOf(assumed, 'Task')).toBeNull();
+    expect(shouldNotifyOpened(unassumed)).toBe(true);
+    expect(pushPayloadOf(unassumed, 'Task')).not.toBeNull();
   });
 });
 

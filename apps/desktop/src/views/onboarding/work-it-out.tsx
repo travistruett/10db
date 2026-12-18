@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 import { showChecklist } from '../../desktop/notify-onboarding';
 import { isRunning, useOnboarding, useOnboardingActions } from '../../daemon/onboarding-queries';
 import { SettingsSectionKey } from '../settings/sections';
-import { allowedNames } from './allowed-names';
+import { HostNames } from './host-names';
 import { elapsedWords } from './elapsed-words';
 import { Failure } from './failure';
 import { NoApp } from './no-app';
@@ -122,8 +122,9 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
         <Rows run={current} />
       )}
       {current.runHosts.length === 0 ? null : (
-        <Text size="xs" c="dimmed">
-          {`Allowed downloads from ${allowedNames(current.runHosts)} for this run.`}
+        <Text size="xs" c="dimmed" component="div">
+          <HostNames hosts={current.runHosts} />
+          {'Allowed for this run.'}
         </Text>
       )}
       {current.dockerTurnedOn ? (

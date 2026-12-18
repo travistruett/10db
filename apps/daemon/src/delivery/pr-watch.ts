@@ -8,6 +8,7 @@ import {
   type BatchDto,
   type BatchId,
   InvalidError,
+  isBuilderCard,
   LandingProtection,
   type LandingDetail,
   type ProjectId,
@@ -33,6 +34,7 @@ import {
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import type { EventBus } from '../events';
+import { CardTier } from '../inbox';
 import {
   GhError,
   GhFailure,
@@ -71,6 +73,7 @@ import {
 } from './pass-watch';
 import { requiredOf, storedRequired } from './required-record';
 import {
+  clearBaseBrought,
   clearCiStop,
   deleteCiOutOfMoves,
   endFixesOfEndedPullRequests,
@@ -670,7 +673,15 @@ export function createPrWatch(input: {
       for (const { batch, next } of unanswered) record(write, batch, next);
       const open = ghCardProjects(write.tx);
       if (down !== null) {
-        for (const id of open) rewriteIn(write, id, prCards.ghUnavailableText(down.error));
+        const text = prCards.ghUnavailableText(down.error);
+        for (const id of open) {
+          // A status card that gh now fails on in a way only the builder can fix becomes their ask
+          // at once; one already theirs, or a status that stays a status, is only reworded.
+          const card = findOpenByFoldKey(write.tx, id, prCardKey.ghUnavailable);
+          if (text.tier === CardTier.Ask && card !== undefined && !isBuilderCard(card))
+            raiseIn(write, id, text);
+          else rewriteIn(write, id, text);
+        }
         const first = recheck
           ? unanswered[0]
           : unanswered.find(({ batch }) => batch.pr?.state !== PullRequestState.Unknown);
@@ -723,6 +734,8 @@ export function createPrWatch(input: {
         required?.state === 'pending')
     )
       clearCiStop(write, root.id);
+    // Checks that pass end the base's merge for good: a later failure is a new one.
+    if (required?.state === 'passing') clearBaseBrought(write, root.id);
   }
 
   /**
@@ -1794,6 +1807,36 @@ export function createPrWatch(input: {
   }
 
   /**
+   * Asks the shipper to merge the base into a pull request whose branch lacks it, so GitHub tests a
+   * fresh merge (a rerun of a failed job keeps the old one). Resolves whether it was asked: false when
+   * the branch holds the base (or GitHub did not say), the pull request is not one 10db lands, or the
+   * landing line moves it in its turn.
+   */
+  async function bringBaseIn(root: BatchDto, signal: AbortSignal): Promise<boolean> {
+    const { repo, prUrl, branch } = root;
+    if (
+      landing === undefined ||
+      !root.autoMerge ||
+      repo === null ||
+      prUrl === null ||
+      branch === null ||
+      lineWillMove(root)
+    )
+      return false;
+    const reads = await ctx.gh.watchPullRequests(
+      {
+        repo,
+        urls: [prUrl],
+        compares: new Map([[prUrl, { base: root.baseBranch, head: branch }]]),
+      },
+      ghCall(ctx, signal),
+    );
+    const read = reads.get(prUrl);
+    const behind = read === undefined || 'error' in read ? null : read.behindBy;
+    return behind !== null && behind > 0 && landing.catchUpToBase(root.id);
+  }
+
+  /**
    * One card per base branch that blocks pull requests, naming those that wait on it; withdrawn when
    * none waits any more. A base whose checks are only still running raises none, and an open card
    * then says it is being checked. `seen`: the card key and project of each branch a pull request
@@ -2279,6 +2322,8 @@ export function createPrWatch(input: {
               now: clock.now().getTime(),
               waiting,
               shares: !isBaseFix(ctx.state.db, root),
+              bringBase: bringBaseIn,
+              bringingBase: landing !== undefined && landing.lineBusyNow(root.id) !== null,
             });
         } catch (error) {
           if (controller.signal.aborted) return;

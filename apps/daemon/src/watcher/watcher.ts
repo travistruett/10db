@@ -77,6 +77,7 @@ import {
   stampDetail,
   stampFile,
   stampOf,
+  storedBody,
   trustedWrites,
   TrustChoice,
   trustOptions,
@@ -593,7 +594,8 @@ export function createWatcher(deps: {
         deps.inbox.withdraw(open.id);
         deps.inbox.flag(card);
       } else {
-        deps.inbox.flag(open && open.body !== card.body ? { ...card, refresh: true } : card);
+        const changed = open && open.body !== storedBody(card.body, card.detail);
+        deps.inbox.flag(changed ? { ...card, refresh: true } : card);
       }
       return;
     }

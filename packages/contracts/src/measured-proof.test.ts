@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { AcceptanceVerdict } from './acceptance';
 import type { LandingDetail } from './landing-record';
 import {
+  checklistTextOf,
   gateBoundOf,
   landingCredited,
+  MeasurementKind,
+  measurementOf,
   ownedMeasureMet,
   ownedMeasureOf,
   type OwnedScope,
@@ -132,4 +135,28 @@ describe('a measurement 10db owns', () => {
     expect(landingCredited({ landing: landing(null), runVerified: false })).toBe(false);
     expect(landingCredited({ landing: null, runVerified: true })).toBe(false);
   });
+});
+
+describe('the checklist line a lane drafts', () => {
+  it('reads the last line for the criterion, ignoring dressing and quotes', () => {
+    const report = [
+      'Done.',
+      '- Checklist: "The spec gives the caps" :: old text',
+      '**Checklist:** The spec gives the caps. :: Open the spec and compare its caps with the table.',
+      'Checklist: another criterion :: not this',
+    ].join('\n');
+    expect(checklistTextOf(report, 'The spec gives the caps')).toBe(
+      'Open the spec and compare its caps with the table.',
+    );
+    expect(checklistTextOf(report, 'unnamed')).toBeNull();
+  });
+});
+
+it('matches a recorded criterion apart from its closing full stops, without stalling on a run of dots', () => {
+  const record = (criterion: string) =>
+    `Measurement: ${criterion}\nValues: 3 s\nMethod: timed it\nWhere: the lane`;
+  expect(measurementOf(record('The page loads...'), 'The page loads')?.kind).toBe(
+    MeasurementKind.Measured,
+  );
+  expect(measurementOf(record(`${'.'.repeat(200_000)}x`), 'The page loads')).toBeNull();
 });

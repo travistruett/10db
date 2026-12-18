@@ -57,9 +57,10 @@
       }
     },
     "topic": {
-      "description": "One of the project's topics from your briefing, when the question is about one",
       "type": "string",
-      "maxLength": 120
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "A short label for what the question is about, at most 40 characters: one of the project's topics from your briefing when it is about one. The card's title starts with it"
     },
     "recommendation": {
       "type": "string"
@@ -126,6 +127,7 @@
     "opId",
     "category",
     "question",
-    "options"
+    "options",
+    "topic"
   ]
 }

@@ -1,6 +1,7 @@
 # A rejection that uses up the retry limit ships the work and files its findings as a follow-up task
 
 - **Date:** 2026-10-31
+- **Superseded by:** `decisions/2026-12-05-a-blocker-at-the-review-limit-stops-the-run.md`
 
 ## Decision
 

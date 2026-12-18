@@ -44,6 +44,12 @@ export interface GateResult {
    * ended the processes (it tracked them through `onSpawn`).
    */
   readonly release?: () => Promise<void>;
+  /**
+   * Present only for a kept run (see `release`) with `reportEveryBlockedHost`: the hosts the sandbox has
+   * refused it and what it left running so far, lower case, each once. `blockedHosts` is what was refused
+   * by the time the command returned; what the app's own processes are refused afterwards shows only here.
+   */
+  readonly blockedHostsNow?: () => readonly string[];
 }
 
 export interface GateRequest {
@@ -60,6 +66,13 @@ export interface GateRequest {
    * and `beforeStart`), so a deadline read from earlier runs counts those that ended while it waited.
    */
   readonly timeoutMs: number | (() => number);
+  /**
+   * `limitGates` calls it with the result of a gate that ran, before it frees the gate's slot. A
+   * caller records there what the next gate's `timeoutMs` must see (a run that timed out), since
+   * the caller's own code after `run` returns comes after the next gate has been started. A throw is
+   * logged and does not change the result.
+   */
+  readonly onFinished?: (result: GateResult) => void | Promise<void>;
   /** The project env; under the sandbox only its allowlisted names reach the command. */
   readonly env: Readonly<Record<string, string>>;
   /** The project's stored rules: the hosts and read paths the sandbox opens, as for its lanes. */
@@ -342,6 +355,9 @@ function runGroup(
           aborted,
           ...(dockerRefused ? { dockerRefused: true } : {}),
           ...(keeps ? { release: () => Promise.resolve() } : {}),
+          ...(keeps && filter !== null && request.reportEveryBlockedHost === true
+            ? { blockedHostsNow: () => [...filter.blocked()] }
+            : {}),
         });
       });
     };

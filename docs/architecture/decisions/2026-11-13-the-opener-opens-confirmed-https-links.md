@@ -12,8 +12,8 @@ titled "Open {host} in your browser?", where the host is the parsed one (punycod
 with the full address as its message and the buttons Open and Cancel. On Open it opens the address through the
 opener plugin's Rust API, which is not held to the plugin's scope, and answers `true`; on Cancel it answers `false`.
 
-The opener's allow list in `apps/desktop/src-tauri/capabilities/default.json` does not change. A repo test checks
-that the list is as it was and that the command is registered.
+The opener's allow list in `apps/desktop/src-tauri/capabilities/default.json` does not change. `apps/desktop/src/desktop/opener-scope.test.ts` checks
+the one non-https entry; the build's ACL registers the command.
 
 `openWebLink(url)` in `apps/desktop/src/desktop/tauri.ts` is the one function the UI calls. It refuses the same
 addresses before it asks anything, rejecting with `WebLinkRefusedError`. In the desktop app it invokes

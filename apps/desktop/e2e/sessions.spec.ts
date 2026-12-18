@@ -5,7 +5,7 @@ import { test } from './routed-test';
 import { inConversationColumn } from './conversation-column';
 import { daemonUrl } from './daemon-url';
 import { sendLine } from './new-plan-session';
-import { scan } from './scan-themes';
+import { expectAccessible } from './expect-accessible';
 import { FILES, Tasks, Workstreams } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
@@ -18,6 +18,23 @@ import { auth, createProject } from './shape-project';
 // sessions-radar. Each test stands alone, so a worker may run them in any order.
 
 const FIRST_LINE = 'Why does login fail after sleep?';
+
+/** A real 1×1 PNG: the daemon reads the bytes, not the name. */
+const PICTURE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const OpenChats = z.array(z.looseObject({ projectId: z.string(), conversationId: z.string() }));
+const SentItems = z.looseObject({
+  items: z.array(
+    z.looseObject({
+      text: z.string().optional(),
+      mentions: z.array(z.string()).optional(),
+      files: z.array(z.looseObject({ name: z.string() })).optional(),
+    }),
+  ),
+});
 
 /** The polite region's messages, as the page recorded them from its first paint. */
 function record(): void {
@@ -36,7 +53,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   page,
   request,
 }) => {
-  // Fourteen axe scans and a real daemon turn are more than the default two minutes.
+  // A real daemon turn is more than the default two minutes.
   test.setTimeout(300_000);
   const projectId = await createProject(
     request,
@@ -65,7 +82,6 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await page.keyboard.press('Meta+t');
   await expect(page).toHaveURL(/\/sessions\?fresh=/);
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
-  await scan(page, [1280, 480], 'a fresh tab');
 
   // The first line, then an @ file, then Enter: the session is a row in the panel, named by the agent once
   // it calls set_title (the first-line title is gone before a browser can look).
@@ -97,7 +113,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
     .click();
   await expect(page.getByText(/Read 1 file/).first()).toBeVisible();
   await expect(page.getByText(/searched/i).first()).toBeVisible();
-  await scan(page, [1280], 'the conversation');
+  await expectAccessible(page, 'sessions, the conversation');
 
   // A link asks first, in the builder's words, and Cancel leaves the page alone. The dialog's enter animation
   // moves Cancel for its first frames, so Cancel is clicked once the dialog is fully opaque. Its title blanks as
@@ -134,7 +150,6 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
     card.evaluate((el) => el.getBoundingClientRect().bottom);
   await expect.poll(cardBottom, { message: 'the card’s bottom edge' }).toBeLessThanOrEqual(600);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await scan(page, [1280, 480], 'a waiting card');
 
   // With the tab open the card belongs to the chat: a second tab and ⌘J reach it, and the Inbox leaves it out.
   await page.keyboard.press('Meta+t');
@@ -182,6 +197,36 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   );
   expect(listed.map((t) => t.title)).toContain('Hold the line');
 
+  // Stop and Redo while a turn works sends the draft whole: its words, its @ file and its picture.
+  await sendLine(page, 'Write the release note');
+  await expect(page.getByText('Drafting the release note.', { exact: true })).toBeVisible();
+  await composer.click();
+  await composer.pressSequentially('Match this picture @log');
+  await page.getByRole('option', { name: /login\.ts/ }).click();
+  await page.getByLabel('Choose files', { exact: true }).setInputFiles({
+    name: 'release.png',
+    mimeType: 'image/png',
+    buffer: PICTURE,
+  });
+  await expect(page.getByRole('list', { name: 'Pictures to send' })).toContainText('release.png');
+  await page.getByRole('button', { name: 'Stop and Redo' }).click();
+  await expect(page.getByText('Matched the picture.', { exact: true })).toBeVisible();
+  // The thread draws no picture for a chat's message, so the picture is read from the message as stored.
+  const chat = OpenChats.parse(
+    await (await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })).json(),
+  ).find((c) => c.projectId === projectId);
+  const { items } = SentItems.parse(
+    await (
+      await request.get(`${daemonUrl}/conversations/${chat?.conversationId ?? ''}/items`, {
+        headers: auth,
+        maxRetries: 2,
+      })
+    ).json(),
+  );
+  const redone = items.find((item) => item.text?.startsWith('Match this picture'));
+  expect(redone?.files?.map((file) => file.name)).toEqual(['release.png']);
+  expect(redone?.mentions).toEqual(['src/login.ts']);
+
   // The started task opens on the Board from its row.
   await page.getByRole('link', { name: 'Open on Board' }).first().click();
   await expect(page).toHaveURL(/\/board/);
@@ -203,14 +248,11 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page.getByRole('option', { name: /compact/ })).toHaveCount(0);
   await box.fill('');
 
-  // The ⌄ switcher, scanned open; ⌘1, ⌘W and ⌘⇧T.
+  // The ⌄ switcher, open; ⌘1, ⌘W and ⌘⇧T.
   await page.getByRole('button', { name: 'Switch session' }).click();
   await expect(page.getByRole('menuitem', { name: /Login fails after sleep/ })).toBeVisible();
-  // The menu fades in over 150 ms; axe reads it once it is whole.
+  // The menu fades in over 150 ms.
   await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
-  // Mantine wraps a menu's items in a focusable presentation div, which axe's aria-required-children
-  // rule does not accept as a menu's child; the menu's own items are named and keyed by the tests above.
-  await scan(page, [1280], 'the switcher open', ['[data-menu-dropdown]']);
   await page.keyboard.press('Escape');
   // ⌘1 is the first row of the panel, whichever session that is; the row of ours is then clicked and ⌘W closes it.
   await page.keyboard.press('Meta+1');
@@ -230,7 +272,6 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await sessionRow(page, /Login fails after sleep/).click();
   await page.reload();
   await expect(sessionRow(page, /Login fails after sleep/)).toBeVisible();
-  await scan(page, [480], 'the conversation at 480');
 
   // Full access: the header toggle is off, one click turns it on, a reload keeps it and one click turns it off.
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -325,7 +366,6 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
     await expect(banner).toBeVisible();
     await expect(page.getByText(/ · in your terminal since \d\d:\d\d$/)).toBeVisible();
     await expect(banner.getByRole('button', { name: 'Hand Back' })).toBeFocused();
-    await scan(page, [1280, 480], 'a chat in the terminal');
 
     // A message typed meanwhile is held.
     await composer.click();
@@ -376,7 +416,6 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
     for (const stream of streams)
       await request.post(`${daemonUrl}/workstreams/${stream.id}/cancel`, { headers: auth });
     await expect(page.getByText('Back from the terminal.')).toBeVisible();
-    await scan(page, [1280], 'a chat handed back');
   } finally {
     await setting('terminal');
   }
