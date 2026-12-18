@@ -123,6 +123,35 @@ async function call<S extends z.ZodType>(
   return parsed.data;
 }
 
+/**
+ * An action's request: its answer parsed, or undefined when the app answered in a shape this skill doesn't
+ * read. The action has happened by then, so that is not an error: the caller says what was sent. A refusal
+ * (an HTTP error) still throws.
+ */
+async function send<S extends z.ZodType>(
+  deps: CommandDeps,
+  method: string,
+  path: string,
+  schema: S,
+  body?: unknown,
+): Promise<z.output<S> | undefined> {
+  const parsed = schema.safeParse(await deps.api(method, path, body));
+  return parsed.success ? parsed.data : undefined;
+}
+
+const CHECK_CONTEXT = 'run context (or look at the Board and Inbox)';
+const CHECK_INBOX = 'run inbox (or look at the Inbox)';
+const CHECK_BOARD = 'look at the Board';
+const CHECK_KNOWLEDGE = 'run knowledge';
+
+/** What an action prints when it went through and the answer can't say more; never advice to send it again. */
+function sentUnread(deps: CommandDeps, what: string, check: string): Promise<void> {
+  deps.out(
+    `Sent: ${what}. 10db answered in a shape this skill doesn't read; check before retrying: ${check}.`,
+  );
+  return Promise.resolve();
+}
+
 const projectsOf = (deps: CommandDeps) => get(deps, '/projects', z.array(ProjectView));
 /**
  * The project's open tasks and its newest finished ones, plus the tasks `reach` names: a task finished long
@@ -455,7 +484,12 @@ const create: Command = async (args, deps) => {
     for (const f of files) deps.out(`DRY RUN: would attach ${f.path}`);
     return;
   }
-  const task = await call(deps, 'POST', `/projects/${id}/tasks`, ActedOn, withKindObjects(draft));
+  const task = await send(deps, 'POST', `/projects/${id}/tasks`, ActedOn, withKindObjects(draft));
+  if (task === undefined) {
+    await sentUnread(deps, `create in ${p.name}`, CHECK_CONTEXT);
+    if (files.length > 0) deps.out("Nothing was attached: the new task's id wasn't in the answer.");
+    return;
+  }
   deps.out(`Created ${task.id} "${task.title}" in ${p.name} (${task.boardStatus ?? ''}).`);
   await attachFiles(deps, task.id, files);
 };
@@ -488,8 +522,9 @@ const edit: Command = async (args, deps) => {
     return;
   }
   if (patch !== null) {
-    const task = await call(deps, 'PATCH', `/tasks/${id}`, ActedOn, withKindObjects(patch));
-    deps.out(`Updated ${task.id} "${task.title}" (${task.boardStatus ?? ''}).`);
+    const task = await send(deps, 'PATCH', `/tasks/${id}`, ActedOn, withKindObjects(patch));
+    if (task === undefined) await sentUnread(deps, `edit ${id}`, CHECK_CONTEXT);
+    else deps.out(`Updated ${task.id} "${task.title}" (${task.boardStatus ?? ''}).`);
   }
   await attachFiles(deps, id, files);
 };
@@ -518,14 +553,16 @@ const REMOVE_USAGE = usageOf('remove');
 const remove: Command = async ([raw, ...flags], deps) => {
   const id = taskId(raw, REMOVE_USAGE);
   const body = releaseBody(flags, REMOVE_USAGE);
-  const task = await call(deps, 'POST', `/tasks/${id}/remove`, ReleasedOn, body);
+  const task = await send(deps, 'POST', `/tasks/${id}/remove`, ReleasedOn, body);
+  if (task === undefined) return sentUnread(deps, `remove ${id}`, CHECK_CONTEXT);
   deps.out(`Removed ${task.id} "${task.title}".`);
   printReleased(deps, task.released);
 };
 
 const start: Command = async ([raw], deps) => {
   const id = taskId(raw, usageOf('start'));
-  const started = await call(deps, 'POST', `/tasks/${id}/start`, StartedView);
+  const started = await send(deps, 'POST', `/tasks/${id}/start`, StartedView);
+  if (started === undefined) return sentUnread(deps, `start ${id}`, CHECK_CONTEXT);
   // A workstream answers for a direct start; a batch for a pull-request start, whose branch is cut after.
   const kind = started?.id.startsWith('bat_') ? 'batch' : 'workstream';
   deps.out(
@@ -553,11 +590,12 @@ const move: Command = async ([raw, column], deps) => {
     }
     to = found.id;
   }
-  const task = await call(deps, 'POST', `/tasks/${id}/move`, ActedOn, {
+  const task = await send(deps, 'POST', `/tasks/${id}/move`, ActedOn, {
     to,
     after: null,
     before: null,
   });
+  if (task === undefined) return sentUnread(deps, `move ${id} to ${column}`, CHECK_CONTEXT);
   deps.out(
     `Moved ${task.id} "${task.title}" to ${column === 'state' ? 'its state column' : column}.`,
   );
@@ -566,19 +604,22 @@ const move: Command = async ([raw, column], deps) => {
 const answer: Command = async ([id, choice, ...note], deps) => {
   if (!id || !choice) throw new TendbError(`usage: ${usageOf('answer')}`);
   const body = note.length > 0 ? { choice, note: note.join(' ') } : { choice };
-  const item = await call(deps, 'POST', `/inbox/${id}/answer`, ActedOn, body);
+  const item = await send(deps, 'POST', `/inbox/${id}/answer`, ActedOn, body);
+  if (item === undefined) return sentUnread(deps, `answer ${id} with ${choice}`, CHECK_INBOX);
   deps.out(`Answered ${item.id} "${item.title.slice(0, 80)}" with ${choice}.`);
 };
 
 const ship: Command = async ([raw], deps) => {
   const id = batchId(raw, usageOf('ship'));
-  const batch = await call(deps, 'POST', `/batches/${id}/ship`, ActedOn);
+  const batch = await send(deps, 'POST', `/batches/${id}/ship`, ActedOn);
+  if (batch === undefined) return sentUnread(deps, `ship ${id}`, CHECK_BOARD);
   deps.out(`Shipping ${batch.id} "${batch.title}" (${batch.state ?? ''}).`);
 };
 
 const abandon: Command = async ([raw], deps) => {
   const id = batchId(raw, usageOf('abandon'));
-  const batch = await call(deps, 'POST', `/batches/${id}/abandon`, ActedOn);
+  const batch = await send(deps, 'POST', `/batches/${id}/abandon`, ActedOn);
+  if (batch === undefined) return sentUnread(deps, `abandon ${id}`, CHECK_BOARD);
   deps.out(`Abandoned ${batch.id} "${batch.title}" (${batch.state ?? ''}).`);
 };
 
@@ -586,7 +627,8 @@ const CLOSE_USAGE = usageOf('close');
 const close: Command = async ([raw, ...flags], deps) => {
   const id = taskId(raw, CLOSE_USAGE);
   const body = releaseBody(flags, CLOSE_USAGE);
-  const task = await call(deps, 'POST', `/tasks/${id}/close`, ReleasedOn, body);
+  const task = await send(deps, 'POST', `/tasks/${id}/close`, ReleasedOn, body);
+  if (task === undefined) return sentUnread(deps, `close ${id}`, CHECK_CONTEXT);
   deps.out(`Closed ${task.id} "${task.title}" (${task.status ?? ''}).`);
   printReleased(deps, task.released);
 };
@@ -594,7 +636,8 @@ const close: Command = async ([raw, ...flags], deps) => {
 /** Stops a queued or running run, as the window's Cancel does. */
 const cancel: Command = async ([raw], deps) => {
   const id = workstreamId(raw, usageOf('cancel'));
-  const run = await call(deps, 'POST', `/workstreams/${id}/cancel`, WorkstreamDto);
+  const run = await send(deps, 'POST', `/workstreams/${id}/cancel`, WorkstreamDto);
+  if (run === undefined) return sentUnread(deps, `cancel ${id}`, CHECK_BOARD);
   deps.out(`Cancelled ${run.id} for ${run.taskId} "${run.taskTitle}" (${run.state}).`);
 };
 
@@ -603,7 +646,7 @@ const joinBatch: Command = async ([rawTask, rawBatch], deps) => {
   const batch = batchId(rawBatch, usageOf('join'));
   const located = await findTask(deps, id);
   if (!located) throw new TendbError(`No project has task ${id}.`);
-  const batches = await call(
+  const batches = await send(
     deps,
     'POST',
     `/projects/${located.projectId}/batches`,
@@ -614,6 +657,7 @@ const joinBatch: Command = async ([rawTask, rawBatch], deps) => {
       batchId: batch,
     },
   );
+  if (batches === undefined) return sentUnread(deps, `join ${id} to ${batch}`, CHECK_CONTEXT);
   // The daemon answers before it checks the join, so the answer can't say it was refused.
   deps.out(
     `Asked to start ${id} in ${batches.map((b) => `${b.id} (${b.state})`).join(', ')}. Not started yet: a refusal after this shows on the Board and in the Inbox.`,
@@ -622,7 +666,8 @@ const joinBatch: Command = async ([rawTask, rawBatch], deps) => {
 
 const runNext: Command = async ([raw], deps) => {
   const id = taskId(raw, usageOf('next'));
-  const result = await call(deps, 'POST', `/tasks/${id}/run-next`, RunNextView);
+  const result = await send(deps, 'POST', `/tasks/${id}/run-next`, RunNextView);
+  if (result === undefined) return sentUnread(deps, `next ${id}`, CHECK_CONTEXT);
   const waiting = result?.waitingOn?.length ?? 0;
   const waits = waiting > 0 ? ` It waits on ${String(waiting)} unfinished task(s) first.` : '';
   deps.out(`Put ${id} first in line.${waits}`);
@@ -630,7 +675,8 @@ const runNext: Command = async ([raw], deps) => {
 
 const hold: Command = async ([raw], deps) => {
   const id = taskId(raw, usageOf('hold'));
-  const workstream = await call(deps, 'POST', `/tasks/${id}/hold`, HeldView);
+  const workstream = await send(deps, 'POST', `/tasks/${id}/hold`, HeldView);
+  if (workstream === undefined) return sentUnread(deps, `hold ${id}`, CHECK_CONTEXT);
   deps.out(`Held ${id} (${workstream.state}).`);
 };
 
@@ -663,7 +709,8 @@ function record(kind: KnowledgeItemKind): Command {
       print(deps, result);
       return;
     }
-    const item = await call(deps, 'POST', path, KnowledgeItemView, body);
+    const item = await send(deps, 'POST', path, KnowledgeItemView, body);
+    if (item === undefined) return sentUnread(deps, `${kind} for ${p.name}`, CHECK_KNOWLEDGE);
     deps.out(`Recorded ${kind} ${item.id} (${placeLabel(item)}): ${summaryOf(item)}`);
     if (item.supersedesId) deps.out(`It replaced ${item.supersedesId}, now superseded.`);
   };
@@ -689,7 +736,8 @@ const supersede: Command = async (args, deps) => {
     print(deps, result);
     return;
   }
-  const item = await call(deps, 'POST', path, KnowledgeItemView, body);
+  const item = await send(deps, 'POST', path, KnowledgeItemView, body);
+  if (item === undefined) return sentUnread(deps, `supersede ${id}`, CHECK_KNOWLEDGE);
   deps.out(`Superseded ${id} with ${item.id} (${placeLabel(item)}, ${kind}).`);
 };
 
@@ -715,7 +763,11 @@ const goal: Command = async (args, deps) => {
     print(deps, result);
     return;
   }
-  const result = await call(deps, 'POST', `/projects/${id}/goals/adopt`, Adopted, { text, dryRun });
+  const result = await send(deps, 'POST', `/projects/${id}/goals/adopt`, Adopted, {
+    text,
+    dryRun,
+  });
+  if (result === undefined) return sentUnread(deps, `goal for ${p.name}`, 'run goals');
   deps.out(`Adopted goal ${result.id} "${result.title}" in ${p.name}.`);
   print(deps, result);
 };
@@ -742,10 +794,11 @@ const planImport: Command = async (args, deps) => {
     print(deps, result);
     return;
   }
-  const result = await call(deps, 'POST', `/projects/${id}/plans/import`, Imported, {
+  const result = await send(deps, 'POST', `/projects/${id}/plans/import`, Imported, {
     bundlePath,
     dryRun,
   });
+  if (result === undefined) return sentUnread(deps, `plan-import for ${p.name}`, CHECK_BOARD);
   deps.out(
     `${result.created ? 'Imported a new Plan' : 'Re-imported Plan'} ${result.shapeId} into ${p.name}.`,
   );
