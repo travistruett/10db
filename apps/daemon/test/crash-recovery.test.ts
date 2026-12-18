@@ -19,7 +19,14 @@ import { readRuntimeInfo } from '../src/daemon';
 import { createEventBus, createStateStore } from '../src/events';
 import type { FakeScriptBook } from '../src/sessions';
 import { apiClient } from './api-client';
-import { createTempRepo, isolatedGitEnv, tempDir, waitForAsync, type TempDir } from './fixtures';
+import {
+  createTempRepo,
+  isolatedGitEnv,
+  SANDBOXED,
+  tempDir,
+  waitForAsync,
+  type TempDir,
+} from './fixtures';
 import { alive } from './orphan-gate';
 import { seedProfiles } from './seed-profiles';
 
@@ -295,7 +302,9 @@ describe('kill -9 mid-step', () => {
     3 * HANG_GUARD_MS + 60_000,
   );
 
-  it(
+  // The daemon records and ends the gate group by its start time from `ps`, which is setuid: no sandbox can
+  // run it.
+  it.skipIf(SANDBOXED)(
     'ends the gate group, re-queues the run to verify again and leaves no gate evidence',
     async () => {
       const gateRepo = createTempRepo();
