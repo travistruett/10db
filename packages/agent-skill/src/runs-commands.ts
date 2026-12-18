@@ -16,6 +16,7 @@ import { clean } from './local-paths';
 import { machineOf, readHolds } from './machine-status';
 import { onlyProjectByRef } from './project-ref';
 import { latestReview, REVIEW_LIMITS, reviewOf } from './run-review';
+import { send, sentUnread } from './sent-action';
 
 const GB = 1024 ** 3;
 
@@ -349,13 +350,14 @@ export async function batchesCommand(args: readonly string[], deps: CommandDeps)
 export async function retryCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const [raw, ...note] = args;
   const id = workstreamId(raw, usageOf('retry'));
-  const run = await call(
+  const run = await send(
     deps,
     'POST',
     `/workstreams/${id}/retry`,
     WorkstreamView,
     note.length > 0 ? { note: note.join(' ') } : undefined,
   );
+  if (run === undefined) return sentUnread(deps, `retry ${id}`, `run workstream ${id}`);
   deps.out(`Retried ${run.id} for ${run.taskId} "${run.taskTitle}" (${run.state}).`);
 }
 
