@@ -283,6 +283,10 @@ test.describe.serial('New Plan', () => {
 
     // The mock-up goes to Figma and back: Open in Figma has the agent send it and the row gains a Figma menu;
     // its Bring Back from Figma files what the frame holds as a second version, its asset link inlined.
+    // Which row is opened is the panel's own state, so a fresh page shows every row folded and the mock-up's row
+    // is opened first.
+    const density = panel.locator('button[data-shape-row]', { hasText: /^Compact card density$/ });
+    if ((await density.getAttribute('aria-expanded')) !== 'true') await density.click();
     await panel.getByRole('button', { name: /^Open in Figma/ }).click();
     await expect(page.getByText('Sent to Figma.', { exact: true })).toBeVisible();
     // The send opens its frame; this daemon writes the address down instead of opening a browser.
