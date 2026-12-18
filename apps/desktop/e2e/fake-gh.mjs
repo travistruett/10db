@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for the GitHub CLI, for the e2e's daemon (`TENDB_GH_PATH`). It answers what the daemon's
 // pull-request delivery reads and writes for one repository, acme/widgets, whose "GitHub" is a bare git
-// repository on disk (`bare` in the state file; a url.insteadOf in the daemon's global git config sends
-// https://github.com/acme/widgets.git there). Every call is a new process, so the one pull request lives in
+// repository on disk (`bare` in the state file, reached through fake-ssh.mjs). Every call is a new process, so the one pull request lives in
 // the file `E2E_FAKE_GH_STATE`, which the spec seeds with `{ "bare": "<path>" }`.
 //
 // The pull request's checks follow the branch, so nothing outside the daemon's own calls drives them:
@@ -140,7 +139,12 @@ function restBody(path) {
   if (/\/rules\/branches\//.test(path)) return { status: 200, body: [] };
   if (/\/protection\/required_status_checks/.test(path))
     return { status: 404, body: { message: 'Not Found' } };
-  if (/\/branches\//.test(path)) return { status: 200, body: {} };
+  // The base branch's classic protection, where `build` is the required check.
+  if (/\/branches\//.test(path))
+    return {
+      status: 200,
+      body: { protection: { required_status_checks: { contexts: ['build'] } } },
+    };
   return { status: 404, body: { message: 'Not Found' } };
 }
 
@@ -149,7 +153,8 @@ function api() {
     (arg, at) => at > 0 && !arg.startsWith('-') && args[at - 1] !== '-H' && args[at - 1] !== '-f',
   );
   if (args.includes('graphql')) {
-    if (args.join(' ').includes('isInMergeQueue')) {
+    // The single-pull-request merge-queue read takes `$number`; the batched watch query holds the same field.
+    if (args.join(' ').includes('$number')) {
       say(JSON.stringify({ data: { repository: { pullRequest: { isInMergeQueue: false } } } }));
     } else {
       // The batched watch query is refused, so the daemon reads the pull request one call at a time.

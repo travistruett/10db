@@ -29,8 +29,8 @@ cheapest rung that catches it, or into the flow it broke.
 
 `fake-gh.mjs` is that stand-in: the daemon is pointed at it with `TENDB_GH_PATH`, and its one pull request is a file in the
 worker folder (`fake-gh.json`, seeded with the bare origin's path by the spec). The project's origin is `github.com/acme/widgets`,
-which the worker's global git config (`GIT_CONFIG_GLOBAL`, the `gitconfig` file in the worker folder) rewrites to that bare
-repository with `url.insteadOf`. Its checks fail while the pull request's branch is where it was opened and pass after a push,
+whose fetches and pushes reach that bare repository through `fake-ssh.mjs` (`GIT_SSH_COMMAND`, which only the daemon's network git
+calls carry; a `url.insteadOf` rewrite would also change the origin URL the daemon pins). Its checks fail while the pull request's branch is where it was opened and pass after a push,
 and it refuses a rerun so the daemon starts its fix in the same watch round instead of waiting a second watch interval.
 
 `inbox-phone.spec.ts` is a phone, in eight serial stages (its own project `e2e-inbox-phone`; what a stage leaves for the

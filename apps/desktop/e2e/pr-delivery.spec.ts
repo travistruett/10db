@@ -9,8 +9,8 @@ import { E2E_DIR, WORKER_INDEX, workerDir } from './paths';
 import { test } from './routed-test';
 import { auth, createRepository } from './shape-project';
 
-// Core flow 12: a task delivered by pull request. The project's origin is github.com/acme/widgets, which a
-// global git config sends to a bare repository on disk, and its `gh` is fake-gh.mjs. The stand-in reports a
+// Core flow 12: a task delivered by pull request. The project's origin is github.com/acme/widgets, which the
+// daemon's fetches and pushes reach through fake-ssh.mjs, a bare repository on disk, and its `gh` is fake-gh.mjs. The stand-in reports a
 // failed required check until the pull request's branch moves, so the daemon's CI fix is what turns it
 // green, and then auto-merge squash-merges it.
 
@@ -18,6 +18,7 @@ const Id = z.looseObject({ id: z.string() });
 
 const TITLE = 'Ship the widget notes';
 const FIX_TITLE = `Fix CI: build on ${TITLE}`;
+const ORIGIN_URL = 'git@github.com:acme/widgets.git';
 const PR_URL = 'https://github.com/acme/widgets/pull/1';
 // Each step waits on a lane or on the daemon's pull-request watch, which the daemon's events push to the page.
 const STEP_MS = 60_000;
@@ -29,17 +30,13 @@ function publishRepository(repo: string): void {
   const dir = workerDir(WORKER_INDEX);
   const empty = join(dir, 'empty-gitconfig');
   writeFileSync(empty, '');
-  writeFileSync(
-    join(dir, 'gitconfig'),
-    `[url "${bare}"]\n\tinsteadOf = https://github.com/acme/widgets.git\n`,
-  );
   writeFileSync(join(dir, 'fake-gh.json'), JSON.stringify({ bare }));
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: empty,
   };
-  execFileSync('git', ['remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git'], {
+  execFileSync('git', ['remote', 'set-url', 'origin', ORIGIN_URL], {
     cwd: repo,
     env,
     stdio: 'ignore',
