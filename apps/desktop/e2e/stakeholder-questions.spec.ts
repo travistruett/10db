@@ -347,11 +347,20 @@ test('a lane that went ahead on an option shows "Keep", and another answer files
   );
   await claudeIsInstalled(page);
   await page.goto('/inbox?q=Which%20notice%20period');
-  await page.getByRole('option', { name: /Which notice period/ }).click();
-  await expect(page.getByRole('radio', { name: /Keep: Thirty days/ })).toBeVisible();
-  await page.getByRole('radio', { name: /Sixty days/ }).check();
-  await page.getByRole('button', { name: 'Send Answer' }).click();
-  await expect(page.getByRole('option', { name: /Which notice period/ })).toHaveCount(0);
+  // A question a run went ahead on joins its project's one "went ahead" row; its question is in the row's content.
+  await page
+    .getByRole('option', { name: /10db went ahead on \d+ questions?/ })
+    .first()
+    .click();
+  const card = page
+    .locator('div')
+    .filter({ has: page.getByText(question) })
+    .filter({ has: page.getByRole('button', { name: 'Send Answer' }) })
+    .last();
+  await expect(card.getByRole('radio', { name: /Keep: Thirty days/ })).toBeVisible();
+  await card.getByRole('radio', { name: /Sixty days/ }).check();
+  await card.getByRole('button', { name: 'Send Answer' }).click();
+  await expect(page.getByText(question)).toHaveCount(0);
 
   // The answer differs from what the landed run assumed, so a task that changes the work to match is filed.
   await page.goto('/board');
