@@ -67,6 +67,18 @@ const NOTICE_TYPES = [
     matches: (c: OpenFlagRow) =>
       startsWith('radar-report:')(c) && c.title.startsWith('Radar run failed: '),
   },
+  { name: 'agent-os-differs', matches: startsWith('agent-os-differs') },
+  {
+    // A failed run's card shares the prefix and is swept above; this is the report's own.
+    name: 'radar-report-ready',
+    matches: (c: OpenFlagRow) =>
+      startsWith('radar-report:')(c) && c.title.startsWith('Report ready: '),
+  },
+  {
+    name: 'app-start-failed',
+    matches: (c: OpenFlagRow) =>
+      startsWith('app-start:')(c) && c.title.endsWith("'s app did not start"),
+  },
   {
     // A single write inside another task's claim: a notice unless its path is sensitive or a guardrail,
     // which stay the builder's card. The bulk card is left, as it may hold such a path.

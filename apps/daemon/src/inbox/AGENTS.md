@@ -28,8 +28,8 @@
 - Open's rows are grouped in code (`openRowsPage`, `packages/db/src/store/inbox-open-rows.ts`) over the open
   cards' light columns, with `inboxRowKey` from contracts, not in SQL
   (`decisions/2026-11-17-the-daemon-groups-inbox-rows-in-its-code-and-the-browser-groups-nothing.md`).
-- The page has no index of its own and search is `LIKE`; a `(state, updated_at)` index is for when resolved cards
-  reach six figures.
+- The page has no own index and search is `LIKE`; add a `(state, updated_at)` index once resolved cards reach six
+  figures.
 - A screen's render token may read `/inbox/page` and `/inbox/:id/context` (`screens/render-access.ts`), as it reads `/inbox`; the app
   names the frame's project in the query.
 - Every card has a tier (`CardTier` in `card-tier.ts`: `ask`, `notice`, `status`), and `decisions/2026-11-17-every-card-has-a-tier.md`
@@ -51,8 +51,8 @@
   is `cancel_sign_in_repair`, `isRuleAsking` turns it back into the Set Up card, and Not Now holds it until the command changes.
 - The ceiling card (`auto-ceiling-card.ts`) is a Money card, `decidedByBuilder(BuilderOwns.Money)`, raised by the scheduler
   for a project whose self-started runs it holds at the daily ceiling; its words are the pure `autoCeilingCard`. One
-  card per allowance: none once answered, so Wait Until Tomorrow stays quiet that day, and a Carry On Today lets a
-  second ceiling the same day raise a second card. A tick on a later day withdraws an earlier day's open card.
+  card per allowance: none once answered, so Wait Until Tomorrow stays quiet that day, and Carry On Today lets a
+  second ceiling that day raise another. A tick on a later day withdraws an earlier day's open card.
 - A notice is `postNotice(ctx, NoticeInput)` (`notice.ts`; `InboxService.notice` for a caller with no write open): a
   `notice.posted` event appended in the caller's write, with the key cut by `fitNoticeKey` (200 characters, a
   readable head and a sha256) and the line and body by `fitNotice`. A task's notice is on entity `task` (it needs a
@@ -61,14 +61,14 @@
 - `GET /activity/page` (`ActivityPageQuery`: `project` or `task`, not both, `q`, `after` a `seq`, `pageSize`) answers
   an `ActivityPageDto` from `pageActivity` (`packages/db/src/store/activity.ts`): notices newest first, a repeat of
   one key, project and task within 10 minutes folded into one row with a count (`groupNotices`). A project's page
-  includes its tasks' notices. It reads the events table, so it needs no migration.
+  includes its tasks' notices. It reads the events table.
 - Three updates that were cards are notices: Docker turned on by 10db (`postDockerOnNotice`, key `docker-on:<project>`;
-  Settings › Sandbox turns it off, and a notice has no Turn It Off action, as that would need a new decision rule and
-  undo move), Auto-start reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the
-  Gatekeeper scan tip (`load/gatekeeper-card.ts`, an app notice once per install; a notice carries no link, so it
-  names the Privacy & Security pane in words). The Docker-needed card stays an ask.
+  Settings › Sandbox turns it off; a Turn It Off action here would need a new decision rule and undo move), Auto-start
+  reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the Gatekeeper scan tip
+  (`load/gatekeeper-card.ts`, an app notice once per install; notices carry no link, so it names the Privacy &
+  Security pane). The Docker-needed card stays an ask.
 - At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the 19 kinds that are notices
-  now, one write each, with the reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
+  now, one write each, reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
   body or option count where an ask shares the prefix. A new notice kind that replaces a card adds a row and a
   near-miss row to its table.
 - Find or close a card by its fold key, never its title, which changes with wording; the sweep's title match is a legacy fallback.
@@ -223,9 +223,10 @@
   written the folder), the stall sweep a stalled run's (`stalls/card.ts`), and the runner and recovery a run's. A
   run's card keeps `BATCH_CARD_DETAIL` beside it, so `left-out-settle.ts` and the shipper's withdrawals still find it.
   Change the Task requires a note (`InboxAnswerRefused`). In `delivery/ci-stop.ts`, More and Change reset
-  the CI attempt count. The landed sweep raises Unproven
-  (`acceptance/unproven-card.ts`) for a landed run whose checks its fix tasks could not prove, and
-  `InboxService.answer` refuses any answer to it that is not the builder's, delegation or not.
+  the CI attempt count. The landed sweep keeps one Unproven card per project (`acceptance/unproven-card.ts`), a row in
+  `detail.outOfMoves.rows` per landed run, and `InboxService.answer` refuses any answer to it that is not the
+  builder's. An answer with `picks` (run ids) acts on those rows and keeps the card open without them
+  (`unprovenCardAfter`); the last row's answer resolves it.
 - A flag answer whose own move closes the card (a retry cancels its run's cards, an abandon its batch's) is still
   recorded on it: `InboxService.answer` writes the answer to a flag `onFlagAnswer` closed instead of refusing it.
 - A lane's stray write onto a guardrail path is a flag card with `detail.guardrailDiff` and the options Keep and Revert

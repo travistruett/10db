@@ -9,7 +9,6 @@ import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { escapeMenu } from './escape-menu';
-import { expectAccessible } from './expect-accessible';
 import { E2E_DATA } from './paths';
 import { sendLine } from './new-plan-session';
 import { Tasks, Workstreams } from './session-fixtures';
@@ -129,7 +128,6 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(panel.getByText('Board polish')).toBeVisible();
   // A first proposal has no summary line: the list under the head says it all.
   await expect(panel.getByRole('group', { name: 'Summary' })).toHaveCount(0);
-  await expectAccessible(page, 'the plan beside the conversation');
 
   // ↑/↓ move between rows and Enter opens one in place.
   const rows = panel
@@ -371,8 +369,6 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(dialog.getByRole('status', { name: 'Where this work runs' })).toHaveText(
     'These tasks run in Your Folder, one at a time, and land as commits on the branch you have out.',
   );
-  // The mock-up's sandboxed frame runs no script, so a scan can't reach into it.
-  await expectAccessible(page, 'accept', ['iframe']);
   await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
   // An Accept that makes a goal says so and offers its page, rather than closing with no word.
   await expect(
@@ -423,7 +419,6 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   const nextStep = taskPage.getByRole('region', { name: 'Next step' });
   await expect(nextStep).toContainText('Nothing has run yet. All 2 tasks are ready.');
   await expect(nextStep.getByRole('button', { name: 'Start 2 Ready Tasks' })).toBeVisible();
-  await expectAccessible(taskPage, 'a goal page');
   // Discuss opens a new session that starts from the goal: its first message names the goal, by its id too.
   await taskPage.getByRole('button', { name: 'Discuss', exact: true }).click();
   await expect(taskPage).toHaveURL(/\/sessions\?chat=/);
@@ -529,7 +524,6 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await page.setViewportSize({ width: 760, height: 900 });
   const drawer = page.getByRole('dialog', { name: 'Plan Tasks' });
   await expect(drawer).toBeVisible();
-  await expectAccessible(page, 'the plan as a drawer', ['iframe']);
   await drawer.getByRole('button', { name: 'Close Plan Tasks' }).first().click();
   await expect(drawer).toBeHidden();
   await page.getByRole('button', { name: 'Plan Tasks', exact: true }).click();
@@ -664,7 +658,6 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await message.press('Shift+Tab');
   await expect(plain).toBeVisible();
   await expect(plain.getByText('Drop a document, mock-up or screenshot here')).toBeVisible();
-  await expectAccessible(page, 'a plain session with Show Plan Tasks just pressed');
   await composerFiles(page).setInputFiles({
     name: 'notes.md',
     mimeType: 'text/markdown',

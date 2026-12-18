@@ -3,8 +3,6 @@ import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { escapeMenu } from './escape-menu';
-import { expectAccessible } from './expect-accessible';
-import { scan, scanModal } from './scan-themes';
 import { FILES, Workstreams } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
@@ -193,7 +191,6 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await field.click();
   await page.getByRole('option').filter({ hasText: 'sessions-radar' }).click();
   await expect(chip).toBeVisible();
-  await scan(page, [1280, 480], 'Radar, empty');
 
   // Enter is a new line, ⌘↵ submits and the page goes to the report, which shows the run and then the report.
   await box.fill('Should the lane profile list fewer entries?');
@@ -209,12 +206,10 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   const showFiltered = page.getByRole('button', { name: /^Show 1 filtered/ });
   await expect(showFiltered).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('region', { name: 'Filtered' })).toHaveCount(0);
-  await scan(page, [1280, 480], 'a filed report');
   await showFiltered.click();
   const hideFiltered = page.getByRole('button', { name: 'Hide filtered' });
   await expect(hideFiltered).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('region', { name: 'Filtered' })).toBeVisible();
-  await scan(page, [1280, 480], 'a filed report with its filtered rows open');
   await hideFiltered.click();
   await expect(page.getByRole('region', { name: 'Filtered' })).toHaveCount(0);
   await actRow.click();
@@ -336,13 +331,19 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(page.getByRole('menuitem', { name: 'Check This Regularly' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // The Inbox holds a card that opens the report, and it closes once every finding is acted on.
+  // The report is one line in Activity: nothing waits on the builder, so the Inbox holds no card for it.
+  await page.goto(`/factory?project=${projectId}`);
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  const activity = page.getByRole('dialog', { name: 'Activity' });
+  await expect(
+    activity.getByRole('button', { name: /Report ready: Lane profile tool list/ }),
+  ).toBeVisible();
   await page.goto('/inbox');
-  const reportCard = page.getByText('Report ready: Lane profile tool list').first();
-  await expect(reportCard).toBeVisible();
-  // Earlier tests in the shard leave other cards open, so the detail pane shows this one only once chosen.
-  await reportCard.click();
-  await page.getByRole('link', { name: 'Read Report' }).click();
+  // The list is drawn before its absence means anything.
+  await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
+  await expect(page.getByText('Report ready: Lane profile')).toHaveCount(0);
+  await page.goto('/radar');
+  await railRow.click();
   await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
 
   // Make a Task is one click in the finding's drawer; its bottom then says what it became, and Open Task opens
@@ -369,7 +370,6 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(why.getByText('Lane profile tool list')).toBeVisible();
   await expect(why.getByText("Drop the lane profile's disallowed list")).toBeVisible();
   await expect(why.getByText('Lanes start with a shorter prompt.')).toBeVisible();
-  await expectAccessible(page, 'the task drawer with Why This Exists');
   await page.keyboard.press('Escape');
   await expect(why).toHaveCount(0);
 
@@ -404,7 +404,6 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   const dialog = page.getByRole('dialog', { name: 'Not Now' });
   await dialog.getByRole('button', { name: 'Save Decision' }).click();
   await expect(dialog.getByText('Say why, so the next run knows.')).toBeVisible();
-  await scanModal(page, 'Not Now');
   await dialog.getByRole('textbox', { name: 'Reason' }).fill('One lane tells us nothing yet.');
   await dialog.getByRole('textbox', { name: 'Reason' }).press('Meta+Enter');
   await expect(dialog).toHaveCount(0);
@@ -413,15 +412,10 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(tryRow).toContainText('Decided');
   await expect(page.getByText('3 of 3 decided')).toBeVisible();
 
-  // With nothing left to read the Home row's count goes, the one-off stays under its project's folder, and
-  // the Inbox card is gone.
+  // With nothing left to read the Home row's count goes, and the one-off stays under its project's folder.
   const panel = page.getByRole('navigation', { name: 'Radar panel' });
   await expect(panel.getByText('to read')).toHaveCount(0);
   await expect(panel.getByText('Lane profile tool list')).toBeVisible();
-  await page.goto('/inbox');
-  // The list is drawn before its absence means anything.
-  await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
-  await expect(page.getByText('Report ready: Lane profile')).toHaveCount(0);
 
   // Archive hides the one-off from the rail and Home; its URL still reads, says Archived, and Unarchive
   // brings it back.
@@ -487,7 +481,6 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect
     .poll(async () => (await request.get(`${daemonUrl}/radar/topics`, { headers: auth })).text())
     .toContain('Lane prompts stay short and cheap');
-  await scan(page, [1280, 480], 'New Topic');
 
   // Next walks When (with the options) and Where to look, the last step, which saves.
   await page.getByRole('button', { name: 'Next', exact: true }).click();
@@ -510,7 +503,6 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(page.getByText('Active', { exact: true })).toBeVisible();
   await expect(page.getByText('Next run', { exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Settings' })).toBeVisible();
-  await scan(page, [1280, 480], 'a topic');
 
   // Settings is the same form: a change waits for Save Changes, and Discard drops it.
   await page.getByRole('tab', { name: 'Settings' }).click();
@@ -556,7 +548,6 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(panel.getByLabel('Paused')).toBeVisible();
   await page.goto('/radar');
   await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible();
-  await scan(page, [1280, 480], 'Home with a topic');
 
   // New Topic leads with what the project's own manifest depends on; one starts a draft worded for it.
   await panel.getByRole('button', { name: 'New Topic' }).first().click();

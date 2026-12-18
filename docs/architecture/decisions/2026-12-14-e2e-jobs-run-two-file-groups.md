@@ -8,7 +8,7 @@
 `gate-e2e-1` and `gate-e2e-2` keep their names and stay required. Instead of `GATE_E2E_ARGS=--shard=<n>/2`, the
 workflow sets `E2E_FILE_GROUP` to `first` or `rest`, and `apps/desktop/e2e/playwright.config.ts` selects the spec
 files. The first group is the list in `apps/desktop/e2e/file-groups.ts`: `first-run`, `inbox-activity`, `inbox`,
-`loop`, `network-hosts`, `sessions-plan` and `stakeholder-questions`. The second is every other spec, a new one
+`network-hosts`, `process-per-rigor`, `project-trust`, `sessions`, `stakeholder-questions` and `window-csp`. The second is every other spec, a new one
 included, because it ignores exactly the pattern the first matches. With the variable unset, every spec runs, as
 on a Mac and by hand; any other value fails the run. `--shard` is never combined with a group.
 

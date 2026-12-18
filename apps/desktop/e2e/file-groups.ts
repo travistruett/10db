@@ -3,16 +3,21 @@ import { z } from 'zod';
 /**
  * The spec files CI's first e2e job runs. Its second job runs every other spec, a new one included, so
  * moving a name in or out of this list is how the two jobs are rebalanced. `first-run` needs a daemon
- * with no project, and sorts first among these.
+ * with no project, and sorts first among these. The list is chosen by measured seconds per spec so
+ * that the two jobs, each run by two workers that take files in name order, finish together: the long
+ * specs (`loop`, `workbench`, `sessions-radar`, `sessions-plan`) are spread across the jobs, with
+ * `inbox` the long one here.
  */
 const FIRST_GROUP = [
   'first-run',
   'inbox-activity',
   'inbox',
-  'loop',
   'network-hosts',
-  'sessions-plan',
+  'process-per-rigor',
+  'project-trust',
+  'sessions',
   'stakeholder-questions',
+  'window-csp',
 ] as const;
 
 /** Matches a first-group spec by its exact basename: Playwright gives a RegExp the absolute path. */

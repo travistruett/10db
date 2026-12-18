@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveConnection } from './connection';
 import { handOffTo } from '@10db/contracts';
 
@@ -6,6 +6,11 @@ import { handOffTo } from '@10db/contracts';
 // takes the daemon's connection from its fragment, keeps it for the tab and drops it from the address.
 
 const HANDED = { url: 'http://127.0.0.1:4317', token: 'handed-token' };
+
+beforeEach(() => {
+  // Vitest's mode is `test`; resolveConnection connects only in development mode.
+  vi.stubEnv('MODE', 'development');
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
