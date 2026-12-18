@@ -187,6 +187,7 @@ export function PageThread({
         size="sm"
         c={refused ? 'dimmed' : 'red'}
         px="md"
+        pt="sm"
         style={{ flex: 1, minHeight: 0 }}
         {...(refused ? {} : { role: 'alert' })}
       >
