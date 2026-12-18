@@ -2324,7 +2324,9 @@ export function createApp(deps: ApiDeps) {
         const input = c.req.valid('json');
         await deps.services.settleSizing(input.taskIds);
         return c.json(
-          deps.services.startBatch(ProjectId.parse(c.req.param('projectId')), input),
+          deps.services.startBatch(ProjectId.parse(c.req.param('projectId')), input, {
+            refusalAnswered: true,
+          }),
           202,
         );
       },
@@ -3687,9 +3689,22 @@ export function createApp(deps: ApiDeps) {
       const taskId = TaskId.parse(c.req.param('taskId'));
       // Before any read, so two quick Starts of one task run their checks one after the other.
       await deps.services.settleSizing([taskId]);
+<<<<<<< 816296cfa5f566adc35b0a5afb2d80696fbee5a1
       // An empty body is a plain start.
       const input = StartTaskInput.parse(await optionalJson(c.req));
       const started = deps.services.startTask(taskId, input);
+||||||| 50002f932
+      // An empty body is a plain start, whatever its content type; a body that is not JSON is a 400.
+      const text = await c.req.text();
+      const input = StartTaskInput.parse(text.trim() === '' ? {} : JSON.parse(text));
+      const started = deps.services.startTask(taskId, input);
+=======
+      // An empty body is a plain start, whatever its content type; a body that is not JSON is a 400.
+      const text = await c.req.text();
+      const input = StartTaskInput.parse(text.trim() === '' ? {} : JSON.parse(text));
+      // A refusal of the start itself goes back in this answer, so it needs no card.
+      const started = deps.services.startTask(taskId, input, { refusalAnswered: true });
+>>>>>>> 9d9395e25058ae8765522e88872a7831e30ea404
       // A pull-request start answers before its branch is cut: 202, as a batch start does.
       switch (started.kind) {
         case 'workstream':

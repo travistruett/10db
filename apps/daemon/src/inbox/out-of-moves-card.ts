@@ -57,13 +57,31 @@ export const UnprovenWhy = {
 } as const;
 export type UnprovenWhy = (typeof UnprovenWhy)[keyof typeof UnprovenWhy];
 
-/** `outside` is set on a gate card raised because the gate failed twice outside the batch. */
+/**
+ * One landed run's open checks on the project's unproven card, with the words its reason needs. The row's own
+ * answers act on `workstreamId`; `note` is what 10db found for the check, ready to print.
+ */
+export const UnprovenRow = z.object({
+  workstreamId: WorkstreamId,
+  taskTitle: z.string(),
+  why: z.enum(UnprovenWhy),
+  /** The count of a spent budget; null for every other reason. */
+  attempts: z.number().int().nonnegative().nullable(),
+  criteria: z.array(z.object({ criterion: z.string(), note: z.string() })),
+});
+export type UnprovenRow = z.infer<typeof UnprovenRow>;
+
+/**
+ * `outside` is set on a gate card raised because the gate failed twice outside the batch. `rows` is set on an
+ * unproven card, one row per landed run; a card with none names its one run in `workstreamId`.
+ */
 export const OutOfMovesDetail = z.object({
   kind: z.enum(OutOfMovesKind),
   more: z.number().int().positive(),
   batchId: BatchId.nullable(),
   workstreamId: WorkstreamId.nullable(),
   outside: z.boolean().optional(),
+  rows: z.array(UnprovenRow).optional(),
 });
 export type OutOfMovesDetail = z.infer<typeof OutOfMovesDetail>;
 
@@ -126,16 +144,17 @@ function options(input: {
       return [
         {
           label: OutOfMovesChoice.More,
-          description: 'Files one new fix task for the open checks; the landed change stays',
+          description:
+            'Files one new fix task for the open checks of each change answered; the landed change stays',
         },
         {
           label: OutOfMovesChoice.Change,
-          description: 'Files one new fix task with your note; the landed change stays',
+          description: 'Files one new fix task with your note for each; the landed change stays',
         },
         {
           label: OutOfMovesChoice.Drop,
           description:
-            'Removes these checks from this task and every task in its fix chain; the change stays landed',
+            'Removes these checks from the task and every task in its fix chain; the change stays landed',
         },
       ];
     case OutOfMovesKind.Run:
@@ -288,6 +307,118 @@ export function outOfMovesFields(input: {
   };
 }
 
+/** The first line of a row's body, above its open checks. */
+function unprovenLead(why: UnprovenWhy, attempts: number | null): string {
+  switch (why) {
+    case UnprovenWhy.RoundsSpent:
+      return `The change is landed. 10db filed fix tasks for these checks, and they are still unproven${attempts === null ? '' : ` after ${String(attempts)} attempts`}:`;
+    case UnprovenWhy.FixCancelled:
+      return 'The change is landed. The fix task for these checks was cancelled, so they are still unproven:';
+    case UnprovenWhy.FixMissing:
+      return 'The change is landed. The fix task for these checks is no longer on the board, so they are still unproven:';
+    case UnprovenWhy.Measured:
+      return 'The change is landed. These measurements are not met by the numbers 10db took when it landed:';
+    case UnprovenWhy.OpenAtLanding:
+      return 'The change is landed. These checks are not proven, or 10db could not time a measurement among them:';
+  }
+}
+
+/** The longest a task title runs in a row's heading. */
+const ROW_TITLE_ROOM = 80;
+
+/**
+ * The project's unproven card, written from its rows: the title counts the open checks, the body lists each
+ * run with its checks, and the detail carries the rows its answers act on. A card re-written after a row is
+ * answered or added says only what stands now.
+ */
+export function unprovenCardFields(rows: readonly UnprovenRow[]): {
+  title: string;
+  body: string;
+  options: InboxOption[];
+  detail: Record<string, Json>;
+  brief: CardBrief;
+} {
+  const checks = rows.reduce((n, row) => n + row.criteria.length, 0);
+  const fields = outOfMovesFields({
+    kind: OutOfMovesKind.Unproven,
+    more: 1,
+    batchId: null,
+    workstreamId: null,
+  });
+  const words = rows.map((row) => unprovenWords(row.why, row.attempts));
+  const first = words[0] ?? unprovenWords(UnprovenWhy.OpenAtLanding, null);
+  const stored: Record<string, Json> = {
+    kind: OutOfMovesKind.Unproven,
+    more: 1,
+    batchId: null,
+    workstreamId: null,
+    rows: rows.map((row) => ({
+      workstreamId: row.workstreamId,
+      taskTitle: row.taskTitle,
+      why: row.why,
+      attempts: row.attempts,
+      criteria: row.criteria.map((c) => ({ criterion: c.criterion, note: c.note })),
+    })),
+  };
+  return {
+    title: `${count(checks, 'check', 'checks')} still unproven on landed work`,
+    body: rows
+      .map((row) =>
+        [
+          clipText(row.taskTitle, ROW_TITLE_ROOM),
+          unprovenLead(row.why, row.attempts),
+          ...row.criteria.map((c) => `- ${c.criterion}: ${c.note}`),
+        ].join('\n'),
+      )
+      .join('\n\n'),
+    options: fields.options,
+    detail: { [OUT_OF_MOVES_DETAIL]: stored },
+    brief: {
+      happened: clipText(
+        `${count(checks, 'check is', 'checks are')} still unproven on landed work, ${count(rows.length, 'change', 'changes')}`,
+        200,
+      ),
+      yours: first.yours,
+      did: [...new Set(words.map((w) => w.did))].slice(0, 3).map((line) => clipText(line, 200)),
+      ifLeft: first.ifLeft,
+    },
+  };
+}
+
+/**
+ * What an open unproven card becomes once `picks` are answered: the same card without those rows, as the fields
+ * `updateInboxItem` takes. Null when the answer settles the whole card (no picks, or every row picked), or
+ * the card is not an unproven card with rows.
+ */
+export function unprovenCardAfter(
+  card: Pick<InboxItemDto, 'detail'>,
+  picks: readonly string[] | undefined,
+): { title: string; body: string; detail: Record<string, Json> } | null {
+  const parsed = OutOfMovesDetail.safeParse(card.detail?.[OUT_OF_MOVES_DETAIL]);
+  if (
+    !parsed.success ||
+    parsed.data.kind !== OutOfMovesKind.Unproven ||
+    parsed.data.rows === undefined ||
+    picks === undefined ||
+    picks.length === 0
+  )
+    return null;
+  const remaining = parsed.data.rows.filter((row) => !picks.includes(row.workstreamId));
+  if (remaining.length === 0 || remaining.length === parsed.data.rows.length) return null;
+  const fields = unprovenCardFields(remaining);
+  return {
+    title: fields.title,
+    body: fields.body,
+    detail: { ...card.detail, ...withBrief(fields.detail, fields.brief, fields.options) },
+  };
+}
+
+/** The runs an unproven card's answers act on: its rows, or the one run a card with none names. */
+export function unprovenRunsOf(card: OutOfMovesDetail): readonly WorkstreamId[] {
+  if (card.rows !== undefined) return card.rows.map((row) => row.workstreamId);
+  return card.workstreamId === null ? [] : [card.workstreamId];
+}
+
 /**
  * An out-of-moves card that first shows as a status: if its cause still stands after `afterMs` it becomes the
  * builder's ask in place, with these answers and the detail they read.
@@ -425,10 +556,27 @@ export function createOutOfMovesAnswers(
         return;
       }
       case OutOfMovesKind.Unproven: {
-        if (card.workstreamId === null) return;
-        if (choice === OutOfMovesChoice.More) deps.fixUnproven(card.workstreamId, null);
-        else if (choice === OutOfMovesChoice.Change) deps.fixUnproven(card.workstreamId, note);
-        else deps.dropUnproven(card.workstreamId);
+        // An answer with picks acts on those rows; one without acts on every row.
+        const runs = unprovenRunsOf(card);
+        const picks = answer.picks ?? [];
+        const unknown = picks.find((pick) => !runs.some((id) => id === pick));
+        if (unknown !== undefined)
+          throw new InboxAnswerRefused('That change is no longer on this card');
+        const chosen = picks.length === 0 ? runs : runs.filter((id) => picks.includes(id));
+        const refusals: InboxAnswerRefused[] = [];
+        for (const id of chosen) {
+          try {
+            if (choice === OutOfMovesChoice.More) deps.fixUnproven(id, null);
+            else if (choice === OutOfMovesChoice.Change) deps.fixUnproven(id, note);
+            else deps.dropUnproven(id);
+          } catch (error) {
+            // A row with nothing left to prove is moot beside the others; the answer fails only when every row is.
+            if (!(error instanceof InboxAnswerRefused)) throw error;
+            refusals.push(error);
+          }
+        }
+        const [refused] = refusals;
+        if (refused !== undefined && refusals.length === chosen.length) throw refused;
         return;
       }
       case OutOfMovesKind.Ci:
