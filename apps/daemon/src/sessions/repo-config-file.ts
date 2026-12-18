@@ -11,8 +11,9 @@ import {
   realpathSync,
   type Stats,
 } from 'node:fs';
-import { join, normalize, sep } from 'node:path';
+import { join, normalize, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { foldPathCase } from '../guard';
 import { LinkInPathError, openInRoot } from './open-in-root';
 
 /** A committed config file larger than this is not a config; it is refused unread. */
@@ -229,8 +230,8 @@ export function readRepoConfigFile(path: string): string | null {
 /**
  * A config file the repo commits, at `relative` under the checkout `root`, as UTF-8, opened by `openInRoot`
  * at `maxBytes`: a link anywhere below the root is refused at the open. The root is resolved to
- * its real path first and trusted: a lane's worktree root is not lane-writable, but a project nested inside
- * another registered checkout has a root that checkout's lanes may be able to rename. So `root` is the
+ * its real path first and trusted: it is the checkout a session runs in, or a package or plugin folder 10db
+ * chose. A daemon read of a project's registered path uses `readRegisteredConfigFileIn`. `root` is the
  * copy's own root, never a folder below it: a lane can swap such a folder for a link, which resolving the
  * root would follow. Every part of the path a lane can write goes in `relative`.
  */
@@ -241,5 +242,32 @@ export function readRepoConfigFileIn(
 ): string | null {
   const realRoot = realRootOf(root);
   if (realRoot === null) return null;
+  return readRepoFileBytesIn(realRoot, relative, maxBytes)?.bytes.toString('utf8') ?? null;
+}
+
+/** How a config file under a checkout is read: from a trusted root, or from a project's registered path. */
+export type RepoConfigReader = typeof readRepoConfigFileIn;
+
+/**
+ * `readRepoConfigFileIn` for a project's registered path, refused when that path leads somewhere else now. A
+ * project nested inside another registered checkout has folders above it that checkout's lanes can write, so
+ * one could be swapped for a link to a folder the lane filled. Projects are registered by real path, so a
+ * root that resolves elsewhere was moved, or its project's row holds a link. The root is resolved once:
+ * `openInRoot` refuses a link anywhere in it, so a swap after the check is refused too. The message holds
+ * nothing that changes between reads: `repoMcpHash` hashes it.
+ */
+export function readRegisteredConfigFileIn(
+  repoPath: string,
+  relative: string,
+  maxBytes: number = REPO_CONFIG_MAX_BYTES,
+): string | null {
+  const realRoot = realRootOf(repoPath);
+  if (realRoot === null) return null;
+  if (foldPathCase(realRoot) !== foldPathCase(resolve(repoPath)))
+    throw new RepoConfigFileError(
+      `the project is registered at ${repoPath}, which now leads to ${realRoot}. Put its folder back at ` +
+        `${repoPath}, or, if you made that link, remove the link and choose ${realRoot} in the notice on ` +
+        "the project's board",
+    );
   return readRepoFileBytesIn(realRoot, relative, maxBytes)?.bytes.toString('utf8') ?? null;
 }

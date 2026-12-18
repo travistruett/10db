@@ -1249,11 +1249,15 @@ function seedQuestion(title: string): void {
 
 const DeviceIds = z.array(z.looseObject({ id: z.string() }));
 
+const Notices = z.looseObject({
+  rows: z.array(z.looseObject({ line: z.string(), body: z.string() })),
+});
+
 const Records = z.looseObject({
   items: z.array(z.looseObject({ id: z.string(), topicKey: z.string(), statement: z.string() })),
 });
 
-test('principles that differ from agent-os are taken from their one card, which then closes', async ({
+test('principles that differ from agent-os are told once in Activity, with no card', async ({
   page,
   request,
 }) => {
@@ -1298,24 +1302,37 @@ test('principles that differ from agent-os are taken from their one card, which 
     await field.press('Enter');
     await expect(page.getByText('Found 2 principles')).toBeVisible();
 
+    // Nothing waits on the builder, so the difference is one line in Activity and no Inbox card.
     const title = 'agent-os and Knowledge differ on 2 principles';
+    const told = async (): Promise<string[]> => {
+      const activity = await request.get(`${daemonUrl}/activity/page`, {
+        headers: auth,
+        maxRetries: 2,
+      });
+      return Notices.parse(await activity.json())
+        .rows.filter((row) => row.line === title)
+        .map((row) => row.body);
+    };
+    await expect.poll(told, { timeout: 30_000 }).toHaveLength(1);
+    expect((await told())[0]).toContain('10db: no record');
     const open = await request.get(`${daemonUrl}/inbox?state=OPEN`, {
       headers: auth,
       maxRetries: 2,
     });
-    // The card is the builder's, so whichever project carries it is where it is read.
-    const card = OpenCards.parse(await open.json()).find((c) => c.title === title);
-    expect(card).toBeDefined();
-    await page.goto(`/inbox?project=${card?.projectId ?? ''}`);
-    await rowsOf(page).filter({ hasText: title }).click();
-    const first = page.getByRole('group', { name: differs });
-    await expect(first).toContainText('Name the evidence. Keep its date.');
-    await expect(page.getByRole('group', { name: missing })).toContainText('Missing');
+    expect(OpenCards.parse(await open.json()).filter((c) => c.title === title)).toHaveLength(0);
 
-    await page.getByRole('button', { name: `Supersede ${differs}` }).click();
-    await expect(first).toHaveCount(0);
-    await page.getByRole('button', { name: `Add ${missing}` }).click();
-    await expect(rowsOf(page).filter({ hasText: 'agent-os and Knowledge differ' })).toHaveCount(0);
+    // 10db changed nothing in Knowledge; the builder's words are taken only when they say so.
+    expect((await records()).map((r) => r.statement)).toEqual(['Name the evidence.']);
+    for (const [topicKey, statement] of [
+      [differs, 'Name the evidence. Keep its date.'],
+      [missing, 'Compare like with like.'],
+    ] as const) {
+      const applied = await request.post(`${daemonUrl}/agent-os/apply`, {
+        headers: auth,
+        data: { topicKey, statement },
+      });
+      expect(applied.ok()).toBe(true);
+    }
     expect((await records()).map((r) => r.statement).sort()).toEqual([
       'Compare like with like.',
       'Name the evidence. Keep its date.',
