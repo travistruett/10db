@@ -70,7 +70,7 @@ Follow these steps in order on a new computer. Each one says how to check it wor
    `mise install && lefthook install && pnpm install` also works, but `mise install` installs
    every tool in `mise.toml`, Rust included, without asking. `mise.toml` holds the pins and
    `mise.lock` their checksums. After a lefthook bump in `mise.toml`, rerun `make setup`.
-10. **Verify.** `node --version` prints `v26.11.1`, and `make gate` runs every check and ends with
+10. **Verify.** `node --version` prints the version `mise.toml` pins, and `make gate` runs every check and ends with
     `GATE PASS`. With Rust installed, the first `make gate` compiles about 400 crates and takes
     several minutes; later runs are fast. `make check` is the fast version for what you changed.
 11. **Run it.** `pnpm dev` starts the daemon and the browser UI, with state in `.dev/`, and prints

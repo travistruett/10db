@@ -79,12 +79,12 @@ The settings reach the lane, but a lane cannot use Code Mode's `REPL` tool. The 
 (`CLAUDE_TOOLS_REVIEWED`, `apps/daemon/src/guard/reviewed-tools.ts`) and `REPL` is not among them, so an
 unattended lane skips each call and an attended one cards each. Reviewing it means showing that calls a script
 makes inside the REPL still reach the `PreToolUse` hook, on a Claude Code that has Code Mode; the SDK bundle for
-2.1.316 names neither the switch nor the tool, and 10db pins 2.1.302. The editor says this when the env block sets
+2.1.316 names neither the switch nor the tool, and 10db's reviewed tool list is at 2.1.302. The editor says this when the env block sets
 `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`. A follow-up task moves the pin and reviews the tool.
 
 ## Not verified live
 
-- That the pinned Claude Code (2.1.302) answers `get_settings` with `effective.sandbox` and
+- That the Claude Code at the reviewed tool list's version (2.1.302) answers `get_settings` with `effective.sandbox` and
   `effective.permissions.ask` as the check reads them: the lane that wrote the check could not run the pinned
   binary. If it does not, a lane with harness settings refuses to start instead of running unsandboxed.
 - Whether the pinned Claude Code exits or skips on a `--settings` object that fails its schema. Both end the lane

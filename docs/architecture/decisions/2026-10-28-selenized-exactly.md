@@ -10,8 +10,7 @@
 Every color the desktop UI paints is a value from [Selenized](https://github.com/jan-warchol/selenized)
 as its `the-values.md` gives it: Selenized dark in the dark scheme, Selenized light in the light one
 (`apps/desktop/src/selenized.ts`, `apps/desktop/src/theme.ts`). No value is mixed, lightened or darkened,
-and none is moved to reach a contrast ratio. `apps/desktop/src/theme.test.ts` checks that every color
-variable Mantine renders resolves to a value from the scheme's variant.
+and none is moved to reach a contrast ratio. No test checks the palette.
 
 There is no contrast floor. The theme has no WCAG AA check, and the E2E's axe run disables its
 `color-contrast` rule while keeping every other `wcag2a` and `wcag2aa` rule.

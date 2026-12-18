@@ -1,11 +1,5 @@
 # apps/daemon/src/daemon
 
-- `passStart` includes a proved single-file draft and its profile when checking the copy start command.
-  Workbench setup returns the area and exclusion lists used to derive its revision.
-
-- `start.ts` gives the task thread the Feedback card writer. It runs in the same write as the message
-  and note changes, including when a refused delivery is taken back.
-
 - On restore refusal, release the lock and await the log's close before exiting. Flushing a log that
   has yet to open can replace exit 4 with a crash and send the shell into a restart loop.
 

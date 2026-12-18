@@ -192,6 +192,11 @@ function make(
 
 const cards = () =>
   listInbox(state.db, {}).filter((item) => item.title.startsWith('Updating 10db'));
+/** Who decides each card, in a stable order: `rule` is a status in Activity, `builder` an ask. */
+const deciders = () =>
+  cards()
+    .map((item) => (item.detail?.['decider'] === 'builder' ? 'builder' : 'rule'))
+    .sort();
 
 beforeEach(() => {
   const test = createTestStore();
@@ -524,6 +529,57 @@ describe('a build that fails', () => {
     expect(await update.tick()).toBe('failed-before');
     expect(world.calls).toEqual(['stage']);
     expect(cards()).toHaveLength(1);
+  });
+
+  it('is a status that asks only after a day, and becomes the builder’s ask at the third failed install in a row', async () => {
+    const update = make();
+    await update.tick();
+    const [first] = cards();
+    expect(first?.detail).toMatchObject({
+      decider: 'rule',
+      statusEscalation: { afterMs: 24 * 60 * 60_000 },
+    });
+
+    for (const head of ['2', '3']) {
+      world.head = head.repeat(40);
+      expect(await update.tick()).toBe('failed');
+    }
+    expect(deciders()).toEqual(['builder', 'rule', 'rule']);
+    expect(
+      cards()
+        .find((c) => c.detail?.['decider'] === 'builder')
+        ?.options.map((o) => o.label),
+    ).toEqual(['Try Again']);
+  });
+
+  it('asks nobody when one failed install is followed by one that took', async () => {
+    const update = make();
+    await update.tick();
+    // The next install took: the app came back running the commit it was installing, which ends the streak.
+    state.write((ctx) => {
+      setAppSetting(ctx, SELF_UPDATE_APPLYING_KEY, { head: RUNNING, commit: RUNNING });
+    });
+    update.settle();
+    world.stage = () =>
+      Promise.resolve({ ok: false, step: 'download', message: 'the download was cut off' });
+    for (const head of ['2', '3']) {
+      world.head = head.repeat(40);
+      await update.tick();
+    }
+    expect(deciders()).not.toContain('builder');
+  });
+
+  it('never asks about a failure of the look at GitHub', async () => {
+    world.stage = () =>
+      Promise.resolve({ ok: false, step: 'find-commit', message: 'no CI run for main' });
+    const update = make();
+    for (const head of ['1', '2', '3', '4']) {
+      world.head = head.repeat(40);
+      await update.tick();
+    }
+    const open = cards();
+    expect(deciders()).toEqual(['rule', 'rule', 'rule', 'rule']);
+    expect(open.every((card) => card.detail?.['statusEscalation'] === undefined)).toBe(true);
   });
 });
 

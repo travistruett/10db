@@ -12,8 +12,8 @@
   `if` skips it as `dependency-review`'s does.
 - `ci.yml` runs on `pull_request` for `opened`, `synchronize` and `reopened` only. A title edit starts `pr-title`
   and nothing else.
-- `pr-title` is a required check in `.github/rulesets/main-protection.json`, after the thirteen from `ci.yml`:
-  fourteen in all. The maintainer applies it with `make github-settings` after the pull request that adds the
+- `pr-title` is a required check in `.github/rulesets/main-protection.json`, after the eleven from `ci.yml`:
+  twelve in all. The maintainer applies it with `make github-settings` after the pull request that adds the
   workflow merges.
 - `codeql.yml` runs on pushes to `main` and on its weekly schedule, not on pull requests.
 - `tests/repo/src/ci.test.ts` fails when a workflow other than `pr-title.yml` runs on `edited`, when `pr-title.yml`

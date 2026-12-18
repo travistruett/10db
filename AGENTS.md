@@ -105,8 +105,7 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   minutes on the shared Mac against 7-13 in CI's shards), and several sessions running it at once hold every
   10db lane behind the load guard. Run one only to prove a macOS-only check CI lacks
   (`docs/architecture/decisions/2026-11-13-ci-is-the-gate-before-a-merge.md` names them). Docs are part of
-  done: a change that makes a doc wrong fixes it, and a new note is written only for what neither the code
-  nor a module doc says. An agent in a 10db lane leaves the gate to 10db, which runs it after each implement
+  done: a change that makes a doc wrong fixes it. An agent in a 10db lane leaves the gate to 10db, which runs it after each implement
   step: it runs only the checks for what it changed (the changed packages' tests, `vp check`, or the failing
   step's command) and never the full gate.
 
@@ -140,13 +139,8 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   rules), `cargo fmt` and a hygiene check on the staged files before each commit, commitlint on the
   message, and `make precheck` before a push. The lint config is the `lint` block of `vite.config.ts`;
   the rules of ours are the named plugin in `tools/lint-plugin/`, and `vp check` is format, lint and
-  type check in one pass (`docs/architecture/decisions/2026-12-08-10db-checks-with-vite-plus.md`). lefthook is pinned in
-  `mise.toml`, not in `package.json`, and `make setup` installs the hooks with it. A hook names the
-  lefthook that installed it, so the hooks name mise's copy, outside every checkout, and are the
-  same whichever checkout installed them; `pnpm install` never touches them. A new clone, or a
-  lefthook bump, runs `make setup` (or `mise install lefthook && lefthook install`). The hooks'
-  jobs need mise activated so the pinned tools are on `PATH`; Claude Code sessions
-  get mise's shims from the `SessionStart` hook in `.claude/settings.json`. When a hook fails,
+  type check in one pass (`docs/architecture/decisions/2026-12-08-10db-checks-with-vite-plus.md`). The hooks need mise activated so
+  the pinned tools are on `PATH` (setup and repair: CONTRIBUTING.md steps 7, 9, 13). When a hook fails,
   fix the cause and rerun the same command; the paths are still staged. Agents never use
   `--no-verify`, `LEFTHOOK=0`, `LEFTHOOK_EXCLUDE` or `core.hooksPath`.
 - `commit --amend`, `stash`, `reset --hard/--keep/--merge`, rebases, `clean -f`, `checkout -- .`,
