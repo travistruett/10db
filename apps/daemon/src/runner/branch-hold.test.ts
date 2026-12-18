@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { InboxKind } from '@10db/contracts';
 import {
   acquireClaims,
+  FOLDER_CLAIM,
   getTask,
   insertAssumption,
   activeClaims,
@@ -27,7 +28,7 @@ import { silentLogger } from '../log';
 import { recoverOnStartup, systemProcesses } from '../recovery';
 import type { FakeScriptBook } from '../sessions';
 import { raiseBuilderCheck } from './builder-check';
-import { yieldClaimsWhileWaiting } from './claim-yield';
+import { yieldClaimsWhileWaiting, yieldFolderWhileWaiting } from './claim-yield';
 
 type FakeStep = FakeScriptBook[string][number][number];
 
@@ -311,5 +312,41 @@ describe('a run left in WAITING_HUMAN by an earlier daemon', () => {
       nextAction: { kind: 'builder_review', inboxId: check.id },
     });
     expect(assumed.id).not.toBe(check.id);
+  });
+});
+
+describe('a run waiting on the builder in Your folder', () => {
+  it('lets the folder go once nothing is left uncommitted under its claims, keeping its area', async () => {
+    engine = await createTestEngine({ Alpha: [[turn]] });
+    worktrees = tempDir('branch-hold-folder');
+    const { workstream } = engine.addTask('Alpha', ['api']);
+    const id = workstream.id;
+    engine.state.write((ctx) => {
+      const held = acquireClaims(ctx, {
+        projectId: engine.project.id,
+        workstreamId: id,
+        requests: [FOLDER_CLAIM, { kind: 'area', name: 'api' }],
+        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
+      });
+      if (!held.ok) throw new Error('the claims were refused');
+      for (const to of ['STARTING', 'RUNNING', 'VERIFYING', 'WAITING_HUMAN'] as const)
+        transitionWorkstream(ctx, id, { to, fence: null });
+    });
+    const deps = { state: engine.state, git: createGit() };
+    const claims = () =>
+      activeClaims(engine.store.db, id)
+        .map((c) => c.name)
+        .toSorted();
+    const edit = join(engine.repoPath, 'src/api/left.txt');
+    mkdirSync(join(engine.repoPath, 'src/api'), { recursive: true });
+    writeFileSync(edit, 'half done\n');
+
+    expect(await yieldFolderWhileWaiting(deps, id)).toBe(false);
+    expect(claims()).toEqual(['api', 'folder']);
+
+    rmSync(edit);
+    expect(await yieldFolderWhileWaiting(deps, id)).toBe(true);
+    expect(claims()).toEqual(['api']);
+    expect(await yieldFolderWhileWaiting(deps, id)).toBe(false);
   });
 });

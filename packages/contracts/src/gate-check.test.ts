@@ -24,4 +24,8 @@ describe('phasesOf', () => {
     expect(phasesOf('all fine')).toBeNull();
     expect(phasesOf('GATE PASS lint 3s · bad/name 2s (5s)')).toBeNull();
   });
+
+  it('reads nothing from a long malformed fail line, without stalling', () => {
+    expect(phasesOf(`GATE FAIL: ${' — logs in '.repeat(50_000)}x`)).toBeNull();
+  });
 });
