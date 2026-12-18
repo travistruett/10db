@@ -33,7 +33,7 @@ export interface RunNoticeInbox {
 export interface RunNoticeOptions {
   /** The topic's name, which names a topic's reports in place of their input. */
   readonly label: string | null;
-  /** The builder asked for a card for every report, so a quiet one is a card too. */
+  /** The builder asked to hear of every report, so a quiet one is told as "Report ready" too. */
   readonly everyReport: boolean;
 }
 
