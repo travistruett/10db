@@ -93,7 +93,11 @@ test('a task is delivered by pull request: a failed check, the CI fix, green che
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
 
-  const card = page.getByTestId('task-card').filter({ hasText: TITLE, hasNotText: 'Fix CI' });
+  // By the exact title: once the CI fix is filed, this card's own line names the fix task, so its text
+  // holds "Fix CI" too, and the fix task's title holds this one.
+  const card = page
+    .getByTestId('task-card')
+    .filter({ has: page.getByText(TITLE, { exact: true }) });
   await card.click();
   const drawer = page.getByRole('dialog', { name: 'Task' });
   const ci = drawer.getByTestId('ci-line');
