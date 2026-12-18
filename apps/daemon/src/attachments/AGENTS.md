@@ -11,8 +11,8 @@ it reads read-only at `.10db/attachments/<name>` in its copy.
   Anything else is refused with the reason, because 10db can't check it for secrets. A file's name always ends
   in an extension its bytes agree with, as Claude's Read goes by it.
 - One secret check (`secret-check.ts`): the outbound scan's key-shaped patterns (`SECRET_PATTERN_NAMES` without
-  `credential_assignment`), line by line, yielding between chunks. Text is scanned as it is; PDF and Office text
-  comes from `extractText`'s worker. A refusal names the pattern and line, never the match, and leaves no row,
+  `credential_assignment` and `credential_flag`), line by line, yielding between chunks. Text is scanned as it
+  is; PDF and Office text comes from `extractText`'s worker. A refusal names the pattern and line, never the match, and leaves no row,
   no file and no `.part`. Plan's dropped text files pass the same check (`shape/service.ts`).
 - One store: the file is kept as `<data dir>/tasks/<id>/files/<sha256><ext>`, the directory and the
   `settleKept` rename a task's pasted pictures use (`conversation/kept-file.ts`). A task holds a file once per
