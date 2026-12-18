@@ -124,7 +124,7 @@ export function Proof({ run }: { readonly run: OnboardingRunDto }) {
                   The picture couldn&apos;t be read.
                 </Text>
               ) : (
-                <Skeleton h="100%" radius={0} aria-label="Loading the picture" />
+                <Skeleton h="100%" radius={0} role="status" aria-label="Loading the picture" />
               )}
             </Box>
           </AspectRatio>
