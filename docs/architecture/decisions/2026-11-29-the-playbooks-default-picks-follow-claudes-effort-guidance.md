@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-29
 - **Amends:** `decisions/2026-11-13-work-is-sized-by-rigor-and-one-playbook.md` (the playbook's default cells)
+- **Superseded by:** `decisions/2026-11-30-each-default-cell-names-a-tier-and-an-effort.md`
 
 ## Decision
 

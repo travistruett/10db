@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-04
 - **Amends:** `decisions/2026-11-04-a-step-files-at-most-the-follow-up-cap-by-itself.md`
+- **Superseded by:** `decisions/2026-12-05-a-review-finding-is-blocking-or-not-and-later-blockers-name-their-cause.md`
 
 ## Decision
 

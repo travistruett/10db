@@ -1,6 +1,8 @@
 # The builder's MCP tools are a UI-token endpoint, reached through a stdio bridge
 
 - **Date:** 2026-10-29
+- **Amended by:** `decisions/2026-12-14-the-builder-mcp-is-the-one-channel.md`, for the 10db-task skill staying installed
+- **Amended by:** `decisions/2026-11-14-10db-installs-its-agent-skill-on-launch.md`, for 10db installing the skill itself
 
 ## Decision
 

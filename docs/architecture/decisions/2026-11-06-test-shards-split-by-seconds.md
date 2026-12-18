@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-06
 - **Amends:** decisions/2026-11-06-ci-splits-the-gate-into-required-jobs.md
+- **Amended by:** `decisions/2026-11-07-shard-weights-come-from-mains-timings.md`, for who writes the weights
 
 ## Decision
 

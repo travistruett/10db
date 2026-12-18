@@ -1,6 +1,8 @@
 # Lanes start without the tools and skills they cannot use
 
 - **Date:** 2026-11-29
+- **Amended by:** `decisions/2026-11-30-lanes-keep-claude-codes-bundled-skills.md`, for bundled skills staying on
+- **Amended by:** `decisions/2026-11-30-a-session-keeps-a-tool-a-card-or-an-approved-call-can-run.md`, for which built-in tools a lane drops
 
 ## Decision
 

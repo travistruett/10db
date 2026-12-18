@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-29
 - **Amends:** `decisions/2026-11-07-one-function-chooses-a-steps-model.md` (inside the pool, and the role's default effort)
+- **Amended by:** `decisions/2026-11-30-each-default-cell-names-a-tier-and-an-effort.md`, for the fallback rungs' effort
 
 ## Decision
 

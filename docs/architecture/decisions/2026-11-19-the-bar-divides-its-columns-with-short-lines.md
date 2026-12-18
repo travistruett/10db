@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-19
 - **Amends:** `decisions/2026-11-18-the-window-has-one-bar-and-one-sidebar-button.md`
+- **Amended by:** `decisions/2026-11-19-the-content-sits-in-a-rounded-box.md`, for the content column's inner shadow
 
 ## Decision
 

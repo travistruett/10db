@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-25
 - **Amends:** `decisions/2026-11-22-the-linear-reporter-is-10dbs-own-errand-with-its-own-guard.md`
+- **Amended by:** `decisions/2026-11-25-a-linear-update-holds-only-on-sign-in-evidence.md`, for when an account counts as unable to reach Linear
 
 ## Decision
 

@@ -1,6 +1,7 @@
 # Pull requests may be queued to merge once their required checks pass
 
 - **Date:** 2026-10-28
+- **Amended by:** `decisions/2026-10-31-ci-decides-when-the-base-has-required-checks.md`, for who merges
 
 ## Decision
 

@@ -1,6 +1,7 @@
 # 10db watches each shipped pull request's checks and merge
 
 - **Date:** 2026-10-29
+- **Amended by:** `decisions/2026-12-04-github-reads-are-batched-conditional-and-paced.md`, for how it reads
 
 ## Decision
 

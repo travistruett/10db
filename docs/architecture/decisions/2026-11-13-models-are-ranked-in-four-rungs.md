@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-13
 - **Amends:** `decisions/2026-11-07-models-come-from-a-catalogue.md` (the cut), `decisions/2026-10-28-routing-role-defaults.md` (the defaults)
+- **Amended by:** `decisions/2026-12-03-rungs-follow-the-makers-lines.md`, for the cut
 
 ## Decision
 

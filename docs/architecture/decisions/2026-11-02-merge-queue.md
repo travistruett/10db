@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-02
 - **Supersedes:** decisions/2026-10-30-integration-branch.md
+- **Superseded by:** `decisions/2026-11-02-main-has-no-merge-queue.md`
 
 ## Decision
 

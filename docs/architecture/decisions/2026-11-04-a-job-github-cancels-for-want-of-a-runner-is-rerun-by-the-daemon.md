@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-04
 - **Amends:** `decisions/2026-10-29-pull-request-watch.md` (the watch's handling of cancelled required checks)
+- **Amended by:** `decisions/2026-11-24-a-red-base-is-one-fix-not-a-fix-per-pull-request.md`, for when the rerun is made
 
 ## Decision
 

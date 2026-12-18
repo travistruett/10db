@@ -5,6 +5,7 @@
   address), `decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md` (a pass page's
   pictures, its before included, come from the pass's copy; the project's app start command, where copies run their own app (`copyStartCommand`), is handed `PORT`),
   `decisions/2026-11-24-a-checkouts-env-file-answers-a-stat-but-not-a-read.md` (for the copy app run only)
+- **Amended by:** `decisions/2026-12-07-one-app-command-per-intent-proven-in-a-copy.md`, for what the copy runs
 
 ## Decision
 

@@ -1,6 +1,7 @@
 # Tests start from the cheapest one that can fail
 
 - **Date:** 2026-11-06
+- **Amended by:** `decisions/2026-11-18-tests-cover-core-behavior-and-escaped-bugs.md`, for the test count and the value cards
 
 ## Decision
 
