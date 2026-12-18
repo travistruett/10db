@@ -1,5 +1,6 @@
 import {
   BuilderOwns,
+  CARD_NO_PUSH,
   InboxState,
   SkipKind,
   SkipSource,
@@ -90,6 +91,51 @@ describe('the skipped-calls item of a run', () => {
     // A done task's calls nobody ran are in its drawer, which offers Run These Now.
     expect(closeFinishedSkippedCards(world.store.db, inbox)).toBe(1);
     expect(listInbox(world.store.db, { states: [InboxState.Open] })).toEqual([]);
+  });
+
+  it('raises a card that lists only calls without a push, naming each by its tool and path', async () => {
+    const world = createTestStore();
+    close = world.close;
+    const state = createStateStore(world.store, createEventBus());
+    const { workstream } = seedWorkstream(world.store);
+    world.store.write((ctx) => {
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'DONE' })
+        .where(eq(schema.workstreams.id, workstream.id))
+        .run();
+      recordSkip(ctx, {
+        workstreamId: workstream.id,
+        sessionId: null,
+        toolName: 'Read',
+        toolUseId: 'toolu_1',
+        callKey: 'call-1',
+        summary: 'Read {"file_path":"/etc/hosts","limit":20,"offset":4}',
+        kind: SkipKind.ReadOutside,
+        limit: null,
+        reason: 'outside the checkout',
+        source: SkipSource.AutoMode,
+      });
+    });
+
+    await raiseSkippedCard(
+      {
+        state,
+        git: { head: () => Promise.resolve('abc'), changedFilesSince: () => Promise.resolve([]) },
+        log: silentLogger,
+      },
+      workstream.id,
+    );
+
+    const [card] = listInbox(world.store.db, { states: [InboxState.Open] });
+    expect(card?.body).toContain('- Read /etc/hosts (outside the checkout)');
+    expect(card?.body).not.toContain('"limit"');
+    expect(card?.detail?.[CARD_NO_PUSH]).toBe(true);
+    expect(card?.detail?.['listsConfig']).toBeUndefined();
+    expect(card?.options.map((o) => o.label)).toEqual([
+      SkippedChoice.RunTheseNow,
+      SkippedChoice.Dismiss,
+    ]);
   });
 
   it('leaves no card open on a finished task when a doubt its lane needed has nothing to run', async () => {

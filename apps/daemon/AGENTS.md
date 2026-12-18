@@ -1,14 +1,5 @@
 # apps/daemon
 
-- The browser lifecycle case also uses the guarded picture browser to reject an HTTP 200 page that renders a missing route. The HTTP pictures case verifies a pass-only address and a healthy sibling page.
-
-- `test/pass-world.ts` joins the People task by default. `people: 'create'` starts it from a page.
-  `people: 'park'` leaves it on the Board for cases needing only Settings in the pass.
-
-- The native CI job sets `TENDB_REVIEW_BROWSER` to the runner's Chrome executable after
-  building its picker. `test/review-links.test.ts` then opens Create's exact URL in a new browser,
-  picks a heading and checks the note in the daemon. The usual Vitest jobs need no browser.
-
 The 10db daemon: the only database writer. It serves the UI over loopback HTTP and WebSocket,
 serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` account, Codex sessions through
 `codex app-server` (`sessions/codex-*.ts`).
@@ -80,8 +71,7 @@ Time comes from an injected `Clock`; never call `Date.now()` or `setTimeout` dir
 
 The fake adapter (`sessions/fake-adapter.ts`) is the test boundary for Claude Code; daemon tests never call the real CLI.
 
-Each module's notes are in its own `src/<module>/AGENTS.md`. Read the ones for the modules you touch. A module's
-notes go there, not here, and only what the root `AGENTS.md` asks a note for. This file keeps what crosses modules.
+This file keeps what crosses modules.
 
 - `accounts/`: account pauses, the monthly cap, readiness and staggered starts (`src/accounts/AGENTS.md`)
 - `agent-skill/`: installs the shipped 10db-task skill and links it for Claude Code and Codex (`src/agent-skill/AGENTS.md`)
@@ -163,7 +153,7 @@ notes go there, not here, and only what the root `AGENTS.md` asks a note for. Th
   The root passed is the copy's own root, never a folder below it (a package folder, a `.pnpm` entry): the
   root is resolved by path and trusted, so every part a lane can write goes in the relative path.
   `tests/repo/src/checkout-reads.test.ts` lists every module that opens a file by path, and why.
-- A test that needs what no sandbox gives (a setuid `ps`, a short path under the shared `/tmp`, the builder's real home, Seatbelt itself) skips with `SANDBOXED` from `test/fixtures.ts` (`TENDB_SANDBOX=1`) and says why; CI and an unsandboxed `make gate` still run it. A test that starts a daemon process passes it the test's own `TMPDIR` and `GIT_CONFIG_GLOBAL=/dev/null`.
+- A test that needs what no sandbox gives (a setuid `ps`, a short path under the shared `/tmp`, the builder's real home, Seatbelt itself) skips with `SANDBOXED` from `test/fixtures.ts` (`TENDB_SANDBOX=1`) and says why; CI and an unsandboxed `make gate` still run it. A test that starts a daemon process passes it the test's own `TMPDIR` and `GIT_CONFIG_GLOBAL=/dev/null`. The native CI job sets `TENDB_REVIEW_BROWSER` to the runner's Chrome executable, so `test/review-links.test.ts` opens Create's exact URL in a real browser; the usual Vitest jobs need no browser.
 - `createTempRepo` copies a template repository that `test/repo-template.global.ts` builds once per test run with `buildRepoTemplate` and removes after it: a copy is a few file writes, where building a repository takes nine git calls. A change to what every test repository holds (its config, its first commit) goes in `buildRepoTemplate`.
 - A session runs in its launch env (the project env plus its account's variables); the gate and the shipping gate get the lanes' allowlist of the project env (the login env with every billing switch stripped), inside their sandbox, and the repo's stdio MCP servers get `PATH`, `HOME` and their approved variables from it, plus the lanes' allowlist inside their sandbox. Nothing from the daemon's own `process.env` reaches a project's commands.
 
