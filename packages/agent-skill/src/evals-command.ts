@@ -8,6 +8,7 @@ import {
 import { TendbError } from './errors';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
+import { send, sentUnread } from './sent-action';
 
 const REFUSED = /failed with 400: (.*)$/su;
 
@@ -78,9 +79,9 @@ export async function evalsCommand(args: readonly string[], deps: CommandDeps): 
   if (!manifest.success) {
     throw new TendbError(`${file} is not a manifest: ${manifest.error.message}`);
   }
-  let answer: unknown;
+  let result: EvalManifestResult | undefined;
   try {
-    answer = await deps.api('PUT', `${base}/manifest`, manifest.data);
+    result = await send(deps, 'PUT', `${base}/manifest`, EvalManifestResult, manifest.data);
   } catch (e) {
     const body =
       e instanceof TendbError && e.status === 400 ? REFUSED.exec(e.message)?.[1] : undefined;
@@ -90,7 +91,7 @@ export async function evalsCommand(args: readonly string[], deps: CommandDeps): 
     }
     throw e;
   }
-  const result = parse(EvalManifestResult, answer, `PUT ${base}/manifest`);
+  if (result === undefined) return sentUnread(deps, `evals manifest for ${id}`, `run evals ${id}`);
   if (!result.ok) throw new TendbError(`Refused, nothing recorded. ${result.message}`);
   deps.out(
     `Recorded ${String(manifest.data.suites.length)} suites, ${String(manifest.data.gaps.length)} gaps and ${String(manifest.data.callPatterns.length)} call patterns.`,
