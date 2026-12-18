@@ -1860,7 +1860,7 @@ function codexOutput(input, judged) {
 /**
  * What the hook answers for one hook input: the object the entry point writes to stdout as JSON,
  * or undefined when the hook writes nothing, which allows the command.
- * @param {any} input the hook input, already parsed from stdin
+ * @param {unknown} input the hook input, already parsed from stdin
  * @param {{ codex: boolean }} options `codex` is true when the hook runs as Codex's (`--codex`)
  * @returns {Record<string, unknown> | undefined}
  */
