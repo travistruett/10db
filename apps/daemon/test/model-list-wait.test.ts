@@ -23,20 +23,24 @@ import { readModelsDevFixture } from './models-dev-fixture';
 let daemon: RunningDaemon;
 let repo: TempDir;
 let data: TempDir;
+let worktrees: TempDir;
 beforeEach(() => {
   repo = createTempRepo();
   data = tempDir('model list wait');
+  worktrees = tempDir('model list wait worktrees');
 });
 afterEach(async () => {
   await daemon.stop();
   repo.cleanup();
   data.cleanup();
+  worktrees.cleanup();
 });
 
 const start = async (catalogueSnapshot?: string) => {
   daemon = await startDaemon({
     sandbox: null,
     dataDir: data.path,
+    worktreeRoot: worktrees.path,
     port: 0,
     adapter: new FakeAdapter({
       Alpha: [

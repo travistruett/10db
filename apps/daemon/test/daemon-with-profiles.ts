@@ -19,7 +19,9 @@ export async function startDaemonWithProfiles(
   if (existsSync(options.dataDir) && !existsSync(database)) writeMigratedDatabase(database);
   const ownRoot =
     options.worktreeRoot === undefined ? mkdtempSync(join(tmpdir(), '10db-worktrees-')) : null;
-  const running = await startDaemon(ownRoot === null ? options : { ...options, worktreeRoot: ownRoot });
+  const running = await startDaemon(
+    ownRoot === null ? options : { ...options, worktreeRoot: ownRoot },
+  );
   seedProfiles(running.state);
   if (ownRoot === null) return running;
   return {
