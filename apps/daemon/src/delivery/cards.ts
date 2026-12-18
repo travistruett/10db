@@ -2,6 +2,7 @@ import {
   BatchFailure,
   BatchState,
   BuilderOwns,
+  CARD_NO_PUSH,
   CardDecider,
   clipText,
   type CardBrief,
@@ -185,6 +186,9 @@ export type WorktreeOffer =
       /** The base branch to switch to when the place is gone. */
       readonly base?: string;
     };
+
+/** The detail of a card the Inbox lists but never pushes a notification for. */
+const NO_PUSH: Record<string, Json> = { [CARD_NO_PUSH]: true };
 
 /** The options and detail a card carries to offer `offer`; `detail` adds to the card's own. */
 export function worktreeOffer(
@@ -591,7 +595,7 @@ export const worktreeCards = {
         : `it holds uncommitted changes:\n${listPaths(paths)}${alsoIgnored(ignored)}`
     }\n\n10db never throws away uncommitted work. Copy what you need, then answer Remove worktree, or remove it yourself with ${worktreeRemovalCommand(main, path)}.`,
     foldKey: keptWorktreeKey.orphanChanges(path),
-    ...worktreeOffer({ kind: 'orphan', path }),
+    ...worktreeOffer({ kind: 'orphan', path }, NO_PUSH),
   }),
   /** `main` is the project's main checkout, where the removal command runs. */
   orphanIgnored: (main: string, path: string, paths: readonly string[]): Card => ({
@@ -602,7 +606,7 @@ export const worktreeCards = {
     title: `10db kept ${path}: it holds git-ignored files`,
     body: `Nothing uses this worktree any more, but it holds git-ignored files 10db didn't put there, such as a hand-made .env:\n${listPaths(paths)}\n\nCopy what you need, then answer Remove worktree, or remove it yourself with ${worktreeRemovalCommand(main, path)}.`,
     foldKey: keptWorktreeKey.orphanIgnored(path),
-    ...worktreeOffer({ kind: 'orphan', path }),
+    ...worktreeOffer({ kind: 'orphan', path }, NO_PUSH),
   }),
   leftBehind: (batch: BatchDto, path: string): Card => ({
     tier: CardTier.Ask,

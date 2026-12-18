@@ -1,21 +1,9 @@
-import {
-  BuilderOwns,
-  CARD_OPENS,
-  clipText,
-  ResearchRunState,
-  Urgency,
-  type ProjectId,
-  type ResearchRunDto,
-} from '@10db/contracts';
-import { CardTier, decidedByBuilder, type InboxService } from '../inbox';
+import { clipText, ResearchRunState, type ProjectId, type ResearchRunDto } from '@10db/contracts';
+import { CardTier, type InboxService } from '../inbox';
 
-/** The fold key of a run's card, so a repeat of it changes nothing. */
+/** The key of a run's notice, and the fold key of the card it was before it became a notice. */
 const foldKeyOf = (run: Pick<ResearchRunDto, 'id'>): string => `radar-report:${run.id}`;
 
-/**
- * Tells the builder a run ended. A report with an open Act or Try finding is an Inbox card that opens the
- * report; one with neither, and a failed run, is an Activity notice that asks nothing.
- */
 const REPORT_NAME_MAX = 60;
 
 /**
@@ -39,7 +27,6 @@ export function reportName(
 
 /** What a run's notice needs of the Inbox: it reads no answer back. */
 export interface RunNoticeInbox {
-  flag(input: Parameters<InboxService['flag']>[0]): unknown;
   notice: InboxService['notice'];
 }
 
@@ -50,6 +37,10 @@ export interface RunNoticeOptions {
   readonly everyReport: boolean;
 }
 
+/**
+ * Tells the builder a run ended, as an Activity notice that asks nothing: a failed run, a report with
+ * nothing open to act on or try, and a report with something open each get a line.
+ */
 export function postRunNotice(
   inbox: RunNoticeInbox,
   projectId: ProjectId,
@@ -57,7 +48,6 @@ export function postRunNotice(
   options: RunNoticeOptions = { label: null, everyReport: false },
 ): void {
   const named = reportName(run, options.label);
-  const opens = { to: 'radar_report', runId: run.id, label: 'Read Report' };
   if (run.state === ResearchRunState.Failed) {
     // Nothing waits on the builder: the run is over and Radar lists it with its reason.
     inbox.notice({
@@ -84,17 +74,14 @@ export function postRunNotice(
     return;
   }
   const title = named.slice(0, REPORT_NAME_MAX);
-  inbox.flag({
+  inbox.notice({
+    tier: CardTier.Notice,
     projectId,
-    workstreamId: null,
-    tier: CardTier.Ask,
-    urgency: Urgency.Low,
-    closesWhen: { by: 'withdrawn', when: 'the builder has acted on every finding of the report' },
-    decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
-    title: `Report ready: ${title}`,
-    body: briefAfter(run.brief ?? '', title),
-    detail: { [CARD_OPENS]: { ...opens, counts: reportCounts(run) } },
-    foldKey: foldKeyOf(run),
+    taskId: null,
+    key: foldKeyOf(run),
+    tone: 'info',
+    line: `Report ready: ${title}`,
+    body: [reportCounts(run), briefAfter(run.brief ?? '', title)].filter(Boolean).join('\n\n'),
   });
 }
 
