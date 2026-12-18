@@ -63,6 +63,7 @@ function lane(title: string): FakeScriptBook[string][number] {
       args: {
         opId: `op-${op}-q`,
         category: 'design',
+        topic: 'Shipping',
         question: `Ship ${title} as it is?`,
         options: [
           { label: 'Yes', description: '' },
@@ -172,7 +173,10 @@ async function start(gateCommand = 'true', maxLanes = 3) {
       );
       return open.length === titles.length ? open : undefined;
     }, 30_000);
-    expect(asked.map((i) => i.title).sort()).toEqual(titles.map((t) => `Ship ${t} as it is?`));
+    // The whole question opens each card's body; its title is only a short form of it.
+    expect(asked.map((i) => i.body.split('\n')[0]).sort()).toEqual(
+      titles.map((t) => `Ship ${t} as it is?`),
+    );
     for (const item of asked)
       await api.post(`/inbox/${item.id}/answer`, z.unknown(), { choice: 'Yes' });
     adapter.signal('answered');

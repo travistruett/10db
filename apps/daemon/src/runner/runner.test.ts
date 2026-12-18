@@ -1133,6 +1133,7 @@ describe('runner', () => {
       args: {
         opId: 'op-park-ask-01',
         category: 'engineering',
+        topic: 'GitHub checks',
         question: 'Can you capture the live GitHub checks?',
         options: [
           { label: 'Defer', description: 'make no change and end this step' },

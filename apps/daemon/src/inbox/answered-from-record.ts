@@ -1,8 +1,12 @@
 import {
   Answerer,
+  capCardBody,
   CARD_ANSWERED_FROM,
   CARD_RESOLUTION,
+  CARD_TITLE_MAX,
   CardDecider,
+  cardTitleFor,
+  clipText,
   DECISION_CATEGORIES,
   decisionDetail,
   InboxKind,
@@ -26,6 +30,7 @@ import {
 import {
   activeClaims,
   ASKED_TOPIC_KEY,
+  askedQuestionOf,
   decidedQuestions,
   getProject,
   getTask,
@@ -46,6 +51,7 @@ export interface LaneQuestion {
   readonly workstreamId: WorkstreamId;
   readonly sessionId: SessionId | null;
   readonly category: QuestionCategory;
+  /** The whole question, as the lane asked it: the card's own title is cut from it. */
   readonly title: string;
   readonly topic: string | null;
   readonly options: readonly InboxOption[];
@@ -243,7 +249,10 @@ function standingAnswer(ctx: WriteContext, question: LaneQuestion, task: TaskDto
     category: question.category,
   }).find(({ card }) => {
     const topic = card.detail?.[ASKED_TOPIC_KEY];
-    return questionKey(card.title, typeof topic === 'string' ? topic : null, card.options) === key;
+    return (
+      questionKey(askedQuestionOf(card), typeof topic === 'string' ? topic : null, card.options) ===
+      key
+    );
   });
   if (!latest?.current) return null;
   if (latest.sourceKind !== SourceKind.InboxAnswer) return null;
@@ -277,8 +286,12 @@ export function answerFromRecord(ctx: WriteContext, question: LaneQuestion): Ans
   const card = insertInboxItem(ctx, {
     projectId: question.projectId,
     kind: InboxKind.Question,
-    title: question.title,
-    body: question.context.join('\n'),
+    title:
+      question.topic === null
+        ? clipText(question.title, CARD_TITLE_MAX)
+        : cardTitleFor(question.topic, question.title),
+    body: capCardBody([question.title, ...question.context].join('\n'), question.title),
+    question: question.title,
     options: question.options,
     recommendation: null,
     category: question.category,

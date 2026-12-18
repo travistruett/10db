@@ -160,7 +160,9 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   default, and a question, proposal, permission, guardrail, sensitive path, acceptance, watchpoint or money card
   never attaches. Causes: a failed run's open failure card (`openFailedCardFor`) and the ended-prerequisite card
   (`prerequisite-ended:<id>`). Every rewrite of the card's body must reapply "Holding up: N tasks"
-  (`withHoldingUp`: `flagFailedRun`, `noteOnFailedCard`). A failed card with waiters takes no Later
+  (`withHoldingUp`: `flagFailedRun`, `noteOnFailedCard`); `storedBody` cuts a body before that list, and a raiser
+  compares that with the stored one. A permission, or a card with the `WHOLE_BODY` detail (its body lists what an
+  answer runs), is never cut. A failed card with waiters takes no Later
   (`failed-card-choices.ts`; `decisions/2026-12-13-a-failed-card-others-wait-on-takes-no-later.md`).
   The fold keys, answers and notices: `docs/architecture/module-notes/inbox.md`
   (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`).

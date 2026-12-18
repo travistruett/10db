@@ -472,7 +472,8 @@ describe('a run waiting on a prerequisite', () => {
     await look();
     await look();
     expect(raised()).toEqual([card.id]);
-    const combined = ['Retry Dependency', 'Drop Dependency', 'Cancel Waiting Tasks', ...ships];
+    // The card's own Retry stands in for Retry Dependency: one retry answer, not two.
+    const combined = ['Drop Dependency', 'Cancel Waiting Tasks', ...ships];
     expect(offered()).toEqual(combined);
     const ifLeft = (): string | undefined => {
       const open = failureCard();

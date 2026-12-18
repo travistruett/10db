@@ -154,9 +154,8 @@ export function createReadRequest(
       sessionId: ctx.sessionId,
       kind: 'permission',
       title: `Allow reading ${visibleLine(real)}?`,
-      body: [said === '' ? '' : `${AGENT_NAME[ctx.agent]}: ${said}`, CARD_NOTE]
-        .filter((part) => part !== '')
-        .join('\n'),
+      // The consequence is the options' and the brief's to say; the body keeps only what the agent said.
+      body: said === '' ? visibleLine(real) : `${AGENT_NAME[ctx.agent]}: ${said}`,
       options: READ_OPTIONS,
       recommendation: null,
       category: QuestionCategory.Access,

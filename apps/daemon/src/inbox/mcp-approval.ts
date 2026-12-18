@@ -19,6 +19,7 @@ import {
 } from '@10db/db';
 import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
+import { WHOLE_BODY } from './cause-detail';
 import { visible, word } from './repo-text';
 
 const assignment = (entry: { name: string; value: string }): string =>
@@ -170,7 +171,8 @@ export function requestMcpApproval(
     title: `Run the repo's MCP server "${visible(review.name)}"?`,
     body: approvalBody(review, earlier),
     options: approvalOptions(review),
-    detail: { [MCP_APPROVAL_DETAIL]: review },
+    // The body is what approving runs.
+    detail: { [MCP_APPROVAL_DETAIL]: review, [WHOLE_BODY]: true },
     foldKey: mcpApprovalFoldKey(projectId, review),
   });
 }

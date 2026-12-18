@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BuilderCall, MAX_BUILDER_CALLS } from './card-decider';
 import { refuseProcessOnly } from './criterion-class';
-import { InboxOption, Title } from './entities';
+import { InboxOption, QUESTION_TOPIC_MAX, Title } from './entities';
 import { WatchpointNotes } from './watchpoint-hit';
 import { WatchpointProposal } from './watchpoints';
 import { BriefKey } from './goals';
@@ -284,9 +284,11 @@ export const McpToolInputs = {
     options: z.array(InboxOption).min(2).max(4),
     topic: z
       .string()
-      .max(120)
-      .optional()
-      .describe("One of the project's topics from your briefing, when the question is about one"),
+      .min(1)
+      .max(QUESTION_TOPIC_MAX)
+      .describe(
+        "A short label for what the question is about, at most 40 characters: one of the project's topics from your briefing when it is about one. The card's title starts with it",
+      ),
     recommendation: z.string().optional(),
     urgency: z.enum(Urgency).default(Urgency.Normal),
     consequences: z.string().optional(),

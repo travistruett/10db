@@ -61,6 +61,19 @@ import {
 } from '../inbox';
 import { INSTALL_SUMMARY, type DependencyRefresh } from './worktree-dependencies';
 
+/** The lines of command output a card quotes; the log it names holds the rest. */
+const CARD_OUTPUT_LINES = 5;
+
+/** The last `count` non-empty lines of `text`, trailing spaces dropped. */
+function lastLines(text: string, count: number): string {
+  return text
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== '')
+    .slice(-count)
+    .join('\n');
+}
+
 /** A notice a delivery step posts; the project is the caller's, passed beside it. */
 export type DeliveryNotice = Omit<NoticeInput, 'projectId'>;
 
@@ -501,7 +514,7 @@ export const worktreeCards = {
     failure: Extract<DependencyRefresh, { readonly kind: 'failed' }>,
   ): CardText => ({
     title: `${NOT_STARTED}: 10db couldn't install the dependencies for "${batch.title}"`,
-    body: `${failure.timedOut ? 'The install timed out.' : `The install exited with ${String(failure.exitCode)}.`} Its output ended:\n\n${failure.tail.trim()}\n\nA new worktree's node_modules is copied from the checkout, which can hold older packages than the branch's lockfile names, so 10db runs ${INSTALL_SUMMARY} in the worktree under the gate's sandbox. The sandbox reaches only the hosts the project allows: if the output shows a blocked connection (a 403 or a tunnel error from the proxy), allow the package registry's host in the project's network settings. Full log: ${failure.logPath}. The worktree was removed. Fix the cause, then try again.`,
+    body: `${failure.timedOut ? 'The install timed out.' : `The install exited with ${String(failure.exitCode)}.`} Its output ended:\n\n${lastLines(failure.tail, CARD_OUTPUT_LINES)}\n\n10db runs ${INSTALL_SUMMARY} in the gate's sandbox, which reaches only the hosts the project allows: for a blocked connection (a 403 or a tunnel error), allow the package registry's host in the project's network settings. Full log: ${failure.logPath}. The worktree was removed. Fix the cause, then try again.`,
   }),
   missing: (batch: BatchDto, path: string, outcome: 'waits' | 'failed'): Card => {
     const branch = batch.branch ?? '(not cut)';
@@ -1139,7 +1152,7 @@ export const shipCards = {
     const what =
       steps.length > 0
         ? stepsText(steps)
-        : `The ${check} failed (exit ${String(gate.exitCode)}) and 10db couldn't read which tests.\n\nLast output:\n${gateTailLines(gate.tail.slice(-GATE_TAIL_CHARS))}\n\nFull log: ${gate.logPath}`;
+        : `The ${check} failed (exit ${String(gate.exitCode)}) and 10db couldn't read which tests.\n\nLast output:\n${lastLines(gateTailLines(gate.tail.slice(-GATE_TAIL_CHARS)), CARD_OUTPUT_LINES)}\n\nFull log: ${gate.logPath}`;
     return {
       failure: BatchFailure.GateFailed,
       card: shipCard(batch, {

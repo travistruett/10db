@@ -1,4 +1,4 @@
-import { InboxKind, type InboxItemDto } from '@10db/contracts';
+import { clipText, InboxKind, type InboxItemDto } from '@10db/contracts';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
@@ -240,13 +240,21 @@ export function notificationTitle(item: InboxItemDto): string {
   return KIND_TITLES[item.kind];
 }
 
-/** A macOS notification for a new card, only while the window isn't focused (spec §7). */
-export async function notifyNewCard(item: InboxItemDto): Promise<void> {
+/** The longest body a card's notification shows. */
+const NOTIFICATION_BODY_MAX = 120;
+
+/**
+ * A macOS notification for a new card, only while the window isn't focused (spec §7). It names the
+ * project first, so a card from a project the builder isn't looking at is placed at a glance, and its
+ * body is a short line, not the whole title.
+ */
+export async function notifyNewCard(item: InboxItemDto, projectName?: string): Promise<void> {
   if (!isTauri() || document.hasFocus()) return;
   if (!(await canNotify())) return;
+  const kind = notificationTitle(item);
   sendNotification({
-    title: notificationTitle(item),
-    body: item.title,
+    title: projectName === undefined || projectName === '' ? kind : `${projectName}: ${kind}`,
+    body: clipText(item.title, NOTIFICATION_BODY_MAX),
   });
 }
 

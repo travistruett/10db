@@ -50,6 +50,8 @@ export interface NewInboxItem {
   readonly targets: readonly InboxTarget[];
   /** The topic the lane named, which a project's topic routes can match. */
   readonly topic?: string | null;
+  /** The lane's whole question, kept when the card's title is only its first sentence. */
+  readonly question?: string | null;
   /** The card is a Workbench pass page's question, which the builder answers. */
   readonly passPage?: boolean;
   /**
@@ -70,6 +72,14 @@ export const COPY_FOR_KEY = 'copyFor';
 export const ROUTE_NOTE_KEY = 'routeNote';
 /** The detail key holding the topic the lane named. */
 export const ASKED_TOPIC_KEY = 'askedTopic';
+/** The detail key holding the lane's whole question, which the card's short title only starts. */
+export const ASKED_QUESTION_KEY = 'askedQuestion';
+
+/** The question a card asks, whole: a lane's own words where the card keeps them, else the card's title. */
+export function askedQuestionOf(card: Pick<InboxItemDto, 'title' | 'detail'>): string {
+  const asked = card.detail?.[ASKED_QUESTION_KEY];
+  return typeof asked === 'string' ? asked : card.title;
+}
 
 const LIVE_STATES: InboxState[] = [InboxState.Open, InboxState.Answered, InboxState.Delivering];
 
@@ -159,17 +169,19 @@ function withRouting(
   detail: Record<string, Json> | null,
   note: string | null,
   topic: string | null,
+  question: string | null,
 ): Record<string, Json> | null {
-  if (note === null && topic === null) return detail;
+  if (note === null && topic === null && question === null) return detail;
   return {
     ...detail,
     ...(note === null ? {} : { [ROUTE_NOTE_KEY]: note }),
     ...(topic === null ? {} : { [ASKED_TOPIC_KEY]: topic }),
+    ...(question === null ? {} : { [ASKED_QUESTION_KEY]: question }),
   };
 }
 
 export function insertInboxItem(ctx: WriteContext, newItem: NewInboxItem): InboxItemDto {
-  const { topic, passPage, pendingTriage, ...item } = newItem;
+  const { topic, question, passPage, pendingTriage, ...item } = newItem;
   const routed = assigneesFor(ctx.tx, {
     projectId: item.projectId,
     kind: item.kind,
@@ -191,7 +203,7 @@ export function insertInboxItem(ctx: WriteContext, newItem: NewInboxItem): Inbox
     id: mintId('InboxItem'),
     ...item,
     // A tie too big for a group DM is explained on the card.
-    detail: withRouting(item.detail, routed.note, topic ?? null),
+    detail: withRouting(item.detail, routed.note, topic ?? null, question ?? null),
     options: [...item.options],
     targets: [...item.targets],
     state: InboxState.Open,

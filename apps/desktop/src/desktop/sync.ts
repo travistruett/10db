@@ -149,6 +149,13 @@ export function useDesktopSync(): void {
   // silent, and the first read of the statuses tells nothing: only a change the window saw is news.
   const appStatuses = useAppStatuses().data;
   const projectList = useProjects().data;
+  // A held card's timer fires long after the render that set it, so it reads the names through a mirror.
+  const projectNames = useRef(projectList);
+  useEffect(() => {
+    projectNames.current = projectList;
+  }, [projectList]);
+  const nameOfProject = (projectId: ProjectId): string | undefined =>
+    projectNames.current?.find((project) => project.id === projectId)?.name;
   const lastState = useRef(new Map<ProjectId, OnboardingState | null>());
   const lastSettled = useRef(new Map<ProjectId, OnboardingState>());
   useEffect(() => {
@@ -281,7 +288,8 @@ export function useDesktopSync(): void {
         openCards()
           .then(async (items) => {
             const item = items.find((candidate) => candidate.id === id);
-            if (item !== undefined && shouldNotifyOpened(item)) await notifyNewCard(item);
+            if (item !== undefined && shouldNotifyOpened(item))
+              await notifyNewCard(item, nameOfProject(item.projectId));
           })
           .catch((error: unknown) => {
             console.warn('10db: could not notify about a held card', error);
@@ -309,7 +317,7 @@ export function useDesktopSync(): void {
         return;
       }
       if (item.kind === InboxKind.Permission) {
-        await notifyNewCard(item);
+        await notifyNewCard(item, nameOfProject(item.projectId));
         return;
       }
       holdCard(item.id);
