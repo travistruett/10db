@@ -58,4 +58,19 @@ describe('createAgentSkill', () => {
     ]);
     expect(skill.shippedVersion()).toBe(VERSION);
   });
+
+  it('keeps the version read at start and does not install a bundle replaced since', () => {
+    const skill = make(installable());
+    expect(skill.shippedVersion()).toBe(VERSION);
+    writeFileSync(join(shipped, 'VERSION'), 'ffffffffffff\n');
+    expect(skill.shippedVersion()).toBe(VERSION);
+    expect(skill.status().version).toBe(VERSION);
+    skill.atStart();
+    const status = skill.status();
+    expect(status.version).toBe(VERSION);
+    expect(status.installedVersion).toBeNull();
+    expect(status.error).toBe(
+      'The shipped skill changed on disk since 10db started; restart 10db to install it.',
+    );
+  });
 });
