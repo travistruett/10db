@@ -19,6 +19,23 @@ import { auth, createProject } from './shape-project';
 
 const FIRST_LINE = 'Why does login fail after sleep?';
 
+/** A real 1×1 PNG: the daemon reads the bytes, not the name. */
+const PICTURE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const OpenChats = z.array(z.looseObject({ projectId: z.string(), conversationId: z.string() }));
+const SentItems = z.looseObject({
+  items: z.array(
+    z.looseObject({
+      text: z.string().optional(),
+      mentions: z.array(z.string()).optional(),
+      files: z.array(z.looseObject({ name: z.string() })).optional(),
+    }),
+  ),
+});
+
 /** The polite region's messages, as the page recorded them from its first paint. */
 function record(): void {
   const announced: string[] = [];
@@ -179,6 +196,36 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
     ).json(),
   );
   expect(listed.map((t) => t.title)).toContain('Hold the line');
+
+  // Stop and Redo while a turn works sends the draft whole: its words, its @ file and its picture.
+  await sendLine(page, 'Write the release note');
+  await expect(page.getByText('Drafting the release note.', { exact: true })).toBeVisible();
+  await composer.click();
+  await composer.pressSequentially('Match this picture @log');
+  await page.getByRole('option', { name: /login\.ts/ }).click();
+  await page.getByLabel('Choose files', { exact: true }).setInputFiles({
+    name: 'release.png',
+    mimeType: 'image/png',
+    buffer: PICTURE,
+  });
+  await expect(page.getByRole('list', { name: 'Pictures to send' })).toContainText('release.png');
+  await page.getByRole('button', { name: 'Stop and Redo' }).click();
+  await expect(page.getByText('Matched the picture.', { exact: true })).toBeVisible();
+  // The thread draws no picture for a chat's message, so the picture is read from the message as stored.
+  const chat = OpenChats.parse(
+    await (await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })).json(),
+  ).find((c) => c.projectId === projectId);
+  const { items } = SentItems.parse(
+    await (
+      await request.get(`${daemonUrl}/conversations/${chat?.conversationId ?? ''}/items`, {
+        headers: auth,
+        maxRetries: 2,
+      })
+    ).json(),
+  );
+  const redone = items.find((item) => item.text?.startsWith('Match this picture'));
+  expect(redone?.files?.map((file) => file.name)).toEqual(['release.png']);
+  expect(redone?.mentions).toEqual(['src/login.ts']);
 
   // The started task opens on the Board from its row.
   await page.getByRole('link', { name: 'Open on Board' }).first().click();

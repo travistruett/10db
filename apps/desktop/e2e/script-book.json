@@ -345,6 +345,31 @@
       },
       {
         "do": "turn_complete"
+      },
+      {
+        "do": "await_message",
+        "contains": "Write the release note"
+      },
+      {
+        "do": "consume"
+      },
+      {
+        "do": "say",
+        "text": "Drafting the release note."
+      },
+      {
+        "do": "await_message",
+        "contains": "Match this picture"
+      },
+      {
+        "do": "consume"
+      },
+      {
+        "do": "say",
+        "text": "Matched the picture."
+      },
+      {
+        "do": "turn_complete"
       }
     ]
   ],

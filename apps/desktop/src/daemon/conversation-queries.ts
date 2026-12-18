@@ -13,7 +13,7 @@ import {
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { applyFrame, liveItemsOf, type LiveItems } from '../conversation/live-items';
-import { readJson, type DaemonClient } from './client';
+import { DaemonRequestError, readJson, type DaemonClient } from './client';
 import { dataUrlOf } from './data-url';
 import { useDaemon } from './provider';
 import { shapeKeys } from './shape-queries';
@@ -88,18 +88,33 @@ export async function readConversationItems(
   }
 }
 
-/** The stored items, and whether the first read of them is still on its way. */
+/**
+ * The stored items, whether the first read of them is still on its way, and why they can't be read.
+ * Items already read stay when a later read fails, so `error` is null while there are any to show.
+ */
 export function useConversationItemsState(id: ConversationId | null): {
   readonly items: readonly ConversationItemDto[];
   readonly loading: boolean;
+  readonly error: Error | null;
 } {
   const { client } = useDaemon();
   const query = useQuery({
     queryKey: id === null ? ['conversations', 'none', 'items'] : conversationKeys.items(id),
+    // A refusal stands however often it is asked; only other failures are worth asking again.
+    retry: (count, error) => !isRefusal(error) && count < 3,
     queryFn: async () => (id === null ? [] : readConversationItems(client, id)),
     enabled: id !== null,
   });
-  return { items: query.data ?? NO_ITEMS, loading: id !== null && query.isPending };
+  return {
+    items: query.data ?? NO_ITEMS,
+    loading: id !== null && query.isPending,
+    error: query.data === undefined ? query.error : null,
+  };
+}
+
+/** Whether the daemon withholds what was asked for from this page's token, rather than failing. */
+export function isRefusal(error: Error): boolean {
+  return error instanceof DaemonRequestError && error.status === 403;
 }
 
 /** The ids the conversation has stored, whose frames are stale. */

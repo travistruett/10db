@@ -446,11 +446,13 @@ export function usePostTaskMessage(taskId: TaskId) {
   return useMutation({
     mutationFn: async ({
       text,
+      mentions = [],
       pictures,
       reviewNoteIds = [],
       redo,
     }: {
       text: string;
+      mentions?: readonly string[];
       pictures: readonly File[];
       reviewNoteIds?: readonly ReviewNoteId[];
       redo?: boolean;
@@ -460,6 +462,7 @@ export function usePostTaskMessage(taskId: TaskId) {
           param: { taskId },
           form: {
             text,
+            mention: [...mentions],
             picture: [...pictures],
             reviewNoteId: [...reviewNoteIds],
             ...(redo ? { redo: 'true' as const } : {}),
