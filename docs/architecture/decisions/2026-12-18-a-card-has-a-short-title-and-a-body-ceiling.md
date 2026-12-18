@@ -6,7 +6,8 @@
 
 - A lane question's card title is `<topic>: <first sentence>` cut to 80 characters (`cardTitleFor`); the body
   starts with the whole question. `ask_human` requires `topic`, at most 40 characters. An assumed question's title
-  starts "Went ahead: " and names the option taken.
+  starts "Went ahead: " and names the option taken. The closed card of a question answered from the builder's
+  record takes the same title and body.
 - A card's macOS notification title names its project; its body is the card's title cut to 120 characters.
 - A stored card body is cut to 1,200 characters, ending "… more on the task" (`capCardBody`), where the card is
   raised or reworded (`flagCard`, `raiseQuestion`, `rewordCard`). A "Holding up" list is appended after the cut.
