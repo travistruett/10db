@@ -1603,6 +1603,36 @@ export function clipText(text: string, room: number): string {
   return `${text.slice(0, Math.max(0, room - 1)).trimEnd()}…`;
 }
 
+/** The longest title a lane's question card shows. */
+export const CARD_TITLE_MAX = 80;
+
+/** The longest topic label a lane names for its question. */
+export const QUESTION_TOPIC_MAX = 40;
+
+/** A stored card body is cut here, ending in `CARD_BODY_CUT_NOTE`. */
+export const CARD_BODY_MAX = 1200;
+export const CARD_BODY_CUT_NOTE = '… more on the task';
+
+/** "<topic>: <first sentence of text>", cut to `CARD_TITLE_MAX` characters. */
+export function cardTitleFor(topic: string, text: string): string {
+  const flat = text.trim().replace(/\s+/g, ' ');
+  const end = flat.search(/[.?!](?:\s|$)/);
+  const sentence = end === -1 ? flat : flat.slice(0, end + 1);
+  return clipText(`${topic}: ${sentence}`, CARD_TITLE_MAX);
+}
+
+/**
+ * `body` cut to at most `CARD_BODY_MAX` characters, at a line or word boundary, ending in
+ * `CARD_BODY_CUT_NOTE` when it was cut.
+ */
+export function capCardBody(body: string): string {
+  if (body.length <= CARD_BODY_MAX) return body;
+  const room = CARD_BODY_MAX - CARD_BODY_CUT_NOTE.length;
+  const head = body.slice(0, room);
+  const boundary = Math.max(head.lastIndexOf('\n'), head.lastIndexOf(' '));
+  return `${(boundary > room / 2 ? head.slice(0, boundary) : head).trimEnd()}${CARD_BODY_CUT_NOTE}`;
+}
+
 /** Recording an answer as a decision at a target; an area scope names its area, any other scope none. */
 export const DecisionRecording = z
   .object({ scope: z.enum(KnowledgeScope), area: AreaName.nullable() })
