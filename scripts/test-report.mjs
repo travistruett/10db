@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Writes the pull request's test report: tests added, seconds added and test lines per code line
 // (docs/architecture/decisions/2026-11-06-pull-requests-report-their-test-cost.md), then the e2e
-// seconds per spec file (docs/architecture/decisions/2026-12-18-the-test-report-shows-e2e-seconds-per-spec.md).
+// seconds per spec file (docs/architecture/decisions/2026-12-18-the-test-report-shows-e2e-seconds-per-spec.md)
+// and the e2e tests that passed only on retry (docs/architecture/decisions/2026-12-18-ci-retries-an-e2e-test-once.md).
 // It compares the shards' timings with those of the newest commit on main that has every shard's,
 // which can be older than the base when a run on main was cancelled. Timings it cannot read leave
 // those numbers out, and it exits non-zero with no report only when git cannot give the diff. With
@@ -17,8 +18,10 @@ import {
   buildReport,
   mergeSpecSeconds,
   parseNumstat,
+  parseRetriedTests,
   parseSpecSeconds,
   renderReport,
+  renderRetriedTests,
   renderSetupSplit,
   renderSpecSeconds,
 } from '../tests/repo/src/test-report.ts';
@@ -49,7 +52,10 @@ function findBaseline(repository, count, prefix) {
   return null;
 }
 
-/** The seconds per spec of each Playwright report in `dir`, in any depth of folders; a bad file is left out. */
+/**
+ * The seconds per spec and the retried tests of each Playwright report in `dir`, in any depth of
+ * folders; a bad file is left out.
+ */
 function readSpecReports(dir) {
   const reports = [];
   // No artifact downloaded means no folder at all.
@@ -58,7 +64,8 @@ function readSpecReports(dir) {
     const path = join(dir, String(name));
     if (!statSync(path).isFile()) continue;
     try {
-      reports.push(parseSpecSeconds(JSON.parse(readFileSync(path, 'utf8'))));
+      const json = JSON.parse(readFileSync(path, 'utf8'));
+      reports.push({ seconds: parseSpecSeconds(json), retried: parseRetriedTests(json) });
     } catch (error) {
       process.stderr.write(`${path}: ${String(error)}\n`);
     }
@@ -80,15 +87,25 @@ function downloadSpecReports(repository, id) {
   }
 }
 
-/** The e2e seconds per spec section, or '' when there is no report. Information only: it never throws. */
+/**
+ * The e2e seconds per spec section and the tests that passed only on retry, or '' when there is no
+ * report. Information only: it never throws.
+ */
 function specSection(repository, dir) {
   try {
     const reports = readSpecReports(dir);
     if (reports.length === 0) return '';
     const found = findBaseline(repository, reports.length, E2E_PREFIX);
     const downloaded = found === null ? null : downloadSpecReports(repository, found.id);
-    const baseline = downloaded?.length === reports.length ? mergeSpecSeconds(downloaded) : null;
-    return renderSpecSeconds(mergeSpecSeconds(reports), baseline);
+    const baseline =
+      downloaded?.length === reports.length
+        ? mergeSpecSeconds(downloaded.map(({ seconds }) => seconds))
+        : null;
+    const seconds = renderSpecSeconds(
+      mergeSpecSeconds(reports.map(({ seconds }) => seconds)),
+      baseline,
+    );
+    return seconds + renderRetriedTests(reports.flatMap(({ retried }) => retried));
   } catch (error) {
     process.stderr.write(`e2e seconds per spec: ${String(error)}\n`);
     return '';
