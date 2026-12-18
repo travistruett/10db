@@ -28,7 +28,7 @@ Drizzle schema, migrations and repositories (`src/store/`) over SQLite in WAL mo
   `base_gate_verdicts` is pruned too: `recordBaseGateVerdict` keeps the newest 200 per project and gate command
   by the commit's date (`committed_at`), never by when the row was written. `gate_failure_runs` is one mutable row
   per run, keyed by `workstream_id`.
-- Every state change writes its row and appends its event in one transaction (M1a adds the helper). `composeKnowledgeText` is an exception: it composes stored Knowledge text at daemon start and appends no event (see Knowledge repositories in `docs/architecture/db-storage.md`).
+- Every state change writes its row and appends its event in one transaction. `composeKnowledgeText` is an exception: it composes stored Knowledge text at daemon start and appends no event (see Knowledge repositories in `docs/architecture/db-storage.md`).
 - Full-text search lives in one module so the storage engine can change later.
 - Tests use a real database file in a temp directory, never `:memory:`, so WAL and file paths are
   exercised. `createTestStore` copies a migrated template instead of migrating each store: about 2 ms
