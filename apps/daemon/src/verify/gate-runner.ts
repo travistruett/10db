@@ -44,6 +44,12 @@ export interface GateResult {
    * ended the processes (it tracked them through `onSpawn`).
    */
   readonly release?: () => Promise<void>;
+  /**
+   * Present only for a kept run (see `release`) with `reportEveryBlockedHost`: the hosts the sandbox has
+   * refused it and what it left running so far, lower case, each once. `blockedHosts` is what was refused
+   * by the time the command returned; what the app's own processes are refused afterwards shows only here.
+   */
+  readonly blockedHostsNow?: () => readonly string[];
 }
 
 export interface GateRequest {
@@ -349,6 +355,9 @@ function runGroup(
           aborted,
           ...(dockerRefused ? { dockerRefused: true } : {}),
           ...(keeps ? { release: () => Promise.resolve() } : {}),
+          ...(keeps && filter !== null && request.reportEveryBlockedHost === true
+            ? { blockedHostsNow: () => [...filter.blocked()] }
+            : {}),
         });
       });
     };

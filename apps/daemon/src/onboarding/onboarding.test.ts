@@ -94,9 +94,15 @@ const ended: string[] = [];
  * Stands in for the sandbox's proxy: a command that names one of the `hosts` fails, refused it, unless the
  * run's rules allow the host. Everything else runs as it is.
  */
-function sandboxRefusing(inner: GateRunner, hosts: string[]): GateRunner {
+function sandboxRefusing(inner: GateRunner, hosts: string[], quiet: string[]): GateRunner {
   return {
     run: async (request) => {
+      // A host a command is refused without failing for it, as a telemetry call is.
+      const unheeded = quiet.filter((host) => request.command.includes(host));
+      if (unheeded.length > 0) {
+        const result = await inner.run(request);
+        return { ...result, blockedHosts: unheeded };
+      }
       const refused = hosts.filter(
         (host) =>
           request.command.includes(host) &&
@@ -144,12 +150,14 @@ function daemon(
     readonly repair?: Repair;
     readonly refusesDocker?: (command: string) => boolean;
     readonly refused?: string[];
+    readonly refusedQuietly?: string[];
   } = {},
 ) {
   const runHosts = createRunHosts();
   const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
     camera,
-    wrapGate: (inner) => runHosts.gate(sandboxRefusing(inner, extra.refused ?? [])),
+    wrapGate: (inner) =>
+      runHosts.gate(sandboxRefusing(inner, extra.refused ?? [], extra.refusedQuietly ?? [])),
     ...(extra.refusesDocker === undefined ? {} : { refusesDocker: extra.refusesDocker }),
   });
   const onboarding = createOnboarding({
@@ -384,6 +392,7 @@ describe('Prove through the real runtime and a real repository', () => {
 
 describe('A copy refused a host', () => {
   const HUB = 'registry-1.docker.io';
+  const TELEMETRY = 'telemetry.example.com';
 
   it('allows the public download for this run only and proves again, storing no rule', async () => {
     seedFile(`echo pulling ${HUB}`);
@@ -429,6 +438,35 @@ describe('A copy refused a host', () => {
     expect(run?.runHosts).toEqual([]);
     expect(began).toBe(0);
     expect(listPermissionRules(h.store.db, h.project.id, null)).toEqual([]);
+  });
+
+  it.each([
+    {
+      what: "a step that fails before its own command runs offers none of an earlier step's hosts",
+      file: { setup: `echo ${TELEMETRY}`, app: 'exit 1' },
+      hosts: [],
+    },
+    {
+      what: 'a command refused a host it did not fail for goes to a repair, the host still offered',
+      file: { setup: 'true', app: 'make up', signIn: `echo ${TELEMETRY}` },
+      hosts: [TELEMETRY],
+    },
+  ])('$what', async ({ file, hosts }) => {
+    seedFile(file.setup, file.app, file.signIn);
+    h.git$('fetch', 'origin');
+    const { onboarding } = daemon(new FakeCamera(), null, {
+      repair: repairWithoutClaude(),
+      refusedQuietly: [TELEMETRY],
+    });
+    onboarding.start(h.project.id, OnboardingWhy.WorkItOut, { repair: true });
+    await until(() => ended.includes(OnboardingState.Failed), 'the failure');
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.failure?.blockedHosts).toEqual(hosts);
+    // A repair was tried for: the stand-in says it can't run here.
+    expect(run?.failure?.repairBlocked).toEqual(
+      expect.stringContaining("isn't installed and ready"),
+    );
   });
 
   it('never re-allows a host the builder removed, and shows the failure with it named', async () => {
