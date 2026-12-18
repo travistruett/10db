@@ -15,7 +15,7 @@ reviewer's sign-in first.
 
 - The coordinator's ruling (the R1 plan's call 4). R0 measured the hash live at 17 to 21 ms of CPU, about twice
   the limit, and Cloudflare answered every call (R0's report, "Final rerun"). 100,000 is production workerd's own cap, which it allows; 50,000 measured 6 to 12 ms.
-- A link lasts at most 7 days and stores its own hash, so a lower count later reaches only new links; nothing
+- A link lasts at most 30 days and stores its own hash, so a lower count later reaches only new links; nothing
   stored has to be rehashed.
 - Turned down: 50,000 iterations now (half the work for an attacker who has a stolen hash, to fix a limit
   Cloudflare doesn't hold today), and requiring the $5 plan (a cost for every builder before one is needed).

@@ -19,7 +19,7 @@ pull request template's checklist asks for the related tests, `make precheck` an
 change in `packages/contracts`, `packages/db` or the daemon reaches most of the suite: 18-49 minutes on the
 shared 10-core Mac, against 7-13 in CI's six shards, and it finds nothing CI would not. On 2026-11-30 one
 session ran it in three hand-made worktrees at once, following the old rule; with Ampsio's gate the Mac's load
-average stayed between 57 and 79 for an hour, and 10db's load guard (overloaded above four times the cores)
+average stayed between 57 and 79 for an hour, and 10db's load guard (overloaded above 1.25 times the cores)
 held all nine queued lanes, 10db's and Ampsio's, until the runs were stopped. The coordinated-build exception
 already existed for the same reason; a hand session's broad diff costs the same.
 

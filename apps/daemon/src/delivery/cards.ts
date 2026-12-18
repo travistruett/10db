@@ -95,6 +95,12 @@ export type CardText = Pick<Card, 'title' | 'body' | 'foldKey' | 'detail'> & {
   /** Set when time or 10db can clear the cause (a busy folder, a network read, an interrupted start). */
   readonly clearsItself?: true;
   /**
+   * Set with `clearsItself` when the cause closes the card as soon as it is gone and nothing the
+   * builder could answer speeds that up (a prerequisite that has not started): the status never
+   * becomes the builder's ask, however long it stands.
+   */
+  readonly neverAsks?: true;
+  /**
    * Set when the cause is in the named tasks alone (their dependencies, the branch they land in), so
    * another task of the project would start; `forTasks` keeps it in `START_REFUSED_OF_THESE_TASKS`.
    */
@@ -430,6 +436,7 @@ export const startCards = {
     title: 'Not started: tasks depend on unfinished work',
     body: `${blocked.map((b) => `- ${b.task.title} needs ${b.deps.map((d) => d.title).join(', ')}`).join('\n')}\n\nStart them together, or finish those tasks first.`,
     clearsItself: true,
+    neverAsks: true,
     ofTheseTasks: true,
   }),
   /** `where` and `depWhere` are the placements in words ("Your folder", "a separate copy"). */
@@ -788,7 +795,7 @@ export function forTasks(
 ): Card {
   const ids = [...taskIds];
   const these = ids.length > 1 ? 'these tasks' : 'this task';
-  const { clearsItself, ofTheseTasks, ...text } = card;
+  const { clearsItself, neverAsks, ofTheseTasks, ...text } = card;
   const refused: Card = {
     ...text,
     foldKey: card.foldKey ?? `start-refused:${[...ids].sort().join(',')}:${card.title}`,
@@ -821,22 +828,25 @@ export function forTasks(
   };
   // The builder pressed Start, so a refusal only they can fix reaches them at once; one that time or
   // 10db can clear is a status first.
-  return clearsItself === true ? deferredAsk(refused) : refused;
+  return clearsItself === true ? deferredAsk(refused, neverAsks !== true) : refused;
 }
 
 /**
- * A card the builder only needs to answer if its cause stands: a status in Activity now, and the same
- * card as the builder's ask, with its answers, once it has stood for `STATUS_ESCALATES_AFTER_MS`. A card
- * that is not a builder's, or has no answers to offer, is returned as it was.
+ * A card the builder only needs to answer if its cause stands: a status in Activity now, and, when
+ * `escalates`, the same card as the builder's ask, with its answers, once it has stood for
+ * `STATUS_ESCALATES_AFTER_MS`. A card that is not a builder's, or has no answers to offer, is returned as
+ * it was.
  */
-function deferredAsk(card: Card): Card {
+function deferredAsk(card: Card, escalates: boolean): Card {
   if (card.decision.decider !== CardDecider.Builder || !card.options?.length) return card;
   const { options, ...rest } = card;
   return {
     ...rest,
     tier: CardTier.Status,
     decision: decidedByRule(),
-    escalation: { afterMs: STATUS_ESCALATES_AFTER_MS, owns: card.decision.owns, options },
+    ...(escalates
+      ? { escalation: { afterMs: STATUS_ESCALATES_AFTER_MS, owns: card.decision.owns, options } }
+      : {}),
   };
 }
 
@@ -1578,9 +1588,15 @@ const catchUpEscalation: StatusEscalation = {
   detail: { [GH_CHECK_DETAIL]: true },
 };
 
+/**
+ * How long an outage of GitHub or of the network stands as a status before it asks the builder: gh
+ * retries every round, so a short one clears itself and only a long one is worth their look.
+ */
+export const GH_OUTAGE_ESCALATES_AFTER_MS = 24 * 60 * 60_000;
+
 /** The answer a gh card that waited too long offers. */
 const ghEscalation: StatusEscalation = {
-  afterMs: STATUS_ESCALATES_AFTER_MS,
+  afterMs: GH_OUTAGE_ESCALATES_AFTER_MS,
   owns: BuilderOwns.YourHands,
   options: [
     {
@@ -1590,6 +1606,55 @@ const ghEscalation: StatusEscalation = {
   ],
   detail: { [GH_CHECK_DETAIL]: true },
 };
+
+/** GitHub's words when a limit is spent: a 403 that is no refusal of the account. */
+const GH_RATE_LIMITED = /rate limit|abuse/i;
+
+/**
+ * Whether gh fails because only the builder can fix it: signed out, not installed, or refused (a 403
+ * that is not a spent rate limit). A network error, a timeout or a 5xx clears itself, and 10db retries.
+ */
+export function ghNeedsBuilder(error: unknown): boolean {
+  if (!(error instanceof GhError)) return false;
+  switch (error.kind) {
+    case 'signed_out':
+    case 'not_installed':
+      return true;
+    case 'failed':
+      return /HTTP 40[13]\b/.test(error.message) && !GH_RATE_LIMITED.test(error.message);
+    case 'timeout':
+    case 'aborted':
+    case 'unreachable':
+      return false;
+  }
+}
+
+/** The gh card as the builder's ask: raised at once, withdrawn when gh works again. */
+function ghAsk(title: string, body: string): Card {
+  return {
+    tier: CardTier.Ask,
+    urgency: Urgency.Normal,
+    closesWhen: { by: 'withdrawn', when: 'gh works again (pr-watch)' },
+    decision: decidedByBuilder(BuilderOwns.YourHands),
+    brief: {
+      happened:
+        'gh cannot read your pull requests: it is signed out, missing or refused by GitHub.',
+      yours: 'Only you can sign gh in or install it; 10db cannot do that for you.',
+      did: [
+        'Marked the status of shipped pull requests as unknown.',
+        'Keeps checking every round and closes this card by itself when gh works.',
+      ],
+      ifLeft:
+        "The status of shipped pull requests stays unknown here, so a merged or failing one isn't noticed.",
+    },
+    foldKey: prCardKey.ghUnavailable,
+    refresh: true,
+    title,
+    body: `${body} Until then the status of shipped pull requests stays unknown here. Nothing else is affected, and 10db keeps checking until gh works.`,
+    options: ghEscalation.options,
+    detail: { ...OPEN_GITHUB_CARD, ...ghEscalation.detail },
+  };
+}
 
 /** What the pull request watch tells the builder about a shipped pull request. */
 export const prCards = {
@@ -2009,36 +2074,31 @@ export const prCards = {
       [GH_CHECK_DETAIL]: true,
     },
   }),
-  /** The gh card without its detail: what an open one is rewritten with when gh fails another way. */
+  /**
+   * The gh card without its detail: what an open one is rewritten with when gh fails another way. Only
+   * the builder can fix gh when it is signed out, refused or missing, so those ask at once; a network
+   * error or a GitHub 5xx is a status that 10db keeps retrying (`ghNeedsBuilder`).
+   */
   ghUnavailableText: (error: unknown): Card => {
-    const kind = error instanceof GhError ? error.kind : null;
     const until =
-      'Until then the status of shipped pull requests stays unknown here. Nothing else is affected, and 10db keeps checking until gh works. If it is still down in half an hour this card asks you to check again.';
+      'Until then the status of shipped pull requests stays unknown here. Nothing else is affected, and 10db keeps checking until gh works. If it is still down in a day this card asks you to check again.';
     const foldKey = prCardKey.ghUnavailable;
+    const kind = error instanceof GhError ? error.kind : null;
     if (kind === 'signed_out')
-      return {
-        tier: CardTier.Status,
-        urgency: Urgency.Normal,
-        closesWhen: { by: 'withdrawn', when: 'gh works again (pr-watch)' },
-        decision: decidedByRule(),
-        foldKey,
-        escalation: ghEscalation,
-        title: 'Pull request status unknown: gh is signed out',
-        body: `10db reads your pull requests' checks and merge state with gh. ${SIGN_IN_IN_SETTINGS} ${until}`,
-        detail: OPEN_GITHUB_CARD,
-      };
+      return ghAsk(
+        'Pull request status unknown: gh is signed out',
+        `10db reads your pull requests' checks and merge state with gh. ${SIGN_IN_IN_SETTINGS}`,
+      );
     if (kind === 'not_installed')
-      return {
-        tier: CardTier.Status,
-        urgency: Urgency.Normal,
-        closesWhen: { by: 'withdrawn', when: 'gh works again (pr-watch)' },
-        decision: decidedByRule(),
-        foldKey,
-        escalation: ghEscalation,
-        title: 'Pull request status unknown: gh is not installed',
-        body: `10db reads your pull requests' checks and merge state with gh. Install the GitHub CLI (brew install gh). ${SIGN_IN_IN_SETTINGS} ${until}`,
-        detail: OPEN_GITHUB_CARD,
-      };
+      return ghAsk(
+        'Pull request status unknown: gh is not installed',
+        `10db reads your pull requests' checks and merge state with gh. Install the GitHub CLI (brew install gh). ${SIGN_IN_IN_SETTINGS}`,
+      );
+    if (ghNeedsBuilder(error))
+      return ghAsk(
+        'Pull request status unknown: GitHub refused gh',
+        `10db reads your pull requests' checks and merge state with gh, and GitHub refused it: ${detailOf(error)}\n\n${SIGN_IN_IN_SETTINGS} Check that the account gh uses can read the repository.`,
+      );
     return {
       tier: CardTier.Status,
       urgency: Urgency.Normal,

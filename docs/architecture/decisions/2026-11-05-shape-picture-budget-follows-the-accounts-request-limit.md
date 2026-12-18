@@ -6,7 +6,7 @@
 ## Decision
 
 A Shape conversation's pictures and PDF pages are held to limits worked out from the account its session runs on
-(`apps/daemon/src/screens/picture-limits.ts`), not from one fixed 32 MB request. The figures are from the live docs,
+(`apps/daemon/src/conversation/picture-limits.ts`), not from one fixed 32 MB request. The figures are from the live docs,
 checked 2026-11-05:
 
 - A Claude plan or Claude API key: a 128 MB request, so a pool of 84 MiB of pictures (72 MiB inline, 12 MiB for

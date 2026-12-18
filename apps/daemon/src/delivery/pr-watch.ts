@@ -8,6 +8,7 @@ import {
   type BatchDto,
   type BatchId,
   InvalidError,
+  isBuilderCard,
   LandingProtection,
   type LandingDetail,
   type ProjectId,
@@ -33,6 +34,7 @@ import {
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import type { EventBus } from '../events';
+import { CardTier } from '../inbox';
 import {
   GhError,
   GhFailure,
@@ -670,7 +672,15 @@ export function createPrWatch(input: {
       for (const { batch, next } of unanswered) record(write, batch, next);
       const open = ghCardProjects(write.tx);
       if (down !== null) {
-        for (const id of open) rewriteIn(write, id, prCards.ghUnavailableText(down.error));
+        const text = prCards.ghUnavailableText(down.error);
+        for (const id of open) {
+          // A status card that gh now fails on in a way only the builder can fix becomes their ask
+          // at once; one already theirs, or a status that stays a status, is only reworded.
+          const card = findOpenByFoldKey(write.tx, id, prCardKey.ghUnavailable);
+          if (text.tier === CardTier.Ask && card !== undefined && !isBuilderCard(card))
+            raiseIn(write, id, text);
+          else rewriteIn(write, id, text);
+        }
         const first = recheck
           ? unanswered[0]
           : unanswered.find(({ batch }) => batch.pr?.state !== PullRequestState.Unknown);

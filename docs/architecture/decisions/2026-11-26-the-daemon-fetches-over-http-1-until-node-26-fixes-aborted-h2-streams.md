@@ -10,8 +10,9 @@ Built, in `apps/daemon/src/outbound/` and `apps/daemon/src/watchdog/`.
    fetch with one shared `Agent({ allowH2: false })` from the npm `undici` package (pinned exactly) as its
    dispatcher. It is the default for `DaemonOptions.fetch` and for every module that fetches directly, the
    builder's MCP bridge included. The built-in dispatcher is never replaced through its global Symbol.
-2. **A lint rule is the mechanism.** ESLint refuses the global `fetch` as a value in `apps/daemon/src` outside
-   `outbound/`, tests and the fake sessions (`eslint.config.js`). One regression test checks the offer: a local
+2. **A lint rule is the mechanism.** Oxlint refuses the global `fetch` as a value in `apps/daemon/src` outside
+   `outbound/`, tests and the fake sessions (the `10db/no-global-fetch` rule in `tools/lint-plugin/`, scoped in
+   `vite.config.ts`). One regression test checks the offer: a local
    TLS server records the ALPN protocols `outboundFetch` sends, which must be `http/1.1` alone.
 3. **Bedrock's client is left as it is.** Its `NodeHttp2Handler` resets an aborted stream with `CANCEL` and
    passed both failures below.
@@ -25,8 +26,9 @@ Built, in `apps/daemon/src/outbound/` and `apps/daemon/src/watchdog/`.
 5. **Once the watchdog runs, the main thread never waits on work whose size someone else sets.** Removing a
    tree a lane, a server, a build or the builder's project can fill runs off the main thread: a lane's and an
    MCP server's temp dir at the session's end (`removeLaneTempDirAsync`), a stray worktree directory, a
-   copy's `node_modules`, a half-made worktree and a chat's files (`rm` from `node:fs/promises`). ESLint
-   refuses a recursive `rmSync` and the synchronous `removeLaneTempDir` in `apps/daemon/src`; a line that
+   copy's `node_modules`, a half-made worktree and a chat's files (`rm` from `node:fs/promises`). Oxlint
+   refuses a recursive `rmSync` and the synchronous `removeLaneTempDir` in `apps/daemon/src`
+   (`10db/no-sync-tree-removal`); a line that
    keeps one says what bounds its tree (a folder only 10db fills, or the sweep at start, which ends before
    the watchdog begins).
 6. **An outbound transport error is logged, not fatal.** `main.ts` still exits 1 on any other unhandled

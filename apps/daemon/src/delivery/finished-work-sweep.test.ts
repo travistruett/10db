@@ -144,6 +144,10 @@ describe('the finished work sweep', () => {
     expect(open).toHaveLength(2);
     expect(open.flatMap((card) => card.targets.map((t) => t.workstreamId))).toEqual([wanted.ws.id]);
     expect(open.flatMap((card) => card.detail?.['taskIds'] ?? [])).toEqual([asked.ws.taskId]);
+    // That refusal closes when the prerequisite starts, so it is a status that never asks.
+    const refused = open.find((card) => card.detail?.['taskIds'] !== undefined);
+    expect(refused?.detail).toMatchObject({ decider: 'rule' });
+    expect(refused?.detail).not.toHaveProperty('statusEscalation');
 
     // The cancelled run's task is still open: git holds its commit and its uncommitted file as the
     // task's saved work, so the copy goes with nothing copied aside.

@@ -4,6 +4,13 @@ import {
   DeferredProof,
   deferredProof,
   NewTaskInput,
+<<<<<<< 221cf0f0fe9ca8a64be69b556d8c2689a022dbca
+||||||| 700d2c3f2
+  TaskPatch,
+=======
+  TaskId,
+  TaskPatch,
+>>>>>>> 086ae9ee0bb1a001b404b4883428bd78702b444d
   type TaskKind,
 } from '@10db/contracts';
 import type { z } from 'zod';
@@ -39,9 +46,28 @@ function unknownKinds(draft: unknown, kinds: readonly KindView[]): string[] {
     .map((k) => `kinds: "${String(k)}" isn't one of ${known.join(', ')}`);
 }
 
+/** The strings of a draft's list field, as far as it is a list of strings; the schema reports the rest. */
+export function stringsOf(draft: unknown, field: string): string[] {
+  if (typeof draft !== 'object' || draft === null || !(field in draft)) return [];
+  const value: unknown = Reflect.get(draft, field);
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+
+/** One line each: the schema only needs a criterion to be non-empty, but a blank or multi-line one is no check. */
+function criteriaProblems(criteria: unknown): string[] {
+  if (!Array.isArray(criteria)) return [];
+  const out: string[] = [];
+  criteria.forEach((c: unknown, i) => {
+    if (typeof c === 'string' && (c.trim() === '' || /[\r\n]/.test(c)))
+      out.push(`acceptanceCriteria.${String(i)}: one line each, not blank`);
+  });
+  return out;
+}
+
 /**
  * Every reason a draft would not make a task in `project`: TaskInput's own rules, then what only the live
- * project knows (its areas, its tasks, the kinds). Empty when it is fine.
+ * project knows (its areas, its tasks, the kinds). Every check runs on the draft as written, so one run
+ * lists them all. Empty when it is fine.
  */
 export function draftProblems(
   draft: unknown,
@@ -51,20 +77,22 @@ export function draftProblems(
 ): string[] {
   const out = unknownKinds(draft, kinds);
   const parsed = taskDraft.safeParse(withKindObjects(draft));
-  if (!parsed.success) {
-    out.push(...issues(parsed.error).filter((p) => !p.startsWith('kinds')));
-    return out;
-  }
+  if (!parsed.success) out.push(...issues(parsed.error).filter((p) => !p.startsWith('kinds')));
+  const raw = typeof draft === 'object' && draft !== null ? draft : {};
   // The form leaves why optional for the builder; an agent filing for the builder always says why.
-  if (parsed.data.why.trim() === '') out.push(WHY_REQUIRED);
+  const why: unknown = parsed.success ? parsed.data.why : (Reflect.get(raw, 'why') ?? '');
+  if (typeof why === 'string' && why.trim() === '') out.push(WHY_REQUIRED);
+  out.push(...criteriaProblems(Reflect.get(raw, 'acceptanceCriteria')));
   const areaNames = project.areas.map((a) => a.name);
-  for (const a of parsed.data.areas) {
+  for (const a of stringsOf(draft, 'areas')) {
     if (!AreaName.safeParse(a).success || areaNames.includes(a)) continue;
     out.push(`areas: "${a}" isn't one of ${areaNames.join(', ')}`);
   }
   const taskIds = new Set(tasks.map((t) => t.id));
-  for (const d of parsed.data.dependsOn) {
-    if (!taskIds.has(d)) out.push(`dependsOn: ${d} isn't a task in this project`);
+  for (const d of stringsOf(draft, 'dependsOn')) {
+    if (TaskId.safeParse(d).success && !taskIds.has(d)) {
+      out.push(`dependsOn: ${d} isn't a task in this project`);
+    }
   }
   return out;
 }
@@ -108,5 +136,8 @@ export function patchProblems(patch: unknown, kinds: readonly KindView[]): strin
   const out = unknownKinds(patch, kinds);
   const parsed = taskPatch.safeParse(withKindObjects(patch));
   if (!parsed.success) out.push(...issues(parsed.error).filter((p) => !p.startsWith('kinds')));
+  if (typeof patch === 'object' && patch !== null) {
+    out.push(...criteriaProblems(Reflect.get(patch, 'acceptanceCriteria')));
+  }
   return out;
 }
