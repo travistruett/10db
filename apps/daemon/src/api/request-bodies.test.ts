@@ -37,6 +37,7 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'POST /projects/:projectId/onboarding/background': 'a press on the project in the path',
   'POST /projects/:projectId/onboarding/retry': 'a press on the project in the path',
   'POST /projects/:projectId/onboarding/task': 'a press on the project in the path',
+  'POST /projects/:projectId/onboarding/keep-hosts': 'a press on the project in the path',
   'POST /projects/:projectId/onboarding/not-now': 'a press on the project in the path',
   'POST /projects/:projectId/onboarding/stop': 'a press on the project in the path',
   'POST /projects/:projectId/preview/sign-in': 'signs in with the saved dev login',
