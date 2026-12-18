@@ -130,7 +130,11 @@ describe('an acceptance card', () => {
           unprovable,
           { criterion: 'it works', verdict: 'not_met', note: '' },
           // A process statement is void: one notice, no card.
-          { criterion: 'Run the related checks and independent review', verdict: 'not_met', note: '' },
+          {
+            criterion: 'Run the related checks and independent review',
+            verdict: 'not_met',
+            note: '',
+          },
         ],
       });
     });
