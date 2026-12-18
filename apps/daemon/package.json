@@ -54,6 +54,7 @@
     "@types/ws": "8.18.2",
     "drizzle-orm": "0.45.4",
     "esbuild": "0.28.2",
+    "fast-check": "5.0.1",
     "tsx": "4.23.15"
   }
 }
