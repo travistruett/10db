@@ -37,6 +37,12 @@ describe('which words the shell passes as exactly one word', () => {
     },
     { name: 'an unquoted expansion', command: 'x $a', words: ['x', '$a'], single: [true, false] },
     {
+      name: 'an empty quoted word, which is still an argument',
+      command: "git -C '' reset",
+      words: ['git', '-C', '', 'reset'],
+      single: [true, true, true, true],
+    },
+    {
       name: 'quoted text around an expansion',
       command: 'x "@10db/$p"',
       words: ['x', '@10db/$p'],
