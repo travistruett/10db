@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   Answerer,
+  briefOf,
   DEFAULT_HAZARDS,
   DelegableCard,
   type HazardDef,
@@ -581,7 +582,7 @@ describe('permission broker in a sandboxed lane', () => {
     const ws = seedWorkstream(base);
     const pending = sandboxed(ws)(request('Bash', { command: 'npm install zod' }));
     const card = onlyOpenCard();
-    expect(card.detail).toEqual({ toolName: 'Bash', summary: 'npm install zod' });
+    expect(card.detail).toMatchObject({ toolName: 'Bash', summary: 'npm install zod' });
     expect(card.body).toBe('npm install zod');
     inbox.answer(card.id, { choice: 'allow_once' });
     expect(await pending).toEqual({ behavior: 'allow' });
@@ -592,7 +593,7 @@ describe('permission broker in a sandboxed lane', () => {
     void sandboxed(ws)(request('Bash', { command: 'pnpm add zod' })).catch(() => undefined);
     const card = onlyOpenCard();
     expect(card.body).toBe(`${PNPM_BODY}\n\nCommand: pnpm add zod`);
-    expect(card.detail).toEqual({ toolName: 'Bash', summary: 'pnpm add zod' });
+    expect(card.detail).toMatchObject({ toolName: 'Bash', summary: 'pnpm add zod' });
   });
 
   it('keeps two different pnpm commands on two cards', () => {
@@ -682,7 +683,7 @@ describe('permission broker in a sandboxed lane', () => {
     const pending = sandboxed(ws)(request('Bash', { command }));
     const card = onlyOpenCard();
     expect(card.kind).toBe('permission');
-    expect(card.detail).toEqual({ toolName: 'Bash', summary: command });
+    expect(card.detail).toMatchObject({ toolName: 'Bash', summary: command });
     expect(card.body).toContain(command);
     expect(card.body).toContain('never ends');
     inbox.answer(card.id, { choice: 'allow_once' });
@@ -749,7 +750,7 @@ describe('permission broker in a sandboxed lane', () => {
     const pending = sandboxed(ws)(request('Bash', { command, run_in_background: true }));
     const card = onlyOpenCard();
     expect(card.options.map((o) => o.label)).toEqual(['allow_once', 'deny']);
-    expect(card.detail).toEqual({ toolName: 'Bash', summary: command });
+    expect(card.detail).toMatchObject({ toolName: 'Bash', summary: command });
     expect(card.body).toContain(command);
     expect(card.body).toContain('never ends');
     expect(card.body).toContain('background flag');
@@ -1704,10 +1705,12 @@ describe('permission broker in a sandboxed lane', () => {
     );
     const decision = await sandboxed(ws)(request('SandboxNetworkAccess', { host: 'example.com' }));
     expect(decision.behavior).toBe('deny');
-    expect(onlyOpenCard().detail).toEqual({
+    expect(onlyOpenCard().detail).toMatchObject({
       toolName: 'SandboxNetworkAccess',
       summary: 'example.com',
     });
+    // Nothing waits on a host's card, so its brief never says the session does.
+    expect(briefOf(onlyOpenCard())?.ifLeft).toContain('works without it');
   });
 
   it('allows a host with a stored rule, with no card', async () => {
@@ -2002,6 +2005,7 @@ describe('permission broker in a sandboxed lane', () => {
     });
     await settle();
     const card = onlyOpenCard();
+    expect(briefOf(card)?.ifLeft).toContain('closes by itself');
     hook.abort();
     expect((await decision).behavior).toBe('deny');
     expect(openCards()).toEqual([]);
@@ -2056,12 +2060,15 @@ describe('permission broker in a sandboxed lane', () => {
       expect(await decide(request('Read', { file_path: 'notes.txt' }))).toEqual({
         behavior: 'allow',
       });
-      void decide(from('Read', { file_path: 'notes.txt' }, other)).catch(() => undefined);
+      // Longer than a brief's line may be: the line is cut, and the card is raised all the same.
+      const long = `${'notes-'.repeat(40)}.txt`;
+      void decide(from('Read', { file_path: long }, other)).catch(() => undefined);
       await settle();
-      expect(onlyOpenCard().detail).toEqual({
+      expect(onlyOpenCard().detail).toMatchObject({
         toolName: 'Read',
-        summary: join(other, 'notes.txt'),
+        summary: join(other, long),
       });
+      expect(briefOf(onlyOpenCard())?.happened).toContain('…');
       inbox.answer(onlyOpenCard().id, { choice: 'deny' });
       await settle();
     });
@@ -2077,7 +2084,9 @@ describe('permission broker in a sandboxed lane', () => {
     );
     const card = onlyOpenCard();
     expect(card.body).toBe(other);
-    expect(card.detail).toEqual({ toolName: 'Grep', summary: other });
+    expect(card.detail).toMatchObject({ toolName: 'Grep', summary: other });
+    expect(briefOf(card)?.happened).toContain(other);
+    expect(briefOf(card)?.ifLeft).toContain('the task pauses');
     inbox.answer(card.id, { choice: 'allow_project' });
     expect(await pending).toEqual({ behavior: 'allow' });
     expect(listPermissionRules(state.db, ws.project.id, ws.workstream.id)).toEqual([
@@ -2609,7 +2618,7 @@ describe('permission broker in a sandboxed lane', () => {
     const vscode = join(fileAccess.checkout, '.vscode', 'settings.json');
     const pending = decide(request('Edit', { file_path: '.vscode/settings.json' }));
     const card = onlyOpenCard();
-    expect(card.detail).toEqual({
+    expect(card.detail).toMatchObject({
       toolName: 'Edit',
       summary: vscode,
       path: vscode,
@@ -2620,7 +2629,7 @@ describe('permission broker in a sandboxed lane', () => {
     expect((await decide(request('Edit', { file_path: vscode }))).behavior).toBe('allow');
     void decide(request('Edit', { file_path: '.claude/hooks/x' })).catch(() => undefined);
     const hook = join(fileAccess.checkout, '.claude', 'hooks', 'x');
-    expect(onlyOpenCard().detail).toEqual({
+    expect(onlyOpenCard().detail).toMatchObject({
       toolName: 'Edit',
       summary: hook,
       path: hook,
@@ -2860,6 +2869,7 @@ describe('permission broker in a pass', () => {
       const item = card();
       expect(item.body.split('\n\n')[0]).toBe("git commit -am 'Add it'");
       expect(item.detail).toMatchObject({ summary: "git commit -am 'Add it'" });
+      expect(briefOf(item)?.happened).toContain('git commit');
       inbox.answer(item.id, { choice: 'deny' });
       await decision;
     } finally {

@@ -5,15 +5,19 @@ import {
   ClaimKind,
   DEFAULT_HAZARDS,
   JudgeKind,
+  PrecedentScope,
+  PrecedentState,
   TRUST_DEFAULTS,
   type ProjectId,
   type TrustSurface,
 } from '@10db/contracts';
 import {
+  approvePrecedent,
   createTestStore,
   insertTask,
   insertTrustGrant,
   insertWorkstream,
+  listPrecedents,
   listSkipsForWorkstream,
   patchJudgeConfig,
   schema,
@@ -33,6 +37,8 @@ import {
   createSkipRecorder,
   grantCallSummary,
   grantTargetOf,
+  PRECEDENT_CONFLICTS_MAX,
+  programKey,
   type SkipRecorder,
 } from '../trust';
 import { createHookJudge, createLimitNotes, type LimitNotes } from './hook-judge';
@@ -65,7 +71,9 @@ const answering = (choice: string, p: number, ids: readonly string[]) => ({
                 ? 0.5
                 : id === choice
                   ? p
-                  : 0.02,
+                  : id === 'precedent_applies'
+                    ? 0.9
+                    : 0.02,
       },
     ]),
   ),
@@ -88,6 +96,7 @@ let sent: string[];
 let model: Model;
 let grants: string[];
 let floors: string[];
+let paused: string[];
 let limits: LimitNotes;
 /** The project the last `hookJudge` seeded. */
 let seeded: ProjectId;
@@ -112,6 +121,7 @@ beforeEach(() => {
   model = { choice: 'allow', p: 0.95 };
   grants = [];
   floors = [];
+  paused = [];
   limits = createLimitNotes();
 });
 afterEach(() => {
@@ -217,9 +227,11 @@ function hookJudge(
       onFloor: (detail) => {
         floors.push(detail);
       },
-      precedents: () => [],
+      precedents: () => listPrecedents(store.db, project.id),
       inCopy: false,
-      onPrecedentPaused: () => undefined,
+      onPrecedentPaused: (id) => {
+        paused.push(id);
+      },
       onPrecedentChanged: () => undefined,
       clock,
     },
@@ -348,6 +360,41 @@ describe('the hook judge, attended', () => {
     expect(sent).toEqual([]);
     expect((await run(judgeCall, bash(`${DEPLOY} --force`))).decision).toBe('ask');
     expect(sent).toHaveLength(1);
+  });
+
+  it('a precedent a limit stops three times is paused once, and the next call is judged without it', async () => {
+    model = { choice: 'writes_live', p: 0.9 };
+    const judgeCall = hookJudge();
+    const key = programKey('Bash', { command: DEPLOY }, checkout, checkout);
+    if (key === null) throw new Error('the deploy has no program key');
+    const { value: row } = store.write((ctx) =>
+      approvePrecedent(ctx, {
+        projectId: seeded,
+        programKey: key,
+        scope: PrecedentScope.Project,
+        kind: 'Deploys to the preview',
+        examples: [DEPLOY],
+        runsHash: null,
+        state: PrecedentState.Active,
+        sourceInboxId: null,
+      }),
+    );
+    const stored = () => listPrecedents(store.db, seeded).find((p) => p.id === row.id);
+    // Each call differs, so none is answered from the session's memory and each counts as a fresh conflict.
+    const calls = [`${DEPLOY} --a`, `${DEPLOY} --b`, `${DEPLOY} --c`];
+    for (const [i, command] of calls.entries()) {
+      expect((await run(judgeCall, bash(command))).decision).toBe('ask');
+      expect(stored()?.conflicts).toBe(i + 1);
+      expect(paused).toEqual(i + 1 < PRECEDENT_CONFLICTS_MAX ? [] : [row.id]);
+    }
+    expect(stored()?.state).toBe(PrecedentState.Paused);
+    expect(sent.filter((s) => s.includes('builder_precedent'))).toHaveLength(calls.length);
+
+    expect((await run(judgeCall, bash(`${DEPLOY} --d`))).decision).toBe('ask');
+    expect(sent).toHaveLength(calls.length + 1);
+    expect(sent.at(-1)).not.toContain('builder_precedent');
+    expect(stored()).toMatchObject({ state: PrecedentState.Paused, conflicts: 3 });
+    expect(paused).toEqual([row.id]);
   });
 
   it.each<[string, JudgedCallRequest, boolean]>([
