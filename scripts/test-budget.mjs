@@ -2,6 +2,8 @@
 // Fails a pull request that adds more unit tests than its budget, unless its body has a line
 // `Test-budget: <reason>`
 // (docs/architecture/decisions/2026-11-18-a-pull-request-over-its-unit-test-budget-says-why.md).
+// A 10db lane writes the line in the message of the commit that adds the tests; 10db copies it
+// to the end of the pull request's body, where this check reads it.
 // Usage: PR_BODY=<body> node scripts/test-budget.mjs
 //   Run in the checkout of a pull request's merge commit, with its first parent fetched.
 // Usage: node scripts/test-budget.mjs --warn
