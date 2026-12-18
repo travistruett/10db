@@ -1830,6 +1830,20 @@ describe('survey', () => {
     });
   });
 
+  it('says a failed git call read nothing, so an empty read is not taken for an answer', async () => {
+    const elsewhere = tempDir('not-a-repo');
+    try {
+      const read = await createGit().surveyTexts(elsewhere.path, ['README.md'], {
+        maxBytes: 1000,
+        maxTotalBytes: 1000,
+      });
+      expect(read.texts.size).toBe(0);
+      expect(read.refused).toBe('the repository could not be read: page code is not read');
+    } finally {
+      elsewhere.cleanup();
+    }
+  });
+
   it('fetches nothing of a partial clone, so no program its config names runs, and says it reads no page code', async () => {
     const { clone, ssh, uploadPack } = partialClone();
     const read = await createGit().surveyTexts(clone, ['src/a.ts'], {
