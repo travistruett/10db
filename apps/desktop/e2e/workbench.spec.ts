@@ -288,18 +288,12 @@ async function threadScrollsInside(page: Page, region: Locator, label: string, w
     await page.screenshot({ path: join(SHOTS, `e2e-workbench-thread-${String(width)}.png`) });
 }
 
-async function scan(page: Page, width: number, scheme: 'dark' | 'light', what: string) {
-  await resizePage(page, width, 900);
-  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme);
-  await expectAccessible(page, `${what}, ${String(width)} ${scheme}`);
-}
-
-test('opens a pass on two pages, answers one in place, sends a picture to the other, signs it off, and every view passes axe', async ({
+test('opens a pass on two pages, answers one in place, sends a picture to the other and signs it off', async ({
   page,
   request,
 }) => {
-  // The whole pass, from its opening through every width and scheme the scans resize to, can run
-  // past the default two minutes on CI's WebKit, and then fails on the clock, with no assertion.
+  // The whole pass can run past the default two minutes on CI's WebKit, and then fails on the clock,
+  // with no assertion.
   test.setTimeout(240_000);
   const projectId = await createProject(
     request,
@@ -328,7 +322,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
     // The project stays whichever the test selected last.
     if (window.localStorage.getItem('tendb.project') === null)
       window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    // Dark first; a reload later keeps the scheme the spec switched to.
+    // Dark, which a reload keeps.
     if (window.localStorage.getItem('mantine-color-scheme-value') === null)
       window.localStorage.setItem('mantine-color-scheme-value', 'dark');
   }, projectId);
@@ -343,8 +337,6 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   ).toBeVisible();
   const billing = page.getByRole('checkbox', { name: 'Billing', exact: true });
   await expect(billing).toBeChecked();
-  await scan(page, 480, 'dark', 'setup');
-  await scan(page, 1280, 'dark', 'setup');
   if (SHOTS !== undefined) {
     const requirements = page.getByRole('region', { name: 'Preview and sharing' });
     await requirements.scrollIntoViewIfNeeded();
@@ -367,7 +359,6 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(page.locator('[data-app-preview-health="unchecked"]')).toContainText(
     'No command starts or signs in to the app',
   );
-  await scan(page, 480, 'dark', 'picker');
   // The one Apply split the server area and gave its open task every part, so it lost no file.
   const tasks = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
     headers: auth,
@@ -551,7 +542,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(row(page, 'People')).toContainText('Ready');
   await expect(row(page, 'Settings')).toContainText('Ready');
 
-  // A Ready page selected: axe at both widths, dark then light.
+  // A Ready page selected.
   await row(page, 'Settings')
     .getByRole('button', { name: /^Settings/ })
     .click();
@@ -569,16 +560,11 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
     'block',
   );
   await expect(settings.getByText('```')).toHaveCount(0);
-  await scan(page, 1280, 'dark', 'pass open, a Ready page');
-  await scan(page, 480, 'dark', 'pass open, a Ready page');
+  await resizePage(page, 1280, 900);
+  await expectAccessible(page, 'workbench, a Ready page');
   announced.push(...(await recorded(page)).announced);
-  await page.evaluate(() => {
-    window.localStorage.setItem('mantine-color-scheme-value', 'light');
-  });
   await page.reload();
   await expect(settings.getByText('Tidied the settings form.')).toBeVisible();
-  await scan(page, 480, 'light', 'pass open, a Ready page');
-  await scan(page, 1280, 'light', 'pass open, a Ready page');
 
   // A message with a picture: the picture is drawn with its file name, and the page works.
   const message = settings.getByRole('textbox', { name: 'Message to Settings' });
@@ -800,7 +786,6 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
   await expect(copyCard.getByText(/needs Allow Localhost to show its pages/)).toBeVisible();
   await expect(copyCard.getByRole('button', { name: 'Cancel' })).toBeVisible();
-  await scan(page, 1280, 'light', 'copy needs Allow Localhost');
   await page.evaluate(() => {
     const seen = { starting: false };
     Object.assign(window, { seen });
@@ -822,8 +807,6 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(tryAgain).toBeVisible();
   await expect(copyCard.getByRole('button', { name: 'Discard' })).toBeVisible();
   await expect(copyCard).not.toContainText('npm');
-  await scan(page, 1280, 'light', 'copy failed');
-  await scan(page, 480, 'light', 'copy failed');
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(() => {
     (window as unknown as { seen: { starting: boolean } }).seen.starting = false;

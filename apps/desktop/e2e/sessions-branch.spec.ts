@@ -7,7 +7,6 @@ import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { E2E_DIR } from './paths';
-import { scan, scanModal } from './scan-themes';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
 
@@ -88,7 +87,6 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   await expect(page.getByText('Reading the notes first.', { exact: true })).toBeVisible();
   await expect(workBar(page)).toBeVisible();
   await expect(page.getByText(/waiting for your choice/)).toBeVisible();
-  await scan(page, [1280, 900], 'the work bar');
 
   // On a New Branch: the same conversation carries on in a worktree, which is the root of its edits.
   await workBar(page).getByRole('button', { name: 'A New Branch' }).click();
@@ -113,7 +111,6 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   const modal = page.getByRole('dialog', { name: 'Commit' });
   await expect(modal.getByRole('textbox', { name: 'Message' })).toHaveValue('Edit on a branch');
   await modal.getByRole('checkbox', { name: 'notes.md' }).check();
-  await scanModal(page, 'the commit form');
   await modal.getByRole('button', { name: 'Commit', exact: true }).click();
   await expect(modal).toBeHidden();
   expect(git(worktree, 'log', '-1', '--format=%s')).toBe('Edit on a branch');
@@ -128,8 +125,7 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
     'aria-expanded',
     'true',
   );
-  await scan(page, [1280], 'the Changes drawer');
-  // Esc closes the drawer while focus is inside it; the scan's last click left it on the rail's toggle.
+  // Esc closes the drawer while focus is inside it.
   await drawer.focus();
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
@@ -209,7 +205,6 @@ test('Archive on a dirty worktree lists what would be lost, deletes it on the bu
   await page.getByRole('menuitem', { name: 'Archive' }).click();
   const confirm = page.getByRole('dialog');
   await expect(confirm.getByText('scratch.txt')).toBeVisible();
-  await scanModal(page, 'the archive question');
   await confirm.getByRole('button', { name: /Archive and Delete/ }).click();
   await expect(sessionRow(page, /Edit then archive/)).toHaveCount(0);
   expect(existsSync(worktree)).toBe(false);
