@@ -85,7 +85,8 @@ describe('Codex rules', () => {
   });
 });
 
-// Codex isn't installed in CI; there the structural test above still runs.
+// CI's policy job installs the pinned Codex, so the rows run there; a machine without Codex skips them
+// and the structural test above still runs.
 describe.skipIf(!hasCodex)('Codex rules under codex execpolicy', () => {
   it.each(CASES)('judges `%s` as %s', (command, expected) => {
     const result = spawnSync(

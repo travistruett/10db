@@ -176,6 +176,15 @@ describe('CI workflow', () => {
       expect.arrayContaining(['pnpm -s format:check', 'pnpm -s lint']),
     );
     expect(runsIn('desktop')).toContain('make rust-check');
+    // The Codex rule table skips itself without `codex`, so policy installs the release the daemon
+    // pins and runs it.
+    expect(runsIn('policy')).toContain(
+      'pnpm exec vitest run --project repo tests/repo/src/codex-rules.test.ts',
+    );
+    const policyRuns = runsIn('policy').join('\n');
+    expect(policyRuns).toContain('apps/daemon/src/environment/agent-pins.ts');
+    expect(policyRuns).toContain('@openai/codex@');
+    expect(policyRuns).toContain('codex --version');
     // A step that may fail without failing its job no longer blocks a merge. Uploading an artifact
     // checks nothing, so it alone may fail: the check before it has already failed the job or not.
     const checks = (job: string) =>
