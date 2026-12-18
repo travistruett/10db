@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import {
   ConflictError,
@@ -91,15 +91,17 @@ export function createDataTransfer(deps: {
       listActiveProjects(deps.db)
         .filter((project) => !repoThere(project.repoPath))
         .map(({ id, name, repoPath }) => ({ projectId: id, name, repoPath })),
-    setRepoPath(projectId, repoPath) {
+    setRepoPath(projectId, chosen) {
       const project = getProject(deps.db, projectId);
       // Only a repository that has gone is moved: a live one has runs and worktrees tied to it.
       if (repoThere(project.repoPath)) {
         throw new ConflictError(`${project.name}'s repository is still at ${project.repoPath}.`);
       }
-      if (!isAbsolute(repoPath) || !existsSync(join(repoPath, '.git'))) {
-        throw new InvalidError(`${repoPath} is not a git repository`);
+      if (!isAbsolute(chosen) || !existsSync(join(chosen, '.git'))) {
+        throw new InvalidError(`${chosen} is not a git repository`);
       }
+      // Stored by real path, as a new project is: a path that leads elsewhere later is refused as moved.
+      const repoPath = realpathSync.native(chosen);
       if (checkoutConflictsWithRoot(deps.worktreeRoot, repoPath)) {
         throw new InvalidError(
           `${repoPath} overlaps the worktree root ${deps.worktreeRoot}: a checkout may not contain it or lie inside it.`,

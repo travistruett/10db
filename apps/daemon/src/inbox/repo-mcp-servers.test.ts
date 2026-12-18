@@ -1,7 +1,15 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ConflictError } from '@10db/contracts';
+import { ConflictError, InvalidError } from '@10db/contracts';
 import { createTestStore, getInboxItem, getMcpApproval, seedProject, type Store } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore } from '../events';
@@ -19,7 +27,8 @@ beforeEach(() => {
     state: createStateStore(store, createEventBus()),
     onParkedAnswer: () => undefined,
   });
-  repo = mkdtempSync(join(tmpdir(), 'repo-mcp-'));
+  // The real path, as projects are registered: macOS's temp folder is itself behind a link.
+  repo = realpathSync.native(mkdtempSync(join(tmpdir(), 'repo-mcp-')));
   writeFileSync(
     join(repo, '.mcp.json'),
     JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example/mcp' } } }),
@@ -61,4 +70,41 @@ describe('repo MCP servers on Settings', () => {
     });
     expect(getInboxItem(store.db, card.id).state).not.toBe('OPEN');
   });
+
+  it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
+    'refuses a nested project whose root was swapped for a link, naming both paths',
+    () => {
+      const nestedIn = (folder: string, server: string): string => {
+        const nested = join(repo, folder, 'nested');
+        mkdirSync(nested, { recursive: true });
+        writeFileSync(
+          join(nested, '.mcp.json'),
+          JSON.stringify({
+            mcpServers: { [server]: { type: 'http', url: `https://${server}.example/mcp` } },
+          }),
+        );
+        return nested;
+      };
+      const registered = nestedIn('pkgs', 'own');
+      const planted = nestedIn('elsewhere', 'planted');
+      const project = seedProject(store, { repoPath: registered });
+      const servers = createRepoMcpServers({
+        state: createStateStore(store, createEventBus()),
+        inbox,
+      });
+      expect(servers.list(project.id)).toMatchObject({ servers: [{ name: 'own' }], error: null });
+
+      // What a lane of the outer checkout could do to a folder above the nested project.
+      renameSync(join(repo, 'pkgs'), join(repo, 'aside'));
+      symlinkSync(join(repo, 'elsewhere'), join(repo, 'pkgs'));
+
+      const swapped = servers.list(project.id);
+      expect(swapped.servers).toEqual([]);
+      expect(swapped.error).toContain(`registered at ${registered}`);
+      expect(swapped.error).toContain(`leads to ${planted}`);
+      expect(() =>
+        servers.set(project.id, 'planted', { configHash: 'f'.repeat(64), verdict: 'approved' }),
+      ).toThrow(InvalidError);
+    },
+  );
 });
