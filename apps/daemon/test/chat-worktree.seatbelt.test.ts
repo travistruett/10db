@@ -26,8 +26,8 @@ import { createTempRepo, isolatedGitEnv, type TempDir } from './fixtures';
 /**
  * A session on its own branch under the real sandbox: srt and Seatbelt, with the profile
  * `forSession(projectAtCheckout(project, worktree))` gives it. It writes its worktree and is refused in the
- * builder's checkout and in another task's worktree. Runs in `make gate` on macOS; skipped on Linux, which has no Seatbelt, and inside a
- * sandbox, where Seatbelt can't nest (`TENDB_SANDBOX=1`).
+ * builder's checkout and in another task's worktree. Runs in `make gate` on macOS; skipped on Linux, which
+ * has no Seatbelt, and inside a sandbox, where Seatbelt can't nest (`TENDB_SANDBOX=1`).
  */
 const SEATBELT = process.platform === 'darwin' && process.env['TENDB_SANDBOX'] !== '1';
 
@@ -79,15 +79,14 @@ describe.skipIf(!SEATBELT)('a session on its own branch (Seatbelt)', () => {
 
   beforeAll(async () => {
     root = realpathSync(mkdtempSync('/tmp/sbc-'));
-    for (const dir of ['t', 'r', 'home']) mkdirSync(join(root, dir));
+    for (const dir of ['t', 'r', 'home', 'w']) mkdirSync(join(root, dir));
     main = createTempRepo();
     checkout = realpathSync(main.path);
-    worktree = join(root, 'wt');
+    worktree = join(root, 'w', 'own');
     execFileSync('git', ['-C', checkout, 'worktree', 'add', '-q', '-b', 'chat-branch', worktree], {
       env: isolatedGitEnv(),
       stdio: 'pipe',
     });
-    mkdirSync(join(root, 'w'));
     otherWorktree = join(root, 'w', 'other-task');
     execFileSync(
       'git',
@@ -142,15 +141,19 @@ describe.skipIf(!SEATBELT)('a session on its own branch (Seatbelt)', () => {
       // The control: rooted at the checkout, the same command writes it.
       'control-checkout': probe(`echo x > '${checkout}/c.txt'`, atCheckout, checkout),
       'write-worktree': probe('echo x > a.txt'),
-      'write-checkout': probe(`echo x > '${checkout}/b.txt'`),
-      'new-dir-checkout': probe(`mkdir -p '${checkout}/newdir'`),
-      'write-other-worktree': probe(`echo x > '${otherWorktree}/d.txt'`),
-      'new-dir-other-worktree': probe(`mkdir -p '${otherWorktree}/newdir'`),
+      // The refused rows run from a cwd that is itself writable and covers the target, so only the
+      // profile's denials can refuse them, never a path that was never opened for writing.
+      'write-checkout': probe(`echo x > '${checkout}/b.txt'`, session, checkout),
+      'new-dir-checkout': probe(`mkdir -p '${checkout}/newdir'`, session, checkout),
+      'control-root': probe(`echo x > '${root}/ctl.txt'`, session, root),
+      'write-other-worktree': probe(`echo x > '${otherWorktree}/d.txt'`, session, root),
+      'new-dir-other-worktree': probe(`mkdir -p '${otherWorktree}/newdir'`, session, root),
     }).toEqual({
       'control-checkout': 'ok',
       'write-worktree': 'ok',
       'write-checkout': 'denied',
       'new-dir-checkout': 'denied',
+      'control-root': 'ok',
       'write-other-worktree': 'denied',
       'new-dir-other-worktree': 'denied',
     });
