@@ -1,16 +1,9 @@
 # End-to-end flows
 
-- After sign-in repair wait for a settled copy verdict. The old error disappearing can also mean the check just started.
-
-- The Workbench pick flow checks selected notes against the task thread and the remaining Inbox card.
-  The seeded Ready snapshot exercises choosing an existing share and replacing its address.
-  The daemon link test opens the issued URL on the native CI runner. The pass flow seeds proof
-  before a project edit because the SQLite seed alone sends no daemon event.
-
 The e2e suite is the main check that the app works. Each spec drives the real daemon (fake Claude adapter,
 `script-book.json`) and the real app in WebKit from a builder's first action to a visible result. Unit and view
 tests are few; this suite is where a broken journey shows
-(decision `dec_01a1efc1-5ec6-71dd-b6c0-63324b724c28`: few unit tests, core e2e flows, tests follow bugs).
+(`docs/architecture/decisions/2026-11-18-tests-cover-core-behavior-and-escaped-bugs.md`: few unit tests, core e2e flows, tests follow bugs).
 
 ## The core flows
 
@@ -81,8 +74,9 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 
 ## Rules for the specs
 
-- **No skipped flows.** A flow that is slow or flaky in WebKit is fixed at its cause, not skipped or retried. A
-  flow or a kind of run that can't be made reliable at a reasonable cost is removed, in a pull request that says what
+- **No skipped flows.** A flow that is slow or flaky in WebKit is fixed at its cause, not skipped or retried in Playwright (`retries: 0`). Main's one CI rerun
+  (`decisions/2026-12-07-main-reruns-failed-e2e-once.md`) only keeps a flake from blocking the install, and the flake
+  is still fixed. A flow or a kind of run that can't be made reliable at a reasonable cost is removed, in a pull request that says what
   it guarded and what still covers that.
 - **A flow runs the real thing.** The daemon and app are real; only the Claude adapter is the fake, and only the
   network and the platform's own windows (Keychain, Terminal) are cut off. A spec seeds a database row or calls the
@@ -102,7 +96,7 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   runs the specs on a macOS runner (`docs/architecture/decisions/2026-12-07-webkit-e2e-no-longer-runs-on-macos-runners.md`):
   macOS's WebKit is checked by running the e2e step on a Mac (`GATE_STEPS=e2e bash scripts/gate.sh`).
 - **The e2e daemon never reads the whole machine.** `playwright.config.ts` starts it with `TENDB_MONITORS=off`: with
-  the real load average, a 3-core macOS runner (or a Mac running other lanes) counts as overloaded five minutes in,
+  the real load average, a 3-core macOS runner (or a Mac running other lanes) counts as overloaded after 90 seconds,
   and every lane, gate and pass started after that waits until the test times out. A spec that tests a monitor sets
   `on` for a daemon of its own. The leftover check follows the same rule: it gives `lsof` only the pids `ps` says the
   run could have left, never every process. A 10db sandbox on macOS refuses `/bin/ps`, so the check fails there (the
