@@ -1,28 +1,35 @@
-import { resolve } from 'node:path';
+import { readdirSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import { e2eFileSelection } from './file-groups';
-import { daemonEnv } from './daemon-env';
-import {
-  DAEMON_ENTRY,
-  DEFAULT_BOOK,
-  DESKTOP_DIR,
-  E2E_TOKEN,
-  E2E_WORKERS,
-  UI_BUILD_DIR,
-  WORKER_INDEX,
-  workerDir,
-} from './paths';
+import { DESKTOP_DIR, E2E_TOKEN, E2E_WORKERS, UI_BUILD_DIR, WORKER_INDEX } from './paths';
 import { e2eWorkerPorts } from './ports';
 
 const workerPorts = await e2eWorkerPorts(process.env, E2E_WORKERS);
 // A worker's page opens its own worker's UI; the runner, which runs no test, reads the first.
 const ownUiPort = workerPorts[WORKER_INDEX]?.ui ?? 0;
-// The red-first run points this at a script book whose session crashes.
-const book = process.env['E2E_BOOK'] ?? DEFAULT_BOOK;
+
+const SPEC_SUFFIX = '.spec.ts';
+const selection = e2eFileSelection(process.env);
+
+/** Whether the selection (`testMatch` is a glob string for every spec, else a RegExp on the absolute path) takes a file. */
+function selected(file: string): boolean {
+  const path = resolve(import.meta.dirname, file);
+  const matched = typeof selection.testMatch === 'string' || selection.testMatch.test(path);
+  const ignored = Array.isArray(selection.testIgnore) ? false : selection.testIgnore.test(path);
+  return matched && !ignored;
+}
+
+// One project per spec file. A Playwright worker belongs to one project and is never reused by another,
+// so each file runs on a worker of its own, and `routed-test.ts` starts a daemon for that worker from the
+// templates. The config loads again inside every worker, so this reads the folder and does nothing else.
+const specNames = readdirSync(import.meta.dirname)
+  .filter((file) => file.endsWith(SPEC_SUFFIX) && selected(file))
+  .map((file) => basename(file, SPEC_SUFFIX))
+  .sort();
 
 export default defineConfig({
   testDir: '.',
-  ...e2eFileSelection(process.env),
   fullyParallel: false,
   workers: E2E_WORKERS,
   retries: 0,
@@ -39,37 +46,27 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   // WebKit, because the shipped app renders in WKWebView.
-  projects: [{ name: 'webkit', use: { ...devices['Desktop Safari'] } }],
-  webServer: workerPorts.flatMap((ports, index) => {
-    const daemonUrl = `http://127.0.0.1:${String(ports.daemon)}`;
-    const uiUrl = `http://localhost:${String(ports.ui)}`;
-    const dir = workerDir(index);
-    return [
-      {
-        // The bundle prepare.ts built, the artifact that ships; it finds its addon, migrations and harness beside itself.
-        command: `node "${DAEMON_ENTRY}"`,
-        url: `${daemonUrl}/health`,
-        reuseExistingServer: false,
-        timeout: 60_000,
-        stdout: 'pipe',
-        stderr: 'pipe',
-        // SIGTERM lets the daemon run its shutdown, which stops a gate's process group.
-        gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
-        env: daemonEnv(dir, resolve(dir, 'data'), ports.daemon, uiUrl, book),
-      },
-      {
-        // The built UI, not the dev server: nothing is transformed on first load or on each page load. prepare.ts
-        // built it once, for every worker; the page asks its preview server where its daemon is, and the server
-        // answers with this worker's (vite.config.ts). Development mode, because only a dev build reads a
-        // connection that way (resolveConnection); this copy is never shipped.
-        command: `pnpm vite preview --outDir ${UI_BUILD_DIR} --port ${String(ports.ui)} --strictPort`,
-        cwd: DESKTOP_DIR,
-        url: uiUrl,
-        reuseExistingServer: false,
-        timeout: 60_000,
-        gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
-        env: { TENDB_E2E_DAEMON_URL: daemonUrl, TENDB_E2E_DAEMON_TOKEN: E2E_TOKEN },
-      },
-    ];
-  }),
+  projects: specNames.map((name) => ({
+    name,
+    testMatch: `**/${name}${SPEC_SUFFIX}`,
+    use: { ...devices['Desktop Safari'] },
+  })),
+  // The built UI, one preview server per worker, started here. The daemons are not: each spec file's worker
+  // starts its own (`file-daemon.ts`).
+  webServer: workerPorts.map((ports) => ({
+    // The built UI, not the dev server: nothing is transformed on first load or on each page load. prepare.ts
+    // built it once, for every worker; the page asks its preview server where its daemon is, and the server
+    // answers with this worker's (vite.config.ts). Development mode, because only a dev build reads a
+    // connection that way (resolveConnection); this copy is never shipped.
+    command: `pnpm vite preview --outDir ${UI_BUILD_DIR} --port ${String(ports.ui)} --strictPort`,
+    cwd: DESKTOP_DIR,
+    url: `http://localhost:${String(ports.ui)}`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
+    env: {
+      TENDB_E2E_DAEMON_URL: `http://127.0.0.1:${String(ports.daemon)}`,
+      TENDB_E2E_DAEMON_TOKEN: E2E_TOKEN,
+    },
+  })),
 });
