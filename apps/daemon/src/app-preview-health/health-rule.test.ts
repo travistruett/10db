@@ -188,4 +188,14 @@ describe('appPreviewHealth', () => {
     expect(health.sentence).not.toMatch(/localhost|token=/);
     expect(health.tail).not.toMatch(/localhost|token=|abcdef/);
   });
+
+  it('masks a password given as a flag in the sentence', () => {
+    // Assembled so the secret scanner does not flag this file.
+    const login = ['me', 'pw'].join(':');
+    const problem = `mysql -pS3cret | curl -u ${login} https://x | tool --password hunter2 exited 1`;
+    const health = appPreviewHealth(with_({ runs: { ...NONE, start: failed(problem) } }));
+    expect(health.sentence).toBe(
+      'App start fails: mysql -p*** | curl -u *** <address> | tool --password *** exited 1.',
+    );
+  });
 });

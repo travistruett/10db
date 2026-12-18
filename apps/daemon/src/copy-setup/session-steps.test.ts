@@ -25,6 +25,9 @@ const command = (text: string, harnessTool = 'Bash') => ({
   },
 });
 
+// Assembled so the secret scanner does not flag this file.
+const login = ['me', 'pw'].join(':');
+
 it('shows a command as its tool and first word, never the arguments or variables that hold a secret', () => {
   const lines = stepLines([
     command('PGPASSWORD=hunter2 psql -h db -pS3cret'),
@@ -32,6 +35,12 @@ it('shows a command as its tool and first word, never the arguments or variables
     command('export STRIPE_SECRET_KEY=placeholder'),
     command("/bin/zsh -lc 'POSTGRES_PASSWORD=x make up'", 'command'),
     { kind: 'agent_message', body: { text: 'Trying the proxy.\nsecond line' } },
+    {
+      kind: 'agent_message',
+      body: {
+        text: `Ran \`mysql -pS3cret\`, \`tool --password hunter2\` and, on -p 3000, curl -u ${login} https://x`,
+      },
+    },
   ]);
   expect(lines).toEqual([
     'Bash: psql',
@@ -39,5 +48,6 @@ it('shows a command as its tool and first word, never the arguments or variables
     'Bash: export',
     'command: make',
     'Trying the proxy.',
+    'Ran `mysql -p***`, `tool --password ***` and, on -p 3000, curl -u *** <address>',
   ]);
 });

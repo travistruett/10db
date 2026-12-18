@@ -6,7 +6,7 @@ import { formatTokens, formatUsd, monthLabel } from './usage-text';
 /** The daemon's current month on one account, in total and per project. */
 export function UsageByProject({ account }: { readonly account: AccountDto }) {
   const usage = useAccountUsage(account.id);
-  if (usage.isPending) return <Skeleton h={48} aria-label="Loading usage" />;
+  if (usage.isPending) return <Skeleton h={48} role="status" aria-label="Loading usage" />;
   if (usage.isError) return <Text c="dimmed">Usage unavailable</Text>;
   const { month, total, byProject } = usage.data;
   const metered = total.costUsd !== null;

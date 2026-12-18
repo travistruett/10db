@@ -15,6 +15,22 @@ const FILE_WITH_EXTENSION =
   /(?<![\w/:.-])(?:\.{0,2}\/)?[\w.@-]+(?:\/[\w.@-]+)*\/[\w@-]+\.[A-Za-z][A-Za-z0-9]{0,4}\b/;
 const ABSOLUTE_PATH = /(?<![\w/:.-])\/[\w.@-]+(?:\/[\w.@-]+)+/;
 
+// A password given as a flag. A masker replaces the whole match, so what comes before the value is a
+// lookbehind and the command stays readable. The value is a shell word: a quoted part is taken whole, and
+// closing punctuation alone ("run `mysql -p`.") is not one.
+const FLAG_VALUE = /(?!["'),.;:]*(?:\s|$))(?:"[^"\n]*"|'[^'\n]*'|[^\s`])+/;
+// Only these programs take a password glued to -p; elsewhere it is a port, a path or "make parents". A
+// port mapping is passed over, since `docker run` may name a mysql container.
+const GLUED_PASSWORD = /(?<=\b(?:mysql|mariadb|sshpass)[^\n]*[\s"',]-p)(?!\d+:\d+(?![^\s"'`]))/;
+// Only curl's -u is a user with a password; docker's is a user and group. The user is masked too, as an API
+// key is often given there.
+const CURL_USER =
+  /(?=\S)(?<=\bcurl\b[^\n]*\s(?:-[A-Za-z]{0,8}u[ \t]*|--(?:proxy-)?user(?:[ \t]+|=)))(?=\S*:)/;
+// A flag named for a secret with its value as the next word; `=` is `credential_assignment`'s. Another flag
+// is not a value, nor is the word that follows when a sentence is about the flag.
+const LONG_FLAG =
+  /(?=\S)(?<=(?<![\w-])--(?!no-)(?:[A-Za-z0-9]+[-_])*(?:password|passwd|pwd|secret|token|api[-_]?key|access[-_]?key)[ \t]+)(?!-)(?!(?:flag|option|argument|is|and|or)(?:[\s.,;)]|$))/;
+
 /** What must not leave the laptop unreviewed, and what only deserves a second look. One row per pattern. */
 export const OUTBOUND_PATTERNS: readonly OutboundPattern[] = [
   { name: 'private_key', pattern: /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/, severity: 'hold' },
@@ -44,6 +60,14 @@ export const OUTBOUND_PATTERNS: readonly OutboundPattern[] = [
     name: 'credential_assignment',
     pattern:
       /(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)\s*=\s*\S+/i,
+    severity: 'hold',
+  },
+  {
+    // Case-sensitive, unlike the row above: mysql's -p is its password and -P its port.
+    name: 'credential_flag',
+    pattern: new RegExp(
+      `(?:${[GLUED_PASSWORD, CURL_USER, LONG_FLAG].map((r) => r.source).join('|')})${FLAG_VALUE.source}`,
+    ),
     severity: 'hold',
   },
   {
