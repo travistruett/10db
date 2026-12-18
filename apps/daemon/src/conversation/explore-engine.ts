@@ -72,6 +72,11 @@ export const FRESH_SESSION_NOTICE = 'Continued in a fresh session. Nothing is lo
 /** What a chat reads once it is handed back from the builder's terminal. */
 export const HAND_BACK_NOTICE =
   "Turns from your terminal are in the agent's memory; they aren't shown here.";
+/** What a chat reads when its session closed with background jobs still running: they ended with it. */
+export const stoppedJobsNotice = (jobs: readonly { readonly description: string }[]): string => {
+  const count = jobs.length === 1 ? 'a background job' : `${String(jobs.length)} background jobs`;
+  return `The session closed, which stopped ${count}: ${jobs.map((job) => job.description).join('; ')}.`;
+};
 /** What a conversation paused for the account's usage limit reads, naming when it resumes. */
 export const pausedNotice = (until: Date): string =>
   `Paused for the account's usage limit until ${until.toISOString()}. What you send waits, and runs then.`;
@@ -503,7 +508,10 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         turns.handBack(rt);
         const reason = rt.closeReason ?? (taken.event === 'context_full' ? 'continued' : 'idle');
         rt.closeReason = null;
+        // Read before the stop: the report belongs to the open session and goes with it.
+        const stopped = session.open.backgroundTasks();
         await stops.stopSession(rt, session, reason);
+        if (stopped.length > 0) notice(rt, stoppedJobsNotice(stopped));
         return;
       }
       case E.HandBackNotice:

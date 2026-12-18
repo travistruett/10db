@@ -40,6 +40,7 @@ describe('a daemon started with the catalogue fetch off and a snapshot', () => {
   let daemon: RunningDaemon;
   let repo: TempDir;
   let data: TempDir;
+  let worktrees: TempDir;
 
   beforeAll(async () => {
     adapter.seen = (spec) => {
@@ -48,9 +49,11 @@ describe('a daemon started with the catalogue fetch off and a snapshot', () => {
     };
     repo = createTempRepo();
     data = tempDir('catalogue snapshot start');
+    worktrees = tempDir('catalogue snapshot start worktrees');
     daemon = await startDaemon({
       sandbox: null,
       dataDir: data.path,
+      worktreeRoot: worktrees.path,
       port: 0,
       adapter,
       logLevel: 'warn',
@@ -63,6 +66,7 @@ describe('a daemon started with the catalogue fetch off and a snapshot', () => {
     await daemon.stop();
     repo.cleanup();
     data.cleanup();
+    worktrees.cleanup();
   });
 
   it('has model profiles at start, and runs a task on a real model with none seeded', async () => {

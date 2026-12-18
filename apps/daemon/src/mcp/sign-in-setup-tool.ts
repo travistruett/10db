@@ -139,9 +139,9 @@ export function saveDevLoginTool(
       const project = getProject(db, task.projectId);
       // The file's command would shadow one saved beside it.
       if (project.repoFile?.copy?.signIn !== undefined)
-        return `Not saved, and not run. ${project.name}'s copies sign in through the copy profile in ${PROJECT_FILE_NAME}, so change copy.signIn there and commit it; it applies once this task's work lands.`;
+        return `Not saved, and not run. ${project.name}'s copies sign in through the copy profile in ${PROJECT_FILE_NAME}, so change copy.signIn there and commit it; it applies once the change is on the base branch on origin and 10db has fetched it (never for a local project that doesn't push).`;
       if (project.repoFile?.actions.signIn !== undefined)
-        return `Not saved, and not run. ${project.name}'s sign-in command comes from ${PROJECT_FILE_NAME}, so change actions.signIn.command there and commit it; it applies once this task's work lands.`;
+        return `Not saved, and not run. ${project.name}'s sign-in command comes from ${PROJECT_FILE_NAME}, so change actions.signIn.command there and commit it; it applies once the change is on the base branch on origin and 10db has fetched it (never for a local project that doesn't push).`;
       if (copyStartCommand(project) !== null) {
         const sha = await signInSetup.headOf(laneFolder(db, workstreamId, project));
         const proof = await signInSetup.prove(project.id, command, sha, workstreamId);
