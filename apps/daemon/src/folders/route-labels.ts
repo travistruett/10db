@@ -158,8 +158,9 @@ const NOT_NAV = /(?:\.(?:test|spec|stories)\.)|(?:^|\/)(?:__tests__|e2e)\//u;
 
 /**
  * Whether a file's name says it holds an app's nav: a whole word of its base name (split on `-`, `_`,
- * `.` and case) is layout, nav, navbar, navigation, rail, sidebar, menu or shell. `navigate.ts`, tests,
- * stories and `e2e/` files are not.
+ * `.` and case) is layout, nav, navbar, navigation, rail, sidebar, menu or shell. Two neighbouring
+ * words count together, so `SideBar.tsx`, `side-bar.tsx` and `Sidebar.tsx` are alike. `navigate.ts`,
+ * tests, stories and `e2e/` files are not.
  */
 export function isNavFile(path: string): boolean {
   if (NOT_NAV.test(path)) return false;
@@ -168,5 +169,8 @@ export function isNavFile(path: string): boolean {
     .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
     .split(/[\s\-_.]+/u)
     .map((word) => word.toLowerCase());
-  return words.some((word) => NAV_WORDS.has(word));
+  return words.some(
+    (word, i) =>
+      NAV_WORDS.has(word) || (i + 1 < words.length && NAV_WORDS.has(word + (words[i + 1] ?? ''))),
+  );
 }
