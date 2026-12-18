@@ -90,7 +90,8 @@ async function waitUntil(
 }
 
 const DAEMON_HEALTH_DEADLINE_MS = 60_000;
-// The daemon's own shutdown deadline is 10 s or so; this leaves room for it.
+// Shorter than the daemon's own shutdown deadline (STOP_DEADLINE_MS, 60 s): this daemon has run nothing, so
+// it has nothing to wait for, and one that takes this long is stuck.
 const DAEMON_EXIT_DEADLINE_MS = 20_000;
 
 /**
@@ -122,25 +123,27 @@ async function makeTemplateData(): Promise<void> {
   const output: Buffer[] = [];
   child.stdout.on('data', (chunk: Buffer) => output.push(chunk));
   child.stderr.on('data', (chunk: Buffer) => output.push(chunk));
-  const exited = new Promise<number | null>((done) => {
-    child.once('exit', (code) => {
-      done(code);
-    });
+  // How the daemon ended, unset while it runs. An object, so the checks below read what the listeners
+  // wrote and not a narrowed initial value.
+  const state: { ended?: string } = {};
+  child.once('exit', (code, signal) => {
+    state.ended = signal ?? `exit ${String(code)}`;
   });
-  // An object, so the checks below read what the exit handler wrote and not a narrowed initial value.
-  const state: { exitCode?: number | null } = {};
-  void exited.then((code) => {
-    state.exitCode = code;
+  // A daemon that can't be spawned emits no exit.
+  child.once('error', (error) => {
+    state.ended = error.message;
   });
-  const fail = (reason: string): PrepareError =>
-    new PrepareError(`template daemon: ${reason}\n${Buffer.concat(output).toString()}`);
 
   try {
     await waitUntil(
       'the template daemon answering /health',
       DAEMON_HEALTH_DEADLINE_MS,
       async () => {
-        if ('exitCode' in state) throw fail(`exited early (${String(state.exitCode)})`);
+        if (state.ended !== undefined) {
+          throw new PrepareError(
+            `the template daemon ended before /health answered: ${state.ended}`,
+          );
+        }
         try {
           const response = await fetch(`http://127.0.0.1:${String(ports.daemon)}/health`, {
             signal: AbortSignal.timeout(2_000),
@@ -152,18 +155,16 @@ async function makeTemplateData(): Promise<void> {
       },
     );
     child.kill('SIGTERM');
-    const code = await Promise.race([
-      exited,
-      new Promise<'deadline'>((done) =>
-        setTimeout(() => {
-          done('deadline');
-        }, DAEMON_EXIT_DEADLINE_MS),
-      ),
-    ]);
-    if (code !== 0) throw fail(`did not stop cleanly (${String(code)})`);
+    await waitUntil('the template daemon exiting after SIGTERM', DAEMON_EXIT_DEADLINE_MS, () =>
+      Promise.resolve(state.ended !== undefined),
+    );
+    if (state.ended !== 'exit 0') {
+      throw new PrepareError(`the template daemon did not stop cleanly: ${String(state.ended)}`);
+    }
   } catch (error) {
-    if (!('exitCode' in state)) child.kill('SIGKILL');
-    throw error;
+    if (state.ended === undefined) child.kill('SIGKILL');
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new PrepareError(`${reason}\n${Buffer.concat(output).toString()}`, { cause: error });
   }
   renameSync(TEMPLATE_DATA_DIR_TMP, TEMPLATE_DATA_DIR);
 }
