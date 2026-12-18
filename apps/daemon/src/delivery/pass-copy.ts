@@ -119,12 +119,15 @@ const errorText = (error: unknown): string =>
  * stacked pass starts at the pass below's tip as written, and any other at the local base. What an
  * earlier try left at the folder or on the branch is removed first, and a try that fails removes what it
  * made, so it can be made again. Writes the start the copy was cut at; never touches Your folder.
+ * `note` is given what the copy's live log says above its app's output; null, as the cut begins, clears it.
  */
 export async function cutPassCopy(
   ctx: DeliveryContext,
   passId: PassId,
   signal: AbortSignal,
+  note: (text: string | null) => void,
 ): Promise<PassCopyCut> {
+  note(null);
   const db = ctx.state.db;
   const pass = getPass(db, passId);
   const batch = getBatch(db, pass.batchId);
@@ -215,6 +218,7 @@ export async function cutPassCopy(
           writeCopy(w, passId, { dependencies: way });
         });
       },
+      onLeftOut: note,
     });
     switch (steps.kind) {
       case 'stopped':
@@ -446,7 +450,10 @@ export async function preparePassCopy(
               : null,
           });
         },
-        (s) => cutPassCopy(ctx, passId, s),
+        (s) =>
+          cutPassCopy(ctx, passId, s, (text) => {
+            deps.apps.copyNote(passId, text);
+          }),
       );
       if (!live() || cut.kind === 'stopped') return;
       if (cut.kind === 'failed') {

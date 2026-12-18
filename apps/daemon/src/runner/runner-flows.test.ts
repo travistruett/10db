@@ -551,6 +551,19 @@ describe('flows', () => {
         failureKind: commits ? 'rejected_at_limit' : 'nothing_built',
       });
       if (reason !== null) expect(ws(workstream.id).failureReason).toBe(reason);
+      if (commits) {
+        // The batch has settled, so a second review is due: the rejection posts one notice and raises no
+        // card until that review rejects the work or cannot start.
+        expect(
+          listInbox(engine.store.db, { states: ['OPEN'] }).some((i) => i.kind === 'flag'),
+        ).toBe(false);
+        expect(
+          listEventsAfter(engine.store.db, 0, 1000)
+            .filter((e) => e.data['key'] === `second-review:${workstream.id}`)
+            .map((e) => e.data['line']),
+        ).toEqual(['Reviewing "Alpha" a second time']);
+        engine.runner.raiseRejectedCard(workstream.id);
+      }
       const card = listInbox(engine.store.db, { states: ['OPEN'] }).find((i) => i.kind === 'flag');
       expect(card?.detail?.['brief']).toMatchObject({ yours });
       // The finding itself stays readable on the card.

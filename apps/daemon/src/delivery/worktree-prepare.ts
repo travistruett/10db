@@ -6,7 +6,7 @@ import { existsAsEntry, type WorktreeOwner } from '../git';
 import type { DeliveryContext } from './context';
 import { pnpmPackageDirs, ROOT_PACKAGE } from './install-health';
 import type { DependencyRefresh } from './worktree-dependencies';
-import { copyIncludedFiles } from './worktree-include';
+import { copyIncludedFiles, type IncludeResult } from './worktree-include';
 import { seedDirs, seedWorktree } from './worktree-seed';
 
 /**
@@ -29,6 +29,8 @@ export async function seedAndInstall(
     readonly signal: AbortSignal;
     /** Told how each package's dependencies come as its work begins (`WorktreeDependencies.refresh`). */
     readonly onWay?: (way: PassCopyDependencies) => void;
+    /** Told once, in words, which optional include files the copy starts without. */
+    readonly onLeftOut?: (note: string) => void;
   },
 ): Promise<
   | { seeded: boolean; installMakes: boolean; dirs: string[]; installed: DependencyRefresh }
@@ -46,11 +48,17 @@ export async function seedAndInstall(
   const sharedLanes = (): boolean =>
     findUnfinishedBatch(db, project.id) !== undefined || sharedLaneRan(db, project.id);
   let seeded = !sharedLanes();
-  let dirs: string[];
+  let dirs: string[] = [];
+  let installMakes = false;
+  // A stop makes the step it lands in throw; it is reported as a stop, never as that step's failure.
+  const seedEnded = (error: unknown) =>
+    signal.aborted
+      ? { seeded, installMakes, dirs, installed: { kind: 'aborted' as const } }
+      : { failed: 'seed' as const, error };
   try {
     dirs = seedDirs(await ctx.git.ignoredDirectories(main), project.worktreeSeed);
   } catch (error) {
-    return { failed: 'seed', error };
+    return seedEnded(error);
   }
   // In a pnpm project the copy's install makes its `node_modules` from its own lockfile, cloned from the
   // daemon's template for it or installed from nothing, so Your folder's is not cloned: pnpm would remove it
@@ -64,7 +72,7 @@ export async function seedAndInstall(
   const makingPackages = packageDirs.filter((packageDir) =>
     dirs.some((dir) => basename(dir) === 'node_modules' && inPackage(dir, packageDir)),
   );
-  const installMakes = makingPackages.length > 0;
+  installMakes = makingPackages.length > 0;
   const cloned = dirs.filter(
     (dir) =>
       basename(dir) !== 'node_modules' ||
@@ -97,7 +105,7 @@ export async function seedAndInstall(
         seeded = false;
       }
     } catch (error) {
-      return { failed: 'seed', error };
+      return seedEnded(error);
     }
   }
   if (!seeded) {
@@ -125,8 +133,26 @@ export async function seedAndInstall(
         'worktree include files copied',
       );
     }
+    if (included.failed.length > 0) {
+      ctx.logger.warn(
+        { ...whose, path, failed: included.failed },
+        'worktree include files could not be copied; the copy starts without them',
+      );
+      input.onLeftOut?.(leftOutNote(included.failed));
+    }
   } catch (error) {
-    return { failed: 'seed', error };
+    // The files are optional: a copy without them still starts. A stop is not a failure to name; the
+    // check below reports it.
+    if (!signal.aborted) {
+      const err = error instanceof Error ? error.message : String(error);
+      ctx.logger.warn(
+        { ...whose, path, err },
+        'worktree include files could not be listed or copied; the copy starts without them',
+      );
+      input.onLeftOut?.(
+        `Could not list or copy the files .worktreeinclude names (${err}). The copy starts without them.`,
+      );
+    }
   }
   if (signal.aborted) return { seeded, dirs, installMakes, installed: { kind: 'aborted' } };
   const results: DependencyRefresh[] = [];
@@ -158,6 +184,19 @@ export async function seedAndInstall(
     if (result.kind === 'failed' || result.kind === 'aborted') break;
   }
   return { seeded, installMakes, dirs, installed: combined(results) };
+}
+
+/** How many left-out files a note names before it counts the rest. */
+const NAMED_LEFT_OUT = 10;
+
+/** One line per optional file the copy starts without, each with why. */
+function leftOutNote(failed: IncludeResult['failed']): string {
+  const lines = failed
+    .slice(0, NAMED_LEFT_OUT)
+    .map((one) => `Could not copy ${one.file} (${one.reason}). The copy starts without it.`);
+  const rest = failed.length - lines.length;
+  if (rest > 0) lines.push(`${String(rest)} more could not be copied.`);
+  return lines.join('\n');
 }
 
 /** What one package's refresh did, for the log. */

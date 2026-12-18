@@ -3559,6 +3559,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             starter.retry(id, undefined, { reviewOnly: true });
             createdScheduler.requestTick();
           },
+          raiseCard: (id) => {
+            createdRunner.raiseRejectedCard(id);
+          },
           log: logger,
         },
         batchId,
