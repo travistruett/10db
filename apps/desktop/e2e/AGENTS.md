@@ -46,7 +46,7 @@ clock resumes only once that request has passed, since the rail's query results 
 sign-in that name the host and open nothing here, and adds a keyed account whose secret request is dropped, since
 saving one would write the login Keychain. Revoke on the main
 page brings up Pair Again. The window's screenshots are attached to the test.
-`prepare.ts` builds `dist-app/` first. It stops sharing and revokes the devices when it ends.
+`prepare.ts` builds `dist-app/` first, then the daemon bundle (below). It stops sharing and revokes the devices when it ends.
 `run-playwright.ts` runs Playwright with the caller's arguments, then fails the run when a process still has its working directory in the run's folder (`leftover-apps.ts`): a pass's app must end with the daemon.
 
 Two specs are not flows. They stay because only a real WebKit can fail them and no cheaper test can:
@@ -93,10 +93,19 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 - **Two workers, each with its own daemon and UI server, one UI build.** A run has `E2E_WORKERS` (2) Playwright workers; `playwright.config.ts`
   starts a daemon and a UI server per worker (`vite preview` of the one UI build `prepare.ts` makes: `--mode development`, the only mode whose build asks its server for the daemon, with `NODE_ENV=production`, so the bundle holds React's production build and StrictMode's double render never runs, as in the shipped app; with the page headers `window-csp.spec.ts` checks; the build holds no address or token, and the page asks its preview server for its worker's daemon through `scripts/e2e-preview-connection.ts`) (ports `E2E_DAEMON_PORT[_n]` and `E2E_UI_PORT[_n]`, data dir,
   worktree root and fake-Tailscale state under `worker-<n>/` of the run's folder), and `paths.ts` and `daemon-url.ts`
-  read `TEST_PARALLEL_INDEX` so `E2E_REPO`, `E2E_DATA` and `daemonUrl` name the worker's own. `prepare.ts` makes a
-  repo per worker. Files, not tests, go to workers in name order (`fullyParallel` is off), so a spec never shares a
+  read `TEST_PARALLEL_INDEX` so `E2E_REPO`, `E2E_DATA` and `daemonUrl` name the worker's own. Files, not tests, go to workers in name order (`fullyParallel` is off), so a spec never shares a
   daemon with a spec running at the same time, and no spec may read what another file left. `E2E_WORKERS=1` runs one
   daemon when debugging; `--workers` must not exceed it.
+- **The daemons run the built bundle, from templates.** `prepare.ts` builds the daemon once (`pnpm --filter @10db/daemon build`
+  into `<run folder>/daemon`, after `dist-app/` so the bundle carries `app/`), and every worker runs
+  `node daemon.mjs`, the artifact that ships, with no tsx. The bundle finds its SQLite addon, migrations and harness
+  beside itself, so `TENDB_SQLITE_BINDING` stays blank. The environment block is `daemon-env.ts`, shared by the
+  workers' daemons and the one `prepare.ts` starts. That one runs once on an empty data folder, so migrations run once
+  and not per worker: `prepare.ts` waits for `/health`, stops it with SIGTERM and waits for its exit (a daemon that
+  is killed leaves its lock behind, so the template is not used), and makes one git repository. Both are written under
+  a `.tmp` name and renamed into place, then copied into each `worker-<n>/` as `data/` and `repo/`. The template
+  daemon is sent no request but `/health`, so the template holds no project and `first-run.spec.ts` still meets a
+  daemon with none. Nothing in the data folder may name its own path, or the copy would point at the template.
 - **Run time stays about where it was.** CI runs two jobs, each a file group (`E2E_FILE_GROUP`, `first` or `rest`).
   `file-groups.ts` lists the first group; every other spec, a new one included, runs in the second, so rebalance
   there, and never add `--shard` on top of a group. A flow that adds minutes folds into one that exists. No workflow
