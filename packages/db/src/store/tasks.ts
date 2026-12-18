@@ -88,6 +88,7 @@ import { queuedCopyBatchIds } from './local-copies';
 import { getProposal } from './knowledge';
 import { getProject } from './projects';
 import { batchOfRun } from './run-batch';
+import { skipFollowUpSourceTask } from './skip-follow-ups';
 import type { DbReader, WriteContext } from './store';
 import { releaseClaims } from './claims';
 import { liveHeldCard } from './inbox';
@@ -877,11 +878,44 @@ export function followUpSourceTask(db: DbReader, taskId: TaskId): TaskId | null 
 
 const ACCEPTANCE_TITLE_PREFIX = 'Meet the acceptance criteria of ';
 const ACCEPTANCE_FOLLOW_UP_LEAD = 'Sent back from the acceptance check of the task ';
+const ROUND_SUFFIX = / \(round \d+\)$/;
+
+/**
+ * The task at the top of `taskId`'s follow-up chain (of any kind, the calls a run skipped included) and how
+ * many follow-ups lie between them (0 when `taskId` follows nothing). The walk stops at a repeated task, so a
+ * cycle in the links ends it.
+ */
+function followUpOrigin(tx: DbReader, taskId: TaskId): { original: TaskDto; depth: number } {
+  const parentOf = (id: TaskId): TaskId | null =>
+    skipFollowUpSourceTask(tx, id) ?? followUpSourceTask(tx, id);
+  const seen = new Set<TaskId>([taskId]);
+  let current = taskId;
+  let depth = 0;
+  for (
+    let parent = parentOf(current);
+    parent !== null && !seen.has(parent);
+    parent = parentOf(current)
+  ) {
+    seen.add(parent);
+    current = parent;
+    depth += 1;
+  }
+  return { original: getTask(tx, current), depth };
+}
+
+/** A title without the loop's wrapping, so a task made before follow-up links were stored names its original. */
+function bareTitle(title: string): string {
+  let bare = title;
+  while (bare.startsWith(ACCEPTANCE_TITLE_PREFIX))
+    bare = bare.slice(ACCEPTANCE_TITLE_PREFIX.length).replace(ROUND_SUFFIX, '');
+  return bare;
+}
 
 /**
  * Files what the builder sent back from an acceptance card: a task in the project's Ready column (planned, no
  * human column) touching the source's areas, with the criteria the card listed and the builder's note. The source
- * run is untouched. The link to the source is stored with the task (`isAcceptanceFollowUpOf`).
+ * run is untouched. The link to the source is stored with the task (`isAcceptanceFollowUpOf`). Sent back from a
+ * follow-up, the title names the original task once, with the round, and the description names both.
  */
 export function insertAcceptanceFollowUp(
   ctx: WriteContext,
@@ -890,16 +924,25 @@ export function insertAcceptanceFollowUp(
 ): TaskDto {
   const source = getTask(ctx.tx, sourceId);
   const project = getProject(ctx.tx, source.projectId);
-  // A follow-up of a follow-up keeps one prefix.
-  const title = source.title.startsWith(ACCEPTANCE_TITLE_PREFIX)
-    ? source.title
-    : `${ACCEPTANCE_TITLE_PREFIX}${source.title}`;
+  const { original, depth } = followUpOrigin(ctx.tx, source.id);
+  const nested = original.id !== source.id || source.title.startsWith(ACCEPTANCE_TITLE_PREFIX);
+  const named = nested ? bareTitle(original.title) : source.title;
+  // A source whose title is already wrapped but whose link was never stored is a first follow-up itself.
+  const unlinked = original.id === source.id && nested;
+  const round = nested ? ` (round ${String(depth + (unlinked ? 2 : 1))})` : '';
+  // Cut the name, not the round, so the title keeps its round within the limit.
+  const room = TITLE_MAX - ACCEPTANCE_TITLE_PREFIX.length - round.length;
+  const title = `${ACCEPTANCE_TITLE_PREFIX}${named.length > room ? `${named.slice(0, room - 1)}…` : named}${round}`;
+  const origin =
+    original.id === source.id
+      ? ''
+      : ` It started as the task "${original.title}" (${original.id}).`;
   const filed = writeTask(ctx, source.projectId, {
     landing: taskLandingFor(project),
     workspaceMode: placementFor(project, undefined),
     reason: null,
-    title: Title.parse(title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title),
-    description: `${input.note}\n\n${ACCEPTANCE_FOLLOW_UP_LEAD}"${source.title}" (${source.id}).`,
+    title: Title.parse(title),
+    description: `${input.note}\n\n${ACCEPTANCE_FOLLOW_UP_LEAD}"${source.title}" (${source.id}).${origin}`,
     acceptanceCriteria: input.criteria.length > 0 ? [...input.criteria] : [title],
     areas: source.areas,
     dependsOn: [],

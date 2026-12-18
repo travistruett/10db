@@ -56,9 +56,25 @@ describe('night report attribution', () => {
     const unowned = task(6, 'Fix the failing check in a.ts, b.ts');
     const roundTwo = task(7, 'Resolve the open findings of "Add the widget" (round 2)');
     const recorded = task(5, 'Anything');
+    const sentBack = task(
+      10,
+      'Meet the acceptance criteria of Add the widget (round 2)',
+      '2026-12-10T00:00:00.000Z',
+    );
     const inputs: NightReportInputs = {
       projects: [],
-      tasks: [root, finding, ciFix, flaky, recorded, unowned, roundTwo, builderTask, gateFix],
+      tasks: [
+        root,
+        finding,
+        ciFix,
+        flaky,
+        recorded,
+        unowned,
+        roundTwo,
+        builderTask,
+        gateFix,
+        sentBack,
+      ],
       followUpSources: [{ taskId: recorded.id, sourceTaskId: root.id }],
       runs: [run(1, root.id, 'bat_a'), run(2, ciFix.id, 'bat_fix')],
       batches: [batch('bat_a'), batch('bat_fix', { ciFixOf: 'bat_a' as BatchId })],
@@ -78,6 +94,7 @@ describe('night report attribution', () => {
     expect(rootOf(gateFix.id)).toEqual({ root: null, loopFiled: true });
     expect(rootOf(unowned.id)).toEqual({ root: null, loopFiled: true });
     expect(rootOf(roundTwo.id)).toEqual({ root: root.id, loopFiled: true });
+    expect(rootOf(sentBack.id)).toEqual({ root: root.id, loopFiled: true });
 
     const pr = (over: Partial<NightReportBatch>) => judgeLanding(batch('a', over));
     expect(pr({})).toEqual({ landing: Landing.Verified, at: '2026-12-05T01:00:00.000Z' });
