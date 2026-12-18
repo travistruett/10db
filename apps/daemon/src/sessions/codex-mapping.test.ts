@@ -682,6 +682,68 @@ describe('mapCodexNotification', () => {
   });
 });
 
+// Value: protects=the commands a Codex session reports as still running after its turn, which hold a lane's step and a
+// Full access chat's folder; fails_when=a command that outlives its turn is left out, or one that ended stays listed;
+// why_new=recovery and the folder hold read this list (core), and Codex reported none before; no_claim=that a real
+// app-server completes the item when the process exits.
+describe('background commands', () => {
+  const server = (over: Record<string, unknown> = {}) =>
+    lsCommand({ id: 'srv', command: 'npm run dev', processId: '4242', ...over });
+  const reports = (events: readonly SessionEvent[]) =>
+    events.flatMap((e) => (e.type === 'background_tasks' ? [e.tasks] : []));
+
+  it('lists a command still running when its turn ends, and drops it when it completes', () => {
+    const state = createTurnState();
+    const events = [
+      turnStarted,
+      itemStarted(server()),
+      // Running inside the turn, it is an ordinary tool call, not yet a background one.
+      turnCompleted({ status: 'completed' }),
+    ].flatMap((n) => mapCodexNotification(n, state));
+    expect(reports(events)).toEqual([[{ id: 'srv', description: 'npm run dev', kind: 'shell' }]]);
+    // It exits between turns, which Codex reports as the item completing.
+    const exited = mapCodexNotification(
+      itemCompleted(server({ status: 'completed', exitCode: 0 })),
+      state,
+    );
+    expect(reports(exited)).toEqual([[]]);
+  });
+
+  it('reports nothing for a command that finishes in its turn, or one with no process', () => {
+    const state = createTurnState();
+    const events = [
+      turnStarted,
+      itemStarted(server({ id: 'quick' })),
+      itemCompleted(server({ id: 'quick', status: 'completed', exitCode: 0 })),
+      itemStarted(lsCommand({ id: 'plain', processId: null })),
+      itemStarted(server({ id: 'user', source: 'userShell' })),
+      turnCompleted({ status: 'completed' }),
+    ].flatMap((n) => mapCodexNotification(n, state));
+    expect(reports(events)).toEqual([]);
+  });
+
+  it('keeps the rest listed when one of several background commands exits', () => {
+    const state = createTurnState();
+    const events = [
+      turnStarted,
+      itemStarted(server()),
+      turnCompleted({ status: 'completed' }),
+      turnStarted,
+      itemStarted(server({ id: 'tail', command: 'tail -f log' })),
+      turnCompleted({ status: 'interrupted' }),
+      itemCompleted(server({ status: 'failed', exitCode: 130 })),
+    ].flatMap((n) => mapCodexNotification(n, state));
+    expect(reports(events)).toEqual([
+      [{ id: 'srv', description: 'npm run dev', kind: 'shell' }],
+      [
+        { id: 'srv', description: 'npm run dev', kind: 'shell' },
+        { id: 'tail', description: 'tail -f log', kind: 'shell' },
+      ],
+      [{ id: 'tail', description: 'tail -f log', kind: 'shell' }],
+    ]);
+  });
+});
+
 describe('rateLimitEvents', () => {
   it('turns the real plan window into one seven_day event', () => {
     expect(

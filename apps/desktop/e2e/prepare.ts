@@ -1,30 +1,47 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DESKTOP_DIR, E2E_DIR, E2E_WORKERS, UI_BUILD_DIR, workerDir } from './paths';
 
-// The phone app the share listener serves (`/app/`), which the phone flow in inbox.spec.ts opens.
-execFileSync('pnpm', ['--filter', '@10db/desktop', 'build:app'], {
-  cwd: DESKTOP_DIR,
-  stdio: 'inherit',
-});
+/**
+ * Runs one build and resolves when it succeeds. Its output is held and printed whole when it ends, so two
+ * builds side by side do not interleave; a build that fails rejects after its output is printed.
+ */
+function runBuild(
+  label: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('pnpm', args, { cwd: DESKTOP_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      process.stdout.write(`\n--- ${label} ---\n${Buffer.concat(chunks).toString()}`);
+      if (code === 0) resolve();
+      else reject(new Error(`${label} failed (${signal ?? `exit ${String(code)}`})`));
+    });
+  });
+}
 
+// The temp folder is cleared before either build starts: the UI build writes into it.
 rmSync(E2E_DIR, { recursive: true, force: true });
 mkdirSync(E2E_DIR, { recursive: true });
+
+// The phone app the share listener serves (`/app/`), which the phone flow in inbox.spec.ts opens.
+const appBuild = runBuild('build:app', ['--filter', '@10db/desktop', 'build:app']);
 
 // The UI every worker serves, built once: in Vite's development mode, because only a development-mode build
 // asks its server where the daemon is (resolveConnection reads import.meta.env.MODE), and with
 // VITE_DAEMON_FACTORY so it does; no address or token is baked in. NODE_ENV is production, set here so it
 // does not depend on Vite's default: the bundle holds React's production build, as the shipped app does,
 // so StrictMode's double render and double effect run never happen in e2e (MODE is development, DEV false).
-execFileSync(
-  'pnpm',
+const uiBuild = runBuild(
+  'ui build',
   ['vite', 'build', '--mode', 'development', '--outDir', UI_BUILD_DIR, '--emptyOutDir'],
-  {
-    cwd: DESKTOP_DIR,
-    stdio: 'inherit',
-    env: { ...process.env, NODE_ENV: 'production', VITE_DAEMON_FACTORY: '1' },
-  },
+  { ...process.env, NODE_ENV: 'production', VITE_DAEMON_FACTORY: '1' },
 );
 
 // The same isolation as tests/git-isolation.setup.ts. An inherited GIT_DIR or GIT_WORK_TREE (git
@@ -70,4 +87,18 @@ function prepareWorker(index: number): void {
   console.log(`e2e data: ${data}`);
 }
 
-for (let index = 0; index < E2E_WORKERS; index++) prepareWorker(index);
+// The repositories do not depend on either build, so they are made while the builds run.
+const builds = Promise.allSettled([appBuild, uiBuild]);
+let repoError: unknown;
+try {
+  for (let index = 0; index < E2E_WORKERS; index++) prepareWorker(index);
+} catch (error) {
+  repoError = error;
+}
+
+const failures = (await builds).flatMap((result) =>
+  result.status === 'rejected' ? [result.reason as unknown] : [],
+);
+if (repoError !== undefined) failures.push(repoError);
+for (const failure of failures) console.error(failure);
+if (failures.length > 0) process.exit(1);

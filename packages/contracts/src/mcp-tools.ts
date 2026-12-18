@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { BuilderCall, MAX_BUILDER_CALLS } from './card-decider';
+<<<<<<< 7369200b1a9d6ea94fba2129ac1c9dcd01faf44f
 import { InboxOption, QUESTION_TOPIC_MAX, Title } from './entities';
+||||||| 11142b853
+import { InboxOption, Title } from './entities';
+=======
+import { refuseProcessOnly } from './criterion-class';
+import { InboxOption, Title } from './entities';
+>>>>>>> 3f016521592a5a05311523dfa91f97318e1d1a7e
 import { WatchpointNotes } from './watchpoint-hit';
 import { WatchpointProposal } from './watchpoints';
 import { BriefKey } from './goals';
@@ -201,7 +208,7 @@ const NO_PAGE_STORY_MAX = 300;
 export const FollowUpInput = z.object({
   title: Title.describe('The outcome, as what is true when it is done.'),
   description: z.string().min(1).describe('What you saw, where, and why it matters.'),
-  acceptanceCriteria: z.array(z.string().min(1)).default([]),
+  acceptanceCriteria: refuseProcessOnly(z.array(z.string().min(1))).default([]),
 });
 export type FollowUpInput = z.infer<typeof FollowUpInput>;
 
@@ -214,8 +221,7 @@ export const RemainingWorkInput = z.object({
     .describe(
       'What is left to do, what this task already covers, and where the next session should start.',
     ),
-  acceptanceCriteria: z
-    .array(z.string().min(1))
+  acceptanceCriteria: refuseProcessOnly(z.array(z.string().min(1)))
     .default([])
     .describe('What must be true for this remaining section to count as done.'),
 });

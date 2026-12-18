@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ASSUMED_OPTION_DETAIL } from './assumptions';
 import type { InboxItemDto } from './entities';
 import { CARD_CLOSES_ITSELF } from './card-resolution';
 import { InboxItemId, PassId } from './ids';
@@ -34,14 +35,20 @@ export function readyPassOf(card: InboxRowCard): PassId | null {
   return detail.success ? detail.data.passId : null;
 }
 
+/** A question a lane already went ahead on: the builder can still answer it, but nothing waits on them. */
+export function isAssumedQuestion(card: Pick<InboxRowCard, 'kind' | 'detail'>): boolean {
+  return card.kind === InboxKind.Question && card.detail?.[ASSUMED_OPTION_DETAIL] !== undefined;
+}
+
 /**
- * The row a card belongs to: a pass's Ready pages share one, and so do dismissable flags of one project with
- * the same kind, title and body (so a kind filter never cuts a row); every other card, a failed turn's flag included, has its own. The key stays the
- * same while members leave the row.
+ * The row a card belongs to: a pass's Ready pages share one, so do a project's assumed questions, and so do
+ * dismissable flags of one project with the same kind, title and body (so a kind filter never cuts a row);
+ * every other card, a failed turn's flag included, has its own. The key stays the same while members leave the row.
  */
 export function inboxRowKey(card: InboxRowCard): string {
   const passId = readyPassOf(card);
   if (passId !== null) return `pass:${passId}`;
+  if (isAssumedQuestion(card)) return `assumed:${card.projectId}`;
   if (isDismissable(card))
     return `flags:${JSON.stringify([card.projectId, card.kind, card.title, card.body])}`;
   return card.id;

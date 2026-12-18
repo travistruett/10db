@@ -62,8 +62,8 @@ export const codexCapabilities: (kind: SupportedAccountKind) => AgentCapabilitie
   plan: true,
   reasoning: true,
   subagents: false,
-  // app-server reports no background commands for a thread, so a Codex chat has none to list.
-  backgroundTasks: false,
+  // A command item with a processId that is still in progress when its turn ends is a background task, until its item completes.
+  backgroundTasks: true,
   // Codex's web tool is shape-checked and judged by 10db's judge through the hook; a search Codex runs itself, outside the hook, is not.
   webSearch: true,
   webFetch: true,

@@ -75,9 +75,8 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   near-miss row to its table.
 - Find or close a card by its fold key, never its title, which changes with wording; the sweep's title match is a legacy fallback.
 - A card whose `closesWhen` is `by: 'event'` is a condition card (a `by: 'withdrawn'` card keeps its Dismiss, as an answered one does): `flagCard` writes `detail.closesItself`
-  (`CARD_CLOSES_ITSELF`), a repeat of it with the same fold key updates it in place (one that says what the card
-  already says writes nothing), and `InboxService.answer` refuses a dismiss of it with `CardClosesItselfError`
-  (409), since an option-less condition card is answered only by its closer. The Inbox offers it no Dismiss
+  (`CARD_CLOSES_ITSELF`), a repeat of it with the same fold key updates it in place (an identical
+  one writes nothing), and `InboxService.answer` refuses a dismiss of it with `CardClosesItselfError` (409). The Inbox offers it no Dismiss
   (`isDismissable` in contracts). A condition card with options still takes those answers.
   A condition card is only right when its closer cannot miss. Where the fix can be made somewhere the closer does not
   see, or the card can outlive its event (a repo MCP card, whose cause can be an environment variable or an AWS sign-in;
