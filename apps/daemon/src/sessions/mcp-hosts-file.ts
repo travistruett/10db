@@ -3,7 +3,11 @@ import { McpHost } from '@10db/contracts';
 import { z } from 'zod';
 import { describeIssues } from './config-issues';
 import { McpServerName } from './mcp-server-name';
-import { readRepoConfigFileIn, RepoConfigFileError } from './repo-config-file';
+import {
+  readRepoConfigFileIn,
+  RepoConfigFileError,
+  type RepoConfigReader,
+} from './repo-config-file';
 
 /** 10db's own config directory in a repo. */
 const TENDB_DIR = '.10db';
@@ -24,11 +28,14 @@ export class McpHostsFileError extends Error {
  * The hosts the repo names for each server, sorted and once each, or none when there is no file. An
  * unreadable or invalid file throws, so it is never silently ignored.
  */
-export function readMcpHosts(repoPath: string): ReadonlyMap<string, readonly string[]> {
+export function readMcpHosts(
+  repoPath: string,
+  read: RepoConfigReader = readRepoConfigFileIn,
+): ReadonlyMap<string, readonly string[]> {
   const path = join(repoPath, MCP_HOSTS_FILE);
   let text: string | null;
   try {
-    text = readRepoConfigFileIn(repoPath, MCP_HOSTS_FILE);
+    text = read(repoPath, MCP_HOSTS_FILE);
   } catch (error) {
     if (error instanceof RepoConfigFileError)
       throw new McpHostsFileError(`${path} could not be read (${error.message})`);

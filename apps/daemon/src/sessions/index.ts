@@ -100,6 +100,7 @@ export {
 export { createPinnedAdapter, type AdapterSource } from './pinned-adapter';
 export { LinkInPathError, openInRoot } from './open-in-root';
 export {
+  readRegisteredConfigFileIn,
   readRepoBytesIn,
   readRepoConfigFile,
   readRepoConfigFileIn,
@@ -107,6 +108,7 @@ export {
   readRepoFileBytesIn,
   RepoConfigFileError,
   REPO_CONFIG_MAX_BYTES,
+  type RepoConfigReader,
   type RepoFileBytes,
 } from './repo-config-file';
 export { streamEventLogFields } from './stream-log';
