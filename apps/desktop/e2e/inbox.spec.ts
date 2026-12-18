@@ -53,8 +53,11 @@ async function resolveOwnCards(request: APIRequestContext): Promise<void> {
     (card) => card.projectId === projectId || card.projectId === oomProjectId,
   );
   for (const card of own) {
-    // An out-of-moves card's first answer starts more work; Drop It ends it.
-    const choice = card.options.find((option) => option.label === 'Drop It') ?? card.options[0];
+    // An out-of-moves card's first answer starts more work; Drop It ends it. A read card's Allow is the
+    // builder's alone, which this request is not; Deny is anyone's.
+    const choice =
+      card.options.find((option) => option.label === 'Drop It' || option.label === 'deny') ??
+      card.options[0];
     const answered = await request.post(`${daemonUrl}/inbox/${card.id}/answer`, {
       headers: auth,
       // A flag closes on any word; a question needs one of its options, and records nothing.
