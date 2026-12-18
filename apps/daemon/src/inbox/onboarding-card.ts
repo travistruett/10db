@@ -1,5 +1,6 @@
 import {
   BuilderOwns,
+  CARD_NO_PUSH,
   CARD_OPENS,
   OnboardingState,
   OnboardingStep,
@@ -94,6 +95,8 @@ export function onboardingCardInput(
         projectId: run.projectId,
         label: proved ? 'See the Proof' : 'See Why',
       },
+      // A failure is listed in the Inbox but pushes no notification: the builder sees it where they work.
+      ...(proved ? {} : { [CARD_NO_PUSH]: true }),
     },
     foldKey: foldKey(run.projectId),
     refresh: true,

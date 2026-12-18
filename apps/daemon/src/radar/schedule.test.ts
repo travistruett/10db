@@ -50,7 +50,7 @@ function boot() {
       retire: () => Promise.resolve(),
       stop: () => Promise.resolve(),
     },
-    inbox: { flag: () => undefined, notice: () => undefined },
+    inbox: { notice: () => undefined },
   });
   const topics = createRadarTopics({
     state,
