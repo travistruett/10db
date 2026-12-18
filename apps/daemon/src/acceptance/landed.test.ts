@@ -263,7 +263,7 @@ describe('the sweep of changes that landed', () => {
     expect(card?.detail?.['brief']).toMatchObject({
       // The card is named for the run it swept, here the last fix task's.
       happened:
-        'Landed, but still unproven after 3 attempts: Meet the acceptance criteria of Answer 404',
+        'Landed, but still unproven after 3 attempts: Meet the acceptance criteria of Answer 404 (round 2)',
       yours:
         'The change stays landed. Only you can say whether to file a fix task for these checks or drop them.',
       ifLeft: 'The change stays landed and these checks stay unproven. No run waits on this card.',
@@ -320,7 +320,7 @@ describe('the sweep of changes that landed', () => {
     expect(again.title).toMatch(/^Landed: the fix task for ".+" on .+ was cancelled$/);
     expect(again.detail?.['brief']).toMatchObject({
       happened:
-        'Landed. The fix task for its unproven checks was cancelled: Meet the acceptance criteria of Answer 404',
+        'Landed. The fix task for its unproven checks was cancelled: Meet the acceptance criteria of Answer 404 (round 2)',
       did: ['Filed a fix task. It was cancelled.'],
     });
 
