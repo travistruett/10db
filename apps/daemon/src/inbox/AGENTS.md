@@ -61,10 +61,9 @@
 - `GET /activity/page` (`ActivityPageQuery`: `project` or `task`, not both, `q`, `after` a `seq`, `pageSize`) answers
   an `ActivityPageDto` from `pageActivity` (`packages/db/src/store/activity.ts`): notices newest first, a repeat of
   one key, project and task within 10 minutes folded into one row with a count (`groupNotices`). A project's page
-  includes its tasks' notices. It reads the events table, so it needs no migration.
+  includes its tasks' notices.
 - Three updates that were cards are notices: Docker turned on by 10db (`postDockerOnNotice`, key `docker-on:<project>`;
-  Settings › Sandbox turns it off, and a notice has no Turn It Off action, as that would need a new decision rule and
-  undo move), Auto-start reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the
+  Settings › Sandbox, not the notice, turns it off), Auto-start reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the
   Gatekeeper scan tip (`load/gatekeeper-card.ts`, an app notice once per install; a notice carries no link, so it
   names the Privacy & Security pane in words). The Docker-needed card stays an ask.
 - At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the 19 kinds that are notices
@@ -73,9 +72,8 @@
   near-miss row to its table.
 - Find or close a card by its fold key, never its title, which changes with wording; the sweep's title match is a legacy fallback.
 - A card whose `closesWhen` is `by: 'event'` is a condition card (a `by: 'withdrawn'` card keeps its Dismiss, as an answered one does): `flagCard` writes `detail.closesItself`
-  (`CARD_CLOSES_ITSELF`), a repeat of it with the same fold key updates it in place (one that says what the card
-  already says writes nothing), and `InboxService.answer` refuses a dismiss of it with `CardClosesItselfError`
-  (409), since an option-less condition card is answered only by its closer. The Inbox offers it no Dismiss
+  (`CARD_CLOSES_ITSELF`), a repeat of it with the same fold key updates it in place (an identical
+  one writes nothing), and `InboxService.answer` refuses a dismiss of it with `CardClosesItselfError` (409). The Inbox offers it no Dismiss
   (`isDismissable` in contracts). A condition card with options still takes those answers.
   A condition card is only right when its closer cannot miss. Where the fix can be made somewhere the closer does not
   see, or the card can outlive its event (a repo MCP card, whose cause can be an environment variable or an AWS sign-in;
