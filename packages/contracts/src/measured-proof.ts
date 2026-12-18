@@ -2,6 +2,7 @@ import { AcceptanceVerdict, type AcceptanceCriterionResult } from './acceptance'
 import { DeferredProof, deferredProof } from './deferred-proof';
 import { PhaseStatus } from './gate-check';
 import { LandingRoute, type LandingDetail } from './landing-record';
+import { withoutTrailing } from './trailing-character';
 
 /**
  * Criteria that ask for a measured quantity: numbers, before and after, timings, counts, sizes. One is met only
@@ -255,12 +256,13 @@ const undressed = (line: string): string =>
 
 /** A criterion as a record names it, apart from quoting, emphasis, spacing and a closing full stop. */
 const named = (criterion: string): string =>
-  criterion
-    .replace(/["'`*“”‘’]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/\.+$/, '')
-    .toLowerCase();
+  withoutTrailing(
+    criterion
+      .replace(/["'`*“”‘’]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    '.',
+  ).toLowerCase();
 
 type Block = Partial<Record<MeasurementField, string>>;
 
