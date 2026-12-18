@@ -26,8 +26,8 @@ import { createTempRepo, isolatedGitEnv, type TempDir } from './fixtures';
 /**
  * A session on its own branch under the real sandbox: srt and Seatbelt, with the profile
  * `forSession(projectAtCheckout(project, worktree))` gives it. It writes its worktree and is refused in the
- * builder's checkout. Runs in `make gate` on macOS; skipped on Linux, which has no Seatbelt, and inside a
- * sandbox, where Seatbelt can't nest (`TENDB_SANDBOX=1`).
+ * builder's checkout and in another task's worktree. Runs in `make gate` on macOS; skipped on Linux, which
+ * has no Seatbelt, and inside a sandbox, where Seatbelt can't nest (`TENDB_SANDBOX=1`).
  */
 const SEATBELT = process.platform === 'darwin' && process.env['TENDB_SANDBOX'] !== '1';
 
@@ -36,6 +36,8 @@ type SessionProject = Parameters<LaneSandbox['forSession']>[0]['project'];
 /**
  * Runs `command` in `cwd` under the session's profile, in real srt and Seatbelt: "ok" when it exits 0, else
  * "denied". Claude Code opens its working directory for writing itself; the profile's denials close the rest.
+ * The refused rows and their controls pass a write root wider than a real lane's on purpose, so that only
+ * the deny list can refuse them.
  */
 function probeUnder(
   root: string,
@@ -71,20 +73,28 @@ describe.skipIf(!SEATBELT)('a session on its own branch (Seatbelt)', () => {
   let main: TempDir;
   let checkout: string;
   let worktree: string;
+  /** Another task's worktree of the same project: the session's profile knows it and still keeps it closed. */
+  let otherWorktree: string;
   let session: LaneSession;
   /** The control: the same session rooted at the checkout, as a session that never moved is. */
   let atCheckout: LaneSession;
 
   beforeAll(async () => {
     root = realpathSync(mkdtempSync('/tmp/sbc-'));
-    for (const dir of ['t', 'r', 'home']) mkdirSync(join(root, dir));
+    for (const dir of ['t', 'r', 'home', 'w']) mkdirSync(join(root, dir));
     main = createTempRepo();
     checkout = realpathSync(main.path);
-    worktree = join(root, 'wt');
+    worktree = join(root, 'w', 'own');
     execFileSync('git', ['-C', checkout, 'worktree', 'add', '-q', '-b', 'chat-branch', worktree], {
       env: isolatedGitEnv(),
       stdio: 'pipe',
     });
+    otherWorktree = join(root, 'w', 'other-task');
+    execFileSync(
+      'git',
+      ['-C', checkout, 'worktree', 'add', '-q', '-b', 'other-task-branch', otherWorktree],
+      { env: isolatedGitEnv(), stdio: 'pipe' },
+    );
     const git = createGit();
     const sandbox = createLaneSandbox({
       home: join(root, 'home'),
@@ -103,8 +113,8 @@ describe.skipIf(!SEATBELT)('a session on its own branch (Seatbelt)', () => {
       provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir: join(root, 'home', '.claude'),
-      // Every checkout 10db knows: the builder's, and this session's own worktree.
-      checkouts: [checkout, worktree],
+      // Every checkout 10db knows: the builder's, this session's own worktree and another task's.
+      checkouts: [checkout, worktree, otherWorktree],
       mcpServers: {},
       readOnly: false,
     });
@@ -128,18 +138,26 @@ describe.skipIf(!SEATBELT)('a session on its own branch (Seatbelt)', () => {
   const probe = (command: string, using: LaneSession = session, cwd: string = worktree) =>
     probeUnder(root, command, using, cwd);
 
-  it('writes its worktree, and is refused in the builder’s checkout', () => {
+  it('writes its worktree, and is refused in the builder’s checkout and another task’s worktree', () => {
     expect({
       // The control: rooted at the checkout, the same command writes it.
       'control-checkout': probe(`echo x > '${checkout}/c.txt'`, atCheckout, checkout),
       'write-worktree': probe('echo x > a.txt'),
-      'write-checkout': probe(`echo x > '${checkout}/b.txt'`),
-      'new-dir-checkout': probe(`mkdir -p '${checkout}/newdir'`),
+      // The refused rows run from a cwd that is itself writable and covers the target, so only the
+      // profile's denials can refuse them, never a path that was never opened for writing.
+      'write-checkout': probe(`echo x > '${checkout}/b.txt'`, session, checkout),
+      'new-dir-checkout': probe(`mkdir -p '${checkout}/newdir'`, session, checkout),
+      'control-root': probe(`echo x > '${root}/ctl.txt'`, session, root),
+      'write-other-worktree': probe(`echo x > '${otherWorktree}/d.txt'`, session, root),
+      'new-dir-other-worktree': probe(`mkdir -p '${otherWorktree}/newdir'`, session, root),
     }).toEqual({
       'control-checkout': 'ok',
       'write-worktree': 'ok',
       'write-checkout': 'denied',
       'new-dir-checkout': 'denied',
+      'control-root': 'ok',
+      'write-other-worktree': 'denied',
+      'new-dir-other-worktree': 'denied',
     });
   }, 120_000);
 });
