@@ -9,7 +9,7 @@ export { createCreditsCard } from './credits-card';
 export { readDelegation, setDelegation } from './delegation';
 export { createJudgeOutageCard } from './judge-outage-card';
 export { createOffsiteBackupCard, resolveMovedOffsiteBackupCard } from './offsite-backup-card';
-export { settleAgentOsCard, withdrawAgentOsCard } from './agent-os-card';
+export { settleAgentOsNotice } from './agent-os-card';
 export {
   AutoCeilingChoice,
   createAutoCeilingAnswers,
@@ -39,7 +39,7 @@ export {
 } from './guardrail-card';
 export { createActivityActions } from './activity-actions';
 export { applyRuleAsksAnswer } from './rule-asks-card';
-export { clearAppStartCard, raiseAppStartCard } from './app-start-card';
+export { raiseAppStartCard } from './app-start-card';
 export {
   clearOnboardingCard,
   onboardingCardInput,

@@ -2,17 +2,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  AGENT_OS_DETAIL,
-  AgentOsDetail,
   AgentOsState,
   ConflictError,
+  EventType,
   InboxState,
   KnowledgeScope,
 } from '@10db/contracts';
 import {
-  archiveProject,
   createTestStore,
   currentPrincipleFor,
+  listEventsAfter,
   listInbox,
   seedProject,
   type Store,
@@ -20,7 +19,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
-import { createInboxService } from '../inbox';
 import { silentLogger } from '../log';
 import { createAgentOsSync } from './sync';
 
@@ -45,7 +43,6 @@ const principles = (...entries: [key: string, words: string][]): string =>
 function setup() {
   seedProject(store);
   const state = createStateStore(store, createEventBus());
-  const inbox = createInboxService({ state, onParkedAnswer: () => undefined });
   const sync = createAgentOsSync({
     state,
     clock: new ManualClock(new Date()),
@@ -57,38 +54,36 @@ function setup() {
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'principles.md'), principles(...entries));
   };
-  const open = () => listInbox(store.db, { states: [InboxState.Open] });
-  const rows = () => AgentOsDetail.parse(open()[0]?.detail?.[AGENT_OS_DETAIL]).rows;
+  const cards = () => listInbox(store.db, { states: [InboxState.Open] });
+  const notices = () =>
+    listEventsAfter(store.db, 0, 10_000)
+      .filter((e) => e.type === EventType.NoticePosted)
+      .map((e) => e.data as { line: string; body?: string });
   const recorded = (key: string) =>
     currentPrincipleFor(store.db, key, { scope: KnowledgeScope.You })?.statement;
-  return { sync, inbox, folder, write, open, rows, recorded };
+  return { sync, folder, write, cards, notices, recorded };
 }
 
 describe('agent-os and Knowledge', () => {
-  it('lists what differs on one card and takes only the words the card showed', () => {
-    const { sync, write, open, rows, recorded } = setup();
+  it('tells where they differ in Activity, once, raising no card, and takes only the words it told', () => {
+    const { sync, write, cards, notices, recorded } = setup();
     write(['rules.ship', 'Ship it with a check.']);
     sync.check();
+    expect(notices()).toHaveLength(1);
     sync.apply({ topicKey: 'rules.ship', statement: 'Ship it with a check.' });
-    expect(open()).toEqual([]);
+    sync.check();
+    expect(notices()).toHaveLength(1);
 
     write(['rules.ship', 'Ship it  with a hook.'], ['work.clean', 'Remove what you made.']);
     sync.check();
-    expect(open()).toHaveLength(1);
-    expect(rows()).toEqual([
-      {
-        topicKey: 'rules.ship',
-        title: 'Ship it  with a hook.',
-        statement: 'Ship it with a hook.',
-        recorded: 'Ship it with a check.',
-      },
-      {
-        topicKey: 'work.clean',
-        title: 'Remove what you made.',
-        statement: 'Remove what you made.',
-        recorded: null,
-      },
+    sync.check();
+    expect(notices().map((n) => n.line)).toEqual([
+      'agent-os and Knowledge differ on 1 principle',
+      'agent-os and Knowledge differ on 2 principles',
     ]);
+    expect(notices()[1]?.body).toContain('10db: Ship it with a check.');
+    expect(notices()[1]?.body).toContain('10db: no record');
+    expect(cards()).toEqual([]);
 
     write(['rules.ship', 'Ship it with a cap.'], ['work.clean', 'Remove what you made.']);
     expect(() => {
@@ -100,50 +95,25 @@ describe('agent-os and Knowledge', () => {
     sync.apply({ topicKey: 'work.clean', statement: 'Remove what you made.' });
     expect(recorded('rules.ship')).toBe('Ship it with a cap.');
     expect(recorded('work.clean')).toBe('Remove what you made.');
-    expect(open()).toEqual([]);
   });
 
-  it('stays dismissed until something new differs, and says nothing without the folder', () => {
-    const { sync, inbox, folder, write, open, rows } = setup();
+  it('tells again only when something new differs, and says nothing without the folder', () => {
+    const { sync, folder, write, notices } = setup();
     sync.check();
-    expect(open()).toEqual([]);
+    expect(notices()).toEqual([]);
     expect(sync.status()).toEqual({ folder, state: AgentOsState.NotFound, principles: 0 });
 
     write(['a.one', 'One.']);
     sync.check();
-    const card = open()[0];
-    if (card === undefined) throw new Error('no card was raised');
-    inbox.answer(card.id, { choice: 'dismissed' });
     sync.check();
-    expect(open()).toEqual([]);
+    expect(notices()).toHaveLength(1);
 
     write(['a.one', 'One.'], ['a.two', 'Two.']);
     sync.check();
-    expect(rows().map((row) => row.topicKey)).toEqual(['a.one', 'a.two']);
+    expect(notices()).toHaveLength(2);
 
     rmSync(folder, { recursive: true });
     sync.check();
-    expect(open()).toEqual([]);
-  });
-
-  // The Inbox hides an archived project's cards, so a card left on one is never seen.
-  it('carries the card on a project the Inbox shows', () => {
-    const { sync, write, open } = setup();
-    const alpha = seedProject(store, { name: 'alpha' });
-    store.write((ctx) => {
-      archiveProject(ctx, alpha.id);
-    });
-    const zeta = seedProject(store, { name: 'zeta' });
-    write(['a.one', 'One.']);
-    sync.check();
-    const first = open()[0];
-    expect(first?.projectId).not.toBe(alpha.id);
-    if (first === undefined) throw new Error('no card was raised');
-
-    store.write((ctx) => {
-      archiveProject(ctx, first.projectId);
-    });
-    sync.check();
-    expect(open().map((card) => card.projectId)).toEqual([zeta.id]);
+    expect(notices()).toHaveLength(2);
   });
 });
