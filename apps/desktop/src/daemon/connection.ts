@@ -138,8 +138,12 @@ async function shellConnection(): Promise<DaemonConnection> {
  */
 export const resolveConnection: ConnectionResolver = async () => {
   if (isTauri()) return shellConnection();
-  // Only a dev build reads a token here, so one in the build environment never lands in dist/.
-  if (!import.meta.env.DEV) throw new Error('A browser build has no daemon connection');
+  // Only a development-mode build reads a token here, so one in the build environment never lands in dist/.
+  // The mode, not DEV: the e2e build is `--mode development` with NODE_ENV production (React's production
+  // build), where DEV is false and MODE is still development. A shipped build has mode production.
+  if (import.meta.env.MODE !== 'development') {
+    throw new Error('A browser build has no daemon connection');
+  }
   // A fresh hand-off first, then the dev server's own token, then what this tab was handed before.
   const handed = takeHandOff();
   if (handed !== null) return handed;
