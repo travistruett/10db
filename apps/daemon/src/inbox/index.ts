@@ -189,7 +189,6 @@ export {
   OutOfMovesKind,
   outOfMovesEscalation,
   outOfMovesFields,
-  unprovenCardAfter,
   unprovenCardFields,
   UnprovenRow,
   UnprovenWhy,
