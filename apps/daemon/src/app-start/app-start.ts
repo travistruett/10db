@@ -10,7 +10,7 @@ import {
 import { getProject } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
-import { clearAppStartCard, raiseAppStartCard, type InboxService } from '../inbox';
+import { raiseAppStartCard, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { loginOutputTail, type CommandRecorder } from '../pictures';
 import { appAnswers } from '../preview';
@@ -244,7 +244,6 @@ export function createAppStart(deps: AppStartDeps): AppStart {
       );
     }
     failures.delete(project.id);
-    clearAppStartCard(deps, project.id);
     note({ ok: true, problem: null, output: '' });
     log.info({ projectId: project.id }, 'the app was started and answers');
     return { up: true };
@@ -284,7 +283,6 @@ export function createAppStart(deps: AppStartDeps): AppStart {
       if (appUrl === null || appStartCommand === null) return { up: true };
       if (await answers(appUrl)) {
         failures.delete(projectId);
-        clearAppStartCard(deps, projectId);
         return { up: true };
       }
       let run = inflight.get(projectId);

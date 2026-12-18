@@ -39,10 +39,11 @@ before 08:00 never saves a partial night; the 08:00 job allows its timer to fire
 - **The Inbox's Report** (`../report/AGENTS.md`) is where the builder reads these sections: the same `morningSections`, over a
   rolling window. The 08:00 notice is retired; the saved file (`save=true`, the CLI's `report`, the 08:00 job and the
   start catch-up) stays for the CLI and for keeping, and posts nothing.
-- **Card diet.** A card with no choice that does work is not an ask. A failed Radar run is a notice
-  (`radar-run-failed` in `daemon/notice-sweep.ts`); a Slack picture post a retry can clear and a skipped listing
-  with nothing to run are statuses. Stay asks: a Slack failure a retry cannot fix (revoked token, missing scope,
-  channel without the bot), "app did not start" (setup health lists it), skipped cards with calls or config,
+- **Card diet.** A card with no choice that does work is not an ask. Notices, each swept by `daemon/notice-sweep.ts`: a
+  failed Radar run (`radar-run-failed`), a ready report (`radar-report-ready`), "app did not start"
+  (`app-start-failed`, so setup health does not list it) and agent-os differing from Knowledge (`agent-os-differs`).
+  A Slack picture post a retry can clear and a skipped listing with nothing to run are statuses. Stay asks: a Slack
+  failure a retry cannot fix (revoked token, missing scope, channel without the bot), skipped cards with calls or config,
   assumption questions (an override files a change task; they become report lines with Override when the Inbox
   report ships), sign-in offers, failed ships and a hard judge outage. `inbox_items.tier` and `decider` keep what a
   card is, so the report counts asks apart.

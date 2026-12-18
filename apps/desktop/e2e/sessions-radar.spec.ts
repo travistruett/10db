@@ -336,13 +336,19 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(page.getByRole('menuitem', { name: 'Check This Regularly' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // The Inbox holds a card that opens the report, and it closes once every finding is acted on.
+  // The report is one line in Activity: nothing waits on the builder, so the Inbox holds no card for it.
+  await page.goto(`/factory?project=${projectId}`);
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  const activity = page.getByRole('dialog', { name: 'Activity' });
+  await expect(
+    activity.getByRole('button', { name: /Report ready: Lane profile tool list/ }),
+  ).toBeVisible();
   await page.goto('/inbox');
-  const reportCard = page.getByText('Report ready: Lane profile tool list').first();
-  await expect(reportCard).toBeVisible();
-  // Earlier tests in the shard leave other cards open, so the detail pane shows this one only once chosen.
-  await reportCard.click();
-  await page.getByRole('link', { name: 'Read Report' }).click();
+  // The list is drawn before its absence means anything.
+  await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
+  await expect(page.getByText('Report ready: Lane profile')).toHaveCount(0);
+  await page.goto('/radar');
+  await railRow.click();
   await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
 
   // Make a Task is one click in the finding's drawer; its bottom then says what it became, and Open Task opens
@@ -413,15 +419,10 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(tryRow).toContainText('Decided');
   await expect(page.getByText('3 of 3 decided')).toBeVisible();
 
-  // With nothing left to read the Home row's count goes, the one-off stays under its project's folder, and
-  // the Inbox card is gone.
+  // With nothing left to read the Home row's count goes, and the one-off stays under its project's folder.
   const panel = page.getByRole('navigation', { name: 'Radar panel' });
   await expect(panel.getByText('to read')).toHaveCount(0);
   await expect(panel.getByText('Lane profile tool list')).toBeVisible();
-  await page.goto('/inbox');
-  // The list is drawn before its absence means anything.
-  await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
-  await expect(page.getByText('Report ready: Lane profile')).toHaveCount(0);
 
   // Archive hides the one-off from the rail and Home; its URL still reads, says Archived, and Unarchive
   // brings it back.

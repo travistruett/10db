@@ -31,12 +31,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { raiseUnprovenOutOfMoves } from '../src/acceptance/unproven-card';
 import type { RunningDaemon } from '../src/daemon';
-import {
-  OutOfMovesChoice,
-  outOfMovesFields,
-  OutOfMovesKind,
-  settleAgentOsCard,
-} from '../src/inbox';
+import { OutOfMovesChoice, outOfMovesFields, OutOfMovesKind } from '../src/inbox';
 import { setDelegation } from '../src/inbox/delegation';
 import type { apiClient } from './api-client';
 import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
@@ -286,7 +281,7 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
     });
     const [proof] = await api.get('/inbox?state=OPEN', z.array(InboxItemDto));
     if (!proof) throw new Error('the producer raised no card');
-    expect(proof.title).toContain('was cancelled');
+    expect(proof.title).toBe('1 check still unproven on landed work');
 
     // Each kind as the daemon's own producer stores it, with more beside and inside it than may be printed.
     const produced = Object.values(OutOfMovesKind).map((kind) => {
@@ -392,11 +387,14 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
       { topicKey: 'demo.change', title: 'Change', statement: 'Test first.', recorded: 'Test.' },
       { topicKey: 'demo.long', title: 'Long', statement: long, recorded: null },
     ];
-    daemon.state.write((ctx) => {
-      settleAgentOsCard(ctx, skill.home, rows);
+    // 10db raises no such card now, but one left open by an earlier version still shows its buttons.
+    raise(alpha, {
+      kind: InboxKind.Flag,
+      title: 'agent-os and Knowledge differ',
+      detail: { agentOs: { rows } },
     });
     const [open] = await api.get('/inbox?state=OPEN', z.array(InboxItemDto));
-    if (!open) throw new Error('the producer raised no card');
+    if (!open) throw new Error('the card was not listed');
     const stored = z.record(z.string(), z.json()).parse(open.detail);
     const tooLong = raise(alpha, {
       kind: InboxKind.Flag,
