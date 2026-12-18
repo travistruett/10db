@@ -113,5 +113,8 @@ test('a task is delivered by pull request: a failed check, the CI fix, green che
 
   await page.keyboard.press('Escape');
   const done = page.getByRole('list', { name: 'Done tasks' });
-  await expect(done.getByRole('listitem', { name: TITLE })).toBeVisible({ timeout: STEP_MS });
+  // Exact: the fix task's title holds this one, and it is in Done too.
+  await expect(done.getByRole('listitem', { name: TITLE, exact: true })).toBeVisible({
+    timeout: STEP_MS,
+  });
 });
