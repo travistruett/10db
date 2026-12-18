@@ -57,7 +57,7 @@ export function judgeLanding(batch: NightReportBatch): LandingJudgement {
 // Titles the loop gives the tasks it files. A task carrying one without a recorded parent is still loop-filed.
 const FOLLOW_UP_TITLES = [
   /^Resolve the open findings of "(.*?)"?(?: \(round \d+\))?…?$/s,
-  /^Meet the acceptance criteria of (.*)$/s,
+  /^Meet the acceptance criteria of (.*?)(?: \(round \d+\))?$/s,
 ] as const;
 // Filed by the loop with no recorded parent: CI and flaky-test fixes, a failed ship check's fix ("Fix the gate:",
 // "Fix the pre-check:", "Fix the failing check in"), a conflict's resolution and the calls a run skipped.
