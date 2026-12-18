@@ -58,7 +58,6 @@ export function createDirectoryListings(
       known !== undefined &&
       known.dev === dev &&
       known.ino === ino &&
-      known.ino === ino &&
       known.mtimeNs === mtimeNs &&
       known.ctimeNs === ctimeNs
     ) {
