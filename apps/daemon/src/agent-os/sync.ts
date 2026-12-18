@@ -125,9 +125,7 @@ export function createAgentOsSync(deps: {
           : undefined;
       if (principle?.statement !== statement) {
         check();
-        throw new ConflictError(
-          `agent-os no longer says that about ${topicKey}; read the card again`,
-        );
+        throw new ConflictError(`agent-os no longer says that about ${topicKey}; read it again`);
       }
       deps.state.write((ctx) => {
         const current = recorded(ctx.tx, topicKey);
