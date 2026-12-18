@@ -5,6 +5,8 @@
   about accounts), and the sentence of
   `decisions/2026-11-05-plan-runs-commands-and-project-tools-through-the-lane-broker.md` that has the launcher set
   `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` for each mapped alias
+- **Amended by:** `decisions/2026-11-13-models-are-ranked-in-four-rungs.md`, for the tiers
+- **Amended by:** `decisions/2026-12-03-rungs-follow-the-makers-lines.md`, for the tiers
 
 ## Decision
 

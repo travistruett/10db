@@ -1,6 +1,8 @@
 # A handoff nobody asked for ends a finished step
 
 - **Date:** 2026-11-07
+- **Amended by:** `decisions/2026-11-08-a-handoff-that-names-work-left-stands.md`, for when a recorded handoff starts a fresh session
+- **Amended by:** `decisions/2026-12-07-a-codex-lane-hands-off-only-when-10db-asks.md`, for an unasked handoff from a Codex session
 
 ## Decision
 

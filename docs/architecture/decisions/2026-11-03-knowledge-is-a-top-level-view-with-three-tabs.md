@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-03
 - **Amends:** decision 17 (where the builder reads and edits knowledge)
+- **Amended by:** `decisions/2026-11-08-knowledge-is-two-tabs-with-shelves.md`, for its tabs, the History switch, the info button and editing a made key
 
 ## Decision
 

@@ -1,6 +1,7 @@
 # D8: a pass's close fast-forwards the folder's branch to the pass's tip and returns the folder to it
 
 - **Date:** 2026-11-09
+- **Superseded by:** `decisions/2026-11-29-a-pass-with-nowhere-to-merge-lands-like-a-local-copy.md`
 
 ## Decision
 

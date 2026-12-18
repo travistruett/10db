@@ -2,6 +2,8 @@
 
 - **Date:** 2026-11-27
 - **Amends:** `decisions/2026-11-25-a-preview-window-reaches-10db-only-through-five-checked-commands.md`
+- **Amended by:** `decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`, for how a note reaches the daemon (the router's mailbox, not an outbox)
+- **Amended by:** `decisions/2026-11-28-a-reviewers-notes-may-reach-an-agent-when-triage-is-on-and-nothing-reviewer-driven-goes-live-without-publish.md`, for a model reading notes before the builder acts
 
 ## Decision
 
