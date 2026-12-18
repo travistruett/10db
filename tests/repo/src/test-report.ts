@@ -303,6 +303,107 @@ export function renderSetupSplit(
   ].join('\n');
 }
 
+const PlaywrightSpec = z.object({
+  file: z.string(),
+  tests: z.array(z.object({ results: z.array(z.object({ duration: z.number().nonnegative() })) })),
+});
+
+interface PlaywrightSuite {
+  readonly specs?: readonly z.infer<typeof PlaywrightSpec>[] | undefined;
+  readonly suites?: readonly PlaywrightSuite[] | undefined;
+}
+
+const PlaywrightSuite: z.ZodType<PlaywrightSuite> = z.lazy(() =>
+  z.object({
+    specs: z.array(PlaywrightSpec).optional(),
+    suites: z.array(PlaywrightSuite).optional(),
+  }),
+);
+
+/** The part of Playwright's json report that holds the time: files, their describes, their specs. */
+const PlaywrightReport = z.object({ suites: z.array(PlaywrightSuite) });
+
+function specMilliseconds(suites: readonly PlaywrightSuite[], into: Map<string, number>): void {
+  for (const { specs = [], suites: inner = [] } of suites) {
+    for (const { file, tests } of specs) {
+      const spent = tests
+        .flatMap(({ results }) => results)
+        .reduce((sum, { duration }) => sum + duration, 0);
+      into.set(file, (into.get(file) ?? 0) + spent);
+    }
+    specMilliseconds(inner, into);
+  }
+}
+
+/**
+ * Each spec file's seconds in one Playwright json report: every attempt of every test in it, a retry
+ * included, because that time was spent on the runner too.
+ */
+export function parseSpecSeconds(json: unknown): Map<string, number> {
+  const milliseconds = new Map<string, number>();
+  specMilliseconds(PlaywrightReport.parse(json).suites, milliseconds);
+  return new Map([...milliseconds].map(([file, spent]) => [file, rounded(spent / 1000)]));
+}
+
+/** The seconds of several reports, one per shard, added up by file. */
+export function mergeSpecSeconds(reports: readonly Map<string, number>[]): Map<string, number> {
+  const merged = new Map<string, number>();
+  for (const [file, seconds] of reports.flatMap((one) => [...one])) {
+    merged.set(file, rounded((merged.get(file) ?? 0) + seconds));
+  }
+  return merged;
+}
+
+const seconds1 = (seconds: number | undefined): string =>
+  seconds === undefined ? NO_NUMBER : `${seconds.toFixed(1)} s`;
+
+/** A difference to the tenth it is shown at, so a change that rounds to nothing shows no sign. */
+const shownChange = (seconds: number): string => signedSeconds(Math.round(seconds * 10) / 10);
+
+function specRow(name: string, now: number | undefined, before: number | undefined | null) {
+  const change =
+    now === undefined || before === undefined || before === null
+      ? NO_NUMBER
+      : shownChange(now - before);
+  const main = before === null ? NO_NUMBER : seconds1(before);
+  return `| ${name} | ${main} | ${seconds1(now)} | ${change} |`;
+}
+
+/**
+ * One row per e2e spec file: its seconds on `main` and on this pull request, the difference, and
+ * the total. Empty when this pull request has no report; without `baseline` the `main` and change
+ * columns have no numbers.
+ */
+export function renderSpecSeconds(
+  current: ReadonlyMap<string, number>,
+  baseline: ReadonlyMap<string, number> | null,
+): string {
+  if (current.size === 0) return '';
+  const files = [...new Set([...current.keys(), ...(baseline?.keys() ?? [])])].sort(
+    (a, b) => (current.get(b) ?? 0) - (current.get(a) ?? 0) || (a < b ? -1 : 1),
+  );
+  const total = (of: ReadonlyMap<string, number>) =>
+    rounded([...of.values()].reduce((sum, value) => sum + value, 0));
+  return [
+    '',
+    '### End-to-end seconds per spec',
+    '',
+    '| Spec | main | This pull request | Change |',
+    '| --- | ---: | ---: | ---: |',
+    ...files.map((file) =>
+      specRow(
+        codeSpan(file),
+        current.get(file),
+        baseline === null ? null : (baseline.get(file) ?? undefined),
+      ),
+    ),
+    specRow('**Total**', total(current), baseline === null ? null : total(baseline)),
+    '',
+    'One run swings with the runner: the same tests measured 1.6x slower on a slow runner. This blocks nothing.',
+    '',
+  ].join('\n');
+}
+
 /** The comment's Markdown. `baselineSha` is the commit on `main` the report compared with. */
 export function renderReport(report: Report, baselineSha: string | null): string {
   const { tests, seconds, rows, lines, missing, stale } = report;

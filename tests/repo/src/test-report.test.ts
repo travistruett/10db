@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { mergeSpecSeconds, parseSpecSeconds, renderSpecSeconds } from './test-report';
+
+/** The part of Playwright's json report the builder reads: a spec's tests, each with its attempts. */
+function spec(file: string, ...attempts: number[][]) {
+  return {
+    file,
+    tests: attempts.map((durations) => ({ results: durations.map((duration) => ({ duration })) })),
+  };
+}
+
+/** A report in Playwright's shape: a file's suite holds a describe's suite, which holds the specs. */
+function report(...specs: ReturnType<typeof spec>[]) {
+  return {
+    suites: specs.map((one) => ({
+      file: one.file,
+      specs: [],
+      suites: [{ specs: [one], suites: [] }],
+    })),
+  };
+}
+
+describe('e2e seconds per spec', () => {
+  it('sums every attempt of a spec, across shards, and totals the rows', () => {
+    // a.spec.ts retried once: both attempts were runner time.
+    const shardOne = report(spec('a.spec.ts', [1500, 2500]), spec('c.spec.ts', [2000]));
+    const shardTwo = report(spec('b.spec.ts', [1000], [2000]));
+    const current = mergeSpecSeconds([parseSpecSeconds(shardOne), parseSpecSeconds(shardTwo)]);
+    expect(Object.fromEntries(current)).toEqual({ 'a.spec.ts': 4, 'b.spec.ts': 3, 'c.spec.ts': 2 });
+
+    const baseline = mergeSpecSeconds([
+      parseSpecSeconds(report(spec('a.spec.ts', [3000]), spec('d.spec.ts', [1000]))),
+      parseSpecSeconds(report(spec('b.spec.ts', [3000]))),
+    ]);
+    const rows = renderSpecSeconds(current, baseline).split('\n');
+    expect(rows).toContain('| Spec | main | This pull request | Change |');
+    expect(rows).toContain('| `a.spec.ts` | 3.0 s | 4.0 s | +1.0 s |');
+    expect(rows).toContain('| `b.spec.ts` | 3.0 s | 3.0 s | 0.0 s |');
+    expect(rows).toContain('| `c.spec.ts` | — | 2.0 s | — |');
+    expect(rows).toContain('| `d.spec.ts` | 1.0 s | — | — |');
+    expect(rows).toContain('| **Total** | 7.0 s | 9.0 s | +2.0 s |');
+    // Largest on this pull request first, a spec only on main after the others, then the total.
+    const order = ['a.spec.ts', 'b.spec.ts', 'c.spec.ts', 'd.spec.ts', 'Total'].map((name) =>
+      rows.findIndex((row) => row.includes(name)),
+    );
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order.every((index) => index >= 0)).toBe(true);
+
+    expect(renderSpecSeconds(current, null)).toContain('| **Total** | — | 9.0 s | — |');
+    expect(renderSpecSeconds(new Map(), baseline)).toBe('');
+  });
+});

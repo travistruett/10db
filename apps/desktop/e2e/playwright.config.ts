@@ -36,7 +36,13 @@ export default defineConfig({
   forbidOnly: true,
   timeout: 120_000,
   expect: { timeout: 20_000 },
-  reporter: [['list']],
+  // On CI the json report feeds scripts/test-report.mjs, which the gate-e2e jobs upload.
+  reporter: process.env['CI']
+    ? [
+        ['list'],
+        ['json', { outputFile: resolve(DESKTOP_DIR, 'playwright-report', 'e2e-timings.json') }],
+      ]
+    : [['list']],
   outputDir: resolve(DESKTOP_DIR, 'test-results'),
   // Reduced motion mounts every dialog at rest, so no click lands on one still sliding in.
   use: {
