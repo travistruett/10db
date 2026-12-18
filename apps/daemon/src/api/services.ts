@@ -922,6 +922,8 @@ export interface ApiServices extends PlanRecordServices {
    * starts the next attempt; a run in flight is a conflict.
    */
   allowOnboardingHosts(projectId: ProjectId, body: OnboardingAllowHostsBody): OnboardingRunDto;
+  /** Keep on an unchanged run: the hosts the judge cleared become the project's rules. */
+  keepOnboardingHosts(projectId: ProjectId): OnboardingRunDto;
   /** Not Now on the proof: closes the project's Inbox item; the start page keeps offering the review. */
   notNowOnboarding(projectId: ProjectId): void;
   /** Stop: ends the run in flight, its copy torn down. */

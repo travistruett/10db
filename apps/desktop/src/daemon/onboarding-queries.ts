@@ -166,6 +166,14 @@ export function useOnboardingActions(projectId: ProjectId) {
         ),
       onSettled: settled,
     }),
+    keepHosts: useMutation({
+      mutationFn: async () =>
+        readJson(
+          await client.projects[':projectId'].onboarding['keep-hosts'].$post(param),
+          OnboardingRunDto,
+        ),
+      onSettled: settled,
+    }),
     notNow: useMutation({
       mutationFn: () => noContent(client.projects[':projectId'].onboarding['not-now'].$post(param)),
       onSettled: settled,
