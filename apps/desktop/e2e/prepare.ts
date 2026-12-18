@@ -12,15 +12,18 @@ execFileSync('pnpm', ['--filter', '@10db/desktop', 'build:app'], {
 rmSync(E2E_DIR, { recursive: true, force: true });
 mkdirSync(E2E_DIR, { recursive: true });
 
-// The UI every worker serves, built once: in development mode, because only a dev build asks its server where
-// the daemon is (resolveConnection), and with VITE_DAEMON_FACTORY so it does; no address or token is baked in.
+// The UI every worker serves, built once: in Vite's development mode, because only a development-mode build
+// asks its server where the daemon is (resolveConnection reads import.meta.env.MODE), and with
+// VITE_DAEMON_FACTORY so it does; no address or token is baked in. NODE_ENV is production, set here so it
+// does not depend on Vite's default: the bundle holds React's production build, as the shipped app does,
+// so StrictMode's double render and double effect run never happen in e2e (MODE is development, DEV false).
 execFileSync(
   'pnpm',
   ['vite', 'build', '--mode', 'development', '--outDir', UI_BUILD_DIR, '--emptyOutDir'],
   {
     cwd: DESKTOP_DIR,
     stdio: 'inherit',
-    env: { ...process.env, NODE_ENV: 'development', VITE_DAEMON_FACTORY: '1' },
+    env: { ...process.env, NODE_ENV: 'production', VITE_DAEMON_FACTORY: '1' },
   },
 );
 

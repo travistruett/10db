@@ -59,7 +59,7 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 - The session flows are four files, split by flow so no one file sets a CI job's floor (one file took about six
   minutes on CI): `sessions-branch.spec.ts`, `sessions-plan.spec.ts`, `sessions-radar.spec.ts` (the Radar flow, from
   a Check question to a report, its findings and a topic on a rhythm) and `sessions.spec.ts`. Each adds its own
-  projects and stands alone. They share `scan-themes.ts` (`scan`, `scanModal`), `escape-menu.ts`, `session-rows.ts`
+  projects and stands alone. They share `escape-menu.ts`, `session-rows.ts`
   and `session-fixtures.ts`; a new session test goes in the file of its flow, and a file that nears three minutes is
   split again.
 - `sessions.spec.ts` ends by cancelling the task it started, because later specs read Factory across projects. Its
@@ -81,10 +81,16 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 - **A flow runs the real thing.** The daemon and app are real; only the Claude adapter is the fake, and only the
   network and the platform's own windows (Keychain, Terminal) are cut off. A spec seeds a database row or calls the
   API only to reach a state a lane would reach, never to stand in for the step under test.
-- **No new axe checks.** Accessibility isn't work unless the builder asks (`DESIGN.md`); an existing
-  `expectAccessible` call that blocks a change may be removed.
+- **One axe scan per view, and a feature adds none.** Accessibility isn't work unless the builder asks
+  (`DESIGN.md`). Exactly six `expectAccessible` calls exist, each at the default width in the dark theme, in a spec
+  that already opens its view: first run (`first-run.spec.ts`, "welcome"), Inbox (`inbox-activity.spec.ts`, "inbox,
+  report"), Factory (`inbox-activity.spec.ts`, "factory, activity"), Sessions (`sessions.spec.ts`, "sessions, the
+  conversation"), Workbench (`workbench.spec.ts`, "workbench, a Ready page") and Settings (`loop.spec.ts`,
+  "settings, overview"). A new view or feature adds no scan, no second width or theme, and no resize or theme switch
+  to feed one; a scan that blocks a change may be removed. `expectAccessible` runs inside a `test.step` titled
+  `axe: <label>`, so the report times each scan.
 - **Two workers, each with its own daemon and UI server, one UI build.** A run has `E2E_WORKERS` (2) Playwright workers; `playwright.config.ts`
-  starts a daemon and a UI server per worker (`vite preview` of the one UI build `prepare.ts` makes, with the page headers `window-csp.spec.ts` checks; the build holds no address or token, and the page asks its preview server for its worker's daemon through `scripts/e2e-preview-connection.ts`) (ports `E2E_DAEMON_PORT[_n]` and `E2E_UI_PORT[_n]`, data dir,
+  starts a daemon and a UI server per worker (`vite preview` of the one UI build `prepare.ts` makes: `--mode development`, the only mode whose build asks its server for the daemon, with `NODE_ENV=production`, so the bundle holds React's production build and StrictMode's double render never runs, as in the shipped app; with the page headers `window-csp.spec.ts` checks; the build holds no address or token, and the page asks its preview server for its worker's daemon through `scripts/e2e-preview-connection.ts`) (ports `E2E_DAEMON_PORT[_n]` and `E2E_UI_PORT[_n]`, data dir,
   worktree root and fake-Tailscale state under `worker-<n>/` of the run's folder), and `paths.ts` and `daemon-url.ts`
   read `TEST_PARALLEL_INDEX` so `E2E_REPO`, `E2E_DATA` and `daemonUrl` name the worker's own. `prepare.ts` makes a
   repo per worker. Files, not tests, go to workers in name order (`fullyParallel` is off), so a spec never shares a

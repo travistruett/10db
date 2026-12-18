@@ -386,6 +386,8 @@ import type {
 interface StartedBy {
   readonly selfStarted?: boolean;
   readonly pulled?: boolean;
+  /** The caller gets a refusal of the start in its own answer, so a refusal needs no Inbox card. */
+  readonly refusalAnswered?: boolean;
 }
 
 /** What starting a task made: its workstream in local delivery, the batch it runs in for pull requests. */

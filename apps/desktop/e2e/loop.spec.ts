@@ -250,7 +250,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // The modal's focus trap moves focus when it opens; typing before it settles would land in the wrong place.
   await expect(taskDialog.getByLabel('Title', { exact: true })).toBeFocused();
   await taskDialog.getByLabel('Title', { exact: true }).fill(OTHER);
-  await expectAccessible(page, 'new task, dark');
   await taskDialog
     .getByLabel('Acceptance Criteria', { exact: true })
     .fill('src/greeting/hello.txt exists');
@@ -408,7 +407,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(
     page.getByRole('list', { name: 'Icebox tasks' }).getByRole('listitem', { name: OTHER }),
   ).toBeVisible();
-  await expectAccessible(page, 'board, parked, dark');
   await page.getByRole('button', { name: `Actions for ${OTHER}` }).click();
   await page.getByRole('menuitem', { name: 'Move to Ready' }).click();
   await expect(
@@ -429,7 +427,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(sheet.getByRole('table', { name: `Steps for ${TASK}` })).toBeVisible();
   // The drawer fades in as it slides; axe would measure contrast mid-fade.
   await expect(sheet).toHaveCSS('opacity', '1');
-  await expectAccessible(page, 'batch sheet, dark');
   // Both tasks work in Your folder, which takes one task at a time. The first (the picker puts the other
   // task first) hangs in the fake adapter, so the second's wait on the folder is steady: its Board card and
   // the daemon both name whose turn it is. Stopping the first frees the folder and the second runs.
@@ -680,7 +677,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const promptsHere = page.getByRole('radiogroup', { name: 'When Prompts matches' });
   // A row that follows All Projects shows All Projects' choice; there is no separate Default.
   await expect(promptsHere.getByRole('radio', { name: 'Ask' })).toBeChecked();
-  await expectAccessible(page, 'project watchpoints, sorted, dark');
   // Rows keep their place while the level changes in your order, so the rest of the page works unsorted.
   await page.getByRole('switch', { name: 'Sort by Loudness' }).locator('xpath=..').click();
   await expect(page.getByRole('switch', { name: 'Sort by Loudness' })).not.toBeChecked();
@@ -694,7 +690,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await reviewRow.screenshot({
     path: resolve(E2E_DIR, 'review-row.png'),
   });
-  await expectAccessible(page, 'project watchpoints, dark');
   await promptsHere.getByRole('radio', { name: 'Off' }).click();
   await expect
     .poll(async () => (await readHere()).find((e) => e.key === 'prompts'))
@@ -740,13 +735,11 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   expect(written.ok()).toBe(true);
   const decisions = page.getByRole('table', { name: 'Decisions' });
   await expect(decisions.getByText('hello.txt')).toBeVisible();
-  await expectAccessible(page, 'knowledge, decisions, dark');
   await decisions.getByRole('button', { name: 'Open Which greeting file? → hello.txt' }).click();
   const provenance = page.getByRole('dialog', { name: 'Decision' });
   await expect(provenance.getByText('The gate looks for it.')).toBeVisible();
   await expect(provenance.getByText('Claude Code')).toBeVisible();
   await expect(provenance.getByText('keep it hello.txt')).toBeVisible();
-  await expectAccessible(page, 'knowledge, provenance, dark');
   await page.keyboard.press('Escape');
   await expect(provenance).toBeHidden();
 
@@ -1125,7 +1118,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
 
   // Settings: add a human column, and accounts work.
   await open(page, 'Settings');
-  await expectAccessible(page, 'settings, overview, dark');
+  await expectAccessible(page, 'settings, overview');
   await chooseScope(page, 'This Project');
   await page.getByRole('link', { name: /Board Columns/ }).click();
   await page.getByLabel('New Column').fill('Exploring');
@@ -1137,7 +1130,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // Axe reads colors, so let the Add column button leave its loading state and fade its label back in.
   await expect(addColumn).toBeEnabled();
   await expect(addColumn.locator('.mantine-Button-inner')).toHaveCSS('opacity', '1');
-  await expectAccessible(page, 'settings, board columns, dark');
 
   // Accounts: the default account is Ready only because the loop above already ran a task; the first
   // session's probe recorded its identity (the fake adapter reports builder@example.com).
@@ -1145,7 +1137,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await page.getByRole('link', { name: /Accounts/ }).click();
   const accounts = page.getByRole('table', { name: 'Accounts' });
   await expect(accounts.getByRole('row', { name: /Claude plan/ }).getByText('Ready')).toBeVisible();
-  await expectAccessible(page, 'settings, accounts, dark');
 
   // A second subscription: its drawer signs in from the app, with no Terminal path.
   await page.getByRole('button', { name: 'Add Account' }).click();
@@ -1165,7 +1156,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await drawer.getByRole('button', { name: 'Confirm' }).click();
   await expect(drawer).toHaveAccessibleName('Company A · builder@example.com');
   await expect(drawer.getByRole('button', { name: 'Confirm' })).toBeHidden();
-  await expectAccessible(page, 'settings, accounts drawer, dark');
   await drawer.getByRole('button', { name: 'Close' }).click();
   await expect(drawer).toBeHidden();
   const companyA = accounts.getByRole('row', { name: /Company A/ });
@@ -1571,14 +1561,12 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await selectProject(page, loopProjectId);
   await page.goto('/board');
   await open(page, 'Knowledge');
-  await expectAccessible(page, 'knowledge, principles, dark');
 
   // A rule for the project, written by the builder, then edited: the old text moves to Past.
   await page.getByRole('button', { name: 'New Principle' }).click();
   const newPrinciple = page.getByRole('dialog', { name: 'New Principle' });
   await newPrinciple.getByLabel('Statement').fill('Never sleep in tests');
   await newPrinciple.getByRole('radio', { name: /^Rule/ }).click();
-  await expectAccessible(page, 'knowledge, new principle, dark');
   await newPrinciple.getByRole('button', { name: 'Save' }).click();
   await expect(newPrinciple).toBeHidden();
   const principles = page.getByRole('table', { name: 'Principles' });
@@ -1602,14 +1590,12 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await newPrinciple.getByRole('radio', { name: /^Rule/ }).click();
   await newPrinciple.getByRole('button', { name: 'Save' }).click();
   await expectFullyShown(newPrinciple.getByText(/“Tests never sleep” has the same topic/));
-  await expectAccessible(page, 'knowledge, replaces, dark');
   await newPrinciple.getByRole('button', { name: 'Cancel' }).click();
   await expect(newPrinciple).toBeHidden();
 
   await showShelf(page, 'Principle', 'Past');
   await expect(principles.getByText('Superseded')).toBeVisible();
   await expect(principles.getByText('Never sleep in tests')).toBeVisible();
-  await expectAccessible(page, 'knowledge, past principles, dark');
 
   // Each version's provenance links to the other.
   await principles
@@ -1622,7 +1608,6 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await expect(
     drawer.getByRole('button', { name: 'Replaced: Never sleep in tests' }),
   ).toBeVisible();
-  await expectAccessible(page, 'knowledge, provenance, dark');
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
 

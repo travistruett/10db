@@ -1,4 +1,3 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
@@ -27,18 +26,6 @@ async function ensureProject(request: APIRequestContext) {
     },
   });
   expect(created.ok()).toBe(true);
-}
-
-async function expectAccessible(page: Page, label: string): Promise<void> {
-  // Selenized's contrast is its own (docs/architecture/decisions/2026-10-28-selenized-exactly.md).
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa'])
-    .disableRules(['color-contrast'])
-    .analyze();
-  const found = results.violations.map(
-    (v) => `${label}: ${v.id} (${v.help}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
-  );
-  expect(found).toEqual([]);
 }
 
 const AUTH = { Authorization: `Bearer ${E2E_TOKEN}` };
@@ -151,14 +138,12 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
       await page.getByRole('button', { name: 'Add Host' }).click();
       await expect(page.getByRole('listitem').filter({ hasText: host })).toBeVisible();
     }
-    await expectAccessible(page, 'network hosts');
 
     await field.fill('localhost');
     await page.getByRole('button', { name: 'Add Host' }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Allow localhost' })).toBeVisible();
     await expect(field).toHaveValue('localhost');
     await expect(page.getByRole('listitem')).toHaveCount(2);
-    await expectAccessible(page, 'network hosts refusal');
 
     for (const host of ['index.crates.io', 'static.crates.io']) {
       await page.getByRole('button', { name: `Remove ${host}` }).click();
@@ -175,7 +160,6 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
     await expect(unsaved).toHaveCount(0);
     await preview.fill('pnpm dev');
     await expect(unsaved).toBeVisible();
-    await expectAccessible(page, 'app preview');
     await page.getByRole('button', { name: 'Discard' }).click();
     await expect(preview).toHaveValue('');
     await expect(unsaved).toHaveCount(0);
@@ -204,7 +188,6 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
     await expect(pictures).toBeChecked({ checked: picturesOn });
     await expect(page.getByRole('switch', { name: 'Post Pictures to Slack' })).toBeDisabled();
     await expect(page.getByText('Slack is turned off in this copy of 10db.')).toBeVisible();
-    await expectAccessible(page, 'sharing');
 
     // Put the preview command back for the specs that share this project.
     await page.getByRole('link', { name: 'App Preview' }).click();
@@ -247,7 +230,6 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
     await expect(hooks).toBeDisabled();
     await codeMode.check({ force: true });
     await expect(page.getByText("1 switched for this project's Codex lanes.")).toBeVisible();
-    await expectAccessible(page, 'harness settings');
     const savedHarness = await recordSaved(page);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await savedHarness();
@@ -304,7 +286,6 @@ test('a repository with make up, dev-login and copy-teardown fills the app comma
   );
   await expect(page.getByRole('switch', { name: 'Copies Run Their Own App' })).toBeChecked();
   await expect(page.getByText('From Settings', { exact: true })).toHaveCount(3);
-  await expectAccessible(page, 'app commands');
 
   // The command that runs needs only the shell, since the machine running the app may have no make. It
   // prints words its own text does not hold, so the field showing it can't stand in for its output.
@@ -341,7 +322,6 @@ test('a repository with make up, dev-login and copy-teardown fills the app comma
   await expect(page.getByText('Start Stack, from 10db.json')).toBeVisible();
   await expect(page.getByText('From Settings', { exact: true })).toHaveCount(2);
   await expect(page.getByRole('switch', { name: 'Copies Run Their Own App' })).toBeDisabled();
-  await expectAccessible(page, 'app commands from 10db.json');
   await page.getByRole('textbox', { name: 'Dev Login Command' }).fill('make sign-in');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Unsaved changes')).toHaveCount(0);
@@ -377,5 +357,4 @@ test('a repository with make up, dev-login and copy-teardown fills the app comma
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Unsaved changes')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Test in a Copy' })).toBeEnabled();
-  await expectAccessible(page, 'app commands with a copy profile');
 });
