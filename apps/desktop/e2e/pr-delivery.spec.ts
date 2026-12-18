@@ -91,7 +91,7 @@ test('a task is delivered by pull request: a failed check, the CI fix, green che
     window.localStorage.setItem('tendb.project', JSON.stringify(id));
   }, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/');
+  await page.goto('/board');
 
   // By the exact title: once the CI fix is filed, this card's own line names the fix task, so its text
   // holds "Fix CI" too, and the fix task's title holds this one.
