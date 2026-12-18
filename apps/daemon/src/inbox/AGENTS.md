@@ -222,9 +222,11 @@
   written the folder), the stall sweep a stalled run's (`stalls/card.ts`), and the runner and recovery a run's. A
   run's card keeps `BATCH_CARD_DETAIL` beside it, so `left-out-settle.ts` and the shipper's withdrawals still find it.
   Change the Task requires a note (`InboxAnswerRefused`). In `delivery/ci-stop.ts`, More and Change reset
-  the CI attempt count. The landed sweep raises Unproven
-  (`acceptance/unproven-card.ts`) for a landed run whose checks its fix tasks could not prove, and
-  `InboxService.answer` refuses any answer to it that is not the builder's, delegation or not.
+  the CI attempt count. The landed sweep keeps one Unproven card per project
+  (`acceptance/unproven-card.ts`), a row in `detail.outOfMoves.rows` for each landed run whose checks its fix tasks
+  could not prove, and `InboxService.answer` refuses any answer to it that is not the builder's, delegation or not.
+  An answer with `picks` (run ids) acts on those rows only: the card is rewritten without them and stays open
+  (`unprovenCardAfter`), and the answer that leaves no row, or names none, resolves it.
 - A flag answer whose own move closes the card (a retry cancels its run's cards, an abandon its batch's) is still
   recorded on it: `InboxService.answer` writes the answer to a flag `onFlagAnswer` closed instead of refusing it.
 - A lane's stray write onto a guardrail path is a flag card with `detail.guardrailDiff` and the options Keep and Revert

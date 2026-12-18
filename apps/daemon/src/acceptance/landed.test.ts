@@ -12,6 +12,7 @@ import {
   WorkstreamState,
   type AcceptanceDetail,
   type BatchId,
+  type InboxItemDto,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -42,6 +43,7 @@ import {
   createInboxService,
   createOutOfMovesAnswers,
   OutOfMovesChoice,
+  OutOfMovesDetail,
   OutOfMovesKind,
   type InboxService,
 } from '../inbox';
@@ -255,17 +257,16 @@ describe('the sweep of changes that landed', () => {
     expect(chain()).toHaveLength(3);
     const [card, ...others] = unprovenCards();
     expect(others).toEqual([]);
-    expect(card?.title).toContain(LANE);
+    expect(card?.title).toBe('1 check still unproven on landed work');
     // The card says what was found, not only the check's words.
     expect(card?.body).toContain(`- ${LANE}: not met`);
     // Three runs landed unproven: the original and both fix tasks.
-    expect(card?.title).toContain('is unproven after 3 attempts');
+    expect(card?.body).toContain('still unproven after 3 attempts');
     expect(card?.detail?.['brief']).toMatchObject({
-      // The card is named for the run it swept, here the last fix task's.
-      happened:
-        'Landed, but still unproven after 3 attempts: Meet the acceptance criteria of Answer 404 (round 2)',
+      happened: '1 check is still unproven on landed work, 1 change',
       yours:
         'The change stays landed. Only you can say whether to file a fix task for these checks or drop them.',
+      did: ['Filed fix tasks; the checks are still unproven after 3 attempts.'],
       ifLeft: 'The change stays landed and these checks stay unproven. No run waits on this card.',
     });
 
@@ -317,10 +318,9 @@ describe('the sweep of changes that landed', () => {
     if (again === undefined) throw new Error('no new card');
     expect(again.detail?.['outOfMoves']).toMatchObject({ kind: OutOfMovesKind.Unproven });
     // A cancelled fix is told as cancelled, never as attempts that ran and failed.
-    expect(again.title).toMatch(/^Landed: the fix task for ".+" on .+ was cancelled$/);
+    expect(again.body).toContain('The fix task for these checks was cancelled');
     expect(again.detail?.['brief']).toMatchObject({
-      happened:
-        'Landed. The fix task for its unproven checks was cancelled: Meet the acceptance criteria of Answer 404 (round 2)',
+      happened: '1 check is still unproven on landed work, 1 change',
       did: ['Filed a fix task. It was cancelled.'],
     });
 
@@ -360,10 +360,10 @@ describe('the sweep of changes that landed', () => {
       criteria: [{ criterion: GATE, verdict: AcceptanceVerdict.NotMet }],
     });
     expect(unprovenCards()).toHaveLength(1);
-    expect(unprovenCards()[0]?.title).toContain('10db measured');
+    expect(unprovenCards()[0]?.title).toBe('1 check still unproven on landed work');
     expect(unprovenCards()[0]?.body).toContain('the full check took 20m 0s, limit 15m 0s');
     expect(unprovenCards()[0]?.detail?.['brief']).toMatchObject({
-      happened: 'Landed, but a measured check is not met: Speed up the gate',
+      happened: '1 check is still unproven on landed work, 1 change',
       did: ['Measured the change when it landed; filed no fix task.'],
     });
     expect(followUpChainOf(state.db, task.id)).toHaveLength(1);
@@ -394,15 +394,80 @@ describe('the sweep of changes that landed', () => {
     const untimed = landTimed(other.id, GATE, false);
     expect(sweep(untimed)).toEqual({ steps: 0, followUps: 0, cards: 1 });
     expect(sweep(untimed)).toEqual({ steps: 0, followUps: 0, cards: 0 });
-    expect(unprovenCards()).toHaveLength(2);
+    // The open card of the cancelled fix takes the run as a second row.
+    expect(unprovenCards()).toHaveLength(1);
     const untimedCard = unprovenCards().find((c) =>
       c.body.includes("10db can't time the full check"),
     );
     if (untimedCard === undefined) throw new Error('no untimed card');
+    expect(untimedCard.title).toBe('2 checks still unproven on landed work');
 
-    // Drop takes the untimed measurement off the task, so the run is not left unverified for good.
-    inbox.answer(untimedCard.id, { choice: OutOfMovesChoice.Drop }, Answerer.Builder);
+    // Drop on its row takes the untimed measurement off the task, so the run is not left unverified for good.
+    // The other row is still open on the same card.
+    const stays = inbox.answer(
+      untimedCard.id,
+      { choice: OutOfMovesChoice.Drop, picks: [untimed] },
+      Answerer.Builder,
+    );
     expect(getTask(state.db, other.id).acceptanceCriteria).toEqual([]);
+    expect(stays.state).toBe(InboxState.Open);
+    expect(stays.title).toBe('1 check still unproven on landed work');
+    expect(stays.body).not.toContain("10db can't time the full check");
+  });
+
+  // Value: protects=one card per project holds a row per landed run, each answered on its own, and a later
+  // sweep's run joins the open card; fails_when=a sweep raises a card per run, an answer to one row closes the
+  // others, or a later run opens a second card; why_new=the landing sweep and the builder's answers (core);
+  // no_claim=how the Inbox draws the rows
+  it('holds the landed runs found in one sweep as rows of one card, answered one at a time', () => {
+    const GATE = 'The full gate finishes in under 15 minutes';
+    const project = seedProject(base);
+    const landTask = (title: string): WorkstreamId => {
+      const task = base.write((ctx) =>
+        insertTask(ctx, project.id, { title, acceptanceCriteria: [GATE], areas: ['api'] }),
+      ).value;
+      return landTimed(task.id, GATE);
+    };
+    const a = landTask('Speed up A');
+    const b = landTask('Speed up B');
+    const c = landTask('Speed up C');
+
+    expect(sweep(a, b, c)).toEqual({ steps: 0, followUps: 0, cards: 3 });
+    const rowsOf = (card: InboxItemDto | undefined) =>
+      OutOfMovesDetail.parse(card?.detail?.['outOfMoves']).rows?.map((r) => r.workstreamId);
+    const [card, ...others] = unprovenCards();
+    expect(others).toEqual([]);
+    expect(card?.title).toBe('3 checks still unproven on landed work');
+    expect(rowsOf(card)).toEqual([a, b, c]);
+    if (card === undefined) throw new Error('no card');
+
+    // Answering one row leaves the others open on the same card, and a repeat sweep adds nothing.
+    const left = inbox.answer(
+      card.id,
+      { choice: OutOfMovesChoice.Drop, picks: [b] },
+      Answerer.Builder,
+    );
+    expect(left.state).toBe(InboxState.Open);
+    expect(left.title).toBe('2 checks still unproven on landed work');
+    expect(rowsOf(left)).toEqual([a, c]);
+    expect(sweep(a, b, c)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+    expect(unprovenCards()).toHaveLength(1);
+    // A pick the card does not hold is refused, and the card stays as it was.
+    expect(() =>
+      inbox.answer(card.id, { choice: OutOfMovesChoice.Drop, picks: [b] }, Answerer.Builder),
+    ).toThrow(/no longer on this card/);
+
+    // A run a later sweep finds joins the open card.
+    const d = landTask('Speed up D');
+    expect(sweep(d)).toEqual({ steps: 0, followUps: 0, cards: 1 });
+    const [joined, ...rest] = unprovenCards();
+    expect(rest).toEqual([]);
+    expect(joined?.id).toBe(card.id);
+    expect(rowsOf(joined)).toEqual([a, c, d]);
+
+    // An answer with no picks answers every row left and closes the card.
+    inbox.answer(card.id, { choice: OutOfMovesChoice.Drop }, Answerer.Builder);
+    expect(unprovenCards()).toEqual([]);
   });
 
   // Value: protects=a spent-budget card counts only the runs that landed; fails_when=a cancelled fix task is
@@ -430,7 +495,7 @@ describe('the sweep of changes that landed', () => {
     if (retry === undefined) throw new Error('no second fix task');
     expect(sweep(landRun(retry, LANE))).toEqual({ steps: 0, followUps: 0, cards: 1 });
     // Two runs landed: the original and the second fix task. The cancelled one never ran.
-    expect(unprovenCards()[0]?.title).toContain('is unproven after 2 attempts');
+    expect(unprovenCards()[0]?.body).toContain('still unproven after 2 attempts');
   });
 
   it('still files a fix for a landed run whose last acceptance read was a send-back', () => {

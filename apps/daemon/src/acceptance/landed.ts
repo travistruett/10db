@@ -213,8 +213,9 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
 
   // A measurement still open at landing (10db's own numbers over the bound, one it could not time, or one the lane
-  // did not prove) opens one card, per run and landed commit, listing every open check, and files no fix task: one
-  // live thing per run. Once a fix task exists the cards are the fix path's: a cancelled fix raises its own.
+  // did not prove) puts one row, listing every open check, on the project's unproven card, and files no fix task:
+  // one live thing per run. Once a fix task exists the rows are the fix path's: a cancelled fix adds its own.
+  // A card an earlier sweep raised for this run and commit alone still counts as raised.
   const scope = ownedScopeOf(ctx.tx, row.projectId);
   const owned = (criterion: string): boolean => ownedMeasureOf(criterion, scope) !== null;
   if (
@@ -224,7 +225,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   ) {
     const key = measuredCardKey(workstreamId, landing?.landedSha ?? null);
     if (hasCardByFoldKey(ctx.tx, row.projectId, key)) return { ...NOTHING, steps };
-    raiseUnprovenOutOfMoves(ctx, {
+    const added = raiseUnprovenOutOfMoves(ctx, {
       workstreamId,
       projectId: row.projectId,
       taskTitle: task.title,
@@ -234,9 +235,8 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
         untimed.length === 0 && everyResult.every((r) => owned(r.criterion))
           ? UnprovenWhy.Measured
           : UnprovenWhy.OpenAtLanding,
-      foldKey: key,
     });
-    return { ...NOTHING, steps, cards: 1 };
+    return { ...NOTHING, steps, cards: added ? 1 : 0 };
   }
   if (everyResult.length === 0) return { ...NOTHING, steps };
   const cancelled =
@@ -250,7 +250,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, follow.round))
     )
       return { ...NOTHING, steps };
-    raiseUnprovenOutOfMoves(ctx, {
+    const added = raiseUnprovenOutOfMoves(ctx, {
       workstreamId,
       projectId: row.projectId,
       taskTitle: task.title,
@@ -258,7 +258,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       attempts: follow.round,
       why: follow.taskId === null ? UnprovenWhy.FixMissing : UnprovenWhy.FixCancelled,
     });
-    return { ...NOTHING, steps, cards: 1 };
+    return { ...NOTHING, steps, cards: added ? 1 : 0 };
   }
 
   const round = fixRoundOf(ctx.tx, task.id);
@@ -276,7 +276,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   }
   if (hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, round)))
     return { ...NOTHING, steps };
-  raiseUnprovenOutOfMoves(ctx, {
+  const added = raiseUnprovenOutOfMoves(ctx, {
     workstreamId,
     projectId: row.projectId,
     taskTitle: task.title,
@@ -284,7 +284,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     attempts: landedAttemptsOf(ctx.tx, task.id),
     why: UnprovenWhy.RoundsSpent,
   });
-  return { ...NOTHING, steps, cards: 1 };
+  return { ...NOTHING, steps, cards: added ? 1 : 0 };
 }
 
 /**
@@ -299,7 +299,7 @@ function landedAttemptsOf(db: DbReader, taskId: TaskId): number {
 /**
  * Looks at each run whose change has landed: puts the steps only the builder can try on the QA checklist, files one
  * fix task for the checks a session could still prove (two at most per chain), and when those are spent or the fix
- * was cancelled raises one Out of moves card. Each run is one write that reads what the last sweep wrote, so a
+ * was cancelled adds the run as a row of the project's one Out of moves card. Each run is one write that reads what the last sweep wrote, so a
  * repeat or a restart does nothing twice. A run it cannot read is logged and left; the rest go on.
  */
 export function settleLandedRuns(

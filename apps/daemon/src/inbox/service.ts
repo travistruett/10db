@@ -139,7 +139,12 @@ import {
 import { applyGateHostChoice } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
-import { OUT_OF_MOVES_DETAIL, OutOfMovesDetail, OutOfMovesKind } from './out-of-moves-card';
+import {
+  OUT_OF_MOVES_DETAIL,
+  OutOfMovesDetail,
+  OutOfMovesKind,
+  unprovenCardAfter,
+} from './out-of-moves-card';
 import { applyMcpApproval } from './mcp-approval';
 import { applyHookApproval } from './hook-approval';
 import {
@@ -1317,6 +1322,9 @@ export function createInboxService(deps: {
           throw new ConflictError(`Inbox item ${id} is already ${item.state}`);
         }
         assertKnownChoice(item, answer);
+        // One row of the unproven card answered: its moves ran, and the card stays open for the other rows.
+        const rest = flagActed ? unprovenCardAfter(item, answer.picks) : null;
+        if (rest !== null) return updateInboxItem(ctx, id, rest);
         if (item.kind === InboxKind.Check) afterCommit = deps.onCheckAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Plan) afterCommit = deps.onPlanAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Acceptance)
@@ -1371,6 +1379,7 @@ export function createInboxService(deps: {
         }
         return updated;
       });
+      if (answered.state === InboxState.Open) return answered;
       afterCommit?.();
       if (parksTask(answered, answer)) {
         // The waiting sessions are stopped by the park, never handed the answer.
