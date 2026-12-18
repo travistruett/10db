@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-11
 - **Amends:** `~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md` §4.2 (the picker)
+- **Amended by:** `decisions/2026-11-15-pages-are-a-ticked-list-counts-are-muted-pills-views-share-a-page-header.md`, for the start page
 
 ## Decision
 

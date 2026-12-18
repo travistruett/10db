@@ -2,6 +2,9 @@
 
 - **Date:** 2026-11-02
 - **Amends:** `decisions/2026-11-02-shape-is-an-sdk-session-in-10dbs-own-ui.md` (how the screen is built in slice 1)
+- **Amended by:** `decisions/2026-11-02-shape-editing-and-dropped-files.md`, for Enter and the row keys
+- **Amended by:** `decisions/2026-11-13-agent-output-renders-as-hardened-markdown.md`, for how model text renders
+- **Amended by:** `decisions/2026-11-13-one-explore-engine-runs-sessions-and-plan.md`, for the messages and stop routes
 
 ## Decision
 

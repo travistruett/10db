@@ -1,6 +1,8 @@
 # CI splits the gate into required jobs
 
 - **Date:** 2026-11-06
+- **Amended by:** `decisions/2026-12-06-ci-runs-four-test-shards.md`, for the number of test shards
+- **Amended by:** `decisions/2026-12-14-e2e-jobs-run-two-file-groups.md`, for the e2e jobs
 
 ## Decision
 

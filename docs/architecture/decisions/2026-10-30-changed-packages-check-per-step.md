@@ -2,6 +2,7 @@
 
 - **Date:** 2026-10-30
 - **Amends:** `decisions/2026-10-28-optional-gate.md` (a project may now have two check commands)
+- **Amended by:** `decisions/2026-10-31-ci-decides-when-the-base-has-required-checks.md`, for the project's pre-check
 
 ## Decision
 

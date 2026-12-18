@@ -1,6 +1,7 @@
 # D25: Close Pass… shows its lists without stopping anything, and closes only on the lists it showed
 
 - **Date:** 2026-11-09
+- **Amended by:** `decisions/2026-11-29-a-pass-runs-in-its-own-copy.md`, for the dirt and the Your-folder check
 
 ## Decision
 

@@ -5,6 +5,7 @@
   `decisions/2026-12-12-slack-does-not-post-an-unchanged-page-as-the-change.md`,
   `decisions/2026-12-01-a-changed-page-is-posted-as-one-composite-drawn-by-the-pictures-browser.md` and
   `decisions/2026-12-01-a-lanes-story-is-replayed-in-the-dev-app-and-posted-as-a-step-gif.md`
+- **Amended by:** `decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`, for a route with no before
 
 ## Decision
 

@@ -1,6 +1,7 @@
 # A run blocked on a prerequisite waits as a queued run behind a dependency
 
 - **Date:** 2026-11-28
+- **Amended by:** `decisions/2026-12-02-a-lane-holds-its-claims-while-its-work-is-in-the-folder.md`, for a lane run's claims
 
 ## Decision
 

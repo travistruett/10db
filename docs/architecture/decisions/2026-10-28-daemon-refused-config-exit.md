@@ -1,6 +1,7 @@
 # A configuration the daemon refuses exits 4, and the supervisor stops
 
 - **Date:** 2026-10-28
+- **Amended by:** `decisions/2026-11-25-a-silent-daemon-is-killed-and-replaced.md`, for exit 2, which no longer stops the supervisor
 
 ## Decision
 

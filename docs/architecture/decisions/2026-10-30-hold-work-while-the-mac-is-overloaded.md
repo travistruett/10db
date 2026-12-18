@@ -1,6 +1,7 @@
 # 10db holds new lanes and gates while the Mac is overloaded, and says what is using the CPU
 
 - **Date:** 2026-10-30
+- **Amended by:** `decisions/2026-11-14-one-admission-gate-holds-lanes-on-load-disk-and-a-machine-cap.md`, for the overload and clear levels
 
 ## Decision
 

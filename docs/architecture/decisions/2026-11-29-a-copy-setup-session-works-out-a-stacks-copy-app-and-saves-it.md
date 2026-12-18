@@ -1,6 +1,7 @@
 # A copy setup session works out how a stack project's copy runs, and saves it to the project's settings
 
 - **Date:** 2026-11-29
+- **Amended by:** `decisions/2026-12-07-one-app-command-per-intent-proven-in-a-copy.md`, for the separate Copy App Command setting
 
 ## Decision
 

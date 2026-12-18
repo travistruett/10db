@@ -1,6 +1,7 @@
 # A worktree is cut fresh and never refreshed
 
 - **Date:** 2026-10-27
+- **Superseded by:** `decisions/2026-10-29-gate-with-base.md`
 
 ## Decision
 
