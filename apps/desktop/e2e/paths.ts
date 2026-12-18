@@ -21,6 +21,11 @@ export const UI_BUILD_DIR = join(E2E_DIR, 'ui');
 export const DAEMON_BUNDLE_DIR = join(E2E_DIR, 'daemon');
 export const DAEMON_ENTRY = join(DAEMON_BUNDLE_DIR, 'daemon.mjs');
 
+/** The seed scripts the e2e specs run (`seed-*.ts`), which prepare.ts bundles once. */
+export const SEED_SCRIPTS_DIR = resolve(DESKTOP_DIR, '../daemon/scripts');
+/** The bundled seed scripts, in `bin/`, and the SQLite addon they load, in `prebuilds/` (see prepare.ts). */
+export const SEED_BUNDLE_DIR = join(E2E_DIR, 'seeds');
+
 /**
  * The migrated data folder and the repository every worker's own are copied from. Each is written under its
  * `.tmp` name and renamed into place, so a folder under its final name is whole.

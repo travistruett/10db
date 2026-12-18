@@ -1,6 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { build } from 'esbuild';
 import { daemonEnv } from './daemon-env';
 import {
   DAEMON_BUNDLE_DIR,
@@ -9,6 +11,8 @@ import {
   DESKTOP_DIR,
   E2E_DIR,
   E2E_WORKERS,
+  SEED_BUNDLE_DIR,
+  SEED_SCRIPTS_DIR,
   TEMPLATE_DATA_DIR,
   TEMPLATE_DATA_DIR_TMP,
   TEMPLATE_REPO_DIR,
@@ -198,6 +202,42 @@ function makeTemplateRepo(): void {
   renameSync(repo, TEMPLATE_REPO_DIR);
 }
 
+/**
+ * Bundles every seed script (`apps/daemon/scripts/seed-*.ts`) into SEED_BUNDLE_DIR/bin, so a spec starts one
+ * with plain node and no tsx compile. The bundle is made on every run, in the folder cleared at the top.
+ * The SQLite addon sits in SEED_BUNDLE_DIR/prebuilds, where better-sqlite3's own lookup (`../prebuilds/` from
+ * the module's `__dirname`) finds it for a seed that opens a database with no addon path.
+ */
+async function bundleSeeds(): Promise<void> {
+  const entryPoints = readdirSync(SEED_SCRIPTS_DIR)
+    .filter((name) => name.startsWith('seed-') && name.endsWith('.ts'))
+    .map((name) => join(SEED_SCRIPTS_DIR, name));
+  await build({
+    entryPoints,
+    outdir: join(SEED_BUNDLE_DIR, 'bin'),
+    outExtension: { '.js': '.mjs' },
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: `node${process.versions.node.split('.')[0] ?? '24'}`,
+    // The same `require` alias as the daemon bundle (apps/daemon/scripts/build.ts); `__dirname` is what the
+    // CommonJS better-sqlite3 binding reads to find its addon.
+    banner: {
+      js: "import { createRequire as tendbCreateRequire } from 'node:module'; const require = tendbCreateRequire(import.meta.url); const __dirname = import.meta.dirname;",
+    },
+    logLevel: 'warning',
+  });
+  const dbRequire = createRequire(join(DESKTOP_DIR, '../../packages/db/package.json'));
+  cpSync(
+    join(dirname(dbRequire.resolve('better-sqlite3/package.json')), 'prebuilds'),
+    join(SEED_BUNDLE_DIR, 'prebuilds'),
+    { recursive: true },
+  );
+}
+
+// The seeds import the daemon's source and need no other build.
+const seeds = bundleSeeds();
+
 // The daemon bundle carries the served app, so it is built after dist-app; the template data comes from it.
 const bundled = appBuild
   .then(() => runBuild('daemon build', ['--filter', '@10db/daemon', 'build', DAEMON_BUNDLE_DIR]))
@@ -211,7 +251,7 @@ try {
   repoError = error;
 }
 
-const failures = (await Promise.allSettled([uiBuild, bundled])).flatMap((result) =>
+const failures = (await Promise.allSettled([uiBuild, bundled, seeds])).flatMap((result) =>
   result.status === 'rejected' ? [result.reason as unknown] : [],
 );
 if (repoError !== undefined) failures.push(repoError);

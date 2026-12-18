@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createServer as httpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
@@ -21,6 +20,7 @@ import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
 import { FIXTURE_APP_FILES } from './fixture-app';
 import { E2E_DATA, E2E_TOKEN } from './paths';
+import { runSeed } from './run-seed';
 import { resizePage } from './resize-page';
 import { seedProof } from './seed-proof';
 import { auth, createProject } from './shape-project';
@@ -1205,16 +1205,10 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   // A reviewer's notes land as one Feedback card. A link needs the router and a guest build, so the rows are
   // written straight into the idle daemon's file (the way project-trust.spec.ts seeds a precedent), which
   // sends the app no event: the Inbox is reloaded.
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'tsx',
-      'scripts/seed-review-notes.ts',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, taskId, name: 'Mark' }),
-    ],
-    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  runSeed(
+    'seed-review-notes',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({ projectId, taskId, name: 'Mark' }),
   );
   await page.goto('/inbox');
   await page.reload();
