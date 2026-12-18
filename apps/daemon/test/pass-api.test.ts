@@ -11,6 +11,7 @@ import {
   PassOpenedDto,
   PassSignOffDto,
   PassViewDto,
+  parseItemBody,
   ProjectDto,
   TakeOutPreviewDto,
   TakeOutResultDto,
@@ -39,6 +40,7 @@ import {
   insertWorkstream,
   listEvidence,
   listInbox,
+  listItems,
   listPassTurns,
   listSharedChanges,
   listTaskThread,
@@ -48,6 +50,7 @@ import {
   setPassTurnKept,
   setTaskKeptWork,
   settlePassTurn,
+  taskConversationOf,
   transitionWorkstream,
 } from '@10db/db';
 import {
@@ -508,9 +511,10 @@ async function openedPage(title: string, project: Partial<ProjectInput> = {}) {
   return { project: made, task, pass: opened.pass };
 }
 
-async function postMessage(task: TaskDto, text: string, path = 'thread') {
+async function postMessage(task: TaskDto, text: string, path = 'thread', mention?: string) {
   const form = new FormData();
   form.set('text', text);
+  if (mention !== undefined) form.set('mention', mention);
   const res = await fetch(`${daemon.url}/tasks/${task.id}/${path}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${daemon.token}` },
@@ -581,7 +585,7 @@ describe("a page's messages and Stop over HTTP", () => {
     expect(res.status).toBe(204);
     expect(runOf(task)).toEqual(ready);
 
-    expect(await postMessage(task, 'Bigger please')).toBe(201);
+    expect(await postMessage(task, 'Bigger please', 'thread', 'src/a.ts')).toBe(201);
     await waitFor(
       () =>
         latestPassTurn(daemon.state.db, task.id)?.seq === 2 &&
@@ -591,6 +595,31 @@ describe("a page's messages and Stop over HTTP", () => {
     const [first, second] = listPassTurns(daemon.state.db, pass.id);
     expect(first?.answeredAt).not.toBeNull();
     expect(second?.answeredAt).toBeNull();
+
+    // Each way in keeps the files the builder's `@` mentions name.
+    const conversationId = taskConversationOf(daemon.state.db, task.id)?.id;
+    if (conversationId === undefined) throw new Error('the task has no conversation');
+    for (const [route, file] of [
+      ['messages', 'src/b.ts'],
+      ['redo', 'src/c.ts'],
+    ])
+      expect(
+        (
+          await fetch(`${daemon.url}/conversations/${conversationId}/${route ?? ''}`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${daemon.token}`,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({ text: 'And this', mentions: [file] }),
+          })
+        ).status,
+      ).toBe(202);
+    expect(
+      listItems(daemon.state.db, conversationId, { limit: 100 }).flatMap((item) =>
+        item.kind === 'message' ? (parseItemBody(item.kind, item.body).mentions ?? []) : [],
+      ),
+    ).toEqual(['src/a.ts', 'src/b.ts', 'src/c.ts']);
   });
 
   it('refuses Stop with 409 for a task in no pass', async () => {

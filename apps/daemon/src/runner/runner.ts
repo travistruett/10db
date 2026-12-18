@@ -6300,6 +6300,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     // thinking and its calls are the conversation's items, stored by the library as they finish.
     let items: { readonly recorder: ItemRecorder; readonly unserve: () => void } | null = null;
     // A copy's setup session streams into its task's conversation too: the calls it ran are read back from it.
+    // Any other lane records none: its task's conversation, where it has one, holds messages but not what
+    // the lane's sessions said or ran.
     if (pass || setupLane) {
       const conversationId = opts.state.write((ctx) => ensureTaskConversation(ctx, task.id).id);
       const recorder = createItemRecorder({

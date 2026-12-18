@@ -235,6 +235,7 @@ function appendToThread(
     readonly body: string;
     readonly turnId?: PassTurnId;
     readonly files?: readonly StoredPicture[];
+    readonly mentions?: readonly string[];
     readonly reviewNoteIds?: readonly ReviewNoteId[];
   },
 ): TaskMessageRow {
@@ -263,6 +264,8 @@ export function insertBuilderMessage(
   input: {
     readonly body: string;
     readonly files: readonly StoredPicture[];
+    /** The files its `@` mentions name. */
+    readonly mentions?: readonly string[];
     readonly reviewNoteIds?: readonly ReviewNoteId[];
   },
 ): TaskMessageDto {

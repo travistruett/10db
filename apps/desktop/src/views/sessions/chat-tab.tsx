@@ -963,6 +963,8 @@ export function ChatTab({
                         redo.mutateAsync({
                           conversationId: chat.conversationId,
                           text: d.text,
+                          mentions: d.mentions,
+                          pictures: d.pictures,
                           fileIds: files.map((file) => file.id),
                         }),
                       )

@@ -3,7 +3,15 @@ import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { ANSWERER_HEADER, Answerer, AreaDef, VerifyStep, WorkbenchSetupDto } from '@10db/contracts';
+import {
+  ANSWERER_HEADER,
+  Answerer,
+  AreaDef,
+  DevUiConnectionDto,
+  handOffTo,
+  VerifyStep,
+  WorkbenchSetupDto,
+} from '@10db/contracts';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
@@ -529,7 +537,7 @@ test.describe.serial('the pass', () => {
     await page.goto('/workbench');
   });
 
-  test('answers one page in place', async ({ page }) => {
+  test('answers one page in place', async ({ browser, page, request }) => {
     await prepareWorkbenchPage(page, projectId);
     await page.goto('/workbench');
 
@@ -582,6 +590,35 @@ test.describe.serial('the pass', () => {
     announced.push(...(await recorded(page)).announced);
     await page.reload();
     await expect(settings.getByText('Tidied the settings form.')).toBeVisible();
+
+    // The same page in 10db's own dev UI, as Open in Browser hands it over: its token may not read a
+    // task's thread, and the thread says so instead of standing empty.
+    const handed = DevUiConnectionDto.parse(
+      await (await request.get(`${daemonUrl}/dev-ui/connection`, { headers: auth })).json(),
+    );
+    const app = new URL(page.url());
+    const context = await browser.newContext();
+    try {
+      const devUi = await context.newPage();
+      await prepareWorkbenchPage(devUi, projectId);
+      await devUi.goto(
+        handOffTo(new URL('/workbench', app).href, app.origin, {
+          url: daemonUrl,
+          token: handed.token,
+        }),
+      );
+      await row(devUi, 'Settings')
+        .getByRole('button', { name: /^Settings/ })
+        .click();
+      const withheld = devUi.getByRole('region', { name: 'Settings' });
+      await expect(
+        withheld.getByText('This conversation is shown only in the 10db app', { exact: true }),
+      ).toBeVisible();
+      await expect(withheld.getByText('Loading the thread…')).toHaveCount(0);
+      await devUi.unrouteAll({ behavior: 'ignoreErrors' });
+    } finally {
+      await context.close();
+    }
   });
 
   test('sends a picture to the other page', async ({ page, request }) => {
