@@ -248,15 +248,13 @@ describe('export and restore', () => {
         : undefined;
     }, 30_000);
     const before = await board(source.api, shop.id);
-    const historyBefore = read(
-      join(sourceDataDir, '10db.sqlite'),
-      'SELECT id, state, updated_at AS updatedAt FROM workstreams ORDER BY id',
-    );
+    // The runs' history. A running run renews its lease while the export is made and that moves its
+    // `updated_at`, so only a finished run's time is compared.
+    const history = `SELECT id, state, CASE WHEN state = '${WorkstreamState.Done}' THEN updated_at END AS settledAt FROM workstreams ORDER BY id`;
+    const historyBefore = read(join(sourceDataDir, '10db.sqlite'), history);
 
     const exported = await exportFrom(source.api);
-    expect(
-      read(exported.file, 'SELECT id, state, updated_at AS updatedAt FROM workstreams ORDER BY id'),
-    ).toEqual(historyBefore);
+    expect(read(exported.file, history)).toEqual(historyBefore);
     expect(exported.leftOut).toEqual([...EXPORT_LEAVES_OUT]);
     expect(readdirSync(exported.dir)).toEqual([exported.file.slice(exported.dir.length + 1)]);
     // Nothing of this Mac goes along: no record of its git folders, no conversation it keeps.
