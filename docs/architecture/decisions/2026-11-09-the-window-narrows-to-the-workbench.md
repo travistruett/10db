@@ -1,6 +1,7 @@
 # The 10db window narrows to 420 px, the Workbench's narrow layout
 
 - **Date:** 2026-11-09
+- **Amended by:** `decisions/2026-11-17-the-shell-is-a-rail-a-panel-and-one-content-surface.md`, for how the sidebar folds in a narrow window
 
 ## Decision
 

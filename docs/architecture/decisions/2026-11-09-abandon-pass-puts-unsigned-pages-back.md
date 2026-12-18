@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-09
 - **Amends:** the batch-delivery spec's Abandon
+- **Superseded by:** `decisions/2026-11-14-abandon-pass-deletes-unsigned-pages-work.md`
 
 ## Decision
 

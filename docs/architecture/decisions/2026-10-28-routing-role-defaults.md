@@ -2,6 +2,10 @@
 
 - **Date:** 2026-10-28
 - **Amends:** decision 57 (its unmeasured fallback)
+- **Amended by:** `decisions/2026-10-28-project-model-effort-dropped.md`, for the project columns it left in place
+- **Amended by:** `decisions/2026-11-07-one-function-chooses-a-steps-model.md`, for the choice inside a tier and the escalation ladder
+- **Amended by:** `decisions/2026-11-13-models-are-ranked-in-four-rungs.md`, for the tier names
+- **Amended by:** `decisions/2026-11-29-routing-with-no-effort-fixed-stops-below-xhigh.md`, for the role default efforts
 
 ## Decision
 

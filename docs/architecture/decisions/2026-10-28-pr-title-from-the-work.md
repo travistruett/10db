@@ -3,6 +3,7 @@
 - **Date:** 2026-10-28
 - **Amends:** the batch delivery design (`~/Agents/notes/10db/specs/2026-10-21-10db-batch-delivery-design.md`
   §6 step 4, the `<pr_title_prefix>: <title>` title)
+- **Amended by:** `decisions/2026-10-28-pr-title-prefix-optional.md`, for the rule that saving a project requires a prefix
 
 ## Decision
 

@@ -1,6 +1,9 @@
 # Frontend work gets an agent browser QA step
 
 - **Date:** 2026-12-01
+- **Amended by:** `decisions/2026-12-08-a-qa-lane-reaches-the-runtimes-app.md`, for the QA step starting the copy's app
+- **Amended by:** `decisions/2026-12-08-a-copy-tasks-before-is-shot-in-its-own-copy-before-its-first-session.md`, for a copy task's late before
+- **Amended by:** `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`, for a pull-request copy's pictures
 
 ## Decision
 

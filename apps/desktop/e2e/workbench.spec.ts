@@ -288,35 +288,11 @@ async function threadScrollsInside(page: Page, region: Locator, label: string, w
     await page.screenshot({ path: join(SHOTS, `e2e-workbench-thread-${String(width)}.png`) });
 }
 
-test('opens a pass on two pages, answers one in place, sends a picture to the other and signs it off', async ({
-  page,
-  request,
-}) => {
-  // The whole pass can run past the default two minutes on CI's WebKit, and then fails on the clock,
-  // with no assertion.
-  test.setTimeout(240_000);
-  const projectId = await createProject(
-    request,
-    'workbench',
-    [
-      { name: 'repo', globs: ['**'], catchAll: true },
-      { name: 'server', globs: ['server/**'] },
-    ],
-    APP,
-  );
-  // An open task names the server area, so its split is offered as a row and retags the task.
-  const serverTask = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: auth,
-    data: { title: 'Server work', acceptanceCriteria: ['it is done'], areas: ['server'] },
-  });
-  expect(serverTask.ok()).toBe(true);
-  const patched = await request.patch(`${daemonUrl}/projects/${projectId}`, {
-    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
-    // Allow localhost is on, as the builder turns it on at the start page: a pass's copy waits for it.
-    data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}`, sandboxLoopback: true },
-  });
-  expect(patched.ok()).toBe(true);
-
+/**
+ * What every stage does on its fresh page before it opens the Workbench: the Claude check answered, the
+ * project selected, dark, and the page's record started.
+ */
+async function prepareWorkbenchPage(page: Page, projectId: string): Promise<void> {
   await claudeIsInstalled(page);
   await page.addInitScript((id) => {
     // The project stays whichever the test selected last.
@@ -327,590 +303,676 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
       window.localStorage.setItem('mantine-color-scheme-value', 'dark');
   }, projectId);
   await page.addInitScript(record);
+}
+
+// The pass runs as stages of one serial block, each inside the default time limit: a stage that fails
+// skips the ones after it, and each stage gets a fresh page that opens the Workbench again.
+test.describe.serial('the pass', () => {
+  let projectId = '';
+  // What the live region said, kept across the stages' pages.
   const announced: string[] = [];
+  // The folder of the pass's copy, which Open in Editor is handed.
+  let copyFolder: string | null | undefined;
 
-  // No page area yet: the setup, narrow and wide, dark. Billing is left out; Apply makes the pages.
-  await page.setViewportSize({ width: 480, height: 900 });
-  await page.goto('/workbench');
-  await expect(
-    page.getByRole('heading', { name: 'Set up workbench for the UI Workbench' }),
-  ).toBeVisible();
-  const billing = page.getByRole('checkbox', { name: 'Billing', exact: true });
-  await expect(billing).toBeChecked();
-  if (SHOTS !== undefined) {
-    const requirements = page.getByRole('region', { name: 'Preview and sharing' });
-    await requirements.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: join(SHOTS, 'e2e-workbench-setup-prerequisites.png') });
-  }
-  await billing.uncheck();
-  await expect(
-    page.getByRole('checkbox', { name: 'Split server into 4 areas, one per package' }),
-  ).toBeChecked();
-  await page.getByRole('button', { name: APPLY }).click();
-  // The project's run proved a file but changed more than it: the app isn't worked out until the commit, and the
-  // start page shows its pages, which wait behind setup until a proof lands.
-  await seedProof(request, projectId, ['10db.json', 'server/start.sh']);
-
-  // The start page's list of pages, narrow and dark, then wide.
-  await page.setViewportSize({ width: 480, height: 900 });
-  await expect(page.getByRole('checkbox', { name: 'Settings', exact: true })).toBeVisible();
-  // The project has an app address and no command that starts or signs in to it: its health line says
-  // nothing has been checked, and has no failure to show.
-  await expect(page.locator('[data-app-preview-health="unchecked"]')).toContainText(
-    'No command starts or signs in to the app',
-  );
-  // The one Apply split the server area and gave its open task every part, so it lost no file.
-  const tasks = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: auth,
-    maxRetries: 2,
-  });
-  expect(
-    TaskAreas.parse(await tasks.json()).find((task) => task.title === 'Server work')?.areas,
-  ).toEqual(['server-shared', 'auth', 'orders', 'search']);
-
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await expect(page.getByRole('link', { name: 'Open Remote Access' })).toBeVisible();
-  // The longest settings link must remain clickable next to the model picker.
-  await page.getByRole('link', { name: 'Set Changed-Files Check' }).click({ trial: true });
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-start.png') });
-  // Scan for Pages reads the repository again and shows what it found before anything is saved: Billing,
-  // left out above, is offered unticked.
-  const findPages = page.getByRole('button', { name: 'Scan for Pages', exact: true });
-  const setupProposal = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' && response.url().endsWith('/workbench-setup'),
-  );
-  await findPages.click();
-  const found = page.getByRole('dialog', { name: 'Pages in workbench' });
-  await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).not.toBeChecked();
-  await found.getByRole('checkbox', { name: 'Billing', exact: true }).check();
-  const staleProposal = WorkbenchSetupDto.parse(await (await setupProposal).json());
-  const refreshedProposal = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' && response.url().endsWith('/workbench-setup'),
-  );
-  const changedElsewhere = await request.patch(`${daemonUrl}/projects/${projectId}`, {
-    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
-    data: { name: 'workbench-from-another-client', appStartCommand: 'make my-other-start' },
-  });
-  expect(changedElsewhere.ok()).toBe(true);
-  const staleApply = await request.patch(`${daemonUrl}/projects/${projectId}`, {
-    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
-    data: { workbenchRevision: staleProposal.revision, appStartCommand: 'make up' },
-  });
-  expect(staleApply.status()).toBe(409);
-  const projectRead = await request.get(`${daemonUrl}/projects`, { headers: auth });
-  expect(
-    ProjectSettings.parse(await projectRead.json()).find((project) => project.id === projectId)
-      ?.appStartCommand,
-  ).toBe('make my-other-start');
-  // The project event refreshes the proposal while keeping the builder's still-applicable tick.
-  expect((await refreshedProposal).ok()).toBe(true);
-  await expect(
-    page.getByRole('dialog', { name: 'Pages in workbench-from-another-client' }),
-  ).toBeVisible();
-  await expect(found.getByRole('button', { name: APPLY })).toBeEnabled();
-  await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).toBeChecked();
-  await found.getByRole('button', { name: 'Cancel' }).click();
-  await expect(found).toHaveCount(0);
-  await expect(findPages).toBeFocused();
-  await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
-  await page.getByRole('checkbox', { name: 'People', exact: true }).check();
-  const login = (command: string | null) =>
-    request.patch(`${daemonUrl}/projects/${projectId}`, {
-      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
-      data: { devLoginCommand: command },
+  test('opens a pass on two pages', async ({ page, request }) => {
+    projectId = await createProject(
+      request,
+      'workbench',
+      [
+        { name: 'repo', globs: ['**'], catchAll: true },
+        { name: 'server', globs: ['server/**'] },
+      ],
+      APP,
+    );
+    // An open task names the server area, so its split is offered as a row and retags the task.
+    const serverTask = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+      headers: auth,
+      data: { title: 'Server work', acceptanceCriteria: ['it is done'], areas: ['server'] },
     });
-  // The pass's pages each run their own Build cell until the builder picks; the pick goes with Start Pass.
-  const choice = page.locator('[data-start-bar]').getByRole('button', { name: 'Model and effort' });
-  await expect(choice).toHaveText("Each Task's Model");
-  await choice.click();
-  await page
-    .getByRole('menuitemradio', { name: /^Claude (Opus|Sonnet)/ })
-    .first()
-    .click();
-  await choice.click();
-  await page.getByRole('menuitem', { name: /^Effort/ }).hover();
-  await page.getByRole('menuitemradio', { name: 'High', exact: true }).click();
-  await expect(choice).toHaveText(/^Claude .+ High$/);
-  const opening = page.waitForRequest(
-    (sent) => sent.method() === 'POST' && /\/projects\/[^/]+\/passes$/.test(sent.url()),
-  );
-  await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
-  expect((await opening).postDataJSON()).toMatchObject({
-    model: expect.stringMatching(/^claude-/),
-    effort: 'high',
-  });
-  // The start page shows the copy's progress, and the workspace opens at once: the pass opens for page edits and
-  // its pictures wait.
-  const copyCard = page.getByRole('region', { name: "The pass's copy" });
-  await expect(copyCard).toBeVisible();
-  await expect(row(page, 'Settings')).toContainText('Waiting for your note');
-  await expect(copyCard).toHaveCount(0);
-  const waitLine = page.getByText(/^Pictures wait for 10db\.json/);
-  await expect(waitLine).toBeVisible();
-  // A page takes an edit meanwhile.
-  await row(page, 'Settings')
-    .getByRole('button', { name: /^Settings/ })
-    .click();
-  await expect(
-    page
-      .getByRole('region', { name: 'Settings' })
-      .getByRole('textbox', { name: 'Message to Settings' }),
-  ).toBeEnabled();
-  // The run's proof comes in (the dev login exits 2): the pass picks its app up, the wait goes, and the app's
-  // check says why its pictures are blocked.
-  // Seeding writes directly to SQLite, outside the daemon's event bus. Make the real project
-  // edit afterwards so the waiting pass sees the new proof on the resulting ProjectChanged.
-  await seedProof(request, projectId);
-  expect((await login('exit 2')).ok()).toBe(true);
-  await expect(waitLine).toHaveCount(0);
-  const blocked = page.getByText('Pictures blocked: The dev login command failed (exit 2)');
-  await expect(blocked).toBeVisible();
-  // The copy's clock is the daemon's, so a reopened Workbench keeps it.
-  const liveCopy = async () =>
-    z
-      .array(
-        z.object({
-          pass: z.object({
-            copy: z.object({
-              phaseAt: z.string().nullable(),
-              verdict: z.object({ failed: z.string().nullable() }).nullable(),
+    expect(serverTask.ok()).toBe(true);
+    const patched = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+      // Allow localhost is on, as the builder turns it on at the start page: a pass's copy waits for it.
+      data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}`, sandboxLoopback: true },
+    });
+    expect(patched.ok()).toBe(true);
+
+    await prepareWorkbenchPage(page, projectId);
+
+    // No page area yet: the setup, narrow and wide, dark. Billing is left out; Apply makes the pages.
+    await page.setViewportSize({ width: 480, height: 900 });
+    await page.goto('/workbench');
+    await expect(
+      page.getByRole('heading', { name: 'Set up workbench for the UI Workbench' }),
+    ).toBeVisible();
+    const billing = page.getByRole('checkbox', { name: 'Billing', exact: true });
+    await expect(billing).toBeChecked();
+    if (SHOTS !== undefined) {
+      const requirements = page.getByRole('region', { name: 'Preview and sharing' });
+      await requirements.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(SHOTS, 'e2e-workbench-setup-prerequisites.png') });
+    }
+    await billing.uncheck();
+    await expect(
+      page.getByRole('checkbox', { name: 'Split server into 4 areas, one per package' }),
+    ).toBeChecked();
+    await page.getByRole('button', { name: APPLY }).click();
+    // The project's run proved a file but changed more than it: the app isn't worked out until the commit, and the
+    // start page shows its pages, which wait behind setup until a proof lands.
+    await seedProof(request, projectId, ['10db.json', 'server/start.sh']);
+
+    // The start page's list of pages, narrow and dark, then wide.
+    await page.setViewportSize({ width: 480, height: 900 });
+    await expect(page.getByRole('checkbox', { name: 'Settings', exact: true })).toBeVisible();
+    // The project has an app address and no command that starts or signs in to it: its health line says
+    // nothing has been checked, and has no failure to show.
+    await expect(page.locator('[data-app-preview-health="unchecked"]')).toContainText(
+      'No command starts or signs in to the app',
+    );
+    // The one Apply split the server area and gave its open task every part, so it lost no file.
+    const tasks = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
+      headers: auth,
+      maxRetries: 2,
+    });
+    expect(
+      TaskAreas.parse(await tasks.json()).find((task) => task.title === 'Server work')?.areas,
+    ).toEqual(['server-shared', 'auth', 'orders', 'search']);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(page.getByRole('link', { name: 'Open Remote Access' })).toBeVisible();
+    // The longest settings link must remain clickable next to the model picker.
+    await page.getByRole('link', { name: 'Set Changed-Files Check' }).click({ trial: true });
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-start.png') });
+    // Scan for Pages reads the repository again and shows what it found before anything is saved: Billing,
+    // left out above, is offered unticked.
+    const findPages = page.getByRole('button', { name: 'Scan for Pages', exact: true });
+    const setupProposal = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && response.url().endsWith('/workbench-setup'),
+    );
+    await findPages.click();
+    const found = page.getByRole('dialog', { name: 'Pages in workbench' });
+    await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).not.toBeChecked();
+    await found.getByRole('checkbox', { name: 'Billing', exact: true }).check();
+    const staleProposal = WorkbenchSetupDto.parse(await (await setupProposal).json());
+    const refreshedProposal = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && response.url().endsWith('/workbench-setup'),
+    );
+    const changedElsewhere = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+      data: { name: 'workbench-from-another-client', appStartCommand: 'make my-other-start' },
+    });
+    expect(changedElsewhere.ok()).toBe(true);
+    const staleApply = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+      data: { workbenchRevision: staleProposal.revision, appStartCommand: 'make up' },
+    });
+    expect(staleApply.status()).toBe(409);
+    const projectRead = await request.get(`${daemonUrl}/projects`, { headers: auth });
+    expect(
+      ProjectSettings.parse(await projectRead.json()).find((project) => project.id === projectId)
+        ?.appStartCommand,
+    ).toBe('make my-other-start');
+    // The project event refreshes the proposal while keeping the builder's still-applicable tick.
+    expect((await refreshedProposal).ok()).toBe(true);
+    await expect(
+      page.getByRole('dialog', { name: 'Pages in workbench-from-another-client' }),
+    ).toBeVisible();
+    await expect(found.getByRole('button', { name: APPLY })).toBeEnabled();
+    await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).toBeChecked();
+    await found.getByRole('button', { name: 'Cancel' }).click();
+    await expect(found).toHaveCount(0);
+    await expect(findPages).toBeFocused();
+    await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'People', exact: true }).check();
+    const login = (command: string | null) =>
+      request.patch(`${daemonUrl}/projects/${projectId}`, {
+        headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+        data: { devLoginCommand: command },
+      });
+    // The pass's pages each run their own Build cell until the builder picks; the pick goes with Start Pass.
+    const choice = page
+      .locator('[data-start-bar]')
+      .getByRole('button', { name: 'Model and effort' });
+    await expect(choice).toHaveText("Each Task's Model");
+    await choice.click();
+    await page
+      .getByRole('menuitemradio', { name: /^Claude (Opus|Sonnet)/ })
+      .first()
+      .click();
+    await choice.click();
+    await page.getByRole('menuitem', { name: /^Effort/ }).hover();
+    await page.getByRole('menuitemradio', { name: 'High', exact: true }).click();
+    await expect(choice).toHaveText(/^Claude .+ High$/);
+    const opening = page.waitForRequest(
+      (sent) => sent.method() === 'POST' && /\/projects\/[^/]+\/passes$/.test(sent.url()),
+    );
+    await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
+    expect((await opening).postDataJSON()).toMatchObject({
+      model: expect.stringMatching(/^claude-/),
+      effort: 'high',
+    });
+    // The start page shows the copy's progress, and the workspace opens at once: the pass opens for page edits and
+    // its pictures wait.
+    const copyCard = page.getByRole('region', { name: "The pass's copy" });
+    await expect(copyCard).toBeVisible();
+    await expect(row(page, 'Settings')).toContainText('Waiting for your note');
+    await expect(copyCard).toHaveCount(0);
+    const waitLine = page.getByText(/^Pictures wait for 10db\.json/);
+    await expect(waitLine).toBeVisible();
+    // A page takes an edit meanwhile.
+    await row(page, 'Settings')
+      .getByRole('button', { name: /^Settings/ })
+      .click();
+    await expect(
+      page
+        .getByRole('region', { name: 'Settings' })
+        .getByRole('textbox', { name: 'Message to Settings' }),
+    ).toBeEnabled();
+    // The run's proof comes in (the dev login exits 2): the pass picks its app up, the wait goes, and the app's
+    // check says why its pictures are blocked.
+    // Seeding writes directly to SQLite, outside the daemon's event bus. Make the real project
+    // edit afterwards so the waiting pass sees the new proof on the resulting ProjectChanged.
+    await seedProof(request, projectId);
+    expect((await login('exit 2')).ok()).toBe(true);
+    await expect(waitLine).toHaveCount(0);
+    const blocked = page.getByText('Pictures blocked: The dev login command failed (exit 2)');
+    await expect(blocked).toBeVisible();
+    // The copy's clock is the daemon's, so a reopened Workbench keeps it.
+    const liveCopy = async () =>
+      z
+        .array(
+          z.object({
+            pass: z.object({
+              copy: z.object({
+                phaseAt: z.string().nullable(),
+                verdict: z.object({ failed: z.string().nullable() }).nullable(),
+              }),
             }),
           }),
-        }),
-      )
-      .parse(
-        await (await request.get(`${daemonUrl}/passes?live=true`, { headers: auth })).json(),
-      )[0]?.pass.copy;
-  const opened = (await liveCopy())?.phaseAt ?? null;
-  expect(opened).not.toBeNull();
-  await page.reload();
-  await expect(blocked).toBeVisible();
-  expect((await liveCopy())?.phaseAt ?? null).toBe(opened);
-  // Fixing the login and pressing Try Again checks the app again: the pictures are no longer blocked.
-  expect((await login(null)).ok()).toBe(true);
-  await page.getByRole('button', { name: 'Try Again', exact: true }).click();
-  await expect(blocked).toHaveCount(0);
-  // Wait for a settled result. The initial invalidation also clears the old failure.
-  await expect
-    .poll(async () => {
-      const verdict = (await liveCopy())?.verdict;
-      return verdict != null && verdict.failed !== VerifyStep.SignInCommand;
-    })
-    .toBe(true);
-  await expect(page.getByText('Checking pictures…')).toHaveCount(0);
+        )
+        .parse(
+          await (await request.get(`${daemonUrl}/passes?live=true`, { headers: auth })).json(),
+        )[0]?.pass.copy;
+    const opened = (await liveCopy())?.phaseAt ?? null;
+    expect(opened).not.toBeNull();
+    await page.reload();
+    await expect(blocked).toBeVisible();
+    expect((await liveCopy())?.phaseAt ?? null).toBe(opened);
+    // Fixing the login and pressing Try Again checks the app again: the pictures are no longer blocked.
+    expect((await login(null)).ok()).toBe(true);
+    await page.getByRole('button', { name: 'Try Again', exact: true }).click();
+    await expect(blocked).toHaveCount(0);
+    // Wait for a settled result. The initial invalidation also clears the old failure.
+    await expect
+      .poll(async () => {
+        const verdict = (await liveCopy())?.verdict;
+        return verdict != null && verdict.failed !== VerifyStep.SignInCommand;
+      })
+      .toBe(true);
+    await expect(page.getByText('Checking pictures…')).toHaveCount(0);
 
-  // On the Board a page waiting on its first message is in no line: its drawer says where it runs,
-  // with no place in line and no Run Next.
-  await page.goto('/board');
-  await page
-    .getByRole('list', { name: 'In progress tasks' })
-    .getByRole('button', { name: /^Settings/ })
-    .first()
-    .click();
-  const status = page.getByRole('dialog', { name: 'Task' }).getByTestId('status-line');
-  await expect(status.getByText('In the UI Workbench', { exact: true })).toBeVisible();
-  await expect(status.getByText('runs when you write to it there')).toBeVisible();
-  await expect(status.getByText(/in line/)).toHaveCount(0);
-  await expect(status.getByRole('button', { name: 'Run Next' })).toHaveCount(0);
-  await page.goto('/workbench');
-
-  // The pages open waiting on the builder; each is sent its first message on its own page.
-  for (const area of ['Settings', 'People']) {
-    await expect(row(page, area)).toContainText('Waiting for your note');
-    await row(page, area)
-      .getByRole('button', { name: new RegExp(`^${area}`) })
+    // On the Board a page waiting on its first message is in no line: its drawer says where it runs,
+    // with no place in line and no Run Next.
+    await page.goto('/board');
+    await page
+      .getByRole('list', { name: 'In progress tasks' })
+      .getByRole('button', { name: /^Settings/ })
+      .first()
       .click();
-    const first = page
-      .getByRole('region', { name: area })
-      .getByRole('textbox', { name: `Message to ${area}` });
-    await first.fill('these feel cramped');
-    await first.press('Meta+Enter');
-  }
-
-  // People asks, so it rises to the top of the queue; it is answered on the page.
-  await expect(row(page, 'People')).toContainText('Asks a question');
-  expect((await queueOrder(page))[0]).toBe('People');
-  await row(page, 'People')
-    .getByRole('button', { name: /^People/ })
-    .click();
-  const people = page.getByRole('region', { name: 'People' });
-  await expect(people.getByText('Which spacing?', { exact: true })).toBeVisible();
-  await people.getByRole('radio', { name: /Roomy/ }).check();
-  await people.getByRole('button', { name: 'Send Answer' }).click();
-  await expect(row(page, 'People')).toContainText('Ready');
-  await expect(row(page, 'Settings')).toContainText('Ready');
-
-  // A Ready page selected.
-  await row(page, 'Settings')
-    .getByRole('button', { name: /^Settings/ })
-    .click();
-  const settings = page.getByRole('region', { name: 'Settings' });
-  await expect(settings.getByText('Tidied the settings form.')).toBeVisible();
-  // The turn's finished calls fold; opened, the Bash call is a row with its command and its output.
-  await settings.getByRole('button', { name: /^Worked/ }).click();
-  await settings.getByRole('button', { name: /git status --short/ }).click();
-  await expect(settings.getByTestId('command-output')).toHaveText(
-    'nothing to commit, working tree clean',
-  );
-  // A denied call's notice draws its fenced command as a code block, with no backticks on screen.
-  await expect(settings.locator('code', { hasText: /^git push origin main$/ })).toHaveCSS(
-    'display',
-    'block',
-  );
-  await expect(settings.getByText('```')).toHaveCount(0);
-  await resizePage(page, 1280, 900);
-  await expectAccessible(page, 'workbench, a Ready page');
-  announced.push(...(await recorded(page)).announced);
-  await page.reload();
-  await expect(settings.getByText('Tidied the settings form.')).toBeVisible();
-
-  // A message with a picture: the picture is drawn with its file name, and the page works.
-  const message = settings.getByRole('textbox', { name: 'Message to Settings' });
-  const chooser = page.waitForEvent('filechooser');
-  await settings.getByRole('button', { name: 'Add Picture' }).click();
-  await (await chooser).setFiles({ name: 'cramped.png', mimeType: 'image/png', buffer: PICTURE });
-  await expect(settings.getByRole('list', { name: 'Pictures to send' })).toContainText(
-    'cramped.png',
-  );
-  await message.fill('padding too tight');
-  await message.press('Meta+Enter');
-  await expect(settings.getByRole('img', { name: 'cramped.png' })).toBeVisible();
-  await expect(row(page, 'Settings')).toContainText('Working');
-  await expect(settings.getByRole('button', { name: 'Show Log' })).toBeVisible();
-  await expect(settings.getByText(/settings\/page\.tsx/).first()).toBeVisible();
-
-  // A word added to the working turn ends it; Ready again, with the files turn 2 changed.
-  await message.fill('the header too');
-  await message.press('Meta+Enter');
-  await expect(row(page, 'Settings')).toContainText('Ready');
-  await expect(settings.getByText('Loosened the padding.')).toBeVisible();
-  // Both turns' lists are drawn, so `.last()` is turn 2's and not turn 1's alone.
-  const turnFiles = settings.getByRole('list', { name: 'Files this turn changed' });
-  await expect(turnFiles).toHaveCount(2);
-  await expect(turnFiles.last()).toContainText('page.tsx');
-  await expect(turnFiles.last()).toContainText('src/views/settings/');
-  // ⌥-click shows the file's change in place, read from the turn's kept commit.
-  const pageFile = turnFiles.last().getByRole('button', { name: /^page\.tsx/ });
-  await pageFile.click({ modifiers: ['Alt'] });
-  await expect(pageFile).toHaveAttribute('aria-expanded', 'true');
-  await expect(turnFiles.last().getByText('Reading the change…')).toHaveCount(0);
-  await expect(turnFiles.last().getByText('No change to show.')).toHaveCount(0);
-
-  // Two turns outgrow a short window: the thread scrolls inside the page, never the window.
-  for (const width of [1280, 480]) await threadScrollsInside(page, settings, 'Settings', width);
-  await resizePage(page, 1280, 900);
-  await inConversationColumn(settings, message, 'the Workbench at 1280');
-
-  // Commit, on the page's bar: "Committing…", then green "Committed".
-  await settings.getByRole('button', { name: 'Commit', exact: true }).click();
-  await expect(row(page, 'Settings')).toContainText('Committed');
-  // A committed page's row swaps its dot for a check.
-  await expect(row(page, 'Settings').getByTestId('status-dot')).toHaveCount(0);
-  await expect(row(page, 'Settings').locator('svg.tabler-icon-check')).toHaveCount(1);
-  const seen = await recorded(page);
-  expect(seen.rowLines.some((line) => line.includes('Committing…'))).toBe(true);
-  announced.push(...seen.announced);
-  // On the Board the committed page's task is named after what changed, as a model described it.
-  const named = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: auth,
-    maxRetries: 2,
+    const status = page.getByRole('dialog', { name: 'Task' }).getByTestId('status-line');
+    await expect(status.getByText('In the UI Workbench', { exact: true })).toBeVisible();
+    await expect(status.getByText('runs when you write to it there')).toBeVisible();
+    await expect(status.getByText(/in line/)).toHaveCount(0);
+    await expect(status.getByRole('button', { name: 'Run Next' })).toHaveCount(0);
+    await page.goto('/workbench');
   });
-  expect(TaskTitles.parse(await named.json()).map((task) => task.title)).toContain(
-    'Loosen the padding on Settings',
-  );
 
-  // Open in Browser goes to the copy's own port, never the project's app address.
-  const copy = Live.parse(
-    await (await request.get(`${daemonUrl}/passes?live=true`, { headers: auth })).json(),
-  ).find((view) => view.pass.projectId === projectId)?.pass.copy;
-  const copyUrl = copy?.appUrl;
-  const copyFolder = copy?.folder;
-  expect(copyUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-  await page.evaluate(() => {
-    const opened: string[] = [];
-    Object.assign(window, { opened });
-    // The tab opens blank from the click and is pointed at the address once it is known.
-    window.open = (url) => {
-      if (String(url) !== 'about:blank') opened.push(String(url));
-      return {
-        location: {
-          set href(address: string) {
-            opened.push(address);
+  test('answers one page in place', async ({ page }) => {
+    await prepareWorkbenchPage(page, projectId);
+    await page.goto('/workbench');
+
+    // The pages open waiting on the builder; each is sent its first message on its own page.
+    for (const area of ['Settings', 'People']) {
+      await expect(row(page, area)).toContainText('Waiting for your note');
+      await row(page, area)
+        .getByRole('button', { name: new RegExp(`^${area}`) })
+        .click();
+      const first = page
+        .getByRole('region', { name: area })
+        .getByRole('textbox', { name: `Message to ${area}` });
+      await first.fill('these feel cramped');
+      await first.press('Meta+Enter');
+    }
+
+    // People asks, so it rises to the top of the queue; it is answered on the page.
+    await expect(row(page, 'People')).toContainText('Asks a question');
+    expect((await queueOrder(page))[0]).toBe('People');
+    await row(page, 'People')
+      .getByRole('button', { name: /^People/ })
+      .click();
+    const people = page.getByRole('region', { name: 'People' });
+    await expect(people.getByText('Which spacing?', { exact: true })).toBeVisible();
+    await people.getByRole('radio', { name: /Roomy/ }).check();
+    await people.getByRole('button', { name: 'Send Answer' }).click();
+    await expect(row(page, 'People')).toContainText('Ready');
+    await expect(row(page, 'Settings')).toContainText('Ready');
+
+    // A Ready page selected.
+    await row(page, 'Settings')
+      .getByRole('button', { name: /^Settings/ })
+      .click();
+    const settings = page.getByRole('region', { name: 'Settings' });
+    await expect(settings.getByText('Tidied the settings form.')).toBeVisible();
+    // The turn's finished calls fold; opened, the Bash call is a row with its command and its output.
+    await settings.getByRole('button', { name: /^Worked/ }).click();
+    await settings.getByRole('button', { name: /git status --short/ }).click();
+    await expect(settings.getByTestId('command-output')).toHaveText(
+      'nothing to commit, working tree clean',
+    );
+    // A denied call's notice draws its fenced command as a code block, with no backticks on screen.
+    await expect(settings.locator('code', { hasText: /^git push origin main$/ })).toHaveCSS(
+      'display',
+      'block',
+    );
+    await expect(settings.getByText('```')).toHaveCount(0);
+    await resizePage(page, 1280, 900);
+    await expectAccessible(page, 'workbench, a Ready page');
+    announced.push(...(await recorded(page)).announced);
+    await page.reload();
+    await expect(settings.getByText('Tidied the settings form.')).toBeVisible();
+  });
+
+  test('sends a picture to the other page', async ({ page, request }) => {
+    await prepareWorkbenchPage(page, projectId);
+    await page.goto('/workbench');
+    // A Ready page selected, as the reload kept it.
+    await row(page, 'Settings')
+      .getByRole('button', { name: /^Settings/ })
+      .click();
+    const settings = page.getByRole('region', { name: 'Settings' });
+    await expect(settings.getByText('Tidied the settings form.')).toBeVisible();
+
+    // A message with a picture: the picture is drawn with its file name, and the page works.
+    const message = settings.getByRole('textbox', { name: 'Message to Settings' });
+    const chooser = page.waitForEvent('filechooser');
+    await settings.getByRole('button', { name: 'Add Picture' }).click();
+    await (await chooser).setFiles({ name: 'cramped.png', mimeType: 'image/png', buffer: PICTURE });
+    await expect(settings.getByRole('list', { name: 'Pictures to send' })).toContainText(
+      'cramped.png',
+    );
+    await message.fill('padding too tight');
+    await message.press('Meta+Enter');
+    await expect(settings.getByRole('img', { name: 'cramped.png' })).toBeVisible();
+    await expect(row(page, 'Settings')).toContainText('Working');
+    await expect(settings.getByRole('button', { name: 'Show Log' })).toBeVisible();
+    await expect(settings.getByText(/settings\/page\.tsx/).first()).toBeVisible();
+
+    // A word added to the working turn ends it; Ready again, with the files turn 2 changed.
+    await message.fill('the header too');
+    await message.press('Meta+Enter');
+    await expect(row(page, 'Settings')).toContainText('Ready');
+    await expect(settings.getByText('Loosened the padding.')).toBeVisible();
+    // Both turns' lists are drawn, so `.last()` is turn 2's and not turn 1's alone.
+    const turnFiles = settings.getByRole('list', { name: 'Files this turn changed' });
+    await expect(turnFiles).toHaveCount(2);
+    await expect(turnFiles.last()).toContainText('page.tsx');
+    await expect(turnFiles.last()).toContainText('src/views/settings/');
+    // ⌥-click shows the file's change in place, read from the turn's kept commit.
+    const pageFile = turnFiles.last().getByRole('button', { name: /^page\.tsx/ });
+    await pageFile.click({ modifiers: ['Alt'] });
+    await expect(pageFile).toHaveAttribute('aria-expanded', 'true');
+    await expect(turnFiles.last().getByText('Reading the change…')).toHaveCount(0);
+    await expect(turnFiles.last().getByText('No change to show.')).toHaveCount(0);
+
+    // Two turns outgrow a short window: the thread scrolls inside the page, never the window.
+    for (const width of [1280, 480]) await threadScrollsInside(page, settings, 'Settings', width);
+    await resizePage(page, 1280, 900);
+    await inConversationColumn(settings, message, 'the Workbench at 1280');
+
+    // Commit, on the page's bar: "Committing…", then green "Committed".
+    await settings.getByRole('button', { name: 'Commit', exact: true }).click();
+    await expect(row(page, 'Settings')).toContainText('Committed');
+    // A committed page's row swaps its dot for a check.
+    await expect(row(page, 'Settings').getByTestId('status-dot')).toHaveCount(0);
+    await expect(row(page, 'Settings').locator('svg.tabler-icon-check')).toHaveCount(1);
+    const seen = await recorded(page);
+    expect(seen.rowLines.some((line) => line.includes('Committing…'))).toBe(true);
+    announced.push(...seen.announced);
+    // On the Board the committed page's task is named after what changed, as a model described it.
+    const named = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
+      headers: auth,
+      maxRetries: 2,
+    });
+    expect(TaskTitles.parse(await named.json()).map((task) => task.title)).toContain(
+      'Loosen the padding on Settings',
+    );
+  });
+
+  test('opens the committed page in the browser and fits the header at every width', async ({
+    page,
+    request,
+  }) => {
+    await prepareWorkbenchPage(page, projectId);
+    await page.goto('/workbench');
+    // The committed page, selected as the earlier stage left it.
+    await row(page, 'Settings')
+      .getByRole('button', { name: /^Settings/ })
+      .click();
+    await expect(row(page, 'Settings')).toContainText('Committed');
+
+    // Open in Browser goes to the copy's own port, never the project's app address.
+    const copy = Live.parse(
+      await (await request.get(`${daemonUrl}/passes?live=true`, { headers: auth })).json(),
+    ).find((view) => view.pass.projectId === projectId)?.pass.copy;
+    const copyUrl = copy?.appUrl;
+    copyFolder = copy?.folder;
+    expect(copyUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    await page.evaluate(() => {
+      const opened: string[] = [];
+      Object.assign(window, { opened });
+      // The tab opens blank from the click and is pointed at the address once it is known.
+      window.open = (url) => {
+        if (String(url) !== 'about:blank') opened.push(String(url));
+        return {
+          location: {
+            set href(address: string) {
+              opened.push(address);
+            },
           },
-        },
-        close: () => undefined,
-      } as unknown as Window;
-    };
-  });
-  await row(page, 'Settings').getByRole('button', { name: 'Open Settings in Browser' }).click();
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { opened: string[] }).opened))
-    .toEqual([`${String(copyUrl)}/settings`]);
+          close: () => undefined,
+        } as unknown as Window;
+      };
+    });
+    await row(page, 'Settings').getByRole('button', { name: 'Open Settings in Browser' }).click();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { opened: string[] }).opened))
+      .toEqual([`${String(copyUrl)}/settings`]);
 
-  // The project has no origin, so no pull request can be opened: no Open PR is drawn anywhere, and
-  // the foot of the committed page, where the builder is, says how the pass lands instead. The header
-  // fits at every width.
-  await expect(page.getByText(/Committed.* · lands with Merge to main$/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open PR' })).toHaveCount(0);
-  await panelHeadFits(page, 1280);
-  for (const width of [900, 520, 420]) await headerFits(page, width);
-  // At 900 the queue is the strip until the sheet opens, and it is drawn once in the sheet too. A page picked
-  // there with the pointer closes the sheet and takes the cursor in its composer, not on its strip row.
-  await resizePage(page, 900, 900);
-  await page.keyboard.press('Meta+Backslash');
-  await oneQueue(page, 900);
-  await expect(framePanel(page).getByRole('list', { name: 'Open pages' })).toBeVisible();
-  await row(page, 'People')
-    .getByRole('button', { name: /^People/ })
-    .click();
-  await expect(page.getByRole('textbox', { name: 'Message to People' })).toBeFocused();
-  await oneQueue(page, 900);
-  // A wide window always shows the panel: ⌘\ leaves it a column, so it can never be lost.
-  await resizePage(page, 1280, 900);
-  await expect(framePanel(page)).toHaveAttribute('data-panel', 'column');
-  await page.keyboard.press('Meta+Backslash');
-  await expect(framePanel(page)).toHaveAttribute('data-panel', 'column');
-  await panelHeadFits(page, 1280);
+    // The project has no origin, so no pull request can be opened: no Open PR is drawn anywhere, and
+    // the foot of the committed page, where the builder is, says how the pass lands instead. The header
+    // fits at every width.
+    await expect(page.getByText(/Committed.* · lands with Merge to main$/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open PR' })).toHaveCount(0);
+    await panelHeadFits(page, 1280);
+    for (const width of [900, 520, 420]) await headerFits(page, width);
+    // At 900 the queue is the strip until the sheet opens, and it is drawn once in the sheet too. A page picked
+    // there with the pointer closes the sheet and takes the cursor in its composer, not on its strip row.
+    await resizePage(page, 900, 900);
+    await page.keyboard.press('Meta+Backslash');
+    await oneQueue(page, 900);
+    await expect(framePanel(page).getByRole('list', { name: 'Open pages' })).toBeVisible();
+    await row(page, 'People')
+      .getByRole('button', { name: /^People/ })
+      .click();
+    await expect(page.getByRole('textbox', { name: 'Message to People' })).toBeFocused();
+    await oneQueue(page, 900);
+    // A wide window always shows the panel: ⌘\ leaves it a column, so it can never be lost.
+    await resizePage(page, 1280, 900);
+    await expect(framePanel(page)).toHaveAttribute('data-panel', 'column');
+    await page.keyboard.press('Meta+Backslash');
+    await expect(framePanel(page)).toHaveAttribute('data-panel', 'column');
+    await panelHeadFits(page, 1280);
 
-  // A reload keeps the queue as it was.
-  const before = await queueOrder(page);
-  await page.reload();
-  await expect(row(page, 'Settings')).toContainText('Committed');
-  expect(await queueOrder(page)).toEqual(before);
+    // A reload keeps the queue as it was.
+    const before = await queueOrder(page);
+    await page.reload();
+    await expect(row(page, 'Settings')).toContainText('Committed');
+    expect(await queueOrder(page)).toEqual(before);
 
-  // The live region said only pages becoming ready and the question.
-  const said = announced.flatMap((text) => text.split('. '));
-  expect(said).toContain('Settings is ready');
-  expect(
-    said.filter((line) => !/^(Settings|People) (is ready|asks a question)$/.test(line)),
-  ).toEqual([]);
+    // The live region said only pages becoming ready and the question.
+    const said = announced.flatMap((text) => text.split('. '));
+    expect(said).toContain('Settings is ready');
+    expect(
+      said.filter((line) => !/^(Settings|People) (is ready|asks a question)$/.test(line)),
+    ).toEqual([]);
+  });
 
-  // Discard on People's row: its changes are deleted and it leaves the queue; the pass made its task,
-  // so the task leaves the Board too.
-  const passes = await request.get(`${daemonUrl}/passes?live=true`, {
-    headers: auth,
-    maxRetries: 2,
-  });
-  const peopleTask = Live.parse(await passes.json())
-    .find((view) => view.pass.projectId === projectId)
-    ?.pages.find((p) => p.label === 'People');
-  expect(peopleTask).toBeDefined();
-  await row(page, 'People').getByRole('button', { name: 'More actions for People' }).click();
-  await page.getByRole('menuitem', { name: /^Discard Page/ }).click();
-  const discardPage = page.getByRole('dialog', { name: 'Discard Page' });
-  await discardPage.getByRole('button', { name: 'Discard Page' }).click();
-  await expect(discardPage).toHaveCount(0);
-  await expect(row(page, 'People')).toHaveCount(0);
-  const board = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: auth,
-    maxRetries: 2,
-  });
-  expect(TaskIds.parse(await board.json()).map((task) => task.id)).not.toContain(
-    peopleTask?.taskId,
-  );
+  test('signs the pass off', async ({ page, request }) => {
+    await prepareWorkbenchPage(page, projectId);
+    await page.goto('/workbench');
 
-  // With no pull request to merge, the pass menu offers Merge to main. Discard ends the pass: its
-  // confirm names the committed page, which stays. Later specs read Factory across projects, so
-  // nothing of this pass is left running.
-  await page.getByRole('button', { name: 'More actions', exact: true }).click();
-  await expect(page.getByRole('menuitem', { name: /^Merge to main/ })).toBeVisible();
-  // Open in Editor asks the daemon, whose opener (recording, in this daemon: no app is launched) is handed the
-  // copy's folder, and the menu closes.
-  await page.getByRole('menuitem', { name: /^Open in Editor/ }).click();
-  await expect(page.getByRole('menuitem', { name: /^Discard Pass/ })).toHaveCount(0);
-  const opens = (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8')).trim().split('\n');
-  expect(opens).toHaveLength(1);
-  expect(opens[0]?.split('\t')[1]).toBe(copyFolder);
-  // A turn's file opens on its own, in the same copy, at the first line the turn changed.
-  await pageFile.click();
-  await expect
-    .poll(async () =>
-      (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8')).trim().split('\n'),
-    )
-    .toHaveLength(2);
-  const fileOpen = (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8'))
-    .trim()
-    .split('\n')[1];
-  expect(fileOpen?.split('\t').slice(1)).toEqual([
-    copyFolder,
-    expect.stringMatching(/\/src\/views\/settings\/page\.tsx:\d+$/),
-  ]);
-  await page.getByRole('button', { name: 'More actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Discard Pass/ }).click();
-  const discardPass = page.getByRole('dialog', { name: 'Discard Pass' });
-  await expect(discardPass.getByText('Stays: Settings (committed).')).toBeVisible();
-  await expect(discardPass.getByText(/^Discards:/)).toHaveCount(0);
-  await discardPass.getByRole('button', { name: 'Discard Pass' }).click();
-  await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeVisible();
-  await expect
-    .poll(async () => {
-      const live = await request.get(`${daemonUrl}/passes?live=true`, {
-        headers: auth,
-        maxRetries: 2,
-      });
-      return Live.parse(await live.json()).filter((view) => view.pass.projectId === projectId);
-    })
-    .toEqual([]);
+    // Discard on People's row: its changes are deleted and it leaves the queue; the pass made its task,
+    // so the task leaves the Board too.
+    const passes = await request.get(`${daemonUrl}/passes?live=true`, {
+      headers: auth,
+      maxRetries: 2,
+    });
+    const peopleTask = Live.parse(await passes.json())
+      .find((view) => view.pass.projectId === projectId)
+      ?.pages.find((p) => p.label === 'People');
+    expect(peopleTask).toBeDefined();
+    await row(page, 'People').getByRole('button', { name: 'More actions for People' }).click();
+    await page.getByRole('menuitem', { name: /^Discard Page/ }).click();
+    const discardPage = page.getByRole('dialog', { name: 'Discard Page' });
+    await discardPage.getByRole('button', { name: 'Discard Page' }).click();
+    await expect(discardPage).toHaveCount(0);
+    await expect(row(page, 'People')).toHaveCount(0);
+    const board = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
+      headers: auth,
+      maxRetries: 2,
+    });
+    expect(TaskIds.parse(await board.json()).map((task) => task.id)).not.toContain(
+      peopleTask?.taskId,
+    );
 
-  // A second project whose app exits at once, with Allow localhost off: the start page asks for it in
-  // place, then says why the copy failed, and Try Again runs it again. No command is on screen.
-  const failingId = await createProject(
-    request,
-    'workbench-failing',
-    [
-      { name: 'repo', globs: ['**'], catchAll: true },
-      { name: 'settings', globs: ['src/views/settings/**'], role: 'page', route: '/settings' },
-    ],
-    {
-      'package.json': JSON.stringify({
-        name: 'failing-app',
-        scripts: { dev: 'node -e "process.exit(1)"' },
-      }),
-      'src/views/settings/settings-view.tsx': 'export const SettingsView = () => null;\n',
-    },
-  );
-  const failingPatch = await request.patch(`${daemonUrl}/projects/${failingId}`, {
-    headers: auth,
-    data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}` },
+    // With no pull request to merge, the pass menu offers Merge to main. Discard ends the pass: its
+    // confirm names the committed page, which stays. Later specs read Factory across projects, so
+    // nothing of this pass is left running.
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: /^Merge to main/ })).toBeVisible();
+    // Open in Editor asks the daemon, whose opener (recording, in this daemon: no app is launched) is handed the
+    // copy's folder, and the menu closes.
+    await page.getByRole('menuitem', { name: /^Open in Editor/ }).click();
+    await expect(page.getByRole('menuitem', { name: /^Discard Pass/ })).toHaveCount(0);
+    const opens = (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8')).trim().split('\n');
+    expect(opens).toHaveLength(1);
+    expect(opens[0]?.split('\t')[1]).toBe(copyFolder);
+    // A turn's file opens on its own, in the same copy, at the first line the turn changed.
+    const turnFiles = page
+      .getByRole('region', { name: 'Settings' })
+      .getByRole('list', { name: 'Files this turn changed' });
+    const pageFile = turnFiles.last().getByRole('button', { name: /^page\.tsx/ });
+    await pageFile.click();
+    await expect
+      .poll(async () =>
+        (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8')).trim().split('\n'),
+      )
+      .toHaveLength(2);
+    const fileOpen = (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8'))
+      .trim()
+      .split('\n')[1];
+    expect(fileOpen?.split('\t').slice(1)).toEqual([
+      copyFolder,
+      expect.stringMatching(/\/src\/views\/settings\/page\.tsx:\d+$/),
+    ]);
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Discard Pass/ }).click();
+    const discardPass = page.getByRole('dialog', { name: 'Discard Pass' });
+    await expect(discardPass.getByText('Stays: Settings (committed).')).toBeVisible();
+    await expect(discardPass.getByText(/^Discards:/)).toHaveCount(0);
+    await discardPass.getByRole('button', { name: 'Discard Pass' }).click();
+    await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeVisible();
+    await expect
+      .poll(async () => {
+        const live = await request.get(`${daemonUrl}/passes?live=true`, {
+          headers: auth,
+          maxRetries: 2,
+        });
+        return Live.parse(await live.json()).filter((view) => view.pass.projectId === projectId);
+      })
+      .toEqual([]);
   });
-  expect(failingPatch.ok()).toBe(true);
-  // Its app counts as worked out, so its pass starts the app and shows what went wrong.
-  await seedProof(request, failingId);
-  await page.evaluate((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, failingId);
-  await page.reload();
-  await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
-  await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
-  await expect(copyCard.getByText(/needs Allow Localhost to show its pages/)).toBeVisible();
-  await expect(copyCard.getByRole('button', { name: 'Cancel' })).toBeVisible();
-  await page.evaluate(() => {
-    const seen = { starting: false };
-    Object.assign(window, { seen });
-    new MutationObserver(() => {
-      if (document.body.textContent.includes("Starting workbench-failing's app"))
-        seen.starting = true;
-    }).observe(document, { subtree: true, childList: true, characterData: true });
-  });
-  await copyCard.getByRole('button', { name: 'Allow Localhost' }).click();
-  await expect(
-    copyCard.getByText("10db couldn't start workbench-failing's app in a copy."),
-  ).toBeVisible();
-  // What went wrong and what 10db tried are said, not just that it failed.
-  await expect(
-    copyCard.getByText("workbench-failing's app stopped before it answered"),
-  ).toBeVisible();
-  await expect(copyCard.getByText(/^Ran the .* on its own$/)).toBeVisible();
-  const tryAgain = copyCard.getByRole('button', { name: 'Try Again' });
-  await expect(tryAgain).toBeVisible();
-  await expect(copyCard.getByRole('button', { name: 'Discard' })).toBeVisible();
-  await expect(copyCard).not.toContainText('npm');
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.evaluate(() => {
-    (window as unknown as { seen: { starting: boolean } }).seen.starting = false;
-  });
-  await tryAgain.click();
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { seen: { starting: boolean } }).seen))
-    .toEqual({ starting: true });
-  await expect(tryAgain).toBeVisible();
 
-  // Discard ends it: the start page's list returns and nothing is left running.
-  await copyCard.getByRole('button', { name: 'Discard' }).click();
-  await page
-    .getByRole('dialog', { name: 'Discard Pass' })
-    .getByRole('button', { name: 'Discard Pass' })
-    .click();
-  await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeVisible();
-  await expect
-    .poll(async () => {
-      const live = await request.get(`${daemonUrl}/passes?live=true`, {
-        headers: auth,
-        maxRetries: 2,
-      });
-      return Live.parse(await live.json()).filter((view) => view.pass.projectId === failingId);
-    })
-    .toEqual([]);
+  test('shows why a pass on an app that exits at once failed', async ({ page, request }) => {
+    await prepareWorkbenchPage(page, projectId);
+    await page.goto('/workbench');
+    const copyCard = page.getByRole('region', { name: "The pass's copy" });
 
-  // Set Up Again on an app that was set up fails, since the e2e daemon runs no browser: the start page says so
-  // and a pass can still start. The repository serves a page, so its run fails and does not end with no app.
-  const againId = await createProject(
-    request,
-    'workbench-again',
-    [
-      { name: 'repo', globs: ['**'], catchAll: true },
-      { name: 'settings', globs: ['src/views/settings/**'], role: 'page', route: '/settings' },
-    ],
-    {
-      ...FIXTURE_APP_FILES,
-      'package.json': (FIXTURE_APP_FILES['package.json'] ?? '').replace('sleep 8 && ', ''),
-      'src/views/settings/settings-view.tsx': 'export const SettingsView = () => null;\n',
-    },
-  );
-  await seedProof(request, againId);
-  const again = await request.post(`${daemonUrl}/projects/${againId}/onboarding`, {
-    headers: auth,
-    data: { repair: false },
-  });
-  expect(again.ok()).toBe(true);
-  await page.evaluate((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, againId);
-  await page.reload();
-  await expect(page.getByText('App setup failed.')).toBeVisible({ timeout: 120_000 });
-  await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
-  await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeEnabled();
+    // A second project whose app exits at once, with Allow localhost off: the start page asks for it in
+    // place, then says why the copy failed, and Try Again runs it again. No command is on screen.
+    const failingId = await createProject(
+      request,
+      'workbench-failing',
+      [
+        { name: 'repo', globs: ['**'], catchAll: true },
+        { name: 'settings', globs: ['src/views/settings/**'], role: 'page', route: '/settings' },
+      ],
+      {
+        'package.json': JSON.stringify({
+          name: 'failing-app',
+          scripts: { dev: 'node -e "process.exit(1)"' },
+        }),
+        'src/views/settings/settings-view.tsx': 'export const SettingsView = () => null;\n',
+      },
+    );
+    const failingPatch = await request.patch(`${daemonUrl}/projects/${failingId}`, {
+      headers: auth,
+      data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}` },
+    });
+    expect(failingPatch.ok()).toBe(true);
+    // Its app counts as worked out, so its pass starts the app and shows what went wrong.
+    await seedProof(request, failingId);
+    await page.evaluate((id) => {
+      window.localStorage.setItem('tendb.project', JSON.stringify(id));
+    }, failingId);
+    await page.reload();
+    await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
+    await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
+    await expect(copyCard.getByText(/needs Allow Localhost to show its pages/)).toBeVisible();
+    await expect(copyCard.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await page.evaluate(() => {
+      const seen = { starting: false };
+      Object.assign(window, { seen });
+      new MutationObserver(() => {
+        if (document.body.textContent.includes("Starting workbench-failing's app"))
+          seen.starting = true;
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    await copyCard.getByRole('button', { name: 'Allow Localhost' }).click();
+    await expect(
+      copyCard.getByText("10db couldn't start workbench-failing's app in a copy."),
+    ).toBeVisible();
+    // What went wrong and what 10db tried are said, not just that it failed.
+    await expect(
+      copyCard.getByText("workbench-failing's app stopped before it answered"),
+    ).toBeVisible();
+    await expect(copyCard.getByText(/^Ran the .* on its own$/)).toBeVisible();
+    const tryAgain = copyCard.getByRole('button', { name: 'Try Again' });
+    await expect(tryAgain).toBeVisible();
+    await expect(copyCard.getByRole('button', { name: 'Discard' })).toBeVisible();
+    await expect(copyCard).not.toContainText('npm');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(() => {
+      (window as unknown as { seen: { starting: boolean } }).seen.starting = false;
+    });
+    await tryAgain.click();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { seen: { starting: boolean } }).seen))
+      .toEqual({ starting: true });
+    await expect(tryAgain).toBeVisible();
 
-  // A project whose pages were saved with no labels: when names are all the setup would change, it
-  // says so, offers the rename as one ticked choice, and saves it.
-  const relabelId = await createProject(
-    request,
-    'workbench-relabel',
-    [{ name: 'repo', globs: ['**'], catchAll: true }],
-    {
-      'package.json': JSON.stringify({ name: 'relabel-app' }),
-      'src/router.tsx': [
-        "import { createRoute } from '@tanstack/react-router';",
-        "import { MySettingsView } from './views/my-settings/my-settings-view';",
-        "const mine = createRoute({ path: '/my-settings', component: MySettingsView });",
-        '',
-      ].join('\n'),
-      'src/views/my-settings/my-settings-view.tsx': 'export const MySettingsView = () => null;\n',
-    },
-  );
-  const proposal = await request.post(`${daemonUrl}/projects/${relabelId}/workbench-setup`, {
-    headers: auth,
+    // Discard ends it: the start page's list returns and nothing is left running.
+    await copyCard.getByRole('button', { name: 'Discard' }).click();
+    await page
+      .getByRole('dialog', { name: 'Discard Pass' })
+      .getByRole('button', { name: 'Discard Pass' })
+      .click();
+    await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeVisible();
+    await expect
+      .poll(async () => {
+        const live = await request.get(`${daemonUrl}/passes?live=true`, {
+          headers: auth,
+          maxRetries: 2,
+        });
+        return Live.parse(await live.json()).filter((view) => view.pass.projectId === failingId);
+      })
+      .toEqual([]);
   });
-  expect(proposal.ok()).toBe(true);
-  const unnamed = await request.patch(`${daemonUrl}/projects/${relabelId}`, {
-    headers: auth,
-    data: {
-      areas: WorkbenchSetupDto.parse(await proposal.json()).areas.proposed.map((area) => ({
-        ...area,
-        label: undefined,
-      })),
-    },
+
+  test('sets up an app again and renames pages saved with no labels', async ({ page, request }) => {
+    await prepareWorkbenchPage(page, projectId);
+    await page.goto('/workbench');
+
+    // Set Up Again on an app that was set up fails, since the e2e daemon runs no browser: the start page says so
+    // and a pass can still start. The repository serves a page, so its run fails and does not end with no app.
+    const againId = await createProject(
+      request,
+      'workbench-again',
+      [
+        { name: 'repo', globs: ['**'], catchAll: true },
+        { name: 'settings', globs: ['src/views/settings/**'], role: 'page', route: '/settings' },
+      ],
+      {
+        ...FIXTURE_APP_FILES,
+        'package.json': (FIXTURE_APP_FILES['package.json'] ?? '').replace('sleep 8 && ', ''),
+        'src/views/settings/settings-view.tsx': 'export const SettingsView = () => null;\n',
+      },
+    );
+    await seedProof(request, againId);
+    const again = await request.post(`${daemonUrl}/projects/${againId}/onboarding`, {
+      headers: auth,
+      data: { repair: false },
+    });
+    expect(again.ok()).toBe(true);
+    await page.evaluate((id) => {
+      window.localStorage.setItem('tendb.project', JSON.stringify(id));
+    }, againId);
+    await page.reload();
+    await expect(page.getByText('App setup failed.')).toBeVisible({ timeout: 120_000 });
+    await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
+    await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeEnabled();
+
+    // A project whose pages were saved with no labels: when names are all the setup would change, it
+    // says so, offers the rename as one ticked choice, and saves it.
+    const relabelId = await createProject(
+      request,
+      'workbench-relabel',
+      [{ name: 'repo', globs: ['**'], catchAll: true }],
+      {
+        'package.json': JSON.stringify({ name: 'relabel-app' }),
+        'src/router.tsx': [
+          "import { createRoute } from '@tanstack/react-router';",
+          "import { MySettingsView } from './views/my-settings/my-settings-view';",
+          "const mine = createRoute({ path: '/my-settings', component: MySettingsView });",
+          '',
+        ].join('\n'),
+        'src/views/my-settings/my-settings-view.tsx': 'export const MySettingsView = () => null;\n',
+      },
+    );
+    const proposal = await request.post(`${daemonUrl}/projects/${relabelId}/workbench-setup`, {
+      headers: auth,
+    });
+    expect(proposal.ok()).toBe(true);
+    const unnamed = await request.patch(`${daemonUrl}/projects/${relabelId}`, {
+      headers: auth,
+      data: {
+        areas: WorkbenchSetupDto.parse(await proposal.json()).areas.proposed.map((area) => ({
+          ...area,
+          label: undefined,
+        })),
+      },
+    });
+    expect(unnamed.ok()).toBe(true);
+    await page.evaluate((id) => {
+      window.localStorage.setItem('tendb.project', JSON.stringify(id));
+    }, relabelId);
+    await page.goto('/settings/areas');
+    await page.getByRole('button', { name: 'More ways to add areas' }).click();
+    await page.getByRole('menuitem', { name: /^Suggest from the Repository/ }).click();
+    const relabel = page.getByRole('dialog', { name: 'Pages in workbench-relabel' });
+    await expect(relabel.getByText(/^No new pages\./)).toBeVisible();
+    await expect(relabel.getByRole('checkbox', { name: 'Rename 1 page' })).toBeChecked();
+    await relabel.getByRole('button', { name: 'Rename 1 Page', exact: true }).click();
+    await expect(relabel).toHaveCount(0);
+    const projects = await request.get(`${daemonUrl}/projects`, { headers: auth, maxRetries: 2 });
+    expect(
+      Labelled.parse(await projects.json())
+        .find((project) => project.id === relabelId)
+        ?.areas.find((area) => area.name === 'my-settings')?.label,
+    ).toBe('My Settings');
   });
-  expect(unnamed.ok()).toBe(true);
-  await page.evaluate((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, relabelId);
-  await page.goto('/settings/areas');
-  await page.getByRole('button', { name: 'More ways to add areas' }).click();
-  await page.getByRole('menuitem', { name: /^Suggest from the Repository/ }).click();
-  const relabel = page.getByRole('dialog', { name: 'Pages in workbench-relabel' });
-  await expect(relabel.getByText(/^No new pages\./)).toBeVisible();
-  await expect(relabel.getByRole('checkbox', { name: 'Rename 1 page' })).toBeChecked();
-  await relabel.getByRole('button', { name: 'Rename 1 Page', exact: true }).click();
-  await expect(relabel).toHaveCount(0);
-  const projects = await request.get(`${daemonUrl}/projects`, { headers: auth, maxRetries: 2 });
-  expect(
-    Labelled.parse(await projects.json())
-      .find((project) => project.id === relabelId)
-      ?.areas.find((area) => area.name === 'my-settings')?.label,
-  ).toBe('My Settings');
 });
 
 // Pick on Page spec §4, §5: in the desktop app a page's Preview hands its picks to the page's draft.

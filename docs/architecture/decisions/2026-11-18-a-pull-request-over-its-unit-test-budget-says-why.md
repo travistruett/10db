@@ -4,6 +4,7 @@
 - **Amends:** `decisions/2026-11-18-tests-cover-core-behavior-and-escaped-bugs.md` (it turned down a CI cap on
   test count), `decisions/2026-11-17-pr-title-lint-runs-in-its-own-workflow.md` (its one job now checks the
   budget too)
+- **Amended by:** `decisions/2026-11-25-a-pull-request-over-its-test-budget-says-why-from-its-value-cards.md`, for who writes the line
 
 ## Decision
 

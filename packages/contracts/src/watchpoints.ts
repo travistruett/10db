@@ -507,7 +507,10 @@ export function hasChangeClassifier(w: Pick<Watchpoint, 'key' | 'starter' | 'glo
   const named = ['migrations', 'contracts'];
   if (named.includes(w.starter ?? w.key)) return true;
   return (
-    w.globs.length > 0 && w.globs.every((g) => g.endsWith('.sql') || /\/contracts\/.*\.ts$/.test(g))
+    w.globs.length > 0 &&
+    w.globs.every(
+      (g) => g.endsWith('.sql') || (g.endsWith('.ts') && g.slice(0, -3).includes('/contracts/')),
+    )
   );
 }
 

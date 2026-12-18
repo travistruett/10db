@@ -1,6 +1,8 @@
 # A Commit Directly project may use separate copies, one at a time in the pilot
 
 - **Date:** 2026-11-24
+- **Amended by:** `decisions/2026-12-02-a-commit-directly-project-runs-copies-up-to-its-task-cap.md`, for one copy at a time
+- **Amended by:** `decisions/2026-12-02-a-commit-directly-project-may-default-to-separate-copies.md`, for the teardown command and the default mode
 
 ## Decision
 

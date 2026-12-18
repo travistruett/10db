@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-10
 - **Amends:** `decisions/2026-10-29-shared-checkout-switch-back.md`
+- **Superseded by:** `decisions/2026-11-29-a-pass-runs-in-its-own-copy.md`
 
 ## Decision
 

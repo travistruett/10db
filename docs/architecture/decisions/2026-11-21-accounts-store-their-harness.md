@@ -1,6 +1,7 @@
 # An account stores the harness that runs it, and the Gateway kind is removed
 
 - **Date:** 2026-11-21
+- **Amended by:** `decisions/2026-12-07-a-project-chooses-the-harness-for-each-account-it-runs-on.md`, for where the harness is stored
 
 ## Decision
 

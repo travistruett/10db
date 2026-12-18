@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-09
 - **Amends:** `decisions/2026-11-08-a-handoff-that-names-work-left-stands.md`
+- **Amended by:** `decisions/2026-11-29-a-pass-runs-in-its-own-copy.md`, for Your folder no longer holding a message
 
 ## Decision
 

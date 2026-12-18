@@ -1,6 +1,9 @@
 # The Linear reporter is 10db's own errand with its own guard
 
 - **Date:** 2026-11-22
+- **Amended by:** `decisions/2026-11-25-the-daemon-authors-the-reporters-linear-comment.md`, for the reporter's allow-list
+- **Amended by:** `decisions/2026-11-26-the-agent-asks-linear-for-the-upload-address-and-the-daemon-sends-the-picture.md`, for the reporter's allow-list
+- **Amended by:** `decisions/2026-11-29-a-linked-issue-moves-by-the-projects-status-convention.md`, for the reporter's allow-list
 
 ## Decision
 

@@ -4,6 +4,7 @@
 - **Amends:** `decisions/2026-11-11-start-pass-picks-pages-in-one-searchable-multi-select.md`,
   `decisions/2026-11-11-a-label-never-carries-its-count.md`,
   `decisions/2026-11-08-knowledge-is-two-tabs-with-shelves.md`
+- **Amended by:** `decisions/2026-11-17-the-window-is-two-columns-a-sidebar-and-the-content.md`, for the shared page header
 
 ## Decision
 

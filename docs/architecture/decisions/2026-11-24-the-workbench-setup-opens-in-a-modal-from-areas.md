@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-24
 - **Amends:** `2026-11-23-the-workbench-setup-is-reached-from-pages-and-pictures.md`
+- **Amended by:** `decisions/2026-11-24-suggestions-open-from-add-areas-menu-and-drop-the-branch-note.md`, for where Review Suggestions opens from
 
 ## Decision
 
