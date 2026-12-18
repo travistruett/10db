@@ -124,7 +124,9 @@ export async function withRunFailures(
  * be read, fixing stops: one write sets `ci_stopped` on the root with its card or its pending notice
  * (`stopCiFixing`). Any other failure of gh is thrown, for the watch to treat as gh being down. Fixes
  * made before the builder's Spend More Attempts don't count, and a Change the Task note leads the
- * next fix task's description.
+ * next fix task's description. A fix of this head that changed nothing first brings the base into the
+ * branch when it lacks it (`bringBase`), and waits for the head that comes of it: only if the checks
+ * still fail there does fixing stop, its card saying the base was merged in.
  *
  * A check another pull request has a fix for, for the same cause (`sharedLeads`), is left to it: the
  * wait is recorded and no fix here names the check. A fix made records its own causes the same way.
@@ -142,6 +144,14 @@ export async function startCiFix(input: {
   readonly waiting: ReadonlySet<string>;
   /** False for a pull request that fixes its failures itself, whoever else fails the same way. */
   readonly shares: boolean;
+  /**
+   * Asks for the base to be merged into the pull request's branch, so its checks run on a fresh merge.
+   * Resolves whether it was asked: false when the branch already holds the base, or 10db may not push
+   * to it. Left out where the watch cannot push.
+   */
+  readonly bringBase?: (root: BatchDto, signal: AbortSignal) => Promise<boolean>;
+  /** Whether a merge of the base into the branch is being made. */
+  readonly bringingBase?: boolean;
 }): Promise<boolean> {
   const { ctx, required, head, signal, onWork, now, waiting, shares } = input;
   const db = ctx.state.db;
@@ -158,16 +168,35 @@ export async function startCiFix(input: {
       (fix) => resolveStanding(reader, fix) === ResolveStanding.Running || fix.ciFixHead === head,
     );
   if (resolving(db, root)) return false;
-  const action = ciFailureAction(
+  const first = readCiOutOfMoves(db, root.id);
+  // The merge asked for at this head is still being made: its result is what the checks run on next.
+  if (input.bringingBase === true && first.baseBroughtFrom === head) return false;
+  let action = ciFailureAction(
     root,
     required,
     ciFixesOf(db, root),
     head,
-    readCiOutOfMoves(db, root.id).ignoreFixesBefore,
+    first.ignoreFixesBefore,
+    first.baseBroughtFrom,
   );
+  // A fix that changed nothing may have run on a merge the base has since moved past, and a rerun
+  // of the same checks keeps that merge: a new commit on the branch is what makes GitHub test again.
+  if (action.kind === 'bring_base') {
+    const asked = input.bringBase !== undefined && (await input.bringBase(root, signal));
+    if (signal.aborted) return false;
+    if (asked) {
+      ctx.state.write((w) => {
+        patchCiOutOfMoves(w, root.id, { baseBroughtFrom: head });
+      });
+      return false;
+    }
+    action = { kind: 'stop', reason: CiStopped.NoChange };
+  }
   if (action.kind === 'stop') {
+    const stop = action;
     ctx.state.write((w) => {
-      stopCiFixing(w, root.id, action.reason);
+      if (stop.baseBrought === true) patchCiOutOfMoves(w, root.id, { baseBrought: true });
+      stopCiFixing(w, root.id, stop.reason);
     });
     return false;
   }
@@ -284,8 +313,14 @@ export async function startCiFix(input: {
     const stored = readCiOutOfMoves(w.tx, current.id);
     if (
       resolving(w.tx, current) ||
-      ciFailureAction(current, required, ciFixesOf(w.tx, current), head, stored.ignoreFixesBefore)
-        .kind !== 'fix'
+      ciFailureAction(
+        current,
+        required,
+        ciFixesOf(w.tx, current),
+        head,
+        stored.ignoreFixesBefore,
+        stored.baseBroughtFrom,
+      ).kind !== 'fix'
     )
       return null;
     const project = getProject(w.tx, current.projectId);
