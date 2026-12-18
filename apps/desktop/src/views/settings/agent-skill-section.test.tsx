@@ -27,7 +27,13 @@ describe('AgentSkillSection', () => {
                 target: null,
                 parentLink: '/Users/me/dotfiles/claude-skills',
               },
-              { tool: 'codex', path: CODEX_LINK, state: 'linked', target: null, parentLink: null },
+              {
+                tool: 'codex',
+                path: CODEX_LINK,
+                state: 'points_elsewhere',
+                target: '/Users/me/own-skill',
+                parentLink: '/Users/me/dotfiles/agent-skills',
+              },
             ],
             error: null,
           }),
@@ -43,6 +49,12 @@ describe('AgentSkillSection', () => {
     expect(
       screen.getByText(
         '10db wrote this link through /Users/me/.claude/skills, a link to /Users/me/dotfiles/claude-skills.',
+      ),
+    ).toBeTruthy();
+    // A link 10db left alone is the builder's own, so its note never says 10db wrote it.
+    expect(
+      screen.getByText(
+        'Points at /Users/me/own-skill; left as it is. /Users/me/.agents/skills is a link to /Users/me/dotfiles/agent-skills.',
       ),
     ).toBeTruthy();
   });

@@ -59,13 +59,18 @@ function leftAloneNote(link: Link): string | null {
   }
 }
 
+/** Where a link's folder really leads, when it is a symlink; only a Linked link is said to be 10db's. */
+function parentNote(link: Link): string | null {
+  if (link.parentLink === null) return null;
+  const folder = link.path.slice(0, link.path.lastIndexOf('/'));
+  return link.state === AgentSkillLinkState.Linked
+    ? `10db wrote this link through ${folder}, a link to ${link.parentLink}.`
+    : `${folder} is a link to ${link.parentLink}.`;
+}
+
 /** The note under a link: why it was left alone, then where the folder it sits in really leads. */
 function linkNote(link: Link): string | null {
-  const through =
-    link.parentLink === null
-      ? null
-      : `10db wrote this link through ${link.path.slice(0, link.path.lastIndexOf('/'))}, a link to ${link.parentLink}.`;
-  const parts = [leftAloneNote(link), through].filter((part) => part !== null);
+  const parts = [leftAloneNote(link), parentNote(link)].filter((part) => part !== null);
   return parts.length === 0 ? null : parts.join(' ');
 }
 

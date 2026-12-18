@@ -5,6 +5,7 @@ import { runCommand, type CommandDeps } from './index';
 const PROJECT = mintId('Project');
 const TASK = mintId('Task');
 const BATCH = mintId('Batch');
+const RUN = mintId('Workstream');
 
 const project = {
   id: PROJECT,
@@ -96,6 +97,7 @@ describe('an action whose answer is unreadable', () => {
   it.each([
     { argv: ['start', TASK], sent: `Sent: start ${TASK}.`, check: 'run context' },
     { argv: ['join', TASK, BATCH], sent: `Sent: join ${TASK} to ${BATCH}.`, check: 'run context' },
+    { argv: ['retry', RUN], sent: `Sent: retry ${RUN}.`, check: `run workstream ${RUN}` },
   ])('$argv.0 says it was sent and how to check', async ({ argv, sent, check }) => {
     const s = skillWith(
       { [`/tasks/${TASK}`]: { id: TASK, projectId: PROJECT, title: 'A task' } },

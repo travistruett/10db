@@ -68,11 +68,13 @@ import {
   workstreamsCommand,
 } from './runs-commands';
 import { reportCommand } from './report-command';
+import { send, sentUnread } from './sent-action';
 import {
   authoringPromptWarnings,
   deferredCriterionWarnings,
   draftProblems,
   patchProblems,
+  stringsOf,
   withKindObjects,
 } from './task-checks';
 import { tasksCommand } from './tasks-command';
@@ -123,34 +125,10 @@ async function call<S extends z.ZodType>(
   return parsed.data;
 }
 
-/**
- * An action's request: its answer parsed, or undefined when the app answered in a shape this skill doesn't
- * read. The action has happened by then, so that is not an error: the caller says what was sent. A refusal
- * (an HTTP error) still throws.
- */
-async function send<S extends z.ZodType>(
-  deps: CommandDeps,
-  method: string,
-  path: string,
-  schema: S,
-  body?: unknown,
-): Promise<z.output<S> | undefined> {
-  const parsed = schema.safeParse(await deps.api(method, path, body));
-  return parsed.success ? parsed.data : undefined;
-}
-
 const CHECK_CONTEXT = 'run context (or look at the Board and Inbox)';
 const CHECK_INBOX = 'run inbox (or look at the Inbox)';
 const CHECK_BOARD = 'look at the Board';
 const CHECK_KNOWLEDGE = 'run knowledge';
-
-/** What an action prints when it went through and the answer can't say more; never advice to send it again. */
-function sentUnread(deps: CommandDeps, what: string, check: string): Promise<void> {
-  deps.out(
-    `Sent: ${what}. 10db answered in a shape this skill doesn't read; check before retrying: ${check}.`,
-  );
-  return Promise.resolve();
-}
 
 const projectsOf = (deps: CommandDeps) => get(deps, '/projects', z.array(ProjectView));
 /**
@@ -162,9 +140,7 @@ const tasksOf = (deps: CommandDeps, projectId: string, reach?: ListReach) =>
 
 /** The task IDs a draft's `dependsOn` names, as far as they are task IDs. */
 function dependsOnOf(draft: unknown): TaskId[] {
-  const named = z.object({ dependsOn: z.array(z.string()) }).safeParse(draft);
-  if (!named.success) return [];
-  return named.data.dependsOn.flatMap((id) => {
+  return stringsOf(draft, 'dependsOn').flatMap((id) => {
     const parsed = TaskId.safeParse(id);
     return parsed.success ? [parsed.data] : [];
   });
@@ -311,13 +287,17 @@ async function attachFiles(
   let refused = 0;
   for (const file of files) {
     try {
-      const kept = await call(
+      const kept = await send(
         deps,
         'POST',
         `/tasks/${taskId}/attachments?name=${encodeURIComponent(file.name)}`,
         AttachedView,
         new FileBody(file.path),
       );
+      if (kept === undefined) {
+        await sentUnread(deps, `attach ${file.name} to ${taskId}`, CHECK_BOARD);
+        continue;
+      }
       deps.out(`Attached ${kept.name} (${String(kept.size)} bytes): ${kept.description}`);
     } catch (e) {
       // A refused file (400, or 413 past the limit) is told and the rest still go; anything else stops.
@@ -831,7 +811,8 @@ const hazards: Command = async (args, deps) => {
     `${dryRun ? 'DRY RUN: would add' : 'Adding'} to ${p.name}'s hazards:\n${report.join('\n')}`,
   );
   if (dryRun) return;
-  const saved = await call(deps, 'PATCH', `/projects/${id}`, SavedHazards, { hazards: merged });
+  const saved = await send(deps, 'PATCH', `/projects/${id}`, SavedHazards, { hazards: merged });
+  if (saved === undefined) return sentUnread(deps, `hazards for ${p.name}`, `run hazards ${id}`);
   deps.out(`Saved. ${p.name} now has ${String(saved.hazards.length)} hazards.`);
 };
 
@@ -839,9 +820,10 @@ const hazards: Command = async (args, deps) => {
 const exportData: Command = async (args, deps) => {
   const [dir] = args;
   if (!dir) throw new TendbError(`usage: ${usageOf('export')}`);
-  const { file, leftOut } = await call(deps, 'POST', '/settings/export', ExportResultDto, {
-    dir: resolve(deps.cwd, dir),
-  });
+  const to = resolve(deps.cwd, dir);
+  const exported = await send(deps, 'POST', '/settings/export', ExportResultDto, { dir: to });
+  if (exported === undefined) return sentUnread(deps, `export to ${to}`, 'look in that folder');
+  const { file, leftOut } = exported;
   deps.out(`Exported 10db's data to ${file}`);
   deps.out(`It does not carry:\n${leftOut.map((left) => `- ${left}`).join('\n')}`);
 };
@@ -853,9 +835,11 @@ const quarantine: Command = async (args, deps) => {
   if (!id || (after !== null && !(Number.isInteger(after) && after >= 2 && after <= 20)))
     throw new TendbError(`usage: ${usageOf('quarantine')}`);
   const p = await projectById(deps, id);
-  const saved = await call(deps, 'PATCH', `/projects/${p.id}`, SavedQuarantine, {
+  const saved = await send(deps, 'PATCH', `/projects/${p.id}`, SavedQuarantine, {
     flakeQuarantineAfter: after,
   });
+  if (saved === undefined)
+    return sentUnread(deps, `quarantine for ${p.name}`, `run project ${p.id}`);
   deps.out(
     saved.flakeQuarantineAfter === null
       ? `${p.name}: no test file is set aside.`

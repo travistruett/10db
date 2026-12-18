@@ -41,7 +41,7 @@ function unknownKinds(draft: unknown, kinds: readonly KindView[]): string[] {
 }
 
 /** The strings of a draft's list field, as far as it is a list of strings; the schema reports the rest. */
-function stringsOf(draft: unknown, field: string): string[] {
+export function stringsOf(draft: unknown, field: string): string[] {
   if (typeof draft !== 'object' || draft === null || !(field in draft)) return [];
   const value: unknown = Reflect.get(draft, field);
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
