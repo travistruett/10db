@@ -442,19 +442,31 @@ describe('A copy refused a host', () => {
 
   it.each([
     {
-      what: "a step that fails before its own command runs offers none of an earlier step's hosts",
-      file: { setup: `echo ${TELEMETRY}`, app: 'exit 1' },
+      // The start is refused a host and exits 0; the sign-in step then fails on the page with no command of its own.
+      what: "a sign-in that fails before its own command runs offers none of the start's hosts",
+      file: { setup: 'true', app: `make up # ${TELEMETRY}`, signIn: undefined },
       hosts: [],
+      toLogin: true,
     },
     {
       what: 'a command refused a host it did not fail for goes to a repair, the host still offered',
       file: { setup: 'true', app: 'make up', signIn: `echo ${TELEMETRY}` },
       hosts: [TELEMETRY],
+      toLogin: false,
     },
-  ])('$what', async ({ file, hosts }) => {
+  ])('$what', async ({ file, hosts, toLogin }) => {
     seedFile(file.setup, file.app, file.signIn);
     h.git$('fetch', 'origin');
-    const { onboarding } = daemon(new FakeCamera(), null, {
+    const camera = new FakeCamera();
+    if (toLogin) {
+      // The first page sends the browser to a login route, which a project with no dev login can't pass.
+      const shoot = camera.shoot.bind(camera);
+      camera.shoot = async (input) => ({
+        ...(await shoot(input)),
+        landedUrl: `${input.appUrl}/login`,
+      });
+    }
+    const { onboarding } = daemon(camera, null, {
       repair: repairWithoutClaude(),
       refusedQuietly: [TELEMETRY],
     });
