@@ -112,8 +112,7 @@
   only when the call names one path, so no folder's card joins it or closes it, and no rule for a folder above it
   answers it (the broker keeps only rules whose pattern `isSecretOnCard`). A request for a folder on the read list
   that holds the secret is answered "already readable", its secret files staying closed. It answers at once and never waits or withdraws: the card outlives the session. Like
-  `judgeHost`'s card, an answer can wake a lane parked on another card (`deliverParkedAnswer`). The broker's cards never reuse
-  its brief (`readBrief`): the broker's call waits on its card.
+  `judgeHost`'s card, an answer can wake a lane parked on another card (`deliverParkedAnswer`).
 - `repo-mcp-servers.ts` (`createRepoMcpServers`) is Settings › Trust's view of the repo's `.mcp.json` servers: `list`
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`
   writes and the card closes) or, with none open, records the same verdict itself. A hash that is no longer current is

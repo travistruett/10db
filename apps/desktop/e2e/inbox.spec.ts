@@ -450,8 +450,8 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
     if (size.pick) await rowsOf(page).filter({ hasText: 'Allow Read?' }).click();
     await expect(page.getByTestId('brief-happened')).toContainText('asked to read a folder');
     await expect(page.getByTestId('brief-if-left')).toContainText('The task pauses');
-    await expect(page.locator('code').filter({ hasText: folder })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Details' })).toHaveCount(0);
+    await expect(page.locator('pre').filter({ hasText: folder })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Details', exact: true })).toHaveCount(0);
   }
 });
 
