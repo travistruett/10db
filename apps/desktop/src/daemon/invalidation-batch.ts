@@ -16,6 +16,11 @@ function covers(wide: QueryKey, narrow: QueryKey): boolean {
 export interface InvalidationBatch {
   /** Holds these keys until the window ends. The first held key starts the window; later ones join it. */
   readonly add: (keys: readonly QueryKey[]) => void;
+  /**
+   * Holds these keys to be read again as themselves only: `['conversations', id]` leaves
+   * `['conversations', id, 'items']` alone. A held key that covers one is read again by its own call.
+   */
+  readonly addExact: (keys: readonly QueryKey[]) => void;
   /** Drops what is held and stops the window. */
   readonly cancel: () => void;
 }
@@ -30,17 +35,24 @@ export function createInvalidationBatch(
   windowMs: number = INVALIDATION_WINDOW_MS,
 ): InvalidationBatch {
   const held = new Map<string, QueryKey>();
+  const heldExact = new Map<string, QueryKey>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function flush(): void {
     timer = undefined;
     const keys = [...held.values()];
+    const exact = [...heldExact.values()];
     held.clear();
+    heldExact.clear();
     // A key another held key covers is read again by that key's invalidation; a second call would cancel and
     // restart that fetch.
     for (const key of keys) {
       if (keys.some((other) => other !== key && covers(other, key))) continue;
       void queryClient.invalidateQueries({ queryKey: key });
+    }
+    for (const key of exact) {
+      if (keys.some((other) => covers(other, key))) continue;
+      void queryClient.invalidateQueries({ queryKey: key, exact: true });
     }
   }
 
@@ -50,10 +62,16 @@ export function createInvalidationBatch(
       for (const key of keys) held.set(hashKey(key), key);
       timer ??= setTimeout(flush, windowMs);
     },
+    addExact(keys) {
+      if (keys.length === 0) return;
+      for (const key of keys) heldExact.set(hashKey(key), key);
+      timer ??= setTimeout(flush, windowMs);
+    },
     cancel() {
       clearTimeout(timer);
       timer = undefined;
       held.clear();
+      heldExact.clear();
     },
   };
 }
