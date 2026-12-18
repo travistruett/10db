@@ -6651,6 +6651,10 @@ export function createGit(opts: GitOptions = {}): Git {
       // A commit that starts with a dash would be read as an option by ls-tree.
       if (commit.startsWith('-'))
         throw new GitError(['ls-tree', commit], `${commit} names no commit`, null);
+      // Most repositories have no `.worktreeinclude`; a lookup of that one path answers them without
+      // listing every file of the commit.
+      const listed = await blobAt(repo, commit, WORKTREE_INCLUDE);
+      if (listed.kind !== 'blob' || listed.bytes > IGNORE_FILE_MAX_BYTES) return [];
       const c = await pinned(repo);
       const tree = await git(c, ['ls-tree', '-r', '-z', '--long', '--full-tree', commit, '--']);
       // The commit's `.worktreeinclude` and every ignore file in it, as regular files of a sane size.
