@@ -6,6 +6,8 @@ import {
   CANNOT_TIME_PREFIX,
   BuilderOwns,
   builderOwnsOf,
+  CriterionClass,
+  deferredProof,
   EvidenceKind,
   InboxAnswerRefused,
   type AcceptanceCriterionResult,
@@ -16,6 +18,7 @@ import {
   ownedMeasureOf,
   PullRequestState,
   TaskStatus,
+  WorkstreamFailure,
   WorkstreamState,
   type TaskId,
   type WorkstreamId,
@@ -33,6 +36,8 @@ import {
   insertEvidence,
   itemsForWorkstreamOfKind,
   landingOf,
+  latestWorkstreamOf,
+  listEvidence,
   listInPlaceDoneWorkstreamIdsSince,
   listShippedBatchIdsSince,
   listWorkstreamIdsInBatches,
@@ -46,6 +51,7 @@ import {
 import { UnprovenWhy, type OutOfMovesMoves } from '../inbox';
 import { acceptedCriteria } from './card';
 import { tryItStep } from './hands';
+import { placeCriterion } from './place';
 import { unprovenResults } from './read';
 import { ownedScopeOf } from './owned-scope';
 import { measuredCardKey, raiseUnprovenOutOfMoves, unprovenCardKey } from './unproven-card';
@@ -109,16 +115,90 @@ function openUnprovenResults(
   db: DbReader,
   workstreamId: WorkstreamId,
 ): AcceptanceCriterionResult[] {
+  const open = openResults(db, workstreamId);
+  return unprovenResults(open.results, open.reviewFollows);
+}
+
+/** The run's last read, less what the task no longer names and what the builder accepted; empty when it counts for nothing. */
+function openResults(
+  db: DbReader,
+  workstreamId: WorkstreamId,
+): { results: AcceptanceCriterionResult[]; reviewFollows: boolean } {
   const evidence = newestEvidenceOfKind(db, workstreamId, EvidenceKind.Acceptance);
-  if (evidence?.kind !== EvidenceKind.Acceptance || evidence.detail === null) return [];
+  if (evidence?.kind !== EvidenceKind.Acceptance || evidence.detail === null)
+    return { results: [], reviewFollows: false };
   const read = evidence.detail;
-  if (!read.sentBack && read.reviewFollows === null) return [];
+  if (!read.sentBack && read.reviewFollows === null) return { results: [], reviewFollows: false };
   const named = new Set(getTask(db, getWorkstreamRow(db, workstreamId).taskId).acceptanceCriteria);
   const accepted = acceptedCriteria(db, workstreamId);
-  return unprovenResults(
-    read.criteria.filter((c) => named.has(c.criterion) && !accepted.has(c.criterion)),
-    read.reviewFollows ?? false,
+  return {
+    results: read.criteria.filter((c) => named.has(c.criterion) && !accepted.has(c.criterion)),
+    reviewFollows: read.reviewFollows ?? false,
+  };
+}
+
+/** An open result and where it is settled. */
+interface Placed {
+  readonly result: AcceptanceCriterionResult;
+  readonly cls: CriterionClass;
+}
+
+/**
+ * Every result of the run's last read that is open (not met, or unclear where no Review follows) and left to no
+ * pattern or standing, each with its class: the one the read stored, else what the closed tables say, else code.
+ */
+function placedResults(db: DbReader, workstreamId: WorkstreamId): Placed[] {
+  const { results, reviewFollows } = openResults(db, workstreamId);
+  return results
+    .filter(
+      (r) =>
+        deferredProof(r.criterion) === null &&
+        r.standing === undefined &&
+        (r.verdict === AcceptanceVerdict.NotMet ||
+          (r.verdict === AcceptanceVerdict.Unclear && !reviewFollows)),
+    )
+    .map((result) => ({
+      result,
+      cls: result.class ?? placeCriterion(result.criterion) ?? CriterionClass.Code,
+    }));
+}
+
+/** The checklist step for a criterion that is the builder's to prove, or one whose proof lives outside the checkout. */
+function checklistStepOf({ result, cls }: Placed): string | null {
+  switch (cls) {
+    case CriterionClass.Builder:
+      return tryItStep(result.criterion) ?? `By hand: ${result.criterion}`;
+    case CriterionClass.Outside:
+      return result.drafted === undefined
+        ? `Outside this repository: ${result.criterion}`
+        : `${result.drafted} (${result.criterion})`;
+    case CriterionClass.Code:
+    case CriterionClass.Void:
+      return null;
+  }
+}
+
+/**
+ * Whether the run changed nothing: it failed as nothing built, or its last acceptance read (not the landing's copy of
+ * it) was made with no commits.
+ */
+function changedNothing(db: DbReader, workstreamId: WorkstreamId): boolean {
+  if (getWorkstreamRow(db, workstreamId).failureKind === WorkstreamFailure.NothingBuilt)
+    return true;
+  const last = listEvidence(db, workstreamId).findLast(
+    (e) => e.kind === EvidenceKind.Acceptance && e.detail?.atLanding !== true,
   );
+  return last !== undefined && last.commitShas.length === 0;
+}
+
+/** Whether the fix task's run is over and made no change: the chain ends there. */
+function fixEndedWithNoChange(db: DbReader, fixTaskId: TaskId): boolean {
+  const run = latestWorkstreamOf(db, fixTaskId);
+  if (run === undefined) return false;
+  const over =
+    run.state === WorkstreamState.Done ||
+    (run.state === WorkstreamState.Failed && run.failureKind === WorkstreamFailure.NothingBuilt);
+  return over && changedNothing(db, run.id);
 }
 
 /**
@@ -197,74 +277,97 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   const landing = landingOf(ctx.tx, workstreamId);
   if (landing !== null) readAtLanding(ctx, workstreamId, landing);
 
-  const steps = hasCardByFoldKey(ctx.tx, row.projectId, tryItFoldKey(workstreamId))
-    ? 0
-    : addQaChecklistSteps(ctx, {
-        projectId: row.projectId,
-        goalId: task.goalId ?? null,
-        taskId: task.id,
-        workstreamId,
-        steps: task.acceptanceCriteria.flatMap((c) => tryItStep(c) ?? []),
-      });
+  const handledByTryItCard = hasCardByFoldKey(ctx.tx, row.projectId, tryItFoldKey(workstreamId));
+  const addSteps = (texts: readonly string[]): number =>
+    handledByTryItCard
+      ? 0
+      : addQaChecklistSteps(ctx, {
+          projectId: row.projectId,
+          goalId: task.goalId ?? null,
+          taskId: task.id,
+          workstreamId,
+          steps: texts,
+        });
+  const placed = placedResults(ctx.tx, workstreamId);
+  // The builder's and the outside-the-checkout criteria are checklist steps, never a card or a task.
+  const steps = addSteps([
+    ...task.acceptanceCriteria.flatMap((c) => tryItStep(c) ?? []),
+    ...placed.flatMap((p) => checklistStepOf(p) ?? []),
+  ]);
 
-  const everyResult = openUnprovenResults(ctx.tx, workstreamId);
-  const untimed = untimedAtLanding(ctx.tx, workstreamId);
-  if (everyResult.length === 0 && untimed.length === 0) return { ...NOTHING, steps };
-  const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
-
-  // A measurement still open at landing (10db's own numbers over the bound, one it could not time, or one the lane
-  // did not prove) puts one row, listing every open check, on the project's unproven card, and files no fix task:
-  // one live thing per run. Once a fix task exists the rows are the fix path's: a cancelled fix adds its own.
-  // A card an earlier sweep raised for this run and commit alone still counts as raised.
   const scope = ownedScopeOf(ctx.tx, row.projectId);
   const owned = (criterion: string): boolean => ownedMeasureOf(criterion, scope) !== null;
-  if (
-    follow === null &&
-    (untimed.length > 0 ||
-      everyResult.some((r) => owned(r.criterion) || asksForMeasurement(r.criterion)))
-  ) {
+  const code = placed.filter((p) => p.cls === CriterionClass.Code).map((p) => p.result);
+  // 10db's own numbers over the bound, and what it could not time, are a measurement only the landing can show.
+  const ownedResults = code.filter((r) => owned(r.criterion));
+  const untimed = untimedAtLanding(ctx.tx, workstreamId);
+  // Any other measurement the lane did not record is the builder's to take: a step, not a round.
+  const measuredByHand = code.filter((r) => !owned(r.criterion) && asksForMeasurement(r.criterion));
+  const measuredSteps =
+    measuredByHand.length === 0
+      ? 0
+      : addSteps(measuredByHand.map((r) => `Take the measurement yourself: ${r.criterion}`));
+  const results = code.filter((r) => !owned(r.criterion) && !asksForMeasurement(r.criterion));
+  const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
+  const withSteps = steps + measuredSteps;
+  if (results.length === 0 && ownedResults.length === 0 && untimed.length === 0)
+    return { ...NOTHING, steps: withSteps };
+
+  // A measurement still open at landing puts one row, listing only those checks, on the project's unproven card. Once
+  // a fix task exists the rows are the fix path's: a cancelled fix adds its own. A card an earlier sweep raised for
+  // this run and commit alone still counts as raised.
+  let cards = 0;
+  if (follow === null && (untimed.length > 0 || ownedResults.length > 0)) {
     const key = measuredCardKey(workstreamId, landing?.landedSha ?? null);
-    if (hasCardByFoldKey(ctx.tx, row.projectId, key)) return { ...NOTHING, steps };
-    const added = raiseUnprovenOutOfMoves(ctx, {
-      workstreamId,
-      projectId: row.projectId,
-      taskTitle: task.title,
-      results: [...everyResult, ...untimed],
-      attempts: fixRoundOf(ctx.tx, task.id),
-      why:
-        untimed.length === 0 && everyResult.every((r) => owned(r.criterion))
-          ? UnprovenWhy.Measured
-          : UnprovenWhy.OpenAtLanding,
-    });
-    return { ...NOTHING, steps, cards: added ? 1 : 0 };
+    if (!hasCardByFoldKey(ctx.tx, row.projectId, key)) {
+      const added = raiseUnprovenOutOfMoves(ctx, {
+        workstreamId,
+        projectId: row.projectId,
+        taskTitle: task.title,
+        results: [...ownedResults, ...untimed],
+        attempts: fixRoundOf(ctx.tx, task.id),
+        why: untimed.length === 0 ? UnprovenWhy.Measured : UnprovenWhy.OpenAtLanding,
+      });
+      cards = added ? 1 : 0;
+    }
   }
-  if (everyResult.length === 0) return { ...NOTHING, steps };
+  // A cancelled fix leaves its run's owned measurements with no attempt too, so they keep that card's path.
+  if (results.length === 0 && (follow === null || ownedResults.length === 0))
+    return { ...NOTHING, steps: withSteps, cards };
+
+  const checklistTheRest = (): number =>
+    addSteps(results.map((r) => `Couldn't prove: ${r.criterion}`));
   const cancelled =
     follow !== null &&
     (follow.taskId === null || getTask(ctx.tx, follow.taskId).status === TaskStatus.Cancelled);
-  const results = everyResult;
-  const open = results.map((r) => r.criterion);
   if (follow !== null) {
+    // A fix that made no change ends the chain: what it was filed for goes to the checklist.
+    if (follow.taskId !== null && !cancelled && fixEndedWithNoChange(ctx.tx, follow.taskId))
+      return { ...NOTHING, steps: withSteps + checklistTheRest(), cards };
     if (
       !cancelled ||
       hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, follow.round))
     )
-      return { ...NOTHING, steps };
+      return { ...NOTHING, steps: withSteps, cards };
     const added = raiseUnprovenOutOfMoves(ctx, {
       workstreamId,
       projectId: row.projectId,
       taskTitle: task.title,
-      results,
+      results: [...results, ...ownedResults],
       attempts: follow.round,
       why: follow.taskId === null ? UnprovenWhy.FixMissing : UnprovenWhy.FixCancelled,
     });
-    return { ...NOTHING, steps, cards: added ? 1 : 0 };
+    return { ...NOTHING, steps: withSteps, cards: cards + (added ? 1 : 0) };
   }
+
+  // A fix run that changed nothing ends its chain here, in the run's own sweep.
+  if (sourceRunOfFixTask(ctx.tx, task.id) !== null && changedNothing(ctx.tx, workstreamId))
+    return { ...NOTHING, steps: withSteps + checklistTheRest(), cards };
 
   const round = fixRoundOf(ctx.tx, task.id);
   if (round < MAX_FIX_ROUNDS) {
     const fix = insertAcceptanceFollowUp(ctx, task.id, {
-      criteria: open,
+      criteria: results.map((r) => r.criterion),
       note: attemptNote(round + 1),
     });
     setUnprovenFollowUp(ctx, {
@@ -272,10 +375,10 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       sourceWorkstreamId: workstreamId,
       round: round + 1,
     });
-    return { ...NOTHING, steps, followUps: 1 };
+    return { ...NOTHING, steps: withSteps, followUps: 1, cards };
   }
   if (hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, round)))
-    return { ...NOTHING, steps };
+    return { ...NOTHING, steps: withSteps, cards };
   const added = raiseUnprovenOutOfMoves(ctx, {
     workstreamId,
     projectId: row.projectId,
@@ -284,7 +387,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     attempts: landedAttemptsOf(ctx.tx, task.id),
     why: UnprovenWhy.RoundsSpent,
   });
-  return { ...NOTHING, steps, cards: added ? 1 : 0 };
+  return { ...NOTHING, steps: withSteps, cards: cards + (added ? 1 : 0) };
 }
 
 /**

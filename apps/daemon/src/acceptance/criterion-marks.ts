@@ -1,5 +1,7 @@
 import {
   asksForMeasurement,
+  CriterionClass,
+  criterionClassByTable,
   CriterionPhase,
   CriterionVerifier,
   DeferredProof,
@@ -99,6 +101,23 @@ export function markByRules(criterion: string, caps: VerifierCapabilities): Crit
       CriterionVerifier.Builder,
       CriterionPhase.AfterLanding,
       `on the QA checklist: ${hands}`,
+      'rules',
+    );
+  const byTable = criterionClassByTable(criterion);
+  if (byTable === CriterionClass.Void)
+    return mark(
+      criterion,
+      CriterionVerifier.Nobody,
+      CriterionPhase.Run,
+      'void: it only names a process 10db runs itself',
+      'rules',
+    );
+  if (byTable === CriterionClass.Outside)
+    return mark(
+      criterion,
+      CriterionVerifier.Builder,
+      CriterionPhase.AfterLanding,
+      'on the QA checklist: its proof lives outside this repository',
       'rules',
     );
   return null;

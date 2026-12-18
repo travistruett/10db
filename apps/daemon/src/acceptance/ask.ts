@@ -11,6 +11,7 @@ import {
 } from '@10db/contracts';
 import type { Git } from '../git';
 import type { AssessReading, Judge, NoulQuestion } from '../judge';
+import { placeCriterion } from './place';
 import { builderOnlyOrDeferred, readAcceptance, secondQuestions, UNASKED_NO_DETAIL } from './read';
 
 type DiffSince = Awaited<ReturnType<Git['diffSince']>>;
@@ -116,10 +117,30 @@ function cappedDiff(diff: DiffSince): {
  * The extra question kinds the second call asks beside each criterion's own, each keyed by its id prefix. `desk`
  * is not asked of a criterion the pattern table already decides (`deferredProof`).
  */
-const ExtraQuestion = { Judgeable: 'judgeable', Desk: 'desk', Product: 'product' } as const;
+const ExtraQuestion = {
+  Judgeable: 'judgeable',
+  Desk: 'desk',
+  Product: 'product',
+  Repo: 'repo',
+} as const;
 type ExtraQuestion = (typeof ExtraQuestion)[keyof typeof ExtraQuestion];
 
 const extraId = (kind: ExtraQuestion, index: number): string => `${kind}_${String(index)}`;
+
+/**
+ * Whether a change to this repository could make the criterion true, asked of a criterion no table places. It does
+ * not depend on what the diff shows, so a diff that was cut never answers it.
+ */
+function repoQuestion(criterion: string): NoulQuestion {
+  return {
+    instructions: `Can a change to this repository's files, made and checked in a sandbox with no sign-in, paid call or other machine, make this true: ${criterion}?`,
+    criteria: {
+      true: "A change to this repository's files can make it true.",
+      false:
+        'Its proof lives outside this repository or needs a person, a sign-in or another machine.',
+    },
+  };
+}
 
 function extraQuestion(kind: ExtraQuestion, criterion: string): NoulQuestion | null {
   switch (kind) {
@@ -129,6 +150,10 @@ function extraQuestion(kind: ExtraQuestion, criterion: string): NoulQuestion | n
       return deferredProof(criterion) === null ? deskQuestion(criterion) : null;
     case ExtraQuestion.Product:
       return builderOnlyOrDeferred(criterion) ? null : productQuestion(criterion);
+    case ExtraQuestion.Repo:
+      return deferredProof(criterion) === null && placeCriterion(criterion) === null
+        ? repoQuestion(criterion)
+        : null;
   }
 }
 
@@ -150,6 +175,7 @@ function questionsFor(
     [ExtraQuestion.Judgeable]: new Map(),
     [ExtraQuestion.Desk]: new Map(),
     [ExtraQuestion.Product]: new Map(),
+    [ExtraQuestion.Repo]: new Map(),
   };
   const questions: Record<string, NoulQuestion> = {};
   criteria.forEach((criterion, index) => {
@@ -171,6 +197,7 @@ const SECOND_CALL_EXTRAS: readonly ExtraQuestion[] = [
   ExtraQuestion.Judgeable,
   ExtraQuestion.Desk,
   ExtraQuestion.Product,
+  ExtraQuestion.Repo,
 ];
 
 /** Each extra kind's answers keyed by criterion text. */
@@ -182,6 +209,7 @@ function extraAnswers(
     [ExtraQuestion.Judgeable]: byCriterion(extraIds[ExtraQuestion.Judgeable], probabilities).byText,
     [ExtraQuestion.Desk]: byCriterion(extraIds[ExtraQuestion.Desk], probabilities).byText,
     [ExtraQuestion.Product]: byCriterion(extraIds[ExtraQuestion.Product], probabilities).byText,
+    [ExtraQuestion.Repo]: byCriterion(extraIds[ExtraQuestion.Repo], probabilities).byText,
   };
 }
 
@@ -258,6 +286,7 @@ export async function checkAcceptance(
         judgeable: first === null ? null : extra.judgeable,
         desk: first === null ? null : extra.desk,
         product: first === null ? null : extra.product,
+        repo: first === null ? null : extra.repo,
         firstFloor: floors.first,
         secondFloor: floors.second,
         // The log records what the judge read, not what 10db makes of it.
@@ -316,6 +345,7 @@ export async function checkAcceptance(
     judgeable: extra?.judgeable ?? null,
     desk: extra?.desk ?? null,
     product: extra?.product ?? null,
+    repo: extra?.repo ?? null,
     firstFloor: floors.first,
     secondFloor: floors.second,
     measurements: { report: input.report, ownedScope: input.ownedScope },
