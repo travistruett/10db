@@ -9,8 +9,13 @@ API.
 - Validate a draft with `NewTaskInput` (areas optional) and `TaskPatch` from `@10db/contracts`, never with hand-written field checks;
   only the live checks (areas, `dependsOn`, kinds) and the skill's own rule are local. That rule: `create` refuses a
   draft with no `why`, which the form and the API leave optional, because an agent filing for the builder always says
-  why the task matters.
+  why the task matters. It also refuses a blank or multi-line acceptance criterion, which the schema only
+  requires to be non-empty. `create` reports every problem (schema, why, criteria, areas, `dependsOn`) in one
+  run, so an agent fixes the draft once.
 - Keep each command's output lines stable: the skill's instructions and builders' habits read them.
+- An action's POST has happened by the time its answer is read. `send` returns nothing when the answer's shape
+  is wrong, and the command then prints `Sent: ...` with the check to run; it never throws and never suggests
+  a retry. Reads still throw on a wrong shape.
 - `src/build.ts` bundles `main.ts` with esbuild into `tendb.mjs` beside the two skill files and a `VERSION`
   (a digest of all three). The daemon's build script calls it; the daemon itself never imports this package.
 - The builder's MCP bridge does: `src/mcp-tools.ts` runs a command as the `tendb_read` or `tendb_run` tool, in a

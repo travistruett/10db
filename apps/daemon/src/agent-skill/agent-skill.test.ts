@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentSkillLinkState } from '@10db/contracts';
@@ -57,6 +57,20 @@ describe('createAgentSkill', () => {
       AgentSkillLinkState.Linked,
     ]);
     expect(skill.shippedVersion()).toBe(VERSION);
+  });
+
+  it('names the folder a link was written through when its parent folder is itself a link', () => {
+    const dotfiles = join(root, 'dotfiles');
+    mkdirSync(join(dotfiles, 'claude-skills'), { recursive: true });
+    mkdirSync(join(home, '.claude'));
+    symlinkSync(join(dotfiles, 'claude-skills'), join(home, '.claude', 'skills'));
+    const through = realpathSync.native(join(dotfiles, 'claude-skills'));
+    const skill = make(installable());
+    expect(skill.status().links.map((l) => l.parentLink)).toEqual([through, null]);
+    skill.atStart();
+    const [claude, codex] = skill.status().links;
+    expect(claude).toMatchObject({ state: AgentSkillLinkState.Linked, parentLink: through });
+    expect(codex).toMatchObject({ state: AgentSkillLinkState.Linked, parentLink: null });
   });
 
   it('keeps the version read at start and does not install a bundle replaced since', () => {

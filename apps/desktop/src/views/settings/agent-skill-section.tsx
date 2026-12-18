@@ -47,7 +47,7 @@ function linkBadge(link: Link): { readonly label: string; readonly color: string
 }
 
 /** Why a link was left alone, when it was. */
-function linkNote(link: Link): string | null {
+function leftAloneNote(link: Link): string | null {
   switch (link.state) {
     case AgentSkillLinkState.PointsElsewhere:
       return `Points at ${link.target ?? 'somewhere else'}; left as it is.`;
@@ -57,6 +57,16 @@ function linkNote(link: Link): string | null {
     case AgentSkillLinkState.Missing:
       return null;
   }
+}
+
+/** The note under a link: why it was left alone, then where the folder it sits in really leads. */
+function linkNote(link: Link): string | null {
+  const through =
+    link.parentLink === null
+      ? null
+      : `10db wrote this link through ${link.path.slice(0, link.path.lastIndexOf('/'))}, a link to ${link.parentLink}.`;
+  const parts = [leftAloneNote(link), through].filter((part) => part !== null);
+  return parts.length === 0 ? null : parts.join(' ');
 }
 
 function installBadge(status: AgentSkillStatus): {

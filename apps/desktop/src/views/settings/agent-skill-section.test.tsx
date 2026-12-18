@@ -20,8 +20,14 @@ describe('AgentSkillSection', () => {
             installedVersion: 'abc123def456',
             installedPath: '/Users/me/.10db/skills/10db-task',
             links: [
-              { tool: 'claude_code', path: CLAUDE_LINK, state: 'linked', target: null },
-              { tool: 'codex', path: CODEX_LINK, state: 'linked', target: null },
+              {
+                tool: 'claude_code',
+                path: CLAUDE_LINK,
+                state: 'linked',
+                target: null,
+                parentLink: '/Users/me/dotfiles/claude-skills',
+              },
+              { tool: 'codex', path: CODEX_LINK, state: 'linked', target: null, parentLink: null },
             ],
             error: null,
           }),
@@ -34,5 +40,10 @@ describe('AgentSkillSection', () => {
     expect(screen.getByText('Agents in any repo can use 10db')).toBeTruthy();
     expect(screen.getByText(new RegExp(CLAUDE_LINK))).toBeTruthy();
     expect(screen.getByText(new RegExp(CODEX_LINK))).toBeTruthy();
+    expect(
+      screen.getByText(
+        '10db wrote this link through /Users/me/.claude/skills, a link to /Users/me/dotfiles/claude-skills.',
+      ),
+    ).toBeTruthy();
   });
 });

@@ -110,6 +110,16 @@ function judgeLink(
   return { state: AgentSkillLinkState.PointsElsewhere, target: found.text, dangling: false };
 }
 
+/** Where a link path's parent folder really is when that folder is itself a link; null otherwise. */
+function symlinkedParent(path: string): string | null {
+  try {
+    const parent = dirname(path);
+    return lstatSync(parent).isSymbolicLink() ? realpathSync.native(parent) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The installed copy's version and where each link stands; changes nothing. */
 export function inspectAgentSkill(home: string): {
   installedVersion: string | null;
@@ -119,7 +129,7 @@ export function inspectAgentSkill(home: string): {
     installedVersion: readSkillVersion(installedSkillDir(home)),
     links: skillLinkPaths(home).map(({ tool, path }) => {
       const { state, target } = judgeLink(path, home);
-      return { tool, path, state, target };
+      return { tool, path, state, target, parentLink: symlinkedParent(path) };
     }),
   };
 }
@@ -134,7 +144,7 @@ function linkOne(
   } catch (error) {
     const { state, target } = judgeLink(path, home);
     return {
-      link: { tool, path, state, target },
+      link: { tool, path, state, target, parentLink: symlinkedParent(path) },
       error: new AgentSkillInstallError(`${path}: ${describeError(error)}`),
     };
   }
@@ -146,9 +156,21 @@ function linkPath(home: string, tool: AgentSkillTool, path: string): AgentSkillL
     if (judged.dangling) rmSync(path);
     mkdirSync(dirname(path), { recursive: true });
     symlinkSync(installedSkillDir(home), path);
-    return { tool, path, state: AgentSkillLinkState.Linked, target: null };
+    return {
+      tool,
+      path,
+      state: AgentSkillLinkState.Linked,
+      target: null,
+      parentLink: symlinkedParent(path),
+    };
   }
-  return { tool, path, state: judged.state, target: judged.target };
+  return {
+    tool,
+    path,
+    state: judged.state,
+    target: judged.target,
+    parentLink: symlinkedParent(path),
+  };
 }
 
 const LEFTOVER_PREFIX = `.${SKILL_NAME}-`;
