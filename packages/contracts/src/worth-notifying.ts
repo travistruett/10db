@@ -8,6 +8,13 @@ import { RoutedBy, SendState } from './states';
 export const CARD_NO_PUSH = 'noPush';
 
 /**
+ * How long an ordinary builder card is held before the desktop notifies or the phone is pushed: a card answered
+ * or withdrawn in that time never interrupts anyone. A Permission card, a card raised by an open chat and a
+ * Workbench page-ready check are not held.
+ */
+export const ORDINARY_CARD_NOTIFY_HOLD_MS = 4 * 60_000;
+
+/**
  * Whether a card that just opened is worth a notification: a builder card (every one is, whatever its urgency
  * says), not one triage is still placing, and not one that went straight out to someone, since neither needs
  * the builder. The desktop's notification and the phone's push both read this, so the two cannot disagree.

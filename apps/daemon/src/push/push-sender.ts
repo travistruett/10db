@@ -3,6 +3,7 @@ import {
   EventType,
   InboxItemId,
   isPushServiceEndpoint,
+  ORDINARY_CARD_NOTIFY_HOLD_MS,
   pushPayloadOf,
   pushPayloadOfReturned,
   triagedToBuilder,
@@ -245,7 +246,9 @@ export function startPushSender(deps: {
     const subscriptions = listPushSubscriptions(deps.state.db);
     if (subscriptions.length === 0) return;
     const delay =
-      event === PendingPushEvent.Returned || item.kind === InboxKind.Permission ? 0 : 4 * 60_000;
+      event === PendingPushEvent.Returned || item.kind === InboxKind.Permission
+        ? 0
+        : ORDINARY_CARD_NOTIFY_HOLD_MS;
     const queued: PendingPush = {
       inboxItemId: id,
       event,
