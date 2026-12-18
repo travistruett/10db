@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FollowUpInput, NewTaskInput, TaskPatch } from './index';
+import { AuthoredTaskPatch, FollowUpInput, NewTaskInput } from './index';
 import {
   CriterionClass,
   criterionClassByTable,
@@ -23,7 +23,7 @@ describe('criterionClassByTable', () => {
   it.each([
     'The brainstorm-chat spec gives the count caps',
     "The research note's table is rerun",
-    'The plan says which areas to claim',
+    'The implementation plan says which areas to claim',
     'The notes in ~/Agents/notes/10db/plans/x.md list the cards',
     'The file /Users/travistruett/Agents/notes/a.md names the cap',
     'The PR names who wrote the Ampsio folder at 13:47:35Z',
@@ -41,6 +41,12 @@ describe('criterionClassByTable', () => {
     'The spec test reads the file back',
     'The daemon writes its notes under the data directory',
     'The PR names the files it changed',
+    'The daemon creates lane worktrees under ~/.10db/worktrees',
+    'The sandbox denies reads of /Users/someone/Library/Keychains',
+    'Settings lists ~/.claude/CLAUDE.md as a loaded file',
+    'The plan page lists its tasks',
+    'The plan says when it was converted',
+    'The API spec gives each route a summary',
   ])('a criterion that says what the code does stays with the judge: %s', (criterion) => {
     expect(criterionClassByTable(criterion)).toBeNull();
   });
@@ -56,7 +62,7 @@ describe('a process-only criterion is refused when a task is made or edited', ()
     };
     const refused = [
       NewTaskInput.safeParse(task),
-      TaskPatch.safeParse({ acceptanceCriteria: [process] }),
+      AuthoredTaskPatch.safeParse({ acceptanceCriteria: [process] }),
       FollowUpInput.safeParse({ title: 'x', description: 'y', acceptanceCriteria: [process] }),
     ];
     for (const parsed of refused) {

@@ -20,8 +20,10 @@ The landed sweep places each unproven criterion in one class before it files any
 The closed tables place first (`criterion-class.ts`, `hands.ts`); the judge's one extra question per criterion
 (whether a change to this repository's files can make it true) places the rest, and a criterion with no answer
 stays Code. None of Builder, Outside or Void raises a card or a task. A fix task whose run changed nothing ends its
-chain: no further round, and what is left goes to the checklist. A new task, an edit and a follow-up refuse a
-criterion that only names a process, and say why.
+chain: no further round, and what is left goes to the checklist. A new task, an agent's edit
+(the 10db-task CLI, `edit_task`), a follow-up and a proposed plan refuse a criterion that only names a process, and
+say why. The store and the API's edit route take one, since older tasks hold them: an Undo, the task drawer and
+Run These Now send or copy stored criteria.
 
 ## Why
 

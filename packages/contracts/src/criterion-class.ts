@@ -39,21 +39,25 @@ export function processOnly(criterion: string): boolean {
   return PROCESS_ONLY.some((p) => p.test(criterion));
 }
 
-const NOT_A_PLACE = String.raw`(?!\s+(?:mode|card|step|row|task|screen|view|tab|test|file\s+in\s+the\s+repo))`;
+/** A document of the builder's notes. Plain "plan" is left out, since a product can have plans, and so is an API's spec. */
+const DOCUMENT = String.raw`(?:(?<!\b(?:api|openapi|test)\s)spec|(?:implementation|design)\s+plan|research\s+note)`;
+
+/** A document's path under a home folder or a volume, dot folders aside: those hold what programs write. */
+const NOTES_PATH = String.raw`(?:~|/(?:Users|home|Volumes)/[\w.-]+)/(?!\.)(?:[\w./-]*\.(?:mdx?|txt|pdf)|(?:[\w./-]*/)?(?:notes|specs|plans|research))`;
 
 /**
- * Proof that lives outside the checkout: a spec, plan or research note that "gives", "says" or has a table to
- * rerun, a path under the home folder or another user's, or a statement about who wrote a pull request's content
- * at a time. Anchored to those wordings, so "the plan card shows the title" and "a spec test" stay code.
+ * Proof that lives outside the checkout: a spec, implementation plan or research note that "gives" or "says" the
+ * thing, or whose table is the proof; a notes file that does; or a statement about who wrote a pull request's content.
+ * A match keeps a criterion from ever being fixed, so only a document that is itself the source of the proof matches:
+ * "worktrees go under ~/.10db" and "the plan page lists its tasks" are the judge's to place.
  */
 const OUTSIDE_REPOSITORY: readonly RegExp[] = [
+  new RegExp(String.raw`\b${DOCUMENT}\s+(?:gives|says|states)\b`, 'i'),
+  new RegExp(String.raw`\b${DOCUMENT}'s\s+(?:table|numbers|figures)\b`, 'i'),
   new RegExp(
-    String.raw`\b(?:spec|plan|research\s+note)(?:'s)?\b${NOT_A_PLACE}[^.]{0,40}\b(?:gives?|says?|states?|lists?|tables?|re-?runs?|re-?run)\b`,
+    String.raw`(?:^|[\s("'\x60])${NOTES_PATH}["'\x60]?\s+(?:gives?|says?|states?|lists?|names?)\b`,
     'i',
   ),
-  /\b(?:research\s+note|spec|plan)(?:'s)?\s+(?:table|numbers|figures)\b/i,
-  /(?:^|[\s("'`])~\/[\w.-]/,
-  /(?:^|[\s("'`])\/(?:Users|home|Volumes)\/[\w.-]/,
   /\b(?:pr|pull\s+request)\s+names\s+who\s+wrote\b/i,
 ];
 
@@ -94,6 +98,6 @@ export const processOnlyIssue = {
     'A criterion only names a process',
 } as const;
 
-/** `schema`, an array of criteria, refusing one that only names a process: for create and edit inputs only. */
+/** `schema`, an array of criteria, refusing one that only names a process: for what someone writes, never for a stored task. */
 export const refuseProcessOnly = <T extends z.ZodType<string[]>>(schema: T): T =>
   schema.refine(noProcessOnlyCriteria, processOnlyIssue);
