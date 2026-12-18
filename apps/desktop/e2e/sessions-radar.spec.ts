@@ -217,6 +217,10 @@ test.describe.serial('Radar', () => {
     await page.goto('/radar');
     const box = page.getByRole('textbox', { name: 'What to research' });
     await expect(box).toBeVisible();
+    // The box checks the rail's project once the project list has loaded, and every project before then.
+    await expect(page.getByRole('button', { name: 'Project to check against' })).toContainText(
+      'sessions-radar',
+    );
     // Enter is a new line, ⌘↵ submits and the page goes to the report, which shows the run and then the report.
     await box.fill('Should the lane profile list fewer entries?');
     await box.press('Meta+Enter');
