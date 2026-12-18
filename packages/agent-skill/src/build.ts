@@ -10,7 +10,7 @@ const OWN_NAMES = ['SKILL.md', 'README.md', 'tendb.mjs', 'VERSION'] as const;
  * The skill's version: the first twelve hex digits of a SHA-256 over each file's path and bytes, taken in
  * path order so the order the files are listed in never matters.
  */
-export function skillDigest(files: readonly { path: string; bytes: Uint8Array }[]): string {
+function skillDigest(files: readonly { path: string; bytes: Uint8Array }[]): string {
   const hash = createHash('sha256');
   for (const file of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     hash.update(file.path).update('\0').update(file.bytes).update('\0');

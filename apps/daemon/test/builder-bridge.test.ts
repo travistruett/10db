@@ -13,6 +13,7 @@ import { initialize, spawnStdioRpc, type StdioRpc } from './stdio-rpc';
 const daemonRoot = resolve(import.meta.dirname, '..');
 
 let data: { path: string; cleanup(): void };
+let worktrees: { path: string; cleanup(): void };
 let repo: { path: string; cleanup(): void };
 let daemon: RunningDaemon | null = null;
 let rpc: StdioRpc;
@@ -20,6 +21,7 @@ let rpc: StdioRpc;
 const startOptions = () => ({
   sandbox: null,
   dataDir: data.path,
+  worktreeRoot: worktrees.path,
   port: 0,
   adapter: new FakeAdapter({}),
   logLevel: 'warn' as const,
@@ -30,6 +32,7 @@ const startOptions = () => ({
 
 beforeEach(async () => {
   data = tempDir('builder bridge');
+  worktrees = tempDir('builder bridge worktrees');
   repo = createTempRepo();
   daemon = await startDaemon(startOptions());
   // The bridge as a client starts it: the entry file under tsx, with the client's own
@@ -55,6 +58,7 @@ afterEach(async () => {
   await daemon?.stop();
   repo.cleanup();
   data.cleanup();
+  worktrees.cleanup();
 });
 
 const Text = z.object({ content: z.array(z.object({ type: z.string(), text: z.string() })) });

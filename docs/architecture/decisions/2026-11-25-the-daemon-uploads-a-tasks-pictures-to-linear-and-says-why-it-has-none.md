@@ -7,7 +7,7 @@
 ## Decision
 
 - **Pictures.** The `ended` comment of a task with before and after pictures carries them (the `pr_merged` one
-  when the `ended` comment showed none), at most six, the pairs `picturePlan` gives its pull request and Slack. 10db
+  when the `ended` comment showed none), at most four, the pairs `picturePlan` gives its pull request and Slack. 10db
   uploads them itself in `reportPost` (`linear/reporter-pictures.ts`): Linear's `prepare_file_upload` through the
   same `Authorization` sign-in that writes the comment (`LinearCommentWriter.preparePicture`), then a PUT of the
   file to the signed address, only when `isLinearUploadUrl` accepts it. The agent never sees a picture and its

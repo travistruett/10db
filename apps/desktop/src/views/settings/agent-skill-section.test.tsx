@@ -20,8 +20,20 @@ describe('AgentSkillSection', () => {
             installedVersion: 'abc123def456',
             installedPath: '/Users/me/.10db/skills/10db-task',
             links: [
-              { tool: 'claude_code', path: CLAUDE_LINK, state: 'linked', target: null },
-              { tool: 'codex', path: CODEX_LINK, state: 'linked', target: null },
+              {
+                tool: 'claude_code',
+                path: CLAUDE_LINK,
+                state: 'linked',
+                target: null,
+                parentLink: '/Users/me/dotfiles/claude-skills',
+              },
+              {
+                tool: 'codex',
+                path: CODEX_LINK,
+                state: 'points_elsewhere',
+                target: '/Users/me/own-skill',
+                parentLink: '/Users/me/dotfiles/agent-skills',
+              },
             ],
             error: null,
           }),
@@ -34,5 +46,16 @@ describe('AgentSkillSection', () => {
     expect(screen.getByText('Agents in any repo can use 10db')).toBeTruthy();
     expect(screen.getByText(new RegExp(CLAUDE_LINK))).toBeTruthy();
     expect(screen.getByText(new RegExp(CODEX_LINK))).toBeTruthy();
+    expect(
+      screen.getByText(
+        '10db wrote this link through /Users/me/.claude/skills, a link to /Users/me/dotfiles/claude-skills.',
+      ),
+    ).toBeTruthy();
+    // A link 10db left alone is the builder's own, so its note never says 10db wrote it.
+    expect(
+      screen.getByText(
+        'Points at /Users/me/own-skill; left as it is. /Users/me/.agents/skills is a link to /Users/me/dotfiles/agent-skills.',
+      ),
+    ).toBeTruthy();
   });
 });

@@ -15,8 +15,8 @@ chat and not a lane.
 - **The exact allow-list.** The session has `ToolSearch`, 10db's `report_linear_post`, and Linear's tools by
   the server's prefix. Allowed Linear reads: `whoami`, `get_workspace`, `get_team`, `list_teams`, `get_issue`,
   `list_comments`, `list_issue_statuses`, `get_issue_status`, `get_attachment`. Allowed writes, each with an
-  exact key list: `save_issue` (`id`, `state`, `links`; the links are one `10db` link to the task's PR),
-  `save_comment` (`issueId`, `body`), and the two attachment-upload calls for screenshots. Every other tool, a
+  exact key list: `save_issue` (`id`, `state`, `addLabels`), `save_comment` (`issueId`, `body`) and
+  `prepare_file_upload` (`filename`, `contentType`, `size`; `apps/daemon/src/linear/reporter-guard.ts`). Every other tool, a
   second MCP server, the web, a file or a command is denied.
 - **Writes are pinned to the issue by Linear's own id.** There is no workspace check and no binding. Linear
   uses whatever workspace the project's account is signed in to, and every write names the task's Linear issue

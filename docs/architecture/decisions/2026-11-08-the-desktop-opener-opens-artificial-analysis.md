@@ -8,7 +8,7 @@
 
 The desktop window's opener capability (`apps/desktop/src-tauri/capabilities/default.json`, `opener:allow-open-url`)
 allows `https://artificialanalysis.ai/*` beside `https://github.com/*` and `https://auth.openai.com/*`.
-`tests/repo/src/desktop-opener.test.ts` lists every site the opener may open, so a widening shows in its diff.
+`apps/desktop/src/desktop/opener-scope.test.ts` checks the one non-https entry; the build's ACL registers the command.
 
 ## Why
 

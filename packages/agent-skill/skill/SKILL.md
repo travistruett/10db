@@ -274,7 +274,8 @@ task as soon as it is drafted, then report it. No confirmation step: a wrong tas
      involved. State what the user reported; a cause or effect you inferred is marked as a guess.
      Leave the approach to the agent unless the user chose one.
    - **acceptanceCriteria**: one array entry per thing that must hold when done, each something
-     someone could see or measure. The agent works until all hold; a reviewer checks each and asks for
+     someone could see or measure, on one line (`create` refuses a blank entry or one with a line
+     break). The agent works until all hold; a reviewer checks each and asks for
      a test, and the gate runs anyway, so never add "tests pass" or "a test covers this".
      - ✗ Make search faster → ✓ Search shows results in under a second with 10,000 tasks
      - ✗ Fix the login bug → ✓ Signing in with an expired password says so, instead of showing a blank page
@@ -297,7 +298,8 @@ task as soon as it is drafted, then report it. No confirmation step: a wrong tas
      One issue links one task in a project until that task is removed, so `create` refuses a second;
      `linked` (below) says whether one already has it.
 3. **Write** the draft to a temp file (the session's scratchpad if there is one) and run `create`.
-   If it reports problems, fix the draft and rerun.
+   If it reports problems, it lists every one in a single run (fields, criteria, areas, dependsOn);
+   fix them all and rerun.
 4. **Report** the task id, title, areas and criteria in a few lines, and say it can be changed or
    removed.
 
@@ -1245,14 +1247,15 @@ the live command or any paid model call.
 
 ## Errors
 
-| Message                                          | Do                                                                                            |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| 10db isn't running / couldn't reach              | Ask the user to open the 10db app, then rerun                                                 |
-| refused the token (401)                          | The app restarted; rerun once, then ask the user                                              |
-| doesn't fit 10db's New Task rules                | Fix the listed fields; don't bypass the check                                                 |
-| failed with 400                                  | The daemon's own validation; fix the draft from its message                                   |
-| failed with 409                                  | The task has started, is done, or has dependents; the message says which                      |
-| doesn't fit 10db's Knowledge rules               | Fix the listed fields from the daemon's own schema; the file names a field it doesn't have    |
-| isn't the one this 10db ships                    | The app updated. Restart 10db; if it persists, Settings › Agent skill shows the install error |
-| answered something this skill doesn't understand | The action may have happened: run `context` to check before retrying                          |
-| can't write 10db's mailbox folder                | The session's sandbox is read-only; ask the user to run it in workspace-write mode or wider   |
+| Message                                             | Do                                                                                            |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| 10db isn't running / couldn't reach                 | Ask the user to open the 10db app, then rerun                                                 |
+| refused the token (401)                             | The app restarted; rerun once, then ask the user                                              |
+| doesn't fit 10db's New Task rules                   | Fix the listed fields; don't bypass the check                                                 |
+| failed with 400                                     | The daemon's own validation; fix the draft from its message                                   |
+| failed with 409                                     | The task has started, is done, or has dependents; the message says which                      |
+| doesn't fit 10db's Knowledge rules                  | Fix the listed fields from the daemon's own schema; the file names a field it doesn't have    |
+| isn't the one this 10db ships                       | The app updated. Restart 10db; if it persists, Settings › Agent skill shows the install error |
+| answered something this skill doesn't understand    | The action may have happened: run `context` to check before retrying                          |
+| Sent: … answered in a shape this skill doesn't read | The action went through; run the check the line names (`context`, `inbox`) and never resend   |
+| can't write 10db's mailbox folder                   | The session's sandbox is read-only; ask the user to run it in workspace-write mode or wider   |

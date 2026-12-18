@@ -10,7 +10,7 @@ Intelligence Index. 10db keeps no Coding or Agentic score: a model profile's `sc
 `model_profiles` has no `coding` or `agentic` column (migration `0066_drop_retired_scores`), a step records no
 score kind, and the benchmark status lists no missing scores. The router has no fallback from a role's own
 score to Intelligence, so its reasons say "at or above N intelligence" for every role. The starting needs
-(`routing/catalogue.ts`) and the rule floors (`routing/floors.ts`) keep their numbers and are read as
+(`routing/catalogue.ts`) keep their numbers and are read as
 Intelligence Index points. Settings › Models and benchmarks shows no Coding column.
 
 ## Why

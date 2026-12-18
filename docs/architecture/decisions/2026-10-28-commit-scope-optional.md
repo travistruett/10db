@@ -7,7 +7,7 @@
 
 `commitlint.config.js` no longer sets `scope-empty: never`. `feat: add area editing` and
 `feat(desktop): add area editing` both pass; `feat(random): ...` still fails, because `scope-enum` keeps
-the list `daemon`, `desktop`, `contracts`, `db`, `harness`, `repo`, `ci`, `docs`, `deps`. The type is
+the list `daemon`, `desktop`, `router`, `contracts`, `db`, `harness`, `repo`, `ci`, `docs`, `deps`. The type is
 still required and still comes from `@commitlint/config-conventional`. The `commit-msg` hook and the
 `policy` job's pull request title check apply the same rules.
 
