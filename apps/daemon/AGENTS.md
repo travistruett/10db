@@ -161,9 +161,12 @@ notes go there, not here, and only what the root `AGENTS.md` asks a note for. Th
   `readRepoConfigFileIn` or `readRepoBytesIn` (`sessions`), which refuse a link at any part of the path in
   the open itself; checks by path before a by-path open can't see a folder swapped for a link and back.
   The root passed is the copy's own root, never a folder below it (a package folder, a `.pnpm` entry): the
-  root is resolved by path and trusted, so every part a lane can write goes in the relative path. A config
-  the daemon reads from a project's registered path (`project.repoPath`) uses `readRegisteredConfigFileIn`,
-  which refuses a root that now leads somewhere else: another checkout's lanes may write the folders above it.
+  root is resolved by path and trusted, so every part a lane can write goes in the relative path. The MCP
+  config and hooks the daemon reviews from a project's registered path (`project.repoPath`: Settings › Trust
+  and the MCP config and hook cards) use `readRegisteredConfigFileIn`, which refuses a root that now leads
+  somewhere else: another checkout's lanes may write the folders above it. Other reads from that path
+  (registry hosts, Radar's manifests) and a session's read of its own checkout still resolve the root and
+  trust it.
   `tests/repo/src/checkout-reads.test.ts` lists every module that opens a file by path, and why.
 - A test that needs what no sandbox gives (a setuid `ps`, a short path under the shared `/tmp`, the builder's real home, Seatbelt itself) skips with `SANDBOXED` from `test/fixtures.ts` (`TENDB_SANDBOX=1`) and says why; CI and an unsandboxed `make gate` still run it. A test that starts a daemon process passes it the test's own `TMPDIR` and `GIT_CONFIG_GLOBAL=/dev/null`.
 - `createTempRepo` copies a template repository that `test/repo-template.global.ts` builds once per test run with `buildRepoTemplate` and removes after it: a copy is a few file writes, where building a repository takes nine git calls. A change to what every test repository holds (its config, its first commit) goes in `buildRepoTemplate`.
