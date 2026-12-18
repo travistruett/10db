@@ -4,6 +4,8 @@ import type { LandingDetail } from './landing-record';
 import {
   gateBoundOf,
   landingCredited,
+  MeasurementKind,
+  measurementOf,
   ownedMeasureMet,
   ownedMeasureOf,
   type OwnedScope,
@@ -132,4 +134,13 @@ describe('a measurement 10db owns', () => {
     expect(landingCredited({ landing: landing(null), runVerified: false })).toBe(false);
     expect(landingCredited({ landing: null, runVerified: true })).toBe(false);
   });
+});
+
+it('matches a recorded criterion apart from its closing full stops, without stalling on a run of dots', () => {
+  const record = (criterion: string) =>
+    `Measurement: ${criterion}\nValues: 3 s\nMethod: timed it\nWhere: the lane`;
+  expect(measurementOf(record('The page loads...'), 'The page loads')?.kind).toBe(
+    MeasurementKind.Measured,
+  );
+  expect(measurementOf(record(`${'.'.repeat(200_000)}x`), 'The page loads')).toBeNull();
 });
