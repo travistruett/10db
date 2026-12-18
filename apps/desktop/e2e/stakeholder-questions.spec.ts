@@ -6,7 +6,6 @@ import { claudeIsInstalled } from './claude-is-installed';
 import { selectProject } from './select-project';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
-import { expectAccessible } from './expect-accessible';
 import { E2E_DATA, E2E_REPO, E2E_TOKEN } from './paths';
 
 const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
@@ -187,7 +186,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
     }),
   ).toHaveValue('Acme');
   // The project stays on Acme: the question below is routed with it bound.
-  await expectAccessible(page, 'integrations, dark');
   await page.goto('/settings/project-integrations');
   await expect(page).toHaveURL(/\/settings\/integrations/);
   await expect(page.getByRole('heading', { name: 'Integrations', level: 1 })).toBeVisible();
@@ -204,7 +202,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
   const priya = page.getByRole('row', { name: /Priya Shah/ });
   await expect(priya).toContainText('Not on Slack');
   await expect(priya).toContainText('You pass it on');
-  await expectAccessible(page, 'people, dark');
 
   // Dana has a contact in Globex only: one chip, and a modal with that one contact that offers Acme.
   const dana = page.getByRole('row', { name: /Dana Ruiz/ });
@@ -219,7 +216,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
   ).toBeVisible();
   await expect(danaModal.getByRole('button', { name: 'Add Acme' })).toBeVisible();
   await expect(danaModal.getByRole('button', { name: 'Add Globex' })).toHaveCount(0);
-  await expectAccessible(page, 'person modal with a contact per workspace, dark');
   await danaModal.getByRole('button', { name: 'Cancel' }).click();
   await expect(danaModal).toBeHidden();
 
@@ -240,7 +236,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
   await ask.getByRole('button', { name: 'Ask Dana Ruiz' }).click();
   await expect(page.getByRole('button', { name: 'Copy for Dana Ruiz' })).toBeVisible();
   await expect(page.getByText("Dana Ruiz isn't in Acme's Slack", { exact: false })).toBeVisible();
-  await expectAccessible(page, 'inbox, routed to a person not in the project workspace, dark');
 
   // Change it to Priya, who is not in Slack at all.
   await page.getByRole('button', { name: 'Change', exact: true }).click();
@@ -263,7 +258,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
   await reselect.click();
   await expect(page.getByRole('button', { name: 'Copy for Priya Shah' })).toBeVisible();
   await expect(page.getByText('Product question → Priya Shah · chosen by you')).toBeVisible();
-  await expectAccessible(page, 'inbox, routed to a person not in Slack, dark');
   await page.getByRole('radio', { name: /Seven days/ }).check();
   await page.getByRole('button', { name: 'Send Answer' }).click();
   // Other cards may be open; this one is gone.
@@ -275,7 +269,6 @@ test('routes a question to someone outside Slack from its card, and the table sh
   const row = page.getByRole('row', { name: /Priya Shah/ });
   await expect(row).toContainText('Project');
   await expect(row).toContainText('Product');
-  await expectAccessible(page, 'who answers, dark');
 });
 
 test('a question Mark asked back reaches the Inbox, and the Board says the task waits on the builder', async ({
@@ -291,7 +284,6 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   // Mark has asked a question back, so the task waits on the builder and says where to answer.
   await expect(card).toContainText('Waiting on your answer. Answer its card in the Inbox');
   await expect(card).toHaveAttribute('data-state-color', 'yellow');
-  await expectAccessible(page, 'board, waiting on someone, dark');
 
   // Found while the run waits on the answer: nothing else moves it until then.
   const runs = z

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { InboxItemDto } from '@10db/contracts';
+import { CARD_NO_PUSH, type InboxItemDto } from '@10db/contracts';
 import { clearWorktreePath, getBatch, getBatchRow } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -164,6 +164,8 @@ describe('a worktree no batch uses any more', () => {
     raise(h.inbox, batch.projectId, worktreeCards.orphanKept(h.repo, path, ['notes.txt'], []));
     const card = h.only(h.cards());
     expect(labels(card)).toEqual([WorktreeChoice.Remove, WorktreeChoice.Keep]);
+    // It is listed in the Inbox but raises no notification: the worktree harms nothing while it waits.
+    expect(card.detail?.[CARD_NO_PUSH]).toBe(true);
 
     inbox.answer(card.id, { choice: WorktreeChoice.Remove });
     await h.jobs.idle();
