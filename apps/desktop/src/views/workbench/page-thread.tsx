@@ -14,6 +14,7 @@ import { ConversationList, ZoomablePicture } from '../../conversation';
 import type { LiveItems } from '../../conversation/live-items';
 import { useAllowed } from '../../conversation/row-state';
 import {
+  isRefusal,
   useConversationItemsState,
   useConversationPicture,
   useToolCallFull,
@@ -164,7 +165,7 @@ export function PageThread({
   editFiles,
 }: PageThreadProps) {
   const conversationId = page.conversationId;
-  const { items, loading } = useConversationItemsState(conversationId);
+  const { items, loading, error } = useConversationItemsState(conversationId);
   const loadFull = useToolCallFull(conversationId, items);
   const pictures = useTaskScreens(page.taskId).data;
   const screens = pictures?.screens ?? [];
@@ -178,6 +179,21 @@ export function PageThread({
         Loading the thread…
       </Text>
     );
+  if (error !== null) {
+    // The dev UI's token is refused a task's thread: that is how it is meant to be, not a failure.
+    const refused = isRefusal(error);
+    return (
+      <Text
+        size="sm"
+        c={refused ? 'dimmed' : 'red'}
+        px="md"
+        style={{ flex: 1, minHeight: 0 }}
+        {...(refused ? {} : { role: 'alert' })}
+      >
+        {refused ? error.message : `Couldn't read the thread: ${error.message}`}
+      </Text>
+    );
+  }
   const spoken = items.some((item) => item.kind === 'message' && item.author === 'builder');
   const entries = pageEntries(items, live, turns, {
     opening: () => (

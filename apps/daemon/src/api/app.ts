@@ -666,6 +666,12 @@ const RecentChatsQuery = z.strictObject({
 /** The conversation a `/conversations/:id…` path names, when it does. */
 const CONVERSATION_PATH = /^\/conversations\/([^/]+)/;
 
+/** What a token held by code an agent may edit is told of a conversation it may not read. */
+const CONVERSATION_WITHHELD = {
+  error: 'forbidden',
+  message: 'This conversation is shown only in the 10db app',
+} as const;
+
 /** What a paired device does about push; `push/` implements it (this file is typechecked by the desktop). */
 export interface PushRoutes {
   key(): Promise<PushKeyDto>;
@@ -678,7 +684,8 @@ export function createApp(deps: ApiDeps) {
    * A token held by code an agent may edit (a screen's, the dev UI's) reads a conversation only where it
    * has a plan: what Plan's screen read before its transcript moved, never a task's thread, its tool
    * output or a chat with no plan. A path that names no conversation, or one 10db lacks (which answers 404), passes;
-   * an ownership that can't be read refuses.
+   * an ownership that can't be read refuses. The refusal is `CONVERSATION_WITHHELD`, which the view shows
+   * where the conversation would be.
    */
   const shapeOwnedOrNone = (path: string): boolean => {
     const raw = CONVERSATION_PATH.exec(path)?.[1];
@@ -753,20 +760,21 @@ export function createApp(deps: ApiDeps) {
     const principal = c.var.principal;
     if (OPEN_PATHS.has(c.req.path)) return next();
     // The dev UI's token: the page is code a pass's agents may be editing, so it only reads.
-    if (principal.kind === 'dev_ui')
-      return deps.devUi?.mayRead(c.req.method, c.req.path) === true && shapeOwnedOrNone(c.req.path)
-        ? next()
-        : c.json(
-            { error: 'forbidden', message: 'The dev UI reads only: act in the 10db app' },
-            403,
-          );
+    if (principal.kind === 'dev_ui') {
+      if (deps.devUi?.mayRead(c.req.method, c.req.path) !== true)
+        return c.json(
+          { error: 'forbidden', message: 'The dev UI reads only: act in the 10db app' },
+          403,
+        );
+      return shapeOwnedOrNone(c.req.path) ? next() : c.json(CONVERSATION_WITHHELD, 403);
+    }
     // A render token (Shape spec §5.5) belongs to one screen being drawn: it reads what a screen
     // shows and nothing else, so no write, no digest and no command can be reached with it.
-    if (principal.kind === 'render')
-      return deps.screens?.mayRead(c.req.method, c.req.path) === true &&
-        shapeOwnedOrNone(c.req.path)
-        ? next()
-        : c.json({ error: 'forbidden', message: 'A screen is drawn read-only' }, 403);
+    if (principal.kind === 'render') {
+      if (deps.screens?.mayRead(c.req.method, c.req.path) !== true)
+        return c.json({ error: 'forbidden', message: 'A screen is drawn read-only' }, 403);
+      return shapeOwnedOrNone(c.req.path) ? next() : c.json(CONVERSATION_WITHHELD, 403);
+    }
     // The skill's token reaches only the routes its commands call, judged by the routes Hono matched.
     if (principal.kind === 'agent_skill' && !agentSkillMay(matchedRoutes(c)))
       return c.json(AGENT_SKILL_REFUSAL, 403);
@@ -3293,7 +3301,13 @@ export function createApp(deps: ApiDeps) {
         ),
     )
     // A task's thread (Workbench spec §4.3): the builder's message and the pictures pasted with it, as
-    // `POST /conversations/:id/messages` takes it for the task's conversation.
+    // `POST /conversations/:id/messages` takes it for the task's conversation. It stays beside that route
+    // because only this one:
+    // - takes a reviewer's note ids, and closes the notes in the same write as the message;
+    // - takes the Board's Try It notes, for a task that may be in no pass and have no conversation: it
+    //   makes the conversation;
+    // - takes the first message of a page that was opened with no conversation.
+    // It can go once the conversation routes take note ids and Try It's notes have an intake of their own.
     .post(
       '/tasks/:taskId/thread',
       validator('form', (value): TaskThreadForm => TaskThreadForm.parse(value)),
