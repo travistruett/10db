@@ -61,29 +61,12 @@
 - `GET /activity/page` (`ActivityPageQuery`: `project` or `task`, not both, `q`, `after` a `seq`, `pageSize`) answers
   an `ActivityPageDto` from `pageActivity` (`packages/db/src/store/activity.ts`): notices newest first, a repeat of
   one key, project and task within 10 minutes folded into one row with a count (`groupNotices`). A project's page
-<<<<<<< e733b614a5cd98cb3a8dda508812cf6e741e0f96
-  includes its tasks' notices.
-||||||| 3f39ff843
-  includes its tasks' notices. It reads the events table, so it needs no migration.
-=======
   includes its tasks' notices. It reads the events table.
->>>>>>> a25064f102ac76ca7dec3c00e6b5cdf652a46327
 - Three updates that were cards are notices: Docker turned on by 10db (`postDockerOnNotice`, key `docker-on:<project>`;
-<<<<<<< e733b614a5cd98cb3a8dda508812cf6e741e0f96
-  Settings › Sandbox, not the notice, turns it off), Auto-start reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the
-  Gatekeeper scan tip (`load/gatekeeper-card.ts`, an app notice once per install; a notice carries no link, so it
-  names the Privacy & Security pane in words). The Docker-needed card stays an ask.
-||||||| 3f39ff843
-  Settings › Sandbox turns it off, and a notice has no Turn It Off action, as that would need a new decision rule and
-  undo move), Auto-start reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the
-  Gatekeeper scan tip (`load/gatekeeper-card.ts`, an app notice once per install; a notice carries no link, so it
-  names the Privacy & Security pane in words). The Docker-needed card stays an ask.
-=======
   Settings › Sandbox turns it off; a Turn It Off action here would need a new decision rule and undo move), Auto-start
   reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the Gatekeeper scan tip
   (`load/gatekeeper-card.ts`, an app notice once per install; notices carry no link, so it names the Privacy &
   Security pane). The Docker-needed card stays an ask.
->>>>>>> a25064f102ac76ca7dec3c00e6b5cdf652a46327
 - At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the 19 kinds that are notices
   now, one write each, reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
   body or option count where an ask shares the prefix. A new notice kind that replaces a card adds a row and a
