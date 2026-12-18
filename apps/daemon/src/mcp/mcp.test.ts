@@ -13,6 +13,7 @@ import {
   clearLease,
   createTestStore,
   endSession,
+  getInboxItem,
   getPostedNotice,
   getTask,
   getWorkstream,
@@ -41,8 +42,10 @@ import {
   seedProject,
   setRuleAsking,
   setTaskStatus,
+  setWorkstreamNotice,
   transitionBatch,
   transitionWorkstream,
+  type Json,
   type Store,
 } from '@10db/db';
 import {
@@ -95,15 +98,24 @@ import type { Logger } from '../log';
 import { createSkipRecorder, type AwayLane } from '../trust';
 import { buildContextPack, compactionReinjection, LaneBrief } from '../briefing';
 import { readPair, takenFrom } from './claim-deadlock-pairs';
+import { DEADLOCK_DETAIL } from './claim-deadlock';
 import { DEADLOCK_YIELD_AFTER_MS } from './claim-deadlock-rule';
 import {
   ClaimWaits,
   createClaimDeadlockAnswers,
   createMcpHandler,
   dropPair,
+  forgetEndedPairs,
+  forgetEndedParks,
   forgetEndedYields,
   mintSessionToken,
+  parkedClaims,
+  parkOnClaim,
+  queuingPairs,
+  recordBreak,
+  recordTaken,
   releaseAnsweredHolds,
+  withdrawStaleClaimWaits,
 } from './index';
 
 const GUARDED = protectedPaths({
@@ -794,6 +806,102 @@ describe('edits left behind in a shared checkout', () => {
     } finally {
       copy.cleanup();
     }
+  });
+});
+
+describe('claim records after a task ends or the daemon stops', () => {
+  /** Another task in the project, as a queued run. */
+  const another = (project: ProjectDto, title: string, areas: string[]) =>
+    seedWorkstream(base, { project, title, areas }).workstream.id;
+  const cancel = (id: WorkstreamId) =>
+    state.write((ctx) =>
+      transitionWorkstream(ctx, id, { to: WorkstreamState.Cancelled, fence: null }),
+    );
+
+  it('withdraws the wait and deadlock cards a stopped daemon left and clears its notices, keeping other cards', () => {
+    const waiter = seedWorkstream(base, { repoPath: repo.path, title: 'Waiter' });
+    const card = (title: string, detail: Record<string, Json>) =>
+      state.write((ctx) =>
+        insertInboxItem(ctx, {
+          projectId: waiter.project.id,
+          kind: 'flag',
+          title,
+          body: 'b',
+          options: [],
+          recommendation: null,
+          category: QuestionCategory.Other,
+          urgency: Urgency.Normal,
+          detail,
+          foldKey: title,
+          targets: [],
+        }),
+      );
+    const waitCard = card('Waiting for api', { waitingFor: 'api' });
+    const deadlock = card('Claim deadlock: Waiter and Other', {
+      [DEADLOCK_DETAIL]: { choices: [] },
+    });
+    const unrelated = card('Needs you', {});
+    state.write((ctx) => {
+      setWorkstreamNotice(ctx, waiter.workstream.id, {
+        key: 'claim-wait:area:api',
+        tone: 'info',
+        line: 'Waiting for area api',
+        body: 'Held by Other.',
+      });
+    });
+
+    withdrawStaleClaimWaits(state, inbox);
+
+    expect(getWorkstreamRow(state.db, waiter.workstream.id).notice).toBeNull();
+    const stateOf = (id: typeof waitCard.id) => getInboxItem(state.db, id).state;
+    expect(stateOf(waitCard.id)).toBe(InboxState.Cancelled);
+    expect(stateOf(deadlock.id)).toBe(InboxState.Cancelled);
+    expect(stateOf(unrelated.id)).toBe(InboxState.Open);
+  });
+
+  it('forgets the deadlock pairs and taken claims of an ended task, keeping a live task’s', () => {
+    const a = seedWorkstream(base, { repoPath: repo.path, title: 'A', areas: ['api'] });
+    const b = another(a.project, 'B', ['ui']);
+    const c = another(a.project, 'C', ['api']);
+    const ui = { kind: 'area' as const, name: 'ui' };
+    const docs = { kind: 'area' as const, name: 'docs' };
+    state.write((ctx) => {
+      recordBreak(ctx, { yielder: a.workstream.id, other: b, contested: [ui], queue: true });
+      recordBreak(ctx, { yielder: a.workstream.id, other: c, contested: [docs], queue: true });
+      recordTaken(ctx, { from: b, to: a.workstream.id, claim: ui });
+      recordTaken(ctx, { from: c, to: a.workstream.id, claim: docs });
+    });
+    expect(queuingPairs(state.db, a.workstream.id)).toHaveLength(2);
+
+    cancel(b);
+    state.write((ctx) => {
+      forgetEndedPairs(ctx);
+    });
+
+    expect(readPair(state.db, a.workstream.id, b)).toBeNull();
+    expect(readPair(state.db, a.workstream.id, c)?.queued).toEqual({
+      yielder: a.workstream.id,
+      behind: c,
+    });
+    expect(takenFrom(state.db, b)).toEqual([]);
+    expect(takenFrom(state.db, c)).toEqual([{ from: c, to: a.workstream.id, claims: [docs] }]);
+  });
+
+  it('forgets the claim parks of an ended run, keeping a live run’s', () => {
+    const a = seedWorkstream(base, { repoPath: repo.path, title: 'A', areas: ['api'] });
+    const b = another(a.project, 'B', ['ui']);
+    state.write((ctx) => {
+      parkOnClaim(ctx, { workstreamId: a.workstream.id, kind: 'area', name: 'ui' });
+      parkOnClaim(ctx, { workstreamId: b, kind: 'area', name: 'api' });
+    });
+
+    cancel(b);
+    state.write((ctx) => {
+      forgetEndedParks(ctx);
+    });
+
+    expect(parkedClaims(state.db, b)).toEqual([]);
+    expect(parkedClaims(state.db, a.workstream.id)).toMatchObject([{ kind: 'area', name: 'ui' }]);
   });
 });
 
