@@ -1081,7 +1081,7 @@ export function createServices(deps: {
       // longer runs, so it starts over in its new placement, unless its landing holds it there, which
       // supersede refuses saying so.
       let left: BatchId | null = null;
-      if (input?.fresh || restarts.placementMoved(taskId)) left = restarts.supersede(taskId);
+      if (input?.fresh || restarts.placementMoved(taskId)) left = restarts.supersede(taskId, opts);
       else {
         const retried = restarts.continueRun(taskId);
         if (retried) {

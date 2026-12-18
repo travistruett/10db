@@ -1,6 +1,8 @@
 # A new worktree is seeded by cloning ignored directories, running nothing
 
 - **Date:** 2026-10-27
+- **Amended by:** `decisions/2026-10-28-worktree-dependency-install.md`, for the seed no longer being the last step before the batch opens
+- **Amended by:** `decisions/2026-11-17-a-copys-node-modules-is-cloned-from-a-template-made-once-per-lockfile.md`, for where a pnpm copy's `node_modules` comes from
 
 ## Decision
 

@@ -1,6 +1,7 @@
 # The Open inbox is paged by row, and the daemon groups the rows
 
 - **Date:** 2026-11-16
+- **Amended by:** `decisions/2026-11-17-the-daemon-groups-inbox-rows-in-its-code-and-the-browser-groups-nothing.md`, for where the grouping rule runs and the paging
 
 ## Decision
 

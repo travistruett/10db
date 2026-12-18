@@ -2,6 +2,8 @@
 
 - **Date:** 2026-11-07
 - **Amends:** `decisions/2026-10-28-routing-role-defaults.md` (its tiers, its choice inside a tier and its escalation order)
+- **Amended by:** `decisions/2026-11-13-work-is-sized-by-rigor-and-one-playbook.md`, for persona pins, patterns and role settings
+- **Amended by:** `decisions/2026-11-30-each-default-cell-names-a-tier-and-an-effort.md`, for the default pick
 
 ## Decision
 

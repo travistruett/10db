@@ -490,6 +490,14 @@ describe('dependencies', () => {
     expect(() => h.starter.startTask(beta.id)).toThrow(ConflictError);
     expect(h.only(h.cards()).body).toContain('Beta needs Alpha');
     expect(listBatches(h.store.db)).toEqual([]);
+    // A caller that gets the refusal in its own answer leaves no second card.
+    const answered = h.addTask('Answered', { areas: ['ui'], dependsOn: [alpha.id] });
+    expect(() => h.starter.startTask(answered.id, { refusalAnswered: true })).toThrow(
+      ConflictError,
+    );
+    expect(h.cards().map((c) => c.body)).not.toContainEqual(
+      expect.stringContaining('Answered needs'),
+    );
     const first = await started('Both', alpha, beta);
     expect(first.state).toBe('OPEN');
 

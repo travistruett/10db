@@ -126,12 +126,22 @@ describe('an acceptance card', () => {
         projectId: ws.project.id,
         taskId: ws.task.id,
         taskTitle: ws.task.title,
-        results: [unprovable, { criterion: 'it works', verdict: 'not_met', note: '' }],
+        results: [
+          unprovable,
+          { criterion: 'it works', verdict: 'not_met', note: '' },
+          // A process statement is void: one notice, no card.
+          {
+            criterion: 'Run the related checks and independent review',
+            verdict: 'not_met',
+            note: '',
+          },
+        ],
       });
     });
     expect(listInbox(state.db, { states: [InboxState.Open] })).toEqual([]);
     const rows = pageActivity(state.db, { task: ws.task.id, pageSize: 50 }).rows;
-    expect(rows.map((r) => r.line)).toEqual([
+    expect(rows.map((r) => r.line).toSorted()).toEqual([
+      'Not asked: Run the related checks and independent review',
       'Recorded as unproven: the build is no flakier than it was',
     ]);
 

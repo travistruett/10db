@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-03
 - **Amends:** decisions/2026-11-13-ci-is-the-gate-before-a-merge.md, its bullet that accepts e2e in WebKit running only in `make gate`
+- **Superseded by:** `decisions/2026-12-07-webkit-e2e-no-longer-runs-on-macos-runners.md`
 
 ## Decision
 

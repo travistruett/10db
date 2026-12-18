@@ -1383,9 +1383,12 @@ export function createShipper(deps: ShipperDeps): Shipper {
         superseded(db, w) ||
         w.state === WorkstreamState.Cancelled ||
         task.status === TaskStatus.Cancelled;
-      const noWork =
-        out ||
-        (left && (await commitsOf(batch.id, w, target.checkout, target.branch)).length === 0);
+      // Read once for a run that did not finish or left the batch: both the title and the body need it.
+      const hasCommits =
+        !out &&
+        (left || w.state !== WorkstreamState.Done) &&
+        (await commitsOf(batch.id, w, target.checkout, target.branch)).length > 0;
+      const noWork = out || (left && !hasCommits);
       subjects.push({ title: w.taskTitle, state: w.state, noWork });
       if (member)
         tasks.push({
@@ -1394,6 +1397,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
           acceptanceCriteria: task.acceptanceCriteria,
           state: w.state,
           leftOut: out,
+          commitsIn: hasCommits,
         });
     }
     const sha = await deps.git.head(target.checkout);

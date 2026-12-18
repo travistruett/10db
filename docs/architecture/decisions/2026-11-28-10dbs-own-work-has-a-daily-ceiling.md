@@ -1,6 +1,7 @@
 # 10db's own work has a daily ceiling, and a session with nothing to measure it by counts as one unmeasured
 
 - **Date:** 2026-11-28
+- **Amended by:** `decisions/2026-12-01-the-daily-ceiling-counts-only-runs-10db-started-by-itself.md`, for which runs are checked
 
 ## Decision
 

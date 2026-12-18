@@ -406,7 +406,8 @@ export function InboxCard({
           <McpApprovalDetails review={review} body={item.body} />
         ) : hooks ? (
           <HookApprovalDetails item={item} review={hooks} />
-        ) : brief === null || item.body === '' ? (
+        ) : brief === null || item.body === '' || item.kind === InboxKind.Permission ? (
+          // A permission card's body is the command or the paths being allowed, so it is never behind a click.
           <CardBody item={item} />
         ) : (
           // With a brief the words above are the card; what 10db found, and what an agent said, fold under Details.

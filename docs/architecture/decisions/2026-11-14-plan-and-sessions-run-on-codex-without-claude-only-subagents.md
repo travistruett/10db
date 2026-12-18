@@ -2,6 +2,8 @@
 
 - **Date:** 2026-11-14
 - **Amends:** `decisions/2026-11-05-chatgpt-plan-through-the-codex-app-server.md`
+- **Amended by:** `decisions/2026-11-14-codex-searches-the-web-live-as-codex-and-claude-code-do.md`, for web search
+- **Amended by:** `decisions/2026-11-19-plan-becomes-part-of-sessions.md`, for the Propose press
 
 ## Decision
 

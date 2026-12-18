@@ -1,6 +1,8 @@
 # Every card builder declares its decider, and a card whose rule is not built yet stays the builder's
 
 - **Date:** 2026-11-27
+- **Amended by:** `decisions/2026-11-30-a-status-card-is-never-the-builders.md`, for status cards, which are no longer the builder's
+- **Amended by:** `decisions/2026-12-02-a-gate-that-keeps-crashing-is-one-card-per-project.md`, for a reopened gate-crash card, which sends no push
 
 ## Decision
 

@@ -1,4 +1,5 @@
 import {
+  AuthoredTaskPatch,
   BoardStatus,
   BUILDER_MCP_VIA,
   BuilderToolInputs,
@@ -23,7 +24,6 @@ import {
   NewTaskInput,
   TaskKindSource,
   TaskMove,
-  TaskPatch,
   TaskStatus,
   WorkstreamState,
   type TaskDto,
@@ -234,7 +234,7 @@ export function createBuilderTools(
         if (criteria.length === 0) throw new DomainError('invalid', NEW_TASK_NO_CRITERIA);
         patch['acceptanceCriteria'] = criteria;
       }
-      return taskSummary(await services.patchTask(taskId, TaskPatch.parse(patch)));
+      return taskSummary(await services.patchTask(taskId, AuthoredTaskPatch.parse(patch)));
     },
     [BuilderToolName.RemoveTask]: (args) =>
       taskSummary(services.removeTask(BuilderToolInputs.remove_task.parse(args).taskId)),
@@ -283,7 +283,9 @@ export function createBuilderTools(
           );
         }
       }
-      const started = services.startTask(taskId, fresh === undefined ? {} : { fresh });
+      const started = services.startTask(taskId, fresh === undefined ? {} : { fresh }, {
+        refusalAnswered: true,
+      });
       return started.kind === 'workstream'
         ? { taskId, workstreamId: started.workstream.id }
         : { taskId, batchId: started.batch.id };

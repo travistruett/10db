@@ -2,6 +2,9 @@
 
 - **Date:** 2026-11-26
 - **Amends:** `decisions/2026-11-20-a-task-is-judged-on-its-own-commits-in-a-shared-checkout.md`
+- **Amended by:** `decisions/2026-12-04-a-done-lane-runs-branch-is-deleted-and-its-tip-kept-under-refs-10db.md`, for the lane branch after landing
+- **Amended by:** `decisions/2026-12-02-a-lane-holds-its-claims-while-its-work-is-in-the-folder.md`, for the take-out and claims
+- **Amended by:** `decisions/2026-12-02-a-retried-runs-work-goes-back-after-it-holds-its-claims.md`, for when a Retry puts the work back
 
 ## Decision
 

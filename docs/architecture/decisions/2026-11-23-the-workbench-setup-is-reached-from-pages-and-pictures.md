@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-23
 - **Amends:** `2026-11-10-the-workbench-setup-rebuilds-the-areas-for-one-apply.md`
+- **Superseded by:** `decisions/2026-11-24-the-workbench-setup-opens-in-a-modal-from-areas.md`
 
 ## Decision
 
