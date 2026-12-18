@@ -43,6 +43,16 @@ describe('createInvalidationBatch', () => {
     for (const stop of stops) stop();
   });
 
+  it('reads an exact key as itself, and leaves the lists under it alone', async () => {
+    const stops = [watch(['chat', 'one']), watch(['chat', 'one', 'items']), watch(['chats'])];
+    await vi.advanceTimersByTimeAsync(0);
+    const batch = createInvalidationBatch(client, WINDOW_MS);
+    batch.addExact([['chat', 'one']]);
+    await vi.advanceTimersByTimeAsync(WINDOW_MS);
+    expect([fetches['chat/one'], fetches['chat/one/items'], fetches['chats']]).toEqual([2, 1, 1]);
+    for (const stop of stops) stop();
+  });
+
   it('keeps the window from its first key, so a steady stream still refreshes each window', async () => {
     const stop = watch(['inbox']);
     await vi.advanceTimersByTimeAsync(0);

@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { foldPathCase, isEnvTemplateName, isSecretFileName } from '../guard';
+import type { ListDirectory } from './directory-listings';
 import { envFilesIn, type EnvNames } from './project-access';
 import { SandboxProfileError } from './profile';
 import { isEqualOrUnder } from './protected-reads';
@@ -186,6 +187,8 @@ export async function openReadsFor(input: {
   readonly scope: OpenReadsScope;
   /** The home, every registered checkout, the temp dir and the extra reads: a link target may hold none. */
   readonly needed: readonly string[];
+  /** Lists a directory for the walks; a plain read by default. */
+  readonly list?: ListDirectory;
 }): Promise<OpenReadsResult> {
   const checkout = realOr(input.checkout);
   const projects = [...new Set(input.projects.map(realOr))];
@@ -196,7 +199,7 @@ export async function openReadsFor(input: {
   const walks = await Promise.all(
     roots.map(async (root) => {
       try {
-        return { root, found: await envFilesIn(root, undefined, OPEN_BASE_NAMES) };
+        return { root, found: await envFilesIn(root, input.list, OPEN_BASE_NAMES) };
       } catch (error) {
         const said = error instanceof Error ? error.message : String(error);
         return { root, why: `${root}: ${said.split(': ').at(-1) ?? said} can't be listed` };
@@ -233,6 +236,29 @@ export async function openReadsFor(input: {
 }
 
 /**
+ * Walks each project in the background, one after another, so `list` already remembers them when a chat
+ * starts. A project that can't be listed is left to the chat's start, which says so. `signal` ends the walk.
+ */
+export async function warmOpenReads(
+  projects: readonly string[],
+  list: ListDirectory,
+  signal: AbortSignal,
+): Promise<void> {
+  const listing: ListDirectory = async (dir) => {
+    signal.throwIfAborted();
+    return list(dir);
+  };
+  for (const root of new Set(projects.map(realOr))) {
+    if (signal.aborted) return;
+    try {
+      await envFilesIn(root, listing, OPEN_BASE_NAMES);
+    } catch (error) {
+      if (!(error instanceof SandboxProfileError)) throw error;
+    }
+  }
+}
+
+/**
  * `reads`, plus the secret files found under each of `grants` that a profile keeps open, and less the
  * credential stores the session's own `reads` name. A grant a plain allow would sit over is walked, so
  * its `.env*` files are denied by path whatever a glob does. In `machine` scope only a grant strictly
@@ -245,6 +271,8 @@ export async function withGrantedSecrets(
     readonly grants: readonly string[];
     readonly regions: readonly string[];
     readonly reads: readonly string[];
+    /** Lists a directory for the walks; a plain read by default. */
+    readonly list?: ListDirectory;
   },
 ): Promise<OpenReads> {
   const kept =
@@ -256,7 +284,7 @@ export async function withGrantedSecrets(
   const secrets = new Set(reads.secretFiles);
   for (const grant of new Set(kept)) {
     try {
-      for (const path of (await envFilesIn(grant, undefined, OPEN_BASE_NAMES)).secrets)
+      for (const path of (await envFilesIn(grant, input.list, OPEN_BASE_NAMES)).secrets)
         secrets.add(path);
     } catch (error) {
       const said = error instanceof Error ? error.message : String(error);
