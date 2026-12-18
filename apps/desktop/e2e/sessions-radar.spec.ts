@@ -217,7 +217,8 @@ test.describe.serial('Radar', () => {
     await page.goto('/radar');
     const box = page.getByRole('textbox', { name: 'What to research' });
     await expect(box).toBeVisible();
-    // The box checks the rail's project once the project list has loaded, and every project before then.
+    // The box names the rail's project once the project list has loaded; until then it reads All projects and
+    // sends nothing.
     await expect(page.getByRole('button', { name: 'Project to check against' })).toContainText(
       'sessions-radar',
     );
