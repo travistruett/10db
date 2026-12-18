@@ -65,21 +65,10 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   one key, project and task within 10 minutes folded into one row with a count (`groupNotices`). A project's page
   includes its tasks' notices. It reads the events table.
 - Three updates that were cards are notices: Docker turned on by 10db (`postDockerOnNotice`, key `docker-on:<project>`;
-<<<<<<< ced4581f183c9376a7ee2938e9e9896d0fd804ac
-  Settings › Sandbox turns it off; a notice has no Turn It Off action), Auto-start reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the
-  Gatekeeper scan tip (`load/gatekeeper-card.ts`, an app notice once per install; a notice carries no link, so it
-  names the Privacy & Security pane in words). The Docker-needed card stays an ask.
-||||||| 330ef66ee
-  Settings › Sandbox turns it off, and a notice has no Turn It Off action, as that would need a new decision rule and
-  undo move), Auto-start reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the
-  Gatekeeper scan tip (`load/gatekeeper-card.ts`, an app notice once per install; a notice carries no link, so it
-  names the Privacy & Security pane in words). The Docker-needed card stays an ask.
-=======
   Settings › Sandbox turns it off; a Turn It Off action here would need a new decision rule and undo move), Auto-start
   reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the Gatekeeper scan tip
   (`load/gatekeeper-card.ts`, an app notice once per install; notices carry no link, so it names the Privacy &
   Security pane). The Docker-needed card stays an ask.
->>>>>>> 9d9395e25058ae8765522e88872a7831e30ea404
 - At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the 19 kinds that are notices
   now, one write each, reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
   body or option count where an ask shares the prefix. A new notice kind that replaces a card adds a row and a
@@ -185,31 +174,6 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   `resolveOverBatchCards` (`delivery/stale-cards.ts`) closes it, and the batch's `branch_ready` and `batch_shipped`
   cards, once the batch is over; a FAILED batch's not-shipped card stays.
 - A stopped Ship without it's card (`left-out:<batchId>`) belongs to the batch. A taken Retry settles it
-<<<<<<< ced4581f183c9376a7ee2938e9e9896d0fd804ac
-  (`settleRetriedLeftOutCard`): kept while its own run is still stopped, else withdrawn (other failed runs keep their
-  own cards); a card holding a revert stays (`keptRevertOf`).
-- Three more cards close by themselves (`delivery/stale-cards.ts`). A review card (`Acceptance` or `Watchpoint`) goes to
-  Resolved, with its reason, once its run's batch is `SHIPPED` for 24 hours (`SHIPPED_REVIEW_CARD_AGE_MS`, read from the
-  batch's `updatedAt`) and its pull request merged or never existed, except a stored acceptance card that asks the builder to
-  try the change (`detail.tryIt`), which waits for the builder's answer; a card held on an unmerged pull request stays
-  (`resolveShippedReviewCards`: at start, on `batch.updated` and hourly). A failure card (`failed:<taskId>`) whose task is done or cancelled closes
-  (`resolveFinishedFailedCards`, at start and on `task.changed`), behind `markDone`'s withdrawal. The migrations,
-  failed-migrate and Migrate Command cards carry `resolvesWhen: { event: 'migrate_ran', projectId }`, and
-  `migrateAfterLanding` closes them (`resolveMigrationCards`) when the command exits cleanly; migrations the builder
-  applied without the command are not seen.
-||||||| 330ef66ee
-  (`settleRetriedLeftOutCard`): kept while its own run is still stopped, else withdrawn (other failed runs keep their
-  own cards); a card holding a revert stays (`keptRevertOf`).
-- Three more cards close by themselves (`delivery/stale-cards.ts`). A review card (`Acceptance` or `Watchpoint`) goes to
-  Resolved, with its reason, once its run's batch is `SHIPPED` for 24 hours (`SHIPPED_REVIEW_CARD_AGE_MS`, read from the
-  batch's `updatedAt`) and its pull request merged or never existed, except a stored acceptance card that asks the builder to
-  try the change (`detail.tryIt`; none is raised now), which waits for the builder's answer; a card held on an unmerged pull request stays
-  (`resolveShippedReviewCards`: at start, on `batch.updated` and hourly). A failure card (`failed:<taskId>`) whose task is done or cancelled closes
-  (`resolveFinishedFailedCards`, at start and on `task.changed`), behind `markDone`'s withdrawal. The migrations,
-  failed-migrate and Migrate Command cards carry `resolvesWhen: { event: 'migrate_ran', projectId }`, and
-  `migrateAfterLanding` closes them (`resolveMigrationCards`) when the command exits cleanly; migrations the builder
-  applied without the command are not seen.
-=======
   (`settleRetriedLeftOutCard`); a card holding a revert stays (`keptRevertOf`).
 - A review card (`Acceptance` or `Watchpoint`) goes to Resolved once its run's batch is `SHIPPED` for 24 hours and
   its pull request merged or never existed; a card held on an unmerged pull request stays, as does a stored
@@ -217,7 +181,6 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   (`resolveFinishedFailedCards`). The migrations, failed-migrate and Migrate Command cards close when the command
   exits cleanly (`resolveMigrationCards`); migrations the builder applied without the command are not seen. The
   events and ages: `docs/architecture/module-notes/inbox.md`.
->>>>>>> 9d9395e25058ae8765522e88872a7831e30ea404
 - An acceptance card's Accept and Drop are the builder's alone: `InboxService.answer` refuses them from any other `Answerer` (an agent over the API without the builder header, a rule), and its recommendation is always null.
   A Read-tool permission card refuses any answer but Deny from an agent too. The builder can delegate these kinds
   (`delegation.ts`, Settings › Lane Permissions; `decisions/2026-12-01-the-builder-can-delegate-card-kinds-to-a-coordinating-agent.md`):
@@ -225,19 +188,9 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   same write posts a `delegated-answer:<cardId>` notice. A Read card is delegable only when plain (`delegableKindOf`).
   The API reads a call as the builder's only through `api/answerer.ts`. Unproven criteria go back for proof by rule with no card while the fix budget lasts (`acceptance/AGENTS.md`). A held Look card's Merge is the builder's alone too, refused in the answering write by `applyWatchpointAnswer` (`watchpoints/AGENTS.md`).
 - A stray-write card could still be owned by a Failed run whose task is open (Retry), so it stays until the task finishes or is abandoned.
-<<<<<<< ced4581f183c9376a7ee2938e9e9896d0fd804ac
-- A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, on one line led by its name (`Claude Code: …`, `Codex: …`) through `visibleLine` and closed with a full stop, and the warning for that agent (Claude: it can read and write anywhere the builder can; Codex: the same except what 10db's profile names, with its network on the allowlist); the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card, so the desktop shows the command in a block of its own and nothing in it can pass for 10db's text. The loop and pnpm cards, which show only their body in the Inbox, end with `commandParagraph(command)`: the command labelled, on one line with every hidden character shown, after 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` remembers the exact tool and command in the broker's closure, so it ends with the session and is never a rule or a decision. Every yes calls `mayRun` again; a refusal denies. A conversation's denial text (`chatDenialMessage`) invites another way instead of saying not to retry. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts, since the call that raised each ended with the daemon.
-- A remembered `allow_chat` call lasts for the turn, and only until the chat changes something or the checkout moves (decision `decisions/2026-11-26-a-chats-remembered-yes-outside-the-sandbox-lasts-for-the-turn.md`): the broker stores the session's change count (`sandbox.unsandboxed.changes(toolUseId)`, from `chat/hooks.ts`, which leaves out a Codex escalation's own sandboxed attempt and also moves at the turn's end and when another chat joins) and the checkout's state (`checkoutState`: HEAD and the changed and untracked files) under the key of the call and its cwd. A changed count or state asks again, and so does a state that can't be read; a yes given while the state can't be read is not remembered. `remembers` is false while something that can write the checkout shares it; a waiting chat and a closed pass waiting for its merge don't count.
-- The agent's name comes from `sandbox.unsandboxed.agent` (`card-reason.ts`, and the `allow_chat` option's text). A Codex chat's sandbox escalation reaches the same `chatOnce` ask as a flagged `Bash` call (`sessions/codex-escalation.ts`).
-||||||| 330ef66ee
-- A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, on one line led by its name (`Claude Code: …`, `Codex: …`) through `visibleLine` and closed with a full stop, and the warning for that agent (Claude: it can read and write anywhere the builder can; Codex: the same except what 10db's profile names, with its network on the allowlist); the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card, so the desktop shows the command in a block of its own and nothing in it can pass for 10db's text. The loop and pnpm cards, which show only their body in the Inbox, end with `commandParagraph(command)`: the command labelled, on one line with every hidden character shown, after 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` remembers the exact tool and command in the broker's closure, so it ends with the session and is never a rule or a decision. Every yes calls `mayRun` again; a refusal denies. A conversation's denial text (`chatDenialMessage`) invites another way instead of saying not to retry. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts, since the call that raised each ended with the daemon.
-- A remembered `allow_chat` call lasts for the turn, and only until the chat changes something or the checkout moves (decision `decisions/2026-11-26-a-chats-remembered-yes-outside-the-sandbox-lasts-for-the-turn.md`): the broker stores the session's change count (`sandbox.unsandboxed.changes(toolUseId)`, from `chat/hooks.ts`, which leaves out a Codex escalation's own sandboxed attempt and also moves at the turn's end and when another chat joins) and the checkout's state (`checkoutState`: HEAD and the changed and untracked files) under the key of the call and its cwd. A changed count or state asks again, and so does a state that can't be read; a yes given while the state can't be read is not remembered. `remembers` is false while something that can write the checkout shares it; a waiting chat and a closed pass waiting for its merge don't count.
-- The card names the agent that asks (`sandbox.unsandboxed.agent`: "Claude Code: …", "Codex: …", `card-reason.ts`, and the `allow_chat` option's text). A Codex chat's sandbox escalation reaches the same `chatOnce` ask as a flagged `Bash` call (`sessions/codex-escalation.ts`).
-=======
 - A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, led by its name, and 10db's warning; the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card so the desktop shows it in its own block, where it can't pass for 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` ends with the session and is never a rule or a decision. Every yes calls `mayRun` again; a refusal denies. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts. Wording and denial text: `docs/architecture/module-notes/inbox.md`.
 - A remembered `allow_chat` call lasts for the turn, and only until the chat changes something or the checkout moves (decision `decisions/2026-11-26-a-chats-remembered-yes-outside-the-sandbox-lasts-for-the-turn.md`). A changed count or state asks again, and so does a state that can't be read; a yes given while the state can't be read is not remembered. `remembers` is false while something that can write the checkout shares it.
 - The card names the agent that asks (`sandbox.unsandboxed.agent`). A Codex chat's sandbox escalation reaches the same `chatOnce` ask as a flagged `Bash` call (`sessions/codex-escalation.ts`).
->>>>>>> 9d9395e25058ae8765522e88872a7831e30ea404
 - `out-of-moves-card.ts` uses `detail.outOfMoves`. The shipper raises the gate's (`outside` only for a base that failed twice, never for
   another task's files, files nobody owns or a crash; a separate copy's card answers too, unless its landing may have
   written the folder), the stall sweep a stalled run's (`stalls/card.ts`), and the runner and recovery a run's. A
