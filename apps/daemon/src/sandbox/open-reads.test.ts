@@ -1,7 +1,17 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDirectoryListings } from './directory-listings';
 import { dockerAccess } from './docker-access';
 import { openReadsFor, OpenReadsScope, withGrantedSecrets, type OpenReads } from './open-reads';
 
@@ -45,6 +55,60 @@ describe('openReadsFor', () => {
       .soft(reads.templates)
       .toEqual([join(checkout, '.env.sample'), join(checkout, '.env.template')]);
     expect.soft(reads.secretFiles).toEqual([env, join(checkout, '.env.example')]);
+  });
+
+  /** Two chats' starts over one set of remembered listings: the secrets each finds and the folders it lists. */
+  function chatsSharing(now: () => number) {
+    let listed: string[] = [];
+    const list = createDirectoryListings({
+      now,
+      list: async (dir) => {
+        listed.push(dir);
+        return readdir(dir, { withFileTypes: true });
+      },
+    });
+    return async (projects: readonly string[]) => {
+      listed = [];
+      const found = await openReadsFor({
+        checkout,
+        projects,
+        home,
+        scope: OpenReadsScope.Projects,
+        needed: [home, checkout],
+        list,
+      });
+      if (found.kind !== 'open') throw new Error(`closed: ${found.why}`);
+      return { secrets: found.reads.secretFiles, listed };
+    };
+  }
+
+  it('finds a .env added to another project between two chats, listing only the folder it changed', async () => {
+    const sibling = join(root, 'sibling');
+    const nested = join(sibling, 'apps', 'web');
+    mkdirSync(nested, { recursive: true });
+    mkdirSync(join(sibling, 'docs'));
+    // Long enough after the folders were made for their listings to be kept.
+    const startChat = chatsSharing(() => Date.now() + 10_000);
+    const first = await startChat([checkout, sibling]);
+    expect(first.listed).toHaveLength(5);
+    const env = join(nested, '.env');
+    const before = statSync(nested, { bigint: true }).mtimeNs;
+    // Made again until a coarse file-system clock has moved on from the folder's own making.
+    await vi.waitFor(
+      () => {
+        rmSync(env, { force: true });
+        writeFileSync(env, 'TOKEN=x');
+        expect(statSync(nested, { bigint: true }).mtimeNs).not.toBe(before);
+      },
+      { timeout: 5_000 },
+    );
+    expect(await startChat([checkout, sibling])).toEqual({ secrets: [env], listed: [nested] });
+  });
+
+  it('lists a folder again while it changed too recently for its timestamps to tell', async () => {
+    const startChat = chatsSharing(Date.now);
+    await startChat([checkout]);
+    expect((await startChat([checkout])).listed).toEqual([checkout]);
   });
 });
 
