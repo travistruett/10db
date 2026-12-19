@@ -24,10 +24,24 @@ export function createStatusSweep(deps: {
   let timer: Timer | null = null;
   let started = false;
 
-  function loop(): void {
+  /** One half of the sweep: a throw is logged, and the other half still runs. */
+  function half(run: () => void): void {
     try {
+      run();
+    } catch (error) {
+      deps.logger.error(
+        { err: error instanceof Error ? error.message : String(error) },
+        'status sweep failed',
+      );
+    }
+  }
+
+  function loop(): void {
+    half(() => {
       const turned = deps.state.write((ctx) => escalateDueStatusCards(ctx));
       if (turned > 0) deps.logger.info({ turned }, 'status cards became asks');
+    });
+    half(() => {
       const ended = endDueWaits(deps.state, (error, card) => {
         deps.logger.error(
           { err: error instanceof Error ? error.message : String(error), card },
@@ -35,12 +49,7 @@ export function createStatusSweep(deps: {
         );
       });
       if (ended > 0) deps.logger.info({ ended }, 'failure cards became the builder’s');
-    } catch (error) {
-      deps.logger.error(
-        { err: error instanceof Error ? error.message : String(error) },
-        'status sweep failed',
-      );
-    }
+    });
     if (started) timer = deps.clock.setTimeout(loop, STATUS_SWEEP_MS);
   }
 

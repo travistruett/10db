@@ -194,7 +194,7 @@ export {
   loneRunCardFields,
 } from './batch-card';
 export { createBranchCardAnswers } from './branch-card';
-export { baseRedKey, START_REFUSED_OF_THESE_TASKS, StartChoice } from './cards';
+export { baseRedKey, shipFailureFoldKey, START_REFUSED_OF_THESE_TASKS, StartChoice } from './cards';
 export { folderLanding } from './landing-join';
 export {
   afterTurnHeldAgain,

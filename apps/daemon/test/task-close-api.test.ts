@@ -1,4 +1,6 @@
 import {
+  Answerer,
+  BatchId,
   DaemonEvent,
   EventType,
   ProjectDto,
@@ -9,11 +11,31 @@ import {
   WorkstreamSummaryDto,
   type WorkstreamId,
   type WorkstreamState as State,
+  ANSWERER_HEADER,
+  type ProjectId,
+  BuilderOwns,
+  Urgency,
 } from '@10db/contracts';
-import { transitionWorkstream } from '@10db/db';
+import {
+  getWorkstreamRow,
+  insertBatch,
+  pageActivity,
+  transitionBatch,
+  transitionWorkstream,
+} from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
+import {
+  BY_ANSWER,
+  CardTier,
+  decidedByBuilder,
+  flagCard,
+  flagFailedRun,
+  openFailedCardFor,
+  withdrawCard,
+} from '../src/inbox';
+import { shipFailureFoldKey } from '../src/delivery';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { taskListOf } from './task-list';
@@ -84,6 +106,10 @@ async function seedTask(projectId: string, title: string) {
 /** Starts the task, then walks its workstream to `to` the way the runner would. */
 async function startAndMove(taskId: string, to: readonly State[]) {
   const started = await api().post(`/tasks/${taskId}/start`, WorkstreamDto);
+  // The scheduler takes a queued run to STARTING on its own; the walk begins from there.
+  await expect
+    .poll(async () => WorkstreamDto.parse(await rawGet(`/workstreams/${started.id}`)).state)
+    .toBe(WorkstreamState.Starting);
   for (const next of to)
     daemon.state.write((ctx) => transitionWorkstream(ctx, started.id, { to: next, fence: null }));
   return started.id satisfies WorkstreamId;
@@ -143,5 +169,120 @@ describe('POST /tasks/:id/close', () => {
     await send(`/tasks/${stale.id}/close`);
     expect((await send(`/workstreams/${wsId}/retry`)).status).toBe(409);
     expect((await send(`/tasks/${stale.id}/start`)).status).toBe(409);
+  });
+});
+
+describe('a failure still waiting for 10db, settled without answering its card', () => {
+  const as = (path: string, answerer: Answerer) =>
+    fetch(`${daemon.url}${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${daemon.token}`,
+        'content-type': 'application/json',
+        [ANSWERER_HEADER]: answerer,
+      },
+      body: '{}',
+    }).then((res) => res.status);
+  /** A retry starts a run that holds the project's lane; cancelling it frees the lane for the next failure. */
+  const retryAs = async (wsId: WorkstreamId, answerer: Answerer) => {
+    const res = await fetch(`${daemon.url}/workstreams/${wsId}/retry`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${daemon.token}`,
+        'content-type': 'application/json',
+        [ANSWERER_HEADER]: answerer,
+      },
+      body: '{}',
+    });
+    const run = WorkstreamDto.parse(await res.json());
+    await send(`/workstreams/${run.id}/cancel`);
+    await expect
+      .poll(async () => WorkstreamDto.parse(await rawGet(`/workstreams/${run.id}`)).state)
+      .toBe(WorkstreamState.Cancelled);
+    return res.status;
+  };
+  const told = (projectId: ProjectId) =>
+    pageActivity(daemon.state.db, { project: projectId, pageSize: 50 }).rows.filter((row) =>
+      / (retried the run|closed the task|abandoned the batch): /.test(row.line),
+    );
+  const failed = async (projectId: ProjectId, title: string, twice = false) => {
+    const task = await seedTask(projectId, title);
+    const wsId = await startAndMove(task.id, FAILED_PATH);
+    const flag = () => {
+      daemon.state.write((ctx) => {
+        flagFailedRun(ctx, getWorkstreamRow(ctx.tx, wsId), { body: 'It failed.', options: [] });
+      });
+    };
+    flag();
+    if (twice) {
+      daemon.state.write((ctx) => {
+        const card = openFailedCardFor(ctx.tx, getWorkstreamRow(ctx.tx, wsId));
+        if (card !== undefined) withdrawCard(ctx, card.id);
+      });
+      flag();
+    }
+    return { task, wsId };
+  };
+  const shipFailed = (projectId: ProjectId) =>
+    daemon.state.write((ctx) => {
+      const batch = insertBatch(ctx, {
+        projectId,
+        title: 'B',
+        baseBranch: 'main',
+      });
+      transitionBatch(ctx, batch.id, { to: 'OPEN', patch: { branch: 'tendb/waiting' } });
+      transitionBatch(ctx, batch.id, { to: 'SHIPPING' });
+      transitionBatch(ctx, batch.id, { to: 'FAILED' });
+      flagCard(ctx, {
+        projectId: batch.projectId,
+        tier: CardTier.Ask,
+        urgency: Urgency.High,
+        closesWhen: BY_ANSWER,
+        decision: decidedByBuilder(BuilderOwns.YourHands),
+        workstreamId: null,
+        title: 'B did not ship',
+        body: 'It did not.',
+        foldKey: shipFailureFoldKey(batch.id),
+        waits: true,
+        brief: { happened: 'a', yours: 'b', did: ['c'], ifLeft: 'd' },
+      });
+      return batch.id;
+    });
+
+  // Value: protects=the builder reads in Activity what an agent did to a failure they were never shown;
+  // fails_when=a retry, close or abandon by an agent leaves no notice, or a builder's or late one posts one;
+  // why_new=core: what reaches the builder; no_claim=the notice's wording.
+  it('tells the builder once of an agent that retries, closes or abandons, and never of the builder or a card past its wait', async () => {
+    const project = await seedProject();
+    const batch = shipFailed(project.id);
+    expect(await as(`/batches/${batch}/abandon`, Answerer.Agent)).toBe(200);
+    const closed = await failed(project.id, 'closed');
+    expect(await as(`/tasks/${closed.task.id}/close`, Answerer.Agent)).toBe(200);
+    const builder = await failed(project.id, 'builder');
+    expect(await retryAs(builder.wsId, Answerer.Builder)).toBe(200);
+    expect(told(project.id)).toHaveLength(2);
+    const retried = await failed(project.id, 'retried');
+    expect(await retryAs(retried.wsId, Answerer.Agent)).toBe(200);
+    expect(
+      told(project.id)
+        .map((row) => row.line.split(': ')[0])
+        .sort(),
+    ).toEqual([
+      'An agent abandoned the batch',
+      'An agent closed the task',
+      'An agent retried the run',
+    ]);
+
+    // A card past its wait was the builder's already, and an unknown batch still answers 404.
+    // A second failure inside a day is the builder's at once.
+    const late = await failed(project.id, 'late', true);
+    expect(await retryAs(late.wsId, Answerer.Agent)).toBe(200);
+    expect(told(project.id)).toHaveLength(3);
+    expect(
+      await as(
+        `/batches/${BatchId.parse('bat_01900000-0000-7000-8000-000000000000')}/abandon`,
+        Answerer.Agent,
+      ),
+    ).toBe(404);
   });
 });

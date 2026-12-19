@@ -84,11 +84,14 @@ import {
   StopRefusal,
   type AppTarget,
   type PassOpenInEditorRequest,
+  type InboxItemDto,
   Answerer,
   isWaitingCard,
 } from '@10db/contracts';
 import {
   closeTask,
+  findOpenByFoldKey,
+  getBatch,
   removeTaskFromBoard,
   reopenTask,
   deleteBoardColumn,
@@ -235,6 +238,7 @@ import {
   createFailedRestarts,
   readCleanupReport,
   runSkippedCalls,
+  shipFailureFoldKey,
   shipTogetherOf,
   splitShipTogether,
   pictureSummaryOf,
@@ -809,6 +813,26 @@ export function createServices(deps: {
     deps.scheduler.requestTick();
     return task;
   }
+
+  /**
+   * A failure still waiting for 10db that someone other than the builder settles without answering its card closes
+   * before the builder was told, so Activity says who did what.
+   */
+  const tellSettledUnseen = (
+    card: InboxItemDto | undefined,
+    settled: {
+      readonly what: string;
+      readonly by: Answerer | undefined;
+      readonly note?: string | undefined;
+    },
+  ): void => {
+    const { what, by, note } = settled;
+    if (card === undefined || !isWaitingCard(card)) return;
+    if (by === undefined || by === Answerer.Builder) return;
+    deps.state.write((ctx) => {
+      postWaitingSettledNotice(ctx, card, { what, by, note });
+    });
+  };
 
   /** A sweep with the task Switch to its winner already filed, so a reopened window links it. */
   const withSwitchTask = (sweep: EvalSweepDto): EvalSweepDto => ({
@@ -1433,7 +1457,12 @@ export function createServices(deps: {
     // The view mark advances in the same transaction that reads the window it closes.
     openGoalDigest: (goalId) => deps.state.write((ctx) => openGoalDigest(ctx, goalId)),
     shipBatch: (id) => deps.shipper.ship(id),
-    abandonBatch: (id) => deps.shipper.abandon(id),
+    abandonBatch(id, answerer) {
+      const waiting = findOpenByFoldKey(db, getBatch(db, id).projectId, shipFailureFoldKey(id));
+      const batch = deps.shipper.abandon(id);
+      tellSettledUnseen(waiting, { what: 'abandoned the batch', by: answerer });
+      return batch;
+    },
     adoptGoal: (projectId, input) => adoptGoal(deps, projectId, input),
     getGoal: (id) => getGoal(db, id),
     updateGoal: (id, patch) => deps.state.write((ctx) => updateGoal(ctx, id, patch)),
@@ -1492,20 +1521,9 @@ export function createServices(deps: {
       return followUp;
     },
     retryWorkstream(id, note, answerer) {
-      // A failure still waiting for 10db that someone other than the builder retries closes before the builder
-      // was told, so Activity says who retried it.
       const waiting = openFailedCardFor(db, getWorkstreamRow(db, id));
       const ws = deps.starter.retry(id, note);
-      if (
-        waiting !== undefined &&
-        isWaitingCard(waiting) &&
-        answerer !== undefined &&
-        answerer !== Answerer.Builder
-      ) {
-        deps.state.write((ctx) => {
-          postWaitingSettledNotice(ctx, waiting, { what: 'retried the run', by: answerer, note });
-        });
-      }
+      tellSettledUnseen(waiting, { what: 'retried the run', by: answerer, note });
       deps.scheduler.requestTick();
       return ws;
     },
@@ -2103,7 +2121,13 @@ export function createServices(deps: {
     },
     getTask: (id) => getTask(db, id),
     getWorkstream: (id) => getWorkstream(db, id),
-    closeTask: (id, input) => deps.state.write((ctx) => releasingWrite(ctx, id, input, closeTask)),
+    closeTask(id, input, answerer) {
+      const run = latestWorkstreamOf(db, id);
+      const waiting = run === undefined ? undefined : openFailedCardFor(db, run);
+      const closed = deps.state.write((ctx) => releasingWrite(ctx, id, input, closeTask));
+      tellSettledUnseen(waiting, { what: 'closed the task', by: answerer });
+      return closed;
+    },
     reopenTask: (id) => deps.state.write((ctx) => reopenTask(ctx, id)),
     async patchTask(id, patch, rigorSource) {
       await refuseMissingLandingBranch(getProject(db, getTask(db, id).projectId), patch.landing);

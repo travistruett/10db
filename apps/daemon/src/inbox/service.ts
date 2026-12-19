@@ -671,9 +671,9 @@ function postDelegatedAnswerNotice(
 }
 
 /**
- * A failure that was still waiting for 10db and was settled by someone else, by answering it or by retrying its
- * run, before the builder was told: one notice says what was done and by whom, so the builder who never saw the
- * card can read it in Activity.
+ * A failure that was still waiting for 10db and was settled by someone else, by answering it, retrying its run,
+ * closing its task or abandoning its batch, before the builder was told: one notice says what was done and by
+ * whom, so the builder who never saw the card can read it in Activity.
  */
 export function postWaitingSettledNotice(
   ctx: WriteContext,

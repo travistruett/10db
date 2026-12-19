@@ -2529,7 +2529,12 @@ export function createApp(deps: ApiDeps) {
       c.json(deps.services.shipBatch(BatchId.parse(c.req.param('batchId')))),
     )
     .post('/batches/:batchId/abandon', (c) =>
-      c.json(deps.services.abandonBatch(BatchId.parse(c.req.param('batchId')))),
+      c.json(
+        deps.services.abandonBatch(
+          BatchId.parse(c.req.param('batchId')),
+          answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
+        ),
+      ),
     )
     .post(
       '/folders/inspect',
@@ -3723,7 +3728,8 @@ export function createApp(deps: ApiDeps) {
     .post('/tasks/:taskId/close', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
       if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
-      return c.json(deps.taskRemoval.closeTask(taskId, await releaseInput(c.req)));
+      const by = answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal);
+      return c.json(deps.taskRemoval.closeTask(taskId, await releaseInput(c.req), by));
     })
     .post('/tasks/:taskId/reopen', (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));

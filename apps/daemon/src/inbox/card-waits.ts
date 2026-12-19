@@ -73,9 +73,10 @@ export function endDueWaits(
       state.write((ctx) => {
         const item = getInboxItem(ctx.tx, id);
         // Answered or closed since it was read: nothing to announce.
-        if (item.state === InboxState.Open) endWait(ctx, item);
+        if (item.state !== InboxState.Open) return;
+        endWait(ctx, item);
+        ended += 1;
       });
-      ended += 1;
     } catch (error) {
       onError(error, id);
     }
