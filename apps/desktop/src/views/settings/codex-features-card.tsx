@@ -1,7 +1,6 @@
 import type { CodexFeatureDto } from '@10db/contracts';
 import {
   Alert,
-  Badge,
   Button,
   Group,
   Paper,
@@ -19,6 +18,13 @@ import { SettingsCardHeading } from './setting-row';
 
 const CODEX_HELP =
   "The features the Codex 10db runs lists, as codex features list prints them: each with Codex's own word for how finished it is. A switch you change is given to every Codex lane of this project when its session starts. 10db keeps its own value for the features its sandbox and guard depend on; those are marked and can't be switched here.";
+
+/**
+ * A stripe is a breath of the text color, so a switched-off track, which is the color of Mantine's own stripe,
+ * still shows on it in both schemes.
+ */
+const STRIPE = 'color-mix(in srgb, var(--mantine-color-text) 3%, transparent)';
+const HOVER = 'color-mix(in srgb, var(--mantine-color-text) 7%, transparent)';
 
 /** The tallest the list grows before it scrolls, so the page keeps its Claude card in reach. */
 const LIST_MAX_HEIGHT = 480;
@@ -59,7 +65,7 @@ function FeatureRow({
   return (
     <Table.Tr>
       <Table.Td w="100%">
-        <Group gap={4} wrap="nowrap">
+        <Group gap="xs" wrap="nowrap">
           <Text size="sm" ff="monospace">
             {feature.name}
           </Text>
@@ -79,9 +85,9 @@ function FeatureRow({
         </Group>
       </Table.Td>
       <Table.Td miw={140} style={{ whiteSpace: 'nowrap' }}>
-        <Badge variant="light" color="gray" size="sm">
+        <Text size="xs" c="dimmed" tt="capitalize">
           {feature.stage}
-        </Badge>
+        </Text>
       </Table.Td>
       <Table.Td w={1}>
         <Switch
@@ -160,7 +166,8 @@ export function CodexFeaturesCard({
           </Stack>
         </Alert>
       ) : (
-        <Paper withBorder radius="md">
+        // The sticky header would square off the box's rounded corners.
+        <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
           <ScrollArea.Autosize mah={LIST_MAX_HEIGHT}>
             {list.isPending ? (
               <Text size="sm" c="dimmed" p="md">
@@ -173,8 +180,9 @@ export function CodexFeaturesCard({
             ) : (
               <Table
                 striped="odd"
-                stripedColor="color-mix(in srgb, var(--mantine-color-default-hover) 35%, transparent)"
+                stripedColor={STRIPE}
                 highlightOnHover
+                highlightOnHoverColor={HOVER}
                 stickyHeader
                 verticalSpacing={6}
                 horizontalSpacing="md"
@@ -203,7 +211,7 @@ export function CodexFeaturesCard({
       )}
       {hidden > 0 && !problem ? (
         <Text size="xs" c="dimmed">
-          {`${String(hidden)} removed ${hidden === 1 ? 'feature is' : 'features are'} hidden: Codex no longer uses them. Filter by "removed" to see them.`}
+          {`${String(hidden)} removed ${hidden === 1 ? 'feature' : 'features'} hidden.`}
         </Text>
       ) : null}
     </Stack>
