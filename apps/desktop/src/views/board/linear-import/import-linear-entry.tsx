@@ -1,6 +1,7 @@
 import { LinearVia, type ProjectViewDto } from '@10db/contracts';
 import { Group, Menu, Text } from '@mantine/core';
 import { IconFileImport } from '@tabler/icons-react';
+import { notifications } from '@mantine/notifications';
 import { useNavigate } from '@tanstack/react-router';
 import { useLinearReads } from '../../../daemon/linear-queries';
 import { useImportFromLinear, useLinearSignIns } from '../../../daemon/sign-in-queries';
@@ -38,11 +39,25 @@ export function ImportFromLinearItem({
       reads.data ?? reads.refetch().then((r) => r.data),
       signIns.data ?? signIns.refetch().then((r) => r.data),
     ]);
+    if (readsNow === undefined || signInsNow === undefined) {
+      notifications.show({
+        color: 'red',
+        message: 'Linear’s sign-in state couldn’t be read. Try again in a moment.',
+      });
+      return;
+    }
     if (keyedOf(readsNow)) onOpenList();
-    else if (signedInOf(signInsNow))
+    else if (signedInOf(signInsNow)) {
       // `mutateAsync`: the menu is gone by the time the chat is made, so a callback on the mutation would never run.
-      void chat.mutateAsync().then((started) => openSession(started.id));
-    else
+      try {
+        await openSession((await chat.mutateAsync()).id);
+      } catch (error) {
+        notifications.show({
+          color: 'red',
+          message: error instanceof Error ? error.message : 'The chat could not be started.',
+        });
+      }
+    } else
       void navigate({
         to: '/settings/$section',
         params: { section: SettingsSectionKey.Linear },

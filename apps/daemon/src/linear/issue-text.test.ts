@@ -166,6 +166,18 @@ const cases: readonly {
     criteria: [],
     why: '',
   },
+  {
+    name: 'a continuation line with no indent belongs to its item',
+    body: '## Done when\n- A\ncontinued with no indent\n- B\n- C',
+    criteria: ['A continued with no indent', 'B', 'C'],
+    why: '',
+  },
+  {
+    name: 'a rule line is never an item and ends the list',
+    body: '## Done when\n- A\n- B\n* * *\n- C',
+    criteria: ['A', 'B'],
+    why: '',
+  },
   { name: 'no body', body: null, criteria: [], why: '' },
 ];
 

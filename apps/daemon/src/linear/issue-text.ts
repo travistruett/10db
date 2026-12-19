@@ -44,6 +44,7 @@ export function plainLinks(body: string): string {
   );
 }
 
+const RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/u;
 const LIST_ITEM = /^(\s*)(?:[-*+]|\d{1,3}[.)])\s+(.*)$/u;
 
 function normal(label: string): string {
@@ -153,12 +154,14 @@ const blank = (line: string): boolean => line.trim() === '';
 type Piece =
   | { readonly kind: 'item'; readonly indent: number; readonly text: string }
   | { readonly kind: 'text'; readonly indent: number; readonly text: string }
-  | { readonly kind: 'table' };
+  /** A table row or a rule line: never a criterion, and the end of a list. */
+  | { readonly kind: 'break' };
 
 function pieceOf(line: string): Piece {
+  if (RULE.test(line)) return { kind: 'break' };
   const item = LIST_ITEM.exec(line);
   if (item !== null) return { kind: 'item', indent: (item[1] ?? '').length, text: item[2] ?? '' };
-  if (line.trimStart().startsWith('|')) return { kind: 'table' };
+  if (line.trimStart().startsWith('|')) return { kind: 'break' };
   return { kind: 'text', indent: line.length - line.trimStart().length, text: line.trim() };
 }
 
@@ -175,7 +178,7 @@ interface ListLevel {
 function readBlock(block: readonly string[], level: ListLevel): string[] | null {
   const pieces = block.map(pieceOf);
   const first = pieces[0];
-  if (first === undefined || first.kind === 'table') return null;
+  if (first === undefined || first.kind === 'break') return null;
   if (first.kind === 'item') return itemsOf(pieces, level);
   const at = pieces.findIndex((piece) => piece.kind !== 'text');
   const lead = textOf(at < 0 ? pieces : pieces.slice(0, at));
@@ -193,14 +196,13 @@ const textOf = (pieces: readonly Piece[]): string =>
 function itemsOf(pieces: readonly Piece[], level: ListLevel): string[] {
   const items: string[][] = [];
   for (const piece of pieces) {
-    if (piece.kind === 'table') break;
+    if (piece.kind === 'break') break;
     if (piece.kind === 'item') {
       const top = level.indent ?? piece.indent;
       level.indent = top;
       if (piece.indent <= top) items.push([piece.text]);
       else items.at(-1)?.push(piece.text);
-    } else if (piece.indent > (level.indent ?? 0)) items.at(-1)?.push(piece.text);
-    else break;
+    } else items.at(-1)?.push(piece.text);
   }
   return items.map((parts) => parts.join(' '));
 }

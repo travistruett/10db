@@ -55,8 +55,8 @@ const OPEN_TYPES: readonly string[] = ['triage', 'backlog', 'unstarted', 'starte
 
 /** The chosen issues as a Plan session reads them. */
 export interface PlanRead {
-  /** One `KEY: title` per issue in the text. */
-  readonly headings: readonly string[];
+  /** How many issues the session is about. */
+  readonly count: number;
   /** The issues' text, as data. */
   readonly text: string;
 }
@@ -106,14 +106,12 @@ function titleOf(issue: LinearImportIssue): { title: string; lead: string } {
   return { title, lead: title === whole ? '' : `${whole}\n\n` };
 }
 
-/** `error` as one the HTTP layer answers: the key's own refusal names where to replace it. */
+/** `error` as one the HTTP layer answers: the key's own refusal is a 409. */
 function refused(error: unknown): Error {
   if (error instanceof LinearKeyUnusableError) return new ConflictError(error.message);
   if (error instanceof LinearReadError)
     return error.code === 'unauthorized'
-      ? new ConflictError(
-          'Linear refused the key. Replace it under Settings › This Project › Linear.',
-        )
+      ? new ConflictError('Linear refused the key.')
       : new UpstreamError(error.message);
   return error instanceof Error ? error : new UpstreamError('Linear could not be read.');
 }
@@ -258,13 +256,15 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
         }
         const text = readIssueText(issue.description);
         // What the builder typed is a criterion like any other: a line that only names a process counts as none.
-        const typed = given
+        const lines = given
           .get(id)
           ?.map(oneLineOf)
-          .filter((line) => line !== '' && !processOnly(line));
+          .filter((line) => line !== '');
+        const typed = lines?.filter((line) => !processOnly(line));
         const criteria = typed ?? [...text.criteria];
         if (criteria.length === 0) {
-          skip(id, issue.key, LinearSkipReason.NoCriteria);
+          const named = lines !== undefined && lines.length > 0;
+          skip(id, issue.key, named ? LinearSkipReason.ProcessOnly : LinearSkipReason.NoCriteria);
           continue;
         }
         const { title, lead } = titleOf(issue);
@@ -352,8 +352,9 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
               kind: ExternalKind.Linear,
               id: blocker,
             });
-            if (there !== null && there.status === TaskStatus.Open) dependsOn.add(there.id);
-            else waitsOutside.push({ key, blockedBy: blocker });
+            // A blocker that is a task here and already finished waits on nothing, so it is not named.
+            if (there === null) waitsOutside.push({ key, blockedBy: blocker });
+            else if (there.status === TaskStatus.Open) dependsOn.add(there.id);
           }
           const areaNames =
             entry.areas.length > 0
@@ -455,7 +456,7 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
         })),
       );
       return {
-        headings: issues.map((issue) => `${issue.key}: ${oneLineOf(issue.title)}`),
+        count: issues.length,
         text:
           closed.length === 0
             ? text

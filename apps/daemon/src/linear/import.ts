@@ -53,13 +53,13 @@ export function createLinearImport(deps: {
           tabPosition: deps.chat.open().length,
           plan: true,
         });
-        const n = read.headings.length;
+        const n = read.count;
         const name = `Plan ${String(n)} Linear issue${n === 1 ? '' : 's'}`;
         // A failed rename leaves the session's own title; the plan is not worth failing for it.
         const chat = await deps.chat.patch(created.id, { title: name }).catch(() => created);
         deps.chat.send(chat.conversationId, {
           text: [
-            `${name}: ${read.headings.join('; ')}.`,
+            `${name}.`,
             PLAN_WITH_ISSUES_BRIEF,
             `<linear-issues>\n${read.text}\n</linear-issues>`,
           ].join('\n\n'),

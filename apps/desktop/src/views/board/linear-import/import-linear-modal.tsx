@@ -51,6 +51,8 @@ import {
 } from './issue-list-model';
 
 const READY = 'Ready';
+/** The select's value for the holding column, so the choice never depends on that column's name. */
+const HOLD = 'hold';
 
 const KEPT_TEXT: Readonly<Record<LinearImportUndoResult['kept'][number]['reason'], string>> = {
   started: 'it started',
@@ -63,6 +65,8 @@ const SKIP_TEXT: Readonly<Record<LinearSkipReason, string>> = {
   [LinearSkipReason.Closed]: 'closed in Linear',
   [LinearSkipReason.Gone]: 'no longer in Linear',
   [LinearSkipReason.NoCriteria]: 'no “done when”',
+  [LinearSkipReason.ProcessOnly]:
+    'its “done when” only says tests pass or the like, not what changes',
   [LinearSkipReason.Unusable]: 'can’t be made into a task',
 };
 
@@ -161,15 +165,14 @@ export function ImportLinearModal({
   const overLimit = chosen.length > LINEAR_IMPORT_MAX;
   const missing = chosen.filter((issue) => issue.criteria.length === 0);
 
-  const keys = (all ?? []).slice(0, 2).map((issue) => issue.key);
-  const searchHint = keys.length === 0 ? 'Search' : `Search, or paste ${keys.join(', ')}`;
+  const searchHint = all === undefined || all.length === 0 ? 'Search' : 'Search or paste keys';
   // A project with no column gets an Icebox from the daemon, so the choice is always there.
   const holdingName =
     (
       columns.data?.find((c) => c.name.toLowerCase() === DEFAULT_BOARD_COLUMN.toLowerCase()) ??
       columns.data?.[0]
     )?.name ?? DEFAULT_BOARD_COLUMN;
-  const column = target === READY ? READY : holdingName;
+  const parks = target !== READY;
 
   const failed = issues.isError && issues.data === undefined;
   const keyProblem =
@@ -178,8 +181,8 @@ export function ImportLinearModal({
       : null;
   const dirty = chosen.length > 0 || Object.values(typed).some((line) => line.trim() !== '');
   const close = () => {
-    // A running import commits whether or not the form is open, so the form stays until it answers.
-    if (importIssues.isPending || confirming) return;
+    // A running import commits, and a Plan session opens from here, so the form stays until either answers.
+    if (importIssues.isPending || planOf.isPending || confirming) return;
     if (step.kind !== 'done' && dirty) setConfirming(true);
     else onClose();
   };
@@ -215,7 +218,7 @@ export function ImportLinearModal({
     running.current = true;
     importIssues.mutate(
       {
-        park: column !== READY,
+        park: parks,
         issues: send.map((issue) => {
           const line = (typed[issue.id] ?? '').trim();
           return line === '' ? { id: issue.id } : { id: issue.id, criteria: [line] };
@@ -293,7 +296,7 @@ export function ImportLinearModal({
                 : `${String(made)} task${made === 1 ? '' : 's'} added to ${step.column}`}
         </Text>
         {undone === null && made > 0 ? (
-          step.column === READY ? (
+          step.result.parkedIn === null ? (
             project.autoStart ? (
               <Text c="dimmed" size="sm">
                 Auto-start may begin these.
@@ -646,9 +649,6 @@ export function ImportLinearModal({
               {keyProblem === null ? (
                 <>
                   <Text size="sm" ta="center">
-                    Linear couldn’t be read.
-                  </Text>
-                  <Text size="xs" c="dimmed" ta="center">
                     {issues.error.message}
                   </Text>
                   <Button
@@ -741,13 +741,16 @@ export function ImportLinearModal({
             w={120}
             allowDeselect={false}
             disabled={columns.isPending}
-            data={[holdingName, READY]}
-            value={column}
+            data={[
+              { value: HOLD, label: holdingName },
+              { value: READY, label: READY },
+            ]}
+            value={parks ? HOLD : READY}
             onChange={(next) => {
-              setTarget(next ?? '');
+              setTarget(next === READY ? READY : '');
             }}
           />
-          {column === READY && project.autoStart ? (
+          {!parks && project.autoStart ? (
             <Text size="xs" c="dimmed">
               Auto-start may begin these.
             </Text>

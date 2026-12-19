@@ -68,6 +68,7 @@ export type LinearReadErrorCode =
   | 'incomplete'
   | 'network'
   | 'quota'
+  | 'requests'
   | 'response'
   | 'timeout'
   | 'unauthorized';
@@ -649,22 +650,33 @@ function snapshotText(issue: NonNullable<z.infer<typeof SnapshotIssueData>['issu
 }
 
 export function createLinearReadClient(send: typeof fetch, apiKey: string): LinearReadClient {
-  /** Each issue of `nodes` with all its inverse relations: the first five came with it, and the rest are read here. */
+  /**
+   * Each issue of `nodes` with all its inverse relations: the first five came with it, and the rest are read here.
+   * With `cutAtLimit`, running out of requests ends the list at the last issue read whole (`cut`) instead of failing.
+   */
   const withAllRelations = async (
     budget: RequestBudget,
     nodes: readonly z.infer<typeof ImportIssueNode>[],
-  ): Promise<z.infer<typeof ImportIssueNode>[]> => {
+    cutAtLimit = false,
+  ): Promise<{ nodes: z.infer<typeof ImportIssueNode>[]; cut: boolean }> => {
     const complete: z.infer<typeof ImportIssueNode>[] = [];
     for (const node of nodes) {
       const relations = [...node.inverseRelations.nodes];
       let after = cursorOf(node.inverseRelations.pageInfo);
       while (after !== null) {
-        const page = await request(
-          budget,
-          INVERSE_RELATIONS_QUERY,
-          { id: node.id, after },
-          InverseRelationsData,
-        );
+        let page: z.infer<typeof InverseRelationsData>;
+        try {
+          page = await request(
+            budget,
+            INVERSE_RELATIONS_QUERY,
+            { id: node.id, after },
+            InverseRelationsData,
+          );
+        } catch (error) {
+          if (cutAtLimit && error instanceof LinearReadError && error.code === 'requests')
+            return { nodes: complete, cut: true };
+          throw error;
+        }
         if (page.issue?.id !== node.id)
           throw new LinearReadError('identity', 'Linear returned a different issue.');
         relations.push(...page.issue.inverseRelations.nodes);
@@ -675,7 +687,7 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
         inverseRelations: { nodes: relations, pageInfo: { hasNextPage: false, endCursor: null } },
       });
     }
-    return complete;
+    return { nodes: complete, cut: false };
   };
 
   const request = async <T>(
@@ -686,7 +698,7 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
   ): Promise<T> => {
     budget.count += 1;
     if (budget.count > MAX_REQUESTS)
-      throw new LinearReadError('incomplete', 'Linear read exceeded its request limit.');
+      throw new LinearReadError('requests', 'Linear read exceeded its request limit.');
 
     let response: Response;
     try {
@@ -751,12 +763,14 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
           let page: z.infer<typeof ImportIssuesData>;
           try {
             page = await request(budget, OPEN_ISSUES_QUERY, { after }, ImportIssuesData);
-            page = {
-              issues: {
-                ...page.issues,
-                nodes: await withAllRelations(budget, page.issues.nodes),
-              },
-            };
+            const whole = await withAllRelations(budget, page.issues.nodes, true);
+            page = { issues: { ...page.issues, nodes: whole.nodes } };
+            if (whole.cut) {
+              // The extra relations used up the request limit: the issues read whole are the list, cut short.
+              for (const node of page.issues.nodes) issues.push(importIssueOf(node));
+              cutBy = 'count';
+              break;
+            }
           } catch (error) {
             // The budget ran out or Linear limited the rate part way: the pages read so far are the list, cut short.
             if (
@@ -800,7 +814,7 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
             for (const node of page.issues.nodes)
               if (!allowed.has(node.id))
                 throw new LinearReadError('identity', 'Linear returned an unrequested issue.');
-            for (const node of await withAllRelations(budget, page.issues.nodes))
+            for (const node of (await withAllRelations(budget, page.issues.nodes)).nodes)
               issues.push(importIssueOf(node));
             after = cursorOf(page.issues.pageInfo);
           } while (after !== null);

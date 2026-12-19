@@ -46,10 +46,12 @@ function blockOf(issue: PlanIssue): string {
 
 /**
  * The issues' text for a Plan session, as data: each issue's body is cut to `PLAN_ISSUE_MAX` and the whole to
- * `PLAN_TOTAL_MAX`, each cut says so, and an issue that did not fit is named at the end.
+ * `PLAN_TOTAL_MAX`, each cut says so, and an issue that did not fit is named at the end. A line of the titles of the
+ * issues it carries comes first.
  */
 export function planText(issues: readonly PlanIssue[]): string {
   const blocks: string[] = [];
+  const titles: string[] = [];
   const left: string[] = [];
   let used = 0;
   for (const issue of issues) {
@@ -57,9 +59,12 @@ export function planText(issues: readonly PlanIssue[]): string {
     if (blocks.length > 0 && used + block.length > PLAN_TOTAL_MAX) left.push(issue.key);
     else {
       blocks.push(block);
+      titles.push(`${issue.key}: ${oneLineOf(issue.title)}`);
       used += block.length + 2;
     }
   }
+  // The titles open the data, for only the issues it carries, so nothing of an issue's text sits outside the fence.
+  blocks.unshift(defanged(`Issues: ${titles.join('; ')}.`));
   if (left.length > 0)
     blocks.push(
       `[Left out, too much text for one message: ${left.join(', ')}. Ask me to plan them separately.]`,

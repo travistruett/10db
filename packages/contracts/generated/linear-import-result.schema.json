@@ -47,6 +47,7 @@
               "closed",
               "gone",
               "no_criteria",
+              "process_only",
               "unusable"
             ]
           },

@@ -62,6 +62,8 @@ export const LinearSkipReason = {
   Gone: 'gone',
   /** The issue says nothing about when it is done and the builder gave nothing. */
   NoCriteria: 'no_criteria',
+  /** What the builder typed only names a process (tests pass), which says nothing about when the work is done. */
+  ProcessOnly: 'process_only',
   /** The issue's text cannot become a task as it stands, for example a field is over its limit. */
   Unusable: 'unusable',
 } as const;
