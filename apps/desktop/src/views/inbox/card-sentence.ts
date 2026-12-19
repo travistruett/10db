@@ -24,14 +24,17 @@ export function cardSentence(item: Pick<InboxItemDto, 'body' | 'detail'>): strin
   return briefOf(item)?.happened ?? firstSentenceOf(item.body);
 }
 
-/** The words of four letters or more, case-folded, with a path or a dotted name as one word. */
+/** The words of four letters or more (and the short ones that flip a meaning), case-folded, with a path or a dotted name as one word. */
 function wordsOf(text: string): string[] {
   return text
     .toLowerCase()
     .split(/\s+/)
     .map((token) => token.replace(/^[^\p{L}\p{N}/.~]+|[^\p{L}\p{N}/]+$/gu, ''))
-    .filter((word) => word.length >= 4);
+    .filter((word) => word.length >= 4 || SHORT_WORDS.has(word));
 }
+
+/** Short words that flip what a sentence means, so a sentence differing only in them is kept. */
+const SHORT_WORDS: ReadonlySet<string> = new Set(['not', 'no', 'all', 'rm']);
 
 /** The share of a sentence's words that the title already holds, at or past which it is a repeat. */
 const REPEAT_SHARE = 0.6;

@@ -160,8 +160,8 @@ test('answering a question with a digit and Enter selects the next row and lower
     .toBe(true);
   expect(before).toBeGreaterThanOrEqual(3);
   await expect(rowsOf(page).first()).toHaveAttribute('aria-selected', 'true');
-  // Open holds the builder's cards; its closed Details name which of the seven things it is.
-  await expect(page.getByTestId('card-owns')).toContainText('Product and Taste');
+  // A card with answers and no brief keeps its whole body above them: nothing else says what they do.
+  await expect(page.getByRole('main').getByText('Seeded for the answer check.')).toBeVisible();
   await page.keyboard.press('1');
   await page.keyboard.press('Enter');
   await expect(rowsOf(page)).toHaveCount(2);
@@ -329,12 +329,13 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   const unprovenRow = rowsOf(page).filter({ hasText: unproven });
   await unprovenRow.click();
   await expect(page.getByTestId('card-owns')).toContainText('Out of Moves');
-  // A sentence that only repeats the title is left out, so the answers follow at once; what 10db did folds away.
-  await expect(page.getByTestId('brief-happened')).toHaveCount(0);
+  // A sentence that only repeats the title moves into Details, so the answers follow at once; what 10db did folds away.
+  await expect(page.getByTestId('brief-happened')).toBeHidden();
   await expect(page.getByRole('radio', { name: /Keep Trying/ })).toBeVisible();
   await expect(page.getByTestId('brief-did')).toBeHidden();
   await page.getByRole('button', { name: 'Details' }).click();
   await expect(page.getByTestId('brief-did')).toBeVisible();
+  await expect(page.getByTestId('brief-happened')).toBeVisible();
   // The list row previews the body too, so the line is read inside the Details region.
   await expect(
     page
@@ -444,7 +445,9 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
     if (size.pick) await rowsOf(page).filter({ hasText: 'Allow Read?' }).click();
     await expect(page.getByTestId('brief-happened')).toContainText('asked to read a folder');
     await expect(page.locator('pre').filter({ hasText: folder })).toBeVisible();
-    // What 10db found and what leaving it does fold under Details, the one closed section.
+    // Why only the builder can allow it says what allowing reaches, so it is read before answering; what 10db
+    // found and what leaving it does fold under Details, the one closed section.
+    await expect(page.getByTestId('brief-yours')).toBeVisible();
     await expect(page.getByTestId('brief-if-left')).toBeHidden();
     await page.getByRole('button', { name: 'Details', exact: true }).click();
     await expect(page.getByTestId('brief-if-left')).toContainText('The task pauses');

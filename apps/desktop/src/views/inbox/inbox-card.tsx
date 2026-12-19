@@ -43,7 +43,7 @@ import { HookApprovalDetails, hookReview, useNoHookPicked } from './hook-approva
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
 import { CardActions, KeyHint } from './card-actions';
 import { marks } from './card-brief';
-import { CardDetails } from './card-details';
+import { CardDetails, YoursLine } from './card-details';
 import { cardSentence, repeatsTitle } from './card-sentence';
 import { CardSource } from './card-source';
 import { CardHeader } from './card-header';
@@ -196,14 +196,15 @@ const ASKED_QUESTION_DETAIL = 'askedQuestion';
 
 /**
  * What of a lane's question stays above the answers: the question whole, with the context that follows it in
- * the body returned apart. Null for a card that is not a lane's question, or whose body does not start with it.
+ * the body's other words returned apart. Null for a card that is not a lane's question.
  */
 function laneQuestionOf(item: InboxItemDto): { question: string; context: string } | null {
   const asked = item.detail?.[ASKED_QUESTION_DETAIL];
   if (item.kind !== InboxKind.Question || typeof asked !== 'string' || asked.trim() === '')
     return null;
-  if (!item.body.startsWith(asked)) return null;
-  return { question: asked, context: item.body.slice(asked.length).trim() };
+  // A body that starts with the question holds the context after it; one that does not is all context.
+  const context = item.body.startsWith(asked) ? item.body.slice(asked.length) : item.body;
+  return { question: asked, context: context.trim() === asked.trim() ? '' : context.trim() };
 }
 
 /** About twelve lines of a card's body before the rest folds behind Show All. */
@@ -410,30 +411,42 @@ export function InboxCard({
   const recordable =
     item.kind === InboxKind.Question && hasOptions && !(choice !== null && isParkChoice(choice));
 
-  // A permission's command or paths, a run's skipped calls and an MCP server's listing are what an answer
-  // approves, so they stay above the answers; so does a lane's question, which is never cut.
+  // A card's own rows or listing take the body's place, so it has none to fold.
+  const replacesBody = principleRows !== null || review !== null || hooks !== null;
+  const lane = laneQuestionOf(item);
+  // What an answer approves, or says in words nothing else does, stays above the answers: a permission's command or
+  // paths, a run's skipped calls, and the body of any card with answers and no brief, which has no other words for
+  // what they do. A lane's question is never cut either; the context after it folds.
   const wholeAbove =
-    item.kind === InboxKind.Permission || item.detail?.[WHOLE_BODY_DETAIL] === true;
+    !replacesBody &&
+    lane === null &&
+    (item.kind === InboxKind.Permission ||
+      item.detail?.[WHOLE_BODY_DETAIL] === true ||
+      (hasOptions && brief === null));
   // A permission card's "Why" is what the agent says and stays above; 10db's line on what allowing means repeats
   // its answer's own line, so it folds under Details. A command outside the sandbox keeps both beside it.
   const splitReasons =
     item.kind === InboxKind.Permission &&
     hasReasonRows(item) &&
     item.detail?.[UNSANDBOXED_DETAIL] !== true;
-  const lane = laneQuestionOf(item);
   const guardrailDiff =
     item.kind === InboxKind.Flag && item.detail?.[GUARDRAIL_DIFF_DETAIL] !== undefined;
-  // A card's own rows or listing take the body's place, so it has none to fold.
-  const replacesBody = principleRows !== null || review !== null || hooks !== null;
-  const bodyAbove = !replacesBody && (wholeAbove || lane !== null);
+  const bodyAbove = wholeAbove || (!replacesBody && lane !== null);
   const bodyInDetails = !replacesBody && !bodyAbove && item.body !== '';
   // Where the body is already in full above (or is an MCP listing), its first sentence adds nothing.
   const sentenceText = (bodyAbove || review !== null) && brief === null ? null : cardSentence(item);
   const laneContext = lane === null || lane.context === '' ? null : { ...item, body: lane.context };
+  // What allowing a permission or running a hook reaches is said only in why the card is yours, so it is read
+  // before answering.
+  const yoursAbove =
+    brief !== null && (item.kind === InboxKind.Permission || hooks !== null) ? brief.yours : null;
   const sentence =
     sentenceText === null || repeatsTitle(sentenceText, item.title)
       ? null
       : { text: sentenceText, testId: brief === null ? 'card-sentence' : 'brief-happened' };
+  // A brief's sentence the title already says shows nowhere above, so Details opens with it.
+  const hiddenHappened =
+    brief !== null && sentenceText !== null && sentence === null ? brief.happened : null;
 
   return (
     <CardSurface framed={framed} selected>
@@ -464,6 +477,7 @@ export function InboxCard({
             <CodeSpans text={lane.question} />
           </Text>
         ) : null}
+        {yoursAbove === null ? null : <YoursLine item={item} yours={yoursAbove} />}
         {guardrailDiff && !wholeAbove && !replacesBody ? (
           <GuardrailDiffBlock detail={item.detail} />
         ) : null}
@@ -576,6 +590,8 @@ export function InboxCard({
         ) : null}
         <CardDetails
           item={item}
+          happened={hiddenHappened}
+          yoursAbove={yoursAbove !== null}
           more={
             bodyInDetails ||
             laneContext !== null ||

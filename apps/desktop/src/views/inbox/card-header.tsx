@@ -60,7 +60,7 @@ export function CardHeader({
           {sentence.text}
         </Text>
       )}
-      <Group gap={8} wrap="nowrap" className={classes['meta']}>
+      <Group gap={8} wrap={source === null ? 'wrap' : 'nowrap'} className={classes['meta']}>
         <span className={classes['kind']}>
           <KindIcon size={14} stroke={1.75} className={classes['icon']} aria-hidden />
           {kind}

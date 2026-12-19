@@ -72,7 +72,10 @@ export function Lines({
   age,
   second,
   failure,
+  titleLines = 1,
 }: {
+  /** How many lines the title may take before it is cut; Activity's rows keep one. */
+  readonly titleLines?: 1 | 2;
   /** A mark before the title, where it tells rows apart (a warning in Activity); most rows have none. */
   readonly mark?: ReactNode;
   readonly title: string;
@@ -89,7 +92,7 @@ export function Lines({
           fz={13}
           fw={500}
           c="var(--mantine-color-bright)"
-          lineClamp={2}
+          lineClamp={titleLines}
           title={title}
           style={{ minWidth: 0, lineHeight: 1.3, overflowWrap: 'anywhere' }}
         >
@@ -212,6 +215,7 @@ export function InboxRowItem({
   const assumed = state === InboxListState.Open && isAssumedQuestion(first);
   return (
     <Lines
+      titleLines={2}
       mark={state === InboxListState.Open ? <UrgencyMark urgency={first.urgency} /> : null}
       title={assumed ? assumedQuestionsTitle(items.length) : first.title}
       count={pass || assumed ? 1 : items.length}

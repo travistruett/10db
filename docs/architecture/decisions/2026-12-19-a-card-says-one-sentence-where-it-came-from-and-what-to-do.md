@@ -14,7 +14,8 @@
   the card is the builder's (with the tier's word), what happens if it is left, then the body.
 - Above the answers stay what an answer approves or what the card is for: a permission card's command or paths,
   a body that lists what an answer runs (`WHOLE_BODY`), an MCP server's approval, a project's hooks, a
-  guardrail diff, principle rows, and a lane's question in full, with its context after it in Details. This
+  guardrail diff, principle rows, a lane's question in full (its context after it in Details), the body of any
+  card that has answers and no brief, and why it is yours on a permission or hooks card. This
   keeps the 2026-12-18 rule that such a body is never cut, and adds that it is never hidden.
 - The kind word and "Yours: <tier>" leave the source line; they are 10db's filing words. A report, plan,
   acceptance, check, watchpoint or feedback card keeps its own component and takes only the source line.

@@ -34,6 +34,7 @@ export function CardReasonRows({
 }): ReactNode {
   const why = part === 'consequence' ? null : detailLine(item, CARD_WHY_DETAIL);
   const consequence = part === 'why' ? null : detailLine(item, CARD_CONSEQUENCE_DETAIL);
+  if (why === null && consequence === null) return null;
   return (
     <Stack gap={6}>
       {why === null ? null : (
