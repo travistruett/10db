@@ -11,7 +11,7 @@ import {
   InboxKind,
   InboxState,
   isBuilderCard,
-  isFailedRunTitle,
+  isFailedRunCard,
   NotFoundError,
   PrecedentScope,
   PrecedentState,
@@ -394,8 +394,7 @@ export async function raiseSkippedCard(
     const failed =
       row.state === WorkstreamState.Failed
         ? openItemsForWorkstream(ctx.tx, workstreamId).find(
-            (i) =>
-              i.kind === InboxKind.Flag && i.state === InboxState.Open && isFailedRunTitle(i.title),
+            (i) => i.kind === InboxKind.Flag && i.state === InboxState.Open && isFailedRunCard(i),
           )
         : undefined;
     if (failed !== undefined) {

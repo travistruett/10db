@@ -7,7 +7,7 @@ import {
   HoldCause,
   InboxKind,
   mintId,
-  WORKSTREAM_FAILED_TITLE_PREFIX,
+  isFailedRunCard,
   WorkstreamState,
   type BatchId,
   type WorkstreamId,
@@ -255,7 +255,7 @@ describe('the failed workstream card', () => {
     });
     const cards = listInbox(h.store.db, { states: ['OPEN'] }).filter(
       (c) =>
-        c.title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX) &&
+        isFailedRunCard(c) &&
         c.targets.some((t) => t.workstreamId === run) &&
         c.detail?.[CARD_RESOLVES_WHEN] !== undefined,
     );

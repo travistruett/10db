@@ -22,6 +22,7 @@ export * from './benchmarks';
 export * from './builder-mcp-tools';
 export * from './board';
 export * from './card-brief';
+export * from './card-type';
 export * from './card-decider';
 export * from './proposal-answers';
 export * from './card-resolution';

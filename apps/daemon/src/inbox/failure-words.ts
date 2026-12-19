@@ -1,4 +1,5 @@
 import { clipText, WorkstreamFailure } from '@10db/contracts';
+import { lastParts } from './card-words';
 
 /**
  * What a failed run's card says in plain words, built by 10db from what it recorded. The quoted parts are a
@@ -81,6 +82,9 @@ export function gateWords(input: {
     : undefined;
   const tests = input.checks.flatMap((c) => c.tests);
   const test = tests.map((t) => (t.name === null ? t.file : `${t.file} > ${t.name}`));
+  const testShort = tests.map((t) =>
+    t.name === null ? lastParts(t.file) : `${lastParts(t.file)} > ${t.name}`,
+  );
   const exit = input.exitCode === null ? '' : ` (exit ${String(input.exitCode)})`;
   const said = input.line === null ? '' : `: ${input.line}`;
   const happened =
@@ -89,7 +93,7 @@ export function gateWords(input: {
       : first === undefined
         ? `The gate failed${exit}${said}`
         : test.length > 0
-          ? `The ${first.name} check failed in ${andMore(test)}`
+          ? `The ${first.name} check failed in ${andMore(testShort)}`
           : `The ${andMore(input.checks.map((c) => c.name))} check failed${said}`;
   return words(happened, [
     `The gate failed${exit}. Fix this before anything else.`,
@@ -270,5 +274,58 @@ export function whyTryAgain(kind: WorkstreamFailure, timedOutOnly = false): stri
     case WorkstreamFailure.NothingBuilt:
     case WorkstreamFailure.SessionFailed:
       return null;
+  }
+}
+
+/** What a failed task's card asks: another try, more attempts, a run with a note, or nothing. */
+export type FailedAsk = 'retry' | 'more' | 'change' | null;
+
+/**
+ * A failed task's card title: what happened to it, then the question when one of the answers is yes to it.
+ * It never holds the task's title; the card's source line names the task.
+ */
+export function failedTitle(input: {
+  readonly kind: WorkstreamFailure | undefined;
+  readonly timedOutOnly: boolean;
+  readonly ask: FailedAsk;
+}): string {
+  const said = ((): string => {
+    switch (input.kind) {
+      case WorkstreamFailure.GateFailed:
+        return input.timedOutOnly ? "A task's checks timed out" : "A task's checks failed";
+      case WorkstreamFailure.RejectedAtLimit:
+        return 'A review rejected a task';
+      case WorkstreamFailure.NothingBuilt:
+        return 'A task made no changes';
+      case WorkstreamFailure.NoResult:
+        return 'A task ended without finishing';
+      case WorkstreamFailure.SessionFailed:
+        return "A task's session stopped with an error";
+      case WorkstreamFailure.InstallBroken:
+      case WorkstreamFailure.NoPnpm:
+        return "A task couldn't install its packages";
+      case WorkstreamFailure.LandingRefused:
+        return "A finished task couldn't be delivered";
+      case WorkstreamFailure.BaseNotMerged:
+        return 'A task conflicts with the branch it merges into';
+      case WorkstreamFailure.Blocked:
+        return 'A task is blocked';
+      case WorkstreamFailure.HandoffLoop:
+        return 'A task keeps handing off with nothing changed';
+      case WorkstreamFailure.RetryLimit:
+        return 'A task keeps failing';
+      case undefined:
+        return 'A task failed';
+    }
+  })();
+  switch (input.ask) {
+    case 'retry':
+      return `${said}. Try again?`;
+    case 'more':
+      return `${said}. Keep trying?`;
+    case 'change':
+      return `${said}. Run it again with a note?`;
+    case null:
+      return said;
   }
 }

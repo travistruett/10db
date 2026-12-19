@@ -1,0 +1,24 @@
+import { clipText } from '@10db/contracts';
+
+/** The longest title a card 10db writes carries. */
+export const CARD_TITLE_LIMIT = 70;
+/** The longest one-sentence summary a card that asks carries. */
+export const CARD_SENTENCE_LIMIT = 140;
+
+/** A title cut to `CARD_TITLE_LIMIT`. A question an agent wrote is cut the same way, never reworded. */
+export const fitTitle = (title: string): string => clipText(title, CARD_TITLE_LIMIT);
+
+/** A card's one sentence cut to `CARD_SENTENCE_LIMIT`. */
+export const fitSentence = (sentence: string): string => clipText(sentence, CARD_SENTENCE_LIMIT);
+
+/** A path as a title may hold it: its last two parts. The card's body holds the whole path. */
+export function lastParts(path: string, parts = 2): string {
+  const named = path.split(/[\\/]/).filter((part) => part !== '');
+  return named.slice(-parts).join('/');
+}
+
+/** The first sentence of a text, or its first line when none ends in a full stop. */
+export function firstSentence(text: string): string {
+  const line = text.split('\n').find((l) => l.trim() !== '') ?? '';
+  return /^.+?[.!?](?=\s|$)/.exec(line.trim())?.[0] ?? line.trim();
+}

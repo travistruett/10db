@@ -2,11 +2,11 @@ import {
   BuilderOwns,
   CARD_RELEASED_WORKSTREAMS,
   CARD_RESOLVES_WHEN,
-  clipText,
   ReleasedWorkstreams,
   type CardBrief,
   Urgency,
-  WORKSTREAM_FAILED_TITLE_PREFIX,
+  cardType,
+  CardType,
   type BatchId,
   type InboxItemDto,
   type InboxOption,
@@ -16,7 +16,6 @@ import {
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
-  getTask,
   onboardingProjectOf,
   updateInboxItem,
   type DbReader,
@@ -32,6 +31,7 @@ import {
   failedCardIfLeft,
   failedCardKey,
 } from './failed-card-choices';
+import { fitSentence, fitTitle, firstSentence } from './card-words';
 import { flagCard, withdrawCard } from './service';
 
 /** The task a failure card's fold key names, or null for any other card. */
@@ -58,7 +58,7 @@ export interface FailedRun {
 /** What the card says of the run that failed last, and what its answers act on. */
 export interface FailedCardContent {
   readonly body: string;
-  /** Replaces the card's "Task failed: <task>" title, for a failure that has its own words. */
+  /** The card's title: what failed, and the question when an answer is yes to it (`failedTitle`). */
   readonly title?: string;
   /** The card's first line, saying what failed; the title stands there without it. */
   readonly happened?: string;
@@ -81,7 +81,7 @@ function failedBrief(input: {
   readonly ifLeft: string;
 }): CardBrief {
   return {
-    happened: clipText(input.happened, 200),
+    happened: fitSentence(input.happened),
     yours:
       input.yours ??
       "10db won't take this any further by itself, so what happens to it next is your call.",
@@ -117,6 +117,7 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
   const attached = causeSymptomsOf(open?.detail);
   const detail: Record<string, Json> = {
     ...content.detail,
+    ...cardType(CardType.TaskFailed),
     ...(attached === null ? {} : { [CAUSE_SYMPTOMS]: attached }),
     ...(runs > 1 ? { [FAILED_RUNS]: runs } : {}),
     ...(released.length > 0 ? { [CARD_RELEASED_WORKSTREAMS]: released } : {}),
@@ -125,10 +126,7 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
       : { [CARD_RESOLVES_WHEN]: { event: 'batch_over', batchId: run.batchId } }),
   };
   const { options, detail: stored } = failedCardChoices(content.options ?? [], detail);
-  const task = getTask(ctx.tx, run.taskId);
-  const title =
-    content.title ??
-    `${WORKSTREAM_FAILED_TITLE_PREFIX}${task.title}${runs > 1 ? ` (${String(runs)} runs)` : ''}`;
+  const title = fitTitle(content.title ?? 'A task failed');
   const card = flagCard(ctx, {
     projectId: run.projectId,
     workstreamId: run.id,
@@ -141,7 +139,7 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title,
     brief: failedBrief({
-      happened: content.happened ?? title,
+      happened: `${attached === null ? '' : 'Tasks are waiting on it. '}${content.happened ?? firstSentence(content.body)}`,
       yours: content.yours,
       runs,
       ifLeft: failedCardIfLeft(attached !== null, options.length > 0),

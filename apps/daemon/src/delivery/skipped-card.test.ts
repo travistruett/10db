@@ -5,7 +5,6 @@ import {
   SkipKind,
   SkipSource,
   TaskStatus,
-  WORKSTREAM_FAILED_TITLE_PREFIX,
 } from '@10db/contracts';
 import {
   createTestStore,
@@ -82,7 +81,8 @@ describe('the skipped-calls item of a run', () => {
       urgency: 'high',
       closesWhen: BY_ANSWER,
       decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-      title: `${WORKSTREAM_FAILED_TITLE_PREFIX}${task.title}`,
+      // A card raised before cards carried a marker: only its title says what it is.
+      title: `Task failed: ${task.title}`,
       body: 'The gate failed 4 times',
     });
 

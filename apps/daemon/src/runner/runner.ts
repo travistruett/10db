@@ -461,6 +461,7 @@ import {
   createProjectMcpReader,
   blockedBySetup,
   failureCauseLine,
+  failedTitle,
   flagFailedRun,
   flagMcpFailure,
   baseWords,
@@ -2198,7 +2199,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (attempt !== null && row.batchId !== null) markResolveCarded(ctx, row.batchId);
       flagFailedRun(ctx, row, {
         body: attempt === null ? said : `${attempt}\n\n${said}`,
-        ...(builtNothingKind ? { title: `Nothing was built: ${taskTitle}` } : {}),
+        title: failedTitle({
+          kind: stoppedBy,
+          timedOutOnly,
+          ask: builtNothingKind ? 'change' : oom !== null ? 'more' : retries ? 'retry' : null,
+        }),
         ...(words === undefined ? {} : { happened: words.happened }),
         ...(askedByJudge
           ? {

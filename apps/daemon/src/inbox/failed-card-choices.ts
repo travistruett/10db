@@ -41,7 +41,14 @@ export function failedCardChoices(
   const offered = withCauseOptions(options, detail);
   // The detail is JSON read back from the database: a boundary, so parse it.
   const later = offered.find((o) => o.label === LATER_CHOICE) ?? InboxOption.safeParse(held).data;
-  const others = offered.filter((o) => o.label !== LATER_CHOICE);
+  // Retry Dependency would run the same task again, so only Try Again shows, and its line says who else starts.
+  const others = offered
+    .filter((o) => o.label !== LATER_CHOICE)
+    .map((o) =>
+      waitedOn && o.label === 'Retry'
+        ? { ...o, description: `${o.description}. The waiting tasks start once it passes.` }
+        : o,
+    );
   const answers = waitedOn || later === undefined ? others : [...others, later];
   const brief = CardBrief.safeParse(rest[CARD_BRIEF]).data;
   return {
