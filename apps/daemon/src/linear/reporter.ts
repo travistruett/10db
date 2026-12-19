@@ -121,6 +121,7 @@ import {
   connectorOffHeld,
   keyHeld,
   keyUnusable,
+  keyWriteRefused,
   noLinearCall,
   signInNeeded,
 } from './sign-in-needed';
@@ -2009,11 +2010,13 @@ export function createLinearReporter(
             return { ok: true, written: false, why: found.reason };
           }
           const due = new Date(clock.now().getTime() + backoffMs(post.tries)).toISOString();
+          // Linear's words name no key, and a key made without Write is refused here.
+          const reason = flight.signIn?.keyed === true ? keyWriteRefused(why) : why;
           state.write((ctx) => {
-            reopenLinearPost(ctx, post.id, why, due, maxTriesOf(post.event));
+            reopenLinearPost(ctx, post.id, reason, due, maxTriesOf(post.event));
           });
           refreshCard(flight.projectId);
-          return { ok: true, written: false, why };
+          return { ok: true, written: false, why: reason };
         }
         // Linear may have written it without answering: the row stays recorded, so it is never written twice.
         log.warn(

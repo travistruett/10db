@@ -458,7 +458,15 @@ describe('Linear read settings', () => {
     // Disconnecting ends the use at once, and the project is back on its account's sign-in.
     keys.secrets.set(account ?? '', 'lin_api_secret');
     const again = await service.useKey(project.id);
-    await service.setLinearReads(project.id, { revision: 1, action: 'disconnect' });
+    // Another project's key is no change to this one.
+    const other = seedProject(store, { name: 'another project' });
+    await service.setLinearReads(other.id, {
+      revision: 1,
+      action: 'connect',
+      apiKey: 'lin_api_other',
+    });
+    expect(again.current()).toBe(true);
+    await service.setLinearReads(project.id, { revision: 2, action: 'disconnect' });
     expect(again.current()).toBe(false);
     expect(service.keyed(project.id)).toBe(false);
   });

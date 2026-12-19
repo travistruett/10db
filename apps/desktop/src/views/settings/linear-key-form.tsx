@@ -1,6 +1,7 @@
 import { Button, Group, PasswordInput, Stack, Text } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ExternalLink } from '../board/pull-request-link';
+import { LinearWays } from './linear-ways';
 
 const KEY_SETTINGS_URL = 'https://linear.app/settings/account/security';
 
@@ -15,7 +16,8 @@ export function LinearKeyForm({
   onSave,
   onCancel,
   onDisconnect,
-  instead,
+  saved,
+  comparing,
 }: {
   /** The button's words: Connect, or Replace Key. */
   readonly action: string;
@@ -26,8 +28,10 @@ export function LinearKeyForm({
   readonly onCancel: (() => void) | null;
   /** Offered in Cancel's place for a key that stopped working: the way back to the account's sign-in. */
   readonly onDisconnect: () => void;
-  /** The other way to connect, under the field. */
-  readonly instead?: ReactNode;
+  /** Keys already saved for other projects, under the field. */
+  readonly saved?: ReactNode;
+  /** Shows the two ways side by side: for a project that has no key yet, where there is a choice to make. */
+  readonly comparing: boolean;
 }) {
   const [apiKey, setApiKey] = useState('');
   const field = useRef<HTMLInputElement>(null);
@@ -72,7 +76,8 @@ export function LinearKeyForm({
           {onCancel === null ? 'Disconnect' : 'Cancel'}
         </Button>
       </Group>
-      {instead}
+      {saved}
+      {comparing ? <LinearWays /> : null}
     </Stack>
   );
 }

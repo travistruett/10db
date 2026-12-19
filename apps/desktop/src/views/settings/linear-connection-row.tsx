@@ -11,9 +11,9 @@ import { useLinearReadActions } from '../../daemon/linear-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 import { LinearKeyForm } from './linear-key-form';
+import { LinearWay } from './linear-ways';
 import { LinkedIssuesModal } from './linked-issues-modal';
 import { SettingRow } from './setting-row';
-import { ConnectLinearButton } from './sign-ins/project-rows';
 
 /** How the project reaches Linear, in words: its key when it has one, else its account's sign-in. */
 function connection(
@@ -21,14 +21,17 @@ function connection(
   row: LinearSignInRowDto | undefined,
 ): { readonly tone: ConnectionTone; readonly label: string } | null {
   if (reads.current !== null)
-    return { tone: ConnectionTone.Works, label: reads.current.workspaceName };
+    return {
+      tone: ConnectionTone.Works,
+      label: `${LinearWay.Key} · ${reads.current.workspaceName}`,
+    };
   if (reads.unavailable) return { tone: ConnectionTone.NeedsYou, label: 'Key needs replacing' };
   if (row === undefined) return null;
   if (row.via === LinearVia.Connector)
-    return { tone: ConnectionTone.Works, label: 'Through claude.ai' };
+    return { tone: ConnectionTone.Works, label: LinearWay.SignIn };
   if (row.via === LinearVia.Server && row.signedIn === true)
-    return { tone: ConnectionTone.Works, label: 'Connected' };
-  return { tone: ConnectionTone.Off, label: 'Not checked yet' };
+    return { tone: ConnectionTone.Works, label: LinearWay.SignIn };
+  return { tone: ConnectionTone.Off, label: `${LinearWay.SignIn}, not checked yet` };
 }
 
 const Panel = { Key: 'key', Check: 'check', Disconnect: 'disconnect' } as const;
@@ -73,8 +76,8 @@ function KeyMenu({ onPick }: { readonly onPick: (panel: Panel) => void }) {
 
 /**
  * The project's one Linear line. Not connected, it is a Connect button. Connected, it is the connection, what can
- * be done to it and the switch. A key is the whole connection while one is saved; the account's sign-in is used
- * without one. `connect` is the account's row while neither works yet.
+ * be done to it and the switch. Connect takes a key, the one way 10db itself connects to Linear; an agent account
+ * that already reaches Linear is used without one, and is set up on Settings › Integrations.
  */
 export function LinearConnectionRow({
   project,
@@ -84,18 +87,17 @@ export function LinearConnectionRow({
   on,
   notes,
   onToggle,
-  onConnecting,
   onKeyed,
 }: {
   readonly project: ProjectDto;
   readonly reads: LinearReadsDto;
   readonly signIn: LinearSignInRowDto | undefined;
-  readonly connect: LinearSignInRowDto | null;
+  /** Neither a key nor the account reaches Linear yet. */
+  readonly connect: boolean;
   readonly on: boolean;
   /** What the daemon says about the saved switch, such as Trust holding Linear back. */
   readonly notes: readonly string[];
   readonly onToggle: (on: boolean) => void;
-  readonly onConnecting: (connecting: boolean) => void;
   /** Connect ended with a saved key: Linear is meant to be on. */
   readonly onKeyed: () => Promise<unknown>;
 }) {
@@ -120,8 +122,9 @@ export function LinearConnectionRow({
     setError(null);
     try {
       await actions.save({ revision: reads.revision, ...input });
-      if (connect !== null) await onKeyed();
+      // The key is saved from here on: a failure to turn Linear on shows on the row, not as a key to enter again.
       setPanel(null);
+      if (connect) await onKeyed();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The key could not be saved.');
     } finally {
@@ -129,8 +132,8 @@ export function LinearConnectionRow({
     }
   };
   const editing = panel === Panel.Key || (reads.unavailable && on);
-  const instead =
-    connect === null && others.length === 0 ? null : (
+  const saved =
+    others.length === 0 ? null : (
       <Group gap="xs">
         {others.map((other) => (
           <Button
@@ -143,20 +146,6 @@ export function LinearConnectionRow({
             {`Use the Saved ${other.workspaceName} Key`}
           </Button>
         ))}
-        {connect === null ? null : (
-          <ConnectLinearButton
-            project={project}
-            row={connect}
-            action="Sign In Instead"
-            onStarted={() => {
-              onConnecting(true);
-            }}
-            onFinished={() => {
-              onConnecting(false);
-              open(null);
-            }}
-          />
-        )}
       </Group>
     );
   return (
@@ -164,8 +153,8 @@ export function LinearConnectionRow({
       <SettingRow
         label="Use Linear"
         description="Read and update each task's linked issue."
-        help="Builds read the issue. 10db comments on it with screenshots and moves its status. It uses this project's Linear key when it has one, and its agent account's Linear sign-in when it doesn't. The key stays in your Mac's Keychain."
-        {...(notes.length === 0 && !editing
+        help="Builds read the issue. 10db comments on it with screenshots and moves its status. It uses this project's Linear key when it has one, and its agent account's MCP sign-in when it doesn't. The key stays in your Mac's Keychain."
+        {...(notes.length === 0 && !editing && error === null
           ? {}
           : {
               below: (
@@ -175,6 +164,11 @@ export function LinearConnectionRow({
                       {note}
                     </Text>
                   ))}
+                  {panel === null && !editing && error !== null ? (
+                    <Text size="xs" c="red">
+                      {error}
+                    </Text>
+                  ) : null}
                   {editing ? (
                     <LinearKeyForm
                       action={keyed ? 'Replace Key' : 'Connect'}
@@ -191,7 +185,8 @@ export function LinearConnectionRow({
                       onDisconnect={() => {
                         open(Panel.Disconnect);
                       }}
-                      instead={instead}
+                      saved={saved}
+                      comparing={!keyed}
                     />
                   ) : null}
                 </Stack>
@@ -199,7 +194,7 @@ export function LinearConnectionRow({
             })}
       >
         <Group justify="flex-end" gap="xs" wrap="nowrap">
-          {connect !== null ? (
+          {connect ? (
             editing ? null : (
               <Button
                 size="compact-sm"
@@ -264,7 +259,7 @@ export function LinearConnectionRow({
         onConfirm={() => void save({ action: 'disconnect' })}
       >
         10db removes the key from your Keychain, unless another project uses it, and goes back to
-        the agent account&apos;s Linear sign-in.
+        the agent account&apos;s MCP sign-in.
       </ConfirmModal>
     </>
   );

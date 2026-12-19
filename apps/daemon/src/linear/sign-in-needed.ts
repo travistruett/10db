@@ -61,3 +61,8 @@ export function keyUnusable(why: string): string {
 export function keyHeld(reason: string): string {
   return `${reason} Its Linear updates are held and go out once the key is replaced.`;
 }
+
+/** Pure: a write Linear refused a project's key: Linear's own words, then what a key made without Write needs. */
+export function keyWriteRefused(why: string): string {
+  return `${why.replace(/[.\s]+$/u, '')}. If this project's Linear key lacks Write, replace it under ${KEY_PLACE}.`;
+}

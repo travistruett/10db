@@ -1,6 +1,5 @@
 import type { ProjectDto } from '@10db/contracts';
 import { Stack, Text, Textarea } from '@mantine/core';
-import { useState } from 'react';
 import { useLinearReads } from '../../daemon/linear-queries';
 import {
   linearNeedsConnect,
@@ -23,7 +22,6 @@ export function ProjectLinear({ project }: { readonly project: ProjectDto }) {
   const signIns = useLinearSignIns();
   const reads = useLinearReads(project.id);
   const save = useSetLinearReporter(project.id);
-  const [connecting, setConnecting] = useState(false);
   const saved = integrations.data?.linear;
   const draft = useDraft({
     saved:
@@ -47,9 +45,8 @@ export function ProjectLinear({ project }: { readonly project: ProjectDto }) {
     );
   const signIn = signIns.data?.rows.find((r) => r.accountId === project.accountId);
   const keyed = reads.data.current !== null || reads.data.unavailable;
-  const connect =
-    !keyed && signIn !== undefined && (linearNeedsConnect(signIn) || connecting) ? signIn : null;
-  const active = connect === null && value.on;
+  const connect = !keyed && signIn !== undefined && linearNeedsConnect(signIn);
+  const active = !connect && value.on;
   // The daemon answers for the saved switch, so one only just turned on has nothing said about it yet.
   const notes =
     active && linear.on
@@ -68,7 +65,6 @@ export function ProjectLinear({ project }: { readonly project: ProjectDto }) {
           onToggle={(on) => {
             draft.set({ ...value, on });
           }}
-          onConnecting={setConnecting}
           onKeyed={() =>
             linear.on ? Promise.resolve() : save.mutateAsync({ on: true, note: linear.note })
           }

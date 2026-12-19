@@ -137,11 +137,9 @@ export function ConnectLinearButton({
   row,
   onStarted,
   onFinished,
-  action,
 }: {
   readonly project: ProjectDto;
   readonly row: LinearSignInRowDto;
-  readonly action?: string;
   readonly onStarted: () => void;
   readonly onFinished: () => void;
 }) {
@@ -155,7 +153,6 @@ export function ConnectLinearButton({
       accountId={row.accountId}
       serverKey={row.serverKey}
       signedIn={row.signedIn}
-      {...(action === undefined ? {} : { action })}
       onConnected={() => {
         if (linear?.on === false) save.mutate({ on: true, note: linear.note });
       }}
@@ -186,8 +183,8 @@ export function LinearProjectRow({
   const [connecting, setConnecting] = useState(false);
   const linear = integrations.data?.linear;
   if (linear === undefined || reads.isPending) return <ProjectRow name={project.name} />;
-  // A project with its own key needs no account sign-in.
-  const keyed = reads.data !== undefined && (reads.data.current !== null || reads.data.unavailable);
+  // A project with its own key needs no account sign-in. One whose key couldn't be read is a maybe: no button.
+  const keyed = reads.data === undefined || reads.data.current !== null || reads.data.unavailable;
   if (!keyed && row !== undefined && (linearNeedsConnect(row) || connecting))
     return (
       <ProjectRow

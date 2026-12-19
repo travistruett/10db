@@ -18,7 +18,7 @@ export function LinearCard() {
       mark={<IconListDetails size={20} stroke={1.5} aria-hidden />}
       name="Linear"
       focusName="linear"
-      help="Connect signs the project's agent account in to Linear: Codex in your browser, Claude Code with /mcp. To use an API key instead, open the project's Settings › Linear page."
+      help="This is the MCP sign-in: Connect signs the project's agent account in to Linear, Codex in your browser and Claude Code with /mcp. A project can use an API key instead, on its Settings › Linear page."
     >
       {linear.isError ? (
         <Alert color="red" title="Couldn't read the Linear sign-ins">

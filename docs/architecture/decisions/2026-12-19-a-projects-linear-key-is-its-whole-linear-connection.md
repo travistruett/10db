@@ -34,7 +34,7 @@ before, and disconnecting the key goes back to it.
   command line. The key is in no log line, event, transcript or stored row.
 - **What the key needs.** Linear's documentation says `fileUpload` needs "Create and update issues" or "Create
   comments", not Write. The least a key needs is Read, Create and update issues, and Create comments. Write also
-  covers those, and Admin is never needed.
+  covers those, so the page asks for Read and Write, two boxes to tick; Admin is never needed.
 
 ## Why
 

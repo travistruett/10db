@@ -242,11 +242,14 @@ function captureConnection(state: StateStore, projectId: ProjectId): CapturedCon
   return { revision: setting.revision, projectId, connection };
 }
 
+/**
+ * Whether the project's saved connection is the one captured. Each connect makes a new id and account, so the
+ * setting's revision, which every project's change moves, says nothing about this one.
+ */
 function stillCurrent(state: StateStore, captured: CapturedConnection): boolean {
   const current = settingForRead(state.db);
   const connection = connectionOf(current, captured.projectId);
   return (
-    current.revision === captured.revision &&
     connection?.id === captured.connection.id &&
     connection.account === captured.connection.account &&
     !current.pendingDeletion.includes(connection.account)
