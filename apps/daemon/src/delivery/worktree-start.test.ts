@@ -320,7 +320,7 @@ describe('installing a new worktree’s dependencies', () => {
     const path = pathOf(batch);
     await h.jobs.idle();
     const card = h.only(h.cards());
-    expect(card.title).toContain("couldn't install the dependencies");
+    expect(card.title).toContain('installing its packages failed');
     expect(card.body).toContain('CONNECT tunnel failed, response 403');
     // Only the last five lines of the output are quoted, and the log names the rest.
     expect(card.body).toContain('line 95 ');
@@ -350,9 +350,7 @@ describe('installing a new worktree’s dependencies', () => {
     h.starter.startTask(h.addTask('Alpha').id);
     await h.jobs.idle();
 
-    const host = h.only(
-      h.cards().filter((c) => c.title === 'Allow network access to registry.npmjs.org?'),
-    );
+    const host = h.only(h.cards().filter((c) => c.title === 'Let tasks reach registry.npmjs.org?'));
     expect(host.body).toContain(
       "The sandbox blocked 10db's install of a worktree's packages from reaching registry.npmjs.org",
     );
@@ -362,7 +360,7 @@ describe('installing a new worktree’s dependencies', () => {
     expect(host.targets).toEqual([]);
     // The cut's own card ends with what the install's output says: the install, not a gate, was blocked.
     const refused = h.only(
-      h.cards().filter((c) => c.title.includes("couldn't install the dependencies")),
+      h.cards().filter((c) => c.title.includes('installing its packages failed')),
     );
     expect(refused.body).toContain('The install was blocked from reaching registry.npmjs.org');
     expect(refused.body).not.toContain('SandboxDebug');
@@ -441,7 +439,7 @@ describe('refusing a worktree cut', () => {
         x.git$('remote', 'remove', 'origin');
         return x.addTask('Alpha');
       },
-      title: 'has no remote named origin',
+      title: 'the project has no origin remote',
     },
     {
       name: 'origin is not GitHub',
@@ -450,7 +448,7 @@ describe('refusing a worktree cut', () => {
         await x.git.head(x.repo);
         return x.addTask('Alpha');
       },
-      title: 'is not a github.com repository',
+      title: "origin isn't on github.com",
     },
     {
       name: 'the base branch is missing on origin',
@@ -458,7 +456,7 @@ describe('refusing a worktree cut', () => {
         x.state.write((c) => patchProject(c, x.project.id, { baseBranch: 'nope' }));
         return Promise.resolve(x.addTask('Alpha'));
       },
-      title: 'git fetch origin nope failed',
+      title: "10db couldn't reach origin",
     },
     {
       name: 'gh is signed out',
@@ -466,7 +464,7 @@ describe('refusing a worktree cut', () => {
         x.gh.auth = 'signed_out';
         return Promise.resolve(x.addTask('Alpha'));
       },
-      title: 'gh is signed out',
+      title: "GitHub isn't signed in",
     },
     {
       name: 'gh is not installed',
@@ -474,7 +472,7 @@ describe('refusing a worktree cut', () => {
         x.gh.auth = 'not_installed';
         return Promise.resolve(x.addTask('Alpha'));
       },
-      title: 'gh is not installed',
+      title: "the GitHub tool isn't installed",
     },
     {
       name: "a dependency's batch was abandoned",
@@ -498,7 +496,7 @@ describe('refusing a worktree cut', () => {
         x.state.write((c) => transitionBatch(c, abandoned.id, { to: 'ABANDONED' }));
         return Promise.resolve(x.addTask('Alpha', { dependsOn: [dep.id] }));
       },
-      title: 'depend on code that is not on the base branch',
+      title: "the code they need isn't on the main branch yet",
     },
     {
       name: 'the base tree uses filters',
@@ -527,7 +525,7 @@ describe('refusing a worktree cut', () => {
         chmodSync(join(x.repo, 'node_modules', 'locked'), 0o000);
         return Promise.resolve(x.addTask('Alpha'));
       },
-      title: "couldn't seed the worktree",
+      title: "10db couldn't set up its copy",
       restore: (x) => {
         chmodSync(join(x.repo, 'node_modules', 'locked'), 0o700);
       },
@@ -616,8 +614,8 @@ describe('fix tasks in worktree mode', () => {
       fix.id,
     );
     const card = h.only(h.cards());
-    expect(card.title).toContain(
-      `checkout is on a detached HEAD, the work's branch is ${batch.branch ?? ''}`,
+    expect(card.body).toContain(
+      `folder is on a detached HEAD, and the work's branch is ${batch.branch ?? ''}`,
     );
     expect(card.body).toContain(pathOf(batch));
   });

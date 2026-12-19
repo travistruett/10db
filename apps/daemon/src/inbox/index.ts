@@ -173,6 +173,15 @@ export {
   withdrawFailedCard,
 } from './failed-card';
 export {
+  CARD_SENTENCE_LIMIT,
+  CARD_TITLE_LIMIT,
+  firstSentence,
+  fitSentence,
+  fitTitle,
+  lastParts,
+  spanWords,
+} from './card-words';
+export {
   baseWords,
   failedTitle,
   failedYours,

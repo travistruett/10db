@@ -5,6 +5,7 @@ import {
   cardType,
   CardType,
   type BatchDto,
+  type CardBrief,
   type CardResolution,
   type DaemonEvent,
   BuilderOwns,
@@ -70,6 +71,7 @@ import {
   CardTier,
   decidedByBuilder,
   decidedByRule,
+  fitSentence,
   WHOLE_BODY,
   type InboxService,
 } from '../inbox';
@@ -107,6 +109,46 @@ const SkippedDetail = z.object({
  */
 const asksForDoubt = (db: DbReader, id: WorkstreamId, skipIds: readonly SkippedActionId[]) =>
   skipIds.length > 0 && wasDoubtBlocked(db, id);
+
+/** The card's title: a question when its answers run calls, a plain line when it only tells or lists settings. */
+function skippedTitle(settingsOnly: boolean, calls: number, asks: boolean): string {
+  if (settingsOnly) return 'A task changed settings files that run programs';
+  const them = calls === 1 ? 'the call' : `the ${String(calls)} calls`;
+  if (calls === 0) return 'Calls were skipped while you were away';
+  return asks
+    ? `Run ${them} skipped while you were away?`
+    : `${calls === 1 ? 'A call was' : `${String(calls)} calls were`} skipped while you were away`;
+}
+
+/** What a skipped-calls card opens with. */
+function skippedBrief(input: {
+  readonly settingsOnly: boolean;
+  readonly calls: number;
+  readonly listsConfig: boolean;
+  readonly asks: boolean;
+}): CardBrief {
+  const calls = `${String(input.calls)} ${input.calls === 1 ? 'call' : 'calls'}`;
+  const settings = ' It also changed settings files, listed below.';
+  if (input.settingsOnly)
+    return {
+      happened:
+        'Files that run programs on this Mac were changed, and 10db skipped no calls. Dismiss only acknowledges this.',
+      yours: 'Only you can say whether settings files that run programs stay as they are.',
+      did: ['Listed the settings files the task changed.'],
+      ifLeft: 'Stays here until the task is done. The files and permissions stay as they are.',
+    };
+  return {
+    happened: fitSentence(
+      input.asks
+        ? `The task needed ${calls} that none of your rules covers, and nobody was there to say yes.${input.listsConfig ? settings : ''}`
+        : `${calls} the task needed were skipped; Run These Now in its drawer runs them.`,
+    ),
+    yours:
+      'Only you can allow a call outside your rules, so 10db skipped it rather than guess while you were away.',
+    did: [`Skipped ${calls} and listed them below.`],
+    ifLeft: "Stays here until the task is done. The skipped calls stay in the task's drawer.",
+  };
+}
 
 /** The answers the item offers; the card shows them as written. */
 export const SkippedChoice = {
@@ -248,7 +290,7 @@ export function skippedBody(
 
 const DISMISS: InboxOption = {
   label: SkippedChoice.Dismiss,
-  description: 'Leave the work as it is',
+  description: 'The calls stay skipped and the task stays as it is.',
 };
 
 /** Run these now, worded by whether the follow-up would start now or wait for the source to ship. */
@@ -256,8 +298,8 @@ function runOption(waits: boolean): InboxOption {
   return {
     label: SkippedChoice.RunTheseNow,
     description: waits
-      ? 'Waits for the task to finish shipping, then starts a follow-up that runs the calls above, approved'
-      : 'Start a follow-up task that runs the calls above, approved',
+      ? 'Starts a follow-up that runs them with your approval once the task is merged.'
+      : 'Starts a follow-up task that runs them with your approval.',
   };
 }
 
@@ -277,8 +319,7 @@ export const approvableOf = (skips: readonly SkippedActionDto[]): SkippedActionD
 /** Run and Make Routine: Run these now, and a standing approval for the kind of each call it runs. */
 const ROUTINE_OPTION: InboxOption = {
   label: SkippedChoice.RunAndMakeRoutine,
-  description:
-    'Run the calls above, approved, and treat each kind of command as routine in this project from now on',
+  description: 'Runs them, and treats each kind of command as routine in this project from now on.',
 };
 
 /** The options that run a run's skips: Run these now, and Run and Make Routine where every skip allows it. */
@@ -441,15 +482,19 @@ export async function raiseSkippedCard(
       projectId: row.projectId,
       workstreamId: null,
       urgency: Urgency.Normal,
-      title: settingsOnly
-        ? `Settings changed in ${task.title}`
-        : `Skipped while you were away: ${task.title}`,
+      title: skippedTitle(settingsOnly, skipIds.length, asks),
       body: withEvals(
         ctx.tx,
         workstreamId,
         settingsOnly ? `${SETTINGS_ONLY_LEAD}\n\n${listing}` : listing,
       ),
       recommendation: null,
+      brief: skippedBrief({
+        settingsOnly,
+        calls: skipIds.length,
+        listsConfig,
+        asks,
+      }),
       detail: {
         ...cardType(settingsOnly ? CardType.SettingsChanged : CardType.SkippedCalls),
         [SKIPPED_DETAIL]: workstreamId,

@@ -22,3 +22,12 @@ export function firstSentence(text: string): string {
   const line = text.split('\n').find((l) => l.trim() !== '') ?? '';
   return /^.+?[.!?](?=\s|$)/.exec(line.trim())?.[0] ?? line.trim();
 }
+
+/** How long something lasted, in a sentence: "40 minutes", "3 hours", "2 days". */
+export function spanWords(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `${String(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`;
+  return `${String(Math.round(hours / 24))} days`;
+}

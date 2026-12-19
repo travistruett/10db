@@ -233,7 +233,7 @@ describe('shipping', () => {
     expect(failed).toMatchObject({ state: 'FAILED', failure: 'install_broken' });
     expect(onOrigin(h, batch.branch)).toBeNull();
     const card = h.only(h.cards());
-    expect(card.title).toContain('the install in its copy is broken');
+    expect(card.title).toContain('the packages in its copy are broken');
     expect(card.title).not.toContain('the gate failed');
     expect(card.body).toContain('.: tsx');
     expect(card.body).toContain('Try Again');
@@ -293,10 +293,10 @@ describe('shipping', () => {
     const failed = await finishAll(batch);
 
     expect(failed.state).toBe('OPEN');
-    const hostCards = h.cards().filter((c) => c.title.startsWith('Allow network access to'));
+    const hostCards = h.cards().filter((c) => c.title.startsWith('Let tasks reach'));
     expect(hostCards.map((c) => c.title)).toEqual([
-      'Allow network access to index.crates.io?',
-      'Allow network access to static.crates.io?',
+      'Let tasks reach index.crates.io?',
+      'Let tasks reach static.crates.io?',
     ]);
     expect(hostCards[0]?.body).toContain('cargo test; exit 101');
     expect(hostCards[0]?.options.map((o) => o.label)).toEqual(['Allow for the project', 'Not now']);
@@ -330,9 +330,7 @@ describe('shipping', () => {
     const failed = await finishAll(batch);
 
     expect(failed.state).toBe('OPEN');
-    const card = h.only(
-      h.cards().filter((c) => c.title === 'Allow network access to index.crates.io?'),
-    );
+    const card = h.only(h.cards().filter((c) => c.title === 'Let tasks reach index.crates.io?'));
     expect(card.body).toContain(
       "The project's apps/desktop/src-tauri/Cargo.lock needs index.crates.io",
     );
@@ -469,7 +467,7 @@ describe('shipping', () => {
         writeFileSync(join(x.repo, 'scratch.txt'), 'uncommitted\n');
       },
       failure: 'dirty_checkout',
-      title: 'the checkout has uncommitted changes',
+      title: "files in the project's folder have uncommitted changes",
     },
     {
       name: 'the checkout on another branch',
@@ -477,14 +475,14 @@ describe('shipping', () => {
         x.git$('switch', '-q', 'main');
       },
       failure: 'wrong_branch',
-      title: "checkout is on main, the work's branch is",
+      title: "the project's folder is on another branch",
     },
     {
       name: 'a gate that times out',
       gate: 'sleep 5',
       gateTimeoutMs: 300,
       failure: 'gate_timed_out',
-      title: 'the gate timed out after 0.3 s',
+      title: 'the checks ran too long',
       nextTimeoutMs: 450,
     },
     {
@@ -493,7 +491,7 @@ describe('shipping', () => {
       gateTimeoutMs: 300,
       timedOutWhileWaitingMs: 400,
       failure: 'gate_timed_out',
-      title: 'the gate timed out after 0.6 s',
+      title: 'the checks ran too long',
       nextTimeoutMs: 600,
     },
     {
@@ -502,7 +500,7 @@ describe('shipping', () => {
         x.teammatePush(batch.branch ?? '', 'src/api/theirs.txt');
       },
       failure: 'push_rejected',
-      title: 'git push was rejected',
+      title: 'origin has newer commits on this branch',
     },
     {
       name: 'gh failing',
@@ -510,7 +508,7 @@ describe('shipping', () => {
         x.gh.failNext.set('prCreate', new GhError('failed', 'HTTP 502'));
       },
       failure: 'network',
-      title: 'gh pr create failed',
+      title: 'a step stopped with an error',
     },
   ])('fails on $name with a card, and opens no PR', async (row) => {
     const waitedMs = row.timedOutWhileWaitingMs;
@@ -718,7 +716,7 @@ describe('the push', () => {
       const ended = await finishAll(batch);
       expect(ended).toMatchObject({ state: 'FAILED', failure: 'network' });
       const card = h.only(h.cards());
-      expect(card.title).toBe('"Greetings" didn\'t ship: git push ran past 1.0 s');
+      expect(card.title).toBe("Couldn't ship: the push took too long");
       expect(card.body).toContain('git push was still running after 1.0 s');
       const child = await ssh.childPid();
       await waitFor(() => !alive(child), 2_000);

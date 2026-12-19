@@ -52,6 +52,8 @@ import {
   CardTier,
   decidedByBuilder,
   decidedByRule,
+  fitSentence,
+  lastParts,
   OutOfMovesKind,
   STATUS_ESCALATES_AFTER_MS,
   type StatusEscalation,
@@ -109,6 +111,8 @@ export interface Card {
 
 /** A refusal's words, before the step that raises it says how it closes (`forTasks`). */
 export type CardText = Pick<Card, 'title' | 'body' | 'foldKey' | 'detail'> & {
+  /** The one sentence under the title; it never holds a task's title, which the card's row names. */
+  readonly happened: string;
   /** Why the start was refused; the card's fold key holds it, so rewording the card never stacks a second. */
   readonly cause: StartRefusalCause;
   /** Set when time or 10db can clear the cause (a busy folder, a network read, an interrupted start). */
@@ -375,8 +379,6 @@ export function detailOf(error: unknown): string {
   return String(error);
 }
 
-const NOT_STARTED = 'Not started';
-
 /** The detail of a card that tells the builder to sign in to GitHub: the desktop offers Open Integrations. */
 const OPEN_GITHUB_CARD: Record<string, Json> = { [OPEN_INTEGRATIONS_DETAIL]: 'github' };
 
@@ -386,7 +388,7 @@ function ghCard(
   error: unknown,
   then: string,
 ): {
-  readonly text: Pick<Card, 'title' | 'body' | 'detail'>;
+  readonly text: Pick<Card, 'title' | 'body' | 'detail'> & { readonly happened: string };
   readonly cause: StartRefusalCause;
 } | null {
   if (!(error instanceof GhError)) return null;
@@ -395,7 +397,9 @@ function ghCard(
       return {
         cause: StartRefusalCause.GhNotInstalled,
         text: {
-          title: `${prefix}: gh is not installed`,
+          title: `${prefix}: the GitHub tool isn't installed`,
+          happened:
+            "10db opens pull requests with the gh tool, and it isn't installed on this Mac.",
           body: `Install the GitHub CLI (brew install gh). ${SIGN_IN_IN_SETTINGS} Then ${then}.`,
           detail: OPEN_GITHUB_CARD,
         },
@@ -404,7 +408,8 @@ function ghCard(
       return {
         cause: StartRefusalCause.GhSignedOut,
         text: {
-          title: `${prefix}: gh is signed out`,
+          title: `${prefix}: GitHub isn't signed in`,
+          happened: '10db opens pull requests with the gh tool, and it is signed out on this Mac.',
           body: `${SIGN_IN_IN_SETTINGS} Then ${then}.`,
           detail: OPEN_GITHUB_CARD,
         },
@@ -428,16 +433,31 @@ function unmergedNextStep(f: UnmergedDependency): string {
     : `Start ${f.task.title} again once ${pr.url} merges.`;
 }
 
+/**
+ * A refusal in a sentence for a notice that says why a start did not go on: the error itself for an
+ * unexpected one, else the title without its "Task not started" lead.
+ */
+export function refusalReason(
+  card: Pick<Card, 'title' | 'body'> & { readonly cause?: StartRefusalCause },
+): string {
+  if (card.cause === StartRefusalCause.Error && card.title.endsWith('something went wrong'))
+    return card.body.split('\n')[0] ?? card.title;
+  const reason = card.title.replace(/^[^:]*not started: /, '');
+  return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}`;
+}
+
 export const startCards = {
   lanesRunning: (project: ProjectDto, lanes: number): CardText => ({
     cause: StartRefusalCause.LanesRunning,
-    title: `${NOT_STARTED}: work is still running in ${project.name}`,
+    title: "Task not started: work is still running in the project's folder",
+    happened: `10db switches branches only when nothing runs there, and ${String(lanes)} ${lanes === 1 ? 'task is' : 'tasks are'} running there now.`,
     body: `10db switches branches only when no task is running in Your folder (${project.repoPath}); tasks in separate copies don't block it. ${String(lanes)} ${lanes === 1 ? 'task is' : 'tasks are'} running in Your folder now. Let ${lanes === 1 ? 'it' : 'them'} finish, or cancel ${lanes === 1 ? 'it' : 'them'} in the Factory view, then start again.`,
     clearsItself: true,
   }),
   dirtyCheckout: (project: ProjectDto, paths: readonly string[]): CardText => ({
     cause: StartRefusalCause.DirtyFolder,
-    title: `${NOT_STARTED}: the checkout has uncommitted changes`,
+    title: "Task not started: the project's folder has uncommitted changes",
+    happened: `10db needs a clean folder to switch branches, and ${paths.length === 1 ? 'one file is' : `${String(paths.length)} files are`} in the way.`,
     body: `10db switches your checkout to a new branch to start, so it needs nothing uncommitted. These files have changes that are in the way:\n${listPaths(paths)}\n\nCommit, stash or discard them in ${project.repoPath}, then start again.`,
   }),
   usesFilters: (
@@ -445,44 +465,54 @@ export const startCards = {
     filters: readonly { readonly path: string; readonly filter: string }[],
   ): CardText => ({
     cause: StartRefusalCause.GitFilters,
-    title: `${NOT_STARTED}: ${project.repoPath} uses git filters`,
-    body: `10db commits and pushes files exactly as they are and never runs a filter, so it can't deliver a repository whose attributes ask for one (Git LFS is the usual one):\n${listPaths(filters.map((f) => `${f.path} (${f.filter})`))}\n\nUse local delivery for this project, or ship its changes yourself.`,
+    title: 'Task not started: this repository uses git filters',
+    happened:
+      "10db commits files exactly as they are, so it can't deliver a repository that asks for a filter such as Git LFS.",
+    body: `${project.repoPath} uses git filters. 10db commits and pushes files exactly as they are and never runs a filter, so it can't deliver a repository whose attributes ask for one (Git LFS is the usual one):\n${listPaths(filters.map((f) => `${f.path} (${f.filter})`))}\n\nUse local delivery for this project, or ship its changes yourself.`,
   }),
   noOrigin: (project: ProjectDto): CardText => ({
     cause: StartRefusalCause.NoOrigin,
-    title: `${NOT_STARTED}: ${project.repoPath} has no remote named origin`,
-    body: 'Pull request delivery pushes to origin. Add it with git remote add origin <GitHub URL>, then start again.',
+    title: 'Task not started: the project has no origin remote',
+    happened: 'Pull request delivery pushes to origin, and this repository has none.',
+    body: `${project.repoPath} has no remote named origin. Pull request delivery pushes to origin. Add it with git remote add origin <GitHub URL>, then start again.`,
   }),
   fetchFailed: (base: string, error: unknown): CardText => ({
     cause: StartRefusalCause.FetchFailed,
-    title: `${NOT_STARTED}: git fetch origin ${base} failed`,
+    title: "Task not started: 10db couldn't reach origin",
+    happened: `Fetching ${base} from origin failed, so there is nothing current to start from; the error is below.`,
     body: `${detailOf(error)}\n\nCheck that ${base} exists on origin and that git reaches origin from your login shell (its credential helper or SSH agent), then start again.`,
     clearsItself: true,
   }),
   branchMissing: (branch: string): CardText => ({
     cause: StartRefusalCause.BranchMissing,
-    title: `Not started: origin has no branch named ${branch}`,
+    title: "Task not started: its target branch isn't on origin",
+    happened: `A task set to merge into ${branch} is built from it, so it has to exist on origin first.`,
     body: `A task set to merge into ${branch} is built from it, and its pull request targets it, so ${branch} has to exist on origin first. Create it on origin (git push origin <commit>:refs/heads/${branch}), or change where the task lands, then start again.`,
     ofTheseTasks: true,
   }),
   ghUnavailable: (error: unknown): CardText => {
-    const gh = ghCard(NOT_STARTED, error, 'start again');
+    const gh = ghCard('Task not started', error, 'start again');
     return gh !== null
       ? { ...gh.text, cause: gh.cause }
       : {
           cause: StartRefusalCause.GhFailed,
-          title: `${NOT_STARTED}: gh auth status failed`,
+          title: "Task not started: GitHub's tool failed",
+          happened:
+            '10db opens pull requests with the gh tool, and its sign-in check failed; the error is below.',
           body: `${detailOf(error)}\n\nRun gh auth status in a terminal to see why, then start again.`,
         };
   },
   repoUnknown: (project: ProjectDto): CardText => ({
     cause: StartRefusalCause.OriginNotGithub,
-    title: `${NOT_STARTED}: origin in ${project.repoPath} is not a github.com repository`,
-    body: 'Pull request delivery opens pull requests on github.com, for the repository origin pushes to, as 10db recorded it with the project. Point origin at github.com (https://github.com/owner/name.git or git@github.com:owner/name.git), answer the card that asks you to trust the new origin, then start again.',
+    title: "Task not started: origin isn't on github.com",
+    happened:
+      "Pull request delivery opens pull requests on github.com, and this project's origin points elsewhere.",
+    body: `Origin in ${project.repoPath} is not a github.com repository. Pull request delivery opens pull requests on github.com, for the repository origin pushes to, as 10db recorded it with the project. Point origin at github.com (https://github.com/owner/name.git or git@github.com:owner/name.git), answer the card that asks you to trust the new origin, then start again.`,
   }),
   unfinishedDependencies: (blocked: readonly BlockedTask[]): CardText => ({
     cause: StartRefusalCause.UnfinishedDependencies,
-    title: 'Not started: tasks depend on unfinished work',
+    title: 'Tasks not started: they wait on unfinished tasks',
+    happened: `${blocked.length === 1 ? 'A task needs' : `${String(blocked.length)} tasks need`} others that aren't finished; start them together, or finish those first.`,
     body: `${blocked.map((b) => `- ${b.task.title} needs ${b.deps.map((d) => d.title).join(', ')}`).join('\n')}\n\nStart them together, or finish those tasks first.`,
     clearsItself: true,
     neverAsks: true,
@@ -496,43 +526,52 @@ export const startCards = {
     depWhere: string,
   ): CardText => ({
     cause: StartRefusalCause.DependencyElsewhere,
-    title: 'Not started: a task depends on a task that runs somewhere else',
+    title: 'Task not started: linked tasks run in different places',
+    happened: `One task runs in ${where} and the one it needs in ${depWhere}; both must run in the same place.`,
     body: `${task.title} runs in ${where} but needs ${dep.title}, which runs in ${depWhere}. Tasks that depend on each other must run in the same place: change where one of them runs, then start them again.`,
     ofTheseTasks: true,
   }),
   unmergedDependencies: (found: readonly UnmergedDependency[]): CardText => ({
     cause: StartRefusalCause.UnmergedDependencies,
-    title: 'Not started: tasks depend on code that is not on the base branch',
+    title: "Tasks not started: the code they need isn't on the main branch yet",
+    happened: `${found.length === 1 ? 'A task needs' : `${String(found.length)} tasks need`} work whose pull request hasn't merged; the details say which.`,
     body: `${found.map((f) => `- ${f.task.title} needs ${f.dep.title}: ${f.reason}`).join('\n')}\n\n${found.map(unmergedNextStep).join('\n')}`,
     ofTheseTasks: true,
   }),
   /** A pulled copy that could no longer be one when its turn came: nothing runs until the builder starts it. */
   leftInFolder: (reason: string): CardText => ({
     cause: StartRefusalCause.LeftInFolder,
-    title: `${NOT_STARTED}: Auto-start won't start it in Your folder`,
+    title: 'Auto-start stopped: this task can no longer run in a separate copy',
+    happened:
+      "It was queued for a separate copy that can't be made now, so starting it runs it in the project's folder.",
     body: `It can no longer be a separate copy: ${reason}\n\nStart runs it in Your folder. Or fix the cause and set it back to a separate copy.`,
     ofTheseTasks: true,
   }),
   notStarted: (error: unknown): CardText => ({
     cause: StartRefusalCause.Error,
-    title: `${NOT_STARTED}: ${detailOf(error)}`,
-    body: 'Nothing was pushed. Fix the cause, then start again.',
+    title: 'Task not started: something went wrong',
+    happened:
+      "10db hit an error while setting up the task's branch, and nothing was pushed; the error is below.",
+    body: `${detailOf(error)}\n\nNothing was pushed. Fix the cause, then start again.`,
   }),
   notJoined: (batch: BatchDto, error: unknown): CardText => ({
     cause: StartRefusalCause.NotJoined,
-    title: `Couldn't add to "${batch.title}": ${detailOf(error)}`,
-    body: 'Start the task again once that work is open for more tasks, or after it ships.',
+    title: "Task not started: it couldn't join the open work",
+    happened: "10db couldn't add it to work that is already open; the reason is below.",
+    body: `${detailOf(error)}\n\nStart the task again once "${batch.title}" is open for more tasks, or after it ships.`,
     detail: { batchId: batch.id },
   }),
   joinInterrupted: (batch: BatchDto): CardText => ({
     cause: StartRefusalCause.JoinInterrupted,
-    title: `Couldn't add to "${batch.title}": 10db stopped first`,
+    title: 'Tasks not started: 10db stopped first',
+    happened: '10db shut down before these tasks were added.',
     body: '10db shut down before these tasks were added. Start them again.',
     detail: { batchId: batch.id },
   }),
   cutInterrupted: (batch: BatchDto): CardText => ({
     cause: StartRefusalCause.CutInterrupted,
-    title: `"${batch.title}" didn't start: 10db stopped while cutting its branch`,
+    title: 'Tasks not started: 10db stopped while setting up their copy',
+    happened: '10db shut down while it was cutting their branch; nothing was pushed.',
     body: 'Nothing was pushed, and its tasks did not start. Start them again.',
     detail: { batchId: batch.id },
   }),
@@ -542,21 +581,25 @@ export const startCards = {
 export const worktreeCards = {
   pathExists: (batch: BatchDto, path: string): CardText => ({
     cause: StartRefusalCause.PathExists,
-    title: `${NOT_STARTED}: ${path} already exists`,
+    title: 'Task not started: its working folder already exists',
+    happened: `10db found a folder at ${lastParts(path)} where it wanted to make the task's copy.`,
     body: `10db makes the worktree for "${batch.title}" at a path nothing holds yet, and never writes into a directory it didn't make. Move or remove ${path}, then start again.`,
   }),
   seedFailed: (batch: BatchDto, error: unknown): CardText => ({
     cause: StartRefusalCause.SeedFailed,
-    title: `${NOT_STARTED}: 10db couldn't seed the worktree for "${batch.title}"`,
-    body: `${detailOf(error)}\n\n10db copies the checkout's ignored directories named in the project's worktree seed (node_modules unless you changed it) into each new worktree, and one entry could not be read or written. The worktree and its branch were removed. Fix the entry's permissions, or take its directory out of the seed, then start again.`,
+    title: "Task not started: 10db couldn't set up its copy",
+    happened:
+      "10db couldn't copy the project's ignored folders into the task's new copy; the error is below.",
+    body: `10db couldn't set up the copy for "${batch.title}".\n\n${detailOf(error)}\n\n10db copies the checkout's ignored directories named in the project's worktree seed (node_modules unless you changed it) into each new worktree, and one entry could not be read or written. The worktree and its branch were removed. Fix the entry's permissions, or take its directory out of the seed, then start again.`,
   }),
   installFailed: (
     batch: BatchDto,
     failure: Extract<DependencyRefresh, { readonly kind: 'failed' }>,
   ): CardText => ({
     cause: StartRefusalCause.InstallFailed,
-    title: `${NOT_STARTED}: 10db couldn't install the dependencies for "${batch.title}"`,
-    body: `${failure.timedOut ? 'The install timed out.' : `The install exited with ${String(failure.exitCode)}.`} Its output ended:\n\n${lastLines(failure.tail, CARD_OUTPUT_LINES)}\n\n10db runs ${INSTALL_SUMMARY} in the gate's sandbox, which reaches only the hosts the project allows: for a blocked connection (a 403 or a tunnel error), allow the package registry's host in the project's network settings. Full log: ${failure.logPath}. The worktree was removed. Fix the cause, then try again.`,
+    title: 'Task not started: installing its packages failed',
+    happened: `The install in the task's new copy ${failure.timedOut ? 'timed out' : 'failed'}; the log is below.`,
+    body: `10db couldn't install the dependencies for "${batch.title}". ${failure.timedOut ? 'The install timed out.' : `The install exited with ${String(failure.exitCode)}.`} Its output ended:\n\n${lastLines(failure.tail, CARD_OUTPUT_LINES)}\n\n10db runs ${INSTALL_SUMMARY} in the gate's sandbox, which reaches only the hosts the project allows: for a blocked connection (a 403 or a tunnel error), allow the package registry's host in the project's network settings. Full log: ${failure.logPath}. The worktree was removed. Fix the cause, then try again.`,
   }),
   missing: (batch: BatchDto, path: string, outcome: 'waits' | 'failed'): Card => {
     const branch = batch.branch ?? '(not cut)';
@@ -569,7 +612,7 @@ export const worktreeCards = {
           closesWhen: BY_ANSWER,
           decision: decidedByBuilder(BuilderOwns.OutOfMoves),
           title: `"${batch.title}" is waiting: its worktree ${path} is missing`,
-          body: `Nothing here starts without its worktree. Press Give Up, or restart 10db, which marks the work failed so Try Again can make the worktree again from ${branch}.`,
+          body: `Nothing here starts without its worktree. Press Drop This Work, or restart 10db, which marks the work failed so Try Again can make the worktree again from ${branch}.`,
           foldKey: `worktree-missing:${batch.id}`,
           ...worktreeOffer({ kind: 'abandon', batchId: batch.id }, detail),
         };
@@ -580,7 +623,7 @@ export const worktreeCards = {
           closesWhen: BY_ANSWER,
           decision: decidedByBuilder(BuilderOwns.OutOfMoves),
           title: `"${batch.title}" failed: its worktree ${path} is missing`,
-          body: `10db restarted and found no worktree at ${path}, so nothing here runs. Try Again makes it again from ${branch}; Give Up drops the work.`,
+          body: `10db restarted and found no worktree at ${path}, so nothing here runs. Try Again makes it again from ${branch}; Drop This Work drops the work.`,
           ...worktreeOffer({ kind: 'batch', batchId: batch.id }, detail),
         };
     }
@@ -711,7 +754,7 @@ export const worktreeCards = {
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title: `"${batch.title}" wasn't tried again: ${path} is in the way`,
-    body: `10db makes the worktree whole on ${batch.branch ?? '(not cut)'} before trying again, and won't remove what is at ${path}: ${reason}. Look inside; if nothing there is needed, delete it, then press Try Again (Give Up drops the work).`,
+    body: `10db makes the worktree whole on ${batch.branch ?? '(not cut)'} before trying again, and won't remove what is at ${path}: ${reason}. Look inside; if nothing there is needed, delete it, then press Try Again (Drop This Work drops the work).`,
     foldKey: `worktree-in-the-way:${batch.id}`,
     ...worktreeOffer({ kind: 'batch', batchId: batch.id }, { batchId: batch.id }),
   }),
@@ -721,7 +764,7 @@ export const worktreeCards = {
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title: `"${batch.title}" wasn't reopened: ${detailOf(error)}`,
-    body: `10db makes the worktree whole on ${batch.branch ?? '(not cut)'} before the work reopens, and couldn't. Fix the cause, then press Try Again (Give Up drops the work).`,
+    body: `10db makes the worktree whole on ${batch.branch ?? '(not cut)'} before the work reopens, and couldn't. Fix the cause, then press Try Again (Drop This Work drops the work).`,
     ...worktreeOffer({ kind: 'batch', batchId: batch.id }, { batchId: batch.id }),
   }),
   notWhole: (
@@ -737,7 +780,7 @@ export const worktreeCards = {
       closesWhen: BY_ANSWER,
       decision: decidedByBuilder(BuilderOwns.YourHands),
       title: `"${batch.title}" wasn't tried again: its worktree is on ${found ?? 'a detached HEAD'}, with uncommitted changes`,
-      body: `10db makes the worktree whole on ${branch} before trying again and won't throw away changes. Commit or discard these in ${path}, or run git switch ${shellWord(branch)} there, then press Try Again (Give Up drops the work):\n${listPaths(paths)}`,
+      body: `10db makes the worktree whole on ${branch} before trying again and won't throw away changes. Commit or discard these in ${path}, or run git switch ${shellWord(branch)} there, then press Try Again (Drop This Work drops the work):\n${listPaths(paths)}`,
       ...worktreeOffer({ kind: 'batch', batchId: batch.id }, { batchId: batch.id }),
     };
   },
@@ -854,11 +897,17 @@ export function forTasks(
 ): Card {
   const ids = [...taskIds];
   const these = ids.length > 1 ? 'these tasks' : 'this task';
-  const { clearsItself, neverAsks, ofTheseTasks, cause, ...text } = card;
+  const { clearsItself, neverAsks, ofTheseTasks, cause, happened, ...text } = card;
   const refused: Card = {
     ...text,
     foldKey: card.foldKey ?? startRefusedKey(ids, cause),
     refresh: true,
+    brief: {
+      happened: fitSentence(happened),
+      yours: 'Only you can fix this on your machine, so 10db waits for you rather than guess.',
+      did: [],
+      ifLeft: `${ids.length > 1 ? 'The tasks stay' : 'The task stays'} unstarted until you start ${ids.length > 1 ? 'them' : 'it'} again.`,
+    },
     detail: {
       ...card.detail,
       taskIds: ids,
@@ -873,11 +922,11 @@ export function forTasks(
         ? [
             {
               label: StartChoice.Retry,
-              description: `Start ${these} again, once what the card says is fixed`,
+              description: `Starts ${these} again once that is fixed.`,
             },
           ]
         : []),
-      { label: StartChoice.Cancel, description: `Remove ${these} from the project's list` },
+      { label: StartChoice.Cancel, description: `Takes ${these} off the project's list.` },
     ],
     tier: CardTier.Ask,
     urgency: Urgency.High,
@@ -923,7 +972,7 @@ export function wrongBranchCard(
 ): Card {
   const on = current ?? 'a detached HEAD';
   const branch = batch.branch ?? '(not cut)';
-  const where = `checkout is on ${on}, the work's branch is ${branch}`;
+  const where = `The project's folder is on ${on}, and the work's branch is ${branch}.`;
   const detail = { batchId: batch.id };
   const ready: CardClosesWhen = {
     by: 'event',
@@ -938,8 +987,8 @@ export function wrongBranchCard(
         urgency: Urgency.High,
         closesWhen: ready,
         decision: decidedByBuilder(BuilderOwns.YourHands),
-        title: `"${batch.title}" is waiting: ${where}`,
-        body: `Nothing here starts until the checkout is back on its branch. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}, or give up the work in a task's drawer on the Board.${reason}`,
+        title: "Work is waiting: the project's folder is on another branch",
+        body: `${where} Nothing here starts until the checkout is back on its branch. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}, or give up the work in a task's drawer on the Board.${reason}`,
         foldKey: `batch-branch:${batch.id}:${on}`,
         ...worktreeOffer({ kind: 'branch', batchId: batch.id }, detail),
       };
@@ -949,8 +998,8 @@ export function wrongBranchCard(
         urgency: Urgency.High,
         closesWhen: ready,
         decision: decidedByBuilder(BuilderOwns.YourHands),
-        title: `"${batch.title}" failed: ${where}`,
-        body: `10db restarted with the checkout off the work's branch, so nothing here runs. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}; 10db then goes on by itself. If it does not, press Try Again in a task's drawer on the Board; or give up the work there.${reason}`,
+        title: "Work stopped: the project's folder is on another branch",
+        body: `${where} 10db restarted with the checkout off the work's branch, so nothing here runs. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}; 10db then goes on by itself. If it does not, press Try Again in a task's drawer on the Board; or give up the work there.${reason}`,
         foldKey: `batch-branch-failed:${batch.id}:${on}`,
         ...worktreeOffer({ kind: 'branch', batchId: batch.id }, detail),
       };
@@ -960,9 +1009,9 @@ export function wrongBranchCard(
         urgency: Urgency.High,
         closesWhen: { by: 'event', when: { event: 'batch_shipped', batchId: batch.id } },
         decision: decidedByBuilder(BuilderOwns.YourHands),
-        title: `"${batch.title}" didn't ship: ${where}`,
+        title: `${COULDNT_SHIP}: the project's folder is on another branch`,
         // A pass's batch is its pass's to retry, so nothing about it goes on by itself.
-        body: `10db ships only from the work's branch, and pushed nothing. Run git switch ${shellWord(branch)} in ${repoPath}${batch.passId == null ? "; 10db then goes on by itself. If it does not, press Try Again in a task's drawer on the Board." : ", then press Try Again in a task's drawer on the Board."}`,
+        body: `${where} 10db ships only from the work's branch, and pushed nothing. Run git switch ${shellWord(branch)} in ${repoPath}${batch.passId == null ? "; 10db then goes on by itself. If it does not, press Try Again in a task's drawer on the Board." : ", then press Try Again in a task's drawer on the Board."}`,
         foldKey: shipFailureFoldKey(batch.id),
         // Retry ship and Abandon, as every other ship failure offers.
         detail: answers(batch),
@@ -974,14 +1023,18 @@ export function wrongBranchCard(
         // forTasks sets the closer
         closesWhen: BY_ANSWER,
         decision: decidedByBuilder(BuilderOwns.YourHands),
-        title: `Couldn't add to "${batch.title}": ${where}`,
-        body: `Start the task again once the checkout is on ${branch} (git switch ${shellWord(branch)} in ${repoPath}).`,
+        title: "Task not started: the project's folder is on another branch",
+        body: `${where} Start the task again once the checkout is on ${branch} (git switch ${shellWord(branch)} in ${repoPath}).`,
         detail,
       };
   }
 }
 
-const notShipped = (batch: BatchDto): string => `"${batch.title}" didn't ship`;
+const COULDNT_SHIP = "Couldn't ship";
+
+/** The branch a batch merges into, as a sentence names it: "main" for the usual one, else the branch's name. */
+const mainWords = (batch: BatchDto): string =>
+  batch.baseBranch === 'main' || batch.baseBranch === 'master' ? 'main' : batch.baseBranch;
 
 /** "0.3 s" or "45 s" under a minute, "30 min" from one, so a short timeout never reads "0 min". */
 export function duration(ms: number): string {
@@ -1006,11 +1059,17 @@ const NO_TEST_CHECK = /^(?:pr[-_ ]?title|semantic[-_ ]?pr|commitlint|labeler|lic
 /** How much of a gate's output its card reads lines from. */
 const GATE_TAIL_CHARS = 6000;
 
-/** How a ship card's title says the check failed: the failing test count when the gate named tests, else the check. */
-function gateFailureWords(check: ShipCheckName, steps: readonly GateStepFailure[]): string {
+/** What failed, as a sentence opens: "3 tests fail in test and lint", or the checks by name when no test is named. */
+function checksFailSentence(steps: readonly GateStepFailure[]): string {
   const tests = steps.reduce((sum, s) => sum + s.tests.length, 0);
-  if (tests === 0) return `the ${check} failed${inSteps(steps)}`;
-  return `${String(tests)} test${tests === 1 ? '' : 's'} fail${tests === 1 ? 's' : ''}${inSteps(steps)}`;
+  const names = steps.map((s) => s.name);
+  const last = names.pop();
+  const where =
+    last === undefined
+      ? ''
+      : ` in ${names.length === 0 ? last : `${names.join(', ')} and ${last}`}`;
+  if (tests === 0) return `the checks failed${where}`;
+  return `${String(tests)} test${tests === 1 ? ' fails' : 's fail'}${where}`;
 }
 
 /** How many failing tests a gate card lists. */
@@ -1082,10 +1141,26 @@ export const shipFailureFoldKey = (batchId: BatchId): string => `ship-failed:${b
  */
 function shipCard(
   batch: BatchDto,
-  text: Pick<Card, 'title' | 'body' | 'detail' | 'options' | 'brief'>,
+  text: Pick<Card, 'title' | 'body' | 'detail' | 'options'> &
+    // The one sentence under the title, without the work's title (the row names the work), or a whole brief.
+    ({ readonly happened: string } | { readonly brief: CardBrief }),
 ): Card {
+  const { title, body, detail, options } = text;
   return {
-    ...text,
+    title,
+    body,
+    ...(detail === undefined ? {} : { detail }),
+    ...(options === undefined ? {} : { options }),
+    brief:
+      'brief' in text
+        ? text.brief
+        : {
+            happened: fitSentence(text.happened),
+            yours:
+              "10db won't push, try again or drop this work by itself, so what happens to it next is your call.",
+            did: [],
+            ifLeft: 'Stays here. Nothing is merged until you answer.',
+          },
     foldKey: shipFailureFoldKey(batch.id),
     tier: CardTier.Ask,
     urgency: Urgency.High,
@@ -1123,7 +1198,8 @@ export const shipCards = {
   ): ShipFailure => ({
     failure: BatchFailure.DirtyCheckout,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: the checkout has uncommitted changes`,
+      title: `${COULDNT_SHIP}: files in the project's folder have uncommitted changes`,
+      happened: `10db ships only a clean branch, and ${paths.length === 1 ? 'one file has' : `${String(paths.length)} files have`} changes in the way.`,
       body: `10db ships only a clean branch. Commit these with a fix task on this work, or discard them${checkout === undefined ? '' : ` in ${checkout}`}, then try again:\n${listPaths(paths)}${setAsideWords(setAside)}\n\n${RETRY}`,
       detail: answers(batch),
     }),
@@ -1132,7 +1208,7 @@ export const shipCards = {
    * 10db stopped working the batch's failing gate (`reason`): its fix tasks are used up, the same tests
    * failed again after a fix, or the gate failed twice outside the batch. The card asks Spend More
    * Attempts (up to `more` fix tasks), Change the Task or Drop It, and offers no Retry or Abandon.
-   * Its words say Keep Trying and Give Up, which the desktop shows for those answers.
+   * The desktop shows those answers as Try More Fixes, Fix With a Note and Drop This Work.
    */
   outOfMoves: (
     batch: BatchDto,
@@ -1150,7 +1226,7 @@ export const shipCards = {
         case OutOfMovesReason.SameFailure:
           return 'The same tests failed again after the fix.';
         case OutOfMovesReason.OutsideTwice:
-          return `The ${check} fails in files this work did not change, and 10db ran it twice. Keep Trying starts a fix task anyway.`;
+          return `The ${check} fails in files this work did not change, and 10db ran it twice. Try More Fixes starts a fix task anyway.`;
       }
     })();
     const logPath = steps.find((s) => s.logPath !== null)?.logPath;
@@ -1160,13 +1236,33 @@ export const shipCards = {
       batchId: batch.id,
       workstreamId: null,
       outside: reason === OutOfMovesReason.OutsideTwice,
-      subject: batch.title,
+      happened: ((): string => {
+        const tests = steps.reduce((sum, s) => sum + s.tests.length, 0);
+        const lead = `Before shipping, ${checksFailSentence(steps)}`;
+        switch (reason) {
+          case OutOfMovesReason.Budget:
+            return `${lead}, and ${fixesOf(fix.count)} did not clear ${tests === 1 ? 'it' : 'them'}.`;
+          case OutOfMovesReason.SameFailure:
+            return `${lead}, and the same tests failed again after a fix.`;
+          case OutOfMovesReason.OutsideTwice:
+            return `${lead}, in files this work didn't change, twice.`;
+        }
+      })(),
     });
     return {
       failure: BatchFailure.GateFailed,
       card: shipCard(batch, {
         brief: fields.brief,
-        title: `Out of moves: ${gateFailureWords(check, steps)} · ${batch.title}`,
+        title: ((): string => {
+          switch (reason) {
+            case OutOfMovesReason.Budget:
+              return `Checks still fail after ${fixesOf(fix.count)}. Keep trying?`;
+            case OutOfMovesReason.SameFailure:
+              return 'The same tests fail after a fix. Keep trying?';
+            case OutOfMovesReason.OutsideTwice:
+              return "Checks fail in code this work didn't change. Try a fix?";
+          }
+        })(),
         body: [
           why,
           ...(note === null ? [] : [note]),
@@ -1174,7 +1270,7 @@ export const shipCards = {
         ].join('\n\n'),
         options: fields.options,
         // No `actions`: the card's answers are its options, not the batch's Retry and Abandon.
-        detail: { ...fields.detail, ...(logPath ? { logPath } : {}) },
+        detail: { ...fields.detail, batchId: batch.id, ...(logPath ? { logPath } : {}) },
       }),
     };
   },
@@ -1199,7 +1295,8 @@ export const shipCards = {
     return {
       failure: BatchFailure.GateFailed,
       card: shipCard(batch, {
-        title: `Didn't ship: ${gateFailureWords(check, steps)} · ${batch.title}`,
+        title: `${COULDNT_SHIP}: checks failed. Try again?`,
+        happened: `${checksFailSentence(steps)}, and no fix task could be filed.`,
         body: `${note === null ? '' : `${note}\n\n`}${reran ? `${RERAN}, and it failed again.\n\n` : ''}${what}\n\nStart a fix task on this work (it reopens it), or ${RETRY.charAt(0).toLowerCase()}${RETRY.slice(1)}`,
         detail: stepsDetail(batch, steps),
       }),
@@ -1213,7 +1310,8 @@ export const shipCards = {
   baseMarkers: (batch: BatchDto, paths: readonly string[]): ShipFailure => ({
     failure: BatchFailure.GateFailed,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: conflict markers from the merge of ${batch.baseBranch} are still in the branch`,
+      title: `${COULDNT_SHIP}: merge conflicts are still in the branch`,
+      happened: `10db merged ${mainWords(batch)} into this work and git left conflicts in ${paths.length === 1 ? 'one file' : `${String(paths.length)} files`}; no checks ran.`,
       body: `10db merged origin/${batch.baseBranch} into the branch for a task's gate and left git's conflict markers for a session to resolve. They are still in:\n${listPaths(paths)}\n\nNo gate ran and nothing was pushed. Start a fix task on this work to resolve them (it reopens it), or resolve them by hand in its worktree and commit, then press Try Again in a task's drawer on the Board to ship again.`,
       detail: answers(batch),
     }),
@@ -1227,7 +1325,8 @@ export const shipCards = {
   ): ShipFailure => ({
     failure: BatchFailure.GateTimedOut,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: the ${check} timed out after ${duration(timeoutMs)}`,
+      title: `${COULDNT_SHIP}: the checks ran too long`,
+      happened: `The checks ran past ${duration(timeoutMs)} and were stopped; nothing was pushed.`,
       body: `${note === null ? '' : `${note}\n\n`}10db stopped the ${check} and pushed nothing. Log: ${logPath}\n\n${RETRY}`,
       detail: answers(batch),
     }),
@@ -1239,7 +1338,8 @@ export const shipCards = {
   baseConflict: (batch: BatchDto, paths: readonly string[], why: string): ShipFailure => ({
     failure: BatchFailure.BaseConflict,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: it conflicts with ${batch.baseBranch}`,
+      title: `${COULDNT_SHIP}: this work conflicts with the branch it merges into`,
+      happened: `10db merged ${mainWords(batch)} into it and git left conflicts in ${paths.length === 1 ? 'one file' : `${String(paths.length)} files`} that no task could resolve.`,
       body: `10db merged origin/${batch.baseBranch} into the branch and git left conflict markers in:\n${listPaths(paths)}\n\nNo session could resolve them, because ${why}. No gate ran and nothing was pushed. Resolve the markers in its worktree, commit, then try again.\n\n${RETRY}`,
       detail: { batchId: batch.id },
     }),
@@ -1255,10 +1355,14 @@ export const shipCards = {
   ): ShipFailure => ({
     failure: BatchFailure.BaseConflict,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: merging ${batch.baseBranch} lost one of its migrations`,
+      title: `${COULDNT_SHIP}: a database migration was lost`,
+      happened:
+        unreadable === true
+          ? `Merging ${mainWords(batch)} lost migrations 10db can no longer list; check them, then clear the notice.`
+          : `Merging ${mainWords(batch)} into this work dropped one of its migrations; re-create it before shipping.`,
       body:
         unreadable === true
-          ? `${note}\n\nNo gate ran and nothing was pushed. Trying again would stop here again until the notice is cleared.\n\n${CHECK_THE_JOURNAL}\n\nOnce the journal holds them all, answer "${LostChoice.Clear}" on this card and ${RETRY.charAt(0).toLowerCase()}${RETRY.slice(1)} Give Up drops the work instead.`
+          ? `${note}\n\nNo gate ran and nothing was pushed. Trying again would stop here again until the notice is cleared.\n\n${CHECK_THE_JOURNAL}\n\nOnce the journal holds them all, answer "${LostChoice.Clear}" on this card and ${RETRY.charAt(0).toLowerCase()}${RETRY.slice(1)} Drop This Work drops the work instead.`
           : `${note}\n\nNo gate ran and nothing was pushed. Re-create the migration on its branch and commit it.\n\n${RETRY}`,
       detail:
         unreadable === true
@@ -1275,7 +1379,8 @@ export const shipCards = {
   installBroken: (batch: BatchDto, note: string, noPnpm = false, noNode = false): ShipFailure => ({
     failure: BatchFailure.InstallBroken,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: the install in its copy is broken`,
+      title: `${COULDNT_SHIP}: the packages in its copy are broken`,
+      happened: "The copy's packages still failed to install after one more try, so no checks ran.",
       // With no trustworthy pnpm, or without the node the project pins, a Retry meets the same
       // refusal: it removes and installs nothing.
       // The daemon captures the login PATH once, at startup, so a PATH change needs a restart.
@@ -1286,7 +1391,8 @@ export const shipCards = {
   pushRejected: (batch: BatchDto, detail: string): ShipFailure => ({
     failure: BatchFailure.PushRejected,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: git push was rejected`,
+      title: `${COULDNT_SHIP}: origin has newer commits on this branch`,
+      happened: "Origin's branch has commits this work doesn't, and 10db never overwrites them.",
       body: `${detail}\n\norigin's ${batch.branch ?? 'branch'} has commits this checkout doesn't, and 10db never force-pushes. Reconcile the branch by hand, then retry.`,
       detail: answers(batch),
     }),
@@ -1299,7 +1405,9 @@ export const shipCards = {
   pushDeclined: (batch: BatchDto, detail: string): ShipFailure => ({
     failure: BatchFailure.Network,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: origin refused the push`,
+      title: `${COULDNT_SHIP}: a rule on origin refused the push`,
+      happened:
+        'A repository rule or hook on origin declined the push; what it said is below. Nothing was pushed.',
       body: `origin said:\n${detail}\n\nA repository rule or hook on origin declined the push, whatever the branch holds. 10db pushed nothing and never force-pushes. Change the rule or hook (or its bypass list) for ${batch.branch ?? 'this branch'}, then retry.\n\n${RETRY}`,
       detail: answers(batch),
     }),
@@ -1312,7 +1420,8 @@ export const shipCards = {
   pushServerError: (batch: BatchDto, detail: string, retries: number): ShipFailure => ({
     failure: BatchFailure.Network,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: GitHub failed the push`,
+      title: `${COULDNT_SHIP}: GitHub failed the push`,
+      happened: `GitHub failed the push, and ${String(retries)} more tries failed too. Nothing was merged.`,
       body: `GitHub said:\n${detail}\n\nThis is an error on GitHub's side, not a sign the branch diverged. 10db pushed again ${String(retries)} times, a few seconds apart, and it failed each time. Nothing was merged.\n\n${RETRY}`,
       detail: answers(batch),
     }),
@@ -1320,23 +1429,28 @@ export const shipCards = {
   pushTimedOut: (batch: BatchDto, timeoutMs: number): ShipFailure => ({
     failure: BatchFailure.Network,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: git push ran past ${duration(timeoutMs)}`,
+      title: `${COULDNT_SHIP}: the push took too long`,
+      happened: `The push was still running after ${duration(timeoutMs)}, so 10db stopped it. Nothing was merged.`,
       body: `git push was still running after ${duration(timeoutMs)}, so 10db stopped it and every process it started. Check that git reaches origin from your login shell (its SSH agent or credential helper).\n\n${RETRY}`,
       detail: answers(batch),
     }),
   }),
   /** gh missing or signed out; anything else gh or the network did is `network`. */
   network: (batch: BatchDto, step: string, error: unknown): ShipFailure => {
-    const gh = ghCard(notShipped(batch), error, 'retry');
+    const gh = ghCard(COULDNT_SHIP, error, 'retry');
     return gh
       ? {
           failure: BatchFailure.GhUnavailable,
-          card: shipCard(batch, { ...gh.text, detail: { ...gh.text.detail, ...answers(batch) } }),
+          card: shipCard(batch, {
+            ...gh.text,
+            detail: { ...gh.text.detail, ...answers(batch) },
+          }),
         }
       : {
           failure: BatchFailure.Network,
           card: shipCard(batch, {
-            title: `${notShipped(batch)}: ${step} failed`,
+            title: `${COULDNT_SHIP}: a step stopped with an error`,
+            happened: `${step} failed before the pull request was open, so nothing was merged; what it said is below.`,
             body: `${detailOf(error)}\n\n${RETRY}`,
             detail: answers(batch),
           }),
@@ -1894,7 +2008,6 @@ export const prCards = {
       more: maxCiFixes,
       batchId: root.id,
       workstreamId: null,
-      subject: root.title,
     });
     return {
       tier: CardTier.Ask,

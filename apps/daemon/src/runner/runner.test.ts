@@ -841,7 +841,7 @@ describe('runner', () => {
       'Cause: not known. The gate failed, which does not show this task caused it.',
     );
     expect(openCard()?.detail?.['brief']).toMatchObject({
-      yours: `This run has no automatic fix attempt left (limit ${String(DEFAULT_RUNNER_LIMITS.maxFixAttempts)}). The failing check has to pass before the work can go on.`,
+      yours: `10db has no automatic fix attempt left for this task (limit ${String(DEFAULT_RUNNER_LIMITS.maxFixAttempts)}). The failing check has to pass before the work can go on.`,
     });
     engine.retry(workstream.id);
     expect(ws(workstream.id)).toMatchObject({
@@ -881,9 +881,9 @@ describe('runner', () => {
     );
     expect(openCard()?.body).not.toContain('Cause:');
     expect(openCard()?.detail?.['brief']).toMatchObject({
-      happened: 'The gate ran past its time limit and was stopped',
+      happened: 'The checks ran past their time limit and were stopped',
       yours:
-        'This run has no automatic fix attempt left (limit 3). The check ran past its time limit and has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.',
+        '10db has no automatic fix attempt left for this task (limit 3). The check ran past its time limit and has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.',
     });
   });
 
@@ -996,7 +996,7 @@ describe('runner', () => {
     await engine.runner.idle();
 
     const cards = listInbox(engine.store.db, { states: ['OPEN'] }).filter(
-      (c) => c.title === 'Allow network access to index.crates.io?',
+      (c) => c.title === 'Let tasks reach index.crates.io?',
     );
     expect(cards).toHaveLength(1);
     expect(cards[0]?.body).toContain(
@@ -1027,7 +1027,7 @@ describe('runner', () => {
     await engine.runner.idle();
     const hostCards = () =>
       listInbox(engine.store.db, { states: ['OPEN'] }).filter(
-        (c) => c.title === 'Allow network access to index.crates.io?',
+        (c) => c.title === 'Let tasks reach index.crates.io?',
       );
     const cards = hostCards();
     expect(cards).toHaveLength(1);

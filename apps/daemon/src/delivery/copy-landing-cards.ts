@@ -359,7 +359,7 @@ export const copyLandingCards = {
       "git filters 10db won't run",
       `The landing would write paths whose git filters 10db never runs in your folder:\n${lines(paths)}\n\nTake those paths out of the change, then try again.`,
     ),
-  /** The journal is kept at promoting: Try Again (stored Retry) classifies the folder again, and Give Up is refused. */
+  /** The journal is kept at promoting: Try Again (stored Retry) classifies the folder again, and Drop This Work is refused. */
   interruptedLanding: (batch: BatchDto, paths: readonly string[], refs: string): ShipFailure =>
     failure(
       batch,

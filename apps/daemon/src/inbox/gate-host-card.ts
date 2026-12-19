@@ -21,6 +21,7 @@ import {
   storableRule,
 } from '../permissions';
 import { BlockedRun } from '../verify';
+import { fitSentence, fitTitle } from './card-words';
 import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 
@@ -62,10 +63,10 @@ const RUN_WORDS: Readonly<
   >
 > = {
   [BlockedRun.Gate]: {
-    what: 'the gate',
-    short: 'the gate',
-    label: 'Gate',
-    then: 'run the gate again',
+    what: 'the checks',
+    short: 'the checks',
+    label: 'Checks',
+    then: 'run the checks again',
   },
   [BlockedRun.Install]: {
     what: "10db's install of a worktree's packages",
@@ -129,16 +130,27 @@ export function raiseGateHostCards(
         urgency: Urgency.Normal,
         closesWhen: BY_ANSWER,
         decision: decidedByBuilder(BuilderOwns.Guardrails),
-        title: `Allow network access to ${host}?`,
+        title: fitTitle(
+          host.length <= 40 ? `Let tasks reach ${host}?` : 'Let tasks reach a new host?',
+        ),
         body: cardBody(input.run, host, input.command, file),
+        brief: {
+          happened: fitSentence(
+            `${RUN_WORDS[input.run].short.replace(/^./, (c) => c.toUpperCase())} failed because the sandbox blocked ${host}.`,
+          ),
+          yours:
+            "Which hosts this project's tasks may reach is your list, so only you can add one.",
+          did: [`Ran ${RUN_WORDS[input.run].short} and saw the sandbox block the host.`],
+          ifLeft: `Stays here, and ${RUN_WORDS[input.run].short} keeps failing until the host is allowed.`,
+        },
         options: [
           {
             label: GateHostChoice.Allow,
-            description: 'Every task, check and approved MCP server in this project can reach it',
+            description: 'Every task, check and approved MCP server in this project can reach it.',
           },
           {
             label: GateHostChoice.Later,
-            description: `Leave ${RUN_WORDS[input.run].short} failing for now`,
+            description: `Leaves ${RUN_WORDS[input.run].short} failing for now.`,
           },
         ],
         recommendation: file === null ? null : GateHostChoice.Allow,

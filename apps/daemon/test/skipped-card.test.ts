@@ -77,7 +77,7 @@ describe('Skipped while you were away', () => {
     await raiseSkippedCard(deps(), id);
     const [item, ...more] = items();
     expect(more).toEqual([]);
-    expect(item?.title).toBe('Skipped while you were away: Alpha');
+    expect(item?.title).toBe('Run the 2 calls skipped while you were away?');
     expect(item?.body).toBe(
       [
         '10db skipped 2 calls this task would have needed you for:',
@@ -99,7 +99,7 @@ describe('Skipped while you were away', () => {
     ]);
     await raiseSkippedCard(deps(), id);
     const [item] = items();
-    expect(item?.title).toBe('Settings changed in Alpha');
+    expect(item?.title).toBe('A task changed settings files that run programs');
     expect(item?.body).toBe(
       [
         'Dismiss only acknowledges this notice. It leaves the files and permissions as they are.',

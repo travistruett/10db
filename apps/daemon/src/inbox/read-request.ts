@@ -7,7 +7,6 @@ import {
   PermissionChoice,
   QuestionCategory,
   Urgency,
-  clipText,
   visibleLine,
   withBrief,
   type CardBrief,
@@ -31,6 +30,7 @@ import {
   type FileAccessContext,
 } from '../sandbox';
 import { AGENT_NAME, closedReason } from './card-reason';
+import { fitSentence, fitTitle, lastParts } from './card-words';
 import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
 import { readCardFoldKey, readCardFoldKeyFor } from './read-card-fold';
 import type { InboxService } from './service';
@@ -69,18 +69,21 @@ export type ReadRequest = (input: RequestReadInput) => string;
 const READ_OPTIONS: readonly InboxOption[] = [
   {
     label: PermissionChoice.AllowProject,
-    description: 'Every later session of this project may read the folder; this one carries on.',
+    description:
+      'Every later task in this project may read it. Tasks already running keep going without it.',
   },
   {
     label: PermissionChoice.Deny,
-    description: 'Keeps the folder closed. The session carries on without it; no rule is saved.',
+    description: 'No rule is saved. Tasks carry on without it.',
   },
 ];
 
 /** What the card opens with: a session wants a folder outside its copy, and only the builder opens it. */
 function readBrief(agent: string, path: string): CardBrief {
   return {
-    happened: clipText(`${agent} asked to read ${visibleLine(path)}, outside its copy.`, 200),
+    happened: fitSentence(
+      `${agent} asked for ${lastParts(visibleLine(path))}, outside the project's folder, and went on without it.`,
+    ),
     yours:
       "Allowing it opens that folder to every later session of this project, so only you can decide. It holds your files, not the project's.",
     did: [
@@ -154,7 +157,7 @@ export function createReadRequest(
       ...owner,
       sessionId: ctx.sessionId,
       kind: 'permission',
-      title: `Allow reading ${visibleLine(real)}?`,
+      title: fitTitle(`Let tasks read ${lastParts(visibleLine(real))}?`),
       // The consequence is the options' and the brief's to say; the body keeps only what the agent said.
       body: said === '' ? visibleLine(real) : `${AGENT_NAME[ctx.agent]}: ${said}`,
       options: READ_OPTIONS,

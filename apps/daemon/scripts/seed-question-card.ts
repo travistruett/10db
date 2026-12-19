@@ -60,7 +60,7 @@ const Seed = z.object({
   acceptance: AcceptanceDetail.nullable().default(null),
   /** With `acceptance`: the card asks for the builder's product call, as the one raised at the gate does. */
   productCall: z.boolean().default(false),
-  /** Writes the Out of moves card of a landed run's unproven checks, with its own answers, instead of the rest. */
+  /** Writes the card of a landed run's unmet checks, with its own answers, instead of the rest. */
   unproven: z
     .object({ criteria: z.array(z.string().min(1)).min(1), attempts: z.number().int().positive() })
     .nullable()
@@ -149,7 +149,6 @@ if (seed.repeated) {
     more: 1,
     batchId: null,
     workstreamId: null,
-    subject: seed.title,
     unproven: { why: UnprovenWhy.RoundsSpent, attempts: unproven.attempts },
   });
   const attempts = String(unproven.attempts);

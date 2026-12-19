@@ -1,9 +1,12 @@
 import {
   CopyWait,
+  CardType,
   EventType,
+  isCardType,
   QueueWaitKind,
   TaskStatus,
   WorkstreamState,
+  type InboxItemDto,
   type InboxOption,
   type QueueWait,
   type TaskId,
@@ -88,9 +91,14 @@ function shippingBatch() {
     isRunning: () => true,
     maxRecoveryAttempts: 3,
   });
-  const open = (prefix: string) =>
-    listInbox(store.db, { states: ['OPEN'] }).filter((c) => c.title.startsWith(prefix));
-  return { batch, sweep, stuck: () => open('Stuck:'), waitCards: () => open('"') };
+  const open = (keep: (c: InboxItemDto) => boolean) =>
+    listInbox(store.db, { states: ['OPEN'] }).filter(keep);
+  return {
+    batch,
+    sweep,
+    stuck: () => open((c) => /stuck|taking too long/.test(c.title)),
+    waitCards: () => open((c) => c.title.startsWith('"')),
+  };
 }
 
 /** A failed task with its failure card, a task queued behind it, and a sweep that sees the wait. */
@@ -145,7 +153,7 @@ function behindFailedTask(own: readonly InboxOption[] = []) {
     maxRecoveryAttempts: 3,
   });
   const open = () => listInbox(store.db, { states: ['OPEN'] });
-  const failure = () => open().find((c) => c.title.startsWith('Task failed'));
+  const failure = () => open().find((c) => isCardType(c, CardType.TaskFailed));
   const notices = () =>
     listEventsAfter(store.db, 0, 10_000).filter((e) => e.type === EventType.NoticePosted).length;
   return { failed, waiting, sweep, open, failure, notices };
@@ -155,7 +163,7 @@ describe('a task queued behind a failed one', () => {
   it("is listed on the failure card once, and on its prerequisite's own card once that card is gone", () => {
     const { failed, sweep, open, failure, notices } = behindFailedTask();
     sweep.sweep();
-    expect(open().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+    expect(open().filter((c) => /stuck|taking too long/.test(c.title))).toEqual([]);
     const card = failure();
     expect(card?.body).toContain('Holding up: 1 task\n- Use the api');
     expect(card?.options.map((o) => o.label)).toEqual([
@@ -194,7 +202,7 @@ describe('a task queued behind a failed one', () => {
     });
     // With the failure card closed, the task has the card of its prerequisite instead of one of its own.
     sweep.sweep();
-    expect(open().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+    expect(open().filter((c) => /stuck|taking too long/.test(c.title))).toEqual([]);
     expect(open().filter((c) => c.title.endsWith('failed; 1 task waits on it'))).toHaveLength(1);
   });
 

@@ -99,7 +99,12 @@ import {
   NOTE_NEEDED_DETAIL,
 } from './limit-card';
 import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
-import { permissionBrief, WhenLeft, type PermissionSubject } from './permission-brief';
+import {
+  permissionBrief,
+  permissionTitle,
+  WhenLeft,
+  type PermissionSubject,
+} from './permission-brief';
 import { readCardFoldKeyFor, secretReadCardFoldKey } from './read-card-fold';
 import { ParkedError, type InboxService } from './service';
 
@@ -250,20 +255,25 @@ const AskUserQuestionInput = z.looseObject({
     .max(4),
 });
 
-const ONLY_ONCE = 'This command has no safe rule to store, so it can only be allowed once';
+const ONLY_ONCE = "This call can't be kept as a rule, so it can only be allowed once.";
 
 function permissionOptions(storable: boolean): InboxOption[] {
   return [
-    { label: PermissionChoice.AllowOnce, description: 'Allow this call once' },
+    {
+      label: PermissionChoice.AllowOnce,
+      description: 'Runs this one call. It asks again next time.',
+    },
     {
       label: PermissionChoice.AllowWorkstream,
-      description: storable ? 'Allow for the rest of this task' : ONLY_ONCE,
+      description: storable ? 'Calls like this run without asking until the task ends.' : ONLY_ONCE,
     },
     {
       label: PermissionChoice.AllowProject,
-      description: storable ? 'Always allow in this project (records a decision)' : ONLY_ONCE,
+      description: storable
+        ? 'Calls like this never ask again in this project, and 10db remembers your answer.'
+        : ONLY_ONCE,
     },
-    { label: PermissionChoice.Deny, description: 'Deny; your note is passed to the agent' },
+    { label: PermissionChoice.Deny, description: 'Tells the agent no. Your note goes with it.' },
   ];
 }
 
@@ -282,12 +292,12 @@ const ONCE_OPTIONS: readonly InboxOption[] = permissionOptions(false).filter(
 
 /** A chat's card for a command outside the sandbox: allow once, for this exact command again in this turn, or deny. */
 const chatOnceOptions = (agent: string): readonly InboxOption[] => [
-  { label: PermissionChoice.AllowOnce, description: 'Run this command outside the sandbox once' },
+  { label: PermissionChoice.AllowOnce, description: 'Runs this command outside the sandbox once.' },
   {
     label: PermissionChoice.AllowChat,
-    description: `Again in this turn, until your checkout changes or ${agent} runs another command`,
+    description: `Runs it again this turn, until the project's folder changes or ${agent} runs another command.`,
   },
-  { label: PermissionChoice.Deny, description: 'Deny; your note is passed to the agent' },
+  { label: PermissionChoice.Deny, description: 'Tells the agent no. Your note goes with it.' },
 ];
 
 const OUTSIDE_CARD_TITLE = 'Run this outside the sandbox?';
@@ -802,7 +812,9 @@ export function createPermissionBroker(
       sessionId: ctx.sessionId,
       kind: 'permission',
       ...(readFold === null ? {} : { foldKey: readFold }),
-      title: ask?.title ?? (noted === undefined ? `Allow ${req.toolName}?` : limitCardTitle(noted)),
+      title:
+        ask?.title ??
+        (noted === undefined ? permissionTitle(subjectOf(req, ask)) : limitCardTitle(noted)),
       body: noted === undefined ? (ask?.body ?? summary) : summary,
       options: offered,
       recommendation: null,
@@ -900,7 +912,7 @@ export function createPermissionBroker(
         ...owner,
         sessionId: ctx.sessionId,
         kind: 'permission',
-        title: `Allow network access to ${host}?`,
+        title: permissionTitle({ kind: 'host', host }),
         body: file === null ? HOST_CARD_BODY : `${foundHostReason(file, host)}\n${HOST_CARD_BODY}`,
         options,
         recommendation: file === null ? null : PermissionChoice.AllowProject,
@@ -1137,7 +1149,7 @@ export function createPermissionBroker(
       ...owner,
       sessionId: ctx.sessionId,
       kind: 'permission',
-      title: `Allow ${called}?`,
+      title: permissionTitle({ kind: 'git', call: called }),
       body: `${line}\n\n${passGitCardBody(call)}`,
       options: ONCE_OPTIONS,
       recommendation: null,

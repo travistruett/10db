@@ -117,7 +117,7 @@ const REFUSED_CUTS: { name: string; arrange: (h: DeliveryHarness) => void; title
     arrange: (x) => {
       writeFileSync(join(x.repo, 'scratch.txt'), 'uncommitted\n');
     },
-    title: 'the checkout has uncommitted changes',
+    title: "the project's folder has uncommitted changes",
   },
   {
     name: 'the repository asks for a filter, as Git LFS does',
@@ -133,35 +133,35 @@ const REFUSED_CUTS: { name: string; arrange: (h: DeliveryHarness) => void; title
     arrange: (x) => {
       x.git$('remote', 'remove', 'origin');
     },
-    title: 'has no remote named origin',
+    title: 'the project has no origin remote',
   },
   {
     name: 'the base branch is not on origin',
     arrange: (x) => {
       x.state.write((c) => patchProject(c, x.project.id, { baseBranch: 'develop' }));
     },
-    title: 'git fetch origin develop failed',
+    title: "10db couldn't reach origin",
   },
   {
     name: 'gh is not installed',
     arrange: (x) => {
       x.gh.auth = 'not_installed';
     },
-    title: 'gh is not installed',
+    title: "the GitHub tool isn't installed",
   },
   {
     name: 'gh is signed out',
     arrange: (x) => {
       x.gh.auth = 'signed_out';
     },
-    title: 'gh is signed out',
+    title: "GitHub isn't signed in",
   },
   {
     name: 'origin is not on github.com',
     arrange: (x) => {
       x.git$('remote', 'set-url', 'origin', 'https://gitlab.com/acme/widgets.git');
     },
-    title: 'is not a github.com repository',
+    title: "origin isn't on github.com",
   },
 ];
 
@@ -404,7 +404,9 @@ describe('joining a batch', () => {
     await h.jobs.idle();
     expect(tasksIn(batch)).not.toContain(beta.id);
     const card = h.only(h.cards());
-    expect(card.title).toContain(`checkout is on main, the work's branch is ${batch.branch ?? ''}`);
+    expect(card.body).toContain(
+      `folder is on main, and the work's branch is ${batch.branch ?? ''}`,
+    );
     expect(card.body).toContain(
       `Start the task again once the checkout is on ${batch.branch ?? ''}`,
     );
@@ -418,7 +420,7 @@ describe('joining a batch', () => {
     await h.jobs.stop();
     expect(tasksIn(batch)).not.toContain(gamma.id);
     const stopped = h.only(h.cards().filter((c) => c.title.includes('10db stopped first')));
-    expect(stopped.title).toBe('Couldn\'t add to "Greetings": 10db stopped first');
+    expect(stopped.title).toBe('Tasks not started: 10db stopped first');
     expect(stopped.detail).toMatchObject({ batchId: batch.id, taskIds: [gamma.id] });
   });
 

@@ -168,7 +168,7 @@ async function finished(
   return { batch: getBatch(h.store.db, batch.id), path };
 }
 
-const CUT_INTERRUPTED = '"Alpha" didn\'t start: 10db stopped while cutting its branch';
+const CUT_INTERRUPTED = 'Tasks not started: 10db stopped while setting up their copy';
 
 /** What a crash at a point left, and what startup recovery must make of it. */
 interface CrashPoint {
@@ -442,7 +442,8 @@ describe('recoverBatches with worktrees', () => {
           worktreePath: path,
         });
         const card = h.only(h.cards());
-        expect(card.title).toContain('failed: checkout is on elsewhere');
+        expect(card.title).toBe("Work stopped: the project's folder is on another branch");
+        expect(card.body).toContain('folder is on elsewhere');
         expect(card.body).toContain(path);
         expect(h.gh.prCreates()).toEqual([]);
       },

@@ -2187,9 +2187,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       const cause = timedOutOnly
         ? null
         : failureCauseLine(kind ?? null, blocked?.setup === true, stopped.failedChecks);
-      const taskTitle = getTask(ctx.tx, row.taskId).title;
       const said = builtNothingKind
-        ? `${blocker === null ? '' : `${blocker}\n\n`}"${taskTitle}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
+        ? `${blocker === null ? '' : `${blocker}\n\n`}It ended with no changes at all, so there is nothing to ship. Run it again with a note that fixes what blocked it, or leave it on the Board.`
         : cause === null
           ? reason
           : `${reason}\n\n${cause}`;
@@ -2204,7 +2203,16 @@ export function createRunner(opts: RunnerOptions): Runner {
           timedOutOnly,
           ask: builtNothingKind ? 'change' : oom !== null ? 'more' : retries ? 'retry' : null,
         }),
-        ...(words === undefined ? {} : { happened: words.happened }),
+        ...(builtNothingKind
+          ? {
+              happened:
+                blocker === null
+                  ? 'It ended with no changes at all.'
+                  : `It ended with no changes because a review found a blocker: ${blocker}`,
+            }
+          : words === undefined
+            ? {}
+            : { happened: words.happened }),
         ...(askedByJudge
           ? {
               yours:

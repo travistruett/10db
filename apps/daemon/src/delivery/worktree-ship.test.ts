@@ -861,7 +861,7 @@ describe('shipping a worktree batch', () => {
     h.starter.startTask(ws.taskId);
     await h.jobs.idle();
     expect(h.cards().map((card) => card.title)).toEqual([
-      expect.stringContaining(`Couldn't add to "${batch.title}"`),
+      "Task not started: the project's folder is on another branch",
     ]);
     expect(getBatch(h.store.db, batch.id).notices).toEqual([notice]);
     gitIn(wt, 'switch', '-q', branchOf(batch));
@@ -1080,7 +1080,7 @@ describe("the base, brought into a worktree batch's branch before the shipping g
       expect(existsSync(gateOut)).toBe(false);
       expect(listWorkstreams(h.store.db, { batchId: batch.id })).toHaveLength(1);
       const card = h.only(h.cards());
-      expect(card.title).toContain('conflicts with main');
+      expect(card.title).toContain('conflicts with the branch it merges into');
       expect(card.body).toContain('README.md');
       expect(card.body).toContain('was closed');
     });
@@ -1241,13 +1241,11 @@ describe('Retry of a FAILED worktree batch', () => {
     h.pnpm.blockedFrom('registry.npmjs.org');
 
     expect(await ensureWorktreeWhole(h.ctx, blocked, new AbortController().signal)).toBe('refused');
-    const host = h.only(
-      h.cards().filter((c) => c.title === 'Allow network access to registry.npmjs.org?'),
-    );
+    const host = h.only(h.cards().filter((c) => c.title === 'Let tasks reach registry.npmjs.org?'));
     expect(host.body).toContain(`Install: ${INSTALL_SUMMARY}`);
     expect(host.targets).toEqual([]);
     const refused = h.only(
-      h.cards().filter((c) => c.title.includes("couldn't install the dependencies")),
+      h.cards().filter((c) => c.title.includes('installing its packages failed')),
     );
     expect(refused.body).toContain('The install was blocked from reaching registry.npmjs.org');
     expect(refused.body).not.toMatch(/the gate was blocked|run the gate again/i);

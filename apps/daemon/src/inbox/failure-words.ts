@@ -58,7 +58,7 @@ export function isMechanicalGateFailure(checks: readonly FailedCheck[]): boolean
 /** A word budget's failure names each file that is over as `<path>: <n> words`. */
 const OVER_BUDGET = /([\w./-]+\.md): (\d+) words/;
 
-const TIMED_OUT = 'The gate ran past its time limit and was stopped';
+const TIMED_OUT = 'The checks ran past their time limit and were stopped';
 
 export function gateWords(input: {
   readonly exitCode: number | null;
@@ -91,12 +91,12 @@ export function gateWords(input: {
     over !== undefined
       ? `${over[1] ?? ''} is over its word budget, at ${over[2] ?? ''} words`
       : first === undefined
-        ? `The gate failed${exit}${said}`
+        ? `The checks failed${exit}${said}`
         : test.length > 0
           ? `The ${first.name} check failed in ${andMore(testShort)}`
           : `The ${andMore(input.checks.map((c) => c.name))} check failed${said}`;
   return words(happened, [
-    `The gate failed${exit}. Fix this before anything else.`,
+    `The checks failed${exit}. Fix this before anything else.`,
     ...input.checks.map(
       (c) => `Failing check: ${c.name}${c.command === null ? '' : ` (\`${c.command}\`)`}`,
     ),
@@ -212,7 +212,7 @@ export function failedYours(input: {
   readonly noFixRound: boolean;
 }): string {
   const step = `The ${input.role} step`;
-  const noFix = `This run has no automatic fix attempt left (limit ${String(input.fixLimit)}).`;
+  const noFix = `10db has no automatic fix attempt left for this task (limit ${String(input.fixLimit)}).`;
   const times =
     input.rejections === 1
       ? 'once'
@@ -241,9 +241,9 @@ export function failedYours(input: {
     case WorkstreamFailure.NoPnpm:
       return "The dependencies in this run's copy could not be set up. That has to work before a run can go on.";
     case WorkstreamFailure.LandingRefused:
-      return 'The work is finished on its branch, but 10db could not land it. What stopped the landing has to be cleared first.';
+      return 'The work is finished, but 10db could not deliver it. What stopped that has to be cleared first.';
     case WorkstreamFailure.BaseNotMerged:
-      return 'The base could not be brought into this work. What this card names has to be cleared before the run can go on.';
+      return 'The main branch could not be merged into this work. What this card names has to be cleared before the task can go on.';
     case WorkstreamFailure.Blocked:
       return `${step} reported that it is blocked. What it named has to be cleared, or the task changed, before another run.`;
     case WorkstreamFailure.HandoffLoop:

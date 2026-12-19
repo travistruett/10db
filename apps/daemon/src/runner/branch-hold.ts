@@ -1,4 +1,5 @@
 import {
+  clipText,
   BatchState,
   BuilderOwns,
   ConflictError,
@@ -15,7 +16,6 @@ import {
 import {
   clearLease,
   getBatch,
-  getTask,
   getWorkstream,
   getWorkstreamRow,
   lastListed,
@@ -29,7 +29,15 @@ import {
 } from '@10db/db';
 import { approvableOf, keptRevertOf, leftOut, skippedBody, type BatchStarter } from '../delivery';
 import type { StateStore } from '../events';
-import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, heldCardKey } from '../inbox';
+import {
+  BY_ANSWER,
+  CardTier,
+  decidedByBuilder,
+  firstSentence,
+  fitSentence,
+  flagCard,
+  heldCardKey,
+} from '../inbox';
 import type { Logger } from '../log';
 import { yieldClaimsWhileWaiting, type ClaimGit } from './claim-yield';
 import type { AfterCommit } from './runner';
@@ -103,7 +111,6 @@ export function raiseHeldCard(
   reason: string,
   again = false,
 ): InboxItemDto {
-  const task = getTask(ctx.tx, run.taskId);
   const last = lastListed(ctx.tx, run.id);
   // A card raised again lists the calls the closed one listed, which are marked listed already.
   const skips = listSkipsForWorkstream(ctx.tx, run.id, again ? undefined : (last ?? undefined));
@@ -116,7 +123,7 @@ export function raiseHeldCard(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title: `Needs you to go on: ${task.title}`,
+    title: 'A task stopped and is waiting on you. Go on?',
     body: shown === '' ? reason : `${reason}\n\n${shown}`,
     options: [
       ...(skipIds.length === 0
@@ -124,22 +131,27 @@ export function raiseHeldCard(
         : [
             {
               label: HeldChoice.RunTheseNow,
-              description: 'Run the skipped calls above, approved, and carry on',
+              description: 'Runs them with your approval and the task carries on.',
             },
           ]),
-      { label: HeldChoice.SendBack, description: 'Tell the run what to do instead, and carry on' },
-      { label: HeldChoice.Cancel, description: 'Stop the task' },
+      {
+        label: HeldChoice.SendBack,
+        description: 'Your note goes to the task and it carries on.',
+      },
+      { label: HeldChoice.Cancel, description: 'Stops it. Its work so far is kept.' },
     ],
     recommendation: null,
     brief: {
-      happened: `${task.title} stopped and is held on its branch.`.slice(0, 200),
+      happened: fitSentence(
+        `${clipText(firstSentence(reason), 90)}${skipIds.length === 0 ? '' : ` ${String(skipIds.length)} ${skipIds.length === 1 ? 'call' : 'calls'} it needed ${skipIds.length === 1 ? 'was' : 'were'} skipped.`}`,
+      ),
       yours:
-        'Only you can say whether a call 10db skipped runs: 10db never guesses at a call that crosses a limit.',
+        'Only you can allow a call that crosses one of your limits, so the task waits for you.',
       did: [
-        'Kept the work on its branch and freed its lane.',
+        "Kept the task's work and stopped its session.",
         ...(skipIds.length === 0 ? [] : ['Listed the calls it skipped.']),
       ],
-      ifLeft: 'The task stays held here until you answer.',
+      ifLeft: 'The task waits here until you answer.',
     },
     detail: { [HELD_RUN_DETAIL]: run.id, [HELD_SKIPS_DETAIL]: skipIds },
     foldKey: heldCardKey(run.id),

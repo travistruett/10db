@@ -121,7 +121,7 @@ describe('a run held on its branch', () => {
     expect(held.state).toBe('HELD');
     expect(leftOut(held)).toBe(true);
     expect(held.notice?.line).toContain('reverted');
-    expect(h.only(h.cards()).title).toContain('Needs you to go on');
+    expect(h.only(h.cards()).title).toContain('A task stopped and is waiting on you');
   });
 
   it('is left out with a failed sibling by Ship without it, not refused as unfinished work', async () => {
@@ -152,7 +152,9 @@ describe('a run held on its branch', () => {
     expect(existsSync(join(h.project.repoPath, 'src/beta.txt'))).toBe(false);
     expect(existsSync(join(h.project.repoPath, 'src/gamma.txt'))).toBe(false);
     expect(getWorkstream(h.store.db, c.id).state).toBe('HELD');
-    expect(h.cards().map((card) => card.title)).toContain('Needs you to go on: Gamma');
+    expect(h.cards().map((card) => card.title)).toContain(
+      'A task stopped and is waiting on you. Go on?',
+    );
   });
 
   it('is left out first by Ship anyway, which still ships the failed run, and by a plain ship', async () => {

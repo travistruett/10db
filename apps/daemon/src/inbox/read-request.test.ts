@@ -95,7 +95,7 @@ describe('a session asks to read a folder outside its copy', () => {
     const [card] = cards;
     if (card === undefined) throw new Error('no card');
     expect(card.kind).toBe('permission');
-    expect(card.title).toContain(folder);
+    expect(card.title).toBe('Let tasks read notes/amp-140?');
     // The body keeps the agent's reason; what Allow does is the option's to say, not the body's.
     expect(card.body).toContain('the AMP-140 spec');
     expect(card.body).not.toContain('every later session');
