@@ -10,6 +10,7 @@ import {
   Badge,
   Button,
   Group,
+  List,
   PasswordInput,
   Select,
   Stack,
@@ -20,7 +21,7 @@ import { useState } from 'react';
 import { useLinearReadActions, useLinearReads } from '../../daemon/linear-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { RaisedPanel } from '../../shell/raised-panel';
-import { SettingsCard } from './setting-row';
+import { SettingsCardHeading } from './setting-row';
 
 function connectionLabel(connection: LinearReadConnection): string {
   return `${connection.workspaceName} · ${connection.viewerName}`;
@@ -111,16 +112,19 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
   };
 
   return (
-    <SettingsCard
-      title="Direct Linear Reads"
-      description="Check linked issues and include them in builds. 10db discovers each team’s workflow automatically."
-      help="10db compares the issue ID stored on each task with the issue in Linear. An unavailable issue can still have blockers. This check leaves both the task and the issue unchanged."
-    >
-      <Stack gap="sm" p="sm">
+    <Stack gap="sm">
+      <SettingsCardHeading
+        title="Read Issues With a Key"
+        description="Optional. 10db reads linked issues itself instead of through the sign-in."
+        help="Use this when reading through the sign-in is unreliable. Check Linked Issues compares each task's issue with the one in Linear, and changes neither."
+      />
+      <Stack gap="sm">
         {saved.unavailable ? (
           <Alert color="yellow" title="Saved connection unavailable">
             <Group justify="space-between">
-              <Text size="sm">Replace the connection below or disconnect to resume MCP reads.</Text>
+              <Text size="sm">
+                Replace the key below, or disconnect to read through the sign-in again.
+              </Text>
               <Button
                 size="compact-sm"
                 variant="default"
@@ -186,13 +190,24 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
 
         {saved.current === null || editing ? (
           <Stack gap="xs">
-            <Text size="sm">
-              In Linear, go to Settings → Account → Security &amp; Access. Create a personal API key
-              with Read access only for this project’s teams.
+            <List type="ordered" size="sm" spacing={4}>
+              <List.Item>
+                In Linear, open Settings → Account → Security &amp; Access and create a personal API
+                key.
+              </List.Item>
+              <List.Item>
+                Under Permissions, choose Only select permissions and tick <b>Read</b>. Leave Write,
+                Create and update issues, Create comments and Admin off.
+              </List.Item>
+              <List.Item>Under Team access, pick this project’s teams.</List.Item>
+            </List>
+            <Text size="xs" c="dimmed">
+              10db only reads with this key. Comments, screenshots and status moves go through the
+              sign-in above. The key stays in your Mac’s Keychain.
             </Text>
             <Group align="flex-end" wrap="nowrap">
               <PasswordInput
-                label={saved.current === null ? 'Linear Read key' : 'Replace with a new Read key'}
+                label={saved.current === null ? 'Linear API Key' : 'New Linear API Key'}
                 placeholder="lin_api_…"
                 disabled={saving || checking}
                 value={apiKey}
@@ -241,9 +256,6 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
             )}
           </Stack>
         ) : null}
-        <Text size="xs" c="dimmed">
-          10db stores the key in your Mac’s Keychain. Imports and updates still use MCP.
-        </Text>
         {error === null ? null : (
           <Alert color="red" title="Linear read failed">
             {error}
@@ -314,6 +326,6 @@ export function ProjectLinearReads({ projectId }: { readonly projectId: ProjectI
           </Stack>
         )}
       </Stack>
-    </SettingsCard>
+    </Stack>
   );
 }

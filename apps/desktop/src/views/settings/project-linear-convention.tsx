@@ -11,14 +11,23 @@ import { useEffect, useRef } from 'react';
 import { useReadLinearConvention } from '../../daemon/sign-in-queries';
 import { SettingsCard } from './setting-row';
 
-/** Each transition's row, in the order work moves. */
-const ROWS: readonly { readonly transition: LinearTransition; readonly label: string }[] = [
-  { transition: LinearTransition.Started, label: 'While work runs' },
-  { transition: LinearTransition.Waiting, label: 'While it waits on someone' },
-  { transition: LinearTransition.Review, label: 'When the PR opens' },
-  { transition: LinearTransition.Landed, label: 'When it lands' },
-  { transition: LinearTransition.Failed, label: 'When a run fails' },
-  { transition: LinearTransition.Cancelled, label: "When it's cancelled" },
+const NO_CHANGE = 'No change';
+
+/**
+ * Each transition's row, in the order work moves. `usual` is the name most teams give the status 10db's default
+ * picks by type (`reporter-status.ts` in the daemon), shown where the builder has named none.
+ */
+const ROWS: readonly {
+  readonly transition: LinearTransition;
+  readonly label: string;
+  readonly usual: string;
+}[] = [
+  { transition: LinearTransition.Started, label: 'While work runs', usual: 'In Progress' },
+  { transition: LinearTransition.Waiting, label: 'While it waits on someone', usual: NO_CHANGE },
+  { transition: LinearTransition.Review, label: 'When the PR opens', usual: 'In Review' },
+  { transition: LinearTransition.Landed, label: 'When it lands', usual: 'In Review' },
+  { transition: LinearTransition.Failed, label: 'When a run fails', usual: 'Todo' },
+  { transition: LinearTransition.Cancelled, label: "When it's cancelled", usual: 'Todo' },
 ];
 
 type Part = keyof LinearStatusStep;
@@ -44,18 +53,20 @@ function withCell(
   return next;
 }
 
-/** What the last read of the docs says, in a plain sentence. */
+/** Where the table's values come from, in one line. */
 function readWords(read: LinearConventionRead | null, confirmed: boolean): string {
-  if (read === null) return "10db hasn't read this project's docs for a convention yet.";
-  if (read.kind === LinearConventionReadKind.None)
-    return `10db couldn't read a convention from the docs. ${read.why} Leave rows blank to use the defaults for updates.`;
-  return confirmed
-    ? `Last read from ${read.source}.`
-    : `Read from ${read.source}. Not used until you confirm it.`;
+  if (read?.kind === LinearConventionReadKind.Found)
+    return confirmed
+      ? `Last read from ${read.source}.`
+      : `Read from ${read.source}. Not used until you confirm it.`;
+  return "Gray names are 10db's defaults. Type over one to use your own.";
 }
 
+const HELP =
+  "For a default, 10db picks your team's closest status, whatever it is called. A name you type must match a status in Linear, or the issue stays where it is. Read From Docs looks for rules in this project's docs.";
+
 /**
- * Settings › This Project › Linear › Status Convention: the status and label a linked issue gets at each moment
+ * Settings › This Project › Linear › Issue Status: the status and label a linked issue gets at each moment
  * of its task. The docs' read shows until the builder confirms it (at once) or edits a cell (through the page's
  * Save bar); a blank row takes 10db's default move.
  */
@@ -90,9 +101,13 @@ export function ProjectLinearConvention({
   const shown = convention ?? found ?? {};
   return (
     <SettingsCard
-      title="Status Convention"
+      title="Issue Status"
       description={readWords(read, convention !== undefined)}
-      help="A blank row takes 10db's default move. A blank status beside a label leaves the status as it is."
+      help={
+        read?.kind === LinearConventionReadKind.None
+          ? `${HELP} The last look found none: ${read.why}`
+          : HELP
+      }
       action={
         <Group gap="xs">
           {convention === undefined && found !== undefined ? (
@@ -108,7 +123,7 @@ export function ProjectLinearConvention({
               reader.mutate();
             }}
           >
-            {read === null ? 'Read From Docs' : 'Read Again'}
+            Read From Docs
           </Button>
         </Group>
       }
@@ -118,7 +133,7 @@ export function ProjectLinearConvention({
           {reader.error.message}
         </Text>
       ) : null}
-      <Table aria-label="Status Convention" verticalSpacing={4}>
+      <Table aria-label="Issue Status" verticalSpacing="sm" horizontalSpacing="md">
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Moment</Table.Th>
@@ -127,7 +142,7 @@ export function ProjectLinearConvention({
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {ROWS.map(({ transition, label }) => (
+          {ROWS.map(({ transition, label, usual }) => (
             <Table.Tr key={transition}>
               <Table.Td>
                 <Text size="sm">{label}</Text>
@@ -135,9 +150,16 @@ export function ProjectLinearConvention({
               {(['state', 'label'] as const).map((part) => (
                 <Table.Td key={part}>
                   <TextInput
-                    size="xs"
+                    size="sm"
                     aria-label={`${label} ${part === 'state' ? 'Status' : 'Label'}`}
-                    placeholder={part === 'state' ? 'Default' : 'None'}
+                    placeholder={
+                      part === 'label'
+                        ? 'None'
+                        : // A label alone leaves the status where it is.
+                          (shown[transition]?.label ?? null) === null
+                          ? usual
+                          : NO_CHANGE
+                    }
                     value={shown[transition]?.[part] ?? ''}
                     onChange={(event) => {
                       onEdit(withCell(shown, transition, part, event.currentTarget.value));

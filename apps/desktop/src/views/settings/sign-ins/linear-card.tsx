@@ -5,7 +5,7 @@ import { useLinearSignIns } from '../../../daemon/sign-in-queries';
 import { IntegrationCard, StateText } from './integration-card';
 import { LinearProjectRow, ProjectRows } from './project-rows';
 
-/** Settings › Integrations › Linear: one row per project with its Linear switch. */
+/** Settings › Integrations › Linear: one row per project with its Linear switch or Connect Linear. */
 export function LinearCard() {
   const linear = useLinearSignIns();
   const projects = useProjects();
@@ -26,7 +26,7 @@ export function LinearCard() {
         </Alert>
       ) : (
         <StateText>
-          On: a task made from a Linear issue comments on it and moves its status.
+          On: builds read a task's linked issue, then comment on it and move its status.
         </StateText>
       )}
       {list.length === 0 ? null : (
