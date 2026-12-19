@@ -189,6 +189,21 @@
     "truncated": {
       "type": "boolean"
     },
+    "cutBy": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "count",
+            "rate",
+            "time"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "workspaceName": {
       "type": "string"
     },
@@ -199,6 +214,7 @@
   "required": [
     "issues",
     "truncated",
+    "cutBy",
     "workspaceName",
     "keyOwnerName"
   ],

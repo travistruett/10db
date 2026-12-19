@@ -34,6 +34,7 @@ export function ImportFrame({
   } | null;
   readonly summary: ReactNode;
   readonly error: string | null;
+  /** The footer's buttons; null leaves the footer out, for a screen whose body carries its one action. */
   readonly actions: ReactNode;
   readonly children: ReactNode;
 }) {
@@ -85,34 +86,36 @@ export function ImportFrame({
         >
           {children}
         </Modal.Body>
-        <Group
-          justify="space-between"
-          px="md"
-          py="sm"
-          wrap="nowrap"
-          style={{ flex: 'none', borderTop: '1px solid var(--mantine-color-default-border)' }}
-        >
-          <Group gap="xs" wrap="nowrap" role="alert" style={{ minWidth: 0 }}>
-            {error === null ? (
-              summary
-            ) : (
-              <>
-                <IconAlertTriangle
-                  size={18}
-                  stroke={1.5}
-                  color="var(--mantine-color-red-filled)"
-                  style={{ flex: 'none' }}
-                />
-                <Text size="sm" c="red" style={{ overflowWrap: 'anywhere' }}>
-                  {error}
-                </Text>
-              </>
-            )}
+        {actions === null ? null : (
+          <Group
+            justify="space-between"
+            px="md"
+            py="sm"
+            wrap="nowrap"
+            style={{ flex: 'none', borderTop: '1px solid var(--mantine-color-default-border)' }}
+          >
+            <Group gap="xs" wrap="nowrap" role="alert" style={{ minWidth: 0 }}>
+              {error === null ? (
+                summary
+              ) : (
+                <>
+                  <IconAlertTriangle
+                    size={18}
+                    stroke={1.5}
+                    color="var(--mantine-color-red-filled)"
+                    style={{ flex: 'none' }}
+                  />
+                  <Text size="sm" c="red" style={{ overflowWrap: 'anywhere' }}>
+                    {error}
+                  </Text>
+                </>
+              )}
+            </Group>
+            <Group gap="sm" wrap="nowrap" style={{ flex: 'none' }}>
+              {actions}
+            </Group>
           </Group>
-          <Group gap="sm" wrap="nowrap" style={{ flex: 'none' }}>
-            {actions}
-          </Group>
-        </Group>
+        )}
       </Modal.Content>
     </Modal.Root>
   );

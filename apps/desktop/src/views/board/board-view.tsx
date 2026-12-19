@@ -886,7 +886,7 @@ export function BoardView() {
       ) : null}
       {project && linearOpen ? (
         <ImportLinearModal
-          key={project.id}
+          key={`linear-import-${project.id}`}
           project={project}
           opened
           onClose={linearModal.close}

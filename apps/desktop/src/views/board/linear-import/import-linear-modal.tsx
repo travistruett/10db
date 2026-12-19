@@ -1,4 +1,6 @@
 import {
+  DEFAULT_BOARD_COLUMN,
+  LINEAR_IMPORT_MAX,
   LinearSkipReason,
   type LinearImportResult,
   type LinearImportUndoResult,
@@ -17,10 +19,11 @@ import {
   Stack,
   Text,
   TextInput,
+  UnstyledButton,
 } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
-import { Link } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { useMemo, useRef, useState } from 'react';
 import { DaemonRequestError } from '../../../daemon/client';
 import {
   useImportLinearIssues,
@@ -35,6 +38,7 @@ import { SettingsSectionKey } from '../../settings/sections';
 import { IssueList } from './issue-list';
 import {
   EMPTY_FILTERS,
+  HIDE_LABEL,
   STATUS_ALL,
   STATUS_TODO,
   choicesOf,
@@ -48,11 +52,18 @@ import {
 
 const READY = 'Ready';
 
+const KEPT_TEXT: Readonly<Record<LinearImportUndoResult['kept'][number]['reason'], string>> = {
+  started: 'it started',
+  waited_on: 'another task waits on it',
+  not_open: 'it is no longer open',
+};
+
 const SKIP_TEXT: Readonly<Record<LinearSkipReason, string>> = {
   [LinearSkipReason.AlreadyTask]: 'already a task',
   [LinearSkipReason.Closed]: 'closed in Linear',
   [LinearSkipReason.Gone]: 'no longer in Linear',
   [LinearSkipReason.NoCriteria]: 'no “done when”',
+  [LinearSkipReason.Unusable]: 'can’t be made into a task',
 };
 
 type Step =
@@ -100,12 +111,29 @@ export function ImportLinearModal({
   const undo = useUndoLinearImport(project.id);
   const planOf = useImportFromLinear(project.id);
   const openSession = useOpenSession();
+  const navigate = useNavigate();
 
-  const [filters, setFilters] = useLocalStorage<IssueFilters>({
+  // Milestone, status, label and assignee are remembered per project; the search text is not, since a key pasted
+  // last time would hide the list on the next open.
+  const [remembered, remember] = useLocalStorage<Omit<IssueFilters, 'query'>>({
     key: `tendb.linear-import.filters.${project.id}`,
     defaultValue: EMPTY_FILTERS,
     getInitialValueInEffect: false,
   });
+  const [query, setQuery] = useState('');
+  const filters = useMemo<IssueFilters>(
+    () => ({ ...EMPTY_FILTERS, ...remembered, query }),
+    [remembered, query],
+  );
+  const setFilters = (next: IssueFilters) => {
+    setQuery(next.query);
+    remember({
+      milestone: next.milestone,
+      status: next.status,
+      label: next.label,
+      assignee: next.assignee,
+    });
+  };
   const [target, setTarget] = useLocalStorage({
     key: `tendb.linear-import.target.${project.id}`,
     defaultValue: '',
@@ -116,32 +144,42 @@ export function ImportLinearModal({
   const [peeked, setPeeked] = useState<string | null>(null);
   const [step, setStep] = useState<Step>({ kind: 'list' });
   const [confirming, setConfirming] = useState(false);
+  const [asking, setAsking] = useState<string | null>(null);
+  const running = useRef(false);
 
   const all = issues.data?.issues;
   const choices = useMemo(() => choicesOf(all ?? []), [all]);
   const visible = useMemo(() => filterIssues(all ?? [], filters), [all, filters]);
   const groups = useMemo(() => groupIssues(visible), [visible]);
   const byId = useMemo(() => new Map((all ?? []).map((issue) => [issue.id, issue])), [all]);
-  const chosen = useMemo(() => [...selected].flatMap((id) => byId.get(id) ?? []), [selected, byId]);
-  const hidden = hiddenSelected(selected, visible);
+  // An issue that left the list on a refresh, or became a task meanwhile, is no longer chosen.
+  const chosen = useMemo(
+    () => [...selected].flatMap((id) => byId.get(id) ?? []).filter(tickable),
+    [selected, byId],
+  );
+  const hidden = hiddenSelected(new Set(chosen.map((issue) => issue.id)), visible);
+  const overLimit = chosen.length > LINEAR_IMPORT_MAX;
   const missing = chosen.filter((issue) => issue.criteria.length === 0);
 
   const keys = (all ?? []).slice(0, 2).map((issue) => issue.key);
   const searchHint = keys.length === 0 ? 'Search' : `Search, or paste ${keys.join(', ')}`;
-  const holding = columns.data?.[0]?.name ?? null;
+  // A project with no column gets an Icebox from the daemon, so the choice is always there.
   const holdingName =
-    columns.data === undefined
-      ? null
-      : ((columns.data.find((c) => c.name.toLowerCase() === 'icebox') ?? columns.data[0])?.name ??
-        holding);
-  const column = holdingName === null || target === READY ? READY : holdingName;
+    (
+      columns.data?.find((c) => c.name.toLowerCase() === DEFAULT_BOARD_COLUMN.toLowerCase()) ??
+      columns.data?.[0]
+    )?.name ?? DEFAULT_BOARD_COLUMN;
+  const column = target === READY ? READY : holdingName;
 
+  const failed = issues.isError && issues.data === undefined;
   const keyProblem =
     issues.error instanceof DaemonRequestError && issues.error.status === 409
       ? issues.error.message
       : null;
-  const dirty = selected.size > 0 || Object.values(typed).some((line) => line.trim() !== '');
+  const dirty = chosen.length > 0 || Object.values(typed).some((line) => line.trim() !== '');
   const close = () => {
+    // A running import commits whether or not the form is open, so the form stays until it answers.
+    if (importIssues.isPending || confirming) return;
     if (step.kind !== 'done' && dirty) setConfirming(true);
     else onClose();
   };
@@ -170,8 +208,11 @@ export function ImportLinearModal({
   };
 
   const run = (leaveOut: ReadonlySet<string>) => {
+    // A second press while the first import runs would only find every issue already a task.
+    if (running.current || importIssues.isPending) return;
     const send = chosen.filter((issue) => !leaveOut.has(issue.id));
     if (send.length === 0) return;
+    running.current = true;
     importIssues.mutate(
       {
         park: column !== READY,
@@ -181,8 +222,11 @@ export function ImportLinearModal({
         }),
       },
       {
+        onSettled: () => {
+          running.current = false;
+        },
         onSuccess: (result) => {
-          setStep({ kind: 'done', result, column, undone: null });
+          setStep({ kind: 'done', result, column: result.parkedIn ?? READY, undone: null });
         },
       },
     );
@@ -194,13 +238,16 @@ export function ImportLinearModal({
     data: readonly { value: string; label: string }[],
     set: (value: string) => void,
     width: number,
+    disabled = false,
   ) => (
     <Select
       aria-label={label}
       size="sm"
       w={width}
       allowDeselect={false}
-      comboboxProps={{ withinPortal: true }}
+      comboboxProps={{ withinPortal: true, width: 'max-content', position: 'bottom-start' }}
+      styles={{ input: { textOverflow: 'ellipsis' } }}
+      disabled={disabled}
       data={[...data]}
       value={value}
       onChange={(next) => {
@@ -217,6 +264,15 @@ export function ImportLinearModal({
     const { result } = step;
     const made = result.created.length;
     const undone = step.undone;
+    // Every issue was already a task: an earlier import made them, or the answer to this one was lost.
+    const allThere =
+      made === 0 &&
+      result.skipped.length > 0 &&
+      result.skipped.every((skip) => skip.reason === LinearSkipReason.AlreadyTask);
+    const open = (taskId: TaskId) => {
+      onClose();
+      onOpenTask(taskId);
+    };
     body = (
       <Stack
         align="center"
@@ -228,11 +284,15 @@ export function ImportLinearModal({
         data-testid="linear-import-done"
       >
         <Text fw={600} size="lg">
-          {undone === null
-            ? `${String(made)} task${made === 1 ? '' : 's'} added to ${step.column}`
-            : `${String(undone.removed.length)} task${undone.removed.length === 1 ? '' : 's'} removed`}
+          {undone !== null
+            ? `${String(undone.removed.length)} task${undone.removed.length === 1 ? '' : 's'} removed`
+            : allThere
+              ? 'Already on the Board'
+              : made === 0
+                ? 'No tasks added'
+                : `${String(made)} task${made === 1 ? '' : 's'} added to ${step.column}`}
         </Text>
-        {undone === null ? (
+        {undone === null && made > 0 ? (
           step.column === READY ? (
             project.autoStart ? (
               <Text c="dimmed" size="sm">
@@ -244,21 +304,79 @@ export function ImportLinearModal({
               Nothing starts until you move one to Ready.
             </Text>
           )
-        ) : undone.kept.length > 0 ? (
+        ) : undone !== null && undone.kept.length > 0 ? (
+          <Stack gap={2} data-testid="linear-import-kept">
+            <Text c="dimmed" size="sm">
+              {undone.kept.length === 1 ? 'This one stayed:' : 'These stayed:'}
+            </Text>
+            {undone.kept.map((kept) => {
+              const name = result.created.find((c) => c.taskId === kept.taskId)?.key ?? 'A task';
+              return (
+                <Text key={kept.taskId} size="xs" c="dimmed">
+                  <Anchor
+                    component="button"
+                    type="button"
+                    size="xs"
+                    aria-label={`Open the task for ${name}`}
+                    onClick={() => {
+                      open(kept.taskId);
+                    }}
+                  >
+                    {name}
+                  </Anchor>
+                  : {KEPT_TEXT[kept.reason]}
+                </Text>
+              );
+            })}
+          </Stack>
+        ) : null}
+        {undone === null && made > 0 && result.waitsOutside.length > 0 ? (
+          <Text size="xs" c="dimmed" data-testid="linear-import-waits">
+            {result.waitsOutside
+              .map((w) => `${w.key} also waits on ${w.blockedBy}, which isn’t here`)
+              .join('; ')}
+            . Auto-start holds it until {result.waitsOutside.length === 1 ? 'that is' : 'those are'}{' '}
+            done in Linear.
+          </Text>
+        ) : null}
+        {allThere && undone === null ? (
           <Text c="dimmed" size="sm">
-            {String(undone.kept.length)} stayed: they started, or another task waits on them.
+            {result.skipped.length === 1
+              ? 'This issue is already a task here.'
+              : 'These issues are already tasks here.'}
           </Text>
         ) : null}
         {result.skipped.length > 0 && undone === null ? (
           <Stack gap={2} data-testid="linear-import-skipped">
-            <Text size="sm" fw={500}>
-              {String(result.skipped.length)} skipped
-            </Text>
-            {result.skipped.map((skip) => (
-              <Text key={skip.id} size="xs" c="dimmed">
-                {skip.key ?? 'An issue'}: {SKIP_TEXT[skip.reason]}
+            {allThere ? null : (
+              <Text size="sm" fw={500}>
+                {String(result.skipped.length)} skipped
               </Text>
-            ))}
+            )}
+            {result.skipped.map((skip) => {
+              const name = skip.key ?? 'An issue';
+              const there = skip.taskId;
+              return (
+                <Text key={skip.id} size="xs" c="dimmed">
+                  {there === null ? (
+                    name
+                  ) : (
+                    <Anchor
+                      component="button"
+                      type="button"
+                      size="xs"
+                      aria-label={`Open the task for ${name}`}
+                      onClick={() => {
+                        open(there);
+                      }}
+                    >
+                      {name}
+                    </Anchor>
+                  )}
+                  : {SKIP_TEXT[skip.reason]}
+                </Text>
+              );
+            })}
           </Stack>
         ) : null}
         {result.leftOutEdges.length > 0 && undone === null ? (
@@ -289,25 +407,55 @@ export function ImportLinearModal({
             Undo
           </Button>
         ) : null}
-        <Button onClick={onClose}>Show on the Board</Button>
+        <Button onClick={onClose}>{allThere ? 'Close' : 'Show on the Board'}</Button>
       </>
     );
   } else if (step.kind === 'ask') {
     const left = missing.filter((issue) => (typed[issue.id] ?? '').trim() === '');
+    // Leaving out every chosen issue would send nothing: the other choice is to type a line or go back.
+    const rest = chosen.length - left.length;
     body = (
       <Stack gap="md" p="md" style={{ flex: 1, overflowY: 'auto' }} data-testid="linear-import-ask">
         <Text size="sm" c="dimmed">
-          {missing.length === 1 ? 'This issue doesn’t say.' : 'These issues don’t say.'} One line is
-          enough.
+          {missing.length === 1
+            ? 'This issue doesn’t say. One line is enough.'
+            : 'These issues don’t say. One line each is enough.'}
         </Text>
         {missing.map((issue, at) => (
           <Stack key={issue.id} gap={6}>
-            <Text size="sm">
-              <Text span c="dimmed" size="sm">
-                {issue.key}{' '}
+            <UnstyledButton
+              aria-expanded={asking === issue.id}
+              aria-label={`${issue.key} ${issue.title}`}
+              onClick={() => {
+                setAsking(asking === issue.id ? null : issue.id);
+              }}
+              style={{ textAlign: 'left' }}
+            >
+              <Text size="sm" {...(asking === issue.id ? {} : { lineClamp: 1 })}>
+                <Text span c="dimmed" size="sm">
+                  {issue.key}{' '}
+                </Text>
+                {issue.title}
               </Text>
-              {issue.title}
-            </Text>
+            </UnstyledButton>
+            {asking === issue.id ? (
+              <Stack gap={2} data-testid={`linear-ask-text-${issue.key}`}>
+                {issue.labels.length === 0 ? null : (
+                  <Text size="xs" c="dimmed">
+                    {issue.labels.join(' · ')}
+                  </Text>
+                )}
+                <Text size="xs" c="dimmed">
+                  {[issue.status.name, issue.milestone?.name, issue.assignee?.name]
+                    .filter((part): part is string => part !== undefined && part !== '')
+                    .join(' · ')}
+                </Text>
+                {issue.why === '' ? null : <Text size="sm">{issue.why}</Text>}
+                <Anchor size="xs" href={issue.url} target="_blank" rel="noreferrer">
+                  Open in Linear
+                </Anchor>
+              </Stack>
+            ) : null}
             <TextInput
               aria-label={`Done when, ${issue.key}`}
               placeholder="Done when…"
@@ -347,12 +495,30 @@ export function ImportLinearModal({
         </Button>
         <Button
           variant="default"
+          loading={planOf.isPending}
           disabled={importIssues.isPending}
+          onClick={() => {
+            planOf.mutate(
+              missing.map((issue) => issue.id),
+              {
+                onSuccess: (chat) => {
+                  onClose();
+                  void openSession(chat.id);
+                },
+              },
+            );
+          }}
+        >
+          {missing.length === 1 ? 'Plan This' : 'Plan These'}
+        </Button>
+        <Button
+          variant="default"
+          disabled={importIssues.isPending || rest === 0}
           onClick={() => {
             run(new Set(left.map((issue) => issue.id)));
           }}
         >
-          Leave It Out
+          {left.length === 1 ? 'Leave It Out' : 'Leave Them Out'}
         </Button>
         <Button
           loading={importIssues.isPending}
@@ -368,11 +534,12 @@ export function ImportLinearModal({
   } else {
     body = (
       <Stack gap={0} style={{ flex: 1, minHeight: 0 }}>
-        {issues.data === undefined ? null : (
+        {failed ? null : (
           <Group gap="xs" px="md" py="sm" wrap="nowrap">
             <TextInput
               aria-label="Search issues"
               placeholder={searchHint}
+              disabled={issues.data === undefined}
               style={{ flex: 1, minWidth: 0 }}
               value={filters.query}
               onChange={(event) => {
@@ -389,7 +556,8 @@ export function ImportLinearModal({
               (milestone) => {
                 setFilters({ ...filters, milestone });
               },
-              150,
+              200,
+              issues.data === undefined,
             )}
             {filterSelect(
               'Status',
@@ -403,6 +571,7 @@ export function ImportLinearModal({
                 setFilters({ ...filters, status });
               },
               180,
+              issues.data === undefined,
             )}
             {filterSelect(
               'Label',
@@ -410,11 +579,13 @@ export function ImportLinearModal({
               [
                 { value: '', label: 'Any label' },
                 ...choices.labels.map((l) => ({ value: l, label: l })),
+                ...choices.labels.map((l) => ({ value: `${HIDE_LABEL}${l}`, label: `Hide ${l}` })),
               ],
               (label) => {
                 setFilters({ ...filters, label });
               },
-              130,
+              150,
+              issues.data === undefined,
             )}
             {filterSelect(
               'Assignee',
@@ -429,6 +600,7 @@ export function ImportLinearModal({
                 setFilters({ ...filters, assignee });
               },
               130,
+              issues.data === undefined,
             )}
           </Group>
         )}
@@ -441,42 +613,71 @@ export function ImportLinearModal({
             borderTop: '1px solid var(--mantine-color-default-border)',
           }}
         >
+          {issues.isError && issues.data !== undefined ? (
+            <Group
+              gap="sm"
+              px="md"
+              py={6}
+              wrap="nowrap"
+              justify="space-between"
+              data-testid="linear-refresh-failed"
+              style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}
+            >
+              <Text size="xs" c="red">
+                Couldn’t refresh: {issues.error.message} The list below is from{' '}
+                {new Date(issues.dataUpdatedAt).toLocaleTimeString([], { timeStyle: 'short' })}.
+              </Text>
+              <Button
+                variant="default"
+                size="compact-xs"
+                loading={issues.isFetching}
+                onClick={() => {
+                  void issues.refetch();
+                }}
+              >
+                Try Again
+              </Button>
+            </Group>
+          ) : null}
           {issues.isPending ? (
             <ListSkeleton />
-          ) : issues.isError ? (
-            <Stack align="center" justify="center" gap="xs" p="xl" style={{ flex: 1 }}>
-              <Text size="sm" ta="center">
-                {keyProblem ?? 'Linear couldn’t be read.'}
-              </Text>
+          ) : failed ? (
+            <Stack align="center" justify="center" gap="sm" p="xl" style={{ flex: 1 }}>
               {keyProblem === null ? (
-                <Text size="xs" c="dimmed" ta="center">
-                  {issues.error.message}
-                </Text>
+                <>
+                  <Text size="sm" ta="center">
+                    Linear couldn’t be read.
+                  </Text>
+                  <Text size="xs" c="dimmed" ta="center">
+                    {issues.error.message}
+                  </Text>
+                  <Button
+                    variant="default"
+                    onClick={() => {
+                      void issues.refetch();
+                    }}
+                  >
+                    Try Again
+                  </Button>
+                </>
               ) : (
-                <Anchor
-                  size="sm"
-                  renderRoot={(props) => (
-                    <Link
-                      {...props}
-                      to="/settings/$section"
-                      params={{ section: SettingsSectionKey.Linear }}
-                      onClick={onClose}
-                    />
-                  )}
-                >
-                  Open This Project › Linear
-                </Anchor>
+                <>
+                  <Text size="sm" ta="center">
+                    {keyProblem}
+                  </Text>
+                  <Button
+                    onClick={() => {
+                      onClose();
+                      void navigate({
+                        to: '/settings/$section',
+                        params: { section: SettingsSectionKey.Linear },
+                      });
+                    }}
+                  >
+                    Replace Key
+                  </Button>
+                </>
               )}
-              {keyProblem === null ? (
-                <Button
-                  variant="default"
-                  onClick={() => {
-                    void issues.refetch();
-                  }}
-                >
-                  Try Again
-                </Button>
-              ) : null}
             </Stack>
           ) : visible.length === 0 ? (
             <Stack align="center" justify="center" gap="xs" p="xl" style={{ flex: 1 }}>
@@ -512,36 +713,49 @@ export function ImportLinearModal({
             />
           )}
           {issues.data?.truncated === true ? (
-            <Text size="xs" c="dimmed" px="md" py={6} data-testid="linear-issues-cut">
-              Cut short: the newest {String(issues.data.issues.length)} open issues are shown.
+            <Text
+              size="xs"
+              c="dimmed"
+              px="md"
+              py="sm"
+              data-testid="linear-issues-cut"
+              style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
+            >
+              {cutText(issues.data.cutBy)} The newest {String(issues.data.issues.length)} open
+              issues are shown.
             </Text>
           ) : null}
         </Box>
       </Stack>
     );
-    actions = (
+    // A failed read has nothing to add to, plan or import: its body carries the one thing to do.
+    actions = failed ? null : (
       <>
-        {holdingName === null ? null : (
-          <Group gap={6} wrap="nowrap">
-            <Text size="sm" c="dimmed">
-              Add to
+        <Group gap={6} wrap="nowrap">
+          <Text size="sm" c="dimmed">
+            Add to
+          </Text>
+          <Select
+            aria-label="Add to"
+            size="sm"
+            w={120}
+            allowDeselect={false}
+            disabled={columns.isPending}
+            data={[holdingName, READY]}
+            value={column}
+            onChange={(next) => {
+              setTarget(next ?? '');
+            }}
+          />
+          {column === READY && project.autoStart ? (
+            <Text size="xs" c="dimmed">
+              Auto-start may begin these.
             </Text>
-            <Select
-              aria-label="Add to"
-              size="sm"
-              w={120}
-              allowDeselect={false}
-              data={[holdingName, READY]}
-              value={column}
-              onChange={(next) => {
-                setTarget(next ?? '');
-              }}
-            />
-          </Group>
-        )}
+          ) : null}
+        </Group>
         <Button
           variant="default"
-          disabled={selected.size === 0 || planOf.isPending}
+          disabled={chosen.length === 0 || overLimit || planOf.isPending}
           onClick={() => {
             planOf.mutate(
               chosen.map((issue) => issue.id),
@@ -558,13 +772,14 @@ export function ImportLinearModal({
         </Button>
         <Button
           loading={importIssues.isPending}
-          disabled={selected.size === 0}
+          // The column is read first: with it unknown, an import could land on the Board to start.
+          disabled={chosen.length === 0 || overLimit || columns.isPending}
           onClick={() => {
             if (missing.length > 0) setStep({ kind: 'ask' });
             else run(new Set());
           }}
         >
-          {importLabel(selected.size)}
+          {importLabel(chosen.length)}
         </Button>
       </>
     );
@@ -575,8 +790,8 @@ export function ImportLinearModal({
   const summary =
     step.kind !== 'list' || issues.data === undefined ? null : (
       <Text size="sm" c="dimmed" data-testid="linear-selected-count">
-        {selected.size > 0
-          ? `${String(selected.size)} selected${hidden > 0 ? `, ${String(hidden)} hidden by filters` : ''}`
+        {chosen.length > 0
+          ? `${String(chosen.length)} selected${hidden > 0 ? `, ${String(hidden)} hidden by filters` : ''}${overLimit ? `, ${String(LINEAR_IMPORT_MAX)} at a time` : ''}`
           : visible.length > 0 && untouched === 0
             ? 'All of these are already on the Board'
             : `${String(visible.length)} issue${visible.length === 1 ? '' : 's'}`}
@@ -613,43 +828,53 @@ export function ImportLinearModal({
             ? planOf.error.message
             : importIssues.isError
               ? importIssues.error.message
-              : null
+              : step.kind === 'done' && undo.isError
+                ? undo.error.message
+                : null
         }
         actions={actions}
       >
         {body}
       </ImportFrame>
-      <Modal
-        opened={confirming}
-        onClose={() => {
-          setConfirming(false);
-        }}
-        title="Discard your selection?"
-        size="sm"
-        centered
-      >
-        <Group justify="flex-end" mt="md">
-          <Button
-            variant="default"
-            onClick={() => {
-              setConfirming(false);
-            }}
-          >
-            Keep Editing
-          </Button>
-          <Button
-            color="red"
-            onClick={() => {
-              setConfirming(false);
-              onClose();
-            }}
-          >
-            Discard
-          </Button>
-        </Group>
-      </Modal>
+      {confirming ? (
+        <Modal
+          opened
+          onClose={() => {
+            setConfirming(false);
+          }}
+          title="Discard your selection?"
+          size="sm"
+          centered
+        >
+          <Group justify="flex-end" mt="md">
+            <Button
+              variant="default"
+              onClick={() => {
+                setConfirming(false);
+              }}
+            >
+              Keep Editing
+            </Button>
+            <Button
+              color="red"
+              onClick={() => {
+                setConfirming(false);
+                onClose();
+              }}
+            >
+              Discard
+            </Button>
+          </Group>
+        </Modal>
+      ) : null}
     </>
   );
+}
+
+function cutText(cutBy: 'count' | 'rate' | 'time' | null): string {
+  if (cutBy === 'rate') return 'Linear’s rate limit was reached, so the list is cut short.';
+  if (cutBy === 'time') return 'Linear didn’t answer in time, so the list is cut short.';
+  return 'The list is cut short at its size limit.';
 }
 
 function importLabel(count: number): string {

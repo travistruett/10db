@@ -6,7 +6,7 @@ import { groupTickable, tickable, type IssueGroup } from './issue-list-model';
 
 const ROW = 40;
 const GROUP = 40;
-const PEEK = 150;
+const PEEK = 190;
 const STRIPE = 'color-mix(in srgb, var(--mantine-color-text) 3%, transparent)';
 const HOVER = 'color-mix(in srgb, var(--mantine-color-text) 6%, transparent)';
 
@@ -32,6 +32,14 @@ export function marksOf(issue: LinearIssueRow): { text: string; tone: 'dim' | 'w
 function Peek({ issue }: { readonly issue: LinearIssueRow }) {
   return (
     <Box pl={114} pr="xl" pb="sm" fz="sm" data-testid={`linear-peek-${issue.key}`}>
+      <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
+        {issue.title}
+      </Text>
+      {issue.labels.length === 0 ? null : (
+        <Text size="xs" c="dimmed" mt={2}>
+          {issue.labels.join(' · ')}
+        </Text>
+      )}
       {issue.why === '' ? null : (
         <>
           <Text size="xs" c="dimmed" mt={6}>
@@ -230,7 +238,9 @@ function GroupHeading({
         {group.heading}
       </Text>
       <Text size="xs" c="dimmed">
-        {group.rows.length}
+        {ticks.length < group.rows.length && group.rows.some((issue) => issue.taskId === null)
+          ? `${String(ticks.length)} of ${String(group.rows.length)}`
+          : group.rows.length}
       </Text>
     </Group>
   );
@@ -272,7 +282,8 @@ function Row({
         tabIndex={-1}
         aria-label={`Select ${issue.key}`}
         disabled={onBoard}
-        checked={checked}
+        // A row already on the Board reads as in, not as an empty box that cannot be ticked.
+        checked={onBoard || checked}
         onChange={() => {
           onToggle(issue);
         }}

@@ -111,7 +111,11 @@ export async function fakeLinearKey(
   page: Page,
   projectId: string,
   issues: readonly FakeIssue[],
-  answers: { readonly list?: () => { status: number; json: unknown } } = {},
+  answers: {
+    readonly list?: () => { status: number; json: unknown };
+    /** Held until this settles before the import answers, so a test can press again while one is running. */
+    readonly importGate?: Promise<void>;
+  } = {},
 ): Promise<{ readonly imports: unknown[] }> {
   const imports: unknown[] = [];
   const base = `${daemonUrl}/projects/${projectId}`;
@@ -140,6 +144,7 @@ export async function fakeLinearKey(
         json: {
           issues: issues.map(rowOf),
           truncated: false,
+          cutBy: null,
           workspaceName: 'Sample Workspace',
           keyOwnerName: 'Sam Sample',
         },
@@ -149,6 +154,7 @@ export async function fakeLinearKey(
   await page.route(`${base}/linear/issues/import`, async (route) => {
     const body = ImportBody.parse(route.request().postDataJSON());
     imports.push(body);
+    await answers.importGate;
     const ids = body.issues.map((i) => i.id);
     await route.fulfill({
       json: {
@@ -159,6 +165,7 @@ export async function fakeLinearKey(
         })),
         skipped: [],
         leftOutEdges: [],
+        waitsOutside: [],
         parkedIn: body.park ? 'Icebox' : null,
       },
     });

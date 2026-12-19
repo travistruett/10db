@@ -322,6 +322,7 @@ describe('the open issue list', () => {
     ]);
     const list = await createLinearReadClient(send, 'lin_api_test').openIssues(2000);
     expect(list.truncated).toBe(true);
+    expect(list.cutBy).toBe('rate');
     expect(list.issues.map((issue) => issue.key)).toEqual(['SMP-1']);
   });
 

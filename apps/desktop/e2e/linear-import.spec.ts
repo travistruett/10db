@@ -20,7 +20,11 @@ test('imports ticked issues from the Board, asking for a missing "done when"', a
     data: { title: 'Already here', acceptanceCriteria: ['It is there'], areas: ['repo'] },
   });
   const taskId = z.looseObject({ id: z.string() }).parse(await made.json()).id;
-  const fake = await fakeLinearKey(page, projectId, sampleIssues(taskId));
+  let release: () => void = () => undefined;
+  const importGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fake = await fakeLinearKey(page, projectId, sampleIssues(taskId), { importGate });
 
   await page.goto('/board');
   await page.getByRole('button', { name: 'More board actions' }).click();
@@ -46,9 +50,14 @@ test('imports ticked issues from the Board, asking for a missing "done when"', a
   const line = page.getByLabel('Done when, SMP-14');
   await expect(line).toBeFocused();
   await line.fill('The colors are chosen');
+  // Enter twice while the import runs: it still imports once.
   await line.press('Enter');
+  await expect.poll(() => fake.imports.length).toBe(1);
+  await line.press('Enter');
+  release();
   await expect(page.getByTestId('linear-import-done')).toContainText('2 tasks added to Icebox');
   await expect(page.getByText('Nothing starts until you move one to Ready.')).toBeVisible();
+  expect(fake.imports).toHaveLength(1);
   expect(fake.imports).toEqual([
     {
       park: true,

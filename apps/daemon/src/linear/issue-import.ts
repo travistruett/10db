@@ -204,6 +204,7 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
       return {
         issues,
         truncated: open.truncated,
+        cutBy: open.cutBy,
         workspaceName: identity.workspaceName,
         keyOwnerName: identity.viewerName,
       };

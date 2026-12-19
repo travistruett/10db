@@ -45,6 +45,8 @@ export const LinearIssuesDto = z.strictObject({
   issues: z.array(LinearIssueRow),
   /** More open issues exist than the list carries, or Linear did not answer for all of them in time. */
   truncated: z.boolean(),
+  /** What cut the list short: the list's own size, Linear's rate limit, or Linear not answering in time; null when whole. */
+  cutBy: z.enum(['count', 'rate', 'time']).nullable(),
   workspaceName: z.string(),
   keyOwnerName: z.string(),
 });

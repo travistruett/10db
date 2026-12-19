@@ -6,6 +6,7 @@ export interface IssueFilters {
   readonly milestone: string;
   /** `todo` is Backlog and Todo; `all` is every open status; otherwise a status name. */
   readonly status: string;
+  /** A label name, or `hide:` and a label name to leave out the issues that carry it. */
   readonly label: string;
   /** `me` is the key's owner, `none` is unassigned, otherwise a name. */
   readonly assignee: string;
@@ -19,6 +20,7 @@ export const EMPTY_FILTERS: IssueFilters = {
   assignee: '',
 };
 
+export const HIDE_LABEL = 'hide:';
 export const STATUS_TODO = 'todo';
 export const STATUS_ALL = 'all';
 const TODO_TYPES: ReadonlySet<string> = new Set(['backlog', 'unstarted']);
@@ -46,7 +48,9 @@ function matches(issue: LinearIssueRow, filters: IssueFilters, keys: ReadonlySet
   if (filters.status === STATUS_TODO) {
     if (!TODO_TYPES.has(issue.status.type)) return false;
   } else if (filters.status !== STATUS_ALL && issue.status.name !== filters.status) return false;
-  if (filters.label !== '' && !issue.labels.includes(filters.label)) return false;
+  if (filters.label.startsWith(HIDE_LABEL)) {
+    if (issue.labels.includes(filters.label.slice(HIDE_LABEL.length))) return false;
+  } else if (filters.label !== '' && !issue.labels.includes(filters.label)) return false;
   if (filters.assignee === 'me') return issue.assignedToKeyOwner;
   if (filters.assignee === 'none') return issue.assignee === null;
   if (filters.assignee !== '' && issue.assignee?.name !== filters.assignee) return false;

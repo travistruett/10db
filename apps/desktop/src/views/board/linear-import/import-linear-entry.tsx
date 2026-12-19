@@ -24,27 +24,37 @@ export function ImportFromLinearItem({
   const chat = useImportFromLinear(project.id);
   const openSession = useOpenSession();
 
-  const keyed = reads.data?.current != null || reads.data?.unavailable === true;
-  const row = signIns.data?.rows.find((r) => r.accountId === project.accountId);
-  const signedIn = !(row?.via === LinearVia.None && !row.unchecked);
+  const keyedOf = (data: typeof reads.data) => data?.current != null || data?.unavailable === true;
+  const signedInOf = (data: typeof signIns.data) => {
+    const row = data?.rows.find((r) => r.accountId === project.accountId);
+    return !(row?.via === LinearVia.None && !row.unchecked);
+  };
+  const keyed = keyedOf(reads.data);
+  const signedIn = signedInOf(signIns.data);
+
+  // The choice waits for what the project has: a click before the key state loads reads it first.
+  const go = async () => {
+    const [readsNow, signInsNow] = await Promise.all([
+      reads.data ?? reads.refetch().then((r) => r.data),
+      signIns.data ?? signIns.refetch().then((r) => r.data),
+    ]);
+    if (keyedOf(readsNow)) onOpenList();
+    else if (signedInOf(signInsNow))
+      // `mutateAsync`: the menu is gone by the time the chat is made, so a callback on the mutation would never run.
+      void chat.mutateAsync().then((started) => openSession(started.id));
+    else
+      void navigate({
+        to: '/settings/$section',
+        params: { section: SettingsSectionKey.Linear },
+      });
+  };
 
   return (
     <Menu.Item
       leftSection={<IconFileImport size={16} stroke={1.5} />}
       disabled={chat.isPending}
       onClick={() => {
-        if (keyed) onOpenList();
-        else if (signedIn)
-          chat.mutate(undefined, {
-            onSuccess: (started) => {
-              void openSession(started.id);
-            },
-          });
-        else
-          void navigate({
-            to: '/settings/$section',
-            params: { section: SettingsSectionKey.Linear },
-          });
+        void go();
       }}
     >
       <Group justify="space-between" wrap="nowrap" gap="md">

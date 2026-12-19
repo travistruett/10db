@@ -48,6 +48,8 @@ export interface LinearOpenIssues {
   readonly issues: readonly LinearImportIssue[];
   /** More open issues exist than were returned, or Linear did not answer for all of them in time. */
   readonly truncated: boolean;
+  /** What cut it short: the list's own size, Linear's rate limit, or Linear not answering in time. */
+  readonly cutBy: 'count' | 'rate' | 'time' | null;
 }
 
 export interface LinearReadClient {
@@ -744,7 +746,7 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
       action(async (budget) => {
         const issues: LinearImportIssue[] = [];
         let after: string | null = null;
-        let truncated = false;
+        let cutBy: LinearOpenIssues['cutBy'] = null;
         do {
           let page: z.infer<typeof ImportIssuesData>;
           try {
@@ -762,7 +764,7 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
               (error.code === 'timeout' || error.code === 'quota') &&
               issues.length > 0
             ) {
-              truncated = true;
+              cutBy = error.code === 'quota' ? 'rate' : 'time';
               break;
             }
             throw error;
@@ -770,13 +772,14 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
           for (const node of page.issues.nodes) issues.push(importIssueOf(node));
           after = cursorOf(page.issues.pageInfo);
           if (after !== null && issues.length >= limit) {
-            truncated = true;
+            cutBy = 'count';
             after = null;
           }
         } while (after !== null);
         uniqueById(issues);
         issues.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-        return { issues: issues.slice(0, limit), truncated: truncated || issues.length > limit };
+        if (issues.length > limit) cutBy ??= 'count';
+        return { issues: issues.slice(0, limit), truncated: cutBy !== null, cutBy };
       }, LIST_TIMEOUT_MS),
 
     importIssues: (ids) =>
