@@ -53,47 +53,6 @@ function rowOf(issue: FakeIssue, at: number) {
   };
 }
 
-const LONG = [
-  'Made-up work item for the sample workspace',
-  'Make the sample checkout page explain every charge in plain words before the customer pays',
-  'Sample export of the weekly report to a spreadsheet with the columns in the order people asked for',
-  'Short sample task',
-];
-
-/** A made-up workspace of `count` issues over three projects and eight milestones, with titles of every length. */
-export function manyIssues(count: number): FakeIssue[] {
-  const projects = ['Sample onboarding', 'Sample billing', 'Sample reports'];
-  return Array.from({ length: count }, (_, at) => ({
-    id: `fake-${String(at)}`,
-    key: `SMP-${String(count - at)}`,
-    title: `${LONG[at % LONG.length] ?? ''} ${String(at)}`,
-    project: projects[at % 3] ?? null,
-    milestone: `Milestone ${String(at % 8)}`,
-    labels: at % 7 === 0 ? ['Needs Decision'] : [],
-    assignee: at % 5 === 0 ? 'Sam Sample' : null,
-    criteria: at % 9 === 0 ? [] : ['The made-up page works'],
-    blockedBy: at % 11 === 0 ? [`SMP-${String(count - at + 1)}`] : [],
-    status: at % 4 === 0 ? STARTED : at % 3 === 0 ? TODO : BACKLOG,
-  }));
-}
-
-/** Six issues that each need a "done when" line. */
-export function undecidedIssues(): FakeIssue[] {
-  return [
-    'Pick the sample fonts',
-    'Name the sample plans',
-    'Choose the sample empty-state art',
-    'Decide the sample refund wording',
-    'Settle the sample sign-up steps',
-    'Agree the sample export columns',
-  ].map((title, at) => ({
-    id: `u${String(at)}`,
-    key: `SMP-${String(40 + at)}`,
-    title,
-    milestone: 'Sample launch',
-  }));
-}
-
 /** A small list that shows every mark. */
 export function sampleIssues(onBoardTask: string | null): FakeIssue[] {
   return [
