@@ -1326,6 +1326,10 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   await page.getByRole('option', { name: /Router C/ }).click();
   // The backup's harness gets its cards, marked, after the main one's.
   await expect(page.getByRole('heading', { name: 'Codex (on backup)' })).toBeVisible();
+  // Codex describes the features it means people to try, and a removed one is left out.
+  await expect(page.getByRole('row', { name: /^network_proxy/ })).toContainText('Set by 10db');
+  await expect(page.getByRole('button', { name: 'About network_proxy' })).toBeVisible();
+  await expect(page.getByText('1 removed feature hidden.')).toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'Codex Lanes Run With (on backup)' }),
   ).toBeVisible();
