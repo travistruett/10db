@@ -47,7 +47,7 @@ const GATE_REPORT = {
 };
 
 // Core flow 10 (a setting that changes behavior): This Project › Trust says what a lane gets. A switch lists
-// what it brings, 10db proposes a Production entry from the repo's vercel.json, and the repo's own MCP
+// what it brings, 10db proposes a Production entry from the repo's vercel.json, and on MCP Servers the repo's own
 // server waits until the builder turns it On after reading what it runs. Evals reads the same repository: a
 // gitignored gate report in the checkout becomes a suite with its result per model, and its drawer shows the failing gate.
 test('a builder sees what a lane gets, adds a Production proposal and turns on a repo server', async ({
@@ -112,11 +112,6 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
       .getByText('project:deploy'),
   ).toBeVisible();
 
-  // The repo turns claude.ai connectors off, and the connectors card says so.
-  await expect(
-    page.getByRole('main').getByText('its .claude/settings.json sets disableClaudeAiConnectors'),
-  ).toBeVisible();
-
   // Production: a proposal with its source, added with one click.
   const found = page.getByRole('region', { name: 'Found in the repo' });
   await expect(found).toContainText('app.acme-prod.dev');
@@ -124,6 +119,12 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   await found.getByRole('button', { name: 'Add app.acme-prod.dev' }).click();
   await expect(found).toHaveCount(0);
   await expect(page.getByRole('main').getByText('app.acme-prod.dev')).toBeVisible();
+
+  // MCP Servers: the repo turns claude.ai connectors off, and the connectors card says so.
+  await page.goto('/settings/project-mcp-servers');
+  await expect(
+    page.getByRole('main').getByText('its .claude/settings.json sets disableClaudeAiConnectors'),
+  ).toBeVisible();
 
   // The repo's server waits; On shows what it connects to and asks first.
   const docs = page.getByRole('switch', { name: 'docs' });
@@ -163,7 +164,7 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
       examples: ['make t TESTS=a.test.ts'],
     }),
   );
-  await page.reload();
+  await page.goto('/settings/project-trust');
   const main = page.getByRole('main');
   await expect(main.getByText('Standing approvals need a Decisions account')).toBeVisible();
   await expect(main.getByText(KIND, { exact: true })).toBeVisible();
@@ -559,7 +560,7 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
     },
   });
   expect(moved.ok()).toBe(true);
-  await page.goto('/settings/project-trust');
+  await page.goto('/settings/project-mcp-servers');
   await expect(
     main.getByText(
       'None on an Anthropic API key: claude.ai connectors belong to a claude.ai login',

@@ -7,46 +7,21 @@ import {
 import { Alert, Button, Divider, Group, Paper, Stack, Switch, Text } from '@mantine/core';
 import { Fragment, useId } from 'react';
 import { useSetTrust, useTrust } from '../../daemon/trust-queries';
-import { HelpHint, HelpText } from './help-hint';
+import { HelpText } from './help-hint';
+import { TrustRowText } from './trust-row-text';
 import { SettingRow, SettingsCard } from './setting-row';
-import { YourMcpServers } from './your-mcp-servers';
 import {
   JUDGE_LABELS,
   JUDGE_LIST_NOTE,
   NATIVE_JUDGE_NOTE,
   TENDB_NOT_READY_LABEL,
-  TRUST_ROWS,
+  TRUST_PAGE_ROWS,
 } from './trust-rows';
 import { usePageGuide } from '../../shell/page-guide';
 import { SectionHeading } from './section-heading';
 import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
 import { TrustGuide, TRUST_GUIDE } from './trust-guide';
-
-/** A row's one-line description, with the note on each agent behind an info button. */
-export function TrustRowText({
-  description,
-  providers,
-  whileOn,
-  label,
-}: {
-  readonly description: string;
-  readonly providers: string;
-  /** Shown while the switch is on: what a provider still lacks. */
-  readonly whileOn: string | null;
-  /** The row's name, which names the info button. */
-  readonly label: string;
-}) {
-  return (
-    <Group gap={4} wrap="nowrap" component="span">
-      <span>{description}</span>
-      <HelpHint label={label}>
-        <HelpText>{providers}</HelpText>
-        {whileOn === null ? null : <HelpText>{whileOn}</HelpText>}
-      </HelpHint>
-    </Group>
-  );
-}
 
 /** How 10db's sessions list the plugins' skills and the synced ones, and what Codex lacks. */
 const SKILLS_BY_NAME_LINE =
@@ -192,7 +167,7 @@ export function TrustSection() {
       {header}
       <Stack gap="xl">
         <SettingsCard>
-          {TRUST_ROWS.map((row) => (
+          {TRUST_PAGE_ROWS.map((row) => (
             <SettingRow
               key={row.key}
               label={row.label}
@@ -273,7 +248,6 @@ export function TrustSection() {
                 </SettingRow>
               ))}
         </SettingsCard>
-        <YourMcpServers />
         {trust.data === undefined ? null : (
           <JudgeList judges={trust.data.judges} tendbReady={trust.data.tendbReady} />
         )}

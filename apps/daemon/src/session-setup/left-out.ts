@@ -17,14 +17,17 @@ export interface LeftOut {
  */
 export function leftOutNote(items: readonly LeftOut[]): string | null {
   if (items.length === 0) return null;
-  const switchedOff = items.filter((i) => i.why === SWITCHED_OFF_REASON);
-  const expected = items.filter((i) => i.why !== SWITCHED_OFF_REASON && isExpectedReason(i.why));
+  const switchedOff = SWITCHED_OFF_REASONS.map((reason) => ({
+    reason,
+    names: items.filter((i) => i.why === reason).map((i) => i.what),
+  })).filter((group) => group.names.length > 0);
+  const expected = items.filter(
+    (i) => !SWITCHED_OFF_REASONS.includes(i.why) && isExpectedReason(i.why),
+  );
   return [
     'Note from 10db: left out of this session:',
     ...items.filter((i) => !isExpectedReason(i.why)).map((i) => `- ${i.what}: ${i.why}`),
-    ...(switchedOff.length > 0
-      ? [`- ${SWITCHED_OFF_REASON}: ${switchedOff.map((i) => i.what).join(', ')}`]
-      : []),
+    ...switchedOff.map((group) => `- ${group.reason}: ${group.names.join(', ')}`),
     ...(expected.length > 0
       ? [
           `- already loaded under the same name, or 10db's own skill: ${expected.map((i) => i.what).join(', ')}`,
@@ -40,12 +43,17 @@ export const OWN_SKILL_REASON =
 /** Why an item the builder turned off for the project by hand is left out. */
 export const SWITCHED_OFF_REASON = 'turned off in Settings › Trust';
 
+/** Why an MCP server the builder turned off for the project by hand is left out. */
+export const MCP_SWITCHED_OFF_REASON = 'turned off in Settings › MCP Servers';
+
+const SWITCHED_OFF_REASONS: readonly string[] = [SWITCHED_OFF_REASON, MCP_SWITCHED_OFF_REASON];
+
 /** A name already taken by an earlier skill or plugin, as the setup says it. */
 const DUPLICATE_NAME = /^an? (skill|plugin) named .+ is already loaded/;
 
 /** Whether the builder would expect a setup to leave something out for this reason, so it is shown quietly. */
 export function isExpectedReason(why: string): boolean {
-  return why === OWN_SKILL_REASON || why === SWITCHED_OFF_REASON || DUPLICATE_NAME.test(why);
+  return why === OWN_SKILL_REASON || SWITCHED_OFF_REASONS.includes(why) || DUPLICATE_NAME.test(why);
 }
 
 /** `items`, each marked with the switch that brought it and whether its reason is expected. */

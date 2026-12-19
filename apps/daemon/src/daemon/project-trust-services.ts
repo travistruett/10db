@@ -11,7 +11,7 @@ export type ProjectTrustServices = Pick<
 >;
 
 /**
- * What a project's Trust page reads from its repo: the checkout's MCP servers with the same approval the
+ * What a project's Trust and MCP Servers pages read from its repo: the checkout's MCP servers with the same approval the
  * Inbox card gives, and the production systems the repo suggests.
  */
 export function createProjectTrustServices(deps: {

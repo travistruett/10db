@@ -43,6 +43,8 @@ import { ProjectPlaybook } from './project-playbook';
 import { SessionsSection } from './sessions-section';
 import { SelfUpdateSection } from './self-update-section';
 import { TrustSection } from './trust-section';
+import { McpServersSection } from './mcp-servers-section';
+import { ProjectMcpServersSection } from './project-mcp-servers-section';
 
 function NoProject() {
   return <Text c="dimmed">Create a project on the board first.</Text>;
@@ -170,8 +172,24 @@ export function SectionBody({
           <NoProject />
         </>
       );
+    case SettingsSectionKey.ProjectMcpServers:
+      return project ? (
+        <ProjectMcpServersSection key={project.id} project={project} />
+      ) : (
+        <>
+          {heading}
+          <NoProject />
+        </>
+      );
     case SettingsSectionKey.Trust:
       return <TrustSection />;
+    case SettingsSectionKey.McpServers:
+      return (
+        <>
+          {heading}
+          <McpServersSection />
+        </>
+      );
     case SettingsSectionKey.Sessions:
       return (
         <>

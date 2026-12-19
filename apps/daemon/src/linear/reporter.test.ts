@@ -871,7 +871,7 @@ describe('the Linear reporter', () => {
     });
     const card = () => findOpenByFoldKey(store.db, project.id, linearReporterFoldKey(project.id));
     expect(card()?.body).toContain("Claude plan isn't signed in to Linear");
-    expect(card()?.body).toContain('Settings › Integrations');
+    expect(card()?.body).toContain('Settings › MCP Servers');
     // A sign-in, a move or Linear switched on wakes the project: the held row goes out without waiting the
     // hold out. Only zero-delay timers fire here (the settle's retire, the woken arm), never the hold's retry.
     reporter.wake(project.id);
