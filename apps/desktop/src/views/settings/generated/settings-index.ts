@@ -84,7 +84,6 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"lane-permissions","kind":"row","label":"Let an Agent Answer for You"},
   {"section":"lanes","kind":"card","label":"Handoff Band","description":"New tasks on a learning project draw a band at random. 10db compares them at fixed looks and says so here only once one is decided."},
   {"section":"linear","kind":"card","label":"Issue Status"},
-  {"section":"linear","kind":"card","label":"Read Issues With a Key","description":"Optional. 10db reads linked issues itself instead of through the sign-in."},
   {"section":"linear","kind":"row","label":"Update Note","description":"Anything the comments should say or leave out."},
   {"section":"linear","kind":"row","label":"Use Linear","description":"Builds read a task's linked issue, then comment on it and move its status."},
   {"section":"models","kind":"card","label":"Agreement and Cost","description":"How often each model agreed with what happened, on your own decisions. A ring marks the current model."},

@@ -8,6 +8,7 @@ import { Divider, Group, Select, Stack, Switch, Text } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { ConnectionStatus, ConnectionTone } from '../connection-status';
 import { ConnectServiceButton } from './connect-service-button';
+import { useLinearReads } from '../../../daemon/linear-queries';
 import { useSlackStatus } from '../../../daemon/people';
 import { ConfirmModal } from '../../../shell/confirm-modal';
 import {
@@ -178,10 +179,13 @@ export function LinearProjectRow({
 }) {
   const integrations = useProjectIntegrations(project.id);
   const save = useSetLinearReporter(project.id);
+  const reads = useLinearReads(project.id);
   const [connecting, setConnecting] = useState(false);
   const linear = integrations.data?.linear;
-  if (linear === undefined) return <ProjectRow name={project.name} />;
-  if (row !== undefined && (linearNeedsConnect(row) || connecting))
+  if (linear === undefined || reads.isPending) return <ProjectRow name={project.name} />;
+  // A project with its own key needs no account sign-in.
+  const keyed = reads.data !== undefined && (reads.data.current !== null || reads.data.unavailable);
+  if (!keyed && row !== undefined && (linearNeedsConnect(row) || connecting))
     return (
       <ProjectRow
         name={project.name}

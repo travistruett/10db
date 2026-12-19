@@ -1,5 +1,5 @@
-import { LinearVia, type LinearSignInRowDto, type ProjectDto } from '@10db/contracts';
-import { Accordion, Group, Stack, Switch, Text, Textarea } from '@mantine/core';
+import type { ProjectDto } from '@10db/contracts';
+import { Stack, Text, Textarea } from '@mantine/core';
 import { useState } from 'react';
 import { useLinearReads } from '../../daemon/linear-queries';
 import {
@@ -9,28 +9,14 @@ import {
   useSetLinearReporter,
 } from '../../daemon/sign-in-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { ConnectionStatus, ConnectionTone } from './connection-status';
+import { LinearConnectionRow } from './linear-connection-row';
 import { ProjectLinearConvention } from './project-linear-convention';
-import { ProjectLinearReads } from './project-linear-reads';
 import { SettingRow, SettingsCard } from './setting-row';
 import { useDraft } from './settings-drafts';
-import { ConnectLinearButton } from './sign-ins/project-rows';
-
-const ADVANCED = 'advanced';
-
-/** How the project's account reaches Linear, in words; an account that was not read is not called connected. */
-function connection(row: LinearSignInRowDto): { tone: ConnectionTone; label: string } {
-  if (row.via === LinearVia.Connector)
-    return { tone: ConnectionTone.Works, label: 'Through claude.ai' };
-  if (row.via === LinearVia.Server && row.signedIn === true)
-    return { tone: ConnectionTone.Works, label: 'Connected' };
-  return { tone: ConnectionTone.Off, label: 'Not checked yet' };
-}
 
 /**
  * Settings › This Project › Linear: one connection and one switch, for reading a task's issue and updating it
- * together. What the updates say and where they move the issue shows only while Linear is connected and on. The
- * optional read key is under Advanced, and stays in reach while one is saved.
+ * together. What the updates say and where they move the issue shows only while Linear is connected and on.
  */
 export function ProjectLinear({ project }: { readonly project: ProjectDto }) {
   const integrations = useProjectIntegrations(project.id);
@@ -46,72 +32,44 @@ export function ProjectLinear({ project }: { readonly project: ProjectDto }) {
         : { on: saved.on, note: saved.note, convention: saved.convention },
     save: (value) => save.mutateAsync(value),
   });
-  if (integrations.isError)
+  const failed = integrations.error ?? reads.error;
+  if (failed !== null)
     return (
       <Text size="sm" c="red">
-        Couldn't read this project's Linear settings: {integrations.error.message}
+        Couldn't read this project's Linear settings: {failed.message}
       </Text>
     );
   const linear = integrations.data?.linear;
   const value = draft.value;
-  if (linear === undefined || value === undefined || signIns.isPending || reads.isPending)
+  if (linear === undefined || value === undefined || reads.data === undefined || signIns.isPending)
     return (
       <PageLoading shape={PageLoadingShape.Cards} rows={1} label="Reading the Linear settings" />
     );
-  const row = signIns.data?.rows.find((r) => r.accountId === project.accountId);
-  const connect = row !== undefined && (linearNeedsConnect(row) || connecting) ? row : null;
+  const signIn = signIns.data?.rows.find((r) => r.accountId === project.accountId);
+  const keyed = reads.data.current !== null || reads.data.unavailable;
+  const connect =
+    !keyed && signIn !== undefined && (linearNeedsConnect(signIn) || connecting) ? signIn : null;
   const active = connect === null && value.on;
-  // What the daemon says about the saved switch: a switch only just turned on has no answer yet.
-  const said = active && linear.on ? [linear.blockedBy, linear.through ?? null] : [];
-  const notes = said.filter((line) => line !== null);
-  const state = row === undefined ? null : connection(row);
-  // A key that can't be read counts as saved: it holds reads back until it is replaced or disconnected.
-  const keySaved = reads.isError || reads.data.current !== null || reads.data.unavailable;
+  // The daemon answers for the saved switch, so one only just turned on has nothing said about it yet.
+  const notes =
+    active && linear.on
+      ? [linear.blockedBy, linear.through ?? null].filter((line) => line !== null)
+      : [];
   return (
     <Stack gap="xl">
       <SettingsCard>
-        <SettingRow
-          label="Use Linear"
-          description="Builds read a task's linked issue, then comment on it and move its status."
-          help="Linear works through this project's agent account. Reading and updating go together, so an issue never falls behind its task."
-          {...(notes.length === 0
-            ? {}
-            : {
-                below: (
-                  <Text size="xs" c="dimmed">
-                    {notes.join(' ')}
-                  </Text>
-                ),
-              })}
-        >
-          <Group justify="flex-end" gap="md" wrap="nowrap">
-            {connect !== null ? (
-              <ConnectLinearButton
-                project={project}
-                row={connect}
-                onStarted={() => {
-                  setConnecting(true);
-                }}
-                onFinished={() => {
-                  setConnecting(false);
-                }}
-              />
-            ) : (
-              <>
-                {state === null || !value.on ? null : (
-                  <ConnectionStatus tone={state.tone} label={state.label} />
-                )}
-                <Switch
-                  aria-label="Use Linear"
-                  checked={value.on}
-                  onChange={(event) => {
-                    draft.set({ ...value, on: event.currentTarget.checked });
-                  }}
-                />
-              </>
-            )}
-          </Group>
-        </SettingRow>
+        <LinearConnectionRow
+          project={project}
+          reads={reads.data}
+          signIn={signIn}
+          connect={connect}
+          on={value.on}
+          notes={notes}
+          onToggle={(on) => {
+            draft.set({ ...value, on });
+          }}
+          onConnecting={setConnecting}
+        />
         {active ? (
           <SettingRow
             label="Update Note"
@@ -145,16 +103,6 @@ export function ProjectLinear({ project }: { readonly project: ProjectDto }) {
             save.mutateAsync({ on: linear.on, note: linear.note, convention: found })
           }
         />
-      ) : null}
-      {active || keySaved ? (
-        <Accordion variant="contained" radius="md" defaultValue={keySaved ? ADVANCED : null}>
-          <Accordion.Item value={ADVANCED}>
-            <Accordion.Control>Advanced</Accordion.Control>
-            <Accordion.Panel>
-              <ProjectLinearReads projectId={project.id} />
-            </Accordion.Panel>
-          </Accordion.Item>
-        </Accordion>
       ) : null}
     </Stack>
   );
