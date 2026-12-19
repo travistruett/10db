@@ -291,3 +291,37 @@ describe('Linear read client', () => {
     });
   });
 });
+
+describe('the open issue list', () => {
+  it('returns the rows read so far, cut short, when Linear limits the rate part way', async () => {
+    const empty = { hasNextPage: false, endCursor: null };
+    const node = {
+      id: 'u-1',
+      identifier: 'SMP-1',
+      title: 'Made-up issue',
+      description: null,
+      url: 'https://linear.app/sample/issue/SMP-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      archivedAt: null,
+      state: { name: 'Todo', type: 'unstarted' },
+      assignee: null,
+      project: null,
+      projectMilestone: null,
+      parent: null,
+      labels: { nodes: [], pageInfo: empty },
+      children: { nodes: [], pageInfo: empty },
+      inverseRelations: { nodes: [], pageInfo: empty },
+    };
+    const { send } = fakeLinear([
+      {
+        body: {
+          data: { issues: { nodes: [node], pageInfo: { hasNextPage: true, endCursor: 'c1' } } },
+        },
+      },
+      { status: 429, headers: { 'retry-after': '30' }, body: {} },
+    ]);
+    const list = await createLinearReadClient(send, 'lin_api_test').openIssues(2000);
+    expect(list.truncated).toBe(true);
+    expect(list.issues.map((issue) => issue.key)).toEqual(['SMP-1']);
+  });
+});

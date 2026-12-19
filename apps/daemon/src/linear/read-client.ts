@@ -688,8 +688,12 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
           try {
             page = await request(budget, OPEN_ISSUES_QUERY, { after }, ImportIssuesData);
           } catch (error) {
-            // The budget ran out part way: the pages read so far are the list.
-            if (error instanceof LinearReadError && error.code === 'timeout' && issues.length > 0) {
+            // The budget ran out or Linear limited the rate part way: the pages read so far are the list, cut short.
+            if (
+              error instanceof LinearReadError &&
+              (error.code === 'timeout' || error.code === 'quota') &&
+              issues.length > 0
+            ) {
               truncated = true;
               break;
             }
