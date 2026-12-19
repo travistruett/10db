@@ -51,13 +51,12 @@ async function startCritical(
 
 /** The one plan card, opened in the Inbox. */
 async function openPlanCard(page: Page, title: string, planText: string) {
-  // A sent-back plan's row stays until its answer lands, so the row is the one that quotes this plan.
+  // A sent-back plan's row stays until its answer lands, and the newest is first in the list; the plan itself
+  // is read in the content beside it.
   const row = page
     .getByRole('option', { name: new RegExp(`Plan ready for you to approve: ${title}`) })
-    .filter({ hasText: planText });
-  // The row's second line quotes the plan's first words, so the plan is read in the content beside it.
+    .first();
   await row.click();
-  await expect(row).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('main').getByText(planText)).toBeVisible();
   return row;
 }

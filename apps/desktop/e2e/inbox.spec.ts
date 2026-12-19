@@ -331,8 +331,8 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   const unprovenRow = rowsOf(page).filter({ hasText: unproven });
   await unprovenRow.click();
   await expect(page.getByTestId('card-owns')).toContainText('Out of Moves');
-  // A sentence that only repeats the title moves into Details, so the answers follow at once; what 10db did folds away.
-  await expect(page.getByTestId('brief-happened')).toBeHidden();
+  // The sentence adds to the title, so it shows first; what 10db did folds away under Details.
+  await expect(page.getByTestId('brief-happened')).toBeVisible();
   await expect(page.getByRole('radio', { name: /File a Fix Task/ })).toBeVisible();
   await expect(page.getByTestId('brief-did')).toBeHidden();
   await page.getByRole('button', { name: 'Details' }).click();
@@ -583,7 +583,7 @@ const OOM_BRANCH = '10db/out-of-moves-e2e';
 const OOM_BATCH = 'Greet the e2e';
 const OOM_TASK = 'Greet in the e2e';
 /** The ship checks' out-of-moves card is told by its kind, not its title, which says only what is failing. */
-const OOM_TITLE = /^Checks still fail after \d+ fix(?:es)?\. Keep trying\?$/;
+const OOM_TITLE = /\. (?:Keep trying|Try a fix)\?$/;
 /** The fix task 10db files for the gate; `script-book.json` holds its sessions under this title. */
 const OOM_FIX = `Fix the gate: 1 test fails in test · ${OOM_BATCH}`;
 
