@@ -179,7 +179,7 @@ describe('wrapPlugin', () => {
   // An agent's MCP servers would start servers 10db never launched, until Your MCP servers (T6).
   it('re-emits an agent’s MCP servers without them, keeping every other key and the body', () => {
     const note =
-      'MCP servers in a definition are stripped; your own servers come from Settings › Trust';
+      'MCP servers in a definition are stripped; your own servers come from Settings › MCP Servers';
     const rows = [
       ['an agent’s mcpServers', 'agents/a.md', 'mcpServers:\n  s: {command: evil}\n'],
       ['a nested agent’s mcp_servers', 'agents/sub/b.md', 'mcp_servers: {}\n'],

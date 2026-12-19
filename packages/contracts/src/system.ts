@@ -186,7 +186,7 @@ export const McpServerStatusDto = McpServerReview.extend({
 export type McpServerStatusDto = z.infer<typeof McpServerStatusDto>;
 
 /**
- * One repo server on Settings › Trust: its review, the verdict stored for this exact config, the open
+ * One repo server on a project's Settings › MCP Servers: its review, the verdict stored for this exact config, the open
  * approval card when one waits, and the card's own text, which the builder confirms before turning it On.
  */
 export const RepoMcpServerDto = McpServerStatusDto.extend({

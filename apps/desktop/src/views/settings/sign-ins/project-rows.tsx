@@ -1,12 +1,17 @@
 import {
   FigmaVia,
+  LinearVia,
   type FigmaSignInRowDto,
   type LinearSignInRowDto,
   type ProjectDto,
 } from '@10db/contracts';
-import { Divider, Group, Select, Stack, Switch, Text } from '@mantine/core';
+import { Button, Divider, Group, Select, Stack, Switch, Text } from '@mantine/core';
+import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { ConnectionStatus, ConnectionTone } from '../connection-status';
+import { linearConnection } from '../linear-connection';
+import { SettingsSectionKey } from '../sections';
+import { useSelectedProject } from '../../../shell/selected-project';
 import { ConnectServiceButton } from './connect-service-button';
 import { useLinearReads } from '../../../daemon/linear-queries';
 import { useSlackStatus } from '../../../daemon/people';
@@ -166,8 +171,8 @@ export function ConnectLinearButton({
 }
 
 /**
- * A project's Linear: when its account reaches Linear, or might, its on/off switch (reads and
- * updates together); when the account definitely has none, or its server isn't signed in, Connect Linear.
+ * A project's Linear on Integrations: how it connects (its API key's workspace, or its agent account's MCP
+ * sign-in) and its switch, which covers reads and updates. With neither, Connect opens the project's Linear page.
  */
 export function LinearProjectRow({
   project,
@@ -180,12 +185,99 @@ export function LinearProjectRow({
   const integrations = useProjectIntegrations(project.id);
   const save = useSetLinearReporter(project.id);
   const reads = useLinearReads(project.id);
-  const [connecting, setConnecting] = useState(false);
+  const { select } = useSelectedProject();
+  const navigate = useNavigate();
   const linear = integrations.data?.linear;
   if (linear === undefined || reads.isPending) return <ProjectRow name={project.name} />;
-  // A project with its own key needs no account sign-in. One whose key couldn't be read is a maybe: no button.
+  // One whose key couldn't be read is a maybe: no Connect.
   const keyed = reads.data === undefined || reads.data.current !== null || reads.data.unavailable;
-  if (!keyed && row !== undefined && (linearNeedsConnect(row) || connecting))
+  if (!keyed && row !== undefined && linearNeedsConnect(row))
+    return (
+      <ProjectRow
+        name={project.name}
+        control={
+          <Button
+            size="compact-sm"
+            variant="default"
+            aria-label={`Connect Linear for ${project.name}`}
+            onClick={() => {
+              select(project.id);
+              void navigate({
+                to: '/settings/$section',
+                params: { section: SettingsSectionKey.Linear },
+              });
+            }}
+          >
+            Connect
+          </Button>
+        }
+      />
+    );
+  const state = reads.data === undefined ? null : linearConnection(reads.data, row);
+  return (
+    <ProjectRow
+      name={project.name}
+      control={
+        <Group gap="md" wrap="nowrap">
+          {state === null || !linear.on ? null : (
+            <ConnectionStatus tone={state.tone} label={state.label} />
+          )}
+          <Switch
+            aria-label={`Linear for ${project.name}`}
+            checked={linear.on}
+            disabled={save.isPending}
+            onChange={(event) => {
+              save.mutate({ on: event.currentTarget.checked, note: linear.note });
+            }}
+          />
+        </Group>
+      }
+    >
+      {/* The switch already says off; only the reason Trust holds it back needs a line. */}
+      {linear.blockedBy === null || !linear.on ? null : (
+        <Text size="xs" c="dimmed">
+          {linear.blockedBy}
+        </Text>
+      )}
+      {save.isError ? (
+        <Text size="xs" c="red">
+          {save.error.message}
+        </Text>
+      ) : null}
+    </ProjectRow>
+  );
+}
+
+/**
+ * A project's Linear sign-in on MCP Servers: Connect when its agent account has to sign in, else where it
+ * stands. A project with its own API key needs no sign-in.
+ */
+export function LinearSignInRow({
+  project,
+  row,
+}: {
+  readonly project: ProjectDto;
+  /** The project's account's way to Linear. */
+  readonly row: LinearSignInRowDto | undefined;
+}) {
+  const reads = useLinearReads(project.id);
+  const [connecting, setConnecting] = useState(false);
+  if (reads.isPending || row === undefined) return <ProjectRow name={project.name} />;
+  const data = reads.data;
+  // A read that failed says nothing either way, so the row claims nothing and offers nothing.
+  if (data === undefined) return <ProjectRow name={project.name} />;
+  if (data.current !== null || data.unavailable)
+    return (
+      <ProjectRow
+        name={project.name}
+        control={
+          <Text size="sm" c="dimmed">
+            {data.unavailable ? 'Key needs replacing' : 'Uses its API key'}
+          </Text>
+        }
+      />
+    );
+  if (linearNeedsConnect(row) || connecting)
     return (
       <ProjectRow
         name={project.name}
@@ -203,32 +295,22 @@ export function LinearProjectRow({
         }
       />
     );
+  const known =
+    row.via === LinearVia.Connector || (row.via === LinearVia.Server && row.signedIn === true);
   return (
     <ProjectRow
       name={project.name}
       control={
-        <Switch
-          aria-label={`Linear for ${project.name}`}
-          checked={linear.on}
-          disabled={save.isPending}
-          onChange={(event) => {
-            save.mutate({ on: event.currentTarget.checked, note: linear.note });
-          }}
-        />
+        known ? (
+          <ConnectionStatus
+            tone={ConnectionTone.Works}
+            label={row.via === LinearVia.Connector ? 'Through claude.ai' : 'Connected'}
+          />
+        ) : (
+          <ConnectionStatus tone={ConnectionTone.Off} label="Not checked yet" />
+        )
       }
-    >
-      {/* The switch already says off; only the Trust reason needs a line. */}
-      {linear.blockedBy === null || !linear.on ? null : (
-        <Text size="xs" c="dimmed">
-          {linear.blockedBy}
-        </Text>
-      )}
-      {save.isError ? (
-        <Text size="xs" c="red">
-          {save.error.message}
-        </Text>
-      ) : null}
-    </ProjectRow>
+    />
   );
 }
 
@@ -264,15 +346,20 @@ export function FigmaProjectRow({
         }
       />
     );
-  if (row.via === FigmaVia.None) return <ProjectRow name={project.name} />;
+  const known =
+    row.via === FigmaVia.Connector || (row.via === FigmaVia.Server && row.signedIn === true);
   return (
     <ProjectRow
       name={project.name}
       control={
-        <ConnectionStatus
-          tone={ConnectionTone.Works}
-          label={row.via === FigmaVia.Connector ? 'Through claude.ai' : 'Connected'}
-        />
+        known ? (
+          <ConnectionStatus
+            tone={ConnectionTone.Works}
+            label={row.via === FigmaVia.Connector ? 'Through claude.ai' : 'Connected'}
+          />
+        ) : (
+          <ConnectionStatus tone={ConnectionTone.Off} label="Not checked yet" />
+        )
       }
     />
   );

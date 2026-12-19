@@ -258,7 +258,7 @@ without it):
     and its `allowed-tools` skips the broker for a call the guard passes on; a guard deny still holds, and the
     agent's own commands stay in the kernel sandbox. Only an agent's `mcpServers` is left out, for good: its
     definition is re-emitted without it, every other key and the body kept (`sandbox/setup-definitions.ts`),
-    and Settings names it. The builder's servers come from Settings › Trust instead (§4.6.1). What a lane can write (the project's definitions)
+    and Settings names it. The builder's servers come from Settings › MCP Servers instead (§4.6.1). What a lane can write (the project's definitions)
     keeps its allowlist.
   - **Plugin MCP servers don't come through the wrapper.** 10db reads them itself (`session-setup/plugin-mcp.ts`)
     and starts them as the builder's own servers (§4.6.1), approved by enabling the plugin. The wrapper carries no
@@ -708,7 +708,7 @@ they run as Claude Code and Codex run them.
 - **Reading:** the daemon reads the two files and the plugin folders with the safe reader. A file or plugin
   folder whose real path a lane can write is left out. No agent reads them: both stay protected reads. Settings
   shows names, never a secret value.
-- **Approval:** per server, in Settings › Trust, keyed by a hash of its command, args, working folder, tool
+- **Approval:** per server, in Settings › MCP Servers, keyed by a hash of its command, args, working folder, tool
   filters, non-secret env values, URL and header names. A changed config is `Changed` and asks again; a rotated
   secret doesn't.
 - **Launch** (`sandbox/your-mcp-launch.ts`): outside srt, from the home, through `env -i` with the env in a sealed

@@ -107,7 +107,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   card joins it or closes it, and no rule for a folder above it answers it. A conversation's, escalated, once-only or
   limit-noted Read card never folds. It answers at once and never waits or withdraws: the card outlives the session.
   Fold keys and closing rules: `docs/architecture/module-notes/inbox.md`.
-- `repo-mcp-servers.ts` (`createRepoMcpServers`) is Settings › Trust's view of the repo's `.mcp.json` servers: `list`
+- `repo-mcp-servers.ts` (`createRepoMcpServers`) is the view of the repo's `.mcp.json` servers on Settings › MCP Servers (This Project): `list`
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`
   writes and the card closes) or, with none open, records the same verdict itself. A hash that is no longer current is
   a `ConflictError`.

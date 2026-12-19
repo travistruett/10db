@@ -37,7 +37,7 @@ export function ConnectServiceButton({
   readonly service: ConnectableService;
   readonly projectId: ProjectId;
   readonly accountId: AccountId;
-  /** The account's server for the service once the daemon has one; its sign-in is read from Trust's rows. */
+  /** The account's server for the service once the daemon has one; its sign-in is read from the MCP Servers rows. */
   readonly serverKey: YourMcpServerKey | null;
   /** Whether the account's sign-in to the service is done, when known. */
   readonly signedIn: boolean | null;
@@ -56,6 +56,13 @@ export function ConnectServiceButton({
   const next = connect.data?.next;
   const finished = useRef(false);
   const navigate = useNavigate();
+  // A refusal that names a page of Settings says where to go.
+  const refusal = connect.isError ? connect.error.message : '';
+  const opensSettings = refusal.includes('Settings › Trust')
+    ? { section: SettingsSectionKey.Trust, label: 'Open Trust' }
+    : refusal.includes('Settings › MCP Servers')
+      ? { section: SettingsSectionKey.McpServers, label: 'Open MCP Servers' }
+      : null;
   const row = signIns.data?.rows.find((r) => r.accountId === accountId && r.key === serverKey);
   const host = useRemoteHost();
   const opens = accounts.data?.find((a) => a.id === accountId)?.signInOpens;
@@ -80,7 +87,7 @@ export function ConnectServiceButton({
   };
 
   if (next === ConnectNext.ClaudeCode) {
-    // A Claude plan account in its own folder signs in from a terminal, as Trust's servers list says.
+    // A Claude plan account in its own folder signs in from a terminal, as the MCP Servers page says.
     const terminal = signIns.data?.terminal.find((t) => t.accountId === accountId);
     const command = terminal?.command ?? '/mcp';
     return (
@@ -163,22 +170,23 @@ export function ConnectServiceButton({
         </Text>
       ) : null}
       <Group gap="xs">
-        {connect.isError && connect.error.message.includes('Settings › Trust') ? (
+        {connect.isError && opensSettings !== null ? (
           <Button
             size="compact-sm"
             variant="default"
             onClick={() => {
               void navigate({
                 to: '/settings/$section',
-                params: { section: SettingsSectionKey.Trust },
+                params: { section: opensSettings.section },
               });
             }}
           >
-            Open Trust
+            {opensSettings.label}
           </Button>
         ) : null}
         <Button
           size="compact-sm"
+          variant="default"
           loading={connect.isPending}
           disabled={opensUnknown}
           {...(connect.isError ? {} : { 'aria-label': `Connect ${label}` })}

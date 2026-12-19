@@ -19,7 +19,7 @@ import { readFrontmatter, writeFrontmatter } from './frontmatter';
 const STRIPPED: ReadonlyMap<string, string> = new Map([
   [
     'mcpservers',
-    'MCP servers in a definition are stripped; your own servers come from Settings › Trust',
+    'MCP servers in a definition are stripped; your own servers come from Settings › MCP Servers',
   ],
 ]);
 

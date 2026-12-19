@@ -979,7 +979,7 @@ export function createLinearReporter(
     if (on === null)
       return missing(
         signIns.find((r) => r.accountId === accountId)?.note ??
-          "This account's agent has no Linear. Connect Linear under Settings › Integrations.",
+          "This account's agent has no Linear. Add an API key on the project's Linear page, or sign the account in under Settings › MCP Servers.",
       );
     if (halted()) return missing('10db is shutting down.');
     if (flights.has(taskId) && !(await untilIdle(taskId)))

@@ -12,7 +12,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { baseHandlers, daemonUrl, renderApp, server } from '../../test/daemon';
 
-// Settings › Trust lists the builder's own MCP servers: Approve once, then a switch.
+// Settings › MCP Servers lists the builder's own MCP servers: Approve once, then a switch.
 
 const HASH = 'a'.repeat(64);
 
@@ -69,10 +69,10 @@ function serve(servers: YourMcpServerDto[]) {
   return { approved };
 }
 
-describe("Settings › Trust: the builder's MCP servers", () => {
+describe("Settings › MCP Servers: the builder's servers", () => {
   it('shows a new server with Approve, and approving sends its key and hash', async () => {
     const { approved } = serve([github]);
-    renderApp('/settings/trust');
+    renderApp('/settings/mcp-servers');
     expect(await screen.findByText('New')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Details for github' }));
     expect(await screen.findByText('Runs npx -y pkg')).toBeTruthy();

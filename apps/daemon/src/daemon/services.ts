@@ -663,7 +663,7 @@ export function createServices(deps: {
   readonly trust: TrustServices & ProjectTrustServices;
   /** Reads what a kind made routine by Run and Make Routine runs, once the answer has committed. */
   readonly precedents: Pick<PrecedentService, 'settleHashes'>;
-  /** Settings › Trust's MCP sign-ins. */
+  /** Settings › MCP Servers' sign-ins. */
   readonly mcpSignIns: McpSignIns;
   readonly linearSignIns: { list(): Promise<LinearSignInsDto> };
   readonly linearReads: Pick<

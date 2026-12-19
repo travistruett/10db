@@ -1,6 +1,7 @@
 # An outside service an agent reaches through MCP is connected from its Integrations card in one click on every provider
 
 - **Date:** 2026-11-23
+- **Amended by:** `decisions/2026-12-19-mcp-servers-have-their-own-page.md`, where Connect Linear and Connect Figma are on MCP Servers rather than on an Integrations card
 
 ## Decision
 

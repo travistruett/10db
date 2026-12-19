@@ -22,6 +22,8 @@ export const SECTION_BYLINES: Readonly<Partial<Record<SettingsSectionKey, string
     'Which harness runs this project, who pays, and its settings. Applies next session.',
   [SettingsSectionKey.ProjectTrust]:
     'What agents may do here unasked. Defaults follow All Projects.',
+  [SettingsSectionKey.ProjectMcpServers]:
+    'Which MCP servers this project’s agents get. Defaults follow All Projects.',
   [SettingsSectionKey.NetworkHosts]:
     "What this project's tasks may run and reach from inside the sandbox.",
   [SettingsSectionKey.Overview]: 'Every connection 10db needs, and whether each one works.',
@@ -35,9 +37,11 @@ export const SECTION_BYLINES: Readonly<Partial<Record<SettingsSectionKey, string
   [SettingsSectionKey.LanePermissions]:
     "How a lane's agent gets permission to run commands. Applies next session.",
   [SettingsSectionKey.Trust]: 'What agents may do unasked in every project. Applies next session.',
+  [SettingsSectionKey.McpServers]:
+    'Tools your agents call, from your Claude and Codex setups. Applies next session.',
   [SettingsSectionKey.AllWatchpoints]: 'Files whose changes you judge yourself.',
   [SettingsSectionKey.Integrations]:
-    "Outside services 10db uses that aren't models. Models are in Accounts.",
+    'Outside services 10db itself connects to. Models are in Accounts.',
   [SettingsSectionKey.People]:
     "Who answers your projects' questions, and how 10db reaches each one.",
   [SettingsSectionKey.RemoteAccess]: "Reach this Mac's 10db from your phone, privately.",
