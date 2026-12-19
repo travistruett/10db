@@ -16,15 +16,33 @@ import { mcpToolPrefix } from '../sessions';
  * How an account reaches Linear for one project. `connectorOff` says its only way, the claude.ai connector, is
  * switched off there: the account's sign-in is fine, and other projects on it still reach Linear.
  */
-export type LinearSignInRow = LinearSignInRowDto & { readonly connectorOff?: true };
+export type LinearSignInRow = LinearSignInRowDto & {
+  readonly connectorOff?: true;
+  /**
+   * The project's own account reaches Linear through the project's saved key, not its own sign-in. The row
+   * says nothing of the account's sign-in, so a run's finding about the key never marks the account.
+   */
+  readonly keyed?: true;
+};
 
 /** Reads those rows, from cached reads only. */
 export interface LinearSignInReads {
-  list(projectId: ProjectId): Promise<{ readonly rows: readonly LinearSignInRow[] }>;
+  /**
+   * With `withoutKey`, the rows as the accounts' own sign-ins read: for a session that is never handed the key,
+   * such as From Linear's Plan session.
+   */
+  list(
+    projectId: ProjectId,
+    options?: { readonly withoutKey?: true },
+  ): Promise<{ readonly rows: readonly LinearSignInRow[] }>;
 }
 
 /** What says a run without a Linear answer is no sign-in problem: Linear answered earlier, or the check says signed in. */
-export const ReachEvidence = { Answered: 'answered', SignedIn: 'signed_in' } as const;
+export const ReachEvidence = {
+  Answered: 'answered',
+  SignedIn: 'signed_in',
+  KeyUsable: 'key_usable',
+} as const;
 export type ReachEvidence = (typeof ReachEvidence)[keyof typeof ReachEvidence];
 
 export type ReachOutcome =
@@ -112,7 +130,7 @@ export function reachOutcome(input: {
   /** The guard allowed a Linear call this run. */
   readonly reachedLinear: boolean;
   readonly linearPrefixes: readonly string[];
-  readonly signIn: LinearSignInRowDto | null;
+  readonly signIn: LinearSignInRow | null;
   /** The run's own tool calls. */
   readonly runCalls: readonly ToolCallView[];
   /** The conversation's tool calls before the run, from sessions on the run's account (`accountRunStart`). */
@@ -124,6 +142,8 @@ export function reachOutcome(input: {
   if (input.reachedLinear) return { kind: 'reached' };
   if (checkSaysSignedOut(input.signIn)) return { kind: 'sign_in' };
   if (input.linearPrefixes.length === 0) return { kind: 'sign_in' };
+  // A keyed run's key was checked as it started, so a run with no call is no sign-in problem.
+  if (input.signIn?.keyed === true) return { kind: 'retry', evidence: ReachEvidence.KeyUsable };
   if (input.signIn?.signedIn === true) return { kind: 'retry', evidence: ReachEvidence.SignedIn };
   if (
     linearCalls(input.earlierCalls, input.linearPrefixes).some(

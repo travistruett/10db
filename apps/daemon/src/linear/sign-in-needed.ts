@@ -39,7 +39,25 @@ export function noLinearCall(label: string, evidence: ReachEvidence): string {
         return `${label}'s Linear answered earlier in this conversation`;
       case ReachEvidence.SignedIn:
         return `${label}'s Linear sign-in check says it is signed in`;
+      case ReachEvidence.KeyUsable:
+        return "this project's Linear key was checked as the session started";
     }
   })();
   return `The session ended without calling Linear, though ${works}, so this isn't a sign-in; it counts as a failed try and is tried again.`;
+}
+
+/** Where a project's Linear key is replaced. */
+const KEY_PLACE = 'Settings › This Project › Linear';
+
+/**
+ * Pure: why a project's saved Linear key can't be used, naming the key and where to replace it. The account's
+ * own sign-in never stands in for it, so the line never asks for one. `why` finishes "This project's Linear key".
+ */
+export function keyUnusable(why: string): string {
+  return `This project's Linear key ${why}. Replace it under ${KEY_PLACE}.`;
+}
+
+/** Pure: the reason an update held for an unusable key carries. */
+export function keyHeld(reason: string): string {
+  return `${reason} Its Linear updates are held and go out once the key is replaced.`;
 }
