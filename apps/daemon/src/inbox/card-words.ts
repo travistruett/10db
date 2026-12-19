@@ -1,15 +1,21 @@
-import { clipText } from '@10db/contracts';
-
 /** The longest title a card 10db writes carries. */
 export const CARD_TITLE_LIMIT = 70;
 /** The longest one-sentence summary a card that asks carries. */
 export const CARD_SENTENCE_LIMIT = 140;
 
+/** `text` cut to `room` characters at the end of a word, with an ellipsis; a cut inside a word only when the first word is longer than half the room. */
+export function clipAtWord(text: string, room: number): string {
+  if (text.length <= room) return text;
+  const head = text.slice(0, Math.max(0, room - 1));
+  const whole = /\s/.test(text.charAt(room - 1)) ? head : head.replace(/\s+\S*$/, '');
+  return `${(whole.length >= room / 2 ? whole : head).trimEnd()}…`;
+}
+
 /** A title cut to `CARD_TITLE_LIMIT`. A question an agent wrote is cut the same way, never reworded. */
-export const fitTitle = (title: string): string => clipText(title, CARD_TITLE_LIMIT);
+export const fitTitle = (title: string): string => clipAtWord(title, CARD_TITLE_LIMIT);
 
 /** A card's one sentence cut to `CARD_SENTENCE_LIMIT`. */
-export const fitSentence = (sentence: string): string => clipText(sentence, CARD_SENTENCE_LIMIT);
+export const fitSentence = (sentence: string): string => clipAtWord(sentence, CARD_SENTENCE_LIMIT);
 
 /** A path as a title may hold it: its last two parts. The card's body holds the whole path. */
 export function lastParts(path: string, parts = 2): string {

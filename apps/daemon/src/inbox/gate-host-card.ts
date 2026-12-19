@@ -22,6 +22,7 @@ import {
 } from '../permissions';
 import { BlockedRun } from '../verify';
 import { fitSentence, fitTitle } from './card-words';
+import { WHOLE_BODY } from './cause-detail';
 import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 
@@ -79,6 +80,7 @@ const RUN_WORDS: Readonly<
 function cardBody(run: BlockedRun, host: string, command: string, file: string | null): string {
   const words = RUN_WORDS[run];
   const lines = [
+    host,
     `The sandbox blocked ${words.what} from reaching ${host}, and ${words.short} failed.`,
     `${words.label}: ${shown(command)}`,
   ];
@@ -154,7 +156,8 @@ export function raiseGateHostCards(
           },
         ],
         recommendation: file === null ? null : GateHostChoice.Allow,
-        detail: { [GATE_HOST_DETAIL]: host },
+        // The host is what is allowed, so the body that names it is never cut and is drawn above the answers.
+        detail: { [GATE_HOST_DETAIL]: host, [WHOLE_BODY]: true },
         foldKey: `gate-host:${input.projectId}:${host}`,
       }),
     );

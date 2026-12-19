@@ -1,4 +1,6 @@
 import {
+  CARD_CONSEQUENCE_DETAIL,
+  CARD_WHY_DETAIL,
   AcceptanceDetail,
   BuilderOwns,
   CardBrief,
@@ -72,7 +74,13 @@ const Seed = z.object({
     .default(null),
   /** A lane's call waiting on the builder, as the permission broker cards it; takes `brief`. */
   permission: z
-    .object({ toolName: z.string().min(1), summary: z.string().min(1) })
+    .object({
+      toolName: z.string().min(1),
+      summary: z.string().min(1),
+      /** What the agent says it is for and what 10db says allowing means: the rows a session's read request carries. */
+      why: z.string().optional(),
+      consequence: z.string().optional(),
+    })
     .nullable()
     .default(null),
   /** A new task's run asks this question again, through the rule that answers a repeat from the record. */
@@ -111,7 +119,17 @@ const acceptanceDetail = (acceptance: AcceptanceDetail) => {
 const cardOf = (): { kind: InboxKind; detail: Record<string, Json> | null } => {
   if (seed.stray !== null) return { kind: InboxKind.Flag, detail: strayDetail(seed.stray) };
   if (seed.permission !== null)
-    return { kind: InboxKind.Permission, detail: briefed(seed.permission) };
+    return {
+      kind: InboxKind.Permission,
+      detail: briefed({
+        toolName: seed.permission.toolName,
+        summary: seed.permission.summary,
+        ...(seed.permission.why === undefined ? {} : { [CARD_WHY_DETAIL]: seed.permission.why }),
+        ...(seed.permission.consequence === undefined
+          ? {}
+          : { [CARD_CONSEQUENCE_DETAIL]: seed.permission.consequence }),
+      }),
+    };
   if (seed.acceptance !== null)
     return { kind: InboxKind.Acceptance, detail: acceptanceDetail(seed.acceptance) };
   return { kind: InboxKind.Question, detail: null };

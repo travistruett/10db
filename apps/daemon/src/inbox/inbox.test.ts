@@ -476,10 +476,8 @@ describe('permission broker without a storable pattern', () => {
     });
     const [card] = listInbox(state.db, { states: ['OPEN'] });
     if (!card) throw new Error('expected a card');
-    expect(card.options.find((o) => o.label === 'allow_project')?.description).toContain(
-      'only be allowed once',
-    );
-    inbox.answer(card.id, { choice: 'allow_project' });
+    expect(card.options.map((o) => o.label)).toEqual(['allow_once', 'deny']);
+    inbox.answer(card.id, { choice: 'allow_once' });
     expect(await pending).toEqual({ behavior: 'allow' });
     expect(listPermissionRules(state.db, ws.project.id, ws.workstream.id)).toEqual([]);
     expect(searchDecisions(state.db, ws.project.id, 'allow', 5)).toEqual([]);
@@ -1495,7 +1493,7 @@ describe('permission broker in a sandboxed lane', () => {
     expect(card).toMatchObject({
       kind: 'permission',
       title: 'Let tasks reach example.com?',
-      body: HOST_BODY,
+      body: `example.com\n\n${HOST_BODY}`,
       detail: { toolName: 'SandboxNetworkAccess', summary: 'example.com' },
     });
     expect(card.options.map((o) => o.label)).toEqual(['allow_once', 'allow_project', 'deny']);
@@ -1618,7 +1616,7 @@ describe('permission broker in a sandboxed lane', () => {
     allowFoundHosts(state, ws.project.id, [{ host: 'index.crates.io', file: 'Cargo.lock' }]);
     await sandboxed(ws)(request('SandboxNetworkAccess', { host: 'example.com' }));
     expect(onlyOpenCard().recommendation).toBeNull();
-    expect(onlyOpenCard().body).toBe(HOST_BODY);
+    expect(onlyOpenCard().body).toBe(`example.com\n\n${HOST_BODY}`);
   });
 
   it('denies a network ask that names no host, with no card', async () => {

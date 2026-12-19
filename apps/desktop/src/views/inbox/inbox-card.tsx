@@ -469,7 +469,14 @@ export function InboxCard({
         ) : hooks ? (
           <HookApprovalDetails item={item} review={hooks} />
         ) : splitReasons ? (
-          <CardReasonRows item={item} part="why" />
+          <Stack gap="xs">
+            {item.body === '' ? null : (
+              <Code block style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                {item.body}
+              </Code>
+            )}
+            <CardReasonRows item={item} part="why" />
+          </Stack>
         ) : wholeAbove ? (
           <CardBody item={item} />
         ) : lane !== null ? (

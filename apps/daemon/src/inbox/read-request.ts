@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { Provider } from '@10db/contracts';
 import {
@@ -79,24 +79,24 @@ const READ_OPTIONS: readonly InboxOption[] = [
 ];
 
 /** What the card opens with: a session wants a folder outside its copy, and only the builder opens it. */
-function readBrief(agent: string, path: string): CardBrief {
+function readBrief(agent: string, path: string, noun: 'file' | 'folder'): CardBrief {
   return {
     happened: fitSentence(
       `${agent} asked for ${lastParts(visibleLine(path))}, outside the project's folder, and went on without it.`,
     ),
-    yours:
-      "Allowing it opens that folder to every later session of this project, so only you can decide. It holds your files, not the project's.",
+    yours: `Allowing it opens that ${noun} to every later session of this project, so only you can decide. It holds your files, not the project's.`,
     did: [
       'Checked it is no protected path and that the sandbox can open it.',
       'Answered the session at once, so it carried on without waiting.',
     ],
-    ifLeft:
-      'Stays here. The session does not wait, and later sessions cannot read the folder until you allow it.',
+    ifLeft: `Stays here. The session does not wait, and later sessions cannot read the ${noun} until you allow it.`,
   };
 }
 
-const CARD_NOTE =
-  "Allow for project lets every later session of this project read everything under it; a session already running doesn't gain it.";
+const folderNote = (noun: 'file' | 'folder'): string =>
+  noun === 'file'
+    ? "Always Allow Here lets every later session of this project read this file; a session already running doesn't gain it."
+    : "Always Allow Here lets every later session of this project read everything under this folder; a session already running doesn't gain it.";
 
 const GLOB_CHARACTER = /[*?[\]{}]/;
 
@@ -152,14 +152,16 @@ export function createReadRequest(
     asked.add(real);
     // What the agent says stays one quoted line with its hidden characters shown, so it can't pass for 10db's words.
     const said = closedReason(visibleLine(why.replace(/\s+/g, ' ').trim()));
+    const noun = statSync(real).isDirectory() ? 'folder' : 'file';
     const { answer } = deps.inbox.ask({
       projectId: ctx.projectId,
       ...owner,
       sessionId: ctx.sessionId,
       kind: 'permission',
       title: fitTitle(`Let tasks read ${lastParts(visibleLine(real))}?`),
-      // The consequence is the options' and the brief's to say; the body keeps only what the agent said.
-      body: said === '' ? visibleLine(real) : `${AGENT_NAME[ctx.agent]}: ${said}`,
+      // The whole path is what the builder allows, so it is the body, drawn above the answers; what the agent
+      // said is a row of its own (`CARD_WHY_DETAIL`).
+      body: visibleLine(real),
       options: READ_OPTIONS,
       recommendation: null,
       category: QuestionCategory.Access,
@@ -171,9 +173,9 @@ export function createReadRequest(
           summary: real,
           ...GUARDRAILS_DECISION_DETAIL,
           ...(said === '' ? {} : { [CARD_WHY_DETAIL]: said }),
-          [CARD_CONSEQUENCE_DETAIL]: CARD_NOTE,
+          [CARD_CONSEQUENCE_DETAIL]: folderNote(noun),
         },
-        readBrief(AGENT_NAME[ctx.agent], real),
+        readBrief(AGENT_NAME[ctx.agent], real, noun),
         READ_OPTIONS,
       ),
       // One card per folder, whatever each session says it needs it for; a path under a folder with an open

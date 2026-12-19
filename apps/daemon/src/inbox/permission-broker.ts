@@ -255,9 +255,7 @@ const AskUserQuestionInput = z.looseObject({
     .max(4),
 });
 
-const ONLY_ONCE = "This call can't be kept as a rule, so it can only be allowed once.";
-
-function permissionOptions(storable: boolean): InboxOption[] {
+function permissionOptions(): InboxOption[] {
   return [
     {
       label: PermissionChoice.AllowOnce,
@@ -265,13 +263,12 @@ function permissionOptions(storable: boolean): InboxOption[] {
     },
     {
       label: PermissionChoice.AllowWorkstream,
-      description: storable ? 'Calls like this run without asking until the task ends.' : ONLY_ONCE,
+      description: 'Calls like this run without asking until the task ends.',
     },
     {
       label: PermissionChoice.AllowProject,
-      description: storable
-        ? 'Calls like this never ask again in this project, and 10db remembers your answer.'
-        : ONLY_ONCE,
+      description:
+        'Calls like this never ask again in this project, and 10db remembers your answer.',
     },
     { label: PermissionChoice.Deny, description: 'Tells the agent no. Your note goes with it.' },
   ];
@@ -286,7 +283,7 @@ function serverOption(grant: McpToolGrant): InboxOption {
 }
 
 /** A card whose call is never stored as a rule: allow it this once, or deny it. */
-const ONCE_OPTIONS: readonly InboxOption[] = permissionOptions(false).filter(
+const ONCE_OPTIONS: readonly InboxOption[] = permissionOptions().filter(
   (o) => o.label === PermissionChoice.AllowOnce || o.label === PermissionChoice.Deny,
 );
 
@@ -538,8 +535,9 @@ export function createPermissionBroker(
         }
       : { workstreamId: ctx.workstreamId };
   // A conversation has no workstream, so it is never offered a rule for one.
+  // A call that can't be kept as a rule is offered only the answers that do what they say.
   const optionsFor = (storable: boolean): InboxOption[] =>
-    permissionOptions(storable).filter(
+    (storable ? permissionOptions() : ONCE_OPTIONS).filter(
       (o) => ctx.workstreamId !== null || o.label !== PermissionChoice.AllowWorkstream,
     );
 
@@ -899,7 +897,7 @@ export function createPermissionBroker(
       await takeFoundHostsReading(deps, ctx.projectId);
       // A project file that needs the host is a reason to allow it, not a grant.
       const file = foundHostFile(deps.state.db, ctx.projectId, host);
-      const options = permissionOptions(true).filter(
+      const options = permissionOptions().filter(
         (o) => o.label !== PermissionChoice.AllowWorkstream,
       );
       const brief = permissionBrief({
@@ -913,7 +911,11 @@ export function createPermissionBroker(
         sessionId: ctx.sessionId,
         kind: 'permission',
         title: permissionTitle({ kind: 'host', host }),
-        body: file === null ? HOST_CARD_BODY : `${foundHostReason(file, host)}\n${HOST_CARD_BODY}`,
+        // The host is what is allowed, so it leads the body, which the card draws whole above the answers.
+        body: [
+          host,
+          file === null ? HOST_CARD_BODY : `${foundHostReason(file, host)}\n${HOST_CARD_BODY}`,
+        ].join('\n\n'),
         options,
         recommendation: file === null ? null : PermissionChoice.AllowProject,
         category: QuestionCategory.Access,

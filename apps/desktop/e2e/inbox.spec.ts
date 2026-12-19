@@ -429,7 +429,12 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
         { label: 'allow_once', description: 'Allow this call once' },
         { label: 'deny', description: 'Deny; your note is passed to the agent' },
       ],
-      permission: { toolName: 'Read', summary: folder },
+      permission: {
+        toolName: 'Read',
+        summary: folder,
+        why: 'Claude Code: the vendor notes are there.',
+        consequence: 'Always Allow Here lets every later session read this folder.',
+      },
       brief: {
         happened: 'The session asked to read a folder outside what it may read without asking.',
         yours: 'Only you can open it.',
@@ -446,7 +451,9 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
     await page.goto(inboxUrl('&kind=permission'));
     if (size.pick) await rowsOf(page).filter({ hasText: 'Allow Read?' }).click();
     await expect(page.getByTestId('brief-happened')).toContainText('asked to read a folder');
+    // The whole path is on the card before any click, though the card has the agent's reason as a row of its own.
     await expect(page.locator('pre').filter({ hasText: folder })).toBeVisible();
+    await expect(page.getByText('the vendor notes are there')).toBeVisible();
     // Why only the builder can allow it says what allowing reaches, so it is read before answering; what 10db
     // found and what leaving it does fold under Details, the one closed section.
     await expect(page.getByTestId('brief-yours')).toBeVisible();

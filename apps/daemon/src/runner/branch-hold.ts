@@ -1,5 +1,4 @@
 import {
-  clipText,
   BatchState,
   BuilderOwns,
   ConflictError,
@@ -32,11 +31,13 @@ import type { StateStore } from '../events';
 import {
   BY_ANSWER,
   CardTier,
+  clipAtWord,
   decidedByBuilder,
   firstSentence,
   fitSentence,
   flagCard,
   heldCardKey,
+  WHOLE_BODY,
 } from '../inbox';
 import type { Logger } from '../log';
 import { yieldClaimsWhileWaiting, type ClaimGit } from './claim-yield';
@@ -143,7 +144,7 @@ export function raiseHeldCard(
     recommendation: null,
     brief: {
       happened: fitSentence(
-        `${clipText(firstSentence(reason), 90)}${skipIds.length === 0 ? '' : ` ${String(skipIds.length)} ${skipIds.length === 1 ? 'call' : 'calls'} it needed ${skipIds.length === 1 ? 'was' : 'were'} skipped.`}`,
+        `${clipAtWord(firstSentence(reason), 90)}${skipIds.length === 0 ? '' : ` ${String(skipIds.length)} ${skipIds.length === 1 ? 'call' : 'calls'} it needed ${skipIds.length === 1 ? 'was' : 'were'} skipped.`}`,
       ),
       yours:
         'Only you can allow a call that crosses one of your limits, so the task waits for you.',
@@ -153,7 +154,8 @@ export function raiseHeldCard(
       ],
       ifLeft: 'The task waits here until you answer.',
     },
-    detail: { [HELD_RUN_DETAIL]: run.id, [HELD_SKIPS_DETAIL]: skipIds },
+    // The calls it lists are what Run Them Now approves, so the body is never cut.
+    detail: { [HELD_RUN_DETAIL]: run.id, [HELD_SKIPS_DETAIL]: skipIds, [WHOLE_BODY]: true },
     foldKey: heldCardKey(run.id),
   });
   markListed(ctx, run.id, skips.at(-1)?.id ?? last ?? null, item.id, null);

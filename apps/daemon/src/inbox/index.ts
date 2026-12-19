@@ -172,7 +172,14 @@ export {
   openFailedCardTitle,
   withdrawFailedCard,
 } from './failed-card';
-export { CARD_TITLE_LIMIT, firstSentence, fitSentence, lastParts, spanWords } from './card-words';
+export {
+  CARD_TITLE_LIMIT,
+  clipAtWord,
+  firstSentence,
+  fitSentence,
+  lastParts,
+  spanWords,
+} from './card-words';
 export {
   baseWords,
   failedTitle,

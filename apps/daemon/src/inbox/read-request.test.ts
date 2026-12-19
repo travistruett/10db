@@ -96,9 +96,9 @@ describe('a session asks to read a folder outside its copy', () => {
     if (card === undefined) throw new Error('no card');
     expect(card.kind).toBe('permission');
     expect(card.title).toBe('Let tasks read notes/amp-140?');
-    // The body keeps the agent's reason; what Allow does is the option's to say, not the body's.
-    expect(card.body).toContain('the AMP-140 spec');
-    expect(card.body).not.toContain('every later session');
+    // The body is the whole path the builder allows, drawn above the answers; the agent's reason is a row of its own.
+    expect(card.body).toBe(folder);
+    expect(card.detail?.['card_reason_why']).toContain('the AMP-140 spec');
     expect(card.detail).toMatchObject({ toolName: 'Read', summary: folder });
     expect(card.options.map((o) => o.label)).toEqual([
       PermissionChoice.AllowProject,
