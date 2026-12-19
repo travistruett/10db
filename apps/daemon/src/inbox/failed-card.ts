@@ -152,6 +152,8 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
     ...(Object.keys(stored).length === 0 ? {} : { detail: stored }),
     foldKey,
     refresh: true,
+    // 10db and the agents get 30 minutes to settle a first failure before it is the builder's.
+    waits: true,
   });
   if (earlier.length > 0)
     updateInboxItem(ctx, card.id, { targets: [{ workstreamId: run.id, sessionId: null }] });

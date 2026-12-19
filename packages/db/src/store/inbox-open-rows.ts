@@ -6,6 +6,7 @@ import {
   InboxState,
   isAssumedQuestion,
   isBuilderCard,
+  isWaitingCard,
   readyPassOf,
   RoutedBy,
   type InboxPageDto,
@@ -94,8 +95,8 @@ export function openRowsPage(
   const rows: OpenRow[] = [];
   const byKey = new Map<string, OpenRow>();
   for (const card of cards) {
-    // Open holds the builder's decisions only: a card another decider settles is never a row here.
-    if (!isBuilderCard(card)) continue;
+    // Open holds the builder's decisions only: a card another decider settles, or one still waiting for 10db, is never a row here.
+    if (!isBuilderCard(card) || isWaitingCard(card)) continue;
     const key = inboxRowKey(card);
     const counted = card.routedBy !== RoutedBy.TriagePending && !isAssumedQuestion(card);
     const matched = card.hit === 1;

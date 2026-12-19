@@ -134,7 +134,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - Every card builder declares who decides it (`what-reaches-the-builder` spec §1, §3, §9; `card-decider.ts` in contracts):
   `FlagInput.decision` is `decidedByBuilder(BuilderOwns.X)` or a rule,
   judge or stakeholder, and `flagCard` stores it as `detail.decider` and `detail.owns`. Open (`openRowsPage`) holds
-  only builder cards, a card with no stored decider is the builder's, and `shouldNotifyOpened` pushes only a builder
+  only builder cards that are not waiting, a card with no stored decider is the builder's, and `shouldNotifyOpened` pushes only a builder
   card; a builder card is never folded away or expired. `tests/repo/src/card-deciders.test.ts` fails when a card
   builder declares none. A card whose rule has not been built yet stays a builder card: moving a kind off the
   builder means posting a notice with a `NoticeDecision` instead, so it shows in Activity with who decided and its
@@ -171,6 +171,13 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   `SymptomKind.GateCrash`. Every rewrite rebuilds title and body from the detail. `closeGateCrashCause` is the one
   close and a reopen within 24 hours sets `noPush`. There is no folder cause. The reports, sweep and Run Gate Again
   release: `docs/architecture/module-notes/inbox.md`.
+- A failed run's card and a ship-failed card wait 30 minutes before they are the builder's
+  (`decisions/2026-12-19-a-failure-waits-thirty-minutes-before-it-is-the-builders.md`): `FlagInput.waits` stores
+  `detail.waitsUntil` at the first insert unless the fold key had a card open or closed within 24 hours, and
+  `openRowsPage`, `shouldNotifyOpened` and the Report's decisions needed leave a card with the key out (they test that
+  it is there, never the time). `flagCard` carries it through a refresh; the status sweep (`endDueWaits`,
+  `card-waits.ts`) and `causeFor` end the wait with an `inbox.triaged` event in their write. An answer from anyone but the
+  builder while it waits posts one `waiting-answer:<card id>` notice.
 - A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }`, and
   `resolveOverBatchCards` (`delivery/stale-cards.ts`) closes it, and the batch's `branch_ready` and `batch_shipped`
   cards, once the batch is over; a FAILED batch's not-shipped card stays.

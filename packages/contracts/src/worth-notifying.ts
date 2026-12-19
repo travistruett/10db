@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ASSUMED_OPTION_DETAIL } from './assumptions';
-import { isBuilderCard } from './card-decider';
+import { isBuilderCard, isWaitingCard } from './card-decider';
 import type { InboxItemDto } from './entities';
 import { InboxItemId } from './ids';
 import { RoutedBy, SendState } from './states';
@@ -22,6 +22,8 @@ export const ORDINARY_CARD_NOTIFY_HOLD_MS = 4 * 60_000;
  */
 export function shouldNotifyOpened(item: InboxItemDto): boolean {
   if (!isBuilderCard(item)) return false;
+  // A failure that still waits for 10db reaches the builder when its wait ends, not before.
+  if (isWaitingCard(item)) return false;
   // A cause that reopened soon after it closed is on the board but never pushed again.
   if (item.detail?.[CARD_NO_PUSH] === true) return false;
   // A question the lane already went ahead on holds nothing: it stays in the Inbox to be answered, quietly.

@@ -95,6 +95,18 @@ export function isBuilderCard(card: StoredCard): boolean {
   return decision === null || decision.decider === CardDecider.Builder;
 }
 
+/**
+ * The `detail` key of a card that is not yet the builder's: a failure waits for 10db and the agents to settle it,
+ * and the key's time says when it becomes the builder's. Readers test only that the key is there, never the time,
+ * so no reader needs a clock; the status sweep removes the key when it comes due.
+ */
+export const CARD_WAITS_UNTIL = 'waitsUntil';
+
+/** Whether a stored card still waits for 10db before it is the builder's: it is not in Open, counted or pushed. */
+export function isWaitingCard(card: StoredCard): boolean {
+  return card.detail?.[CARD_WAITS_UNTIL] !== undefined;
+}
+
 /** The two `detail` entries a declared decision is stored as. */
 export function decisionDetail(decision: CardDecision): Record<string, string> {
   return decision.decider === CardDecider.Builder

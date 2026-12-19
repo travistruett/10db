@@ -9,9 +9,11 @@ import {
   decisionDetail,
   EventType,
   isBuilderCard,
+  isWaitingCard,
   type CardDecision,
   CARD_PROPOSED_PRINCIPLES,
   CARD_RESOLVES_WHEN,
+  CARD_WAITS_UNTIL,
   CARD_RELEASED_WORKSTREAMS,
   CARD_RESOLUTION,
   ReleasedWorkstreams,
@@ -68,6 +70,7 @@ import {
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
+  hasRecentCardByFoldKey,
   recordRuleMark,
   RuleMark,
   getInboxItem,
@@ -115,6 +118,7 @@ import {
   mcpGrantRules,
   storableRule,
 } from '../permissions';
+import { CARD_WAIT_REPEAT_MS, waitsUntilFrom } from './card-waits';
 import { readCardsBeneath } from './read-card-fold';
 import { proposePlacement } from '../placement';
 import { grantTargetOf } from '../trust';
@@ -274,6 +278,12 @@ export interface FlagInput {
   readonly recommendation?: string | null;
   /** What a builder card opens with; a repo test refuses a builder card that has none. */
   readonly brief?: CardBrief;
+  /**
+   * A failure that 10db and the agents get `CARD_WAIT_MS` to settle before it is the builder's: the new card
+   * carries `waitsUntil`, which keeps it out of Open, the count and the push until the status sweep ends the
+   * wait. A card with this key open or closed within a day is raised for the builder at once.
+   */
+  readonly waits?: boolean;
 }
 
 /** What a reword changes besides the body. */
@@ -374,6 +384,9 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
   };
   if (input.foldKey) {
     const existing = findOpenByFoldKey(ctx.tx, input.projectId, input.foldKey);
+    // A repeat of a failure that still waits keeps its wait: the refresh writes the detail whole.
+    const waiting = existing?.detail?.[CARD_WAITS_UNTIL];
+    if (waiting !== undefined) stored[CARD_WAITS_UNTIL] = waiting;
     // A status that stood long enough is the builder's ask now: a repeat of the status says what holds
     // now in its words and detail, and leaves the ask, its answers and its decider as they are.
     if (existing && !builderDecides && hasEscalated(existing)) {
@@ -417,6 +430,8 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
     }
   }
   if (input.sentUp) recordRuleMark(ctx, input.projectId, input.sentUp, RuleMark.SentUp);
+  if (input.waits === true && input.foldKey !== undefined && !failedRecently(ctx, input))
+    stored[CARD_WAITS_UNTIL] = waitsUntilFrom(ctx.now);
   // A status is not in Open, so a new one says so in Activity, where the builder can read it.
   if (input.tier === CardTier.Status)
     postNotice(ctx, {
@@ -443,6 +458,15 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
     decider: input.decision.decider,
     targets: input.workstreamId ? [{ workstreamId: input.workstreamId, sessionId: null }] : [],
   });
+}
+
+/** Whether the project's card with this fold key was open or closed within a day: the failure is back. */
+function failedRecently(ctx: WriteContext, input: FlagInput): boolean {
+  const since = new Date(Date.parse(ctx.now) - CARD_WAIT_REPEAT_MS).toISOString();
+  return (
+    input.foldKey !== undefined &&
+    hasRecentCardByFoldKey(ctx.tx, input.projectId, input.foldKey, since)
+  );
 }
 
 /** Whether the open card already says what a repeat of `input` would write. */
@@ -636,6 +660,32 @@ function postDelegatedAnswerNotice(
     line: `An agent answered for you: ${item.title}: ${answer.choice}`,
     body: [
       'You let a coordinating agent answer this kind of card in Settings › Lane Permissions.',
+      ...(answer.note === undefined ? [] : [`Its note: ${answer.note}`]),
+    ].join('\n'),
+  });
+}
+
+/**
+ * A failure that was still waiting for 10db and was answered by someone else, before the builder was told: one
+ * notice says what was answered and by whom, so the builder who never saw the card can read it in Activity.
+ */
+function postWaitingAnswerNotice(
+  ctx: WriteContext,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+  answerer: Answerer,
+): void {
+  const [taskId = null] = targetTaskIds(ctx.tx, item.targets);
+  const by = answerer === Answerer.Agent ? 'An agent' : `A ${answerer}`;
+  postNotice(ctx, {
+    tier: CardTier.Notice,
+    projectId: item.projectId,
+    taskId,
+    key: `waiting-answer:${item.id}`,
+    tone: 'info',
+    line: `${by} answered: ${item.title}: ${answer.choice}`,
+    body: [
+      'The card was still waiting for 10db to settle it, so it never reached your Inbox.',
       ...(answer.note === undefined ? [] : [`Its note: ${answer.note}`]),
     ].join('\n'),
   });
@@ -1377,6 +1427,8 @@ export function createInboxService(deps: {
         if (item.kind === InboxKind.Permission)
           applyPermissionChoice(ctx, updated, answer, answerer);
         if (onBehalf) postDelegatedAnswerNotice(ctx, updated, answer);
+        else if (answerer !== Answerer.Builder && isWaitingCard(item))
+          postWaitingAnswerNotice(ctx, updated, answer, answerer);
         if (item.kind === InboxKind.Proposal) applyProposalVerdict(ctx, updated, answer);
         if (item.kind === InboxKind.Flag) {
           applyMcpApproval(ctx, updated, answer);

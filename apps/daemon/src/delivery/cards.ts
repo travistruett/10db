@@ -102,6 +102,8 @@ export interface Card {
   readonly escalation?: StatusEscalation;
   /** What a builder card opens with; see `FlagInput.brief`. */
   readonly brief?: CardBrief;
+  /** A failure that waits for 10db before it is the builder's; see `FlagInput.waits`. */
+  readonly waits?: true;
 }
 
 /** A refusal's words, before the step that raises it says how it closes (`forTasks`). */
@@ -1049,6 +1051,7 @@ function shipCard(
     urgency: Urgency.High,
     closesWhen: { by: 'event', when: { event: 'batch_shipped', batchId: batch.id } },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+    waits: true,
   };
 }
 

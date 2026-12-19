@@ -1,6 +1,8 @@
 import {
   CardDecider,
   DecisionRule,
+  EventType,
+  isWaitingCard,
   type InboxItemDto,
   type InboxItemId,
   type ProjectId,
@@ -16,6 +18,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { CardTier } from './card-tier';
+import { withoutWait } from './card-waits';
 import {
   CAUSE_SYMPTOMS,
   causeSymptomsOf,
@@ -133,11 +136,19 @@ export function causeFor(
     line: symptom.line,
     at: ctx.now,
   });
-  const detail: Record<string, Json> = { ...card.detail, [CAUSE_SYMPTOMS]: symptoms };
+  // Another task waits on this card now, so it is the builder's: the wait ends in the write that attaches it.
+  const detail: Record<string, Json> = { ...withoutWait(card.detail), [CAUSE_SYMPTOMS]: symptoms };
   updateInboxItem(ctx, card.id, {
     body: withHoldingUp(card.body, detail),
     ...(plan.answers ? failedCardChoices(card.options, detail) : { detail }),
   });
+  if (isWaitingCard(card))
+    ctx.emit({
+      type: EventType.InboxTriaged,
+      entityType: 'inbox',
+      entityId: card.id,
+      data: { routedBy: card.routedBy, toBuilder: true },
+    });
   if (plan.isNew)
     postNotice(ctx, {
       tier: CardTier.Notice,
