@@ -1,4 +1,10 @@
-import { BatchId, GUARDRAIL_DIFF_DETAIL, type InboxOption } from '@10db/contracts';
+import {
+  BatchId,
+  CardType,
+  GUARDRAIL_DIFF_DETAIL,
+  isCardType,
+  type InboxOption,
+} from '@10db/contracts';
 import { z } from 'zod';
 
 export { GUARDRAIL_DIFF_DETAIL };
@@ -54,12 +60,9 @@ export function guardrailPrOptions(readable: boolean): InboxOption[] {
 /** The title of the card for the guardrail `label` names, as in "A task edited your git guard". */
 export const guardrailStrayTitle = (label: string): string => `A task edited your ${label}`;
 
-/** The wording cards raised earlier carry; a card still open under it is a stray-write card all the same. */
-const EARLIER_STRAY_TITLE_PREFIX = 'A lane edited your ';
-
-/** Whether a card title is one of the guardrail stray-write cards, under the current or the earlier wording. */
-export const isGuardrailStrayTitle = (title: string): boolean =>
-  title.startsWith(guardrailStrayTitle('')) || title.startsWith(EARLIER_STRAY_TITLE_PREFIX);
+/** Whether a card is one of the guardrail stray-write cards: its marker, or the title of one raised before markers. */
+export const isGuardrailStrayCard = (card: Parameters<typeof isCardType>[0]): boolean =>
+  isCardType(card, CardType.GuardrailStray);
 
 /** What the card offers: Keep trusts what is there, Revert puts the file back or removes it, keeping a copy. */
 export function guardrailStrayOptions(tracked: boolean): InboxOption[] {

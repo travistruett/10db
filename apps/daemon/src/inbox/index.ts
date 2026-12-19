@@ -35,7 +35,7 @@ export {
   guardrailPrTitle,
   guardrailStrayOptions,
   guardrailStrayTitle,
-  isGuardrailStrayTitle,
+  isGuardrailStrayCard,
 } from './guardrail-card';
 export { createActivityActions } from './activity-actions';
 export { raiseAppStartCard } from './app-start-card';

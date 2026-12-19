@@ -2,6 +2,8 @@ import {
   Approval,
   CARD_NO_PUSH,
   CARD_RESOLUTION,
+  cardType,
+  CardType,
   type BatchDto,
   type CardResolution,
   type DaemonEvent,
@@ -11,12 +13,12 @@ import {
   InboxKind,
   InboxState,
   isBuilderCard,
+  isCardType,
   isFailedRunCard,
   NotFoundError,
   PrecedentScope,
   PrecedentState,
   isJudgeDoubt,
-  SETTINGS_ONLY_TITLE_PREFIX,
   SkipKind,
   SkippedActionId,
   TaskStatus,
@@ -440,8 +442,8 @@ export async function raiseSkippedCard(
       workstreamId: null,
       urgency: Urgency.Normal,
       title: settingsOnly
-        ? `${SETTINGS_ONLY_TITLE_PREFIX}${task.title}`
-        : `${SKIPPED_TITLE_PREFIX}${task.title}`,
+        ? `Settings changed in ${task.title}`
+        : `Skipped while you were away: ${task.title}`,
       body: withEvals(
         ctx.tx,
         workstreamId,
@@ -449,6 +451,7 @@ export async function raiseSkippedCard(
       ),
       recommendation: null,
       detail: {
+        ...cardType(settingsOnly ? CardType.SettingsChanged : CardType.SkippedCalls),
         [SKIPPED_DETAIL]: workstreamId,
         skipIds,
         // Only config waiting on the builder's approval is worth a push; skipped calls are in the task's
@@ -548,9 +551,6 @@ export function closeFinishedSkippedCards(
   return closed;
 }
 
-/** The title a skipped-calls listing opens with. */
-const SKIPPED_TITLE_PREFIX = 'Skipped while you were away: ';
-
 /**
  * Closes, once at start, each open skipped-calls card of an earlier daemon that is a status now: no config
  * waits on approval and no doubt holds a lane. The calls stay in the task's drawer and the Report. A card that
@@ -562,7 +562,7 @@ export function closeSkippedCardsThatTell(
 ): number {
   let closed = 0;
   for (const item of listInbox(db, { states: [InboxState.Open] })) {
-    if (item.kind !== InboxKind.Flag || !item.title.startsWith(SKIPPED_TITLE_PREFIX)) continue;
+    if (item.kind !== InboxKind.Flag || !isCardType(item, CardType.SkippedCalls)) continue;
     if (!isBuilderCard(item) || item.detail?.[CONFIG_DETAIL] === true) continue;
     // The detail is JSON read back from the database: a boundary, so parse it.
     const listed = SkippedDetail.safeParse(item.detail);
