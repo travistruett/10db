@@ -9,7 +9,7 @@ import {
 } from '@10db/contracts';
 import { assumedQuestionsTitle } from './assumed-questions-row';
 import { cardSentence, repeatsTitle } from './card-sentence';
-import { useCardWork } from './card-work';
+import { cardWorkOf } from './card-work';
 import { useFeedbackSentence } from './feedback-page';
 import { Badge, Button, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -169,11 +169,16 @@ function rowSentence(item: InboxItemDto): string {
 function SessionLine({ item }: { readonly item: InboxItemDto }) {
   const session = useSessionOfCard(item);
   const sentence = useFeedbackSentence(item);
-  const work = useCardWork(item);
+  const work = cardWorkOf(item);
   // The task comes first: a builder glancing at rows needs which work, and the sentence only when none is known.
   if (session === null)
     return (
-      <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
+      <Text
+        fz={12}
+        c={work.title === null || sentence !== null ? 'dimmed' : 'var(--mantine-color-text)'}
+        truncate
+        style={{ minWidth: 0 }}
+      >
         {sentence ?? work.title ?? rowSentence(item)}
       </Text>
     );
@@ -225,7 +230,10 @@ export function InboxRowItem({
       age={rowAge(state, first, now)}
       second={
         <>
-          <ProjectLabel projectId={first.projectId} />
+          <ProjectLabel
+            projectId={first.projectId}
+            showName={state !== InboxListState.Open || pass || assumed || first.work === null}
+          />
           {state !== InboxListState.Open ? (
             <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
               {closedLine(state, first, now)}

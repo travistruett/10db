@@ -1,6 +1,6 @@
 import type { InboxItemDto } from '@10db/contracts';
 import { Anchor, Text } from '@mantine/core';
-import { useCardWork } from './card-work';
+import { cardWorkOf } from './card-work';
 import classes from './card-header.module.css';
 import { useViewTask } from './view-task';
 
@@ -14,10 +14,10 @@ export function CardSource({
   item,
   linked,
 }: {
-  readonly item: Pick<InboxItemDto, 'targets' | 'detail' | 'projectId'>;
+  readonly item: Pick<InboxItemDto, 'work'>;
   readonly linked: boolean;
 }) {
-  const { taskId, title: known } = useCardWork(item);
+  const { taskId, title: known } = cardWorkOf(item);
   const viewTask = useViewTask();
   if (known === null && taskId === null) return null;
   const title = known ?? 'the task';
