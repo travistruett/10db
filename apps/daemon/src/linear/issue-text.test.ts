@@ -142,6 +142,30 @@ const cases: readonly {
     criteria: ['it works.'],
     why: '',
   },
+  {
+    name: 'an inline sentence ending in a colon introduces the list under it',
+    body: '**Done when** all of these hold:\n\n* The list is published.\n* Each role sees its own work.\n\n**Notes** Later.',
+    criteria: ['The list is published.', 'Each role sees its own work.'],
+    why: '',
+  },
+  {
+    name: 'a lead-in with its list on the next line, under a heading',
+    body: '## Done when\nThese hold:\n- A\n- B',
+    criteria: ['A', 'B'],
+    why: '',
+  },
+  {
+    name: 'a lead-in and its list across a blank line, under a heading',
+    body: '## Done when\n\nThese hold:\n\n- A\n- B\n\nNotes:\n- not this',
+    criteria: ['A', 'B'],
+    why: '',
+  },
+  {
+    name: 'a lead-in with no list after it gives none',
+    body: '**Done when** all of these hold:\n\nSome other paragraph.',
+    criteria: [],
+    why: '',
+  },
   { name: 'no body', body: null, criteria: [], why: '' },
 ];
 

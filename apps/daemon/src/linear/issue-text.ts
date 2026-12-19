@@ -176,10 +176,21 @@ function readBlock(block: readonly string[], level: ListLevel): string[] | null 
   const pieces = block.map(pieceOf);
   const first = pieces[0];
   if (first === undefined || first.kind === 'table') return null;
-  if (first.kind === 'text') {
-    if (pieces.some((piece) => piece.kind !== 'text')) return null;
-    return [pieces.map((piece) => (piece.kind === 'text' ? piece.text : '')).join(' ')];
-  }
+  if (first.kind === 'item') return itemsOf(pieces, level);
+  const at = pieces.findIndex((piece) => piece.kind !== 'text');
+  const lead = textOf(at < 0 ? pieces : pieces.slice(0, at));
+  if (at < 0) return [lead];
+  // A sentence ending in a colon introduces the list right under it: the items are the criteria.
+  return lead.endsWith(':') && pieces[at]?.kind === 'item'
+    ? itemsOf(pieces.slice(at), level)
+    : null;
+}
+
+const textOf = (pieces: readonly Piece[]): string =>
+  pieces.map((piece) => (piece.kind === 'text' ? piece.text : '')).join(' ');
+
+/** The top-level items of a list block, each with its indented lines and nested items folded in. */
+function itemsOf(pieces: readonly Piece[], level: ListLevel): string[] {
   const items: string[][] = [];
   for (const piece of pieces) {
     if (piece.kind === 'table') break;
@@ -216,23 +227,46 @@ function blocksOf(lines: readonly string[]): string[][] {
  * list, a table) makes the section unreadable.
  */
 function criteriaOf(section: Section): string[] | null {
+  const level: ListLevel = { indent: null };
   if (section.inline !== '') {
     const block = [section.inline];
     for (const line of section.lines) {
       if (blank(line)) break;
       block.push(line);
     }
-    return readBlock(block, { indent: null });
+    const read = readBlock(block, level);
+    // A lone sentence that ends in a colon introduces the list after it, if there is one.
+    if (read?.length === 1 && block.length === 1 && section.inline.trimEnd().endsWith(':'))
+      return listAfter(blocksOf(section.lines), level);
+    return read;
   }
   const [head, ...rest] = blocksOf(section.lines);
   if (head === undefined) return [];
-  const level: ListLevel = { indent: null };
   const read = readBlock(head, level);
   if (read === null) return null;
-  if (pieceOf(head[0] ?? '').kind !== 'item') return rest.length === 0 ? read : null;
-  // A loose list: a block that opens with another top-level item continues it.
-  const all = [...read];
-  for (const block of rest) {
+  if (pieceOf(head[0] ?? '').kind === 'text') {
+    if (rest.length === 0) return read;
+    return read.length === 1 &&
+      head.every((line) => pieceOf(line).kind === 'text') &&
+      (read[0] ?? '').endsWith(':')
+      ? listAfter(rest, level)
+      : null;
+  }
+  return [...read, ...looseItems(rest, level)];
+}
+
+/** The list that opens the first of `blocks`, with the blocks that continue it; null when `blocks` open with anything else. */
+function listAfter(blocks: readonly string[][], level: ListLevel): string[] | null {
+  const [first, ...rest] = blocks;
+  if (first === undefined || pieceOf(first[0] ?? '').kind !== 'item') return null;
+  const read = readBlock(first, level);
+  return read === null ? null : [...read, ...looseItems(rest, level)];
+}
+
+/** A loose list: each following block that opens with another top-level item continues it. */
+function looseItems(blocks: readonly string[][], level: ListLevel): string[] {
+  const all: string[] = [];
+  for (const block of blocks) {
     const next = pieceOf(block[0] ?? '');
     if (next.kind !== 'item' || next.indent > (level.indent ?? 0)) break;
     const more = readBlock(block, level);
