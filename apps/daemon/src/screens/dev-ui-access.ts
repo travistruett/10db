@@ -132,6 +132,8 @@ export const DEV_UI_READS: readonly string[] = [
 export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/integrations/linear/reads':
     "A saved Linear credential's workspace and viewer are kept to the builder's app.",
+  '/projects/:projectId/linear/issues':
+    "Linear's open issues are read with the project's key for the builder's app only.",
   '/tasks/:taskId/picture-summary': 'Only the 10db-task skill reads it; no screen draws it.',
   '/projects/:projectId/app':
     "Whether the project's scratch app runs is asked of the app over HTTP, which only the 10db app's Open the App does.",

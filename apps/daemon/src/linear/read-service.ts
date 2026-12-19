@@ -76,8 +76,11 @@ interface CapturedLink extends CapturedConnection {
  */
 export class LinearKeyUnusableError extends Error {
   override readonly name = 'LinearKeyUnusableError';
+  /** What is wrong with the key, finishing "This project's Linear key". */
+  readonly why: string;
   constructor(why: string) {
     super(keyUnusable(why));
+    this.why = why;
   }
 }
 

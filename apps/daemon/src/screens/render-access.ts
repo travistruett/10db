@@ -80,6 +80,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
 export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/integrations/linear/reads':
     "A saved Linear credential's workspace and viewer are kept to the builder's Settings.",
+  '/projects/:projectId/linear/issues':
+    "Linear's open issues are read with the project's key for the 10db app's import list only.",
   '/shapes/:shapeId/start-counts': "Only the 10db app's Accept confirm reads it.",
   '/tasks/:taskId/session': "A task's session is read only by its tab; no screen draws it.",
   '/app-runtime':

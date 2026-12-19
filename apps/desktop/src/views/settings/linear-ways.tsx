@@ -14,8 +14,8 @@ const ROWS: readonly { readonly about: string; readonly key: string; readonly si
   },
   {
     about: 'Does',
-    key: 'Reads issues, comments, adds screenshots, moves status',
-    signIn: 'The same, and imports issues',
+    key: 'Reads issues, comments, adds screenshots, moves status, imports from a list on the Board',
+    signIn: 'The same, and imports issues through a chat',
   },
   {
     about: 'Stops if',

@@ -291,3 +291,82 @@ describe('Linear read client', () => {
     });
   });
 });
+
+describe('the open issue list', () => {
+  it('returns the rows read so far, cut short, when Linear limits the rate part way', async () => {
+    const empty = { hasNextPage: false, endCursor: null };
+    const node = {
+      id: 'u-1',
+      identifier: 'SMP-1',
+      title: 'Made-up issue',
+      description: null,
+      url: 'https://linear.app/sample/issue/SMP-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      archivedAt: null,
+      state: { name: 'Todo', type: 'unstarted' },
+      assignee: null,
+      project: null,
+      projectMilestone: null,
+      parent: null,
+      labels: { nodes: [], pageInfo: empty },
+      children: { nodes: [], pageInfo: empty },
+      inverseRelations: { nodes: [], pageInfo: empty },
+    };
+    const { send } = fakeLinear([
+      {
+        body: {
+          data: { issues: { nodes: [node], pageInfo: { hasNextPage: true, endCursor: 'c1' } } },
+        },
+      },
+      { status: 429, headers: { 'retry-after': '30' }, body: {} },
+    ]);
+    const list = await createLinearReadClient(send, 'lin_api_test').openIssues(2000);
+    expect(list.truncated).toBe(true);
+    expect(list.cutBy).toBe('rate');
+    expect(list.issues.map((issue) => issue.key)).toEqual(['SMP-1']);
+  });
+
+  it('reads the relations past the first five of an issue, so none of its blockers is lost', async () => {
+    const empty = { hasNextPage: false, endCursor: null };
+    const relation = (key: string) => ({
+      type: 'blocks',
+      issue: { identifier: key, state: { type: 'started' } },
+    });
+    const node = {
+      id: 'u-1',
+      identifier: 'SMP-1',
+      title: 'Made-up issue',
+      description: null,
+      url: 'https://linear.app/sample/issue/SMP-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      archivedAt: null,
+      state: { name: 'Todo', type: 'unstarted' },
+      assignee: null,
+      project: null,
+      projectMilestone: null,
+      parent: null,
+      labels: { nodes: [], pageInfo: empty },
+      children: { nodes: [], pageInfo: empty },
+      inverseRelations: {
+        nodes: ['SMP-2', 'SMP-3'].map(relation),
+        pageInfo: { hasNextPage: true, endCursor: 'r1' },
+      },
+    };
+    const { send, requests } = fakeLinear([
+      { body: { data: { issues: { nodes: [node], pageInfo: empty } } } },
+      {
+        body: {
+          data: {
+            issue: {
+              id: 'u-1',
+              inverseRelations: { nodes: ['SMP-4'].map(relation), pageInfo: empty },
+            },
+          },
+        },
+      },
+    ]);
+    const list = await createLinearReadClient(send, 'lin_api_test').openIssues(2000);
+    expect(list.issues[0]?.blockedBy).toEqual(['SMP-2', 'SMP-3', 'SMP-4']);
+    expect(requests[1]?.variables).toEqual({ id: 'u-1', after: 'r1' });
+  });
+});

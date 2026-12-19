@@ -7,7 +7,6 @@ import {
   AreaRole,
   endedOnBranch,
   JudgeDecision,
-  powersDecisions,
   JudgeOutcome,
   RigorSource,
   runsDecisions,
@@ -94,7 +93,6 @@ import {
   updateGoal,
   getMcpApproval,
   findOpenPass,
-  getAccountRow,
   getProject,
   getSmallProposalLimit,
   setSmallProposalLimit,
@@ -223,7 +221,8 @@ import {
 } from '../linear';
 import { dropPair } from '../mcp';
 import { placementAfterEdit, proposePlacement } from '../placement';
-import { chooseTaskAreas, type SizingService } from '../sizing';
+import type { SizingService } from '../sizing';
+import { createTaskAreaPicker } from './task-area-pick';
 import type { Judge } from '../judge';
 import type { DecisionReplay } from '../decision-replay';
 import type { Logger } from '../log';
@@ -750,6 +749,8 @@ export function createServices(deps: {
       );
   }
 
+  const pickAreas = createTaskAreaPicker({ db, judge: deps.areaJudge, log: deps.log });
+
   /**
    * The task as it will be stored: the builder's areas as given, else the judge's pick or the fallback. The
    * judge is asked only with a Decisions account that answers directly: a plan login's one-shot session is
@@ -758,21 +759,11 @@ export function createServices(deps: {
   async function withAreas(projectId: ProjectId, given: NewTaskInput): Promise<TaskInput> {
     if (given.areas !== undefined && given.areas.length > 0)
       return { ...given, areas: given.areas };
-    const accountId = getJudgeConfig(db).accountId;
-    const direct = accountId !== null && powersDecisions(getAccountRow(db, accountId).kind);
-    const areas = await chooseTaskAreas(
-      {
-        judge: direct ? deps.areaJudge : null,
-        floor: () => getJudgeConfig(db).decisions[JudgeDecision.TaskArea].floor,
-        log: deps.log,
-      },
-      getProject(db, projectId),
-      {
-        title: given.title,
-        description: given.description ?? '',
-        acceptanceCriteria: given.acceptanceCriteria,
-      },
-    );
+    const areas = await pickAreas(projectId, {
+      title: given.title,
+      description: given.description ?? '',
+      acceptanceCriteria: given.acceptanceCriteria,
+    });
     return { ...given, areas };
   }
 

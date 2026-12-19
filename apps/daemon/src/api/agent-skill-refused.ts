@@ -55,6 +55,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'DELETE /benchmarks/key',
   'PUT /slack/token',
   'GET /projects/:projectId/integrations/linear/reads',
+  'GET /projects/:projectId/linear/issues',
   'PUT /projects/:projectId/integrations/linear/reads',
   'POST /projects/:projectId/integrations/linear/reads/check',
   // The review router, which lets people outside this Mac reach a review link.
@@ -416,6 +417,8 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /projects/:projectId/hazard-assessment/look-again',
   'POST /projects/:projectId/integrations/linear/convention',
   'POST /projects/:projectId/integrations/linear/import',
+  'POST /projects/:projectId/linear/issues/import',
+  'POST /projects/:projectId/linear/issues/import/undo',
   'POST /projects/:projectId/restore',
   'POST /radar/findings/:id/decision',
   'POST /radar/findings/:id/discuss',
