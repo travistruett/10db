@@ -56,3 +56,8 @@
   white-space: nowrap;
   text-align: left;
 }
+
+/* An icon alone is no item of the line, so what follows it needs no separator. */
+.kind[data-bare] + .dot {
+  display: none;
+}
