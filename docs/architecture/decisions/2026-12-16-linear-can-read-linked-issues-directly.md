@@ -1,6 +1,7 @@
 # A project can read linked issues directly from Linear
 
 - **Date:** 2026-12-16
+- **Amended by:** `decisions/2026-12-19-a-projects-linear-key-is-its-whole-linear-connection.md`, the key now also carries matching, checks and updates
 - **Amends:** [Linear needs no link](2026-11-22-linear-needs-no-link.md) for build context and the project’s issue check
 
 ## Decision

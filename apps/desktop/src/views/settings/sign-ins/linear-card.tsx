@@ -5,7 +5,7 @@ import { useLinearSignIns } from '../../../daemon/sign-in-queries';
 import { IntegrationCard, StateText } from './integration-card';
 import { LinearProjectRow, ProjectRows } from './project-rows';
 
-/** Settings › Integrations › Linear: one row per project with its Linear switch. */
+/** Settings › Integrations › Linear: one row per project with its Linear switch or Connect Linear. */
 export function LinearCard() {
   const linear = useLinearSignIns();
   const projects = useProjects();
@@ -18,7 +18,7 @@ export function LinearCard() {
       mark={<IconListDetails size={20} stroke={1.5} aria-hidden />}
       name="Linear"
       focusName="linear"
-      help="Connect Linear sets up Linear's server for the project's account. On Codex it signs in in your browser; on Claude Code you finish with /mcp. A project's update note is on its Settings › Linear page."
+      help="This is the MCP sign-in: Connect signs the project's agent account in to Linear, Codex in your browser and Claude Code with /mcp. A project can use an API key instead, on its Settings › Linear page."
     >
       {linear.isError ? (
         <Alert color="red" title="Couldn't read the Linear sign-ins">
@@ -26,7 +26,7 @@ export function LinearCard() {
         </Alert>
       ) : (
         <StateText>
-          On: a task made from a Linear issue comments on it and moves its status.
+          On: builds read a task's linked issue, then comment on it and move its status.
         </StateText>
       )}
       {list.length === 0 ? null : (

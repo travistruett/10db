@@ -260,7 +260,11 @@ function WorkspaceRow({
           {readOnly ? null : (
             <Menu position="bottom-end">
               <Menu.Target>
-                <ActionIcon variant="subtle" aria-label={`${workspace.teamName} options`}>
+                <ActionIcon
+                  variant="subtle"
+                  color="gray"
+                  aria-label={`${workspace.teamName} options`}
+                >
                   <IconDots size={16} />
                 </ActionIcon>
               </Menu.Target>

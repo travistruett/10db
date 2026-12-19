@@ -181,9 +181,10 @@ export function ConnectServiceButton({
           size="compact-sm"
           loading={connect.isPending}
           disabled={opensUnknown}
+          {...(connect.isError ? {} : { 'aria-label': `Connect ${label}` })}
           onClick={press}
         >
-          {connect.isError ? 'Try Again' : `Connect ${label}`}
+          {connect.isError ? 'Try Again' : 'Connect'}
         </Button>
       </Group>
     </Stack>

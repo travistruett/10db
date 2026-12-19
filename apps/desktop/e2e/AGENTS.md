@@ -1,7 +1,7 @@
 # End-to-end flows
 
-- The loop opens Linear settings without a credential. It checks that direct reads are optional before
-  editing the project's existing reporting convention.
+- The loop opens Linear settings without a credential: it checks that a key is one button away, then edits the
+  project's status table.
 
 The e2e suite is the main check that the app works. Each spec drives the real daemon (fake Claude adapter,
 `script-book.json`) and the real app in WebKit from a builder's first action to a visible result. Unit and view

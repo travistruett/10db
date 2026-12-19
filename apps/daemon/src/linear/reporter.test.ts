@@ -38,6 +38,7 @@ import {
   insertTask,
   insertTaskScreen,
   insertWorkstream,
+  lastItems,
   listLinearPosts,
   recordLinearPosts,
   seedAccount,
@@ -50,6 +51,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { offJudge } from '../../test/engine';
 import { tempDir } from '../../test/fixtures';
+import { captureLogs, type LogCapture } from '../../test/log-capture';
 import { ManualClock } from '../clock';
 import { createExploreEngine, type ExploreEngine } from '../conversation';
 import {
@@ -83,6 +85,7 @@ import {
 import { reporterConversations } from './reporter-conversation';
 import { REPORT_DELAY_MS, subscribeLinearEvents } from './reporter-events';
 import { answerReporterCard, linearReporterFoldKey, ReporterChoice } from './reporter-inbox';
+import { LinearKeyUnusableError } from './read-service';
 import { reporterHooks } from './reporter-owner';
 import type { LinearSignInRow } from './reporter-reach';
 import { LinearWriteError } from './reporter-writer';
@@ -132,6 +135,10 @@ let launchedOn: AccountId[] = [];
 let credentialsExpireAt: string | null = null;
 /** What the reporter told of each daily check that left the queue. */
 let reconciled: ReconciledCheck[] = [];
+/** The project whose next session cannot be prepared because its Linear key is refused, and a key that went stale. */
+let refusedKeyOf: ProjectId | null = null;
+let keyCurrent: (() => boolean) | null = null;
+let logs: LogCapture;
 let bus: EventBus;
 /** The world's Inbox, wired as `daemon/start.ts` wires it: a Retry on the reporter's card wakes the reporter. */
 let inbox: InboxService;
@@ -194,7 +201,7 @@ function makeReporter(): LinearReporter {
   const made = createLinearReporter({
     state,
     clock,
-    log: silentLogger,
+    log: logs.logger,
     engine,
     conversations: reporterConversations(state),
     signIns: { list: (projectId) => Promise.resolve({ rows: signInRows(projectId) }) },
@@ -218,7 +225,7 @@ function makeReporter(): LinearReporter {
     ConversationOwnerKind.Reporter,
     reporterHooks({
       state,
-      log: silentLogger,
+      log: logs.logger,
       mcp: { url: mcpUrl },
       runs: made,
       signIns: { list: (projectId) => Promise.resolve({ rows: signInRows(projectId) }) },
@@ -259,37 +266,47 @@ function makeReporter(): LinearReporter {
           },
         };
       },
-      prepare: () =>
-        Promise.resolve({
-          sandbox: null,
-          yourMcpServers: {
-            linear: {
-              connect: { type: 'http', url: 'https://mcp.linear.app/mcp', headers: linearHeaders },
-              claudeName: null,
-              claudeOAuth: null,
-              codex: {
-                enabledTools: null,
-                disabledTools: [],
-                startupTimeoutSec: null,
-                toolTimeoutSec: null,
-                oauth: null,
-                scopes: null,
-                oauthResource: null,
-                unused: [],
+      prepare: ({ projectId }) =>
+        projectId === refusedKeyOf
+          ? Promise.reject(new LinearKeyUnusableError('was refused by Linear'))
+          : Promise.resolve({
+              keyCurrent,
+              sandbox: null,
+              yourMcpServers: {
+                linear: {
+                  connect: {
+                    type: 'http',
+                    url: 'https://mcp.linear.app/mcp',
+                    headers: linearHeaders,
+                  },
+                  claudeName: null,
+                  claudeOAuth: null,
+                  codex: {
+                    enabledTools: null,
+                    disabledTools: [],
+                    startupTimeoutSec: null,
+                    toolTimeoutSec: null,
+                    oauth: null,
+                    scopes: null,
+                    oauthResource: null,
+                    unused: [],
+                  },
+                },
               },
-            },
-          },
-          claudeConnectorsOff: [],
-          credentialsExpireAt,
-          track: () => undefined,
-          release: () => Promise.resolve(),
-        }),
+              claudeConnectorsOff: [],
+              credentialsExpireAt,
+              track: () => undefined,
+              release: () => Promise.resolve(),
+            }),
     }),
   );
   return made;
 }
 
 beforeEach(async () => {
+  logs = captureLogs();
+  refusedKeyOf = null;
+  keyCurrent = null;
   launchError = null;
   launchedOn = [];
   credentialsExpireAt = null;
@@ -868,6 +885,133 @@ describe('the Linear reporter', () => {
       )
       .toBe(LinearPostState.Recorded);
     expect(card()).toBeUndefined();
+  });
+
+  it('reports a keyed project through its key, with no sign-in of its account and no key in any log or row', async () => {
+    const other = seedAccount(store, { kind: 'claude_subscription', label: 'Second plan' });
+    const secret = 'lin_api_SECRETKEY';
+    linearHeaders = { Authorization: `Bearer ${secret}` };
+    // Whatever the account's own check says, and though another account could stand in, the project's key is its
+    // whole Linear connection.
+    signInRows = () => [
+      {
+        accountId: project.accountId,
+        accountLabel: 'Claude plan',
+        via: LinearVia.None,
+        signedIn: false,
+        note: null,
+        unchecked: false,
+        serverKey: null,
+        keyed: true,
+      },
+      {
+        accountId: other.id,
+        accountLabel: 'Second plan',
+        via: LinearVia.Connector,
+        signedIn: true,
+        note: null,
+        unchecked: false,
+        serverKey: null,
+      },
+    ];
+    const id = oweOne();
+    book[KEY] = [
+      [
+        { do: 'mcp', tool: 'report_linear_post', args: { postId: id, body: BODY, status: STATUS } },
+        { do: 'turn_complete' },
+      ],
+    ];
+    clock.advance(30_000);
+    await expect.poll(() => rows()[0]?.state, { timeout: 10_000 }).toBe(LinearPostState.Recorded);
+    expect(written).toHaveLength(1);
+    expect(new Set(launchedOn)).toEqual(new Set([project.accountId]));
+    expect(reporter.settings(project.id).through).toBeNull();
+    const everything = JSON.stringify([
+      logs.lines(),
+      listLinearPosts(store.db, task.id),
+      lastItems(store.db, reporterConversations(state).reporterOf(task.id, project.id), 200),
+    ]);
+    expect(everything).not.toContain(secret);
+  });
+
+  it('holds only a keyed project’s updates when its key is refused, names the key, and leaves its account alone', async () => {
+    const beta = seedProject(store, { name: 'beta' });
+    const betaTask = store.write((ctx) =>
+      insertTask(ctx, beta.id, {
+        title: 'Add filters',
+        acceptanceCriteria: ['filters work'],
+        areas: ['api'],
+        external: {
+          kind: ExternalKind.Linear,
+          id: 'AMP-2',
+          issueId: 'issue-uuid-2',
+          url: 'https://linear.app/ampsio/issue/AMP-2',
+        },
+      }),
+    ).value;
+    store.write((ctx) => {
+      setAppSetting(ctx, `linear-reporter.${beta.id}`, { on: true, note: '' });
+    });
+    const row = {
+      accountId: project.accountId,
+      accountLabel: 'Claude plan',
+      via: LinearVia.Server,
+      signedIn: null,
+      note: null,
+      unchecked: false,
+      serverKey: null,
+    } satisfies LinearSignInRow;
+    signInRows = (projectId) => [projectId === project.id ? { ...row, keyed: true } : row];
+    refusedKeyOf = project.id;
+    const mine = oweOne();
+    const theirs = oweOne('run_started:2:0', LinearEventKind.RunStarted, { of: betaTask });
+    const betaRows = () => listLinearPosts(store.db, betaTask.id);
+    linearHeaders = { Authorization: 'Bearer lin_api_x' };
+    book[KEY] = [
+      [
+        {
+          do: 'mcp',
+          tool: 'report_linear_post',
+          args: { postId: theirs, body: BODY, status: STATUS },
+        },
+        { do: 'turn_complete' },
+      ],
+    ];
+    clock.advance(30_000);
+    await expect
+      .poll(() => rows()[0]?.lastError ?? null, { timeout: 10_000 })
+      .toContain("This project's Linear key was refused by Linear");
+    expect(rows()[0]).toMatchObject({ id: mine, state: LinearPostState.Pending, tries: 0 });
+    expect(rows()[0]?.lastError).toContain('Settings › This Project › Linear');
+    expect(rows()[0]?.lastError).not.toContain("isn't signed in");
+    // The other project on the same account is not held, and the account is not taken as signed out.
+    await expect
+      .poll(() => betaRows()[0]?.state, { timeout: 10_000 })
+      .toBe(LinearPostState.Recorded);
+  });
+
+  it('never sends a key the project replaced while its session was starting', async () => {
+    linearHeaders = { Authorization: 'Bearer lin_api_x' };
+    signInRows = () => [
+      {
+        accountId: project.accountId,
+        accountLabel: 'Claude plan',
+        via: LinearVia.Server,
+        signedIn: true,
+        note: null,
+        unchecked: false,
+        serverKey: null,
+        keyed: true,
+      },
+    ];
+    keyCurrent = () => false;
+    oweOne();
+    clock.advance(30_000);
+    await expect
+      .poll(() => rows()[0]?.lastError ?? null, { timeout: 10_000 })
+      .toContain('Linear key changed while the session started');
+    expect(written).toEqual([]);
+    expect(adapter.shapeSessions).toHaveLength(0);
   });
 
   it('reports through another account signed in to Linear when the project’s own has none, and says which', async () => {
