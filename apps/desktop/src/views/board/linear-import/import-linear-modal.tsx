@@ -552,7 +552,7 @@ export function ImportLinearModal({
               aria-label="Search issues"
               placeholder={searchHint}
               disabled={issues.data === undefined}
-              style={{ flex: '1 1 240px', minWidth: 240 }}
+              style={{ flex: '1 1 200px', minWidth: 200 }}
               value={filters.query}
               onChange={(event) => {
                 setFilters({ ...filters, query: event.currentTarget.value });

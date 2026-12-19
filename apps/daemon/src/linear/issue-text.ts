@@ -220,21 +220,22 @@ const textOf = (pieces: readonly Piece[]): string =>
 
 /** The top-level items of a list block, each with its indented lines and nested items folded in. */
 function itemsOf(pieces: readonly Piece[], level: ListLevel): string[] {
-  const items: string[] = [];
+  // Each item is kept in pieces and joined once: building its text up line by line costs the square of its length.
+  const items: string[][] = [];
   for (const piece of pieces) {
     if (piece.kind === 'break') break;
     if (piece.kind === 'item') level.indent ??= piece.indent;
     if (piece.kind === 'item' && (piece.indent <= (level.indent ?? 0) || items.length === 0)) {
-      items.push(piece.text);
+      items.push([piece.text]);
       continue;
     }
-    const parent = items.pop();
-    if (parent === undefined) continue;
+    const parts = items.at(-1);
+    if (parts === undefined) continue;
     // A nested item joins its parent after a colon with a space, else with a semicolon; a continuation line with a space.
-    const joint = piece.kind !== 'item' || parent.endsWith(':') ? ' ' : '; ';
-    items.push(`${parent}${joint}${piece.text}`);
+    const afterColon = parts.at(-1)?.endsWith(':') === true;
+    parts.push(piece.kind !== 'item' || afterColon ? ' ' : '; ', piece.text);
   }
-  return items;
+  return items.map((parts) => parts.join(''));
 }
 
 /** The non-blank runs of lines, in order. */

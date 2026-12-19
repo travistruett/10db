@@ -38,7 +38,7 @@ function Peek({ issue }: { readonly issue: LinearIssueRow }) {
       title.current.hidden = !(row !== null && row.scrollWidth > row.clientWidth);
   }, [issue.key]);
   return (
-    <Box pl={114} pr="xl" pb="sm" fz="sm" data-testid={`linear-peek-${issue.key}`}>
+    <Box pl={122} pr="xl" pb="sm" fz="sm" data-testid={`linear-peek-${issue.key}`}>
       <Text ref={title} size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
         {issue.title}
       </Text>
