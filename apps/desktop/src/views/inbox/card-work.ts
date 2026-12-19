@@ -11,6 +11,8 @@ export interface CardWork {
 }
 
 const TaskIds = z.array(TaskId).min(1);
+/** Where a card's writer keeps the batch it is about when it has no `batchId` of its own. */
+const NestedBatch = z.object({ batchId: z.string().nullable() });
 
 /**
  * What a card is about. A card a run raised names that run's task; any other names `detail.taskIds` (the
@@ -22,7 +24,11 @@ export function useCardWork(
   const run = useWorkstream(item.targets[0]?.workstreamId);
   // The detail is JSON read back from the daemon: a boundary, so parse it.
   const ids = TaskIds.safeParse(item.detail?.['taskIds']);
-  const batchId = item.detail?.['batchId'];
+  const batchId =
+    item.detail?.['batchId'] ??
+    NestedBatch.safeParse(item.detail?.['stallCard']).data?.batchId ??
+    NestedBatch.safeParse(item.detail?.['outOfMoves']).data?.batchId ??
+    undefined;
   const taskId = run.data?.taskId ?? (ids.success ? (ids.data[0] ?? null) : null);
   const task = useTask(taskId);
   const batches = useBatches(batchId === undefined || taskId !== null ? null : item.projectId);

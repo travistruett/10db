@@ -53,7 +53,10 @@ const WATCHPOINT_LINE =
 function flagLine(item: InboxItemDto, facts: DecisionFacts): string | null {
   const { retry, abandon } = facts.batch ?? { retry: false, abandon: false };
   if (retry || abandon) {
-    return [retry ? 'Try Again ships it once more.' : null, abandon ? 'Give Up drops it.' : null]
+    return [
+      retry ? 'Try Again runs the checks and ships again. Nothing has been merged yet.' : null,
+      abandon ? 'Drop This Work closes it without merging.' : null,
+    ]
       .filter((clause) => clause !== null)
       .join(' ');
   }
