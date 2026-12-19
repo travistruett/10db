@@ -8,6 +8,7 @@ import {
   type InboxItemDto,
 } from '@10db/contracts';
 import { assumedQuestionsTitle } from './assumed-questions-row';
+import { cardSentence } from './card-sentence';
 import { useFeedbackSentence } from './feedback-page';
 import { Badge, Button, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -82,15 +83,15 @@ export function Lines({
 }) {
   return (
     <div className={classes['item']}>
-      <div className={classes['line']}>
+      <div className={classes['titleLine']}>
         {mark}
         <Text
           fz={13}
           fw={500}
           c="var(--mantine-color-bright)"
-          truncate
+          lineClamp={2}
           title={title}
-          style={{ minWidth: 0 }}
+          style={{ minWidth: 0, lineHeight: 1.3, overflowWrap: 'anywhere' }}
         >
           {title}
         </Text>
@@ -161,7 +162,7 @@ function SessionLine({ item }: { readonly item: InboxItemDto }) {
   if (session === null)
     return (
       <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
-        {firstLine(sentence ?? item.body)}
+        {sentence ?? cardSentence(item) ?? ''}
       </Text>
     );
   return <SessionBadge chat={session} />;

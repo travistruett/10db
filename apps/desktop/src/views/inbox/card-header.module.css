@@ -10,6 +10,10 @@
   overflow-wrap: anywhere;
 }
 
+.sentence {
+  overflow-wrap: anywhere;
+}
+
 .meta {
   font-size: var(--mantine-font-size-xs);
   color: var(--mantine-color-dimmed);

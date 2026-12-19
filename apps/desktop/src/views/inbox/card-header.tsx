@@ -7,14 +7,17 @@ import { absoluteTime, fromNow } from '../../shell/relative';
 import classes from './card-header.module.css';
 
 /**
- * A card's head: its title on a line of its own, then one dim line saying what it is, whose, how many and how
- * long ago. Where the card stands alone (`framed`) the title is a row title's size, in the Inbox's content a
- * pane's.
+ * A card's head: its title on a line of its own, at most one sentence under it, then one dim line saying where
+ * it comes from, how many and how long ago. A card with a `kind` word (a waiting or closed card's head) names it
+ * on that line and the tier the builder owns, instead of a source. Where the card stands alone (`framed`) the
+ * title is a row title's size, in the Inbox's content a pane's.
  */
 export function CardHeader({
   item,
   icon: KindIcon,
   kind,
+  source = null,
+  sentence = null,
   count = 1,
   framed,
   extra = null,
@@ -22,8 +25,12 @@ export function CardHeader({
   readonly item: Pick<InboxItemDto, 'title' | 'projectId' | 'createdAt'> &
     Partial<Pick<InboxItemDto, 'detail' | 'kind'>>;
   readonly icon: Icon;
-  /** What the card is, in words. */
-  readonly kind: string;
+  /** What the card is, in words; a head with none says where the card comes from instead. */
+  readonly kind?: string;
+  /** Where the card comes from, such as the task it is about, after the kind's mark, with its own leading dot. */
+  readonly source?: ReactNode;
+  /** The one sentence under the title, and the test id it carries. */
+  readonly sentence?: { readonly text: string; readonly testId: string } | null;
   /** How many identical cards the row stands for. */
   readonly count?: number;
   readonly framed: boolean;
@@ -31,10 +38,13 @@ export function CardHeader({
   readonly extra?: ReactNode;
 }) {
   // Every builder card names which of the seven things only the builder owns.
-  const owns = builderOwnsOf({
-    detail: item.detail ?? null,
-    ...(item.kind ? { kind: item.kind } : {}),
-  });
+  const owns =
+    kind === undefined
+      ? null
+      : builderOwnsOf({
+          detail: item.detail ?? null,
+          ...(item.kind ? { kind: item.kind } : {}),
+        });
   return (
     <div className={classes['head']}>
       <Text
@@ -45,11 +55,17 @@ export function CardHeader({
       >
         {item.title}
       </Text>
+      {sentence === null ? null : (
+        <Text size="sm" className={classes['sentence']} data-testid={sentence.testId}>
+          {sentence.text}
+        </Text>
+      )}
       <Group gap={8} wrap="wrap" className={classes['meta']}>
         <span className={classes['kind']}>
           <KindIcon size={14} stroke={1.75} className={classes['icon']} aria-hidden />
           {kind}
         </span>
+        {source}
         <span className={classes['dot']} aria-hidden />
         <ProjectLabel projectId={item.projectId} />
         {count > 1 ? (
