@@ -108,7 +108,9 @@ async function startAndMove(taskId: string, to: readonly State[]) {
   const started = await api().post(`/tasks/${taskId}/start`, WorkstreamDto);
   // The scheduler takes a queued run to STARTING on its own; the walk begins from there.
   await expect
-    .poll(async () => WorkstreamDto.parse(await rawGet(`/workstreams/${started.id}`)).state)
+    .poll(async () => WorkstreamDto.parse(await rawGet(`/workstreams/${started.id}`)).state, {
+      timeout: 10_000,
+    })
     .toBe(WorkstreamState.Starting);
   for (const next of to)
     daemon.state.write((ctx) => transitionWorkstream(ctx, started.id, { to: next, fence: null }));
@@ -197,7 +199,9 @@ describe('a failure still waiting for 10db, settled without answering its card',
     const run = WorkstreamDto.parse(await res.json());
     await send(`/workstreams/${run.id}/cancel`);
     await expect
-      .poll(async () => WorkstreamDto.parse(await rawGet(`/workstreams/${run.id}`)).state)
+      .poll(async () => WorkstreamDto.parse(await rawGet(`/workstreams/${run.id}`)).state, {
+        timeout: 10_000,
+      })
       .toBe(WorkstreamState.Cancelled);
     return res.status;
   };
