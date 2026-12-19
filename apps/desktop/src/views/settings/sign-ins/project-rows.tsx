@@ -137,9 +137,11 @@ export function ConnectLinearButton({
   row,
   onStarted,
   onFinished,
+  action,
 }: {
   readonly project: ProjectDto;
   readonly row: LinearSignInRowDto;
+  readonly action?: string;
   readonly onStarted: () => void;
   readonly onFinished: () => void;
 }) {
@@ -153,6 +155,7 @@ export function ConnectLinearButton({
       accountId={row.accountId}
       serverKey={row.serverKey}
       signedIn={row.signedIn}
+      {...(action === undefined ? {} : { action })}
       onConnected={() => {
         if (linear?.on === false) save.mutate({ on: true, note: linear.note });
       }}

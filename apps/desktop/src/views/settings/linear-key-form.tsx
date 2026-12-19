@@ -1,47 +1,56 @@
-import { Button, Group, List, PasswordInput, Stack, Text } from '@mantine/core';
-import { useState } from 'react';
+import { Button, Group, PasswordInput, Stack, Text } from '@mantine/core';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ExternalLink } from '../board/pull-request-link';
 
 const KEY_SETTINGS_URL = 'https://linear.app/settings/account/security';
 
-/** Adds or replaces a project's Linear key: the exact boxes to tick in Linear, then the key itself. */
+/**
+ * Takes a project's Linear key. It asks for Write, which is more than today's comments and status moves need, so
+ * a key made now still works when 10db creates projects and issues from a plan.
+ */
 export function LinearKeyForm({
-  replacing,
+  action,
   saving,
   error,
   onSave,
   onCancel,
+  instead,
 }: {
-  readonly replacing: boolean;
+  /** The button's words: Connect, or Replace Key. */
+  readonly action: string;
   readonly saving: boolean;
   readonly error: string | null;
   readonly onSave: (apiKey: string) => void;
-  readonly onCancel: () => void;
+  /** Absent when the project can't go on without a key, so there is nothing to go back to. */
+  readonly onCancel: (() => void) | null;
+  /** The other way to connect, under the field. */
+  readonly instead?: ReactNode;
 }) {
   const [apiKey, setApiKey] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const opened = onCancel !== null;
+  // The builder pressed a button to get here, so the field is ready to paste into. A form that is simply
+  // there, for a key that stopped working, takes no focus.
+  useEffect(() => {
+    if (opened) field.current?.focus();
+  }, [opened]);
   return (
     <Stack
       component="form"
-      gap="sm"
+      gap="xs"
+      mt="xs"
       onSubmit={(event) => {
         event.preventDefault();
         if (apiKey.trim() !== '') onSave(apiKey.trim());
       }}
     >
-      <List type="ordered" size="sm" spacing={4}>
-        <List.Item>
-          Create a personal API key in{' '}
-          <ExternalLink url={KEY_SETTINGS_URL} label="Linear’s Security & Access settings" inText />
-          .
-        </List.Item>
-        <List.Item>
-          Under Permissions, tick <b>Read</b>, <b>Create and update issues</b> and{' '}
-          <b>Create comments</b>. Leave Write and Admin off.
-        </List.Item>
-        <List.Item>Under Team access, pick this project’s teams.</List.Item>
-      </List>
+      <Text size="sm">
+        <ExternalLink url={KEY_SETTINGS_URL} label="Create a key in Linear" inText /> with{' '}
+        <b>Read</b> and <b>Write</b>, for this project’s teams.
+      </Text>
       <Group align="flex-start" gap="xs" wrap="nowrap">
         <PasswordInput
+          ref={field}
           aria-label="Linear API Key"
           placeholder="lin_api_…"
           autoComplete="off"
@@ -54,16 +63,15 @@ export function LinearKeyForm({
           }}
         />
         <Button type="submit" loading={saving} disabled={apiKey.trim() === ''}>
-          {replacing ? 'Replace Key' : 'Add Key'}
+          {action}
         </Button>
-        <Button variant="default" disabled={saving} onClick={onCancel}>
-          Cancel
-        </Button>
+        {onCancel === null ? null : (
+          <Button variant="default" disabled={saving} onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
       </Group>
-      <Text size="xs" c="dimmed">
-        10db uses it to read issues, comment with screenshots and move their status. It stays in
-        your Mac’s Keychain.
-      </Text>
+      {instead}
     </Stack>
   );
 }

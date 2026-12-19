@@ -33,8 +33,11 @@ export function ConnectServiceButton({
   onConnected,
   onStarted,
   onFinished,
+  action = 'Connect',
 }: {
   readonly service: ConnectableService;
+  /** The button's one word or two; the card or row around it names the service. */
+  readonly action?: string;
   readonly projectId: ProjectId;
   readonly accountId: AccountId;
   /** The account's server for the service once the daemon has one; its sign-in is read from Trust's rows. */
@@ -181,9 +184,12 @@ export function ConnectServiceButton({
           size="compact-sm"
           loading={connect.isPending}
           disabled={opensUnknown}
+          {...(action === 'Connect' && !connect.isError
+            ? { 'aria-label': `Connect ${label}` }
+            : {})}
           onClick={press}
         >
-          {connect.isError ? 'Try Again' : `Connect ${label}`}
+          {connect.isError ? 'Try Again' : action}
         </Button>
       </Group>
     </Stack>

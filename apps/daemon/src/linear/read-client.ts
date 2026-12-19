@@ -10,7 +10,8 @@ import { SNAPSHOT_RELATIONS, type LinearSnapshot } from './snapshot';
 const LINEAR_GRAPHQL_URL = 'https://api.linear.app/graphql';
 const ACTION_TIMEOUT_MS = 15_000;
 const MAX_REQUESTS = 100;
-const ISSUE_BATCH_SIZE = 20;
+/** Issues asked for at once: a project can link hundreds, and one check has `ACTION_TIMEOUT_MS` for all of them. */
+const ISSUE_BATCH_SIZE = 100;
 const SNAPSHOT_COMMENT_LIMIT = 50;
 
 export interface LinearReadClient {
@@ -202,7 +203,7 @@ const TEAM_STATES_QUERY = /* GraphQL */ `
 
 const ISSUES_QUERY = /* GraphQL */ `
   query LinearReadIssues($ids: [ID!]!, $after: String) {
-    issues(first: 20, after: $after, includeArchived: true, filter: { id: { in: $ids } }) {
+    issues(first: 100, after: $after, includeArchived: true, filter: { id: { in: $ids } }) {
       nodes {
         id
         identifier

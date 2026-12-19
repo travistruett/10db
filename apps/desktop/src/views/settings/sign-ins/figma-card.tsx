@@ -24,7 +24,7 @@ export function FigmaCard() {
       mark={<IconBrandFigma size={20} stroke={1.5} aria-hidden />}
       name="Figma"
       focusName="figma"
-      help={`A mock-up in a Plan opens in Figma and comes back as a new version. Connect Figma sets up Figma's server for the project's account. On Codex it signs in in ${browser}; on Claude Code you finish with /mcp. A Claude Code account that already has Figma through its plugin or the claude.ai connector shows as connected.`}
+      help={`A mock-up in a Plan opens in Figma and comes back as a new version. Connect sets up Figma's server for the project's account. On Codex it signs in in ${browser}; on Claude Code you finish with /mcp. A Claude Code account that already has Figma through its plugin or the claude.ai connector shows as connected.`}
     >
       {figma.isError ? (
         <Alert color="red" title="Couldn't read the Figma sign-ins">

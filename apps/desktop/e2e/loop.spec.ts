@@ -614,15 +614,14 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
   await reloadedProject.getByRole('button', { name: 'Done (1)' }).click();
   await expect(reloadedProject.getByRole('checkbox', { name: DEVICE_STEP })).toBeChecked();
 
-  // Settings › Linear: one switch reads and updates issues, and a key is an option in its menu. A status row shows
+  // Settings › Linear: one switch reads and updates issues, and a key is one button away. A status row shows
   // 10db's default until the builder types one, which stays after a reload.
   await page.goto('/settings/linear');
   const useLinear = page.getByRole('switch', { name: 'Use Linear', exact: true });
   await expect(useLinear).toBeChecked();
-  await page.getByRole('button', { name: 'Linear options', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Use an API Key', exact: true }).click();
-  await expect(page.getByLabel('Linear API Key')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add Key', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Use an API Key', exact: true }).click();
+  await expect(page.getByLabel('Linear API Key')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'When it lands Status' })).toHaveAttribute(
     'placeholder',

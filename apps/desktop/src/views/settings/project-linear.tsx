@@ -69,6 +69,9 @@ export function ProjectLinear({ project }: { readonly project: ProjectDto }) {
             draft.set({ ...value, on });
           }}
           onConnecting={setConnecting}
+          onKeyed={() =>
+            linear.on ? Promise.resolve() : save.mutateAsync({ on: true, note: linear.note })
+          }
         />
         {active ? (
           <SettingRow

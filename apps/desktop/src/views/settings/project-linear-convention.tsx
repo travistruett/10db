@@ -23,7 +23,7 @@ const ROWS: readonly {
   readonly usual: string;
 }[] = [
   { transition: LinearTransition.Started, label: 'While work runs', usual: 'In Progress' },
-  { transition: LinearTransition.Waiting, label: 'While it waits on someone', usual: NO_CHANGE },
+  { transition: LinearTransition.Waiting, label: 'While it waits', usual: NO_CHANGE },
   { transition: LinearTransition.Review, label: 'When the PR opens', usual: 'In Review' },
   { transition: LinearTransition.Landed, label: 'When it lands', usual: 'In Review' },
   { transition: LinearTransition.Failed, label: 'When a run fails', usual: 'Todo' },

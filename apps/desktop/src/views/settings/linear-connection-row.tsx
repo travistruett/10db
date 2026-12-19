@@ -4,8 +4,8 @@ import {
   type LinearSignInRowDto,
   type ProjectDto,
 } from '@10db/contracts';
-import { ActionIcon, Group, Menu, Stack, Switch, Text } from '@mantine/core';
-import { IconDots } from '@tabler/icons-react';
+import { ActionIcon, Button, Group, Menu, Stack, Switch, Text, Tooltip } from '@mantine/core';
+import { IconDots, IconKey } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useLinearReadActions } from '../../daemon/linear-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
@@ -34,10 +34,57 @@ function connection(
 const Panel = { Key: 'key', Check: 'check', Disconnect: 'disconnect' } as const;
 type Panel = (typeof Panel)[keyof typeof Panel];
 
+/** What a saved key can do. A project with none has one action, so it gets a button, never a menu of one. */
+function KeyMenu({
+  working,
+  onPick,
+}: {
+  readonly working: boolean;
+  readonly onPick: (panel: Panel) => void;
+}) {
+  return (
+    <Menu position="bottom-end">
+      <Menu.Target>
+        <ActionIcon variant="subtle" color="gray" aria-label="Linear options">
+          <IconDots size={16} />
+        </ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown>
+        {working ? (
+          <>
+            <Menu.Item
+              onClick={() => {
+                onPick(Panel.Check);
+              }}
+            >
+              Check Linked Issues
+            </Menu.Item>
+            <Menu.Item
+              onClick={() => {
+                onPick(Panel.Key);
+              }}
+            >
+              Replace Key
+            </Menu.Item>
+          </>
+        ) : null}
+        <Menu.Item
+          color="red"
+          onClick={() => {
+            onPick(Panel.Disconnect);
+          }}
+        >
+          Disconnect
+        </Menu.Item>
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
+
 /**
- * The project's one Linear line: its connection, a ⋯ menu for the key, and the switch. A key is the whole
- * connection while one is saved; the account's sign-in is used without one. `connect` is the account's row
- * while neither works yet, and Connect Linear stands where the switch would.
+ * The project's one Linear line. Not connected, it is a Connect button. Connected, it is the connection, what can
+ * be done to it and the switch. A key is the whole connection while one is saved; the account's sign-in is used
+ * without one. `connect` is the account's row while neither works yet.
  */
 export function LinearConnectionRow({
   project,
@@ -48,6 +95,7 @@ export function LinearConnectionRow({
   notes,
   onToggle,
   onConnecting,
+  onKeyed,
 }: {
   readonly project: ProjectDto;
   readonly reads: LinearReadsDto;
@@ -58,6 +106,8 @@ export function LinearConnectionRow({
   readonly notes: readonly string[];
   readonly onToggle: (on: boolean) => void;
   readonly onConnecting: (connecting: boolean) => void;
+  /** Connect ended with a saved key: Linear is meant to be on. */
+  readonly onKeyed: () => Promise<unknown>;
 }) {
   const actions = useLinearReadActions(project.id);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -80,6 +130,7 @@ export function LinearConnectionRow({
     setError(null);
     try {
       await actions.save({ revision: reads.revision, ...input });
+      if (connect !== null) await onKeyed();
       setPanel(null);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The key could not be saved.');
@@ -87,15 +138,44 @@ export function LinearConnectionRow({
       setSaving(false);
     }
   };
-  const editing = panel === Panel.Key;
-  const failure = panel === null ? error : null;
+  const editing = panel === Panel.Key || (reads.unavailable && on);
+  const instead =
+    connect === null && others.length === 0 ? null : (
+      <Group gap="xs">
+        {others.map((other) => (
+          <Button
+            key={other.id}
+            size="compact-sm"
+            variant="default"
+            disabled={saving}
+            onClick={() => void save({ action: 'select', connectionId: other.id })}
+          >
+            {`Use the Saved ${other.workspaceName} Key`}
+          </Button>
+        ))}
+        {connect === null ? null : (
+          <ConnectLinearButton
+            project={project}
+            row={connect}
+            action="Sign In Instead"
+            onStarted={() => {
+              onConnecting(true);
+            }}
+            onFinished={() => {
+              onConnecting(false);
+              open(null);
+            }}
+          />
+        )}
+      </Group>
+    );
   return (
     <>
       <SettingRow
         label="Use Linear"
-        description="Builds read a task's linked issue, then comment on it and move its status."
-        help="Reading and updating go together, so an issue never falls behind its task. 10db uses this project's Linear key when it has one, and its agent account's Linear sign-in when it doesn't."
-        {...(notes.length === 0 && !editing && failure === null
+        description="Read and update each task's linked issue."
+        help="Builds read the issue. 10db comments on it with screenshots and moves its status. It uses this project's Linear key when it has one, and its agent account's Linear sign-in when it doesn't. The key stays in your Mac's Keychain."
+        {...(notes.length === 0 && !editing
           ? {}
           : {
               below: (
@@ -105,20 +185,20 @@ export function LinearConnectionRow({
                       {note}
                     </Text>
                   ))}
-                  {failure === null ? null : (
-                    <Text size="xs" c="red">
-                      {failure}
-                    </Text>
-                  )}
                   {editing ? (
                     <LinearKeyForm
-                      replacing={keyed}
+                      action={keyed ? 'Replace Key' : 'Connect'}
                       saving={saving}
-                      error={error}
+                      error={panel === Panel.Disconnect ? null : error}
                       onSave={(apiKey) => void save({ action: 'connect', apiKey })}
-                      onCancel={() => {
-                        open(null);
-                      }}
+                      onCancel={
+                        panel === Panel.Key
+                          ? () => {
+                              open(null);
+                            }
+                          : null
+                      }
+                      instead={instead}
                     />
                   ) : null}
                 </Stack>
@@ -126,75 +206,48 @@ export function LinearConnectionRow({
             })}
       >
         <Group justify="flex-end" gap="xs" wrap="nowrap">
-          {connect === null ? (
-            state === null || !on ? null : (
-              <ConnectionStatus tone={state.tone} label={state.label} />
-            )
-          ) : (
-            <ConnectLinearButton
-              project={project}
-              row={connect}
-              onStarted={() => {
-                onConnecting(true);
-              }}
-              onFinished={() => {
-                onConnecting(false);
-              }}
-            />
-          )}
-          <Menu position="bottom-end">
-            <Menu.Target>
-              <ActionIcon variant="subtle" aria-label="Linear options">
-                <IconDots size={16} />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              {reads.current === null ? null : (
-                <Menu.Item
-                  onClick={() => {
-                    open(Panel.Check);
-                  }}
-                >
-                  Check Linked Issues
-                </Menu.Item>
-              )}
-              <Menu.Item
+          {connect !== null ? (
+            editing ? null : (
+              <Button
+                size="compact-sm"
+                aria-label="Connect Linear"
                 onClick={() => {
                   open(Panel.Key);
                 }}
               >
-                {keyed ? 'Replace Key' : 'Use an API Key'}
-              </Menu.Item>
-              {others.map((other) => (
-                <Menu.Item
-                  key={other.id}
-                  disabled={saving}
-                  onClick={() => void save({ action: 'select', connectionId: other.id })}
-                >
-                  {`Use ${other.workspaceName}’s Saved Key`}
-                </Menu.Item>
-              ))}
+                Connect
+              </Button>
+            )
+          ) : (
+            <>
+              {state === null || !on ? null : (
+                <ConnectionStatus tone={state.tone} label={state.label} />
+              )}
               {keyed ? (
-                <Menu.Item
-                  color="red"
-                  onClick={() => {
-                    open(Panel.Disconnect);
-                  }}
-                >
-                  Disconnect
-                </Menu.Item>
-              ) : null}
-            </Menu.Dropdown>
-          </Menu>
-          {connect === null ? (
-            <Switch
-              aria-label="Use Linear"
-              checked={on}
-              onChange={(event) => {
-                onToggle(event.currentTarget.checked);
-              }}
-            />
-          ) : null}
+                <KeyMenu working={reads.current !== null} onPick={open} />
+              ) : !on || editing ? null : (
+                <Tooltip label="Use an API Key" withArrow>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    aria-label="Use an API Key"
+                    onClick={() => {
+                      open(Panel.Key);
+                    }}
+                  >
+                    <IconKey size={16} stroke={1.5} />
+                  </ActionIcon>
+                </Tooltip>
+              )}
+              <Switch
+                aria-label="Use Linear"
+                checked={on}
+                onChange={(event) => {
+                  onToggle(event.currentTarget.checked);
+                }}
+              />
+            </>
+          )}
         </Group>
       </SettingRow>
       <LinkedIssuesModal
@@ -217,8 +270,8 @@ export function LinearConnectionRow({
         }}
         onConfirm={() => void save({ action: 'disconnect' })}
       >
-        10db stops using the key in this project and removes it from your Keychain unless another
-        project uses it. The project goes back to its agent account&apos;s Linear sign-in.
+        10db removes the key from your Keychain, unless another project uses it, and goes back to
+        the agent account&apos;s Linear sign-in.
       </ConfirmModal>
     </>
   );

@@ -85,7 +85,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"lanes","kind":"card","label":"Handoff Band","description":"New tasks on a learning project draw a band at random. 10db compares them at fixed looks and says so here only once one is decided."},
   {"section":"linear","kind":"card","label":"Issue Status"},
   {"section":"linear","kind":"row","label":"Update Note","description":"Anything the comments should say or leave out."},
-  {"section":"linear","kind":"row","label":"Use Linear","description":"Builds read a task's linked issue, then comment on it and move its status."},
+  {"section":"linear","kind":"row","label":"Use Linear","description":"Read and update each task's linked issue."},
   {"section":"models","kind":"card","label":"Agreement and Cost","description":"How often each model agreed with what happened, on your own decisions. A ring marks the current model."},
   {"section":"models","kind":"card","label":"Decision Models","description":"Every model the account can run a decision on."},
   {"section":"models","kind":"card","label":"Intelligence and Cost"},
