@@ -1,8 +1,11 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { resolve } from 'node:path';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
+import { E2E_DATA } from './paths';
+import { runSeed } from './run-seed';
 import { auth, createProject } from './shape-project';
 
 // Each rigor's process through the real daemon and the fake agent (script-book.json, keyed by task
@@ -204,19 +207,21 @@ test('a Standard task whose review still rejects after its last round fails with
     },
   });
   expect(created.ok()).toBe(true);
-  const started = await request.post(
-    `${daemonUrl}/tasks/${Id.parse(await created.json()).id}/start`,
-    { headers: auth },
-  );
+  const taskId = Id.parse(await created.json()).id;
+  // A first failure waits thirty minutes for 10db before it is the builder's; this journey is the builder
+  // answering, so the task has an earlier failure that closed a moment ago, and its next one is theirs at once.
+  runSeed('seed-failed-history', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ taskId }));
+  const started = await request.post(`${daemonUrl}/tasks/${taskId}/start`, { headers: auth });
   expect(started.ok()).toBe(true);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await openPage(page, '/inbox', projectId);
 
   // Build, a review that rejects, the fix, and a review that rejects again with the one round used up:
   // the run stops with the review's finding on one card, and nothing is filed or shipped.
+  await openPage(page, '/inbox', projectId);
   const row = page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) });
   await row.click();
   const main = page.getByRole('main');
+  await page.getByRole('button', { name: 'Details' }).click();
   await expect(main.getByText('Reviewer found')).toBeVisible();
   await expect(main.getByText('The empty state still has no test.').first()).toBeVisible();
   await expect(main.getByText('Blocking', { exact: true }).first()).toBeVisible();

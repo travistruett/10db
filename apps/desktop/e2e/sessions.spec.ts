@@ -156,11 +156,23 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page).toHaveURL(/\/sessions\?fresh=/);
   await page.keyboard.press('Meta+j');
   await expect(page).toHaveURL(/\/sessions\?chat=/);
+  const inboxLoaded = page.waitForResponse(
+    (r) => r.url().includes('/inbox') && r.request().method() === 'GET' && r.ok(),
+  );
   await page.getByRole('navigation').getByRole('link', { name: 'Inbox' }).click();
-  // The list has loaded once a card that is not the chat's is in it; the chat's card is then left out for real.
-  await expect(page.getByRole('option', { name: /Task failed: Retry login once/ })).toBeVisible();
+  await inboxLoaded;
   await expect(page.getByRole('option', { name: /Remove “Hold the line”\?/ })).toHaveCount(0);
-  // Factory shows the failed run once: as its card's row, whose Answer opens the Inbox.
+  // The failed task's card is held back for 10db for thirty minutes: it is in the daemon, not in the Inbox.
+  await expect(page.getByRole('option', { name: /Task failed: Retry login once/ })).toHaveCount(0);
+  const failedCards = z
+    .array(
+      z.looseObject({ title: z.string(), detail: z.record(z.string(), z.unknown()).nullable() }),
+    )
+    .parse(await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json())
+    .filter((c) => c.title.startsWith('Task failed: Retry login once'));
+  expect(failedCards).toHaveLength(1);
+  expect(failedCards[0]?.detail?.['waitsUntil']).toBeDefined();
+  // Factory shows the failed run once, as its card's row; while the card waits there is nothing to answer yet.
   await page
     .getByRole('navigation')
     .getByRole('link', { name: /^Factory/ })
@@ -169,7 +181,8 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
     .getByRole('region', { name: 'Needs you and waiting on others' })
     .getByRole('row', { name: /Retry login once on a 401/ });
   await expect(failedRow).toHaveCount(1);
-  await expect(failedRow.getByRole('button', { name: 'Answer' })).toBeVisible();
+  await expect(failedRow.getByRole('button', { name: 'Answer' })).toHaveCount(0);
+  await expect(failedRow.getByRole('button', { name: /Retry/ }).first()).toBeVisible();
   await page
     .getByRole('navigation')
     .getByRole('link', { name: /^Sessions/ })
