@@ -46,7 +46,8 @@
               "already_task",
               "closed",
               "gone",
-              "no_criteria"
+              "no_criteria",
+              "unusable"
             ]
           },
           "taskId": {
@@ -89,6 +90,25 @@
         "additionalProperties": false
       }
     },
+    "waitsOutside": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "blockedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "blockedBy"
+        ],
+        "additionalProperties": false
+      }
+    },
     "parkedIn": {
       "type": [
         "string",
@@ -100,6 +120,7 @@
     "created",
     "skipped",
     "leftOutEdges",
+    "waitsOutside",
     "parkedIn"
   ],
   "additionalProperties": false

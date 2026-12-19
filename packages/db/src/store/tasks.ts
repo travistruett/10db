@@ -270,11 +270,15 @@ export function insertTask(
   });
 }
 
-/** The live task of a project that was made from the issue, or null: one issue is one live task. */
+/**
+ * The live task of a project that was made from the issue, or null: one issue is one live task. An issue is the
+ * same issue by its readable id or, when the link carries it, by the tracker's own id, which survives a move to
+ * another team that gives it a new readable id.
+ */
 export function getTaskByExternal(
   db: DbReader,
   projectId: ProjectId,
-  link: Pick<ExternalLink, 'kind' | 'id'>,
+  link: Pick<ExternalLink, 'kind' | 'id'> & { readonly issueId?: string },
 ): TaskDto | null {
   const row = db
     .select()
@@ -283,7 +287,12 @@ export function getTaskByExternal(
       and(
         eq(schema.tasks.projectId, projectId),
         eq(schema.tasks.externalKind, link.kind),
-        eq(schema.tasks.externalId, link.id),
+        link.issueId === undefined
+          ? eq(schema.tasks.externalId, link.id)
+          : or(
+              eq(schema.tasks.externalId, link.id),
+              eq(schema.tasks.externalIssueId, link.issueId),
+            ),
         ne(schema.tasks.status, TaskStatus.Cancelled),
       ),
     )
@@ -291,14 +300,18 @@ export function getTaskByExternal(
   return row === undefined ? null : readTask(db, row);
 }
 
-/** The live tasks of a project that came from an issue of `kind`, by the issue's readable id. */
+/** The live tasks of a project that came from an issue of `kind`, by the issue's readable id and by its own id. */
 export function liveTaskIdsByExternal(
   db: DbReader,
   projectId: ProjectId,
   kind: ExternalLink['kind'],
 ): Map<string, TaskId> {
   const rows = db
-    .select({ id: schema.tasks.id, externalId: schema.tasks.externalId })
+    .select({
+      id: schema.tasks.id,
+      externalId: schema.tasks.externalId,
+      externalIssueId: schema.tasks.externalIssueId,
+    })
     .from(schema.tasks)
     .where(
       and(
@@ -309,7 +322,11 @@ export function liveTaskIdsByExternal(
     )
     .all();
   return new Map(
-    rows.flatMap((row) => (row.externalId === null ? [] : [[row.externalId, row.id] as const])),
+    rows.flatMap((row) =>
+      [row.externalId, row.externalIssueId].flatMap((name) =>
+        name === null ? [] : [[name, row.id] as const],
+      ),
+    ),
   );
 }
 

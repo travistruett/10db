@@ -13,20 +13,27 @@ an MCP sign-in, importing stays the chat (a Plan session whose agent reads Linea
   only to Linear's host, is never logged or stored, and never falls back to the account's sign-in: an unusable key
   refuses the list and the import and says to replace it. Nothing is written to Linear.
 - **An issue's own words.** No agent rewrites an issue. The title (cut to 80 characters, the whole title then opens the
-  description), the description (Linear's tags written as plain links), and the link come from the issue. Criteria come
-  from a section headed Done when, Acceptance criteria or Definition of done (a heading or a bold label, to the next
-  heading or bold label); a list gives one criterion per item, prose one. The why comes from End-user value, Why or
+  description), the description (Linear's tags written as plain links, cleaned and cut at 12,000 characters with a closing line naming the issue), and the link come from the issue. Criteria come
+  from a section headed Done when, Acceptance criteria or Definition of done (a heading, or a bold label at the start of a
+  line, with or without a dash or colon; it runs to the next heading or bold label at a line start). A bold label with
+  its sentence takes its own paragraph. Under a heading the first block is read: a list ends at the first blank line
+  (a loose list continues), nested items fold into their parent, fenced code is skipped, and prose that is followed by
+  more prose, a list or a table is not read with confidence, so the form asks. A criterion that only names a process
+  ("Tests pass") counts as none. The why comes from End-user value, Why or
   Problem, its first sentence. An issue with neither gives none: nothing is invented. An issue with no criteria is not
   imported unless the builder gives them.
 - **One transaction.** Every task of an import is written in one transaction, in blocker order; a blocker that is
   in the import or already an open task here becomes a dependency, and an edge that would close a cycle is left out
   and named. An issue a live task already holds is skipped, also when two imports race (the write re-checks
-  inside the transaction, and `tasks_external_idx` backs it). Areas are the judge's pick, five at a time for 20
-  seconds in all, then the catch-all.
+  inside the transaction, and `tasks_external_idx` backs it). Areas are chosen as for any other new task: the
+  judge's pick, five at a time for 20 seconds in all, else what a task made with no areas gets (with no judge, the
+  fallback `chooseTaskAreas` gives). An issue that cannot become a task (its link or a field is over its limit) is
+  skipped with its own reason and never fails the others. A blocker that is not a task here is named in the result;
+  Auto-start already holds a linked task on its issue's open blockers in Linear.
 - **Nothing starts by itself.** Auto-start takes tasks that are Ready and in no human column. The Board's Backlog
   is a status derived from unfinished dependencies, so it holds nothing back. An import therefore parks its tasks in
   the project's Icebox column, which Auto-start and Start leave until the builder moves them; a project with no
-  column refuses a parked import. Importing onto the board is the builder's choice, and Auto-start may start them.
+  column gets an Icebox made for it. Importing onto the board is the builder's choice, and Auto-start may start them.
 - **Undo** removes the imported tasks that never started, in one write, and names those that stayed: a task that
   started, or that a task outside the undo waits on.
 - **Plan With These** reads the chosen issues with the key and opens the Plan session with their text as data, so the

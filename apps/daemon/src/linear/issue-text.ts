@@ -1,4 +1,5 @@
 import { WHY_MAX, clipText, processOnly } from '@10db/contracts';
+import { plainBody } from './issue-description';
 
 /** What an issue's own words say, and nothing else: empty when it says nothing. */
 export interface IssueText {
@@ -20,22 +21,27 @@ const CRITERION_MAX = 500;
 const CRITERIA_MAX = 40;
 
 // The attribute run is bounded so that a long run of `<issue ` with no closing `>` stays linear.
-const TAG = /<(issue|pull-request|linear-image)(?=[\s/>])([^<>]{0,1000}?)\/?>(?:\s*<\/\1>)?/giu;
+const TAG =
+  /<(issue|pull-request|linear-image)(?=[\s/>])([^<>]{0,1000}?)(?:\/>|>(?:([^<>]{0,300})<\/\1>)?)/giu;
 const ATTRIBUTE = /([a-z-]+)\s*=\s*"([^"]*)"/giu;
 
 /** Linear's `<issue>`, `<pull-request>` and `<linear-image>` tags as `[label](link)`; a tag with no https link keeps its label. */
 export function plainLinks(body: string): string {
-  return body.replace(TAG, (_whole, _tag: string, attributes: string) => {
-    const found = new Map<string, string>();
-    for (const [, name, value] of attributes.matchAll(ATTRIBUTE))
-      if (name !== undefined && value !== undefined) found.set(name.toLowerCase(), value);
-    const label = found.get('label') ?? found.get('alt') ?? found.get('title') ?? '';
-    const href = [found.get('href'), found.get('url'), found.get('src')].find(
-      (value) => value?.startsWith('https://') === true,
-    );
-    if (href === undefined) return label;
-    return `[${label === '' ? href : label}](${href})`;
-  });
+  return body.replace(
+    TAG,
+    (_whole, _tag: string, attributes: string, inner: string | undefined) => {
+      const found = new Map<string, string>();
+      for (const [, name, value] of attributes.matchAll(ATTRIBUTE))
+        if (name !== undefined && value !== undefined) found.set(name.toLowerCase(), value);
+      const label =
+        found.get('label') ?? found.get('alt') ?? found.get('title') ?? (inner ?? '').trim();
+      const href = [found.get('href'), found.get('url'), found.get('src')].find(
+        (value) => value?.startsWith('https://') === true,
+      );
+      if (href === undefined) return label;
+      return `[${label === '' ? href : label}](${href})`;
+    },
+  );
 }
 
 const LIST_ITEM = /^(\s*)(?:[-*+]|\d{1,3}[.)])\s+(.*)$/u;
@@ -75,7 +81,7 @@ function headingOf(line: string): string | null {
   return line.slice(start, end).trim();
 }
 
-/** `**Label** — text`: the label and the text after it, or null when the line does not open with a bold label. */
+/** `**Label** — text`, `**Label:** text` or `**Label** text`: bold at the start of a line is a label, whatever follows it. */
 function boldLabelOf(line: string): { label: string; inline: string } | null {
   const text = line.trimStart();
   if (!text.startsWith('**')) return null;
@@ -86,8 +92,6 @@ function boldLabelOf(line: string): { label: string; inline: string } | null {
   let rest = text.slice(close + 2).trimStart();
   const separator = rest[0];
   const dashed = separator === ':' || separator === '—' || separator === '–' || separator === '-';
-  // A bold phrase that opens a sentence is prose; only a label stands alone or ends in punctuation.
-  if (rest !== '' && !dashed && !label.trimEnd().endsWith(':')) return null;
   if (dashed) rest = rest.slice(1);
   return { label: label.trim(), inline: rest.trim() };
 }
@@ -279,13 +283,13 @@ function whyFrom(lines: readonly string[]): string {
 }
 
 /**
- * The why and the criteria an issue's own words give. A section is a heading or a bold label named
+ * The why and the criteria an issue's own words give. A section is a heading or a bold label at the start of a line named
  * Done when, Acceptance criteria or Definition of done (criteria) or End-user value, Why or Problem (why); it runs
  * to the next heading or bold label. Nothing is made up: an issue with neither section, or a done-when that is a
  * table or prose mixed with a list, yields none, so the form asks.
  */
 export function readIssueText(description: string | null): IssueText {
-  const body = plainLinks(description ?? '');
+  const body = plainLinks(plainBody(description ?? ''));
   const lines = unfenced(body.split(/\r?\n/u));
   return { why: whyFrom(lines), criteria: criteriaFrom(lines), body };
 }

@@ -45,9 +45,23 @@ const cases: readonly {
     why: 'The sample list is slow!',
   },
   {
-    name: 'a bold phrase opening a sentence is prose, not a label',
+    name: 'a bold label with its sentence and no dash or colon; bold at a line start ends the section',
     body: '**Done when** the list is quick.\n**Slow** pages also fail.',
-    criteria: [],
+    criteria: ['the list is quick.'],
+    why: '',
+  },
+  {
+    name: 'a whole issue written in bold labels: a decision line, code spans and a paragraph of links',
+    body: [
+      '**Decided by Sam · December 17** — ship the digest first.',
+      '',
+      '**Done when** the `digest.json` file lists `three` rows.',
+      '',
+      '**Blockers** The producer needs a typed link, see [FRN-6](<https://linear.app/sample/issue/FRN-6>) and [FRN-7](<https://linear.app/sample/issue/FRN-7>).',
+      '',
+      '**Progress** Started.',
+    ].join('\n'),
+    criteria: ['the `digest.json` file lists `three` rows.'],
     why: '',
   },
   {
@@ -176,6 +190,7 @@ describe('readIssueText', () => {
         'See <pull-request id="b2" label="Fix sample" href="https://github.com/sample/repo/pull/9"/>',
         'and <linear-image id="c3" label="Shot" href="javascript:alert(1)"/> here.',
         'Not a tag: <issue-tracker label="X" href="https://example.com/x"/>',
+        'Text inside: <issue id="d4" href="https://linear.app/sample/issue/SMP-4">SMP-4</issue>.',
       ].join('\n'),
     );
     expect(text.body).toBe(
@@ -184,6 +199,7 @@ describe('readIssueText', () => {
         'See [Fix sample](https://github.com/sample/repo/pull/9)',
         'and Shot here.',
         'Not a tag: <issue-tracker label="X" href="https://example.com/x"/>',
+        'Text inside: [SMP-4](https://linear.app/sample/issue/SMP-4).',
       ].join('\n'),
     );
   });

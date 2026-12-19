@@ -60,6 +60,8 @@ export const LinearSkipReason = {
   Gone: 'gone',
   /** The issue says nothing about when it is done and the builder gave nothing. */
   NoCriteria: 'no_criteria',
+  /** The issue's text cannot become a task as it stands, for example a field is over its limit. */
+  Unusable: 'unusable',
 } as const;
 export type LinearSkipReason = (typeof LinearSkipReason)[keyof typeof LinearSkipReason];
 
@@ -92,6 +94,8 @@ export const LinearImportResult = z.strictObject({
   ),
   /** A blocker left out because it would close a cycle among the imported tasks: `key` would wait on `blockedBy`. */
   leftOutEdges: z.array(z.strictObject({ key: z.string(), blockedBy: z.string() })),
+  /** A blocker that is not a task here: `key` also waits on `blockedBy` in Linear, which Auto-start honours. */
+  waitsOutside: z.array(z.strictObject({ key: z.string(), blockedBy: z.string() })),
   /** The column the tasks were parked in, or null when they are on the board to start. */
   parkedIn: z.string().nullable(),
 });

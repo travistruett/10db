@@ -20,7 +20,7 @@ export interface LinearImport {
  */
 export function createLinearImport(deps: {
   readonly state: StateStore;
-  readonly chat: Pick<ChatService, 'create' | 'send' | 'open'>;
+  readonly chat: Pick<ChatService, 'create' | 'send' | 'open' | 'patch'>;
   /** How each account reaches Linear in a project. */
   readonly signIns: LinearSignInReads;
   /** Whether the project has a saved Linear key. */
@@ -46,15 +46,23 @@ export function createLinearImport(deps: {
   return {
     async startImport(projectId, issueIds) {
       if (issueIds !== undefined && issueIds.length > 0) {
-        const text = await deps.issues.readForPlan(projectId, issueIds);
-        const chat = deps.chat.create({
+        const read = await deps.issues.readForPlan(projectId, issueIds);
+        const created = deps.chat.create({
           projectId,
           model: null,
           tabPosition: deps.chat.open().length,
           plan: true,
         });
+        const n = read.headings.length;
+        const name = `Plan ${String(n)} Linear issue${n === 1 ? '' : 's'}`;
+        // A failed rename leaves the session's own title; the plan is not worth failing for it.
+        const chat = await deps.chat.patch(created.id, { title: name }).catch(() => created);
         deps.chat.send(chat.conversationId, {
-          text: `${PLAN_WITH_ISSUES_BRIEF}\n\n<linear-issues>\n${text}\n</linear-issues>`,
+          text: [
+            `${name}: ${read.headings.join('; ')}.`,
+            PLAN_WITH_ISSUES_BRIEF,
+            `<linear-issues>\n${read.text}\n</linear-issues>`,
+          ].join('\n\n'),
           mentions: [],
           pictures: [],
         });

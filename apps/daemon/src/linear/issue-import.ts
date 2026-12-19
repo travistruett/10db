@@ -1,14 +1,18 @@
 import {
   ConflictError,
+  DEFAULT_BOARD_COLUMN,
   ExternalKind,
   ExternalLink,
   InvalidError,
   LINEAR_ISSUE_LIST_MAX,
   LinearSkipReason,
+  NewTaskInput,
   TaskStatus,
   UpstreamError,
   clipText,
+  processOnly,
   type ExternalLink as ExternalLinkValue,
+  type BoardColumnId,
   type LinearImportRequest,
   type LinearImportResult,
   type LinearImportUndoResult,
@@ -22,6 +26,7 @@ import {
   getProject,
   getTaskByExternal,
   iceboxColumnId,
+  insertBoardColumn,
   insertTask,
   getBoardColumn,
   getTasks,
@@ -37,7 +42,9 @@ import {
   type LinearReadClient,
 } from './read-client';
 import { LinearKeyUnusableError, type LinearProjectKeys } from './read-service';
+import { clippedDescription, oneLineOf } from './issue-description';
 import { readIssueText } from './issue-text';
+import { planText } from './plan-text';
 
 /** A task's title is cut here; the whole title then opens its description. */
 const TASK_TITLE_MAX = 80;
@@ -45,6 +52,14 @@ const TASK_TITLE_MAX = 80;
 const AREA_PARALLEL = 5;
 const AREA_BUDGET_MS = 20_000;
 const OPEN_TYPES: readonly string[] = ['triage', 'backlog', 'unstarted', 'started'];
+
+/** The chosen issues as a Plan session reads them. */
+export interface PlanRead {
+  /** One `KEY: title` per issue in the text. */
+  readonly headings: readonly string[];
+  /** The issues' text, as data. */
+  readonly text: string;
+}
 
 export interface LinearIssueImport {
   /** The open issues the project's key sees, with what each already is on the Board. */
@@ -54,7 +69,7 @@ export interface LinearIssueImport {
   /** Removes the tasks of an import that never started, in one write. */
   undo(projectId: ProjectId, taskIds: readonly TaskId[]): LinearImportUndoResult;
   /** The text of the chosen issues for a Plan session, read with the key. */
-  readForPlan(projectId: ProjectId, issueIds: readonly string[]): Promise<string>;
+  readForPlan(projectId: ProjectId, issueIds: readonly string[]): Promise<PlanRead>;
 }
 
 export interface LinearIssueImportDeps {
@@ -86,7 +101,7 @@ function linkOf(issue: LinearImportIssue): ExternalLinkValue | null {
 
 /** A Linear title as a task title: one line, cut to the limit, and the whole title opening the description when it was cut. */
 function titleOf(issue: LinearImportIssue): { title: string; lead: string } {
-  const whole = issue.title.replace(/\s+/gu, ' ').trim() || issue.key;
+  const whole = oneLineOf(issue.title) || issue.key;
   const title = clipText(whole, TASK_TITLE_MAX);
   return { title, lead: title === whole ? '' : `${whole}\n\n` };
 }
@@ -180,7 +195,7 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
           assignee: issue.assignee,
           assignedToKeyOwner: issue.assignee?.id === identity.viewerId,
           blockedBy: [...issue.blockedBy],
-          taskId: onBoard.get(issue.key) ?? null,
+          taskId: onBoard.get(issue.key) ?? onBoard.get(issue.id) ?? null,
           why: text.why,
           criteria: [...text.criteria],
           createdAt: issue.createdAt,
@@ -195,11 +210,6 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
     },
 
     async importIssues(projectId, request) {
-      const parkedIn = request.park ? iceboxColumnId(state.db, projectId) : null;
-      if (request.park && parkedIn === null)
-        throw new ConflictError(
-          'This project has no column to park tasks in, so nothing would hold them back from Auto-start. Add a column on the Board, or import them to start.',
-        );
       const client = await clientOf(projectId);
       const ids = request.issues.map(({ id }) => id);
       if (new Set(ids).size !== ids.length) throw new InvalidError('An issue is named twice.');
@@ -227,9 +237,13 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
       };
       for (const id of ids) {
         const issue = read.get(id);
-        const link = issue === undefined ? null : linkOf(issue);
-        if (issue === undefined || link === null || issue.archived) {
+        if (issue === undefined || issue.archived) {
           skip(id, issue?.key ?? null, LinearSkipReason.Gone);
+          continue;
+        }
+        const link = linkOf(issue);
+        if (link === null) {
+          skip(id, issue.key, LinearSkipReason.Unusable);
           continue;
         }
         if (!OPEN_TYPES.includes(issue.status.type)) {
@@ -242,20 +256,31 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
           continue;
         }
         const text = readIssueText(issue.description);
-        const criteria = given.get(id) ?? [...text.criteria];
+        // What the builder typed is a criterion like any other: a line that only names a process counts as none.
+        const typed = given
+          .get(id)
+          ?.map(oneLineOf)
+          .filter((line) => line !== '' && !processOnly(line));
+        const criteria = typed ?? [...text.criteria];
         if (criteria.length === 0) {
           skip(id, issue.key, LinearSkipReason.NoCriteria);
           continue;
         }
         const { title, lead } = titleOf(issue);
-        ready.push({
-          issue,
-          link,
-          criteria,
-          why: text.why,
-          description: `${lead}${text.body}`,
+        const description = clippedDescription(`${lead}${text.body}`, issue.key);
+        // What `insertTask` would refuse is found here, so one issue that cannot become a task never fails the rest.
+        const made = NewTaskInput.safeParse({
           title,
+          why: text.why,
+          description,
+          acceptanceCriteria: criteria,
+          external: link,
         });
+        if (!made.success) {
+          skip(id, issue.key, LinearSkipReason.Unusable);
+          continue;
+        }
+        ready.push({ issue, link, criteria, why: text.why, description, title });
       }
 
       const areas = await inGroups(
@@ -273,6 +298,7 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
         ready.map((one, at) => [one.issue.key, { one, areas: areas[at] ?? [] }]),
       );
       const leftOutEdges: LinearImportResult['leftOutEdges'] = [];
+      const waitsOutside: LinearImportResult['waitsOutside'] = [];
       // Blockers first: a dependency is written before what waits on it. An edge that would close a cycle is left out.
       const order: string[] = [];
       const mark = new Map<string, 'visiting' | 'done'>();
@@ -292,9 +318,15 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
 
       const created = state.write((ctx) => {
         const project = getProject(ctx.tx, projectId);
-        const column = request.park ? iceboxColumnId(ctx.tx, projectId) : null;
-        if (request.park && column === null)
-          throw new ConflictError('This project has no column to park tasks in.');
+        // A project with no column gets an Icebox, as a parked answer does, so a parked import always has one.
+        const parking: { column: BoardColumnId | null } = { column: null };
+        const parkingColumn = () => {
+          if (!request.park) return null;
+          parking.column ??=
+            iceboxColumnId(ctx.tx, projectId) ??
+            insertBoardColumn(ctx, projectId, { name: DEFAULT_BOARD_COLUMN }).id;
+          return parking.column;
+        };
         const made = new Map<string, TaskId>();
         const result: LinearImportResult['created'] = [];
         for (const key of order) {
@@ -320,6 +352,7 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
               id: blocker,
             });
             if (there !== null && there.status === TaskStatus.Open) dependsOn.add(there.id);
+            else waitsOutside.push({ key, blockedBy: blocker });
           }
           const areaNames =
             entry.areas.length > 0
@@ -339,16 +372,17 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
             },
             proposePlacement(project, { areas: areaNames, kinds: [] }),
             undefined,
-            column,
+            parkingColumn(),
           );
           made.set(key, task.id);
           result.push({ taskId: task.id, key, title: task.title });
         }
-        return result;
+        return { result, column: parking.column };
       });
-      if (!request.park && created.length > 0) deps.requestTick?.();
-      const parkedName = parkedIn === null ? null : getBoardColumn(state.db, parkedIn).name;
-      return { created, skipped, leftOutEdges, parkedIn: parkedName };
+      if (!request.park && created.result.length > 0) deps.requestTick?.();
+      const parkedName =
+        created.column === null ? null : getBoardColumn(state.db, created.column).name;
+      return { created: created.result, skipped, leftOutEdges, waitsOutside, parkedIn: parkedName };
     },
 
     undo(projectId, taskIds) {
@@ -397,26 +431,35 @@ export function createLinearIssueImport(deps: LinearIssueImportDeps): LinearIssu
 
     async readForPlan(projectId, issueIds) {
       const client = await clientOf(projectId);
-      const issues = await guarded(() => client.importIssues([...issueIds]));
-      return issues
-        .filter((issue) => !issue.archived)
-        .map((issue) => {
-          const text = readIssueText(issue.description);
-          return [
-            `### ${issue.key}: ${issue.title}`,
-            `Linear id: ${issue.id}`,
-            `Url: ${issue.url}`,
-            `Status: ${issue.status.name}`,
-            issue.project === null ? '' : `Project: ${issue.project.name}`,
-            issue.milestone === null ? '' : `Milestone: ${issue.milestone.name}`,
-            issue.blockedBy.length === 0 ? '' : `Blocked by: ${issue.blockedBy.join(', ')}`,
-            '',
-            text.body === '' ? '(no description)' : text.body,
-          ]
-            .filter((line, at, all) => line !== '' || all[at - 1] !== '')
-            .join('\n');
-        })
-        .join('\n\n');
+      const read = (await guarded(() => client.importIssues([...issueIds]))).filter(
+        (issue) => !issue.archived,
+      );
+      const issues = read.filter((issue) => OPEN_TYPES.includes(issue.status.type));
+      if (issues.length === 0)
+        throw new ConflictError(
+          'None of the chosen issues is open in Linear any more. Refresh the list and choose again.',
+        );
+      const closed = read.filter((issue) => !OPEN_TYPES.includes(issue.status.type));
+      const text = planText(
+        issues.map((issue) => ({
+          key: issue.key,
+          title: issue.title,
+          id: issue.id,
+          url: issue.url,
+          status: issue.status.name,
+          project: issue.project?.name ?? null,
+          milestone: issue.milestone?.name ?? null,
+          blockedBy: issue.blockedBy,
+          body: readIssueText(issue.description).body,
+        })),
+      );
+      return {
+        headings: issues.map((issue) => `${issue.key}: ${oneLineOf(issue.title)}`),
+        text:
+          closed.length === 0
+            ? text
+            : `${text}\n\n[Left out, closed in Linear: ${closed.map((issue) => issue.key).join(', ')}.]`,
+      };
     },
   };
 }

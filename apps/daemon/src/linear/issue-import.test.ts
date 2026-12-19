@@ -1,9 +1,11 @@
 import { ConflictError, LinearSkipReason, type ProjectDto } from '@10db/contracts';
 import {
   createTestStore,
+  deleteBoardColumn,
   getTask,
   getTaskByExternal,
   insertWorkstream,
+  listBoardColumns,
   seedProject,
   type Store,
 } from '@10db/db';
@@ -239,5 +241,64 @@ describe('importing Linear issues as tasks', () => {
     expect(undone.removed).toEqual([second]);
     expect(undone.kept).toEqual([{ taskId: first, reason: 'started' }]);
     expect(getTask(state.db, second ?? missing()).status).toBe('cancelled');
+  });
+
+  it('skips an issue that cannot become a task with its own reason, and imports the rest', async () => {
+    const issues: readonly FakeIssue[] = [
+      { id: 'u-1', key: 'SMP-1', body: DONE_WHEN },
+      // A readable id past the link's limit: nothing about this issue can be stored.
+      { id: 'u-long', key: `SMP-${'9'.repeat(70)}`, body: DONE_WHEN },
+      // A control character in the why is cleaned away, not refused.
+      { id: 'u-ctl', key: 'SMP-9', body: `**Why:** Made\u0008 up.\n\n${DONE_WHEN}` },
+    ];
+    const result = await importer(fakeLinear(issues).send).importIssues(project.id, {
+      park: true,
+      issues: issues.map(({ id }) => ({ id })),
+    });
+    expect(result.created.map(({ key }) => key).sort()).toEqual(['SMP-1', 'SMP-9']);
+    expect(result.skipped).toEqual([
+      {
+        id: 'u-long',
+        key: `SMP-${'9'.repeat(70)}`,
+        reason: LinearSkipReason.Unusable,
+        taskId: null,
+      },
+    ]);
+    expect(getTaskByExternal(state.db, project.id, { kind: 'linear', id: 'SMP-9' })?.why).toBe(
+      'Made up.',
+    );
+  });
+
+  it('finds an issue that moved to another team by its own id, not only its key', async () => {
+    const run = importer(fakeLinear([{ id: 'u-1', key: 'NEW-1', body: DONE_WHEN }]).send);
+    const first = await importer(fakeLinear(base).send).importIssues(project.id, {
+      park: true,
+      issues: [{ id: 'u-1' }],
+    });
+    const again = await run.importIssues(project.id, { park: true, issues: [{ id: 'u-1' }] });
+    expect(again.created).toEqual([]);
+    expect(again.skipped).toEqual([
+      {
+        id: 'u-1',
+        key: 'NEW-1',
+        reason: LinearSkipReason.AlreadyTask,
+        taskId: first.created[0]?.taskId,
+      },
+    ]);
+  });
+
+  it('makes an Icebox for a project that has no column, so a parked import is always held', async () => {
+    store.write((ctx) => {
+      for (const column of listBoardColumns(ctx.tx, project.id))
+        deleteBoardColumn(ctx, column.id, { moveTasksTo: 'planned' });
+    });
+    expect(listBoardColumns(state.db, project.id)).toEqual([]);
+    const result = await importer(fakeLinear(base).send).importIssues(project.id, {
+      park: true,
+      issues: [{ id: 'u-1' }],
+    });
+    expect(result.parkedIn).toBe('Icebox');
+    expect(listBoardColumns(state.db, project.id).map((c) => c.name)).toEqual(['Icebox']);
+    expect(getTask(state.db, result.created[0]?.taskId ?? missing()).boardColumnId).not.toBeNull();
   });
 });

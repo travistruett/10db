@@ -481,6 +481,36 @@ const ImportIssueNode = z.object({
     pageInfo: PageInfo,
   }),
 });
+const RELATIONS_PAGE_SIZE = 50;
+
+/** The relations past an issue's first five, read for the few issues that have more. */
+const INVERSE_RELATIONS_QUERY = /* GraphQL */ `
+  query LinearImportRelations($id: String!, $after: String) {
+    issue(id: $id) {
+      id
+      inverseRelations(first: ${String(RELATIONS_PAGE_SIZE)}, after: $after) {
+        nodes {
+          type
+          issue {
+            identifier
+            state {
+              type
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+`;
+const InverseRelationsData = z.object({
+  issue: z
+    .object({ id: z.string().min(1), inverseRelations: ImportIssueNode.shape.inverseRelations })
+    .nullable(),
+});
 const ImportIssuesData = z.object({
   issues: z.object({ nodes: z.array(ImportIssueNode), pageInfo: PageInfo }),
 });
@@ -617,6 +647,35 @@ function snapshotText(issue: NonNullable<z.infer<typeof SnapshotIssueData>['issu
 }
 
 export function createLinearReadClient(send: typeof fetch, apiKey: string): LinearReadClient {
+  /** Each issue of `nodes` with all its inverse relations: the first five came with it, and the rest are read here. */
+  const withAllRelations = async (
+    budget: RequestBudget,
+    nodes: readonly z.infer<typeof ImportIssueNode>[],
+  ): Promise<z.infer<typeof ImportIssueNode>[]> => {
+    const complete: z.infer<typeof ImportIssueNode>[] = [];
+    for (const node of nodes) {
+      const relations = [...node.inverseRelations.nodes];
+      let after = cursorOf(node.inverseRelations.pageInfo);
+      while (after !== null) {
+        const page = await request(
+          budget,
+          INVERSE_RELATIONS_QUERY,
+          { id: node.id, after },
+          InverseRelationsData,
+        );
+        if (page.issue?.id !== node.id)
+          throw new LinearReadError('identity', 'Linear returned a different issue.');
+        relations.push(...page.issue.inverseRelations.nodes);
+        after = cursorOf(page.issue.inverseRelations.pageInfo);
+      }
+      complete.push({
+        ...node,
+        inverseRelations: { nodes: relations, pageInfo: { hasNextPage: false, endCursor: null } },
+      });
+    }
+    return complete;
+  };
+
   const request = async <T>(
     budget: RequestBudget,
     query: string,
@@ -651,6 +710,9 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
     try {
       raw = JSON.parse(await response.text());
     } catch {
+      // The time ran out while the body was still arriving: a timeout, so a list cut off here keeps its pages.
+      if (budget.signal.aborted)
+        throw new LinearReadError('timeout', 'Linear did not answer in time.');
       throw new LinearReadError('response', 'Linear returned an invalid response.');
     }
     const envelope = Envelope.safeParse(raw);
@@ -687,6 +749,12 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
           let page: z.infer<typeof ImportIssuesData>;
           try {
             page = await request(budget, OPEN_ISSUES_QUERY, { after }, ImportIssuesData);
+            page = {
+              issues: {
+                ...page.issues,
+                nodes: await withAllRelations(budget, page.issues.nodes),
+              },
+            };
           } catch (error) {
             // The budget ran out or Linear limited the rate part way: the pages read so far are the list, cut short.
             if (
@@ -726,11 +794,11 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
               { ids: batch, after },
               ImportIssuesData,
             );
-            for (const node of page.issues.nodes) {
+            for (const node of page.issues.nodes)
               if (!allowed.has(node.id))
                 throw new LinearReadError('identity', 'Linear returned an unrequested issue.');
+            for (const node of await withAllRelations(budget, page.issues.nodes))
               issues.push(importIssueOf(node));
-            }
             after = cursorOf(page.issues.pageInfo);
           } while (after !== null);
         }
