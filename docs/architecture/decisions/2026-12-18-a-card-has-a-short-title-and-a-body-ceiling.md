@@ -1,6 +1,7 @@
 # A card has a short title and a body ceiling
 
 - **Date:** 2026-12-18
+- **Amended by:** `decisions/2026-12-19-a-card-says-one-sentence-where-it-came-from-and-what-to-do.md`, which folds a card's body under Details except where an answer approves it
 
 ## Decision
 

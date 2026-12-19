@@ -16,18 +16,7 @@ import {
   type DecisionRecording,
   type InboxItemDto,
 } from '@10db/contracts';
-import {
-  Accordion,
-  Anchor,
-  Badge,
-  Button,
-  Code,
-  Group,
-  Kbd,
-  Radio,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Anchor, Badge, Button, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode, RefObject } from 'react';
@@ -39,7 +28,7 @@ import { TaskAttachments } from '../board/task-attachments';
 import { agentOsRows, AgentOsRows } from './agent-os-rows';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
-import { CardReasonRows, hasReasonRows } from './card-reason';
+import { CardReasonRows, hasConsequence, hasReasonRows } from './card-reason';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
 import { SkippedCallsFold, skippedCallsOf } from './skipped-calls-fold';
@@ -53,13 +42,16 @@ import { ReviewRejection, reviewRejection } from '../review/review-rejection';
 import { HookApprovalDetails, hookReview, useNoHookPicked } from './hook-approval';
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
 import { CardActions, KeyHint } from './card-actions';
-import { CardBriefBlock, marks } from './card-brief';
+import { marks } from './card-brief';
+import { CardDetails, YoursLine } from './card-details';
+import { cardSentence, repeatsTitle } from './card-sentence';
+import { CardSource } from './card-source';
 import { CardHeader } from './card-header';
 import { decisionLine } from './decision-line';
 import { CardSurface } from './card-surface';
 import classes from './inbox-card.module.css';
 import { KIND_ICONS } from './kind-icons';
-import { KIND_LABELS, optionLabel } from './permission-labels';
+import { optionLabel } from './permission-labels';
 import { usePrincipleOf } from './principle-card';
 import { RecordDecision } from './record-decision';
 import { PRINCIPLE_KIND_LABELS } from '../knowledge/knowledge-labels';
@@ -75,7 +67,6 @@ import {
   useTaskOfCard,
 } from './session-card-link';
 import { SlackPreview } from './slack-preview';
-import { useViewTaskButton } from './view-task';
 import {
   AskSomeoneFooter,
   ComposedMessage,
@@ -121,7 +112,14 @@ export interface InboxCardProps {
 }
 
 /** Card text is untrusted (agent and tool output): it is only ever rendered as text. */
-export function CardBody({ item }: { readonly item: InboxItemDto }) {
+export function CardBody({
+  item,
+  withDiff = true,
+}: {
+  readonly item: InboxItemDto;
+  /** Whether a guardrail flag's diff follows the words; false where the card draws it elsewhere. */
+  readonly withDiff?: boolean;
+}) {
   // A chat's command outside the sandbox is its summary, in a block of its own above what Claude says and
   // 10db's warning, so no line of the command reads as either.
   const command = item.detail?.['summary'];
@@ -166,7 +164,11 @@ export function CardBody({ item }: { readonly item: InboxItemDto }) {
   const skipped = item.kind === InboxKind.Flag ? skippedCallsOf(item) : [];
   const skippedFold = skipped.length === 0 ? null : <SkippedCallsFold calls={skipped} />;
   // A lane's write to a guardrail file shows what it changed under the words.
-  if (item.kind !== InboxKind.Flag || item.detail?.[GUARDRAIL_DIFF_DETAIL] === undefined)
+  if (
+    !withDiff ||
+    item.kind !== InboxKind.Flag ||
+    item.detail?.[GUARDRAIL_DIFF_DETAIL] === undefined
+  )
     return skippedFold === null ? (
       body
     ) : (
@@ -182,6 +184,27 @@ export function CardBody({ item }: { readonly item: InboxItemDto }) {
       <GuardrailDiffBlock detail={item.detail} />
     </Stack>
   );
+}
+
+/**
+ * The detail keys the daemon writes for a body nobody should approve without reading to the end
+ * (`WHOLE_BODY` in `inbox/cause-detail.ts`) and for a lane's whole question (`ASKED_QUESTION_KEY` in
+ * `packages/db`); the desktop reads them by name, as it does the daemon's other detail keys.
+ */
+const WHOLE_BODY_DETAIL = 'wholeBody';
+const ASKED_QUESTION_DETAIL = 'askedQuestion';
+
+/**
+ * What of a lane's question stays above the answers: the question whole, with the context that follows it in
+ * the body's other words returned apart. Null for a card that is not a lane's question.
+ */
+function laneQuestionOf(item: InboxItemDto): { question: string; context: string } | null {
+  const asked = item.detail?.[ASKED_QUESTION_DETAIL];
+  if (item.kind !== InboxKind.Question || typeof asked !== 'string' || asked.trim() === '')
+    return null;
+  // A body that starts with the question holds the context after it; one that does not is all context.
+  const context = item.body.startsWith(asked) ? item.body.slice(asked.length) : item.body;
+  return { question: asked, context: context.trim() === asked.trim() ? '' : context.trim() };
 }
 
 /** About twelve lines of a card's body before the rest folds behind Show All. */
@@ -267,14 +290,16 @@ export function InboxCard({
   const taskOfCard = useTaskOfCard(item);
   // OpenTaskLink draws nothing for a task no chat made; asked here too, so the bar knows it has nothing there.
   const fromChat = useTaskSession(taskOfCard).data?.fromChat ?? null;
-  const viewTask = useViewTaskButton(item, !framed);
   const batch = useBatchActions(item, onDismiss);
-  const kind = review ? 'MCP server' : hooks ? 'Project hooks' : KIND_LABELS[item.kind];
-  const header = (extra: ReactNode = null) => (
+  const header = (
+    extra: ReactNode = null,
+    sentence: { readonly text: string; readonly testId: string } | null = null,
+  ) => (
     <CardHeader
       item={item}
       icon={KIND_ICONS[item.kind]}
-      kind={kind}
+      source={<CardSource item={item} linked={!framed} />}
+      sentence={sentence}
       count={count}
       framed={framed}
       extra={extra}
@@ -386,6 +411,43 @@ export function InboxCard({
   const recordable =
     item.kind === InboxKind.Question && hasOptions && !(choice !== null && isParkChoice(choice));
 
+  // A card's own rows or listing take the body's place, so it has none to fold.
+  const replacesBody = principleRows !== null || review !== null || hooks !== null;
+  const lane = laneQuestionOf(item);
+  // What an answer approves, or says in words nothing else does, stays above the answers: a permission's command or
+  // paths, a run's skipped calls, and the body of any card with answers and no brief, which has no other words for
+  // what they do. A lane's question is never cut either; the context after it folds.
+  const wholeAbove =
+    !replacesBody &&
+    lane === null &&
+    (item.kind === InboxKind.Permission ||
+      item.detail?.[WHOLE_BODY_DETAIL] === true ||
+      (hasOptions && brief === null));
+  // A permission card's "Why" is what the agent says and stays above; 10db's line on what allowing means repeats
+  // its answer's own line, so it folds under Details. A command outside the sandbox keeps both beside it.
+  const splitReasons =
+    item.kind === InboxKind.Permission &&
+    hasReasonRows(item) &&
+    item.detail?.[UNSANDBOXED_DETAIL] !== true;
+  const guardrailDiff =
+    item.kind === InboxKind.Flag && item.detail?.[GUARDRAIL_DIFF_DETAIL] !== undefined;
+  const bodyAbove = wholeAbove || (!replacesBody && lane !== null);
+  const bodyInDetails = !replacesBody && !bodyAbove && item.body !== '';
+  // Where the body is already in full above (or is an MCP listing), its first sentence adds nothing.
+  const sentenceText = (bodyAbove || review !== null) && brief === null ? null : cardSentence(item);
+  const laneContext = lane === null || lane.context === '' ? null : { ...item, body: lane.context };
+  // What allowing a permission or running a hook reaches is said only in why the card is yours, so it is read
+  // before answering.
+  const yoursAbove =
+    brief !== null && (item.kind === InboxKind.Permission || hooks !== null) ? brief.yours : null;
+  const sentence =
+    sentenceText === null || repeatsTitle(sentenceText, item.title)
+      ? null
+      : { text: sentenceText, testId: brief === null ? 'card-sentence' : 'brief-happened' };
+  // A brief's sentence the title already says shows nowhere above, so Details opens with it.
+  const hiddenHappened =
+    brief !== null && sentenceText !== null && sentence === null ? brief.happened : null;
+
   return (
     <CardSurface framed={framed} selected>
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
@@ -398,80 +460,28 @@ export function InboxCard({
             ) : null}
             {session === null ? null : <SessionBadge chat={session} />}
           </>,
+          sentence,
         )}
-        {brief === null ? null : <CardBriefBlock item={item} />}
         {principleRows !== null ? (
           <AgentOsRows rows={principleRows} />
         ) : review ? (
           <McpApprovalDetails review={review} body={item.body} />
         ) : hooks ? (
           <HookApprovalDetails item={item} review={hooks} />
-        ) : brief === null || item.body === '' || item.kind === InboxKind.Permission ? (
-          // A permission card's body is the command or the paths being allowed, so it is never behind a click.
+        ) : splitReasons ? (
+          <CardReasonRows item={item} part="why" />
+        ) : wholeAbove ? (
           <CardBody item={item} />
-        ) : (
-          // With a brief the words above are the card; what 10db found, and what an agent said, fold under Details.
-          <Accordion variant="contained" chevronPosition="left">
-            <Accordion.Item value="details">
-              <Accordion.Control>Details</Accordion.Control>
-              <Accordion.Panel>
-                <CardBody item={item} />
-              </Accordion.Panel>
-            </Accordion.Item>
-          </Accordion>
-        )}
-        {context}
-        {rejection ? <ReviewRejection review={rejection} /> : null}
-        {needsAccountModels(item) ? (
-          // The account's drawer has no route of its own, so this opens the section that lists its accounts.
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/settings/$section"
-                params={{ section: SettingsSectionKey.Accounts }}
-              />
-            )}
-          >
-            Open Accounts in Settings
-          </Anchor>
-        ) : null}
-        {integrationsFocusOf(item) === null ? null : (
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/settings/$section"
-                params={{ section: SettingsSectionKey.Integrations }}
-                search={{ focus: integrationsFocusOf(item) ?? undefined }}
-              />
-            )}
-          >
-            Open Integrations
-          </Anchor>
-        )}
-        {opens === null || report !== null ? null : <CardOpensLink opens={opens} />}
-        {report?.counts === undefined ? null : (
-          <Text size="sm" c="dimmed">
-            {report.counts}
+        ) : lane !== null ? (
+          <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            <CodeSpans text={lane.question} />
           </Text>
-        )}
-        <RouteLineRow item={item} people={people} mode={mode} />
-        <SentNotice item={item} />
-        {mode === StakeholderMode.Copy ? (
-          <ComposedMessage item={item} recipients={copyPeople(item, people)} />
         ) : null}
-        {answeringMyself && item.send !== null ? (
-          <SendInsteadLink
-            names={joinNames(item.send.people.filter((p) => p.recipient).map((p) => p.name))}
-            onClick={() => {
-              onAnswerMyself(false);
-            }}
-          />
+        {yoursAbove === null ? null : <YoursLine item={item} yours={yoursAbove} />}
+        {guardrailDiff && !wholeAbove && !replacesBody ? (
+          <GuardrailDiffBlock detail={item.detail} />
         ) : null}
-        <StepLogLink item={item} />
+        {rejection ? <ReviewRejection review={rejection} /> : null}
         {hasOptions ? (
           <Radio.Group value={choice} onChange={onChoose} aria-label="Answer">
             <Stack gap="xs">
@@ -528,11 +538,76 @@ export function InboxCard({
           />
         )}
         {recordable ? <RecordDecision item={item} value={recording} onChange={onRecord} /> : null}
+        {needsAccountModels(item) ? (
+          // The account's drawer has no route of its own, so this opens the section that lists its accounts.
+          <Anchor
+            size="sm"
+            renderRoot={(props) => (
+              <Link
+                {...props}
+                to="/settings/$section"
+                params={{ section: SettingsSectionKey.Accounts }}
+              />
+            )}
+          >
+            Open Accounts in Settings
+          </Anchor>
+        ) : null}
+        {integrationsFocusOf(item) === null ? null : (
+          <Anchor
+            size="sm"
+            renderRoot={(props) => (
+              <Link
+                {...props}
+                to="/settings/$section"
+                params={{ section: SettingsSectionKey.Integrations }}
+                search={{ focus: integrationsFocusOf(item) ?? undefined }}
+              />
+            )}
+          >
+            Open Integrations
+          </Anchor>
+        )}
+        {opens === null || report !== null ? null : <CardOpensLink opens={opens} />}
+        {report?.counts === undefined ? null : (
+          <Text size="sm" c="dimmed">
+            {report.counts}
+          </Text>
+        )}
+        <StepLogLink item={item} />
+        <RouteLineRow item={item} people={people} mode={mode} />
+        <SentNotice item={item} />
+        {mode === StakeholderMode.Copy ? (
+          <ComposedMessage item={item} recipients={copyPeople(item, people)} />
+        ) : null}
+        {answeringMyself && item.send !== null ? (
+          <SendInsteadLink
+            names={joinNames(item.send.people.filter((p) => p.recipient).map((p) => p.name))}
+            onClick={() => {
+              onAnswerMyself(false);
+            }}
+          />
+        ) : null}
+        <CardDetails
+          item={item}
+          happened={hiddenHappened}
+          yoursAbove={yoursAbove !== null}
+          more={
+            bodyInDetails ||
+            laneContext !== null ||
+            context !== null ||
+            (splitReasons && hasConsequence(item))
+          }
+        >
+          {splitReasons ? <CardReasonRows item={item} part="consequence" /> : null}
+          {bodyInDetails ? <CardBody item={item} withDiff={false} /> : null}
+          {laneContext === null ? null : <CardBody item={laneContext} />}
+          {context}
+        </CardDetails>
       </Stack>
       <CardActions
         framed={framed}
         start={[
-          viewTask,
           session === null ? null : <OpenSessionLink chat={session} />,
           taskOfCard === null || fromChat === null ? null : (
             <OpenTaskLink taskId={taskOfCard} projectId={item.projectId} asButton />

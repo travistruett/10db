@@ -13,3 +13,11 @@
   gap: 6px;
   min-width: 0;
 }
+
+/* The title may wrap to two lines, so the mark and the age sit at its first line. */
+.titleLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
