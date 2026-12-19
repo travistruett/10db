@@ -211,7 +211,7 @@ export interface AgentSessionCore {
    * judged like the builder's own servers'. Other agents and accounts ignore it.
    */
   readonly claudeConnectors?: boolean;
-  /** The connectors, by the name Claude Code reports, off for the project in Settings › Trust or Claude Code: never taken. */
+  /** The connectors, by the name Claude Code reports, off for the project in Settings › MCP Servers or Claude Code: never taken. */
   readonly claudeConnectorsOff?: readonly string[];
   /**
    * Keeps the connectors in a repo whose `.claude/settings.json` turns them off: set only by a job of 10db's

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AccountId } from './ids';
 import { McpConfigEntry, McpTransport } from './system';
 
-// The builder's own MCP servers (Settings › Trust): read from `~/.claude.json`, `~/.codex/config.toml` and
+// The builder's own MCP servers (Settings › MCP Servers): read from `~/.claude.json`, `~/.codex/config.toml` and
 // the builder's installed plugins, and run as Claude Code runs them once approved.
 
 /** Where one of the builder's servers is declared. */
@@ -43,7 +43,7 @@ export function yourMcpServerKey(
   return YourMcpServerKey.parse(`${at}:${encodeURIComponent(name)}`);
 }
 
-/** One of the builder's servers as Settings › Trust shows it. No secret value is in it. */
+/** One of the builder's servers as Settings › MCP Servers shows it. No secret value is in it. */
 export const YourMcpServerDto = z.strictObject({
   key: YourMcpServerKey,
   name: z.string(),

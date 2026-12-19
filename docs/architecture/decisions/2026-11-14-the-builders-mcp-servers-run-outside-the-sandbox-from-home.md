@@ -1,6 +1,7 @@
 # The builder's MCP servers run outside the sandbox, from home, approved once
 
 - **Date:** 2026-11-14
+- **Amended by:** `decisions/2026-12-19-mcp-servers-have-their-own-page.md`, where the builder approves each server on MCP Servers rather than Trust
 
 ## Decision
 

@@ -42,6 +42,7 @@ const ELEMENTS: Readonly<
   ItemSwitches: { kind: 'card', label: 'title', description: 'description' },
   CardGroup: { kind: 'card', label: 'title', description: 'description' },
   IntegrationCard: { kind: 'integration', label: 'name', description: null },
+  ServiceBlock: { kind: 'integration', label: 'name', description: null },
 };
 
 /** A file's top-level `const NAME = 'text'` declarations, which a prop may name instead of spelling out. */

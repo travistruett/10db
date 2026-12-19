@@ -80,7 +80,7 @@ function launchRefusal(
 }
 
 /**
- * The builder's servers as Settings › Trust lists them: each with its state, its switch and the values an
+ * The builder's servers as Settings › MCP Servers lists them: each with its state, its switch and the values an
  * approval covers, and no secret. A server that can't run today is left out with its reason, so Approve is
  * never offered for it.
  */
