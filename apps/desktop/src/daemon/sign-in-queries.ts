@@ -6,10 +6,12 @@ import {
   FigmaSignInsDto,
   FigmaVia,
   LinearSignInsDto,
+  LinearVia,
   ProjectIntegrationsDto,
   ProjectSlackSharingDto,
   SlackChannelsDto,
   type LinearReporterSettings,
+  type LinearSignInRowDto,
   type ProjectId,
   type ProjectIntegrationsInput,
   type ProjectSlackSharingInput,
@@ -177,6 +179,17 @@ export function useLinearSignIns() {
     // Finishing a sign-in in Claude Code happens outside the app: reading again on return shows it.
     refetchOnWindowFocus: 'always',
   });
+}
+
+/**
+ * Whether an account has to connect Linear: it definitely has none, or its server isn't signed in. An account
+ * whose connectors were not read may have Linear, so it is not asked to.
+ */
+export function linearNeedsConnect(row: LinearSignInRowDto): boolean {
+  return (
+    (row.via === LinearVia.None && !row.unchecked) ||
+    (row.via === LinearVia.Server && row.signedIn === false)
+  );
 }
 
 /** Connect: adds, approves and signs in a service's server for a project's account. */

@@ -2,13 +2,19 @@ export { createLinearImport, type LinearImport } from './import';
 export { subscribeLinearEvents } from './reporter-events';
 export { reporterSettings } from './reporter-settings';
 export { createConventionReader, type ConventionReader } from './convention-read';
+export { linearKeyServer } from './key-server';
 export { createLinearReporter, type LinearReporter } from './reporter';
 export { createLinearReconciler } from './reconcile';
 export { reporterHooks, type ReporterLaunch, type ReporterPrepared } from './reporter-owner';
 export { reporterConversations } from './reporter-conversation';
 export { answerReporterCard } from './reporter-inbox';
 export { snapshotSection, type LinearSnapshot } from './snapshot';
-export { createLinearReadService, type LinearReadServices } from './read-service';
+export {
+  createLinearReadService,
+  type LinearKeyUse,
+  type LinearProjectKeys,
+  type LinearReadServices,
+} from './read-service';
 export { linearLinkOf, tasksWithoutLinearLink } from './task-link';
 export {
   createLinearStartGate,

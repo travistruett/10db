@@ -614,13 +614,19 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
   await reloadedProject.getByRole('button', { name: 'Done (1)' }).click();
   await expect(reloadedProject.getByRole('checkbox', { name: DEVICE_STEP })).toBeChecked();
 
-  // Settings › Linear: the docs are read for a status convention on the first visit. The e2e repository's docs
-  // name no Linear convention, so the card says so; the builder fills in a row, saves, and it stays after a reload.
+  // Settings › Linear: one switch reads and updates issues, and a key is one button away. A status row shows
+  // 10db's default until the builder types one, which stays after a reload.
   await page.goto('/settings/linear');
-  await expect(page.getByText('Direct Linear Reads', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add Key', exact: true })).toBeDisabled();
-  await expect(page.getByLabel('Linear Read key')).toBeVisible();
-  await expect(page.getByText(/couldn't read a convention from the docs/u)).toBeVisible();
+  const useLinear = page.getByRole('switch', { name: 'Use Linear', exact: true });
+  await expect(useLinear).toBeChecked();
+  await page.getByRole('button', { name: 'Use an API Key', exact: true }).click();
+  await expect(page.getByLabel('Linear API Key')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'When it lands Status' })).toHaveAttribute(
+    'placeholder',
+    'In Review',
+  );
   await page.getByRole('textbox', { name: 'When it lands Status' }).fill('In Review');
   await page.getByRole('textbox', { name: 'When it lands Label' }).fill('Ready for Release');
   await expect(page.getByText('Unsaved changes')).toBeVisible();
@@ -646,6 +652,10 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
   // A switch with no visible label has its track over the input: click the label that holds both, as a person does.
   await reportSwitch.locator('xpath=..').click();
   await expect(reportSwitch).not.toBeChecked();
+  // Off there is off here, with nothing left to set.
+  await page.goto('/settings/linear');
+  await expect(useLinear).not.toBeChecked();
+  await expect(page.getByRole('table', { name: 'Issue Status' })).toHaveCount(0);
 
   // Settings › Watchpoints: All Projects holds your list; a project page follows it, sets one here or turns it off
   // here, and never writes your list.

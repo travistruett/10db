@@ -51,7 +51,13 @@ import {
 } from '../sessions';
 import type { TakeoverServers } from '../takeover';
 import { privateHostProblem, type ShapePrepareInput, type ShapePrepared } from '../shape';
-import { isLinearServer, type ReporterPrepared } from '../linear';
+import {
+  isLinearServer,
+  linearKeyServer,
+  type LinearKeyUse,
+  type LinearProjectKeys,
+  type ReporterPrepared,
+} from '../linear';
 
 /**
  * What a session that needs the sandbox is called when it can't have one: the harness's label, except Codex,
@@ -753,7 +759,11 @@ export function createFullAccessPreparer(
  * sandbox a Claude session has no built-in tool to need one, and a Codex session is refused.
  */
 export function createReporterPreparer(
-  deps: Omit<SessionReadDeps, 'laneSandbox'> & { readonly laneSandbox: LaneSandbox | null },
+  deps: Omit<SessionReadDeps, 'laneSandbox'> & {
+    readonly laneSandbox: LaneSandbox | null;
+    /** A project's saved Linear key, which is its only Linear in the session while it has one. */
+    readonly linearKeys: LinearProjectKeys;
+  },
 ): (input: {
   readonly projectId: ProjectId;
   readonly harness: Provider;
@@ -769,9 +779,17 @@ export function createReporterPreparer(
         .filter(([, remote]) => isLinearServer(remote.url))
         .map(([name]) => name),
     );
-    const yourMcpServers = Object.fromEntries(
-      Object.entries(yourServers(undefined)).filter(([name]) => linear.has(name)),
-    );
+    // A project with a key has no other Linear: none of the account's servers and no claude.ai connector.
+    // Unusable, the key throws, and the account's sign-in does not stand in.
+    const key: LinearKeyUse | null = deps.linearKeys.keyed(project.id)
+      ? await deps.linearKeys.useKey(project.id)
+      : null;
+    const yourMcpServers =
+      key === null
+        ? Object.fromEntries(
+            Object.entries(yourServers(undefined)).filter(([name]) => linear.has(name)),
+          )
+        : linearKeyServer(key.apiKey);
     let session: LaneSession | null = null;
     if (deps.laneSandbox !== null)
       session = await deps.laneSandbox.forSession({
@@ -795,6 +813,7 @@ export function createReporterPreparer(
     return {
       sandbox: sandboxed?.spec ?? null,
       yourMcpServers,
+      keyCurrent: key === null ? null : () => key.current(),
       claudeConnectorsOff: yours.connectorsOff,
       credentialsExpireAt: null,
       track: (pid) => {

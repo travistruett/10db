@@ -18,14 +18,21 @@ export function createLinearImport(deps: {
   readonly chat: Pick<ChatService, 'create' | 'send' | 'open'>;
   /** How each account reaches Linear in a project. */
   readonly signIns: LinearSignInReads;
+  /** Whether the project has a saved Linear key. */
+  readonly keyed: (projectId: ProjectId) => boolean;
 }): LinearImport {
   const refuseSignedOut = async (projectId: ProjectId): Promise<void> => {
     const accountId = getProject(deps.state.db, projectId).accountId;
-    const row = (await deps.signIns.list(projectId)).rows.find((r) => r.accountId === accountId);
+    // The Plan session has many tools and is never handed the project's key, so only the account's own sign-in counts.
+    const row = (await deps.signIns.list(projectId, { withoutKey: true })).rows.find(
+      (r) => r.accountId === accountId,
+    );
     if (row?.via === LinearVia.None && !row.unchecked)
       throw new ConflictError(
-        row.note ??
-          "This project's account has no Linear sign-in. Connect Linear under Settings › Integrations.",
+        deps.keyed(projectId)
+          ? "Importing needs this project's account signed in to Linear. The project's Linear key covers its linked issues and updates, not importing. Connect Linear under Settings › Integrations."
+          : (row.note ??
+              "This project's account has no Linear sign-in. Connect Linear under Settings › Integrations."),
       );
   };
 

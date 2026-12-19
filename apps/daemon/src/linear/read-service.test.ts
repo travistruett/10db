@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { createMemoryKeychain } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { KeychainError, type Keychain } from '../environment';
-import { createLinearReadService } from './read-service';
+import { createLinearReadService, LinearKeyUnusableError } from './read-service';
 
 const IDENTITY: LinearReadIdentity = {
   workspaceId: 'workspace-1',
@@ -402,5 +402,72 @@ describe('Linear read settings', () => {
       reason: 'Off: Linear is off for this project.',
     });
     expect(calls).toBe(beforeDisabledRead);
+  });
+  it('hands a project its key for a session only while it is the saved one in use, and never stores it elsewhere', async () => {
+    let identity = IDENTITY;
+    let status = 200;
+    const keys = trackedKeychain();
+    const service = createLinearReadService({
+      state,
+      keychain: keys.keychain,
+      send: () =>
+        Promise.resolve(
+          status === 200 ? identityResponse(identity) : new Response(null, { status }),
+        ),
+    });
+    expect(service.keyed(project.id)).toBe(false);
+    await service.setLinearReads(project.id, {
+      revision: 0,
+      action: 'connect',
+      apiKey: 'lin_api_secret',
+    });
+    expect(service.keyed(project.id)).toBe(true);
+    // Only the Keychain holds the key: the saved setting names an account, never the secret.
+    expect(JSON.stringify(getAppSetting(state.db, 'linear.reads'))).not.toContain('lin_api_secret');
+
+    const use = await service.useKey(project.id);
+    expect(use.apiKey).toBe('lin_api_secret');
+    expect(use.current()).toBe(true);
+    // Linear off for the project stops every use of it, and switching it back on resumes.
+    state.write((ctx) => {
+      setAppSetting(ctx, `linear-reporter.${project.id}`, { on: false, note: '' });
+    });
+    expect(use.current()).toBe(false);
+    await expect(service.useKey(project.id)).rejects.toThrow(/Off: Linear is off/u);
+    state.write((ctx) => {
+      setAppSetting(ctx, `linear-reporter.${project.id}`, { on: true, note: '' });
+    });
+    expect(use.current()).toBe(true);
+
+    // A saved key that cannot be used never falls back: each way names the key and where to replace it.
+    identity = { ...IDENTITY, viewerId: 'viewer-2' };
+    await expect(service.useKey(project.id)).rejects.toThrow(LinearKeyUnusableError);
+    await expect(service.useKey(project.id)).rejects.toThrow(
+      /different workspace or viewer. Replace it under Settings › This Project › Linear/u,
+    );
+    identity = IDENTITY;
+    status = 401;
+    await expect(service.useKey(project.id)).rejects.toThrow(/refused by Linear/u);
+    status = 200;
+    const [account] = [...keys.secrets.keys()];
+    keys.secrets.clear();
+    expect(account).toBeDefined();
+    await expect(service.useKey(project.id)).rejects.toThrow(/gone from the Keychain/u);
+    expect(service.keyed(project.id)).toBe(true);
+
+    // Disconnecting ends the use at once, and the project is back on its account's sign-in.
+    keys.secrets.set(account ?? '', 'lin_api_secret');
+    const again = await service.useKey(project.id);
+    // Another project's key is no change to this one.
+    const other = seedProject(store, { name: 'another project' });
+    await service.setLinearReads(other.id, {
+      revision: 1,
+      action: 'connect',
+      apiKey: 'lin_api_other',
+    });
+    expect(again.current()).toBe(true);
+    await service.setLinearReads(project.id, { revision: 2, action: 'disconnect' });
+    expect(again.current()).toBe(false);
+    expect(service.keyed(project.id)).toBe(false);
   });
 });

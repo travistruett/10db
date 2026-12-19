@@ -1376,6 +1376,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     keychain: judgeKeychain,
     send: outbound,
+    changed: (projectId) => {
+      lateLinearReporter?.wake(projectId);
+    },
   });
   linearReads.start();
   const decisionModels = createDecisionModelList({ fetch: outbound, clock });
@@ -4616,6 +4619,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     mcpSignIns,
     connectorNames: (account) => adapter.cachedConnectorNames?.(account),
     connectorsOff,
+    keyed: (projectId) => linearReads.keyed(projectId),
   });
   const figmaSignIns = createFigmaSignIns({
     state,
@@ -4762,6 +4766,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       signIns: linearSignIns,
       launch: createReporterLaunch({ db, launcher }),
       prepare: createReporterPreparer({
+        linearKeys: linearReads,
         state,
         inbox,
         git,
@@ -4790,7 +4795,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     reporter: linearReporter,
     log: logger.child({ component: 'linear-issue-match' }),
   });
-  const linearImport = createLinearImport({ state, chat, signIns: linearSignIns });
+  const linearImport = createLinearImport({
+    state,
+    chat,
+    signIns: linearSignIns,
+    keyed: (projectId) => linearReads.keyed(projectId),
+  });
   // The setup session of a failed proof: a hidden lane on the project's account, with no Docker.
   const onboardingRepair = createRepair({
     state,
