@@ -33,12 +33,15 @@ export function ImportFromLinearItem({
   const keyed = keyedOf(reads.data);
   const signedIn = signedInOf(signIns.data);
 
-  // The choice waits for what the project has: a click before the key state loads reads it first.
+  // The choice waits for what the project has: a click before the key state loads reads it first. A key needs no
+  // sign-in, so the sign-ins are waited for only without one.
   const go = async () => {
-    const [readsNow, signInsNow] = await Promise.all([
-      reads.data ?? reads.refetch().then((r) => r.data),
-      signIns.data ?? signIns.refetch().then((r) => r.data),
-    ]);
+    const readsNow = reads.data ?? (await reads.refetch()).data;
+    if (keyedOf(readsNow)) {
+      onOpenList();
+      return;
+    }
+    const signInsNow = signIns.data ?? (await signIns.refetch()).data;
     if (readsNow === undefined || signInsNow === undefined) {
       notifications.show({
         color: 'red',
@@ -46,8 +49,7 @@ export function ImportFromLinearItem({
       });
       return;
     }
-    if (keyedOf(readsNow)) onOpenList();
-    else if (signedInOf(signInsNow)) {
+    if (signedInOf(signInsNow)) {
       // `mutateAsync`: the menu is gone by the time the chat is made, so a callback on the mutation would never run.
       try {
         await openSession((await chat.mutateAsync()).id);

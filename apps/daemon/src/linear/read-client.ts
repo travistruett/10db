@@ -772,13 +772,14 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
               break;
             }
           } catch (error) {
-            // The budget ran out or Linear limited the rate part way: the pages read so far are the list, cut short.
+            // The time or the requests ran out, or Linear limited the rate, part way: the pages read so far are the
+            // list, cut short.
             if (
               error instanceof LinearReadError &&
-              (error.code === 'timeout' || error.code === 'quota') &&
+              (error.code === 'timeout' || error.code === 'quota' || error.code === 'requests') &&
               issues.length > 0
             ) {
-              cutBy = error.code === 'quota' ? 'rate' : 'time';
+              cutBy = error.code === 'quota' ? 'rate' : error.code === 'timeout' ? 'time' : 'count';
               break;
             }
             throw error;
