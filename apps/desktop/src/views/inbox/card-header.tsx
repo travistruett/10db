@@ -27,7 +27,7 @@ export function CardHeader({
   readonly icon: Icon;
   /** What the card is, in words; a head with none says where the card comes from instead. */
   readonly kind?: string;
-  /** Where the card comes from, such as the task it is about, after the kind's mark, with its own leading dot. */
+  /** Where the card comes from, such as the task it is about, after the kind's mark, . */
   readonly source?: ReactNode;
   /** The one sentence under the title, and the test id it carries. */
   readonly sentence?: { readonly text: string; readonly testId: string } | null;
@@ -60,7 +60,7 @@ export function CardHeader({
           {sentence.text}
         </Text>
       )}
-      <Group gap={8} wrap="wrap" className={classes['meta']}>
+      <Group gap={8} wrap="nowrap" className={classes['meta']}>
         <span className={classes['kind']}>
           <KindIcon size={14} stroke={1.75} className={classes['icon']} aria-hidden />
           {kind}
@@ -75,7 +75,9 @@ export function CardHeader({
           </>
         ) : null}
         <span className={classes['dot']} aria-hidden />
-        <span title={absoluteTime(item.createdAt)}>{fromNow(item.createdAt)}</span>
+        <span title={absoluteTime(item.createdAt)} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+          {fromNow(item.createdAt)}
+        </span>
         {owns === null ? null : (
           <>
             <span className={classes['dot']} aria-hidden />

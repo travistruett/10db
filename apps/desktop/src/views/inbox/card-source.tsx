@@ -5,9 +5,10 @@ import classes from './card-header.module.css';
 import { useViewTask } from './view-task';
 
 /**
- * Where a card comes from: "From <task title>" for a card a run raised. It is a link opening the task's drawer
- * over the Inbox (View Task's path) where the card is in the Inbox's content, text where it stands alone, and
- * nothing for a card no run raised or whose task can't be read.
+ * Where a card comes from: a dim "From" and the task's title in the text colour, for a card a run raised. The
+ * title is a link opening the task's drawer over the Inbox (View Task's path) where the card is in the Inbox's
+ * content, and text where it stands alone. It truncates so the line stays one line, and draws nothing for a
+ * card no run raised or whose task can't be read.
  */
 export function CardSource({
   item,
@@ -22,43 +23,31 @@ export function CardSource({
   const viewTask = useViewTask();
   if (item.targets.length === 0) return null;
   if (taskId === null && !run.isPending) return null;
-  const title = task.data?.title;
-  const words = title === undefined ? 'From the task' : `From ${title}`;
-  const dot = <span className={classes['dot']} aria-hidden />;
-  if (!linked || taskId === null)
-    return (
-      <>
-        {dot}
-        <Text span inherit style={{ minWidth: 0 }} lineClamp={1}>
-          {words}
-        </Text>
-      </>
-    );
+  const title = task.data?.title ?? 'the task';
   return (
-    <>
-      {dot}
-      <Anchor
-        component="button"
-        type="button"
-        inherit
-        c="dimmed"
-        underline="hover"
-        data-testid="card-source"
-        title={words}
-        style={{
-          minWidth: 0,
-          maxWidth: '24em',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-          textAlign: 'left',
-        }}
-        onClick={() => {
-          viewTask(taskId);
-        }}
-      >
-        {words}
-      </Anchor>
-    </>
+    <span className={classes['source']}>
+      <span>From</span>
+      {linked && taskId !== null ? (
+        <Anchor
+          component="button"
+          type="button"
+          inherit
+          c="var(--mantine-color-text)"
+          underline="hover"
+          data-testid="card-source"
+          title={title}
+          className={classes['sourceTitle']}
+          onClick={() => {
+            viewTask(taskId);
+          }}
+        >
+          {title}
+        </Anchor>
+      ) : (
+        <Text span inherit c="var(--mantine-color-text)" className={classes['sourceTitle']}>
+          {title}
+        </Text>
+      )}
+    </span>
   );
 }

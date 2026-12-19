@@ -28,7 +28,7 @@ import { TaskAttachments } from '../board/task-attachments';
 import { agentOsRows, AgentOsRows } from './agent-os-rows';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
-import { CardReasonRows, hasReasonRows } from './card-reason';
+import { CardReasonRows, hasConsequence, hasReasonRows } from './card-reason';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
 import { SkippedCallsFold, skippedCallsOf } from './skipped-calls-fold';
@@ -414,6 +414,12 @@ export function InboxCard({
   // approves, so they stay above the answers; so does a lane's question, which is never cut.
   const wholeAbove =
     item.kind === InboxKind.Permission || item.detail?.[WHOLE_BODY_DETAIL] === true;
+  // A permission card's "Why" is what the agent says and stays above; 10db's line on what allowing means repeats
+  // its answer's own line, so it folds under Details. A command outside the sandbox keeps both beside it.
+  const splitReasons =
+    item.kind === InboxKind.Permission &&
+    hasReasonRows(item) &&
+    item.detail?.[UNSANDBOXED_DETAIL] !== true;
   const lane = laneQuestionOf(item);
   const guardrailDiff =
     item.kind === InboxKind.Flag && item.detail?.[GUARDRAIL_DIFF_DETAIL] !== undefined;
@@ -449,6 +455,8 @@ export function InboxCard({
           <McpApprovalDetails review={review} body={item.body} />
         ) : hooks ? (
           <HookApprovalDetails item={item} review={hooks} />
+        ) : splitReasons ? (
+          <CardReasonRows item={item} part="why" />
         ) : wholeAbove ? (
           <CardBody item={item} />
         ) : lane !== null ? (
@@ -566,7 +574,16 @@ export function InboxCard({
             }}
           />
         ) : null}
-        <CardDetails item={item} more={bodyInDetails || laneContext !== null || context !== null}>
+        <CardDetails
+          item={item}
+          more={
+            bodyInDetails ||
+            laneContext !== null ||
+            context !== null ||
+            (splitReasons && hasConsequence(item))
+          }
+        >
+          {splitReasons ? <CardReasonRows item={item} part="consequence" /> : null}
           {bodyInDetails ? <CardBody item={item} withDiff={false} /> : null}
           {laneContext === null ? null : <CardBody item={laneContext} />}
           {context}

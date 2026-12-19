@@ -40,3 +40,19 @@
   opacity: 0.6;
   flex-shrink: 0;
 }
+
+/* A dim "From" and the task's title, which shrinks and cuts so the line stays one line. */
+.source {
+  display: inline-flex;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.sourceTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}

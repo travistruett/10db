@@ -8,7 +8,7 @@ import {
   type InboxItemDto,
 } from '@10db/contracts';
 import { assumedQuestionsTitle } from './assumed-questions-row';
-import { cardSentence } from './card-sentence';
+import { cardSentence, repeatsTitle } from './card-sentence';
 import { useFeedbackSentence } from './feedback-page';
 import { Badge, Button, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -155,6 +155,12 @@ function UrgencyMark({ urgency }: { readonly urgency: Urgency }) {
   );
 }
 
+/** A row's one sentence, none when the title already says it. */
+function rowSentence(item: InboxItemDto): string {
+  const sentence = cardSentence(item);
+  return sentence === null || repeatsTitle(sentence, item.title) ? '' : sentence;
+}
+
 /** What a chat's card says in place of its body: the session that raised it. */
 function SessionLine({ item }: { readonly item: InboxItemDto }) {
   const session = useSessionOfCard(item);
@@ -162,7 +168,7 @@ function SessionLine({ item }: { readonly item: InboxItemDto }) {
   if (session === null)
     return (
       <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
-        {sentence ?? cardSentence(item) ?? ''}
+        {sentence ?? rowSentence(item)}
       </Text>
     );
   return <SessionBadge chat={session} />;

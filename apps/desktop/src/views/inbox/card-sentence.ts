@@ -3,14 +3,6 @@ import { briefOf, type InboxItemDto } from '@10db/contracts';
 /** The longest sentence a card or its row shows; a longer one is cut at a word. */
 const SENTENCE_MAX = 160;
 
-/** What a card says in one sentence is compared without case, spacing or closing marks. */
-function plain(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[\s.!?:"'`]+/g, ' ')
-    .trim();
-}
-
 /** The first sentence of a card's body: its first line up to the first full stop, cut at a word when long. */
 function firstSentenceOf(body: string): string | null {
   const line = body
@@ -32,9 +24,22 @@ export function cardSentence(item: Pick<InboxItemDto, 'body' | 'detail'>): strin
   return briefOf(item)?.happened ?? firstSentenceOf(item.body);
 }
 
-/** Whether the sentence only says the title again, which leaves it out of the card. */
+/** The words of four letters or more, case-folded, with a path or a dotted name as one word. */
+function wordsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/\s+/)
+    .map((token) => token.replace(/^[^\p{L}\p{N}/.~]+|[^\p{L}\p{N}/]+$/gu, ''))
+    .filter((word) => word.length >= 4);
+}
+
+/** The share of a sentence's words that the title already holds, at or past which it is a repeat. */
+const REPEAT_SHARE = 0.6;
+
+/** Whether most of the sentence's words are already in the title, which leaves it out of the card and the row. */
 export function repeatsTitle(sentence: string, title: string): boolean {
-  const a = plain(sentence);
-  const b = plain(title);
-  return a === b || (b !== '' && a.startsWith(b)) || (a !== '' && b.startsWith(a));
+  const words = wordsOf(sentence);
+  if (words.length === 0) return false;
+  const known = new Set(wordsOf(title));
+  return words.filter((word) => known.has(word)).length / words.length >= REPEAT_SHARE;
 }

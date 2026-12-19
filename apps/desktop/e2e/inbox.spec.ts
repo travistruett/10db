@@ -329,8 +329,9 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   const unprovenRow = rowsOf(page).filter({ hasText: unproven });
   await unprovenRow.click();
   await expect(page.getByTestId('card-owns')).toContainText('Out of Moves');
-  // The card says what it is in one sentence and the answers follow at once; what 10db did folds away.
-  await expect(page.getByTestId('brief-happened')).toBeVisible();
+  // A sentence that only repeats the title is left out, so the answers follow at once; what 10db did folds away.
+  await expect(page.getByTestId('brief-happened')).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: /Keep Trying/ })).toBeVisible();
   await expect(page.getByTestId('brief-did')).toBeHidden();
   await page.getByRole('button', { name: 'Details' }).click();
   await expect(page.getByTestId('brief-did')).toBeVisible();
