@@ -783,14 +783,14 @@ test('a run that stalled again asks to restart it, restart it with a note or can
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
-  const row = rowsOf(page)
-    .filter({ hasText: 'A task stalled again after a restart' })
-    .filter({ hasText: title });
+  const row = rowsOf(page).filter({ hasText: 'A task stalled again after a restart' });
   await row.click();
   // The card opens with its brief; what 10db found folds under Details.
   await page.getByRole('button', { name: 'Details' }).click();
   // The card body is one block of paragraphs, so each line is a substring of it, not an element of its own.
-  await expect(page.getByText('even after 10db restarted it once.')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Details' }).getByText('even after 10db restarted it once.'),
+  ).toBeVisible();
   await expect(
     page.getByText('This looks like a 10db defect; the report could not be filed here.'),
   ).toBeVisible();
