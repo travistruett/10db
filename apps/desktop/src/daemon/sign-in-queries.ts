@@ -93,15 +93,16 @@ export function useSlackChannels(projectId: ProjectId, enabled: boolean) {
   });
 }
 
-/** From Linear: a Plan session that imports issues through the project's account. */
+/** From Linear: a Plan session that imports issues, through the project's account, or over the issues named. */
 export function useImportFromLinear(projectId: ProjectId) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () =>
+    mutationFn: async (issueIds?: readonly string[]) =>
       readJson(
         await client.projects[':projectId'].integrations.linear.import.$post({
           param: { projectId },
+          json: issueIds === undefined ? {} : { issueIds: [...issueIds] },
         }),
         ChatDto,
       ),

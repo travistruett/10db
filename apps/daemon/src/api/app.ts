@@ -100,7 +100,6 @@ import {
   SlackTokenInput,
   LinearLinkRequest,
   LinearReporterSettings,
-  InvalidError,
   LinearImportRequest,
   LinearImportUndoRequest,
   LinearPlanImportRequest,
@@ -3034,22 +3033,18 @@ export function createApp(deps: ApiDeps) {
         ),
     );
   const app = front
-    .post('/projects/:projectId/integrations/linear/import', async (c) => {
+    .post(
+      '/projects/:projectId/integrations/linear/import',
       // The body is optional: none opens the chat that asks which issues, ids open a Plan over them.
-      const text = await c.req.text();
-      let raw: unknown = {};
-      if (text.trim() !== '') {
-        try {
-          raw = JSON.parse(text);
-        } catch {
-          throw new InvalidError('The request body is not valid JSON');
-        }
-      }
-      const { issueIds } = LinearPlanImportRequest.parse(raw);
-      return c.json(
-        await deps.services.importFromLinear(ProjectId.parse(c.req.param('projectId')), issueIds),
-      );
-    })
+      validator('json', (value): LinearPlanImportRequest => LinearPlanImportRequest.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.importFromLinear(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json').issueIds,
+          ),
+        ),
+    )
     .get('/projects/:projectId/linear/issues', async (c) =>
       c.json(await deps.services.listLinearIssues(ProjectId.parse(c.req.param('projectId')))),
     )
