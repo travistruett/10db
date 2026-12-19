@@ -18,7 +18,7 @@ const FIGMA_HOST = 'mcp.figma.com';
 
 /** What the card says about an account, in plain words. */
 const NOT_SIGNED_IN_CLAUDE = 'Not signed in: run /mcp in Claude Code';
-const NOT_SIGNED_IN_CODEX = 'Not signed in: Settings › Trust';
+const NOT_SIGNED_IN_CODEX = 'Not signed in: Settings › MCP Servers';
 // 10db holds no sign-in status for a Claude account, so these say the way in, not that it is signed in.
 const VIA_PLUGIN = "Through Claude Code's Figma plugin; sign in there with /mcp";
 const VIA_SERVER = 'Through your Figma server in Claude Code; sign in there with /mcp';

@@ -39,15 +39,15 @@
   is recorded by name only in `unused`, never by value: a lane could read a secret handed to Codex. The DTO's
   `codexUnused` is what Settings names as unused by Codex: those names, or a Claude entry's
   `authServerMetadataUrl` and `xaa`, which Codex has no key for outside its enterprise `ema_auth`.
-- A plugin's server has two names. 10db's, `plugin_<plugin>_<server>` (`yourMcpName`), is what Trust, Codex and
+- A plugin's server has two names. 10db's, `plugin_<plugin>_<server>` (`yourMcpName`), is what MCP Servers, Codex and
   tool names use. A Claude session registers it as Claude Code does, `plugin:<plugin>:<server>`
   (`claudePluginServerName`, carried as `claudeName`), because Claude Code files an MCP sign-in under
   `<registered name>|<sha256 of type, url and headers>`: under any other name the builder's own sign-in is not
   found and the server reads `needs-auth`. Its tools are `mcp__plugin_<plugin>_<server>__*` either way.
-- A project can switch one builder item off in Settings › Trust (`TrustSwitches.skills`, `plugins`, `mcpServers`,
-  `connectors`, keyed by skill folder name, plugin id, server key and the connector name Claude reports); every
-  item is on unless switched off. A switched-off item is left out with `SWITCHED_OFF_REASON`, and `leftOutNote`
-  folds those into the one line `- turned off in Settings › Trust: a, b`. An item off in its own source (a
+- A project can switch one builder item off in Settings › Trust (skills, plugins) or Settings › MCP Servers (servers,
+  connectors; `TrustSwitches.skills`, `plugins`, `mcpServers`, `connectors`, keyed by skill folder name, plugin id, server key and the connector name Claude reports); every
+  item is on unless switched off. A switched-off item is left out with `SWITCHED_OFF_REASON` (a server: `MCP_SWITCHED_OFF_REASON`), and `leftOutNote`
+  folds each kind into one line, `- turned off in Settings › Trust: a, b`. An item off in its own source (a
   plugin disabled in Claude Code) still drops without a line.
 - `findBuilderSkills` keeps a switched-off skill's name taken: a later folder of the same name, or one that folds
   to it, is left out as switched off too, so turning `~/.claude/skills/x` off never loads `~/.agents/skills/x`.
@@ -68,7 +68,7 @@
   `sessions/claude-session.ts` names the turned-off ones the account has in its note. Codex and Bedrock or API
   key accounts have no connectors; the switch is stored and does nothing there. `connectorsOff` also holds the
   names Claude Code has off for the project's checkout (`projects.<path>.disabledMcpServers` in
-  `~/.claude.json`); a Trust switch wins over that list
+  `~/.claude.json`); an MCP Servers switch wins over that list
   (`docs/architecture/decisions/2026-12-10-a-connector-off-in-claude-code-stays-off.md`). A session that takes
   connectors passes `claudeConnectorsOff`.
 - A checkout whose `.claude/settings.json` sets `disableClaudeAiConnectors: true` gets no connectors, whatever

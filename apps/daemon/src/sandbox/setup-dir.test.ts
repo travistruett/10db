@@ -768,7 +768,7 @@ describe('keepSetup and createSetupDir', () => {
     const leftOut = [
       {
         what: '~/.claude/skills/s',
-        why: 'MCP servers in a definition are stripped; your own servers come from Settings › Trust',
+        why: 'MCP servers in a definition are stripped; your own servers come from Settings › MCP Servers',
       },
     ];
     // The Settings preview names it as the session does.

@@ -20,7 +20,7 @@ export function signInNeeded(label: string, harness: Provider | null): string {
 
 /** Pure: why an account whose only way to Linear is a connector switched off for the project reaches none. */
 export function connectorOffNote(label: string): string {
-  return `${label}'s claude.ai Linear connector is off for this project. Turn it on under Settings › Trust.`;
+  return `${label}'s claude.ai Linear connector is off for this project. Turn it on under Settings › MCP Servers.`;
 }
 
 /** Pure: the reason an update held for that carries. */

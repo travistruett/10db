@@ -605,7 +605,7 @@ function signedOutText(name: string, where: McpSignInWhere): string {
       // The card is on All Projects' Trust page, not a project's, even when only the project's override turns
       // the server on. An account in its own config folder has no Sign In button on the server's row: the
       // card shows the command once, below its rows.
-      return `${name} isn't signed in for this account. Settings › All Projects › Trust › Your MCP Servers shows the command that signs it in.`;
+      return `${name} isn't signed in for this account. Settings › All Projects › MCP Servers shows the command that signs it in.`;
   }
 }
 
@@ -644,7 +644,7 @@ function connectorsNote(
     ),
     ...(turnedOff.length > 0
       ? [
-          `Note from 10db: claude.ai connectors turned off in Settings › Trust or Claude Code: ${turnedOff.join(', ')}. They are not in this session; don't look for their tools.`,
+          `Note from 10db: claude.ai connectors turned off in Settings › MCP Servers or Claude Code: ${turnedOff.join(', ')}. They are not in this session; don't look for their tools.`,
         ]
       : []),
   ].join('\n');

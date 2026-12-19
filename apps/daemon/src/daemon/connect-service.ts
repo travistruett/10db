@@ -147,7 +147,7 @@ export function createServiceConnector(deps: {
   readonly state: StateStore;
   /** The builder's servers and the Your MCP servers switch, as the project's sessions would read them now. */
   readonly mcp: (projectId: ProjectId) => ProjectMcpServers;
-  /** Settings › Trust's Approve. */
+  /** Settings › MCP Servers' Approve. */
   readonly approve: (input: ApproveYourMcpServer) => Promise<unknown>;
   readonly mcpSignIns: Pick<McpSignIns, 'list' | 'start'>;
   readonly bus: Pick<EventBus, 'subscribe'>;
@@ -264,19 +264,19 @@ export function createServiceConnector(deps: {
       const now = deps.mcp(projectId);
       if (!now.on)
         throw new ConflictError(
-          `Your MCP Servers is off for this project, so its sessions won't load ${label}. Turn it on under Settings › Trust.`,
+          `Your MCP Servers is off for this project, so its sessions won't load ${label}. Turn it on under Settings › MCP Servers.`,
         );
       // The server sessions load under its name: ours, or another source's of the same name.
       const winnerKey = now.loaded[server.name];
       if (winnerKey === undefined)
         throw new ConflictError(
-          `The ${label} server is switched off, in its switch under Settings › Trust › Your MCP Servers or by enabled = false in its own config, so sessions won't load it. Turn it on there.`,
+          `The ${label} server is switched off, in its switch under Settings › MCP Servers or by enabled = false in its own config, so sessions won't load it. Turn it on there.`,
         );
       if (winnerKey !== server.key) {
         const other = now.servers.find((s) => s.key === winnerKey);
         if (other === undefined || hostOf(other.url) !== host)
           throw new ConflictError(
-            `A server named ${server.name} from ${other?.source ?? 'another source'} is loaded in its place, so sessions won't get ${label}. Rename or remove it under Settings › Trust › Your MCP Servers.`,
+            `A server named ${server.name} from ${other?.source ?? 'another source'} is loaded in its place, so sessions won't get ${label}. Rename or remove it under Settings › MCP Servers.`,
           );
         server = other;
       }
