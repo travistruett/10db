@@ -41,6 +41,7 @@ import {
 } from '../github';
 import type { GateResult } from '../verify';
 import { batchCardFields } from './batch-card';
+import { StartRefusalCause, startRefusedKey } from './start-refusal-key';
 import { maxCiFixes } from './ci-failure-action';
 import type { BlockedTask, UnmergedDependency } from './deps';
 import { gateTailLines, type GateStepFailure } from './gate-failures';
@@ -108,6 +109,8 @@ export interface Card {
 
 /** A refusal's words, before the step that raises it says how it closes (`forTasks`). */
 export type CardText = Pick<Card, 'title' | 'body' | 'foldKey' | 'detail'> & {
+  /** Why the start was refused; the card's fold key holds it, so rewording the card never stacks a second. */
+  readonly cause: StartRefusalCause;
   /** Set when time or 10db can clear the cause (a busy folder, a network read, an interrupted start). */
   readonly clearsItself?: true;
   /**
@@ -377,20 +380,34 @@ const NOT_STARTED = 'Not started';
 /** The detail of a card that tells the builder to sign in to GitHub: the desktop offers Open Integrations. */
 const OPEN_GITHUB_CARD: Record<string, Json> = { [OPEN_INTEGRATIONS_DETAIL]: 'github' };
 
-function ghCard(prefix: string, error: unknown, then: string): CardText | null {
+/** The card for gh missing or signed out, with the start refusal's cause for each; null for any other failure. */
+function ghCard(
+  prefix: string,
+  error: unknown,
+  then: string,
+): {
+  readonly text: Pick<Card, 'title' | 'body' | 'detail'>;
+  readonly cause: StartRefusalCause;
+} | null {
   if (!(error instanceof GhError)) return null;
   switch (error.kind) {
     case 'not_installed':
       return {
-        title: `${prefix}: gh is not installed`,
-        body: `Install the GitHub CLI (brew install gh). ${SIGN_IN_IN_SETTINGS} Then ${then}.`,
-        detail: OPEN_GITHUB_CARD,
+        cause: StartRefusalCause.GhNotInstalled,
+        text: {
+          title: `${prefix}: gh is not installed`,
+          body: `Install the GitHub CLI (brew install gh). ${SIGN_IN_IN_SETTINGS} Then ${then}.`,
+          detail: OPEN_GITHUB_CARD,
+        },
       };
     case 'signed_out':
       return {
-        title: `${prefix}: gh is signed out`,
-        body: `${SIGN_IN_IN_SETTINGS} Then ${then}.`,
-        detail: OPEN_GITHUB_CARD,
+        cause: StartRefusalCause.GhSignedOut,
+        text: {
+          title: `${prefix}: gh is signed out`,
+          body: `${SIGN_IN_IN_SETTINGS} Then ${then}.`,
+          detail: OPEN_GITHUB_CARD,
+        },
       };
     case 'timeout':
     case 'aborted':
@@ -413,11 +430,13 @@ function unmergedNextStep(f: UnmergedDependency): string {
 
 export const startCards = {
   lanesRunning: (project: ProjectDto, lanes: number): CardText => ({
+    cause: StartRefusalCause.LanesRunning,
     title: `${NOT_STARTED}: work is still running in ${project.name}`,
     body: `10db switches branches only when no task is running in Your folder (${project.repoPath}); tasks in separate copies don't block it. ${String(lanes)} ${lanes === 1 ? 'task is' : 'tasks are'} running in Your folder now. Let ${lanes === 1 ? 'it' : 'them'} finish, or cancel ${lanes === 1 ? 'it' : 'them'} in the Factory view, then start again.`,
     clearsItself: true,
   }),
   dirtyCheckout: (project: ProjectDto, paths: readonly string[]): CardText => ({
+    cause: StartRefusalCause.DirtyFolder,
     title: `${NOT_STARTED}: the checkout has uncommitted changes`,
     body: `10db switches your checkout to a new branch to start, so it needs nothing uncommitted. These files have changes that are in the way:\n${listPaths(paths)}\n\nCommit, stash or discard them in ${project.repoPath}, then start again.`,
   }),
@@ -425,33 +444,44 @@ export const startCards = {
     project: ProjectDto,
     filters: readonly { readonly path: string; readonly filter: string }[],
   ): CardText => ({
+    cause: StartRefusalCause.GitFilters,
     title: `${NOT_STARTED}: ${project.repoPath} uses git filters`,
     body: `10db commits and pushes files exactly as they are and never runs a filter, so it can't deliver a repository whose attributes ask for one (Git LFS is the usual one):\n${listPaths(filters.map((f) => `${f.path} (${f.filter})`))}\n\nUse local delivery for this project, or ship its changes yourself.`,
   }),
   noOrigin: (project: ProjectDto): CardText => ({
+    cause: StartRefusalCause.NoOrigin,
     title: `${NOT_STARTED}: ${project.repoPath} has no remote named origin`,
     body: 'Pull request delivery pushes to origin. Add it with git remote add origin <GitHub URL>, then start again.',
   }),
   fetchFailed: (base: string, error: unknown): CardText => ({
+    cause: StartRefusalCause.FetchFailed,
     title: `${NOT_STARTED}: git fetch origin ${base} failed`,
     body: `${detailOf(error)}\n\nCheck that ${base} exists on origin and that git reaches origin from your login shell (its credential helper or SSH agent), then start again.`,
     clearsItself: true,
   }),
   branchMissing: (branch: string): CardText => ({
+    cause: StartRefusalCause.BranchMissing,
     title: `Not started: origin has no branch named ${branch}`,
     body: `A task set to merge into ${branch} is built from it, and its pull request targets it, so ${branch} has to exist on origin first. Create it on origin (git push origin <commit>:refs/heads/${branch}), or change where the task lands, then start again.`,
     ofTheseTasks: true,
   }),
-  ghUnavailable: (error: unknown): CardText =>
-    ghCard(NOT_STARTED, error, 'start again') ?? {
-      title: `${NOT_STARTED}: gh auth status failed`,
-      body: `${detailOf(error)}\n\nRun gh auth status in a terminal to see why, then start again.`,
-    },
+  ghUnavailable: (error: unknown): CardText => {
+    const gh = ghCard(NOT_STARTED, error, 'start again');
+    return gh !== null
+      ? { ...gh.text, cause: gh.cause }
+      : {
+          cause: StartRefusalCause.GhFailed,
+          title: `${NOT_STARTED}: gh auth status failed`,
+          body: `${detailOf(error)}\n\nRun gh auth status in a terminal to see why, then start again.`,
+        };
+  },
   repoUnknown: (project: ProjectDto): CardText => ({
+    cause: StartRefusalCause.OriginNotGithub,
     title: `${NOT_STARTED}: origin in ${project.repoPath} is not a github.com repository`,
     body: 'Pull request delivery opens pull requests on github.com, for the repository origin pushes to, as 10db recorded it with the project. Point origin at github.com (https://github.com/owner/name.git or git@github.com:owner/name.git), answer the card that asks you to trust the new origin, then start again.',
   }),
   unfinishedDependencies: (blocked: readonly BlockedTask[]): CardText => ({
+    cause: StartRefusalCause.UnfinishedDependencies,
     title: 'Not started: tasks depend on unfinished work',
     body: `${blocked.map((b) => `- ${b.task.title} needs ${b.deps.map((d) => d.title).join(', ')}`).join('\n')}\n\nStart them together, or finish those tasks first.`,
     clearsItself: true,
@@ -465,36 +495,43 @@ export const startCards = {
     dep: TaskDto,
     depWhere: string,
   ): CardText => ({
+    cause: StartRefusalCause.DependencyElsewhere,
     title: 'Not started: a task depends on a task that runs somewhere else',
     body: `${task.title} runs in ${where} but needs ${dep.title}, which runs in ${depWhere}. Tasks that depend on each other must run in the same place: change where one of them runs, then start them again.`,
     ofTheseTasks: true,
   }),
   unmergedDependencies: (found: readonly UnmergedDependency[]): CardText => ({
+    cause: StartRefusalCause.UnmergedDependencies,
     title: 'Not started: tasks depend on code that is not on the base branch',
     body: `${found.map((f) => `- ${f.task.title} needs ${f.dep.title}: ${f.reason}`).join('\n')}\n\n${found.map(unmergedNextStep).join('\n')}`,
     ofTheseTasks: true,
   }),
   /** A pulled copy that could no longer be one when its turn came: nothing runs until the builder starts it. */
   leftInFolder: (reason: string): CardText => ({
+    cause: StartRefusalCause.LeftInFolder,
     title: `${NOT_STARTED}: Auto-start won't start it in Your folder`,
     body: `It can no longer be a separate copy: ${reason}\n\nStart runs it in Your folder. Or fix the cause and set it back to a separate copy.`,
     ofTheseTasks: true,
   }),
   notStarted: (error: unknown): CardText => ({
+    cause: StartRefusalCause.Error,
     title: `${NOT_STARTED}: ${detailOf(error)}`,
     body: 'Nothing was pushed. Fix the cause, then start again.',
   }),
   notJoined: (batch: BatchDto, error: unknown): CardText => ({
+    cause: StartRefusalCause.NotJoined,
     title: `Couldn't add to "${batch.title}": ${detailOf(error)}`,
     body: 'Start the task again once that work is open for more tasks, or after it ships.',
     detail: { batchId: batch.id },
   }),
   joinInterrupted: (batch: BatchDto): CardText => ({
+    cause: StartRefusalCause.JoinInterrupted,
     title: `Couldn't add to "${batch.title}": 10db stopped first`,
     body: '10db shut down before these tasks were added. Start them again.',
     detail: { batchId: batch.id },
   }),
   cutInterrupted: (batch: BatchDto): CardText => ({
+    cause: StartRefusalCause.CutInterrupted,
     title: `"${batch.title}" didn't start: 10db stopped while cutting its branch`,
     body: 'Nothing was pushed, and its tasks did not start. Start them again.',
     detail: { batchId: batch.id },
@@ -504,10 +541,12 @@ export const startCards = {
 /** What delivery tells the builder about a batch's worktree. */
 export const worktreeCards = {
   pathExists: (batch: BatchDto, path: string): CardText => ({
+    cause: StartRefusalCause.PathExists,
     title: `${NOT_STARTED}: ${path} already exists`,
     body: `10db makes the worktree for "${batch.title}" at a path nothing holds yet, and never writes into a directory it didn't make. Move or remove ${path}, then start again.`,
   }),
   seedFailed: (batch: BatchDto, error: unknown): CardText => ({
+    cause: StartRefusalCause.SeedFailed,
     title: `${NOT_STARTED}: 10db couldn't seed the worktree for "${batch.title}"`,
     body: `${detailOf(error)}\n\n10db copies the checkout's ignored directories named in the project's worktree seed (node_modules unless you changed it) into each new worktree, and one entry could not be read or written. The worktree and its branch were removed. Fix the entry's permissions, or take its directory out of the seed, then start again.`,
   }),
@@ -515,6 +554,7 @@ export const worktreeCards = {
     batch: BatchDto,
     failure: Extract<DependencyRefresh, { readonly kind: 'failed' }>,
   ): CardText => ({
+    cause: StartRefusalCause.InstallFailed,
     title: `${NOT_STARTED}: 10db couldn't install the dependencies for "${batch.title}"`,
     body: `${failure.timedOut ? 'The install timed out.' : `The install exited with ${String(failure.exitCode)}.`} Its output ended:\n\n${lastLines(failure.tail, CARD_OUTPUT_LINES)}\n\n10db runs ${INSTALL_SUMMARY} in the gate's sandbox, which reaches only the hosts the project allows: for a blocked connection (a 403 or a tunnel error), allow the package registry's host in the project's network settings. Full log: ${failure.logPath}. The worktree was removed. Fix the cause, then try again.`,
   }),
@@ -814,10 +854,10 @@ export function forTasks(
 ): Card {
   const ids = [...taskIds];
   const these = ids.length > 1 ? 'these tasks' : 'this task';
-  const { clearsItself, neverAsks, ofTheseTasks, ...text } = card;
+  const { clearsItself, neverAsks, ofTheseTasks, cause, ...text } = card;
   const refused: Card = {
     ...text,
-    foldKey: card.foldKey ?? `start-refused:${[...ids].sort().join(',')}:${card.title}`,
+    foldKey: card.foldKey ?? startRefusedKey(ids, cause),
     refresh: true,
     detail: {
       ...card.detail,
@@ -1291,7 +1331,7 @@ export const shipCards = {
     return gh
       ? {
           failure: BatchFailure.GhUnavailable,
-          card: shipCard(batch, { ...gh, detail: { ...gh.detail, ...answers(batch) } }),
+          card: shipCard(batch, { ...gh.text, detail: { ...gh.text.detail, ...answers(batch) } }),
         }
       : {
           failure: BatchFailure.Network,
