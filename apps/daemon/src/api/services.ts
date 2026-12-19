@@ -1042,7 +1042,8 @@ export interface ApiServices extends PlanRecordServices {
   /** One run with its steps. Throws NotFoundError for an unknown run. */
   readWorkstream(id: WorkstreamId): WorkstreamDto;
   cancelWorkstream(id: WorkstreamId): Promise<WorkstreamDto>;
-  retryWorkstream(id: WorkstreamId, note?: string): WorkstreamDto;
+  /** `answerer` is who asked: a retry by anyone but the builder of a failure still waiting for 10db is told in Activity. */
+  retryWorkstream(id: WorkstreamId, note?: string, answerer?: Answerer): WorkstreamDto;
   /** The diff, commits and file counts of the workstream's work in its checkout, for the builder's check. */
   workstreamChanges(id: WorkstreamId, scope?: ChangesScope): Promise<WorkstreamChangesDto>;
   /** What a task's tab reads of it: where it works and what it came from. */

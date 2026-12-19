@@ -3776,11 +3776,8 @@ export function createApp(deps: ApiDeps) {
       (c) => {
         const { note } = c.req.valid('json');
         const id = WorkstreamId.parse(c.req.param('id'));
-        return c.json(
-          note === undefined
-            ? deps.services.retryWorkstream(id)
-            : deps.services.retryWorkstream(id, note),
-        );
+        const by = answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal);
+        return c.json(deps.services.retryWorkstream(id, note, by));
       },
     )
     .get(

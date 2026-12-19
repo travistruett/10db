@@ -5,6 +5,7 @@ import {
   CARD_RELEASED_WORKSTREAMS,
   ReleasedWorkstreams,
   EventType,
+  isWaitingCard,
   HUMAN_TOUCH_DAYS,
   InboxKind,
   InboxState,
@@ -118,9 +119,32 @@ function openSpans(db: DbReader, cards: readonly CardRow[], nowMs: number): Map<
         closedAt.set(event.entityId, Date.parse(event.at));
     }
   }
+  // A card 10db held back for a while was the builder's from the moment it went to them, not from its creation.
+  const toBuilderAt = new Map<string, number>();
+  if (cards.length > 0) {
+    const triaged = db
+      .select({ entityId: schema.events.entityId, data: schema.events.data, at: schema.events.at })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.entityType, 'inbox'),
+          eq(schema.events.type, EventType.InboxTriaged),
+          inArray(
+            schema.events.entityId,
+            cards.map((c) => c.id),
+          ),
+        ),
+      )
+      .orderBy(asc(schema.events.seq))
+      .all();
+    for (const event of triaged) {
+      if (event.data['toBuilder'] === true && !toBuilderAt.has(event.entityId))
+        toBuilderAt.set(event.entityId, Date.parse(event.at));
+    }
+  }
   const out = new Map<string, Span>();
   for (const card of cards) {
-    const from = Date.parse(card.createdAt);
+    const from = Math.max(Date.parse(card.createdAt), toBuilderAt.get(card.id) ?? 0);
     const to =
       card.state === InboxState.Open
         ? nowMs
@@ -343,7 +367,8 @@ export function humanTouchDays(db: DbReader, projectId: ProjectId, now: Date): H
   const fromRecord = rows.filter(
     (c) => AnsweredFrom.safeParse(c.detail?.[CARD_ANSWERED_FROM]).success,
   );
-  const cards = rows.filter((c) => !fromRecord.includes(c));
+  // A card still waiting for 10db is not yet the builder's, so no run is waiting on them for it.
+  const cards = rows.filter((c) => !fromRecord.includes(c) && !isWaitingCard(c));
 
   const waiting = minutesInState(db, cards, WorkstreamState.WaitingHuman, windowStart, nowMs);
   // A failure card is the only card that says a failed run is waiting for someone to retry it.

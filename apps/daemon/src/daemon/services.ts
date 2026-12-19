@@ -84,6 +84,8 @@ import {
   StopRefusal,
   type AppTarget,
   type PassOpenInEditorRequest,
+  Answerer,
+  isWaitingCard,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -102,6 +104,7 @@ import {
   getPassProgress,
   getTask,
   getWorkstream,
+  getWorkstreamRow,
   holdTask,
   HoldReason,
   insertBoardColumn,
@@ -283,6 +286,8 @@ import {
   clearUnprovenSignInCard,
   createActivityActions,
   earlierMcpApproval,
+  openFailedCardFor,
+  postWaitingSettledNotice,
   prerequisiteDepths,
   readDelegation,
   requestMcpApproval,
@@ -1486,8 +1491,21 @@ export function createServices(deps: {
         void deps.precedents.settleHashes(followUp.projectId, madeRoutine);
       return followUp;
     },
-    retryWorkstream(id, note) {
+    retryWorkstream(id, note, answerer) {
+      // A failure still waiting for 10db that someone other than the builder retries closes before the builder
+      // was told, so Activity says who retried it.
+      const waiting = openFailedCardFor(db, getWorkstreamRow(db, id));
       const ws = deps.starter.retry(id, note);
+      if (
+        waiting !== undefined &&
+        isWaitingCard(waiting) &&
+        answerer !== undefined &&
+        answerer !== Answerer.Builder
+      ) {
+        deps.state.write((ctx) => {
+          postWaitingSettledNotice(ctx, waiting, { what: 'retried the run', by: answerer, note });
+        });
+      }
       deps.scheduler.requestTick();
       return ws;
     },

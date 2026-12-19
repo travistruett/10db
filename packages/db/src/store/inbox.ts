@@ -285,6 +285,8 @@ export interface OpenFlagRow {
   readonly title: string;
   readonly body: string;
   readonly optionCount: number;
+  /** `status` for a card 10db handles itself; null for a card stored before tiers. */
+  readonly tier: 'ask' | 'status' | null;
 }
 
 /** Every open flag card, oldest first, as the start sweep reads them. */
@@ -296,6 +298,7 @@ export function listOpenFlagRows(db: DbReader): OpenFlagRow[] {
       title: schema.inboxItems.title,
       body: schema.inboxItems.body,
       optionCount: sql<number>`json_array_length(${schema.inboxItems.options})`,
+      tier: schema.inboxItems.tier,
     })
     .from(schema.inboxItems)
     .where(and(eq(schema.inboxItems.kind, 'flag'), eq(schema.inboxItems.state, InboxState.Open)))

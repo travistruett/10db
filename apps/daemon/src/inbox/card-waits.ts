@@ -4,8 +4,10 @@ import {
   InboxState,
   isWaitingCard,
   type InboxItemDto,
+  type InboxItemId,
 } from '@10db/contracts';
-import { listInbox, updateInboxItem, type Json, type WriteContext } from '@10db/db';
+import { getInboxItem, listInbox, updateInboxItem, type Json, type WriteContext } from '@10db/db';
+import type { StateStore } from '../events';
 
 /** How long a failure waits for 10db and the agents to settle it before it is the builder's. */
 export const CARD_WAIT_MS = 30 * 60_000;
@@ -42,20 +44,41 @@ export function endWait(ctx: WriteContext, item: InboxItemDto): InboxItemDto {
   return updated;
 }
 
-/** Whether the wait's time has passed; a value that does not parse counts as passed, so nothing is hidden for good. */
+/**
+ * Whether the wait's time has passed. A value that does not parse, or lies further ahead than a wait lasts (the
+ * clock was wrong when it was written), counts as passed, so nothing is hidden for good.
+ */
 function isDue(waitsUntil: unknown, now: string): boolean {
   if (typeof waitsUntil !== 'string') return true;
   const at = Date.parse(waitsUntil);
-  return Number.isNaN(at) || at <= Date.parse(now);
+  return Number.isNaN(at) || at <= Date.parse(now) || at > Date.parse(now) + CARD_WAIT_MS;
 }
 
-/** Ends the wait of every open card whose time has come. Returns how many it ended. */
-export function endDueWaits(ctx: WriteContext): number {
+/**
+ * Ends the wait of every open card whose time has come, each in its own write, so a card that cannot be
+ * written never leaves the others hidden. `onError` hears each failure. Returns how many it ended.
+ */
+export function endDueWaits(
+  state: StateStore,
+  onError: (error: unknown, card: InboxItemId) => void,
+): number {
   let ended = 0;
-  for (const item of listInbox(ctx.tx, { states: [InboxState.Open] })) {
-    if (!isWaitingCard(item) || !isDue(item.detail?.[CARD_WAITS_UNTIL], ctx.now)) continue;
-    endWait(ctx, item);
-    ended += 1;
+  const due = state.write((ctx) =>
+    listInbox(ctx.tx, { states: [InboxState.Open] })
+      .filter((item) => isWaitingCard(item) && isDue(item.detail?.[CARD_WAITS_UNTIL], ctx.now))
+      .map((item) => item.id),
+  );
+  for (const id of due) {
+    try {
+      state.write((ctx) => {
+        const item = getInboxItem(ctx.tx, id);
+        // Answered or closed since it was read: nothing to announce.
+        if (item.state === InboxState.Open) endWait(ctx, item);
+      });
+      ended += 1;
+    } catch (error) {
+      onError(error, id);
+    }
   }
   return ended;
 }

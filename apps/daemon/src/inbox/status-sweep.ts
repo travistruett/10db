@@ -28,7 +28,12 @@ export function createStatusSweep(deps: {
     try {
       const turned = deps.state.write((ctx) => escalateDueStatusCards(ctx));
       if (turned > 0) deps.logger.info({ turned }, 'status cards became asks');
-      const ended = deps.state.write((ctx) => endDueWaits(ctx));
+      const ended = endDueWaits(deps.state, (error, card) => {
+        deps.logger.error(
+          { err: error instanceof Error ? error.message : String(error), card },
+          'ending a failure card’s wait failed',
+        );
+      });
       if (ended > 0) deps.logger.info({ ended }, 'failure cards became the builder’s');
     } catch (error) {
       deps.logger.error(

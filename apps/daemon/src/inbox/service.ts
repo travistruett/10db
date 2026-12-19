@@ -384,9 +384,10 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
   };
   if (input.foldKey) {
     const existing = findOpenByFoldKey(ctx.tx, input.projectId, input.foldKey);
-    // A repeat of a failure that still waits keeps its wait: the refresh writes the detail whole.
+    // A repeat of a failure that still waits keeps its wait: the refresh writes the detail whole. A repeat that
+    // is not a waiting failure, such as one that needs the builder at once, ends it.
     const waiting = existing?.detail?.[CARD_WAITS_UNTIL];
-    if (waiting !== undefined) stored[CARD_WAITS_UNTIL] = waiting;
+    if (waiting !== undefined && input.waits === true) stored[CARD_WAITS_UNTIL] = waiting;
     // A status that stood long enough is the builder's ask now: a repeat of the status says what holds
     // now in its words and detail, and leaves the ask, its answers and its decider as they are.
     if (existing && !builderDecides && hasEscalated(existing)) {
@@ -418,8 +419,12 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
         detail: keepsBuilder ? { ...existing.detail, ...said } : stored,
         ...(keepsBuilder ? {} : { tier: input.tier, decider: input.decision.decider }),
       });
-      // A status that became the builder's is as new to them as a card that just opened.
-      if (builderDecides && !isBuilderCard(existing))
+      // A status that became the builder's, or a held-back failure that now is, is as new to them as a card
+      // that just opened.
+      if (
+        (builderDecides && !isBuilderCard(existing)) ||
+        (isWaitingCard(existing) && !isWaitingCard(item))
+      )
         ctx.emit({
           type: EventType.InboxTriaged,
           entityType: 'inbox',
@@ -666,27 +671,27 @@ function postDelegatedAnswerNotice(
 }
 
 /**
- * A failure that was still waiting for 10db and was answered by someone else, before the builder was told: one
- * notice says what was answered and by whom, so the builder who never saw the card can read it in Activity.
+ * A failure that was still waiting for 10db and was settled by someone else, by answering it or by retrying its
+ * run, before the builder was told: one notice says what was done and by whom, so the builder who never saw the
+ * card can read it in Activity.
  */
-function postWaitingAnswerNotice(
+export function postWaitingSettledNotice(
   ctx: WriteContext,
   item: InboxItemDto,
-  answer: InboxAnswer,
-  answerer: Answerer,
+  settled: { readonly what: string; readonly by: Answerer; readonly note?: string | undefined },
 ): void {
   const [taskId = null] = targetTaskIds(ctx.tx, item.targets);
-  const by = answerer === Answerer.Agent ? 'An agent' : `A ${answerer}`;
+  const by = settled.by === Answerer.Agent ? 'An agent' : `A ${settled.by}`;
   postNotice(ctx, {
     tier: CardTier.Notice,
     projectId: item.projectId,
     taskId,
     key: `waiting-answer:${item.id}`,
     tone: 'info',
-    line: `${by} answered: ${item.title}: ${answer.choice}`,
+    line: `${by} ${settled.what}: ${item.title}`,
     body: [
       'The card was still waiting for 10db to settle it, so it never reached your Inbox.',
-      ...(answer.note === undefined ? [] : [`Its note: ${answer.note}`]),
+      ...(settled.note === undefined ? [] : [`Its note: ${settled.note}`]),
     ].join('\n'),
   });
 }
@@ -1428,7 +1433,11 @@ export function createInboxService(deps: {
           applyPermissionChoice(ctx, updated, answer, answerer);
         if (onBehalf) postDelegatedAnswerNotice(ctx, updated, answer);
         else if (answerer !== Answerer.Builder && isWaitingCard(item))
-          postWaitingAnswerNotice(ctx, updated, answer, answerer);
+          postWaitingSettledNotice(ctx, updated, {
+            what: `answered ${answer.choice}`,
+            by: answerer,
+            note: answer.note,
+          });
         if (item.kind === InboxKind.Proposal) applyProposalVerdict(ctx, updated, answer);
         if (item.kind === InboxKind.Flag) {
           applyMcpApproval(ctx, updated, answer);

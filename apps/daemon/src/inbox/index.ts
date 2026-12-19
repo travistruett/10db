@@ -127,6 +127,7 @@ export {
   createInboxService,
   flagCard,
   ParkedError,
+  postWaitingSettledNotice,
   rewordCard,
   withdrawCard,
   type FlagInput,

@@ -1,5 +1,5 @@
 import { listOpenFlagRows, type DbReader, type OpenFlagRow } from '@10db/db';
-import type { InboxService } from '../inbox';
+import { CardTier, type InboxService } from '../inbox';
 import { isGuardrailPath, isSensitivePath } from '../watcher';
 
 /** The reason a swept card carries in its resolution. */
@@ -109,6 +109,7 @@ const NOTICE_TYPES: readonly {
     name: 'onboarding-proved',
     matches: (c: OpenFlagRow) =>
       startsWith('onboarding:')(c) &&
+      c.tier !== CardTier.Status &&
       !c.foldKey?.endsWith(':file-changed') &&
       (c.title.endsWith("'s app is set up") || c.title === "10db.json's pull request was closed"),
     reason: "The app's set-up proof is in Activity.",
@@ -116,7 +117,9 @@ const NOTICE_TYPES: readonly {
   {
     name: 'project-file-changed',
     matches: (c: OpenFlagRow) =>
-      startsWith('onboarding:')(c) && c.foldKey?.endsWith(':file-changed') === true,
+      startsWith('onboarding:')(c) &&
+      c.tier !== CardTier.Status &&
+      c.foldKey?.endsWith(':file-changed') === true,
     reason: 'The changed 10db.json is in Activity.',
   },
 ];
