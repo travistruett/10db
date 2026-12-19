@@ -28,6 +28,7 @@ import { linearReadKeyLabel, type Keychain, KeychainError } from '../environment
 import { createLinearReadClient, LinearReadError, type LinearReadClient } from './read-client';
 import { reporterBlockedBy } from './reporter-events';
 import { linearLinkOf } from './task-link';
+import { keyUnusable } from './sign-in-needed';
 import type { LinearSnapshot } from './snapshot';
 
 const SETTING_KEY = 'linear.reads';
@@ -69,7 +70,39 @@ interface CapturedLink extends CapturedConnection {
   readonly issueId: string;
 }
 
+/**
+ * The project's saved Linear key can't be used, and no other sign-in stands in for it. The message names the
+ * key and where to replace it.
+ */
+export class LinearKeyUnusableError extends Error {
+  override readonly name = 'LinearKeyUnusableError';
+  constructor(why: string) {
+    super(keyUnusable(why));
+  }
+}
+
+/** A project's saved key, checked just now, for a session that presents it to Linear's own server. */
+export interface LinearKeyUse {
+  readonly apiKey: string;
+  /** False once the key was replaced or disconnected, or the project's Linear or Your MCP servers went off. */
+  current(): boolean;
+}
+
+/** What the reporter's session and sign-in check ask of a project's key. */
+export type LinearProjectKeys = Pick<LinearReadServices, 'keyed' | 'useKey'>;
+
 export interface LinearReadServices {
+  /**
+   * Whether the project has a saved key, usable or not. Reads the setting only, never the Keychain: while it is
+   * true the key is the project's whole Linear connection, and the account's sign-in never stands in.
+   */
+  keyed(projectId: ProjectId): boolean;
+  /**
+   * The project's key for one session, after the Keychain and Linear agree it is still the saved key of the saved
+   * workspace and viewer. Throws `LinearKeyUnusableError` when it is gone, belongs to another workspace or
+   * viewer, or Linear refuses it; any other error is Linear or the Keychain being out of reach for now.
+   */
+  useKey(projectId: ProjectId): Promise<LinearKeyUse>;
   /** Retries safe credential cleanup and drops bindings whose projects no longer exist. */
   start(): void;
   getLinearReads(projectId: ProjectId): LinearReadsDto;
@@ -166,6 +199,11 @@ async function upstreamRead<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
+function upstreamOf(error: unknown): Error {
+  if (error instanceof LinearReadError) return new UpstreamError(error.message);
+  return error instanceof Error ? error : new UpstreamError('Linear could not be read.');
+}
+
 function references(setting: LinearReadsSetting): Set<string> {
   const ids = new Set(Object.values(setting.projects));
   return new Set(
@@ -241,6 +279,8 @@ export function createLinearReadService(deps: {
   readonly state: StateStore;
   readonly keychain: Keychain;
   readonly send: typeof fetch;
+  /** A project's key was connected, replaced, selected or disconnected: held updates are tried again at once. */
+  readonly changed?: (projectId: ProjectId) => void;
 }): LinearReadServices {
   const { state, keychain } = deps;
   const clientFor = (apiKey: string): LinearReadClient => createLinearReadClient(deps.send, apiKey);
@@ -300,6 +340,51 @@ export function createLinearReadService(deps: {
 
   return {
     start: cleanup,
+    keyed(projectId) {
+      const read = readSetting(state.db);
+      return read.kind === 'valid' && read.setting.projects[projectId] !== undefined;
+    },
+    async useKey(projectId) {
+      let captured: CapturedConnection | null;
+      try {
+        captured = captureConnection(state, projectId);
+      } catch (error) {
+        throw new LinearKeyUnusableError(
+          error instanceof ConflictError ? 'is no longer saved' : 'cannot be read',
+        );
+      }
+      if (captured === null) throw new LinearKeyUnusableError('is not saved');
+      const { connection } = captured;
+      const blocked = reporterBlockedBy(state.db, projectId);
+      if (blocked !== null) throw new ConflictError(blocked);
+      let apiKey: string | null;
+      try {
+        apiKey = await keychain.readAsync(connection.account);
+      } catch (error) {
+        if (error instanceof KeychainError && !error.timedOut)
+          throw new LinearKeyUnusableError('cannot be read from the Keychain');
+        throw new UpstreamError('The Keychain did not answer. 10db will try again.');
+      }
+      requireCurrent(state, captured);
+      if (apiKey === null) throw new LinearKeyUnusableError('is gone from the Keychain');
+      let identity: LinearReadIdentity;
+      try {
+        identity = await clientFor(apiKey).identity();
+      } catch (error) {
+        if (error instanceof LinearReadError && error.code === 'unauthorized')
+          throw new LinearKeyUnusableError('was refused by Linear');
+        throw upstreamOf(error);
+      }
+      requireCurrent(state, captured);
+      if (!sameIdentity(connection, identity))
+        throw new LinearKeyUnusableError('now belongs to a different workspace or viewer');
+      const key = apiKey;
+      return {
+        apiKey: key,
+        current: () =>
+          stillCurrent(state, captured) && reporterBlockedBy(state.db, projectId) === null,
+      };
+    },
     getLinearReads(projectId) {
       getProject(state.db, projectId);
       return dtoOf(settingForRead(state.db), projectId);
@@ -356,6 +441,7 @@ export function createLinearReadService(deps: {
           return saved;
         });
         cleanup();
+        deps.changed?.(projectId);
         return dtoOf(next, projectId);
       }
 
@@ -397,6 +483,7 @@ export function createLinearReadService(deps: {
         return saved;
       });
       cleanup();
+      deps.changed?.(projectId);
       return dtoOf(next, projectId);
     },
     async checkLinearReads(projectId) {

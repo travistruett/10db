@@ -117,7 +117,13 @@ import {
   type StatusMove,
 } from './reporter-status';
 import { conventionReadOf, reporterSettings, reporterSettingsKey } from './reporter-settings';
-import { connectorOffHeld, noLinearCall, signInNeeded } from './sign-in-needed';
+import {
+  connectorOffHeld,
+  keyHeld,
+  keyUnusable,
+  noLinearCall,
+  signInNeeded,
+} from './sign-in-needed';
 import {
   SNAPSHOT_FIRST_LINE,
   SNAPSHOT_MAX_READS,
@@ -331,6 +337,8 @@ export interface LinearReporterRuns {
     readonly linearPrefixes: readonly string[];
     /** 10db's own way to write a comment, when the account's Linear server accepts 10db's sign-in; else null. */
     readonly writer: LinearCommentWriter | null;
+    /** Whether the project's key, which the session carries, is still the saved one and in use; null with no key. */
+    readonly keyCurrent: (() => boolean) | null;
   }): { readonly posts: readonly LinearPostDto[]; readonly run: Readonly<ReporterRun> };
   /**
    * The account the conversation's waiting run goes out on: the project's own, or the one standing in for it
@@ -338,7 +346,12 @@ export interface LinearReporterRuns {
    */
   accountOf(conversationId: ConversationId): AccountId | null;
   /** The session could not be made (its launch, sandbox or sign-in check threw): the run fails with this reason. */
-  startFailed(conversationId: ConversationId, message: string): void;
+  startFailed(
+    conversationId: ConversationId,
+    message: string,
+    /** The project's saved Linear key could not be used: its rows hold on `message`, and its account is left as it is. */
+    keyUnusable?: true,
+  ): void;
   /** The conversation's turn ended. */
   turnEnded(conv: ConversationRow, end: TurnEnd): void;
   /** The conversation's state changed: settles a run whose session left without a turn end. */
@@ -387,6 +400,8 @@ type FollowUp = (typeof FollowUp)[keyof typeof FollowUp];
 /** The most of a session's or a tool's error that a row or the log keeps. */
 const ERROR_CHARS = 200;
 const SESSION_ERROR = 'the session ended in error';
+const KEY_CHANGED =
+  "This project's Linear key was replaced or disconnected, or its Linear updates were switched off, so this session makes no more calls.";
 const SESSION_CLOSED = 'The session closed before the agent finished';
 
 const clipError = (text: string): string => clipText(text.replace(/\s+/g, ' ').trim(), ERROR_CHARS);
@@ -460,6 +475,10 @@ interface Flight {
   reads: number;
   /** The error that stopped the run, when it is known; the rows fail with it. */
   error: string | null;
+  /** Why the project's saved Linear key could not be used to start the run; its rows hold on it. */
+  keyRefusal: string | null;
+  /** Whether the project's key is still the saved one and in use; null when the run does not go out on a key. */
+  keyCurrent: (() => boolean) | null;
   guard: ReporterRun | null;
   /** Per owed update, why 10db took no comment from its last `report_linear_post`, in the builder's words. */
   readonly reportRefusals: Map<LinearPostId, string>;
@@ -494,6 +513,11 @@ export function createLinearReporter(
   const idleWaiters = new Map<TaskId, Set<(idle: boolean) => void>>();
   /** Accounts a run found signed out of Linear: their rows are held without a session until `until`. */
   const signedOut = new Map<AccountId, { readonly reason: string; readonly until: number }>();
+  /**
+   * Projects whose saved key was found unusable: their rows are held without a session until `until`. Apart
+   * from `signedOut`, because the key is the project's own connection and says nothing of its account's sign-in.
+   */
+  const keyOut = new Map<ProjectId, { readonly reason: string; readonly until: number }>();
   /** Per project whose own account is out of Linear, the account its last run went out on instead, and why. */
   const standIns = new Map<
     ProjectId,
@@ -590,6 +614,15 @@ export function createLinearReporter(
    * its rows wait the hold out instead of running again and again with no try spent.
    */
   const heldAfter = (flight: Flight, accountId: AccountId): { reason: string; until: number } => {
+    if (flight.signIn?.keyed === true) {
+      // The key was refused: only this project holds, and no other account takes its updates.
+      const found = {
+        reason: keyHeld(keyUnusable('was refused by Linear')),
+        until: clock.now().getTime() + HOLD_RETRY_MS,
+      };
+      keyOut.set(flight.projectId, found);
+      return found;
+    }
     const found = foundSignedOut(accountId);
     const now = clock.now().getTime();
     const next = reportingAccount(
@@ -731,6 +764,17 @@ export function createLinearReporter(
       arm(taskId);
       return;
     }
+    const keyFound = keyOut.get(task.projectId);
+    if (keyFound !== undefined && keyFound.until > now) {
+      // The project's key was found unusable: its rows hold on that, whatever its account's sign-in is.
+      if (signIns.some((r) => r.accountId === accountId && r.keyed === true)) {
+        hold(due, keyFound);
+        refreshCard(task.projectId);
+        arm(taskId);
+        return;
+      }
+      keyOut.delete(task.projectId);
+    }
     // The project's own account, or, when that one is out of Linear, another of the builder's that reaches it.
     const on = accountFor(task.projectId, accountId, signIns, now);
     if (on === null) {
@@ -770,6 +814,12 @@ export function createLinearReporter(
     rows: readonly LinearSignInRow[],
     now: number,
   ): ReturnType<typeof reportingAccount> => {
+    // A keyed row's yes is the project's key, not its account's sign-in: it clears no finding and takes no stand-in.
+    const keyedRow = rows.find((r) => r.accountId === own && r.keyed === true);
+    if (keyedRow !== undefined) {
+      standIns.delete(projectId);
+      return { accountId: own, row: keyedRow };
+    }
     for (const row of rows) if (row.signedIn === true) signedOut.delete(row.accountId);
     const on = reportingAccount(own, rows, outAt(now));
     if (on === null || on.accountId === own) standIns.delete(projectId);
@@ -830,6 +880,8 @@ export function createLinearReporter(
       runPickAt: null,
       afterSeq: lastItems(state.db, conversationId, 1)[0]?.seq ?? -1,
       error: null,
+      keyRefusal: null,
+      keyCurrent: null,
       guard: null,
       reportRefusals: new Map(),
       guardRefusals: [],
@@ -914,6 +966,13 @@ export function createLinearReporter(
     if (blocked !== null) return missing(blocked);
     const accountId = getProject(state.db, task.projectId).accountId;
     const signIns = (await deps.signIns.list(task.projectId)).rows;
+    const keyFound = keyOut.get(task.projectId);
+    if (
+      keyFound !== undefined &&
+      keyFound.until > clock.now().getTime() &&
+      signIns.some((r) => r.accountId === accountId && r.keyed === true)
+    )
+      return missing(keyFound.reason);
     // An unchecked row is a maybe and goes ahead; an account with no Linear reads through one that has it.
     const on = accountFor(task.projectId, accountId, signIns, clock.now().getTime());
     if (on === null)
@@ -1250,6 +1309,12 @@ export function createLinearReporter(
     return true;
   };
 
+  /** The hold for a run whose project key was found unusable, when the project's own record has lapsed. */
+  const keyHold = (flight: Flight): { reason: string; until: number } => ({
+    reason: keyHeld(flight.keyRefusal ?? keyUnusable('was refused by Linear')),
+    until: clock.now().getTime() + HOLD_RETRY_MS,
+  });
+
   const settleRows = (flight: Flight, reason: string, complete: boolean): void => {
     try {
       settleWritten(flight);
@@ -1275,7 +1340,8 @@ export function createLinearReporter(
       // asked it to sign in, or `reachOutcome` finds it. A run 10db writes for makes no Linear call of its own, so
       // it shows nothing about the sign-in. A run that left no row open (it recorded them all) shows nothing
       // about the account either.
-      if (complete && open.length > 0 && begun(flight) && !flight.guard.direct) {
+      if (flight.keyRefusal !== null) hold(open, keyOut.get(flight.projectId) ?? keyHold(flight));
+      else if (complete && open.length > 0 && begun(flight) && !flight.guard.direct) {
         if (saidSignedOut(flight)) hold(open, heldAfter(flight, flight.accountId));
         else settleUnreported(flight, open, why);
       } else fail(open, why);
@@ -1338,6 +1404,7 @@ export function createLinearReporter(
   const wake = (projectId: ProjectId): void => {
     if (stopped) return;
     signedOut.delete(getProject(state.db, projectId).accountId);
+    keyOut.delete(projectId);
     const now = clock.now().toISOString();
     state.write((ctx) => {
       wakeHeldLinearPosts(ctx, projectId, now);
@@ -1667,6 +1734,7 @@ export function createLinearReporter(
         };
         flight.sessionId = input.sessionId;
         flight.accountId = input.accountId;
+        flight.keyCurrent = input.keyCurrent;
         flight.guard = guard;
         bySession.set(input.sessionId, flight);
         return { posts: [], run: guard };
@@ -1707,6 +1775,7 @@ export function createLinearReporter(
       flight.sessionId = input.sessionId;
       flight.accountId = input.accountId;
       flight.writer = input.writer;
+      flight.keyCurrent = input.keyCurrent;
       // The rows the run already recorded stay its own: its settle reads them.
       flight.taken = new Set([...flight.taken, ...posts.map((p) => p.id)]);
       flight.guard = guard;
@@ -1718,9 +1787,17 @@ export function createLinearReporter(
       return byConversation.get(conversationId)?.runAccountId ?? null;
     },
 
-    startFailed(conversationId, message) {
+    startFailed(conversationId, message, keyUnusable) {
       const flight = byConversation.get(conversationId);
-      if (flight !== undefined) flight.error = message;
+      if (flight === undefined) return;
+      flight.error = message;
+      if (keyUnusable === true) {
+        flight.keyRefusal = message;
+        keyOut.set(flight.projectId, {
+          reason: keyHeld(message),
+          until: clock.now().getTime() + HOLD_RETRY_MS,
+        });
+      }
     },
 
     turnEnded(conv, end) {
@@ -1989,6 +2066,9 @@ export function createLinearReporter(
       // The project may have switched the reporter off while the session ran.
       const blocked = reporterBlockedBy(state.db, flight.projectId);
       if (blocked !== null) return { decision: 'deny', reason: blocked };
+      // The key the session carries was replaced or disconnected since it started: it makes no more calls.
+      if (flight.keyCurrent !== null && !flight.keyCurrent())
+        return { decision: 'deny', reason: KEY_CHANGED };
       if (flight.snapshot !== null && req.toolName !== 'ToolSearch') {
         flight.reads += 1;
         const most = flight.snapshot.match === null ? SNAPSHOT_MAX_READS : MATCH_MAX_READS;
@@ -2057,7 +2137,8 @@ export function createLinearReporter(
       ) {
         flight.reachedLinear = true;
         // The account reached Linear: an earlier finding that it was signed out no longer holds its other tasks.
-        if (flight.accountId !== null) signedOut.delete(flight.accountId);
+        if (flight.signIn?.keyed === true) keyOut.delete(flight.projectId);
+        else if (flight.accountId !== null) signedOut.delete(flight.accountId);
       }
       // An allowed call is an explicit allow, so neither auto mode's classifier nor a judge sees it.
       return judged.verdict.decision === 'allow'
