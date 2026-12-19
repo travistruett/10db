@@ -106,9 +106,11 @@ function titleOf(issue: LinearImportIssue): { title: string; lead: string } {
   return { title, lead: title === whole ? '' : `${whole}\n\n` };
 }
 
-/** `error` as one the HTTP layer answers: the key's own refusal is a 409. */
+/** `error` as one the HTTP layer answers: a key that can't be used is a 409. */
 function refused(error: unknown): Error {
-  if (error instanceof LinearKeyUnusableError) return new ConflictError(error.message);
+  // The form shows the problem beside a Replace Key button, so the message leaves out where to replace it.
+  if (error instanceof LinearKeyUnusableError)
+    return new ConflictError(`This project's Linear key ${error.why}.`);
   if (error instanceof LinearReadError)
     return error.code === 'unauthorized'
       ? new ConflictError('Linear refused the key.')
