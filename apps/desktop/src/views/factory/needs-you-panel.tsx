@@ -23,6 +23,7 @@ import { useState, type ReactNode } from 'react';
 import { useCloseTask, useRetryWorkstream } from '../../daemon/queries';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { ProjectTile } from '../../shell/project-tile';
+import { RaisedPanel } from '../../shell/raised-panel';
 import { failureLine } from '../board/task-state';
 import { joinNames } from '../inbox/route-line';
 import type { FailureCause } from './factory-summary';
@@ -477,7 +478,7 @@ export function NeedsYouPanel(props: NeedsYouProps) {
         </Alert>
       )}
       {asks + failed > 0 ? (
-        <Paper variant="raised" radius="md">
+        <RaisedPanel>
           <Table verticalSpacing={14} horizontalSpacing="md" layout="fixed">
             <Table.Tbody>
               {waiting.map(({ run, card }) => (
@@ -574,7 +575,7 @@ export function NeedsYouPanel(props: NeedsYouProps) {
               ))}
             </Table.Tbody>
           </Table>
-        </Paper>
+        </RaisedPanel>
       ) : null}
       {others.length === 0 ? null : (
         <Stack gap={12} mt={asks + failed > 0 ? 'lg' : 0}>
@@ -586,7 +587,8 @@ export function NeedsYouPanel(props: NeedsYouProps) {
               nothing for you to do until they answer
             </Text>
           </Group>
-          <Paper radius="md" px="xs" withBorder bg="transparent">
+          {/* Flush to the border and clipped to it, so a hovered row's fill follows the card's corners. */}
+          <Paper radius="md" withBorder bg="transparent" style={{ overflow: 'hidden' }}>
             <Table verticalSpacing={14} horizontalSpacing="md" layout="fixed">
               <Table.Tbody>
                 {others.map(({ run, card }) => {
