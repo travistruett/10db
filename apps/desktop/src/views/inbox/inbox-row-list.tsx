@@ -5,7 +5,7 @@ import { LIST_ATTRIBUTE } from './use-inbox-keys';
 import classes from './inbox-row-list.module.css';
 
 /** Rows are a fixed height, so the list never measures one (spec §4.1 "Performance"). */
-export const ROW_HEIGHT_PX = 64;
+export const ROW_HEIGHT_PX = 76;
 /** Rows mounted past each edge of the viewport. */
 const OVERSCAN_ROWS = 10;
 /** The next page loads when the last visible row is this close to the end of what is loaded. */

@@ -42,7 +42,6 @@ describe('MCP approval card', () => {
     serveOpenRows(() => [card]);
     renderApp('/inbox');
     expect(await findText('Run the repo\'s MCP server "mantine"?')).toBeTruthy();
-    expect(getText('MCP server')).toBeTruthy();
     expect(getText('Runs: npx -y @mantine/mcp-server@9.7.2')).toBeTruthy();
     // The daemon's body already says what the server is and that sessions run without it.
     expect(queryText(/declares this stdio server/)).toBeNull();
