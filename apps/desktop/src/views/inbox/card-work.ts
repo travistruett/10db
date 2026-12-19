@@ -1,4 +1,4 @@
-import type { InboxItemDto, TaskId } from '@10db/contracts';
+import { TaskId, type InboxItemDto } from '@10db/contracts';
 import { z } from 'zod';
 import { useBatches, useTask, useWorkstream } from '../../daemon/queries';
 
@@ -10,7 +10,7 @@ export interface CardWork {
   readonly title: string | null;
 }
 
-const TaskIds = z.array(z.string()).min(1);
+const TaskIds = z.array(TaskId).min(1);
 
 /**
  * What a card is about. A card a run raised names that run's task; any other names `detail.taskIds` (the
@@ -23,7 +23,7 @@ export function useCardWork(
   // The detail is JSON read back from the daemon: a boundary, so parse it.
   const ids = TaskIds.safeParse(item.detail?.['taskIds']);
   const batchId = item.detail?.['batchId'];
-  const taskId = run.data?.taskId ?? (ids.success ? (ids.data[0] as TaskId) : null);
+  const taskId = run.data?.taskId ?? (ids.success ? (ids.data[0] ?? null) : null);
   const task = useTask(taskId);
   const batches = useBatches(batchId === undefined || taskId !== null ? null : item.projectId);
   if (taskId !== null) {

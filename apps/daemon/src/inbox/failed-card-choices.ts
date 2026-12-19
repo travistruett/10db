@@ -46,7 +46,10 @@ export function failedCardChoices(
     .filter((o) => o.label !== LATER_CHOICE)
     .map((o) =>
       waitedOn && o.label === 'Retry'
-        ? { ...o, description: `${o.description}. The waiting tasks start once it passes.` }
+        ? {
+            ...o,
+            description: `${o.description.replace(/\.$/, '')}. The waiting tasks start once it passes.`,
+          }
         : o,
     );
   const answers = waitedOn || later === undefined ? others : [...others, later];
