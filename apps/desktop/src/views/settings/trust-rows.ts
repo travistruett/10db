@@ -18,7 +18,11 @@ export interface TrustRow {
   readonly whileOn: string | null;
 }
 
-const ROWS: Readonly<Record<TrustSwitchKey, Omit<TrustRow, 'key'>>> = {
+/** The switch Settings › Trust leaves to the MCP Servers page. */
+const MCP_KEY = 'yourMcpServers';
+type PageKey = Exclude<TrustSwitchKey, typeof MCP_KEY>;
+
+const ROWS: Readonly<Record<PageKey, Omit<TrustRow, 'key'>>> = {
   web: {
     label: 'Web',
     description: 'Lets sessions search and fetch the web.',
@@ -53,14 +57,7 @@ const ROWS: Readonly<Record<TrustSwitchKey, Omit<TrustRow, 'key'>>> = {
     description:
       'Plugins Claude Code has installed or synced from claude.ai, each switchable below.',
     providers:
-      "Claude: skills, agents, commands and hooks, as Claude Code runs them, each skill listed by name only. Their MCP servers are listed under Your MCP Servers. Codex: skills and commands, listed with their descriptions, since Codex has no name-only listing; not their agents or hooks; and the plugins' MCP servers.",
-    whileOn: null,
-  },
-  yourMcpServers: {
-    label: 'Your MCP Servers',
-    description: 'Servers from your Claude and Codex configs and plugins.',
-    providers:
-      "Each runs as Claude Code runs it, outside 10db's sandbox, from your home folder, and every call to it is judged. Claude and Codex sessions both get every approved server. Tool filters from config.toml apply in Codex sessions only. Servers that sign in with OAuth use the sign-in Claude Code or Codex keeps. Sessions on a Claude plan also get your claude.ai connectors, without those you turned off in Claude Code for the project. API key, Bedrock, OpenRouter and Codex sessions get none; a project's Trust says why.",
+      "Claude: skills, agents, commands and hooks, as Claude Code runs them, each skill listed by name only. Their MCP servers are on the MCP Servers page. Codex: skills and commands, listed with their descriptions, since Codex has no name-only listing; not their agents or hooks; and the plugins' MCP servers.",
     whileOn: null,
   },
   projectSkills: {
@@ -72,11 +69,30 @@ const ROWS: Readonly<Record<TrustSwitchKey, Omit<TrustRow, 'key'>>> = {
   },
 };
 
-/** Settings › Trust's rows, in the order of the switches. */
-export const TRUST_ROWS: readonly TrustRow[] = TRUST_SWITCH_KEYS.map((key) => ({
-  key,
-  ...ROWS[key],
-}));
+const MCP_TABLE: Omit<TrustRow, 'key'> = {
+  label: 'Your MCP Servers',
+  description: 'Servers from your Claude and Codex configs and plugins.',
+  providers:
+    "Each runs as Claude Code runs it, outside 10db's sandbox, from your home folder, and every call to it is judged. Claude and Codex sessions both get every approved server. Tool filters from config.toml apply in Codex sessions only. Servers that sign in with OAuth use the sign-in Claude Code or Codex keeps. Sessions on a Claude plan also get your claude.ai connectors, without those you turned off in Claude Code for the project. API key, Bedrock, OpenRouter and Codex sessions get none; a project's MCP Servers page says why.",
+  whileOn: null,
+};
+
+/** The MCP Servers page's master switch. */
+export const MCP_ROW: TrustRow = { key: MCP_KEY, ...MCP_TABLE };
+
+function isPageKey(key: TrustSwitchKey): key is PageKey {
+  return key !== MCP_KEY;
+}
+
+/** The rows Settings › Trust lists: every switch but the MCP one, in order. */
+export const TRUST_PAGE_ROWS: readonly TrustRow[] = TRUST_SWITCH_KEYS.filter(isPageKey).map(
+  (key) => ({ key, ...ROWS[key] }),
+);
+
+/** Every switch's row, in order. */
+export const TRUST_ROWS: readonly TrustRow[] = TRUST_SWITCH_KEYS.map((key) =>
+  isPageKey(key) ? { key, ...ROWS[key] } : MCP_ROW,
+);
 
 /** Who judges an account's calls, as Settings › Trust's Judge list names it. */
 export const JUDGE_LABELS: Readonly<Record<JudgeKind, string>> = {

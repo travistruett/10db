@@ -296,7 +296,7 @@ function FigmaNotConnected() {
           <Link
             {...props}
             to="/settings/$section"
-            params={{ section: SettingsSectionKey.Integrations }}
+            params={{ section: SettingsSectionKey.McpServers }}
             search={{ focus: 'figma' }}
           />
         )}

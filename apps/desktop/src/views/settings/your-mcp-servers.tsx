@@ -138,10 +138,7 @@ export function YourMcpServers() {
   if (data === undefined) return null;
   const master = data.switches.yourMcpServers;
   return (
-    <SettingsCard
-      title="Your MCP Servers"
-      description="Approve each server once, then switch it on or off."
-    >
+    <SettingsCard title="Servers" description="Approve each one once, then switch it on or off.">
       {data.mcpNotice === null ? null : (
         <Text size="sm" c="dimmed" px="md" py="sm">
           {data.mcpNotice}

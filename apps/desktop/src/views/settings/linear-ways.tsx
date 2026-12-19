@@ -55,12 +55,12 @@ export function LinearWays() {
             <Link
               {...props}
               to="/settings/$section"
-              params={{ section: SettingsSectionKey.Integrations }}
+              params={{ section: SettingsSectionKey.McpServers }}
               search={{ focus: 'linear' }}
             />
           )}
         >
-          Integrations
+          MCP Servers
         </Anchor>
         . A project with a key uses the key.
       </Text>
