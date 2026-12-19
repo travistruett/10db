@@ -264,13 +264,14 @@ export function LinearSignInRow({
   const [connecting, setConnecting] = useState(false);
   if (reads.isPending || row === undefined) return <ProjectRow name={project.name} />;
   const data = reads.data;
+  // A read that failed is a maybe, as on the Linear page: the key, if any, is what counts.
   if (data === undefined || data.current !== null || data.unavailable)
     return (
       <ProjectRow
         name={project.name}
         control={
           <Text size="sm" c="dimmed">
-            Uses its API key
+            {data?.unavailable === true ? 'Key needs replacing' : 'Uses its API key'}
           </Text>
         }
       />
@@ -293,16 +294,19 @@ export function LinearSignInRow({
         }
       />
     );
-  const state = linearConnection(data, row);
+  const known =
+    row.via === LinearVia.Connector || (row.via === LinearVia.Server && row.signedIn === true);
   return (
     <ProjectRow
       name={project.name}
       control={
-        state === null ? undefined : (
+        known ? (
           <ConnectionStatus
-            tone={state.tone}
+            tone={ConnectionTone.Works}
             label={row.via === LinearVia.Connector ? 'Through claude.ai' : 'Connected'}
           />
+        ) : (
+          <ConnectionStatus tone={ConnectionTone.Off} label="Not checked yet" />
         )
       }
     />
@@ -341,15 +345,20 @@ export function FigmaProjectRow({
         }
       />
     );
-  if (row.via === FigmaVia.None) return <ProjectRow name={project.name} />;
+  const known =
+    row.via === FigmaVia.Connector || (row.via === FigmaVia.Server && row.signedIn === true);
   return (
     <ProjectRow
       name={project.name}
       control={
-        <ConnectionStatus
-          tone={ConnectionTone.Works}
-          label={row.via === FigmaVia.Connector ? 'Through claude.ai' : 'Connected'}
-        />
+        known ? (
+          <ConnectionStatus
+            tone={ConnectionTone.Works}
+            label={row.via === FigmaVia.Connector ? 'Through claude.ai' : 'Connected'}
+          />
+        ) : (
+          <ConnectionStatus tone={ConnectionTone.Off} label="Not checked yet" />
+        )
       }
     />
   );

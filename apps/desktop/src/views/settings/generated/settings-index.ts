@@ -85,6 +85,8 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"linear","kind":"row","label":"Use Linear","description":"Read and update each task's linked issue."},
   {"section":"mcp-servers","kind":"card","label":"Servers","description":"Approve each one once, then switch it on or off."},
   {"section":"mcp-servers","kind":"card","label":"Sign In for Your Agents","description":"Each project's agent account signs in once."},
+  {"section":"mcp-servers","kind":"integration","label":"Figma","focus":"figma"},
+  {"section":"mcp-servers","kind":"integration","label":"Linear","focus":"linear"},
   {"section":"mcp-servers","kind":"row","label":"Your MCP Servers"},
   {"section":"models","kind":"card","label":"Agreement and Cost","description":"How often each model agreed with what happened, on your own decisions. A ring marks the current model."},
   {"section":"models","kind":"card","label":"Decision Models","description":"Every model the account can run a decision on."},

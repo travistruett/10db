@@ -4,7 +4,7 @@ import { TrustOverrides, type TrustSwitchKey } from '@10db/contracts';
 export const Choice = { App: 'app', On: 'on', Off: 'off' } as const;
 export type Choice = (typeof Choice)[keyof typeof Choice];
 
-/** Default follows All Projects › Trust and says what that is now, when it is known. */
+/** Default follows All Projects and says what that is now, when it is known. */
 export function choices(appValue: boolean | undefined) {
   return [
     {

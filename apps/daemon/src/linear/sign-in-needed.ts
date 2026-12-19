@@ -9,12 +9,12 @@ const HELD = 'Its Linear updates are held and go out once it is.';
  */
 export function signInNeeded(label: string, harness: Provider | null): string {
   if (harness === null)
-    return `${label} isn't signed in to Linear. Connect Linear under Settings › Integrations. ${HELD}`;
+    return `${label} isn't signed in to Linear. Add an API key on the project's Linear page, or sign the account in under Settings › MCP Servers. ${HELD}`;
   switch (harness) {
     case Provider.Codex:
-      return `${label} isn't signed in to Linear. Connect Linear under Settings › Integrations signs it in in your browser. ${HELD}`;
+      return `${label} isn't signed in to Linear. Add an API key on the project's Linear page, or sign the account in under Settings › MCP Servers: Connect Linear signs it in in your browser. ${HELD}`;
     case Provider.Claude:
-      return `${label} isn't signed in to Linear. Connect Linear under Settings › Integrations, then finish the sign-in with /mcp in Claude Code (or connect Linear on claude.ai). ${HELD}`;
+      return `${label} isn't signed in to Linear. Add an API key on the project's Linear page, or sign the account in under Settings › MCP Servers, then finish with /mcp in Claude Code (or connect Linear on claude.ai). ${HELD}`;
   }
 }
 

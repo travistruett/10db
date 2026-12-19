@@ -213,7 +213,7 @@ export function attemptOf(db: DbReader, workstreamId: WorkstreamId): number {
 export function reporterBlockedBy(db: DbReader, projectId: ProjectId): string | null {
   if (!reporterSettings(db, projectId).on) return 'Off: Linear is off for this project.';
   if (!trustSwitchesFor(db, projectId, () => undefined).yourMcpServers)
-    return 'Off: Your MCP servers is off in MCP Servers.';
+    return 'Off: Your MCP Servers is switched off.';
   return null;
 }
 

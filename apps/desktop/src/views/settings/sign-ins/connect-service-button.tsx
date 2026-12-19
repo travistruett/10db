@@ -56,6 +56,13 @@ export function ConnectServiceButton({
   const next = connect.data?.next;
   const finished = useRef(false);
   const navigate = useNavigate();
+  // A refusal that names a page of Settings says where to go.
+  const refusal = connect.isError ? connect.error.message : '';
+  const opensSettings = refusal.includes('Settings › Trust')
+    ? { section: SettingsSectionKey.Trust, label: 'Open Trust' }
+    : refusal.includes('Settings › MCP Servers')
+      ? { section: SettingsSectionKey.McpServers, label: 'Open MCP Servers' }
+      : null;
   const row = signIns.data?.rows.find((r) => r.accountId === accountId && r.key === serverKey);
   const host = useRemoteHost();
   const opens = accounts.data?.find((a) => a.id === accountId)?.signInOpens;
@@ -163,18 +170,18 @@ export function ConnectServiceButton({
         </Text>
       ) : null}
       <Group gap="xs">
-        {connect.isError && connect.error.message.includes('Settings › MCP Servers') ? (
+        {connect.isError && opensSettings !== null ? (
           <Button
             size="compact-sm"
             variant="default"
             onClick={() => {
               void navigate({
                 to: '/settings/$section',
-                params: { section: SettingsSectionKey.McpServers },
+                params: { section: opensSettings.section },
               });
             }}
           >
-            Open MCP Servers
+            {opensSettings.label}
           </Button>
         ) : null}
         <Button

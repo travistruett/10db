@@ -31,7 +31,7 @@ function readReview(repoPath: string): { repo: RepoMcp } | { error: string } {
 }
 
 /**
- * The repo's MCP servers on Settings › Trust. Listing raises no card; a verdict written here answers the
+ * The repo's MCP servers on the project's Settings › MCP Servers. Listing raises no card; a verdict written here answers the
  * server's open approval card when one waits, so the card closes with it, and otherwise records the same
  * verdict an answered card would, for the exact config the builder saw.
  */
