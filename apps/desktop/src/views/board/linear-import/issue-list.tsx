@@ -25,7 +25,7 @@ export function marksOf(issue: LinearIssueRow): { text: string; tone: 'dim' | 'w
     const n = `${String(issue.openSubIssues)}${issue.subIssuesMore ? '+' : ''}`;
     marks.push({ text: `${n} sub-issue${issue.openSubIssues === 1 ? '' : 's'}`, tone: 'dim' });
   }
-  if (issue.criteria.length === 0) marks.push({ text: 'No “done when”', tone: 'warn' });
+  if (issue.criteria.length === 0) marks.push({ text: 'No “done when”', tone: 'dim' });
   return marks;
 }
 
@@ -54,10 +54,6 @@ function Peek({ issue }: { readonly issue: LinearIssueRow }) {
           ))}
         </ul>
       )}
-      <Text size="xs" c="dimmed" mt={6}>
-        Description
-      </Text>
-      <Text size="sm">The whole issue, as written in Linear.</Text>
     </Box>
   );
 }

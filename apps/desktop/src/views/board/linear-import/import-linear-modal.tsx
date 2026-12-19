@@ -7,7 +7,6 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
-  ActionIcon,
   Anchor,
   Box,
   Button,
@@ -20,7 +19,6 @@ import {
   TextInput,
 } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
-import { IconRefresh } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { DaemonRequestError } from '../../../daemon/client';
@@ -31,7 +29,7 @@ import {
 } from '../../../daemon/linear-import-queries';
 import { useImportFromLinear } from '../../../daemon/sign-in-queries';
 import { useBoardColumns } from '../../../daemon/queries';
-import { FormModal } from '../../../shell/form-modal';
+import { ImportFrame } from './import-frame';
 import { useOpenSession } from '../../sessions/open-session';
 import { SettingsSectionKey } from '../../settings/sections';
 import { IssueList } from './issue-list';
@@ -128,6 +126,8 @@ export function ImportLinearModal({
   const hidden = hiddenSelected(selected, visible);
   const missing = chosen.filter((issue) => issue.criteria.length === 0);
 
+  const keys = (all ?? []).slice(0, 2).map((issue) => issue.key);
+  const searchHint = keys.length === 0 ? 'Search' : `Search, or paste ${keys.join(', ')}`;
   const holding = columns.data?.[0]?.name ?? null;
   const holdingName =
     columns.data === undefined
@@ -222,8 +222,9 @@ export function ImportLinearModal({
         align="center"
         justify="center"
         gap="sm"
-        mih={360}
+        px="md"
         ta="center"
+        style={{ flex: 1, overflowY: 'auto' }}
         data-testid="linear-import-done"
       >
         <Text fw={600} size="lg">
@@ -294,7 +295,7 @@ export function ImportLinearModal({
   } else if (step.kind === 'ask') {
     const left = missing.filter((issue) => (typed[issue.id] ?? '').trim() === '');
     body = (
-      <Stack gap="md" data-testid="linear-import-ask">
+      <Stack gap="md" p="md" style={{ flex: 1, overflowY: 'auto' }} data-testid="linear-import-ask">
         <Text size="sm" c="dimmed">
           {missing.length === 1 ? 'This issue doesn’t say.' : 'These issues don’t say.'} One line is
           enough.
@@ -310,7 +311,21 @@ export function ImportLinearModal({
             <TextInput
               aria-label={`Done when, ${issue.key}`}
               placeholder="Done when…"
-              data-autofocus={at === 0 ? true : undefined}
+              // The question is the whole step, so its first field takes the focus the list's search had.
+              // oxlint-disable-next-line jsx-a11y/no-autofocus
+              autoFocus={at === 0}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                const fields = [
+                  ...(event.currentTarget
+                    .closest('[data-testid="linear-import-ask"]')
+                    ?.querySelectorAll('input') ?? []),
+                ];
+                const next = fields[fields.indexOf(event.currentTarget) + 1];
+                if (next !== undefined) next.focus();
+                else if (left.length === 0) run(new Set());
+              }}
               value={typed[issue.id] ?? ''}
               onChange={(event) => {
                 setTyped((current) => ({ ...current, [issue.id]: event.currentTarget.value }));
@@ -352,69 +367,71 @@ export function ImportLinearModal({
     );
   } else {
     body = (
-      <Stack gap={0} style={{ height: 'min(560px, calc(100vh - 220px))' }}>
-        <Group gap="xs" px="md" pb="sm" wrap="nowrap">
-          <TextInput
-            aria-label="Search issues"
-            placeholder="Search, or paste AMP-12, AMP-15"
-            style={{ flex: 1, minWidth: 0 }}
-            value={filters.query}
-            onChange={(event) => {
-              setFilters({ ...filters, query: event.currentTarget.value });
-            }}
-          />
-          {filterSelect(
-            'Milestone',
-            filters.milestone,
-            [
-              { value: '', label: 'All milestones' },
-              ...choices.milestones.map((m) => ({ value: m, label: m })),
-            ],
-            (milestone) => {
-              setFilters({ ...filters, milestone });
-            },
-            150,
-          )}
-          {filterSelect(
-            'Status',
-            filters.status,
-            [
-              { value: STATUS_TODO, label: 'Backlog and Todo' },
-              { value: STATUS_ALL, label: 'All open' },
-              ...choices.statuses.map((s) => ({ value: s, label: s })),
-            ],
-            (status) => {
-              setFilters({ ...filters, status });
-            },
-            180,
-          )}
-          {filterSelect(
-            'Label',
-            filters.label,
-            [
-              { value: '', label: 'Any label' },
-              ...choices.labels.map((l) => ({ value: l, label: l })),
-            ],
-            (label) => {
-              setFilters({ ...filters, label });
-            },
-            130,
-          )}
-          {filterSelect(
-            'Assignee',
-            filters.assignee,
-            [
-              { value: '', label: 'Anyone' },
-              { value: 'me', label: 'Me' },
-              { value: 'none', label: 'Unassigned' },
-              ...choices.assignees.map((a) => ({ value: a, label: a })),
-            ],
-            (assignee) => {
-              setFilters({ ...filters, assignee });
-            },
-            130,
-          )}
-        </Group>
+      <Stack gap={0} style={{ flex: 1, minHeight: 0 }}>
+        {issues.data === undefined ? null : (
+          <Group gap="xs" px="md" py="sm" wrap="nowrap">
+            <TextInput
+              aria-label="Search issues"
+              placeholder={searchHint}
+              style={{ flex: 1, minWidth: 0 }}
+              value={filters.query}
+              onChange={(event) => {
+                setFilters({ ...filters, query: event.currentTarget.value });
+              }}
+            />
+            {filterSelect(
+              'Milestone',
+              filters.milestone,
+              [
+                { value: '', label: 'All milestones' },
+                ...choices.milestones.map((m) => ({ value: m, label: m })),
+              ],
+              (milestone) => {
+                setFilters({ ...filters, milestone });
+              },
+              150,
+            )}
+            {filterSelect(
+              'Status',
+              filters.status,
+              [
+                { value: STATUS_TODO, label: 'Backlog and Todo' },
+                { value: STATUS_ALL, label: 'All open' },
+                ...choices.statuses.map((s) => ({ value: s, label: s })),
+              ],
+              (status) => {
+                setFilters({ ...filters, status });
+              },
+              180,
+            )}
+            {filterSelect(
+              'Label',
+              filters.label,
+              [
+                { value: '', label: 'Any label' },
+                ...choices.labels.map((l) => ({ value: l, label: l })),
+              ],
+              (label) => {
+                setFilters({ ...filters, label });
+              },
+              130,
+            )}
+            {filterSelect(
+              'Assignee',
+              filters.assignee,
+              [
+                { value: '', label: 'Anyone' },
+                { value: 'me', label: 'Me' },
+                { value: 'none', label: 'Unassigned' },
+                ...choices.assignees.map((a) => ({ value: a, label: a })),
+              ],
+              (assignee) => {
+                setFilters({ ...filters, assignee });
+              },
+              130,
+            )}
+          </Group>
+        )}
         <Box
           style={{
             flex: 1,
@@ -504,11 +521,6 @@ export function ImportLinearModal({
     );
     actions = (
       <>
-        <Text size="sm" c="dimmed" data-testid="linear-selected-count">
-          {selected.size === 0
-            ? `${String(visible.length)} issue${visible.length === 1 ? '' : 's'}`
-            : `${String(selected.size)} selected${hidden > 0 ? `, ${String(hidden)} hidden by filters` : ''}`}
-        </Text>
         {holdingName === null ? null : (
           <Group gap={6} wrap="nowrap">
             <Text size="sm" c="dimmed">
@@ -559,9 +571,20 @@ export function ImportLinearModal({
   }
 
   const workspace = issues.data?.workspaceName;
+  const untouched = visible.filter(tickable).length;
+  const summary =
+    step.kind !== 'list' || issues.data === undefined ? null : (
+      <Text size="sm" c="dimmed" data-testid="linear-selected-count">
+        {selected.size > 0
+          ? `${String(selected.size)} selected${hidden > 0 ? `, ${String(hidden)} hidden by filters` : ''}`
+          : visible.length > 0 && untouched === 0
+            ? 'All of these are already on the Board'
+            : `${String(visible.length)} issue${visible.length === 1 ? '' : 's'}`}
+      </Text>
+    );
   return (
     <>
-      <FormModal
+      <ImportFrame
         opened={opened}
         onClose={close}
         title={
@@ -573,7 +596,18 @@ export function ImportLinearModal({
               ? title
               : `${title}  ·  ${workspace}`
         }
-        size={960}
+        refresh={
+          step.kind === 'list'
+            ? {
+                busy: issues.isFetching,
+                updatedAt: issues.dataUpdatedAt,
+                run: () => {
+                  void issues.refetch();
+                },
+              }
+            : null
+        }
+        summary={summary}
         error={
           step.kind === 'list' && planOf.isError
             ? planOf.error.message
@@ -581,27 +615,10 @@ export function ImportLinearModal({
               ? importIssues.error.message
               : null
         }
-        actions={
-          <>
-            {step.kind === 'list' ? (
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                aria-label="Refresh"
-                loading={issues.isFetching && !issues.isPending}
-                onClick={() => {
-                  void issues.refetch();
-                }}
-              >
-                <IconRefresh size={16} stroke={1.5} />
-              </ActionIcon>
-            ) : null}
-            {actions}
-          </>
-        }
+        actions={actions}
       >
         {body}
-      </FormModal>
+      </ImportFrame>
       <Modal
         opened={confirming}
         onClose={() => {
