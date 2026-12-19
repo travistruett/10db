@@ -10,6 +10,10 @@
   overflow-wrap: anywhere;
 }
 
+.sentence {
+  overflow-wrap: anywhere;
+}
+
 .meta {
   font-size: var(--mantine-font-size-xs);
   color: var(--mantine-color-dimmed);
@@ -35,4 +39,25 @@
   background: currentColor;
   opacity: 0.6;
   flex-shrink: 0;
+}
+
+/* A dim "From" and the task's title, which shrinks and cuts so the line stays one line. */
+.source {
+  display: inline-flex;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.sourceTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+/* An icon alone is no item of the line, so what follows it needs no separator. */
+.kind[data-bare] + .dot {
+  display: none;
 }
