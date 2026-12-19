@@ -24,6 +24,7 @@ const OpenCards = z.array(
     projectId: z.string(),
     title: z.string(),
     options: z.array(z.looseObject({ label: z.string() })),
+    detail: z.record(z.string(), z.unknown()).nullish(),
   }),
 );
 
@@ -312,7 +313,8 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   await expect(card).toHaveCount(0);
 
   // A landed run's checks that 10db could not prove after its fix tasks: the card names the attempts and offers
-  // Keep Trying (Spend More Attempts), Change the Task and Give Up (Drop It). Only the builder answers it.
+  // File a Fix Task (Spend More Attempts), File a Fix With a Note (Change the Task) and Stop Checking These
+  // (Drop It). Only the builder answers it.
   const unproven =
     'Landed, but "The greeting names the user" on Greet by name is unproven after 3 attempts';
   runSeed(
@@ -331,7 +333,7 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   await expect(page.getByTestId('card-owns')).toContainText('Out of Moves');
   // A sentence that only repeats the title moves into Details, so the answers follow at once; what 10db did folds away.
   await expect(page.getByTestId('brief-happened')).toBeHidden();
-  await expect(page.getByRole('radio', { name: /Keep Trying/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /File a Fix Task/ })).toBeVisible();
   await expect(page.getByTestId('brief-did')).toBeHidden();
   await page.getByRole('button', { name: 'Details' }).click();
   await expect(page.getByTestId('brief-did')).toBeVisible();
@@ -342,9 +344,9 @@ test('a product call reads as the builder’s call, and an unproven out of moves
       .getByRole('region', { name: 'Details' })
       .getByText('they are still unproven after 3 attempts'),
   ).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Keep Trying/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Change the Task/ })).toBeVisible();
-  await page.getByRole('radio', { name: /Give Up/ }).click();
+  await expect(page.getByRole('radio', { name: /File a Fix Task/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /File a Fix With a Note/ })).toBeVisible();
+  await page.getByRole('radio', { name: /Stop Checking These/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   await expect(unprovenRow).toHaveCount(0);
 });
@@ -580,7 +582,8 @@ const OOM_REPO = join(E2E_DIR, 'out-of-moves-repo');
 const OOM_BRANCH = '10db/out-of-moves-e2e';
 const OOM_BATCH = 'Greet the e2e';
 const OOM_TASK = 'Greet in the e2e';
-const OOM_CARD = `Out of moves: 1 test fails in test · ${OOM_BATCH}`;
+/** The ship checks' out-of-moves card is told by its kind, not its title, which says only what is failing. */
+const OOM_TITLE = /^Checks still fail after \d+ fix(?:es)?\. Keep trying\?$/;
 /** The fix task 10db files for the gate; `script-book.json` holds its sessions under this title. */
 const OOM_FIX = `Fix the gate: 1 test fails in test · ${OOM_BATCH}`;
 
@@ -733,11 +736,11 @@ test('a ship gate out of moves waits for 10db before the Inbox, and an agent ans
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/inbox?project=${oomProjectId}`);
   // A first ship failure has 30 minutes to be settled before it is the builder's: the card is not in Open.
-  await expect(rowsOf(page).filter({ hasText: OOM_CARD })).toHaveCount(0);
+  await expect(rowsOf(page).filter({ hasText: OOM_TITLE })).toHaveCount(0);
   const open = OpenCards.parse(
     await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
   );
-  const card = open.find((c) => c.projectId === oomProjectId && c.title === OOM_CARD);
+  const card = open.find((c) => c.projectId === oomProjectId && OOM_TITLE.test(c.title));
   expect(card?.options.map((option) => option.label)).toEqual(
     expect.arrayContaining(['Spend More Attempts', 'Change the Task', 'Drop It']),
   );
@@ -769,7 +772,7 @@ test('a ship gate out of moves: the second fix is cancelled and the batch abando
     .toBe(true);
 });
 
-test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and Give Up closes the card', async ({
+test('a run that stalled again asks to restart it, restart it with a note or cancel it, and Cancel the Run closes the card', async ({
   page,
 }) => {
   const title = 'Greet in the e2e again';
@@ -780,26 +783,26 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
-  const row = rowsOf(page).filter({ hasText: `Out of moves: ${title} stalled again` });
+  const row = rowsOf(page)
+    .filter({ hasText: 'A task stalled again after a restart' })
+    .filter({ hasText: title });
   await row.click();
   // The card opens with its brief; what 10db found folds under Details.
   await page.getByRole('button', { name: 'Details' }).click();
   // The card body is one block of paragraphs, so each line is a substring of it, not an element of its own.
-  await expect(
-    page.getByText('10db restarted it once from its handoff, and it stalled again.'),
-  ).toBeVisible();
+  await expect(page.getByText('even after 10db restarted it once.')).toBeVisible();
   await expect(
     page.getByText('This looks like a 10db defect; the report could not be filed here.'),
   ).toBeVisible();
   // Each choice says what it does on itself, with no second list of them above.
-  await expect(page.getByRole('radio', { name: /Keep Trying/ })).toContainText(
-    'starts it once more from its handoff',
+  await expect(page.getByRole('radio', { name: /Restart It/ })).toContainText(
+    'starts it once more from where it left off',
   );
-  await expect(page.getByRole('radio', { name: /Change the Task/ })).toContainText(
+  await expect(page.getByRole('radio', { name: /Restart With a Note/ })).toContainText(
     'Needs your note.',
   );
   await expect(page.getByTestId('brief-buttons')).toHaveCount(0);
-  await page.getByRole('radio', { name: /Give Up/ }).click();
+  await page.getByRole('radio', { name: /Cancel the Run/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   await expect(row).toHaveCount(0);
 });
@@ -830,7 +833,7 @@ test('a gate that crashed in two runs is one card with both lines, its first ans
   await expect(row).toHaveCount(0);
 });
 
-test('a held run asks to go on, the Board shows it waiting with no Start, and Run These Now puts it back in progress', async ({
+test('a held run asks to go on, the Board shows it waiting with no Start, and Run the Skipped Calls puts it back in progress', async ({
   page,
 }) => {
   const title = 'Held on a blocked call';
@@ -844,11 +847,11 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
   await selectProject(page, projectId);
   await page.goto('/board');
   await expect(
-    page.getByText('Waiting on your answer to "Needs you to go on').first(),
+    page.getByText('Waiting on your answer to "A task stopped and is waiting on you').first(),
   ).toBeVisible();
   // The task behind it waits on the same one card and raises no Stuck card of its own.
   await expect(
-    page.getByText(`which waits on your answer to "Needs you to go on: ${title}"`).first(),
+    page.getByText('which waits on your answer to "A task stopped and is waiting on you').first(),
   ).toBeVisible();
   // Its drawer reads Waits on You, not a gray Held.
   await page.getByText(title, { exact: true }).first().click();
@@ -860,16 +863,20 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
   await page.keyboard.press('Escape');
 
   await page.goto(inboxUrl(''));
-  const row = rowsOf(page).filter({ hasText: `Needs you to go on: ${title}` });
+  const row = rowsOf(page)
+    .filter({ hasText: 'A task stopped and is waiting on you' })
+    .filter({ hasText: title });
   await row.click();
   await page.getByRole('button', { name: 'Details' }).click();
   await expect(page.getByText('curl -s https://example.com')).toBeVisible();
-  await page.getByRole('radio', { name: /Run These Now/ }).click();
+  await page.getByRole('radio', { name: /Run the Skipped Calls/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   await expect(row).toHaveCount(0);
 
   await page.goto('/board');
-  await expect(page.getByText('Waiting on your answer to "Needs you to go on')).toHaveCount(0);
+  await expect(
+    page.getByText('Waiting on your answer to "A task stopped and is waiting on you'),
+  ).toHaveCount(0);
   await expect(page.getByText('which waits on your answer to')).toHaveCount(0);
   // The run left HELD and went back to work; the engine has no script for it, so it may already have
   // failed by the time the Board is read, which is why this reads the run and not its column.
@@ -965,7 +972,9 @@ test('a cancelled prerequisite puts its waiting task on one card, and Drop Depen
       { timeout: 15_000 },
     )
     .toContain('Hold the cancelled prerequisite');
-  expect((await endedOpenCards(request)).filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+  expect(
+    (await endedOpenCards(request)).filter((c) => /stuck|taking too long/.test(c.title)),
+  ).toEqual([]);
   expect(card?.options.map((o) => o.label)).toEqual([
     'Retry Dependency',
     'Drop Dependency',

@@ -214,15 +214,13 @@ test('a Standard task whose review still rejects after its last round fails with
 
   // Build, a review that rejects, the fix, and a review that rejects again with the one round used up:
   // the run stops with the review's finding on one card, and nothing is filed or shipped.
-  const row = page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) });
+  const row = page.getByRole('option', { name: new RegExp(title) });
   await row.click();
   const main = page.getByRole('main');
   await expect(main.getByText('Reviewer found')).toBeVisible();
   await expect(main.getByText('The empty state still has no test.').first()).toBeVisible();
   await expect(main.getByText('Blocking', { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) })).toHaveCount(
-    1,
-  );
+  await expect(page.getByRole('option', { name: new RegExp(title) })).toHaveCount(1);
   // The first line names the finding. Try Again is recommended with its reason and already picked, and
   // its note holds what the next run is told; any other answer starts with an empty note.
   await expect(main.getByText(/step found \d+ blocking issues?\b/)).toBeVisible();
