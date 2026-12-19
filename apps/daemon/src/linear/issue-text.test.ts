@@ -56,6 +56,78 @@ const cases: readonly {
     criteria: [],
     why: '',
   },
+  {
+    name: 'an inline label takes its own paragraph, not a later unrelated list',
+    body: '**Done when** — the report opens.\n\nSome context.\n\nLinks:\n- https://example.com/a\n- see AMP-3',
+    criteria: ['the report opens.'],
+    why: '',
+  },
+  {
+    name: 'a list ends at the first blank line, so the notes after it are not criteria',
+    body: '## Done when\n- A\n- B\n\nNotes for whoever builds it:\n- use the old client\n- do not touch billing',
+    criteria: ['A', 'B'],
+    why: '',
+  },
+  {
+    name: 'a nested item folds into its parent',
+    body: '## Done when\n- Works on\n  - mobile\n  - desktop\n- Loads fast',
+    criteria: ['Works on mobile desktop', 'Loads fast'],
+    why: '',
+  },
+  {
+    name: 'a fenced block is skipped, even with a heading-like line inside',
+    body: '## Done when\n- run it:\n```\n- run: make test\n# comment\n```\n- the report opens',
+    criteria: ['run it:', 'the report opens'],
+    why: '',
+  },
+  {
+    name: 'a table is not read: none',
+    body: '## Done when\n| a | b |\n|---|---|\n| 1 | 2 |',
+    criteria: [],
+    why: '',
+  },
+  {
+    name: 'prose and a list across a blank line is not read: none',
+    body: '## Done when\n\nIt should work.\n\n- first\n- second',
+    criteria: [],
+    why: '',
+  },
+  {
+    name: 'ticked checkboxes are still criteria',
+    body: '## Done when\n- [x] Done one\n- [X] Done two\n- [ ] Open three',
+    criteria: ['Done one', 'Done two', 'Open three'],
+    why: '',
+  },
+  {
+    name: 'a loose list keeps all its items',
+    body: '## Done when\n- A\n\n- B\n\n## Other\n- C',
+    criteria: ['A', 'B'],
+    why: '',
+  },
+  {
+    name: '"Tests pass" is a process, not a criterion: none',
+    body: '## Done when\n- Tests pass',
+    criteria: [],
+    why: '',
+  },
+  {
+    name: 'an empty Done when falls to the Acceptance criteria that follows',
+    body: '## Done when\n\n## Acceptance criteria\n- A',
+    criteria: ['A'],
+    why: '',
+  },
+  {
+    name: 'a why is not cut at "e.g."',
+    body: '## Why\nUsers, e.g. admins, wait. Then they leave.',
+    criteria: [],
+    why: 'Users, e.g. admins, wait.',
+  },
+  {
+    name: 'a heading with a long run of spaces is one line, read at once',
+    body: `# t${' '.repeat(3000)}x\n**Done when** — it works.`,
+    criteria: ['it works.'],
+    why: '',
+  },
   { name: 'no body', body: null, criteria: [], why: '' },
 ];
 
@@ -64,6 +136,31 @@ describe('readIssueText', () => {
     const text = readIssueText(body);
     expect(text.criteria).toEqual(criteria);
     expect(text.why).toBe(why);
+  });
+
+  // Each shape is one that makes a backtracking or rescanning parser quadratic or worse; the parser runs on the
+  // daemon's event loop for every list load and import.
+  const LONG = 200_000;
+  const awkward: readonly (readonly [string, string])[] = [
+    ['one heading with a long run of spaces', `# t${' '.repeat(LONG)}x`],
+    ['one bold label with a long run of spaces', `**Done when**${' '.repeat(LONG)}x`],
+    ['a long run of tag openers', '<issue '.repeat(LONG / 7)],
+    ['a long run of attribute names in a tag', `<issue ${'a'.repeat(LONG)}>`],
+    ['a long run of colons and spaces', `**Why**${': '.repeat(LONG / 2)}`],
+    ['a long run of list items', `## Done when\n${'- a\n'.repeat(LONG / 4)}`],
+    ['a long run of nested list items', `## Done when\n- a\n${'  - b\n'.repeat(LONG / 6)}`],
+    ['a long run of headings', '## Why\n'.repeat(LONG / 7)],
+    ['a long run of done-when headings', '## Done when\n'.repeat(LONG / 13)],
+    ['a long run of blank lines between list items', `## Done when\n${'- a\n\n'.repeat(LONG / 5)}`],
+    ['one very long list item', `## Done when\n- ${'word '.repeat(LONG / 5)}`],
+    ['a long run of table rows', `## Done when\n${'| a | b |\n'.repeat(LONG / 10)}`],
+    ['a long run of fences', '```\n'.repeat(LONG / 4)],
+    ['one very long why', `**Why:** ${'a. '.repeat(LONG / 3)}`],
+  ];
+  it.each(awkward)('reads %s in well under a second', (_name, body) => {
+    const started = performance.now();
+    readIssueText(body);
+    expect(performance.now() - started).toBeLessThan(250);
   });
 
   it('cuts a long why to the field limit', () => {
@@ -78,6 +175,7 @@ describe('readIssueText', () => {
         'Blocked by <issue id="a1" label="SMP-3" href="https://linear.app/sample/issue/SMP-3"></issue>.',
         'See <pull-request id="b2" label="Fix sample" href="https://github.com/sample/repo/pull/9"/>',
         'and <linear-image id="c3" label="Shot" href="javascript:alert(1)"/> here.',
+        'Not a tag: <issue-tracker label="X" href="https://example.com/x"/>',
       ].join('\n'),
     );
     expect(text.body).toBe(
@@ -85,6 +183,7 @@ describe('readIssueText', () => {
         'Blocked by [SMP-3](https://linear.app/sample/issue/SMP-3).',
         'See [Fix sample](https://github.com/sample/repo/pull/9)',
         'and Shot here.',
+        'Not a tag: <issue-tracker label="X" href="https://example.com/x"/>',
       ].join('\n'),
     );
   });
