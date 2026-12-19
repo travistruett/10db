@@ -280,6 +280,7 @@ export {
   applySkippedChoice,
   approvableOf,
   closeFinishedSkippedCards,
+  closeSkippedCardsThatTell,
   raiseSkippedCard,
   runSkippedCalls,
   skipCardRunOf,

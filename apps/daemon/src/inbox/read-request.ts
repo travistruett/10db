@@ -31,6 +31,7 @@ import {
   type FileAccessContext,
 } from '../sandbox';
 import { AGENT_NAME, closedReason } from './card-reason';
+import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
 import { readCardFoldKey, readCardFoldKeyFor } from './read-card-fold';
 import type { InboxService } from './service';
 
@@ -165,6 +166,7 @@ export function createReadRequest(
         {
           toolName: 'Read',
           summary: real,
+          ...GUARDRAILS_DECISION_DETAIL,
           ...(said === '' ? {} : { [CARD_WHY_DETAIL]: said }),
           [CARD_CONSEQUENCE_DETAIL]: CARD_NOTE,
         },

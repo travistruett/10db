@@ -80,7 +80,7 @@ export function raiseChainQuestion(
   const { laneTask, ask, stop } = input;
   const fields = taskFieldsFromProposal(ask);
   const chain = stop.chain.map((t) => `- ${t.title} (${t.id})`);
-  const question = clipText(`"${laneTask.title}" needs "${ask.title}": who makes it?`, TITLE_ROOM);
+  const question = clipText(`Build "${ask.title}" first?`, TITLE_ROOM);
   const assumption = (inboxId: InboxItemDto['id']) => ({
     projectId: input.projectId,
     taskId: laneTask.id,
@@ -99,7 +99,16 @@ export function raiseChainQuestion(
     sessionId: input.sessionId,
     kind: 'question',
     title: question,
-    body: [ask.body, '', whyLine(stop), '', 'The chain, nearest first:', ...chain].join('\n'),
+    body: [
+      `"${laneTask.title}" waits on it.`,
+      '',
+      ask.body,
+      '',
+      whyLine(stop),
+      '',
+      'The chain, nearest first:',
+      ...chain,
+    ].join('\n'),
     options: OPTIONS,
     recommendation: null,
     category: QuestionCategory.Product,

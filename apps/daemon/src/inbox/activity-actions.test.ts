@@ -10,7 +10,6 @@ import {
 } from '@10db/contracts';
 import {
   createTestStore,
-  findOpenByFoldKey,
   isRuleAsking,
   listOpenByFoldKeyPrefix,
   pageActivity,
@@ -22,7 +21,6 @@ import { createEventBus, createStateStore } from '../events';
 import { createActivityActions } from './activity-actions';
 import { CardTier } from './card-tier';
 import { postNotice } from './notice';
-import { applyRuleAsksAnswer, RuleAsksChoice, ruleAsksFoldKey } from './rule-asks-card';
 
 let close: () => void;
 let store: Store;
@@ -184,26 +182,15 @@ describe('Activity actions', () => {
   describe('a rule undone twice in 30 days', () => {
     const rule = DecisionRule.MoveBack;
 
-    it('asks in that project with one card, and a third undo raises no second', async () => {
+    it('asks in that project and says so in Activity, with no card', async () => {
       const { project, actions, undoable } = setup();
       await actions.undo(undoable('first'));
       expect(isRuleAsking(store.db, project.id, rule)).toBe(false);
-      expect(listOpenByFoldKeyPrefix(store.db, 'rule-asks:')).toEqual([]);
 
       now = new Date(now.getTime() + 2 * DAY_MS);
       await actions.undo(undoable('second'));
       expect(isRuleAsking(store.db, project.id, rule)).toBe(true);
-      const card = findOpenByFoldKey(store.db, project.id, ruleAsksFoldKey(project.id, rule));
-      expect(card?.title).toContain('now asks you in');
-      expect(card?.body).toContain('Line first (2026-11-01)');
-      expect(card?.body).toContain('Line second (2026-11-03)');
-      expect(card?.options.map((option) => option.label)).toEqual([
-        RuleAsksChoice.Keep,
-        RuleAsksChoice.Decide,
-      ]);
-
-      await actions.undo(undoable('third'));
-      expect(listOpenByFoldKeyPrefix(store.db, 'rule-asks:')).toHaveLength(1);
+      expect(listOpenByFoldKeyPrefix(store.db, 'rule-asks:')).toEqual([]);
     });
 
     it('does not switch when the undos are 31 days apart', async () => {
@@ -227,16 +214,19 @@ describe('Activity actions', () => {
       expect(listOpenByFoldKeyPrefix(store.db, 'rule-asks:')).toEqual([]);
     });
 
-    it('decides again on Let 10db Decide Again, and counts afresh', async () => {
-      const { project, state, actions, undoable } = setup();
+    it('decides again when asked to, and counts afresh', async () => {
+      const { project, actions, undoable, decide } = setup();
+      const seq = decide('stray', {
+        by: CardDecider.Rule,
+        rule,
+        confidence: null,
+        undo: { state: 'final', reason: '10db changed nothing' },
+      });
       await actions.undo(undoable('first'));
       await actions.undo(undoable('second'));
-      const card = findOpenByFoldKey(store.db, project.id, ruleAsksFoldKey(project.id, rule));
-      if (card === undefined) throw new Error('no card');
+      expect(isRuleAsking(store.db, project.id, rule)).toBe(true);
 
-      state.write((ctx) => {
-        applyRuleAsksAnswer(ctx, card, { choice: RuleAsksChoice.Decide });
-      });
+      actions.askNextTime(seq, false);
       expect(isRuleAsking(store.db, project.id, rule)).toBe(false);
 
       await actions.undo(undoable('third'));

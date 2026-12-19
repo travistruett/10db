@@ -327,6 +327,7 @@ import {
   waitingForThisMac,
   keptRoot,
   closeFinishedSkippedCards,
+  closeSkippedCardsThatTell,
   resolveCoveredFindingCards,
   resolveFinishedAssumptionCards,
   resolveFinishedFailedCards,
@@ -440,7 +441,6 @@ import {
 import { createGithubServices } from './github-services';
 import {
   applyPrecedentConflictAnswer,
-  applyRuleAsksAnswer,
   applySignInSetupChoice,
   addKeepOffToOpenHookCards,
   cannotSignInCard,
@@ -469,6 +469,7 @@ import {
   clearOnboardingCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
+  turnSettingUpCardsToStatus,
   projectFileChangedCardInput,
   raiseOnboardingCard,
   signInNotNowFor,
@@ -1666,8 +1667,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       applyPrecedentConflictAnswer(ctx, item, answer);
       // Let It Act or Keep Asking Me on the watchpoint read's card is stored for its project in this write.
       applyReadAllowedAnswer(ctx, item, answer);
-      // Let 10db Decide Again on a rule-asks card sets the rule back to deciding and clears its undos.
-      applyRuleAsksAnswer(ctx, item, answer);
       applyRepeatFindingsAnswer(ctx, item, answer);
       // File Fix Task on a red base branch's card files one task to fix the branch.
       applyBaseRedAnswer(ctx, item, answer);
@@ -3388,6 +3387,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   if (closedNoticeCards > 0) {
     logger.info({ closed: closedNoticeCards }, 'closed open cards that are notices now');
   }
+  // A setting-up card an earlier daemon left is a status now, kept in place for the task it names.
+  const turnedSettingUp = turnSettingUpCardsToStatus(state);
+  if (turnedSettingUp > 0)
+    logger.info({ turned: turnedSettingUp }, 'setting-up cards became statuses');
   // One gate for the scheduler and the parks of a lane run's work, which hold the task's next start.
   const keptWork = createKeptWorkGate(delivery);
   // Made once the services it starts tasks through exist; the scheduler starts after that.
@@ -3683,6 +3686,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // without the builder. The stray-write cards close once the watcher has been synced, below.
   const closedAtStart =
     closeFinishedSkippedCards(state.db, inbox) +
+    closeSkippedCardsThatTell(state.db, inbox) +
     closeGoneMergedWorktreeCards(state.db, inbox) +
     closeGoneOrphanWorktreeCards(state.db, inbox) +
     resolveOverBatchCards(state.db, inbox) +

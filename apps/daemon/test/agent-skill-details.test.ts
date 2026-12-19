@@ -281,7 +281,7 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
     });
     const [proof] = await api.get('/inbox?state=OPEN', z.array(InboxItemDto));
     if (!proof) throw new Error('the producer raised no card');
-    expect(proof.title).toBe('1 check still unproven on landed work');
+    expect(proof.title).toMatch(/^Did this work\? \S/);
 
     // Each kind as the daemon's own producer stores it, with more beside and inside it than may be printed.
     const produced = Object.values(OutOfMovesKind).map((kind) => {

@@ -98,6 +98,7 @@ import {
   limitOptions,
   NOTE_NEEDED_DETAIL,
 } from './limit-card';
+import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
 import { permissionBrief, WhenLeft, type PermissionSubject } from './permission-brief';
 import { readCardFoldKeyFor, secretReadCardFoldKey } from './read-card-fold';
 import { ParkedError, type InboxService } from './service';
@@ -781,7 +782,8 @@ export function createPermissionBroker(
       ...(judged && !onceOnly ? { [GRANT_CALL_DETAIL]: grantCall } : {}),
       ...(grant === null ? {} : { [MCP_TOOL_GRANT_DETAIL]: grant }),
       ...editDetail(req, ask),
-      ...(chatOnce ? { [UNSANDBOXED_DETAIL]: true } : {}),
+      // A command outside the sandbox stays a one-way door; every other tool card is a guardrail.
+      ...(chatOnce ? { [UNSANDBOXED_DETAIL]: true } : GUARDRAILS_DECISION_DETAIL),
       ...(ask?.why === undefined || ask.why === '' ? {} : { [CARD_WHY_DETAIL]: ask.why }),
       ...(ask?.consequence === undefined ? {} : { [CARD_CONSEQUENCE_DETAIL]: ask.consequence }),
       ...(req.escalated ? { [ESCALATED_KEY]: true } : {}),
@@ -904,7 +906,11 @@ export function createPermissionBroker(
         recommendation: file === null ? null : PermissionChoice.AllowProject,
         category: QuestionCategory.Access,
         urgency: Urgency.Normal,
-        detail: withBrief({ toolName: NETWORK_TOOL, summary: host }, brief, options),
+        detail: withBrief(
+          { toolName: NETWORK_TOOL, summary: host, ...GUARDRAILS_DECISION_DETAIL },
+          brief,
+          options,
+        ),
         signal: ctx.signal,
       });
       // A conversation's host card goes when the conversation stops waiting: no lane resumes on it.

@@ -326,6 +326,12 @@ function unprovenLead(why: UnprovenWhy, attempts: number | null): string {
 /** The longest a task title runs in a row's heading. */
 const ROW_TITLE_ROOM = 80;
 
+/** The question the unproven card asks: the one open check, or how many checks wait. */
+function unprovenTitle(rows: readonly UnprovenRow[], checks: number): string {
+  const only = rows.length === 1 && checks === 1 ? rows[0]?.criteria[0]?.criterion : undefined;
+  return `Did this work? ${only === undefined ? `${count(checks, 'check', 'checks')} on landed work` : clipText(only, ROW_TITLE_ROOM)}`;
+}
+
 /**
  * The project's unproven card, written from its rows: the title counts the open checks, the body lists each
  * run with its checks, and the detail carries the rows its answers act on. A card re-written after a row is
@@ -361,7 +367,7 @@ export function unprovenCardFields(rows: readonly UnprovenRow[]): {
     })),
   };
   return {
-    title: `${count(checks, 'check', 'checks')} still unproven on landed work`,
+    title: unprovenTitle(rows, checks),
     body: rows
       .map((row) =>
         [

@@ -135,19 +135,17 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   );
   await page.reload();
   await expect(page.getByRole('button', { name: /App setup failed for/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /e2e-first-run's app is set up/ })).toHaveCount(1);
+  // A proof is a status: it is told in Activity and the start page, never the Inbox.
+  await expect(page.getByRole('button', { name: /e2e-first-run's app is set up/ })).toHaveCount(0);
   // The start page is mounted with the checklist closed; its line opens the checklist through the address.
   await page.goto('/workbench');
   await expect(page.locator('[data-onboarding-state]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Review' }).click();
   await expect(page.locator('[data-onboarding-state]')).toBeVisible();
-  // The Inbox item's See the Proof opens the same checklist from another view.
-  await page.goto('/inbox');
-  await page.getByRole('button', { name: 'See the Proof' }).click();
   const proof = page.locator('[data-onboarding-proof]');
   await expect(proof.getByRole('img', { name: "The app's first page, signed in" })).toBeVisible();
   await expect(proof.getByText('Nothing left after teardown')).toBeVisible();
-  // Commit puts 10db.json in the folder's base, because this project commits directly, and closes the item.
+  // Commit puts 10db.json in the folder's base, because this project commits directly, and closes the proof.
   await proof.getByRole('button', { name: 'Commit 10db.json' }).click();
   await expect(page.getByText('10db.json is committed to your folder.')).toBeVisible();
   expect(

@@ -1,6 +1,7 @@
 import {
+  BuilderOwns,
   CardDecider,
-  type BuilderOwns,
+  decisionDetail,
   type CardDecision,
   type CardResolvesWhen,
 } from '@10db/contracts';
@@ -25,6 +26,12 @@ export const BY_ANSWER: CardClosesWhen = { by: 'answer' };
 export function decidedByBuilder(owns: BuilderOwns): CardDecision {
   return { decider: CardDecider.Builder, owns };
 }
+
+/**
+ * The decision a read, host or tool permission card stores: the builder's, as one of their guardrails (what
+ * their project lets an agent do). Without it the card reads as a one-way door, which it is not.
+ */
+export const GUARDRAILS_DECISION_DETAIL = decisionDetail(decidedByBuilder(BuilderOwns.Guardrails));
 
 /** 10db settles this card itself: it is stored but never in Open, never pushed, and shows in Activity. */
 export function decidedByRule(): CardDecision {
