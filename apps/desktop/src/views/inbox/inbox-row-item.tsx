@@ -8,6 +8,7 @@ import {
   type InboxItemDto,
 } from '@10db/contracts';
 import { assumedQuestionsTitle } from './assumed-questions-row';
+import { cardSentence, repeatsTitle } from './card-sentence';
 import { useFeedbackSentence } from './feedback-page';
 import { Badge, Button, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -71,7 +72,10 @@ export function Lines({
   age,
   second,
   failure,
+  titleLines = 1,
 }: {
+  /** How many lines the title may take before it is cut; Activity's rows keep one. */
+  readonly titleLines?: 1 | 2;
   /** A mark before the title, where it tells rows apart (a warning in Activity); most rows have none. */
   readonly mark?: ReactNode;
   readonly title: string;
@@ -82,15 +86,15 @@ export function Lines({
 }) {
   return (
     <div className={classes['item']}>
-      <div className={classes['line']}>
+      <div className={classes['titleLine']}>
         {mark}
         <Text
           fz={13}
           fw={500}
           c="var(--mantine-color-bright)"
-          truncate
+          lineClamp={titleLines}
           title={title}
-          style={{ minWidth: 0 }}
+          style={{ minWidth: 0, lineHeight: 1.3, overflowWrap: 'anywhere' }}
         >
           {title}
         </Text>
@@ -154,6 +158,12 @@ function UrgencyMark({ urgency }: { readonly urgency: Urgency }) {
   );
 }
 
+/** A row's one sentence, none when the title already says it. */
+function rowSentence(item: InboxItemDto): string {
+  const sentence = cardSentence(item);
+  return sentence === null || repeatsTitle(sentence, item.title) ? '' : sentence;
+}
+
 /** What a chat's card says in place of its body: the session that raised it. */
 function SessionLine({ item }: { readonly item: InboxItemDto }) {
   const session = useSessionOfCard(item);
@@ -161,7 +171,7 @@ function SessionLine({ item }: { readonly item: InboxItemDto }) {
   if (session === null)
     return (
       <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
-        {firstLine(sentence ?? item.body)}
+        {sentence ?? rowSentence(item)}
       </Text>
     );
   return <SessionBadge chat={session} />;
@@ -205,6 +215,7 @@ export function InboxRowItem({
   const assumed = state === InboxListState.Open && isAssumedQuestion(first);
   return (
     <Lines
+      titleLines={2}
       mark={state === InboxListState.Open ? <UrgencyMark urgency={first.urgency} /> : null}
       title={assumed ? assumedQuestionsTitle(items.length) : first.title}
       count={pass || assumed ? 1 : items.length}

@@ -179,6 +179,7 @@ export function ConnectServiceButton({
         ) : null}
         <Button
           size="compact-sm"
+          variant="default"
           loading={connect.isPending}
           disabled={opensUnknown}
           {...(connect.isError ? {} : { 'aria-label': `Connect ${label}` })}

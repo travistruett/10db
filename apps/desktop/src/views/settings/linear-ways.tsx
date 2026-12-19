@@ -47,7 +47,7 @@ export function LinearWays() {
         </Table.Tbody>
       </Table>
       <Text size="xs" c="dimmed">
-        MCP signs in your Claude or Codex account, not 10db. Set it up in{' '}
+        MCP signs in your Claude or Codex account. Set it up in{' '}
         <Anchor
           inherit
           underline="always"
@@ -62,7 +62,7 @@ export function LinearWays() {
         >
           MCP Servers
         </Anchor>
-        . A project with a key uses the key.
+        .
       </Text>
     </Stack>
   );
