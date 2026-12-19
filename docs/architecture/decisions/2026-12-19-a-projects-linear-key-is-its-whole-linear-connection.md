@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-19
 - **Amends:** [A project can read linked issues directly from Linear](2026-12-16-linear-can-read-linked-issues-directly.md), where it says matching, the start check, the daily check and all updates keep their existing paths
+- **Amended by:** [Linear issues are imported from a list, in their own words](2026-12-19-linear-issues-are-imported-from-a-list-in-their-own-words.md), for importing from a list using the key; only the chat still uses the account's sign-in
 
 ## Decision
 

@@ -45,6 +45,7 @@ import {
   linearLinkOf,
   type ConventionReader,
   type LinearImport,
+  type LinearIssueImport,
   type LinearReporter,
 } from '../linear';
 
@@ -56,6 +57,9 @@ export type StakeholderApiServices = Pick<
   | 'removeSlackWorkspace'
   | 'projectIntegrations'
   | 'importFromLinear'
+  | 'listLinearIssues'
+  | 'importLinearIssues'
+  | 'undoLinearImport'
   | 'setLinearReporter'
   | 'readLinearConvention'
   | 'linkTaskToLinear'
@@ -119,6 +123,7 @@ export function createStakeholderApiServices(deps: {
   /** The login `gh` is signed in as, from its last check; null when signed out. */
   readonly githubLogin: () => Promise<string | null>;
   readonly linear: LinearImport;
+  readonly linearIssues: LinearIssueImport;
   /** Told after a project's Slack sharing setting is saved, so pictures a refused post held back go again. */
   readonly onSlackSharingSaved: () => void;
   readonly reporter: Pick<LinearReporter, 'settings' | 'setSettings' | 'match'>;
@@ -200,7 +205,10 @@ export function createStakeholderApiServices(deps: {
     },
 
     projectIntegrations: integrationsOf,
-    importFromLinear: (projectId) => deps.linear.startImport(projectId),
+    importFromLinear: (projectId, issueIds) => deps.linear.startImport(projectId, issueIds),
+    listLinearIssues: (projectId) => deps.linearIssues.list(projectId),
+    importLinearIssues: (projectId, request) => deps.linearIssues.importIssues(projectId, request),
+    undoLinearImport: (projectId, taskIds) => deps.linearIssues.undo(projectId, taskIds),
 
     setLinearReporter: async (projectId, input) => {
       getProject(deps.state.db, projectId);

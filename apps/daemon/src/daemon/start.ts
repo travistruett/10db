@@ -173,6 +173,7 @@ import {
 } from '../judge';
 import { createBenchmarkServices } from './benchmark-services';
 import { checkoutState } from './checkout-state';
+import { createTaskAreaPicker } from './task-area-pick';
 import { keepSocketsAlive } from './socket-keepalive';
 import { createSizingService, readTaskPicturesNeed } from '../sizing';
 import { settleSecondOpinionModel } from './decision-offer';
@@ -181,6 +182,7 @@ import { createJudgeCredentialReader, createJudgeServices } from './judge-servic
 import { tidyKeychain } from './keychain-tidy';
 import {
   createLinearImport,
+  createLinearIssueImport,
   answerReporterCard,
   createConventionReader,
   createLinearReconciler,
@@ -4795,11 +4797,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     reporter: linearReporter,
     log: logger.child({ component: 'linear-issue-match' }),
   });
+  const linearIssues = createLinearIssueImport({
+    state,
+    keys: linearReads,
+    send: outbound,
+    areasFor: createTaskAreaPicker({
+      db: state.db,
+      judge,
+      log: logger.child({ component: 'linear-import' }),
+    }),
+    requestTick: () => {
+      scheduler.requestTick();
+    },
+  });
   const linearImport = createLinearImport({
     state,
     chat,
     signIns: linearSignIns,
     keyed: (projectId) => linearReads.keyed(projectId),
+    issues: linearIssues,
   });
   // The setup session of a failed proof: a hidden lane on the project's account, with no Docker.
   const onboardingRepair = createRepair({
@@ -5010,6 +5026,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       draftOpts,
       githubLogin: () => Promise.resolve(github.cachedLogin()),
       linear: linearImport,
+      linearIssues,
       onSlackSharingSaved: () => {
         void picturePost?.retryTasks();
       },

@@ -31,7 +31,6 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'POST /projects/:projectId/evals/live/runs/:runId/stop': 'the path names the run to stop',
   'POST /projects/:projectId/evals/sweeps/:sweepId/stop': 'the path names the sweep to stop',
   'POST /projects/:projectId/hazard-assessment/look-again': 'reads the repository again',
-  'POST /projects/:projectId/integrations/linear/import': 'the path names the project',
   'POST /projects/:projectId/integrations/linear/convention': "reads the project's own docs",
   'POST /projects/:projectId/integrations/linear/reads/check': 'checks the saved connection',
   'POST /projects/:projectId/pictures/sign-in-check': 'checks the saved sign-in',

@@ -1,4 +1,5 @@
 export { createLinearImport, type LinearImport } from './import';
+export { createLinearIssueImport, type LinearIssueImport } from './issue-import';
 export { subscribeLinearEvents } from './reporter-events';
 export { reporterSettings } from './reporter-settings';
 export { createConventionReader, type ConventionReader } from './convention-read';

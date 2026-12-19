@@ -100,6 +100,10 @@ import {
   SlackTokenInput,
   LinearLinkRequest,
   LinearReporterSettings,
+  InvalidError,
+  LinearImportRequest,
+  LinearImportUndoRequest,
+  LinearPlanImportRequest,
   LinearReadsInput,
   ConnectableService,
   ConnectServiceInput,
@@ -3030,8 +3034,46 @@ export function createApp(deps: ApiDeps) {
         ),
     );
   const app = front
-    .post('/projects/:projectId/integrations/linear/import', async (c) =>
-      c.json(await deps.services.importFromLinear(ProjectId.parse(c.req.param('projectId')))),
+    .post('/projects/:projectId/integrations/linear/import', async (c) => {
+      // The body is optional: none opens the chat that asks which issues, ids open a Plan over them.
+      const text = await c.req.text();
+      let raw: unknown = {};
+      if (text.trim() !== '') {
+        try {
+          raw = JSON.parse(text);
+        } catch {
+          throw new InvalidError('The request body is not valid JSON');
+        }
+      }
+      const { issueIds } = LinearPlanImportRequest.parse(raw);
+      return c.json(
+        await deps.services.importFromLinear(ProjectId.parse(c.req.param('projectId')), issueIds),
+      );
+    })
+    .get('/projects/:projectId/linear/issues', async (c) =>
+      c.json(await deps.services.listLinearIssues(ProjectId.parse(c.req.param('projectId')))),
+    )
+    .post(
+      '/projects/:projectId/linear/issues/import',
+      validator('json', (value): LinearImportRequest => LinearImportRequest.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.importLinearIssues(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+          ),
+        ),
+    )
+    .post(
+      '/projects/:projectId/linear/issues/import/undo',
+      validator('json', (value): LinearImportUndoRequest => LinearImportUndoRequest.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.undoLinearImport(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json').taskIds,
+          ),
+        ),
     )
     .post('/projects/:projectId/integrations/linear/convention', async (c) =>
       c.json(await deps.services.readLinearConvention(ProjectId.parse(c.req.param('projectId')))),

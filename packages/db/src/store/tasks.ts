@@ -235,6 +235,8 @@ export function insertTask(
   placement?: Placement,
   /** Who gave the task its rigor, when `input` has one; the builder's, which pins it, when left out. */
   rigorSource?: RigorSource,
+  /** The human column to park the task in, where Auto-start and Start leave it; absent, it is planned. */
+  boardColumnId?: BoardColumnId | null,
 ): TaskDto {
   const project = getProject(ctx.tx, projectId);
   const config = TaskInput.parse(input);
@@ -264,6 +266,7 @@ export function insertTask(
     ...(placement ?? { workspaceMode: placementFor(project, config.workspaceMode), reason: null }),
     proposalId: null,
     rigorSource: rigorSource ?? RigorSource.Builder,
+    boardColumnId: boardColumnId ?? null,
   });
 }
 
@@ -286,6 +289,42 @@ export function getTaskByExternal(
     )
     .get();
   return row === undefined ? null : readTask(db, row);
+}
+
+/** The live tasks of a project that came from an issue of `kind`, by the issue's readable id. */
+export function liveTaskIdsByExternal(
+  db: DbReader,
+  projectId: ProjectId,
+  kind: ExternalLink['kind'],
+): Map<string, TaskId> {
+  const rows = db
+    .select({ id: schema.tasks.id, externalId: schema.tasks.externalId })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        eq(schema.tasks.externalKind, kind),
+        ne(schema.tasks.status, TaskStatus.Cancelled),
+      ),
+    )
+    .all();
+  return new Map(
+    rows.flatMap((row) => (row.externalId === null ? [] : [[row.externalId, row.id] as const])),
+  );
+}
+
+/** The open tasks that wait on any of `ids`, as pairs of the waiting task and what it waits on. */
+export function openWaitsOn(
+  db: DbReader,
+  ids: readonly TaskId[],
+): { readonly taskId: TaskId; readonly dependsOnId: TaskId }[] {
+  if (ids.length === 0) return [];
+  return db
+    .select({ taskId: schema.taskDeps.taskId, dependsOnId: schema.taskDeps.dependsOnId })
+    .from(schema.taskDeps)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.taskId))
+    .where(and(inArray(schema.taskDeps.dependsOnId, ids), eq(schema.tasks.status, TaskStatus.Open)))
+    .all();
 }
 
 /** Refuses an issue a task of the project already carries, naming that task. */
