@@ -10,6 +10,7 @@ describe('createLinearSignIns', () => {
     const off = seedProject(store, { name: 'alpha' });
     const on = seedProject(store, { name: 'beta' });
     let names: string[] | undefined = ['claude.ai Linear'];
+    let keyed: ProjectId | null = null;
     const signIns = createLinearSignIns({
       state: createStateStore(store, createEventBus()),
       plan: () => ({
@@ -23,6 +24,7 @@ describe('createLinearSignIns', () => {
       mcpSignIns: { list: () => Promise.reject(new Error('not read')) },
       connectorNames: () => names,
       connectorsOff: (projectId) => (projectId === off.id ? ['claude.ai Linear'] : []),
+      keyed: (projectId) => projectId === keyed,
     });
     const rowFor = async (projectId: ProjectId) => (await signIns.list(projectId)).rows[0];
 
@@ -32,6 +34,16 @@ describe('createLinearSignIns', () => {
     names = undefined;
     expect(await rowFor(off.id)).toMatchObject(switchedOff);
     expect(await rowFor(on.id)).toMatchObject({ via: LinearVia.None, unchecked: true });
+    // A project's key is its whole Linear connection: its account reads as reaching Linear whatever its
+    // connectors say, other projects are untouched, and a read for a session that never gets the key ignores it.
+    keyed = off.id;
+    expect(await rowFor(off.id)).toMatchObject({
+      via: LinearVia.Server,
+      signedIn: true,
+      keyed: true,
+    });
+    expect(await rowFor(on.id)).not.toHaveProperty('keyed');
+    expect((await signIns.list(off.id, { withoutKey: true })).rows[0]).toMatchObject(switchedOff);
     close();
   });
 });

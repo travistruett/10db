@@ -29,8 +29,10 @@ import { connectorOffNote } from './sign-in-needed';
 import {
   authorizedLinearServer,
   createLinearCommentWriter,
+  LinearWriteError,
   type LinearCommentWriter,
 } from './reporter-writer';
+import { LinearKeyUnusableError } from './read-service';
 import { snapshotBrief } from './snapshot';
 import type { LinearReporter, LinearReporterRuns } from './reporter';
 
@@ -67,8 +69,10 @@ export interface ReporterLaunch {
 /** What preparing a run's session made: the sandbox and Linear's servers, and how to take them down. */
 export interface ReporterPrepared {
   readonly sandbox: LaneSandboxSpec | null;
-  /** Only the account's `mcp.linear.app` entries. */
+  /** Only the account's `mcp.linear.app` entries, or the one entry that carries the project's key. */
   readonly yourMcpServers: Readonly<Record<string, YourSessionServer>>;
+  /** Whether the key the entry carries is still the project's saved key and in use; null when it carries none. */
+  readonly keyCurrent: (() => boolean) | null;
   /** The claude.ai connectors off for the project, as every session's. */
   readonly claudeConnectorsOff: readonly string[];
   readonly credentialsExpireAt: string | null;
@@ -98,6 +102,30 @@ export interface ReporterHooksDeps {
     readonly harness: Provider;
     readonly env: Readonly<Record<string, string>>;
   }): Promise<ReporterPrepared>;
+}
+
+/**
+ * A writer that sends nothing once the project's key was replaced or disconnected, or its updates switched off:
+ * the refusal is certain, so the row is retried and never written twice.
+ */
+function whileKeyCurrent(writer: LinearCommentWriter, current: () => boolean): LinearCommentWriter {
+  const check = (): void => {
+    if (!current())
+      throw new LinearWriteError(
+        "The project's Linear key was replaced or disconnected, or its updates were switched off.",
+        true,
+      );
+  };
+  return {
+    postComment(input) {
+      check();
+      return writer.postComment(input);
+    },
+    preparePicture(input) {
+      check();
+      return writer.preparePicture(input);
+    },
+  };
 }
 
 export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
@@ -136,6 +164,11 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
       const row = (await deps.signIns.list(conv.projectId)).rows.find(
         (r) => r.accountId === launch.account.accountId,
       );
+      // The key was replaced, disconnected or switched off while the session was being made: it is never used.
+      if (prepared.keyCurrent !== null && !prepared.keyCurrent())
+        throw new ConflictError(
+          "The project's Linear key changed while the session started. 10db will try again.",
+        );
       // Switched off since the pickup: a run with no Linear would read as signed out.
       if (row?.connectorOff === true && Object.keys(prepared.yourMcpServers).length === 0)
         throw new ConflictError(connectorOffNote(row.accountLabel));
@@ -155,8 +188,12 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
         // 10db writes the comments itself when one of the account's Linear entries carries a sign-in it can use.
         writer: ((): LinearCommentWriter | null => {
           const server = authorizedLinearServer(prepared.yourMcpServers);
-          return server === null ? null : (deps.commentWriter ?? createLinearCommentWriter)(server);
+          if (server === null) return null;
+          const writer = (deps.commentWriter ?? createLinearCommentWriter)(server);
+          const { keyCurrent } = prepared;
+          return keyCurrent === null ? writer : whileKeyCurrent(writer, keyCurrent);
         })(),
+        keyCurrent: prepared.keyCurrent,
       });
       const policy = buildTrustPolicy({
         surface: TrustSurface.Chat,
@@ -256,7 +293,11 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
         return await build(conv, start);
       } catch (error) {
         // The run's rows fail with the real reason, whichever step of the start threw.
-        deps.runs.startFailed(conv.id, error instanceof Error ? error.message : String(error));
+        deps.runs.startFailed(
+          conv.id,
+          error instanceof Error ? error.message : String(error),
+          ...(error instanceof LinearKeyUnusableError ? ([true] as const) : []),
+        );
         throw error;
       }
     },

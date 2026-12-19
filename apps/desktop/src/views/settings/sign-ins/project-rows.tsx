@@ -1,6 +1,5 @@
 import {
   FigmaVia,
-  LinearVia,
   type FigmaSignInRowDto,
   type LinearSignInRowDto,
   type ProjectDto,
@@ -9,10 +8,12 @@ import { Divider, Group, Select, Stack, Switch, Text } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { ConnectionStatus, ConnectionTone } from '../connection-status';
 import { ConnectServiceButton } from './connect-service-button';
+import { useLinearReads } from '../../../daemon/linear-queries';
 import { useSlackStatus } from '../../../daemon/people';
 import { ConfirmModal } from '../../../shell/confirm-modal';
 import {
   figmaNeedsConnect,
+  linearNeedsConnect,
   useProjectIntegrations,
   useSetLinearReporter,
   useSetProjectIntegrations,
@@ -128,8 +129,45 @@ export function SlackProjectRow({ project }: { readonly project: ProjectDto }) {
 }
 
 /**
- * A project's Linear: when its account reaches Linear, or might, its on/off switch (on, a task from a Linear issue
- * keeps the issue updated); when the account definitely has none, or its server isn't signed in, Connect Linear.
+ * Connect Linear for a project's account. A Codex account's Linear turns on in the daemon when its sign-in ends;
+ * a Claude Code sign-in is the builder's, so the project's turns on once they say it's done.
+ */
+export function ConnectLinearButton({
+  project,
+  row,
+  onStarted,
+  onFinished,
+}: {
+  readonly project: ProjectDto;
+  readonly row: LinearSignInRowDto;
+  readonly onStarted: () => void;
+  readonly onFinished: () => void;
+}) {
+  const integrations = useProjectIntegrations(project.id);
+  const save = useSetLinearReporter(project.id);
+  const linear = integrations.data?.linear;
+  return (
+    <ConnectServiceButton
+      service="linear"
+      projectId={project.id}
+      accountId={row.accountId}
+      serverKey={row.serverKey}
+      signedIn={row.signedIn}
+      onConnected={() => {
+        if (linear?.on === false) save.mutate({ on: true, note: linear.note });
+      }}
+      onStarted={onStarted}
+      onFinished={() => {
+        onFinished();
+        void integrations.refetch();
+      }}
+    />
+  );
+}
+
+/**
+ * A project's Linear: when its account reaches Linear, or might, its on/off switch (reads and
+ * updates together); when the account definitely has none, or its server isn't signed in, Connect Linear.
  */
 export function LinearProjectRow({
   project,
@@ -141,37 +179,25 @@ export function LinearProjectRow({
 }) {
   const integrations = useProjectIntegrations(project.id);
   const save = useSetLinearReporter(project.id);
+  const reads = useLinearReads(project.id);
   const [connecting, setConnecting] = useState(false);
   const linear = integrations.data?.linear;
-  if (linear === undefined) return <ProjectRow name={project.name} />;
-  // Only a definite none, or a server not signed in, hides the switch: an account whose connectors were not
-  // read yet may have Linear.
-  const needsConnect =
-    row !== undefined &&
-    ((row.via === LinearVia.None && !row.unchecked) ||
-      (row.via === LinearVia.Server && row.signedIn === false));
-  if (row !== undefined && (needsConnect || connecting))
+  if (linear === undefined || reads.isPending) return <ProjectRow name={project.name} />;
+  // A project with its own key needs no account sign-in. One whose key couldn't be read is a maybe: no button.
+  const keyed = reads.data === undefined || reads.data.current !== null || reads.data.unavailable;
+  if (!keyed && row !== undefined && (linearNeedsConnect(row) || connecting))
     return (
       <ProjectRow
         name={project.name}
         control={
-          <ConnectServiceButton
-            service="linear"
-            projectId={project.id}
-            accountId={row.accountId}
-            serverKey={row.serverKey}
-            signedIn={row.signedIn}
-            // A Codex account's updates turn on in the daemon when its sign-in ends; a Claude Code sign-in
-            // is the builder's, so the project's updates turn on once they say it's done.
-            onConnected={() => {
-              if (!linear.on) save.mutate({ on: true, note: linear.note });
-            }}
+          <ConnectLinearButton
+            project={project}
+            row={row}
             onStarted={() => {
               setConnecting(true);
             }}
             onFinished={() => {
               setConnecting(false);
-              void integrations.refetch();
             }}
           />
         }

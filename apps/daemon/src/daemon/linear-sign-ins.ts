@@ -7,7 +7,7 @@ import {
   type SupportedAccountKind,
   type ProjectId,
 } from '@10db/contracts';
-import { listAccounts } from '@10db/db';
+import { getProject, listAccounts } from '@10db/db';
 import { harnessReadsServer, type McpSignIns } from '../accounts';
 import { drivenBy10db, usesClaudeAiConnectors } from '../environment';
 import type { StateStore } from '../events';
@@ -40,12 +40,20 @@ export function createLinearSignIns(deps: {
   }) => readonly string[] | null | undefined;
   /** The connectors a project's sessions leave out. */
   readonly connectorsOff: (projectId: ProjectId) => readonly string[];
+  /** Whether the project has a saved Linear key, which is then its whole Linear connection. */
+  readonly keyed: (projectId: ProjectId) => boolean;
 }): {
-  /** With a project, each row is how the account reaches Linear in that project's sessions. */
-  list(projectId?: ProjectId): Promise<{ rows: LinearSignInRow[] }>;
+  /**
+   * With a project, each row is how the account reaches Linear in that project's sessions: the project's own
+   * account through its key while it has one, unless the read is `withoutKey`.
+   */
+  list(
+    projectId?: ProjectId,
+    options?: { readonly withoutKey?: true },
+  ): Promise<{ rows: LinearSignInRow[] }>;
 } {
   return {
-    async list(projectId) {
+    async list(projectId, options) {
       const off = new Set(projectId === undefined ? [] : deps.connectorsOff(projectId));
       const linear = Object.entries(deps.plan().remote).filter(([, remote]) =>
         isLinearServer(remote.url),
@@ -64,6 +72,10 @@ export function createLinearSignIns(deps: {
       )
         ? (await deps.mcpSignIns.list()).rows
         : [];
+      const keyedAccount =
+        projectId !== undefined && options?.withoutKey !== true && deps.keyed(projectId)
+          ? getProject(deps.state.db, projectId).accountId
+          : null;
       const rows = accounts.map((account): LinearSignInRow => {
         const servers = serversOf(account.harness);
         const base = {
@@ -72,6 +84,9 @@ export function createLinearSignIns(deps: {
           unchecked: false,
           serverKey: null,
         };
+        // A project's key is its whole Linear connection: the account's sign-in and connectors play no part.
+        if (account.id === keyedAccount)
+          return { ...base, via: LinearVia.Server, signedIn: true, note: null, keyed: true };
         if (drivenBy10db(account.harness)) {
           const own = drivenRows.filter(
             (r) => r.accountId === account.id && servers.includes(r.name),

@@ -77,6 +77,18 @@ export function useLinearReadActions(projectId: ProjectId) {
   };
 }
 
+/** One live check of the project's key, run each time it is shown; null when the key changed under it. */
+export function useLinkedIssuesCheck(projectId: ProjectId, revision: number) {
+  const { check } = useLinearReadActions(projectId);
+  return useQuery({
+    queryKey: ['linear-read-check', projectId, revision],
+    queryFn: () => check(revision),
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+}
+
 /** A task's Linear issue and the updates it owes or has made there, newest first. */
 export function useTaskLinearPosts(taskId: TaskId) {
   const { client } = useDaemon();

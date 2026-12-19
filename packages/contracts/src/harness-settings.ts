@@ -291,6 +291,10 @@ export const CodexFeatureDto = z.object({
   stage: z.string().min(1).max(40),
   /** Whether the installed Codex has it on with no config of anyone's. */
   enabled: z.boolean(),
+  /** Codex's own title for the feature; null where its app-server gives none or could not be read. */
+  title: z.string().nullable(),
+  /** What Codex says the feature does; null where its app-server gives none or could not be read. */
+  description: z.string().nullable(),
   /** The value every lane runs with because 10db sets it for its sandbox or guard; null where the builder's switch decides. */
   tendb: z.boolean().nullable(),
 });

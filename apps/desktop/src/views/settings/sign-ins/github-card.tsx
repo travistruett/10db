@@ -101,7 +101,7 @@ export function GithubCard() {
         ) : status ? (
           <Menu position="bottom-end">
             <Menu.Target>
-              <ActionIcon variant="subtle" aria-label="GitHub options">
+              <ActionIcon variant="subtle" color="gray" aria-label="GitHub options">
                 <IconDots size={16} />
               </ActionIcon>
             </Menu.Target>
