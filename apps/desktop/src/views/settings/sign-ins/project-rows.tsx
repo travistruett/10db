@@ -264,14 +264,15 @@ export function LinearSignInRow({
   const [connecting, setConnecting] = useState(false);
   if (reads.isPending || row === undefined) return <ProjectRow name={project.name} />;
   const data = reads.data;
-  // A read that failed is a maybe, as on the Linear page: the key, if any, is what counts.
-  if (data === undefined || data.current !== null || data.unavailable)
+  // A read that failed says nothing either way, so the row claims nothing and offers nothing.
+  if (data === undefined) return <ProjectRow name={project.name} />;
+  if (data.current !== null || data.unavailable)
     return (
       <ProjectRow
         name={project.name}
         control={
           <Text size="sm" c="dimmed">
-            {data?.unavailable === true ? 'Key needs replacing' : 'Uses its API key'}
+            {data.unavailable ? 'Key needs replacing' : 'Uses its API key'}
           </Text>
         }
       />
