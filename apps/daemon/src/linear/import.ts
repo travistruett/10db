@@ -30,9 +30,9 @@ export function createLinearImport(deps: {
     if (row?.via === LinearVia.None && !row.unchecked)
       throw new ConflictError(
         deps.keyed(projectId)
-          ? "Importing needs this project's account signed in to Linear. The project's Linear key covers its linked issues and updates, not importing. Connect Linear under Settings › Integrations."
+          ? "Importing needs this project's account signed in to Linear. The project's Linear key covers its linked issues and updates, not importing. Connect Linear under Settings › MCP Servers."
           : (row.note ??
-              "This project's account has no Linear sign-in. Connect Linear under Settings › Integrations."),
+              "This project's account has no Linear sign-in. Connect Linear under Settings › MCP Servers."),
       );
   };
 

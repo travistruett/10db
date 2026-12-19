@@ -57,7 +57,7 @@ export const FigmaSignInRowDto = z.strictObject({
   note: z.string().nullable(),
   /** True when the account's connectors were not read: `none` is then a maybe, not a no. */
   unchecked: z.boolean(),
-  /** The account's Figma server once it has one, for reading its sign-in from Trust's rows. */
+  /** The account's Figma server once it has one, for reading its sign-in from MCP Servers' rows. */
   serverKey: YourMcpServerKey.nullable(),
 });
 export type FigmaSignInRowDto = z.infer<typeof FigmaSignInRowDto>;

@@ -15,7 +15,7 @@ describe('withoutStrippedKeys', () => {
       {
         text: '---\nname: s\nallowed-tools: Bash\nmodel: opus\n---\nBody !`ls`\n',
         notes: [
-          'MCP servers in a definition are stripped; your own servers come from Settings › Trust',
+          'MCP servers in a definition are stripped; your own servers come from Settings › MCP Servers',
         ],
       },
     ],

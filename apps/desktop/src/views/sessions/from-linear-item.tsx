@@ -14,7 +14,7 @@ function Item({ project }: { readonly project: ProjectDto }) {
     return (
       <>
         <Menu.Item disabled>From Linear</Menu.Item>
-        <Menu.Label>{row.note ?? 'Connect Linear in Settings › Integrations.'}</Menu.Label>
+        <Menu.Label>{row.note ?? 'Connect Linear in Settings › MCP Servers.'}</Menu.Label>
       </>
     );
   return (

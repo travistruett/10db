@@ -1,38 +1,14 @@
-import {
-  LinearVia,
-  type LinearReadsDto,
-  type LinearSignInRowDto,
-  type ProjectDto,
-} from '@10db/contracts';
+import type { LinearReadsDto, LinearSignInRowDto, ProjectDto } from '@10db/contracts';
 import { ActionIcon, Button, Group, Menu, Stack, Switch, Text, Tooltip } from '@mantine/core';
 import { IconDots, IconKey } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useLinearReadActions } from '../../daemon/linear-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
-import { ConnectionStatus, ConnectionTone } from './connection-status';
+import { ConnectionStatus } from './connection-status';
 import { LinearKeyForm } from './linear-key-form';
-import { LinearWay } from './linear-ways';
+import { linearConnection } from './linear-connection';
 import { LinkedIssuesModal } from './linked-issues-modal';
 import { SettingRow } from './setting-row';
-
-/** How the project reaches Linear, in words: its key when it has one, else its account's sign-in. */
-function connection(
-  reads: LinearReadsDto,
-  row: LinearSignInRowDto | undefined,
-): { readonly tone: ConnectionTone; readonly label: string } | null {
-  if (reads.current !== null)
-    return {
-      tone: ConnectionTone.Works,
-      label: `${LinearWay.Key} · ${reads.current.workspaceName}`,
-    };
-  if (reads.unavailable) return { tone: ConnectionTone.NeedsYou, label: 'Key needs replacing' };
-  if (row === undefined) return null;
-  if (row.via === LinearVia.Connector)
-    return { tone: ConnectionTone.Works, label: LinearWay.SignIn };
-  if (row.via === LinearVia.Server && row.signedIn === true)
-    return { tone: ConnectionTone.Works, label: LinearWay.SignIn };
-  return { tone: ConnectionTone.Off, label: `${LinearWay.SignIn}, not checked yet` };
-}
 
 const Panel = { Key: 'key', Check: 'check', Disconnect: 'disconnect' } as const;
 type Panel = (typeof Panel)[keyof typeof Panel];
@@ -77,7 +53,7 @@ function KeyMenu({ onPick }: { readonly onPick: (panel: Panel) => void }) {
 /**
  * The project's one Linear line. Not connected, it is a Connect button. Connected, it is the connection, what can
  * be done to it and the switch. Connect takes a key, the one way 10db itself connects to Linear; an agent account
- * that already reaches Linear is used without one, and is set up on Settings › Integrations.
+ * that already reaches Linear is used without one, and is set up on Settings › MCP Servers.
  */
 export function LinearConnectionRow({
   project,
@@ -107,7 +83,7 @@ export function LinearConnectionRow({
   const [error, setError] = useState<string | null>(null);
   const keyed = reads.current !== null || reads.unavailable;
   const others = reads.connections.filter((c) => c.id !== reads.current?.id);
-  const state = connection(reads, signIn);
+  const state = linearConnection(reads, signIn);
   const open = (next: Panel | null) => {
     setError(null);
     setPanel(next);

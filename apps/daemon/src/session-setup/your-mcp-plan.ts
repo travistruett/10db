@@ -10,7 +10,7 @@ import {
   type ClaudeOAuth,
   type CodexServerExtras,
 } from '../sessions';
-import { isExpectedReason, SWITCHED_OFF_REASON, type LeftOut } from './left-out';
+import { isExpectedReason, MCP_SWITCHED_OFF_REASON, type LeftOut } from './left-out';
 import type { DeclaredYourServer, YourMcpEntry } from './your-mcp-entry';
 
 /**
@@ -64,7 +64,7 @@ export interface YourMcpPlan {
   readonly leftOut: readonly LeftOut[];
   /** Whether the session takes the builder's claude.ai connectors: the same switch as the servers. */
   readonly connectorsOn: boolean;
-  /** The connectors, by the name Claude Code reports, off for the project in Settings › Trust or Claude Code. */
+  /** The connectors, by the name Claude Code reports, off for the project in Settings › MCP Servers or Claude Code. */
   readonly connectorsOff: readonly string[];
 }
 
@@ -265,7 +265,7 @@ export function planYourMcp(args: {
   const leftOut: LeftOut[] = [];
   if (!args.switches.yourMcpServers)
     return { stdio, remote, leftOut, connectorsOn: false, connectorsOff: [] };
-  // A switch in Settings › Trust wins over Claude Code's own list.
+  // A switch in Settings › MCP Servers wins over Claude Code's own list.
   const connectorSwitches = {
     ...Object.fromEntries((args.connectorsOffInClaude ?? []).map((name) => [name, false])),
     ...args.switches.connectors,
@@ -303,15 +303,16 @@ export function planYourMcp(args: {
       ? args.switches.mcpServers[entry.key]
       : undefined;
     // Turned off by hand, it is out whatever else holds, and the brief says only that.
-    if (switched === false) return SWITCHED_OFF_REASON;
+    if (switched === false) return MCP_SWITCHED_OFF_REASON;
     if (entry.refusal !== null) return entry.refusal;
     const declared = entry.declared;
     if (declared === null) return "It can't be read.";
     if (!(switched ?? entry.enabledInSource)) return null;
     const state = serverState(entry, args.approvals);
-    if (state === YourMcpServerState.New) return 'waiting for your approval in Settings › Trust';
+    if (state === YourMcpServerState.New)
+      return 'waiting for your approval in Settings › MCP Servers';
     if (state === YourMcpServerState.Changed)
-      return 'changed since you approved it; approve it again in Settings › Trust';
+      return 'changed since you approved it; approve it again in Settings › MCP Servers';
     if (project.has(entry.name)) return "the project's .mcp.json declares a server with this name";
     const earlier = taken.get(entry.name);
     if (earlier !== undefined)

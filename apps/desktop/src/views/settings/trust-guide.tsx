@@ -8,7 +8,7 @@ export const TRUST_GUIDE = 'How trust works';
 
 // Stills of the Trust pages, drawn with their own rows, switches and words. Nothing in them is live.
 
-const SHOWN = ['web', 'yourSkills', 'yourMcpServers'] as const;
+const SHOWN = ['web', 'yourSkills', 'yourPlugins'] as const;
 
 /** Three of the switches, on, as the page lists them. */
 function SwitchesPicture() {
