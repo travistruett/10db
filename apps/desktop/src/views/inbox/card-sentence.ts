@@ -36,10 +36,14 @@ function wordsOf(text: string): string[] {
 /** The share of a sentence's words that the title already holds, at or past which it is a repeat. */
 const REPEAT_SHARE = 0.6;
 
-/** Whether most of the sentence's words are already in the title, which leaves it out of the card and the row. */
+/**
+ * Whether the title already says the sentence, which leaves it out of the card and the row: most of its words are
+ * there, or the path it is about is. The body in Details still holds it.
+ */
 export function repeatsTitle(sentence: string, title: string): boolean {
   const words = wordsOf(sentence);
   if (words.length === 0) return false;
   const known = new Set(wordsOf(title));
+  if (words.some((word) => word.startsWith('/') && known.has(word))) return true;
   return words.filter((word) => known.has(word)).length / words.length >= REPEAT_SHARE;
 }
