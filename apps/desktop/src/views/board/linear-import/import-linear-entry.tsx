@@ -8,6 +8,13 @@ import { useImportFromLinear, useLinearSignIns } from '../../../daemon/sign-in-q
 import { useOpenSession } from '../../sessions/open-session';
 import { SettingsSectionKey } from '../../settings/sections';
 
+/** The projects whose import chat is being made, so a second press makes no second chat. */
+const starting = new Set<string>();
+
+const cannotRead = (what: string) => {
+  notifications.show({ color: 'red', message: `${what} Try again in a moment.` });
+};
+
 /**
  * The Board's Import From Linear: with the project's key the list opens; with only the account's MCP sign-in it
  * opens a chat that reads issues for you; with neither the item says Connect and goes to This Project › Linear.
@@ -37,27 +44,33 @@ export function ImportFromLinearItem({
   // sign-in, so the sign-ins are waited for only without one.
   const go = async () => {
     const readsNow = reads.data ?? (await reads.refetch()).data;
+    if (readsNow === undefined) {
+      cannotRead('This project’s Linear key couldn’t be read.');
+      return;
+    }
     if (keyedOf(readsNow)) {
       onOpenList();
       return;
     }
     const signInsNow = signIns.data ?? (await signIns.refetch()).data;
-    if (readsNow === undefined || signInsNow === undefined) {
-      notifications.show({
-        color: 'red',
-        message: 'Linear’s sign-in state couldn’t be read. Try again in a moment.',
-      });
+    if (signInsNow === undefined) {
+      cannotRead('Linear’s sign-in state couldn’t be read.');
       return;
     }
     if (signedInOf(signInsNow)) {
-      // `mutateAsync`: the menu is gone by the time the chat is made, so a callback on the mutation would never run.
+      // The menu closes on the click, so a second press is a new instance: the set is what stops a second chat.
+      if (starting.has(project.id)) return;
+      starting.add(project.id);
       try {
+        // `mutateAsync`: the menu is gone by the time the chat is made, so a callback on the mutation would never run.
         await openSession((await chat.mutateAsync()).id);
       } catch (error) {
         notifications.show({
           color: 'red',
           message: error instanceof Error ? error.message : 'The chat could not be started.',
         });
+      } finally {
+        starting.delete(project.id);
       }
     } else
       void navigate({

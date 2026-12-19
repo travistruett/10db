@@ -1,8 +1,8 @@
 import type { LinearIssueRow } from '@10db/contracts';
 import { Box, Checkbox, Group, Text, UnstyledButton } from '@mantine/core';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
-import { useMemo, useRef } from 'react';
-import { groupTickable, tickable, type IssueGroup } from './issue-list-model';
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import { groupTickable, tickable, withoutMarkdown, type IssueGroup } from './issue-list-model';
 
 const ROW = 40;
 const GROUP = 40;
@@ -30,9 +30,16 @@ export function marksOf(issue: LinearIssueRow): { text: string; tone: 'dim' | 'w
 }
 
 function Peek({ issue }: { readonly issue: LinearIssueRow }) {
+  // The title repeats here only when the row above cut it: the DOM is read after layout, so the text is hidden until then.
+  const title = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const row = document.querySelector<HTMLElement>(`[data-row-title="${issue.key}"]`);
+    if (title.current !== null)
+      title.current.hidden = !(row !== null && row.scrollWidth > row.clientWidth);
+  }, [issue.key]);
   return (
     <Box pl={114} pr="xl" pb="sm" fz="sm" data-testid={`linear-peek-${issue.key}`}>
-      <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
+      <Text ref={title} size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
         {issue.title}
       </Text>
       {issue.labels.length === 0 ? null : (
@@ -58,7 +65,7 @@ function Peek({ issue }: { readonly issue: LinearIssueRow }) {
       ) : (
         <ul style={{ margin: 0, paddingLeft: 18 }}>
           {issue.criteria.map((criterion) => (
-            <li key={criterion}>{criterion}</li>
+            <li key={criterion}>{withoutMarkdown(criterion)}</li>
           ))}
         </ul>
       )}
@@ -216,6 +223,8 @@ function GroupHeading({
 }) {
   const ticks = groupTickable(group, listed);
   const some = ticks.filter((issue) => selected.has(issue.id)).length;
+  // A group whose rows are all tasks already shows its box ticked and off, like theirs.
+  const onBoardAll = group.rows.length > 0 && group.rows.every((issue) => issue.taskId !== null);
   return (
     <Group
       gap="sm"
@@ -228,7 +237,7 @@ function GroupHeading({
         size="xs"
         aria-label={`Select ${group.heading}`}
         disabled={ticks.length === 0}
-        checked={ticks.length > 0 && some === ticks.length}
+        checked={ticks.length > 0 ? some === ticks.length : onBoardAll}
         indeterminate={some > 0 && some < ticks.length}
         onChange={(event) => {
           onToggleGroup(group, event.currentTarget.checked);
@@ -309,10 +318,10 @@ function Row({
           padding: '9px 0',
         }}
       >
-        <Text size="xs" c="dimmed" w={58} style={{ flex: 'none' }}>
+        <Text size="xs" c="dimmed" w={68} style={{ flex: 'none', whiteSpace: 'nowrap' }}>
           {issue.key}
         </Text>
-        <Text size="sm" truncate {...(onBoard ? { c: 'dimmed' } : {})}>
+        <Text size="sm" truncate data-row-title={issue.key} {...(onBoard ? { c: 'dimmed' } : {})}>
           {issue.title}
         </Text>
       </UnstyledButton>

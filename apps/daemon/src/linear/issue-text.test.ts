@@ -85,7 +85,7 @@ const cases: readonly {
   {
     name: 'a nested item folds into its parent',
     body: '## Done when\n- Works on\n  - mobile\n  - desktop\n- Loads fast',
-    criteria: ['Works on mobile desktop', 'Loads fast'],
+    criteria: ['Works on; mobile; desktop', 'Loads fast'],
     why: '',
   },
   {
@@ -176,6 +176,18 @@ const cases: readonly {
     name: 'a rule line is never an item and ends the list',
     body: '## Done when\n- A\n- B\n* * *\n- C',
     criteria: ['A', 'B'],
+    why: '',
+  },
+  {
+    name: 'an inline done-when ends at the next known bold label on its line',
+    body: '**Done when** the report opens. **Blockers** None.',
+    criteria: ['the report opens.'],
+    why: '',
+  },
+  {
+    name: 'nested items join their parent with a semicolon, or a space after a colon',
+    body: '## Done when\n- Pages load:\n  - the first\n  - the second\n- Search works\n  - for titles\n  - for authors',
+    criteria: ['Pages load: the first; the second', 'Search works; for titles; for authors'],
     why: '',
   },
   { name: 'no body', body: null, criteria: [], why: '' },

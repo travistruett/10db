@@ -13,6 +13,19 @@ export interface IssueText {
 
 const CRITERIA_LABELS = ['done when', 'acceptance criteria', 'definition of done'];
 const WHY_LABELS = ['end-user value', 'why', 'problem'];
+/** Bold labels that end an inline criterion or why when they follow it on the same line. */
+const KNOWN_LABELS: ReadonlySet<string> = new Set([
+  ...CRITERIA_LABELS,
+  ...WHY_LABELS,
+  'notes',
+  'blockers',
+  'blocked by',
+  'dependencies',
+  'context',
+  'background',
+  'scope',
+  'out of scope',
+]);
 
 /** A label is a few words; a longer line never names a section. */
 const LABEL_MAX = 80;
@@ -82,6 +95,19 @@ function headingOf(line: string): string | null {
   return line.slice(start, end).trim();
 }
 
+/** `text` up to the next known bold label on the same line; every step moves forward through the line. */
+function untilNextLabel(text: string): string {
+  let from = 0;
+  for (;;) {
+    const open = text.indexOf('**', from);
+    if (open < 0) return text;
+    const close = text.indexOf('**', open + 2);
+    if (close < 0) return text;
+    if (KNOWN_LABELS.has(nameOf(text.slice(open + 2, close)))) return text.slice(0, open);
+    from = close + 2;
+  }
+}
+
 /** `**Label** — text`, `**Label:** text` or `**Label** text`: bold at the start of a line is a label, whatever follows it. */
 function boldLabelOf(line: string): { label: string; inline: string } | null {
   const text = line.trimStart();
@@ -94,7 +120,7 @@ function boldLabelOf(line: string): { label: string; inline: string } | null {
   const separator = rest[0];
   const dashed = separator === ':' || separator === '—' || separator === '–' || separator === '-';
   if (dashed) rest = rest.slice(1);
-  return { label: label.trim(), inline: rest.trim() };
+  return { label: label.trim(), inline: untilNextLabel(rest).trim() };
 }
 
 /** The section a line opens, if it is a heading or a bold label. */
@@ -194,17 +220,21 @@ const textOf = (pieces: readonly Piece[]): string =>
 
 /** The top-level items of a list block, each with its indented lines and nested items folded in. */
 function itemsOf(pieces: readonly Piece[], level: ListLevel): string[] {
-  const items: string[][] = [];
+  const items: string[] = [];
   for (const piece of pieces) {
     if (piece.kind === 'break') break;
-    if (piece.kind === 'item') {
-      const top = level.indent ?? piece.indent;
-      level.indent = top;
-      if (piece.indent <= top) items.push([piece.text]);
-      else items.at(-1)?.push(piece.text);
-    } else items.at(-1)?.push(piece.text);
+    if (piece.kind === 'item') level.indent ??= piece.indent;
+    if (piece.kind === 'item' && (piece.indent <= (level.indent ?? 0) || items.length === 0)) {
+      items.push(piece.text);
+      continue;
+    }
+    const parent = items.pop();
+    if (parent === undefined) continue;
+    // A nested item joins its parent after a colon with a space, else with a semicolon; a continuation line with a space.
+    const joint = piece.kind !== 'item' || parent.endsWith(':') ? ' ' : '; ';
+    items.push(`${parent}${joint}${piece.text}`);
   }
-  return items.map((parts) => parts.join(' '));
+  return items;
 }
 
 /** The non-blank runs of lines, in order. */

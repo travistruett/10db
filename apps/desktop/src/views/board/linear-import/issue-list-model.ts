@@ -38,9 +38,9 @@ function keysOf(query: string): ReadonlySet<string> | null {
 }
 
 function matches(issue: LinearIssueRow, filters: IssueFilters, keys: ReadonlySet<string> | null) {
-  if (keys !== null) {
-    if (!keys.has(issue.key.toUpperCase())) return false;
-  } else if (filters.query.trim() !== '') {
+  // A pasted key always shows: it overrides every filter.
+  if (keys !== null) return keys.has(issue.key.toUpperCase());
+  if (filters.query.trim() !== '') {
     const text = `${issue.key} ${issue.title}`.toLowerCase();
     if (!text.includes(filters.query.trim().toLowerCase())) return false;
   }
@@ -61,10 +61,8 @@ export function filterIssues(
   issues: readonly LinearIssueRow[],
   filters: IssueFilters,
 ): LinearIssueRow[] {
-  // A pasted list of keys names issues whatever the status filter says.
   const keys = keysOf(filters.query);
-  const effective = keys === null ? filters : { ...filters, status: STATUS_ALL };
-  return issues.filter((issue) => matches(issue, effective, keys));
+  return issues.filter((issue) => matches(issue, filters, keys));
 }
 
 /** A heading of the list, and the rows under it. */
@@ -154,4 +152,13 @@ export function hiddenSelected(
   let hidden = 0;
   for (const id of selected) if (!shown.has(id)) hidden += 1;
   return hidden;
+}
+
+/** A criterion's text without Markdown marks: emphasis and code marks go, and a link keeps its words. */
+export function withoutMarkdown(text: string): string {
+  return text
+    .replace(/\[([^\]]*)\]\([^)]*\)/gu, '$1')
+    .replace(/[*_`]+/gu, (marks) => (marks.length === 1 && marks === '_' ? marks : ''))
+    .replace(/\s+/gu, ' ')
+    .trim();
 }

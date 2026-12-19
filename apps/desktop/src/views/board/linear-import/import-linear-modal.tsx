@@ -187,8 +187,15 @@ export function ImportLinearModal({
     else onClose();
   };
 
+  // An old error is about an old choice: it goes when the ticks change or a refresh answers.
+  const forgetErrors = () => {
+    if (importIssues.isError) importIssues.reset();
+    if (planOf.isError) planOf.reset();
+  };
+
   const toggle = (issue: LinearIssueRow) => {
     if (!tickable(issue)) return;
+    forgetErrors();
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(issue.id)) next.delete(issue.id);
@@ -200,6 +207,7 @@ export function ImportLinearModal({
     group: { rows: readonly LinearIssueRow[]; key: string; heading: string },
     on: boolean,
   ) => {
+    forgetErrors();
     setSelected((current) => {
       const next = new Set(current);
       for (const issue of groupTickable(group, visible)) {
@@ -212,7 +220,7 @@ export function ImportLinearModal({
 
   const run = (leaveOut: ReadonlySet<string>) => {
     // A second press while the first import runs would only find every issue already a task.
-    if (running.current || importIssues.isPending) return;
+    if (running.current || importIssues.isPending || planOf.isPending) return;
     const send = chosen.filter((issue) => !leaveOut.has(issue.id));
     if (send.length === 0) return;
     running.current = true;
@@ -338,8 +346,7 @@ export function ImportLinearModal({
             {result.waitsOutside
               .map((w) => `${w.key} also waits on ${w.blockedBy}, which isn’t here`)
               .join('; ')}
-            . Auto-start holds it until {result.waitsOutside.length === 1 ? 'that is' : 'those are'}{' '}
-            done in Linear.
+            .
           </Text>
         ) : null}
         {allThere && undone === null ? (
@@ -479,7 +486,9 @@ export function ImportLinearModal({
               }}
               value={typed[issue.id] ?? ''}
               onChange={(event) => {
-                setTyped((current) => ({ ...current, [issue.id]: event.currentTarget.value }));
+                // Read now: the updater runs after the event is over, when `currentTarget` is gone.
+                const { value } = event.currentTarget;
+                setTyped((current) => ({ ...current, [issue.id]: value }));
               }}
             />
           </Stack>
@@ -516,7 +525,7 @@ export function ImportLinearModal({
         </Button>
         <Button
           variant="default"
-          disabled={importIssues.isPending || rest === 0}
+          disabled={importIssues.isPending || planOf.isPending || rest === 0}
           onClick={() => {
             run(new Set(left.map((issue) => issue.id)));
           }}
@@ -538,12 +547,12 @@ export function ImportLinearModal({
     body = (
       <Stack gap={0} style={{ flex: 1, minHeight: 0 }}>
         {failed ? null : (
-          <Group gap="xs" px="md" py="sm" wrap="nowrap">
+          <Group gap="xs" px="md" py="sm" wrap="wrap">
             <TextInput
               aria-label="Search issues"
               placeholder={searchHint}
               disabled={issues.data === undefined}
-              style={{ flex: 1, minWidth: 0 }}
+              style={{ flex: '1 1 240px', minWidth: 240 }}
               value={filters.query}
               onChange={(event) => {
                 setFilters({ ...filters, query: event.currentTarget.value });
@@ -689,7 +698,7 @@ export function ImportLinearModal({
                   variant="default"
                   size="xs"
                   onClick={() => {
-                    setFilters({ ...EMPTY_FILTERS, status: STATUS_ALL });
+                    setFilters({ ...EMPTY_FILTERS, query: filters.query, status: STATUS_ALL });
                   }}
                 >
                   Clear Filters
@@ -758,7 +767,8 @@ export function ImportLinearModal({
         </Group>
         <Button
           variant="default"
-          disabled={chosen.length === 0 || overLimit || planOf.isPending}
+          disabled={chosen.length === 0 || overLimit || planOf.isPending || importIssues.isPending}
+          loading={planOf.isPending}
           onClick={() => {
             planOf.mutate(
               chosen.map((issue) => issue.id),
@@ -776,7 +786,7 @@ export function ImportLinearModal({
         <Button
           loading={importIssues.isPending}
           // The column is read first: with it unknown, an import could land on the Board to start.
-          disabled={chosen.length === 0 || overLimit || columns.isPending}
+          disabled={chosen.length === 0 || overLimit || columns.isPending || planOf.isPending}
           onClick={() => {
             if (missing.length > 0) setStep({ kind: 'ask' });
             else run(new Set());
@@ -820,7 +830,9 @@ export function ImportLinearModal({
                 busy: issues.isFetching,
                 updatedAt: issues.dataUpdatedAt,
                 run: () => {
-                  void issues.refetch();
+                  void issues.refetch().then((read) => {
+                    if (read.isSuccess) forgetErrors();
+                  });
                 },
               }
             : null

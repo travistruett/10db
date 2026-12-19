@@ -39,7 +39,7 @@ test('imports ticked issues from the Board, asking for a missing "done when"', a
   await expect(page.getByTestId('linear-selected-count')).toHaveText('2 selected');
 
   // A selection survives a filter change, and the count says what the filter hides.
-  await page.getByLabel('Search issues').fill('SMP-13');
+  await page.getByLabel('Search issues').pressSequentially('SMP-13');
   await expect(page.getByTestId('linear-selected-count')).toHaveText(
     '2 selected, 2 hidden by filters',
   );
@@ -49,7 +49,7 @@ test('imports ticked issues from the Board, asking for a missing "done when"', a
   await page.getByRole('button', { name: 'Import 2 Tasks' }).click();
   const line = page.getByLabel('Done when, SMP-14');
   await expect(line).toBeFocused();
-  await line.fill('The colors are chosen');
+  await line.pressSequentially('The colors are chosen');
   // Enter twice while the import runs: it still imports once.
   await line.press('Enter');
   await expect.poll(() => fake.imports.length).toBe(1);
