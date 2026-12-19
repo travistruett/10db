@@ -8,11 +8,13 @@ import {
   ScrollArea,
   Stack,
   Switch,
+  Table,
   Text,
   TextInput,
 } from '@mantine/core';
 import { useState } from 'react';
 import { useCodexFeatures } from '../../daemon/codex-features-queries';
+import { HelpHint, HelpText } from './help-hint';
 import { SettingsCardHeading } from './setting-row';
 
 const CODEX_HELP =
@@ -31,6 +33,19 @@ function withSwitch(switches: Switches, feature: CodexFeatureDto, on: boolean): 
   return on === feature.enabled ? rest : { ...rest, [feature.name]: on };
 }
 
+/** Codex's stages in the order the table lists them: the ones Codex means people to switch come first. */
+const STAGE_ORDER = ['experimental', 'stable', 'under development', 'deprecated', 'removed'];
+
+function stageRank(stage: string): number {
+  const rank = STAGE_ORDER.indexOf(stage);
+  return rank === -1 ? STAGE_ORDER.length : rank;
+}
+
+/** The features by stage, then by name. */
+function byStageThenName(a: CodexFeatureDto, b: CodexFeatureDto): number {
+  return stageRank(a.stage) - stageRank(b.stage) || a.name.localeCompare(b.name);
+}
+
 function FeatureRow({
   feature,
   switches,
@@ -42,29 +57,43 @@ function FeatureRow({
 }) {
   const kept = feature.tendb !== null;
   return (
-    <Group justify="space-between" wrap="nowrap" px="md" py={6}>
-      <Group gap="xs" wrap="wrap">
-        <Text size="sm" ff="monospace">
-          {feature.name}
-        </Text>
+    <Table.Tr>
+      <Table.Td w="100%">
+        <Group gap={4} wrap="nowrap">
+          <Text size="sm" ff="monospace">
+            {feature.name}
+          </Text>
+          {feature.description === null ? null : (
+            <HelpHint
+              label={feature.name}
+              {...(feature.title === null ? {} : { title: feature.title })}
+            >
+              <HelpText>{feature.description}</HelpText>
+            </HelpHint>
+          )}
+          {kept ? (
+            <Text size="xs" c="dimmed">
+              Set by 10db
+            </Text>
+          ) : null}
+        </Group>
+      </Table.Td>
+      <Table.Td miw={140} style={{ whiteSpace: 'nowrap' }}>
         <Badge variant="light" color="gray" size="sm">
           {feature.stage}
         </Badge>
-        {kept ? (
-          <Text size="xs" c="dimmed">
-            Set by 10db
-          </Text>
-        ) : null}
-      </Group>
-      <Switch
-        aria-label={feature.name}
-        checked={feature.tendb ?? switches[feature.name] ?? feature.enabled}
-        disabled={kept}
-        onChange={(event) => {
-          onChange(withSwitch(switches, feature, event.currentTarget.checked));
-        }}
-      />
-    </Group>
+      </Table.Td>
+      <Table.Td w={1}>
+        <Switch
+          aria-label={feature.name}
+          checked={feature.tendb ?? switches[feature.name] ?? feature.enabled}
+          disabled={kept}
+          onChange={(event) => {
+            onChange(withSwitch(switches, feature, event.currentTarget.checked));
+          }}
+        />
+      </Table.Td>
+    </Table.Tr>
   );
 }
 
@@ -82,9 +111,20 @@ export function CodexFeaturesCard({
   const [filter, setFilter] = useState('');
   const features = list.data?.features ?? [];
   const wanted = filter.trim().toLowerCase();
-  const shown = features.filter(
-    (feature) => feature.name.includes(wanted) || feature.stage.includes(wanted),
+  const matching = features.filter(
+    (feature) =>
+      feature.name.includes(wanted) ||
+      feature.stage.includes(wanted) ||
+      (feature.title?.toLowerCase().includes(wanted) ?? false),
   );
+  // A removed feature does nothing, so it is left out unless the builder switched it or searched for it.
+  const shown = matching
+    .filter(
+      (feature) =>
+        feature.stage !== 'removed' || wanted !== '' || switches[feature.name] !== undefined,
+    )
+    .toSorted(byStageThenName);
+  const hidden = matching.length - shown.length;
   const problem = list.isError ? "10db couldn't read Codex's features." : list.data?.problem;
   return (
     <Stack gap="xs">
@@ -131,18 +171,41 @@ export function CodexFeaturesCard({
                 No feature matches.
               </Text>
             ) : (
-              shown.map((feature) => (
-                <FeatureRow
-                  key={feature.name}
-                  feature={feature}
-                  switches={switches}
-                  onChange={onChange}
-                />
-              ))
+              <Table
+                striped="odd"
+                stripedColor="color-mix(in srgb, var(--mantine-color-default-hover) 35%, transparent)"
+                highlightOnHover
+                stickyHeader
+                verticalSpacing={6}
+                horizontalSpacing="md"
+              >
+                <Table.Thead bg="var(--mantine-color-body)">
+                  <Table.Tr>
+                    <Table.Th>Feature</Table.Th>
+                    <Table.Th>Stage</Table.Th>
+                    <Table.Th>On</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {shown.map((feature) => (
+                    <FeatureRow
+                      key={feature.name}
+                      feature={feature}
+                      switches={switches}
+                      onChange={onChange}
+                    />
+                  ))}
+                </Table.Tbody>
+              </Table>
             )}
           </ScrollArea.Autosize>
         </Paper>
       )}
+      {hidden > 0 && !problem ? (
+        <Text size="xs" c="dimmed">
+          {`${String(hidden)} removed ${hidden === 1 ? 'feature is' : 'features are'} hidden: Codex no longer uses them. Filter by "removed" to see them.`}
+        </Text>
+      ) : null}
     </Stack>
   );
 }
