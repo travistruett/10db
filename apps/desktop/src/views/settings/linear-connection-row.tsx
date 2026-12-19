@@ -34,14 +34,8 @@ function connection(
 const Panel = { Key: 'key', Check: 'check', Disconnect: 'disconnect' } as const;
 type Panel = (typeof Panel)[keyof typeof Panel];
 
-/** What a saved key can do. A project with none has one action, so it gets a button, never a menu of one. */
-function KeyMenu({
-  working,
-  onPick,
-}: {
-  readonly working: boolean;
-  readonly onPick: (panel: Panel) => void;
-}) {
+/** What a working key can do. Where there is one thing to do, the row has a button for it, never a menu of one. */
+function KeyMenu({ onPick }: { readonly onPick: (panel: Panel) => void }) {
   return (
     <Menu position="bottom-end">
       <Menu.Target>
@@ -50,24 +44,20 @@ function KeyMenu({
         </ActionIcon>
       </Menu.Target>
       <Menu.Dropdown>
-        {working ? (
-          <>
-            <Menu.Item
-              onClick={() => {
-                onPick(Panel.Check);
-              }}
-            >
-              Check Linked Issues
-            </Menu.Item>
-            <Menu.Item
-              onClick={() => {
-                onPick(Panel.Key);
-              }}
-            >
-              Replace Key
-            </Menu.Item>
-          </>
-        ) : null}
+        <Menu.Item
+          onClick={() => {
+            onPick(Panel.Check);
+          }}
+        >
+          Check Linked Issues
+        </Menu.Item>
+        <Menu.Item
+          onClick={() => {
+            onPick(Panel.Key);
+          }}
+        >
+          Replace Key
+        </Menu.Item>
         <Menu.Item
           color="red"
           onClick={() => {
@@ -198,6 +188,9 @@ export function LinearConnectionRow({
                             }
                           : null
                       }
+                      onDisconnect={() => {
+                        open(Panel.Disconnect);
+                      }}
                       instead={instead}
                     />
                   ) : null}
@@ -223,8 +216,8 @@ export function LinearConnectionRow({
               {state === null || !on ? null : (
                 <ConnectionStatus tone={state.tone} label={state.label} />
               )}
-              {keyed ? (
-                <KeyMenu working={reads.current !== null} onPick={open} />
+              {reads.current !== null ? (
+                <KeyMenu onPick={open} />
               ) : !on || editing ? null : (
                 <Tooltip label="Use an API Key" withArrow>
                   <ActionIcon

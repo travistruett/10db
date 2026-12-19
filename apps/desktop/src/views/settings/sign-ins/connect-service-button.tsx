@@ -36,7 +36,7 @@ export function ConnectServiceButton({
   action = 'Connect',
 }: {
   readonly service: ConnectableService;
-  /** The button's one word or two; the card or row around it names the service. */
+  /** The button's word or two; the card or row around it names the service. Any but Connect is a second way in, so it is quiet. */
   readonly action?: string;
   readonly projectId: ProjectId;
   readonly accountId: AccountId;
@@ -184,6 +184,7 @@ export function ConnectServiceButton({
           size="compact-sm"
           loading={connect.isPending}
           disabled={opensUnknown}
+          variant={action === 'Connect' ? 'filled' : 'default'}
           {...(action === 'Connect' && !connect.isError
             ? { 'aria-label': `Connect ${label}` }
             : {})}

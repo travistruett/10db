@@ -14,6 +14,7 @@ export function LinearKeyForm({
   error,
   onSave,
   onCancel,
+  onDisconnect,
   instead,
 }: {
   /** The button's words: Connect, or Replace Key. */
@@ -23,6 +24,8 @@ export function LinearKeyForm({
   readonly onSave: (apiKey: string) => void;
   /** Absent when the project can't go on without a key, so there is nothing to go back to. */
   readonly onCancel: (() => void) | null;
+  /** Offered in Cancel's place for a key that stopped working: the way back to the account's sign-in. */
+  readonly onDisconnect: () => void;
   /** The other way to connect, under the field. */
   readonly instead?: ReactNode;
 }) {
@@ -65,11 +68,9 @@ export function LinearKeyForm({
         <Button type="submit" loading={saving} disabled={apiKey.trim() === ''}>
           {action}
         </Button>
-        {onCancel === null ? null : (
-          <Button variant="default" disabled={saving} onClick={onCancel}>
-            Cancel
-          </Button>
-        )}
+        <Button variant="default" disabled={saving} onClick={onCancel ?? onDisconnect}>
+          {onCancel === null ? 'Disconnect' : 'Cancel'}
+        </Button>
       </Group>
       {instead}
     </Stack>

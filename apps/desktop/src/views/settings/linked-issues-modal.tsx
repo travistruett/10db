@@ -26,9 +26,9 @@ function rowsOf(result: LinearReadCheckDto) {
 
 function summary(total: number, missing: number): string {
   if (total === 0) return 'No task here is linked to an issue yet.';
-  const issues = total === 1 ? 'linked issue' : 'linked issues';
-  if (missing === 0) return `All ${String(total)} ${issues} found.`;
-  return `${String(missing)} of ${String(total)} ${issues} not found. The key may not cover their team.`;
+  if (missing === 0)
+    return total === 1 ? 'The 1 linked issue was found.' : `All ${String(total)} found.`;
+  return `${String(missing)} of ${String(total)} not found. The key may not cover their team.`;
 }
 
 function Result({ result }: { readonly result: LinearReadCheckDto }) {

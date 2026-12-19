@@ -144,7 +144,7 @@ export function ProjectLinearConvention({
         <Table.Tbody>
           {ROWS.map(({ transition, label, usual }) => (
             <Table.Tr key={transition}>
-              <Table.Td>
+              <Table.Td w={1} style={{ whiteSpace: 'nowrap' }}>
                 <Text size="sm">{label}</Text>
               </Table.Td>
               {(['state', 'label'] as const).map((part) => (
