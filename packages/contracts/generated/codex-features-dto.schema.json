@@ -20,6 +20,18 @@
           "enabled": {
             "type": "boolean"
           },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tendb": {
             "type": [
               "boolean",
@@ -31,6 +43,8 @@
           "name",
           "stage",
           "enabled",
+          "title",
+          "description",
           "tendb"
         ]
       }

@@ -11,9 +11,21 @@ describe('parseCodexFeatures', () => {
       '',
     ].join('\n');
     expect(parseCodexFeatures(output)).toEqual([
-      { name: 'code_mode', stage: 'under development', enabled: false },
-      { name: 'guardianv2.thread_context', stage: 'removed', enabled: false },
-      { name: 'hooks', stage: 'stable', enabled: true },
+      {
+        name: 'code_mode',
+        stage: 'under development',
+        enabled: false,
+        title: null,
+        description: null,
+      },
+      {
+        name: 'guardianv2.thread_context',
+        stage: 'removed',
+        enabled: false,
+        title: null,
+        description: null,
+      },
+      { name: 'hooks', stage: 'stable', enabled: true, title: null, description: null },
     ]);
   });
 });
