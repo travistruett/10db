@@ -351,11 +351,11 @@ describe('installing a new worktree’s dependencies', () => {
     await h.jobs.idle();
 
     const host = h.only(h.cards().filter((c) => c.title === 'Let tasks reach registry.npmjs.org?'));
-    expect(host.body).toContain(
-      "The sandbox blocked 10db's install of a worktree's packages from reaching registry.npmjs.org",
-    );
-    expect(host.body).toContain(`Install: ${INSTALL_SUMMARY}`);
-    expect(host.body).toContain("The project's pnpm-lock.yaml needs registry.npmjs.org");
+    const brief = JSON.stringify(host.detail?.['brief']);
+    expect(host.body).toBe('registry.npmjs.org');
+    expect(brief).toContain("The install failed because 10db's network rules blocked this host.");
+    expect(brief).toContain(`Ran install (${INSTALL_SUMMARY})`);
+    expect(brief).toContain("The project's pnpm-lock.yaml needs registry.npmjs.org");
     expect(host.recommendation).toBe('Allow for the project');
     expect(host.targets).toEqual([]);
     // The cut's own card ends with what the install's output says: the install, not a gate, was blocked.

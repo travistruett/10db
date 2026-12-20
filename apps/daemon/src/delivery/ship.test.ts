@@ -298,7 +298,7 @@ describe('shipping', () => {
       'Let tasks reach index.crates.io?',
       'Let tasks reach static.crates.io?',
     ]);
-    expect(hostCards[0]?.body).toContain('cargo test; exit 101');
+    expect(JSON.stringify(hostCards[0]?.detail?.['brief'])).toContain('cargo test; exit 101');
     expect(hostCards[0]?.options.map((o) => o.label)).toEqual(['Allow for the project', 'Not now']);
   });
 
@@ -331,7 +331,7 @@ describe('shipping', () => {
 
     expect(failed.state).toBe('OPEN');
     const card = h.only(h.cards().filter((c) => c.title === 'Let tasks reach index.crates.io?'));
-    expect(card.body).toContain(
+    expect(JSON.stringify(card.detail?.['brief'])).toContain(
       "The project's apps/desktop/src-tauri/Cargo.lock needs index.crates.io",
     );
     expect(card.recommendation).toBe('Allow for the project');

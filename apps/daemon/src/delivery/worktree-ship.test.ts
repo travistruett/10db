@@ -1242,7 +1242,7 @@ describe('Retry of a FAILED worktree batch', () => {
 
     expect(await ensureWorktreeWhole(h.ctx, blocked, new AbortController().signal)).toBe('refused');
     const host = h.only(h.cards().filter((c) => c.title === 'Let tasks reach registry.npmjs.org?'));
-    expect(host.body).toContain(`Install: ${INSTALL_SUMMARY}`);
+    expect(JSON.stringify(host.detail?.['brief'])).toContain(`Ran install (${INSTALL_SUMMARY})`);
     expect(host.targets).toEqual([]);
     const refused = h.only(
       h.cards().filter((c) => c.title.includes('installing its packages failed')),

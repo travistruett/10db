@@ -23,6 +23,7 @@ import {
   storableRule,
 } from '../permissions';
 import { BlockedRun } from '../verify';
+import { blockDetail } from './call-rows';
 import { fitSentence, fitTitle } from './card-words';
 import { WHOLE_BODY } from './cause-detail';
 import type { InboxService } from './service';
@@ -30,7 +31,6 @@ import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 
 const NETWORK_TOOL = 'SandboxNetworkAccess';
 const GATE_HOST_DETAIL = 'gateHost';
-const MAX_COMMAND_CHARS = 400;
 
 /** The answers a blocked-gate card offers; the card shows them as written. */
 export const GateHostChoice = {
@@ -40,8 +40,7 @@ export const GateHostChoice = {
 export type GateHostChoice = (typeof GateHostChoice)[keyof typeof GateHostChoice];
 
 function shown(command: string): string {
-  const flat = command.replace(/\s+/g, ' ').trim();
-  return flat.length > MAX_COMMAND_CHARS ? `${flat.slice(0, MAX_COMMAND_CHARS)}…` : flat;
+  return command.replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -82,20 +81,6 @@ const RUN_WORDS: Readonly<
     keeps: 'keeps',
   },
 };
-
-function cardBody(run: BlockedRun, host: string, command: string, file: string | null): string {
-  const words = RUN_WORDS[run];
-  const lines = [
-    host,
-    `10db's network rules blocked ${words.what} from reaching ${host}, and ${words.short} failed.`,
-    `${words.label}: ${shown(command)}`,
-  ];
-  if (file !== null) lines.push(foundHostReason(file, host));
-  lines.push(
-    `Allow it for the project and every later task, check and approved tool can reach it. 10db does not ${words.then} by itself: ${words.then} yourself once it is allowed.`,
-  );
-  return lines.join('\n');
-}
 
 /**
  * Raises one card for each host a failed gate, or 10db's install of a worktree's packages under the
@@ -144,20 +129,23 @@ export function raiseGateHostCards(
         title: fitTitle(
           host.length <= 40 ? `Let tasks reach ${host}?` : 'Let tasks reach a new host?',
         ),
-        body: cardBody(input.run, host, input.command, file),
+        body: host,
         brief: {
           happened: fitSentence(
-            `${RUN_WORDS[input.run].short.replace(/^./, (c) => c.toUpperCase())} failed because 10db's network rules blocked ${host}.`,
+            `${RUN_WORDS[input.run].short.replace(/^./, (c) => c.toUpperCase())} failed because 10db's network rules blocked this host.`,
           ),
           yours:
             "Which hosts this project's tasks may reach is your list, so only you can add one.",
-          did: [`Ran ${RUN_WORDS[input.run].short} and saw 10db's network rules block the host.`],
-          ifLeft: `Stays here, and ${RUN_WORDS[input.run].short} ${RUN_WORDS[input.run].keeps} failing until the host is allowed. 10db does not run ${RUN_WORDS[input.run].short} again by itself.`,
+          did: [
+            `Ran ${RUN_WORDS[input.run].label.toLowerCase()} (${shown(input.command)}) and saw 10db's network rules block the host.`,
+            ...(file === null ? [] : [foundHostReason(file, host)]),
+          ],
+          ifLeft: `Stays here, and ${RUN_WORDS[input.run].short} ${RUN_WORDS[input.run].keeps} failing until the host is allowed.`,
         },
         options: [
           {
             label: GateHostChoice.Allow,
-            description: `Every task, check and approved tool in this project can reach it. Then ${RUN_WORDS[input.run].then} yourself.`,
+            description: `Every task, check and approved tool in this project can reach it. Allowing it does not ${RUN_WORDS[input.run].then}; do that yourself.`,
           },
           {
             label: GateHostChoice.Later,
@@ -169,6 +157,7 @@ export function raiseGateHostCards(
         detail: {
           [GATE_HOST_DETAIL]: host,
           [WHOLE_BODY]: true,
+          ...blockDetail([{ text: host, note: null }]),
           ...(input.taskId === undefined ? {} : { taskIds: [input.taskId] }),
           ...(input.batchId === undefined ? {} : { batchId: input.batchId }),
         },
