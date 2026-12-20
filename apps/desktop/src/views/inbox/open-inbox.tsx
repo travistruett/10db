@@ -25,6 +25,7 @@ import { KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from './hook-approval';
 import { InboxEmpty } from './inbox-empty';
 import { InboxRowList } from './inbox-row-list';
 import {
+  hasDismiss,
   inboxRowOf,
   InboxRowDismiss,
   InboxRowItem,
@@ -321,16 +322,18 @@ export function OpenInbox({
           failure={dismissFailure?.key === row.key ? dismissFailure.message : null}
         />
       )}
-      renderAction={(row) => (
-        <InboxRowDismiss
-          row={row}
-          state={InboxListState.Open}
-          pending={
-            row.kind === OpenRowKind.Inbox && row.row.items.some((item) => item.id === pendingId)
-          }
-          onDismiss={dismiss}
-        />
-      )}
+      renderAction={(row) =>
+        !hasDismiss(row, InboxListState.Open) ? null : (
+          <InboxRowDismiss
+            row={row}
+            state={InboxListState.Open}
+            pending={
+              row.kind === OpenRowKind.Inbox && row.row.items.some((item) => item.id === pendingId)
+            }
+            onDismiss={dismiss}
+          />
+        )
+      }
     />
   );
 
