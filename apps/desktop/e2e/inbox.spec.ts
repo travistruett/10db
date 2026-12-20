@@ -1024,13 +1024,15 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
   await expect(page.getByRole('radio', { name: /^Open/ })).toBeChecked();
-  await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
+  // The card's title says what is stuck, not which task; the status has no question until it asks.
+  const stuck = 'A task is stuck';
+  await expect(rowsOf(page).filter({ hasText: stuck })).toHaveCount(0);
   const after = await openTotal(request);
   expect(after).toBe(openBefore);
   await page.goto(`/factory?project=${projectId}`);
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   await expect(
-    page.getByRole('dialog', { name: 'Activity' }).getByRole('button', { name: new RegExp(title) }),
+    page.getByRole('dialog', { name: 'Activity' }).getByRole('button', { name: new RegExp(stuck) }),
   ).toBeVisible();
 });
 

@@ -260,13 +260,6 @@ export function InboxRowItem({
  * A dismissable row's Dismiss, drawn by the list beside the row's option. It is a flag row of Open that is not a
  * pass's; any other row has none.
  */
-/** Whether a row has a Dismiss button; a row without one keeps its age when the pointer is over it. */
-export function hasDismiss(row: OpenRow, state: InboxListState): boolean {
-  if (row.kind !== OpenRowKind.Inbox) return false;
-  const [first] = row.row.items;
-  return state === InboxListState.Open && row.row.passId === null && isDismissable(first);
-}
-
 export function InboxRowDismiss({
   row,
   state,
